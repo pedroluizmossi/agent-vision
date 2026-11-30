@@ -858,6 +858,22 @@ impl Store {
         Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
     }
 
+    /// Conta os IDs que começam pelo prefixo, com a mesma visibilidade da lista padrão.
+    pub(crate) fn task_prefix_matches(&self, prefix: &str) -> anyhow::Result<(Option<Uuid>, i64)> {
+        let prefix = prefix.to_ascii_lowercase();
+        if !prefix.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+            return Ok((None, 0));
+        }
+        // Os IDs canônicos só contêm caracteres ASCII abaixo de DEL. O intervalo usa o índice do ID.
+        let mut sql = String::from("SELECT MIN(id), COUNT(*) FROM tasks WHERE id >= ? AND id < ?");
+        let mut args: Vec<Value> = vec![prefix.clone().into(), format!("{prefix}\x7f").into()];
+        StoreFilter { chat: Some(false), ..Default::default() }.push_where(&mut sql, &mut args, true);
+        let (id, count): (Option<String>, i64) = self.read().query_row(&sql, params_from_iter(args), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok((id.map(|id| id.parse()).transpose()?, count))
+    }
+
     /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
     pub fn list_tasks(
         &self,

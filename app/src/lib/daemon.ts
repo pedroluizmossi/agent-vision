@@ -612,66 +612,102 @@ export function useTaskPartial(id: string) {
   }).data;
 }
 
-function appendEvent(qc: QueryClient, event: TaskEvent) {
+type RecoverConversation = (id: string, through?: number) => void;
+
+function appendEvent(qc: QueryClient, event: TaskEvent, recover: RecoverConversation) {
   // A parcial sai e o evento entra numa notificação só: a resposta ao vivo vira o texto gravado no mesmo
   // render, sem um quadro vazio no meio (que recriaria o texto e o animaria de novo).
-  notifyManager.batch(() => appendEventNow(qc, event));
+  notifyManager.batch(() => {
+    clearPartial(qc, event.task_id, event.seq);
+    const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
+    if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {
+      qc.setQueryData(keys.activity(event.task_id), [...recent, event].slice(-ACTIVITY_TAIL));
+    }
+    const key = keys.events(event.task_id);
+    const old = qc.getQueryData<TaskEvent[]>(key);
+    const last = old?.at(-1)?.seq ?? 0;
+    if (event.seq <= last) return;
+    if (old && event.seq === last + 1) qc.setQueryData(key, [...old, event]);
+    else recover(event.task_id, event.seq);
+  });
 }
 
-function appendEventNow(qc: QueryClient, event: TaskEvent) {
-  clearPartial(qc, event.task_id, event.seq);
-  const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
-  if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {
-    qc.setQueryData(keys.activity(event.task_id), [...recent, event].slice(-ACTIVITY_TAIL));
-  }
-  const key = keys.events(event.task_id);
-  const old = qc.getQueryData<TaskEvent[]>(key);
-  if (!old) return;
-  const last = old.at(-1)?.seq ?? 0;
-  if (event.seq <= last) return;
-  if (event.seq === last + 1) qc.setQueryData(key, [...old, event]);
-  else void qc.invalidateQueries({ queryKey: key });
-}
-
-/**
- * Depois de perder mensagens do barramento: relê listas, contagens e tarefas, mas não as
- * conversas inteiras. Das tarefas ativas com conversa em cache, busca só os eventos que faltam.
- */
-function resync(qc: QueryClient, seqs: Record<string, number>) {
-  // Tarefas com conversa em cache que ainda não tinham terminado e saíram das ativas: terminaram
-  // durante o atraso, então também buscam o que falta (o fim da conversa e o resultado).
-  const finished: string[] = [];
-  for (const [key] of qc.getQueriesData<TaskEvent[]>({ queryKey: ["events"] })) {
-    const id = key[1] as string;
-    if (id in seqs) continue;
-    const task = qc.getQueryData<Task | null>(keys.task(id)) ?? cachedTask(qc, id);
-    if (!task || !isIdle(task.status)) finished.push(id);
-  }
+function invalidateBusQueries(qc: QueryClient) {
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
-  catchUp(qc, [
-    ...Object.entries(seqs),
-    ...finished.map((id) => [id, Number.POSITIVE_INFINITY] as const),
-  ]);
 }
 
-/** Das conversas em cache que estão atrás do `seq` informado, busca só os eventos que faltam. */
-function catchUp(qc: QueryClient, pending: Iterable<readonly [string, number]>) {
-  for (const [id, seq] of pending) {
-    const old = qc.getQueryData<TaskEvent[]>(keys.events(id));
-    if (!old) continue;
-    const last = old.at(-1)?.seq ?? 0;
-    if (seq <= last) continue;
-    api.events(id, last).then(
-      (missing) => {
-        const now = qc.getQueryData<TaskEvent[]>(keys.events(id)) ?? [];
-        const have = now.at(-1)?.seq ?? 0;
-        const fresh = missing.filter((e) => e.seq > have);
-        if (fresh.length && fresh[0].seq === have + 1) qc.setQueryData(keys.events(id), [...now, ...fresh]);
-        else if (fresh.length) void qc.invalidateQueries({ queryKey: keys.events(id) });
-      },
-      () => void qc.invalidateQueries({ queryKey: keys.events(id) }),
-    );
+function resync(qc: QueryClient, seqs: Record<string, number>, recover: RecoverConversation) {
+  invalidateBusQueries(qc);
+  for (const [key, events] of qc.getQueriesData<TaskEvent[]>({ queryKey: ["events"] })) {
+    const id = key[1] as string;
+    // O daemon só informa as ativas. Uma conversa ausente pode ter terminado durante o atraso.
+    if (events || id in seqs || qc.getQueryState(key)?.fetchStatus === "fetching") recover(id, seqs[id]);
   }
+}
+
+function contiguous(events: TaskEvent[], last: number) {
+  return events.every((event, index) => event.seq === last + index + 1);
+}
+
+/** Uma recuperação por conversa, com o maior seq anunciado enquanto o REST está em voo. */
+function conversationRecovery(qc: QueryClient, disposed: () => boolean): RecoverConversation {
+  const pending = new WeakMap<object, { through: number; refresh: boolean }>();
+  return (id, through) => {
+    const key = keys.events(id);
+    const query = qc.getQueryCache().find({ queryKey: key });
+    if (!query || disposed()) return;
+    const cached = () => qc.getQueryData<TaskEvent[]>(key);
+    const current = () => !disposed() && qc.getQueryCache().find({ queryKey: key }) === query;
+    const latest = () => cached()?.at(-1)?.seq ?? 0;
+    if (through !== undefined && cached() && through <= latest()) return;
+    const active = pending.get(query);
+    if (active) {
+      active.through = Math.max(active.through, through ?? 0);
+      active.refresh ||= through === undefined;
+      return;
+    }
+    const recovery = { through: through ?? 0, refresh: through === undefined };
+    pending.set(query, recovery);
+
+    const publish = (events: TaskEvent[]) => notifyManager.batch(() => {
+      clearPartial(qc, id, events.at(-1)?.seq ?? 0);
+      qc.setQueryData(key, events);
+    });
+
+    const run = async () => {
+      try {
+        // Compartilha a primeira leitura com o componente. Depois dela, o cache já tem um cursor.
+        if (!cached()) await qc.ensureQueryData(eventsQuery(id));
+        while (current() && (recovery.refresh || recovery.through > latest())) {
+          const target = recovery.through;
+          const after = latest();
+          recovery.refresh = false;
+          const missing = await api.events(id, after).catch(() => undefined);
+          if (!current()) return;
+          const have = cached() ?? [];
+          const last = have.at(-1)?.seq ?? 0;
+          const fresh = missing?.filter((event) => event.seq > last);
+          if (fresh && contiguous(fresh, last) && (fresh.at(-1)?.seq ?? last) >= target) {
+            if (fresh.length) publish([...have, ...fresh]);
+            continue;
+          }
+
+          // Se o delta falhar ou vier incompleto, relê a conversa. O WS pode ter avançado enquanto isso.
+          const full = await api.events(id);
+          if (!current()) return;
+          const fullLast = full.at(-1)?.seq ?? 0;
+          if (!contiguous(full, 0) || Math.max(fullLast, latest()) < target) throw new Error("Eventos incompletos");
+          publish([...full, ...(cached() ?? []).filter((event) => event.seq > fullLast)]);
+        }
+      } catch {
+        // Mantém o prefixo válido e permite nova tentativa ao montar ou receber outro aviso.
+        if (current()) void qc.invalidateQueries({ queryKey: key, refetchType: "none" });
+      } finally {
+        pending.delete(query);
+      }
+    };
+    void run();
+  };
 }
 
 /**
@@ -700,6 +736,7 @@ export function useDaemonSync(): Connection {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let disposed = false;
+    const recover = conversationRecovery(qc, () => disposed);
     // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
     let watched: string | null = null;
 
@@ -724,7 +761,7 @@ export function useDaemonSync(): Connection {
         watched = null;
         watch();
         setConnection("online");
-        void qc.invalidateQueries();
+        invalidateBusQueries(qc);
       };
       ws.onmessage = (msg) => {
         const bus = JSON.parse(msg.data) as BusMessage;
@@ -736,7 +773,7 @@ export function useDaemonSync(): Connection {
           if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
         }
-        else if (bus.kind === "task_event") appendEvent(qc, bus.data);
+        else if (bus.kind === "task_event") appendEvent(qc, bus.data, recover);
         else if (bus.kind === "task_partial") setPartial(qc, bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         else if (bus.kind === "projects_changed") void invalidateProjects(qc);
@@ -752,17 +789,12 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
-        else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
-        // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
+        else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs, recover);
+        // Até onde o log foi gravado antes de o daemon passar a enviar os eventos deste cliente.
         else if (bus.kind === "watching") {
-          for (const entry of Object.entries(bus.data.seqs)) {
-            // Só a atividade recente em cache: não há conversa para completar.
-            if (!qc.getQueryState(keys.events(entry[0]))) continue;
-            // Espera a primeira leitura da conversa (a mesma requisição, sem repetir) para comparar.
-            void qc.ensureQueryData(eventsQuery(entry[0])).then(() => catchUp(qc, [entry]), () => {});
-          }
+          for (const [id, seq] of Object.entries(bus.data.seqs)) recover(id, seq);
         }
-        else void qc.invalidateQueries();
+        else invalidateBusQueries(qc);
       };
       ws.onclose = () => {
         if (disposed) return;

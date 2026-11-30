@@ -139,6 +139,7 @@ inválido responde 400.
 | ------ | ---- | --------- |
 | POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). Um plugin não passa da autonomia aprovada nem sai dos projetos cadastrados (403), aqui e em `/retry`, `/messages`, `/api/templates/{id}/run` e `/api/sessions/{agent}/{id}/continue`; ver [Plugins](plugins.md#tarefas-criadas-por-um-plugin). |
 | POST | `/api/tasks/preview` | Mesmo corpo de `POST /api/tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` (o que a CLI receberia). |
+| GET | `/api/tasks/resolve/prefix?prefix=` | UUID de uma tarefa cujo ID começa pelo prefixo, sem diferenciar maiúsculas. Usa a mesma visibilidade da lista padrão (sem chats do painel), com escopo `tasks:read`. Responde 404 sem correspondência e 409 se o prefixo for ambíguo. |
 | GET | `/api/tasks/{id}` | Detalhes da tarefa. |
 | DELETE | `/api/tasks/{id}` | Apaga a tarefa, as subtarefas e os eventos (409 se alguma roda). |
 | GET | `/api/tasks/{id}/tree` | A tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`). |

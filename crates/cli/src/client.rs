@@ -10,7 +10,7 @@ use av_core::{
     AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
     TaskStatus, TaskTemplate, UsageRow,
 };
-use futures_util::{Stream, StreamExt};
+use futures_util::{SinkExt, Stream, StreamExt};
 use reqwest::header::HeaderMap;
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
@@ -337,6 +337,10 @@ impl Client {
         }
     }
 
+    pub async fn tail_events(&self, id: Uuid, limit: usize) -> anyhow::Result<Vec<TaskEvent>> {
+        self.get(&format!("/tasks/{id}/events?tail={limit}")).await
+    }
+
     pub async fn submit(&self, spec: &TaskSpec) -> anyhow::Result<Task> {
         self.post("/tasks", Some(spec)).await
     }
@@ -609,18 +613,45 @@ impl Client {
         if let Ok(id) = id_or_prefix.parse() {
             return Ok(id);
         }
+        let resp = self
+            .http()
+            .get(format!("{}/tasks/resolve/prefix?prefix={}", self.base, encode(id_or_prefix)))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        // Daemons anteriores devolvem o 404 vazio do roteador. A rota nova devolve erro em JSON.
+        if resp.status() == StatusCode::NOT_FOUND
+            && !resp.headers().contains_key(reqwest::header::CONTENT_TYPE)
+        {
+            warn_version(resp.headers());
+            return self.resolve_legacy(id_or_prefix).await;
+        }
+        decode(resp).await
+    }
+
+    async fn resolve_legacy(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
+        const PAGE: usize = 1000;
         let prefix = id_or_prefix.to_ascii_lowercase();
-        let matches: Vec<Uuid> = self
-            .tasks(1000)
-            .await?
-            .into_iter()
-            .map(|t| t.id)
-            .filter(|id| id.to_string().starts_with(&prefix))
-            .collect();
-        match matches.as_slice() {
-            [id] => Ok(*id),
-            [] => bail!("nenhuma tarefa com id começando por `{id_or_prefix}`"),
-            _ => bail!("prefixo `{id_or_prefix}` é ambíguo ({} tarefas)", matches.len()),
+        let mut path = format!("/tasks?limit={PAGE}");
+        let mut found = None;
+        let mut count = 0;
+        loop {
+            let tasks: Vec<Task> = self.get(&path).await?;
+            for task in &tasks {
+                if task.id.to_string().starts_with(&prefix) {
+                    found = Some(task.id);
+                    count += 1;
+                }
+            }
+            if tasks.len() < PAGE {
+                break;
+            }
+            path = format!("/tasks?limit={PAGE}&before={}", tasks[PAGE - 1].id);
+        }
+        match (found, count) {
+            (Some(id), 1) => Ok(id),
+            (_, 0) => bail!("nenhuma tarefa com id começando por `{id_or_prefix}`"),
+            _ => bail!("prefixo `{id_or_prefix}` é ambíguo ({count} tarefas)"),
         }
     }
 
@@ -628,47 +659,93 @@ impl Client {
     pub async fn follow(
         &self,
         id: Uuid,
-        mut on_event: impl FnMut(&TaskEvent),
+        on_event: impl FnMut(&TaskEvent),
     ) -> anyhow::Result<TaskStatus> {
-        // Assina antes de ler o histórico para não perder eventos no intervalo.
         let (mut ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
             .await
             .context("falha ao conectar no WebSocket do daemon")?;
+        ws.send(Message::Text(serde_json::json!({"kind": "watch", "tasks": [id]}).to_string().into())).await?;
 
-        let mut last_seq = 0;
-        for ev in self.events(id, None).await? {
-            last_seq = ev.seq;
-            on_event(&ev);
-        }
-        let task = self.task(id).await?;
-        if task.status.is_settled() {
-            return Ok(task.status);
+        let mut log = FollowLog { last_seq: 0, on_event };
+        let status = self.sync_follow(id, &mut log).await?;
+        if status.is_settled() {
+            return Ok(status);
         }
 
         while let Some(msg) = ws.next().await {
             let Message::Text(text) = msg? else { continue };
-            let Ok(bus) = serde_json::from_str::<BusMessage>(&text) else {
-                // `resync`: recupera pelo REST o que ficou para trás.
-                for ev in self.events(id, Some(last_seq)).await? {
-                    last_seq = ev.seq;
-                    on_event(&ev);
+            let recover = match serde_json::from_str::<BusMessage>(&text) {
+                Ok(BusMessage::TaskEvent(ev)) if ev.task_id == id && ev.seq > log.last_seq => {
+                    if ev.seq != log.last_seq + 1 {
+                        true
+                    } else {
+                        log.emit(&ev);
+                        matches!(ev.kind, EventKind::Status { status } if status.is_settled())
+                    }
                 }
-                continue;
+                Ok(BusMessage::TaskUpdated(task)) if task.id == id => task.status.is_settled(),
+                Err(_) => match serde_json::from_str::<FollowControl>(&text) {
+                    Ok(FollowControl::Watching { data }) => data.seqs.get(&id).is_some_and(|seq| *seq > log.last_seq),
+                    Ok(FollowControl::Resync) => true,
+                    Err(_) => false,
+                },
+                _ => false,
             };
-            if let BusMessage::TaskEvent(ev) = bus
-                && ev.task_id == id
-                && ev.seq > last_seq
-            {
-                last_seq = ev.seq;
-                on_event(&ev);
-                if let EventKind::Status { status } = ev.kind
-                    && status.is_settled()
-                {
+            if recover {
+                let status = self.sync_follow(id, &mut log).await?;
+                if status.is_settled() {
                     return Ok(status);
                 }
             }
         }
-        Ok(self.task(id).await?.status)
+        self.sync_follow(id, &mut log).await
+    }
+
+    async fn sync_follow(
+        &self,
+        id: Uuid,
+        log: &mut FollowLog<impl FnMut(&TaskEvent)>,
+    ) -> anyhow::Result<TaskStatus> {
+        log.read(self, id).await?;
+        let status = self.task(id).await?.status;
+        // O fim pode ter sido gravado entre o snapshot do log e a consulta de status.
+        if status.is_settled() {
+            log.read(self, id).await?;
+        }
+        Ok(status)
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum FollowControl {
+    Watching { data: WatchWatermarks },
+    Resync,
+}
+
+#[derive(serde::Deserialize)]
+struct WatchWatermarks {
+    seqs: std::collections::HashMap<Uuid, u64>,
+}
+
+struct FollowLog<F> {
+    last_seq: u64,
+    on_event: F,
+}
+
+impl<F: FnMut(&TaskEvent)> FollowLog<F> {
+    fn emit(&mut self, event: &TaskEvent) {
+        if event.seq > self.last_seq {
+            self.last_seq = event.seq;
+            (self.on_event)(event);
+        }
+    }
+
+    async fn read(&mut self, client: &Client, id: Uuid) -> anyhow::Result<()> {
+        for event in client.events(id, Some(self.last_seq)).await? {
+            self.emit(&event);
+        }
+        Ok(())
     }
 }
 
@@ -749,8 +826,172 @@ fn encode(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use axum::extract::{Query, WebSocketUpgrade, ws};
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    pub(crate) async fn mock_client(app: Router) -> (Client, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::with_token(&listener.local_addr().unwrap().to_string(), av_daemon::TEST_TOKEN);
+        let server = tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
+        (client, server)
+    }
+
+    pub(crate) fn task_fixture(id: Uuid, status: &str) -> Task {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "agent": "codex", "prompt": "p", "cwd": "/p", "status": status,
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null,
+            "exit_code": null, "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        })).unwrap()
+    }
+
+    pub(crate) fn event_fixture(id: Uuid, seq: u64, kind: EventKind) -> TaskEvent {
+        TaskEvent { task_id: id, seq, ts: chrono::Utc::now(), kind }
+    }
+
+    fn message(id: Uuid, seq: u64) -> TaskEvent {
+        event_fixture(id, seq, EventKind::Message { text: format!("linha {seq}") })
+    }
+
+    async fn check_watch(socket: &mut ws::WebSocket, id: Uuid) {
+        let Some(Ok(ws::Message::Text(msg))) = socket.recv().await else { panic!("faltou watch") };
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&msg).unwrap(),
+            serde_json::json!({"kind": "watch", "tasks": [id]}));
+    }
+
+    #[tokio::test]
+    async fn follow_entrega_saida_gravada_entre_historico_e_status() {
+        let id = Uuid::new_v4();
+        let cursors = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/api/ws", get(move |upgrade: WebSocketUpgrade| async move {
+                upgrade.protocols(["av.v1"]).on_upgrade(move |mut socket| async move {
+                    check_watch(&mut socket, id).await;
+                    let _ = socket.recv().await;
+                })
+            }))
+            .route("/api/tasks/{id}", get(move || async move { Json(task_fixture(id, "completed")) }))
+            .route("/api/tasks/{id}/events", get({
+                let cursors = cursors.clone();
+                move |Query(query): Query<HashMap<String, u64>>| {
+                    let cursors = cursors.clone();
+                    async move {
+                        let after = query["after"];
+                        cursors.lock().unwrap().push(after);
+                        Json(if after == 0 {
+                            vec![message(id, 1)]
+                        } else {
+                            vec![message(id, 2), event_fixture(id, 3, EventKind::Status { status: TaskStatus::Completed })]
+                        })
+                    }
+                }
+            }));
+        let (client, server) = mock_client(app).await;
+        let mut seen = Vec::new();
+        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, |event| seen.push(event.seq)))
+            .await.unwrap().unwrap();
+        assert_eq!(status, TaskStatus::Completed);
+        assert_eq!(seen, [1, 2, 3]);
+        assert_eq!(*cursors.lock().unwrap(), [0, 1]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn follow_distingue_watching_de_resync_e_termina_sem_duplicar() {
+        use std::sync::atomic::AtomicUsize;
+        let id = Uuid::new_v4();
+        let cursors = Arc::new(Mutex::new(Vec::new()));
+        let statuses = Arc::new(AtomicUsize::new(0));
+        let app = Router::new()
+            .route("/api/ws", get(move |upgrade: WebSocketUpgrade| async move {
+                upgrade.protocols(["av.v1"]).on_upgrade(move |mut socket| async move {
+                    check_watch(&mut socket, id).await;
+                    let watching = serde_json::json!({"kind": "watching", "data": {"seqs": {(id.to_string()): 1}}});
+                    let duplicate = serde_json::to_value(BusMessage::TaskEvent(message(id, 1))).unwrap();
+                    let live = serde_json::to_value(BusMessage::TaskEvent(message(id, 2))).unwrap();
+                    let other = serde_json::to_value(BusMessage::TaskEvent(message(Uuid::new_v4(), 3))).unwrap();
+                    let gap = serde_json::to_value(BusMessage::TaskEvent(message(id, 4))).unwrap();
+                    let resync = serde_json::json!({"kind": "resync", "data": {"seqs": {}}});
+                    for frame in [watching, duplicate, live.clone(), live, other, gap, resync] {
+                        socket.send(ws::Message::Text(frame.to_string().into())).await.unwrap();
+                    }
+                    // Só o resync informa o fim. A conexão permanece aberta.
+                    let _ = socket.recv().await;
+                })
+            }))
+            .route("/api/tasks/{id}", get(move || {
+                let status = if statuses.fetch_add(1, Ordering::Relaxed) < 2 { "running" } else { "completed" };
+                async move { Json(task_fixture(id, status)) }
+            }))
+            .route("/api/tasks/{id}/events", get({
+                let cursors = cursors.clone();
+                move |Query(query): Query<HashMap<String, u64>>| {
+                    let cursors = cursors.clone();
+                    async move {
+                        let after = query["after"];
+                        cursors.lock().unwrap().push(after);
+                        Json(match after {
+                            0 => vec![message(id, 1)],
+                            2 => vec![message(id, 3), message(id, 4)],
+                            4 => vec![message(id, 5), event_fixture(id, 6, EventKind::Status { status: TaskStatus::Completed })],
+                            _ => vec![],
+                        })
+                    }
+                }
+            }));
+        let (client, server) = mock_client(app).await;
+        let mut seen = Vec::new();
+        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, |event| seen.push(event.seq)))
+            .await.unwrap().unwrap();
+        assert_eq!(status, TaskStatus::Completed);
+        assert_eq!(seen, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(*cursors.lock().unwrap(), [0, 2, 4, 6]);
+        server.abort();
+    }
+
+    #[test]
+    fn follow_le_controles_e_ignora_sequencias_ja_entregues() {
+        let id = Uuid::new_v4();
+        let watching = serde_json::json!({"kind": "watching", "data": {"seqs": {(id.to_string()): 3}}});
+        match serde_json::from_value::<FollowControl>(watching).unwrap() {
+            FollowControl::Watching { data } => assert_eq!(data.seqs[&id], 3),
+            FollowControl::Resync => panic!("watching lido como resync"),
+        }
+        assert!(matches!(
+            serde_json::from_value::<FollowControl>(serde_json::json!({"kind": "resync", "data": {"seqs": {}}})).unwrap(),
+            FollowControl::Resync,
+        ));
+
+        let mut seen = Vec::new();
+        let mut log = FollowLog { last_seq: 0, on_event: |event: &TaskEvent| seen.push(event.seq) };
+        for seq in [1, 2, 1, 2, 3] {
+            log.emit(&message(id, seq));
+        }
+        assert_eq!(seen, [1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn resolve_prefixo_em_daemon_antigo_e_uuid_sem_consulta() {
+        let id = Uuid::parse_str("deadbeef-0000-4000-8000-000000000001").unwrap();
+        let app = Router::new().route("/api/tasks", get(move |Query(q): Query<HashMap<String, String>>| async move {
+            let tasks = if let Some(before) = q.get("before") {
+                assert_eq!(*before, Uuid::from_u128(999).to_string());
+                vec![task_fixture(id, "completed")]
+            } else {
+                (0..1000).map(|i| task_fixture(Uuid::from_u128(i), "completed")).collect()
+            };
+            Json(tasks)
+        }));
+        let (client, server) = mock_client(app).await;
+        assert_eq!(client.resolve("deadbeef").await.unwrap(), id);
+        server.abort();
+        assert_eq!(client.resolve(&id.to_string()).await.unwrap(), id);
+    }
+
 
     #[test]
     fn codifica_a_busca_para_a_url() {

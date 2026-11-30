@@ -21,4 +21,5 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = "1"
 
 [dev-dependencies]
+axum = { version = "0.8", features = ["ws"] }
 tempfile = "3"

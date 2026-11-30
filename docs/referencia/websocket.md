@@ -115,9 +115,11 @@ pedaços. Os de subagentes do Claude Code ficam de fora.
 
 Quando um cliente fica para trás no WebSocket, o daemon descarta o que ele perdeu e manda
 `{"kind":"resync"}` com o último evento gravado de cada tarefa ativa (`data.seqs`). O app relê
-listas e contagens e busca só os eventos que faltam (`GET /api/tasks/{id}/events?after=`), sem baixar
-as conversas de novo. Fora do `resync`, um `task_event` com o `seq` seguinte ao último do cache entra
-direto; se houver um buraco na sequência, o app invalida e relê a lista de eventos daquela tarefa. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
+listas e contagens e busca os eventos de conversa depois do último `seq` em cache
+(`GET /api/tasks/{id}/events?after=`). Ao reconectar, usa a resposta de `watching` para saber quais
+conversas em cache precisam dessa busca. Um `task_event` com o próximo `seq` entra direto. Um salto
+na sequência aciona a mesma busca pelo cursor. Se ela falhar ou devolver uma sequência incompleta,
+o app tenta reler a conversa inteira. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
 
 ## Narração ao vivo

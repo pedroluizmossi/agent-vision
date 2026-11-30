@@ -15,6 +15,11 @@ use crate::store::StoreFilter;
 use super::{Manager, ManagerError, Result};
 
 impl Manager {
+    /// Primeiro ID e número de candidatos entre as tarefas visíveis na lista padrão.
+    pub fn task_prefix_matches(&self, prefix: &str) -> Result<(Option<Uuid>, i64)> {
+        Ok(self.inner.store.task_prefix_matches(prefix)?)
+    }
+
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
     pub fn list_tasks(&self, limit: usize, before: Option<Uuid>, filter: &TaskFilter) -> Result<Vec<Task>> {
         let filter = self.store_filter(filter)?;

@@ -9,8 +9,9 @@ mostram a ajuda de cada comando.
 
 ## Convenções
 
-- **IDs aceitam prefixo.** `av logs 1f81` acha a tarefa cujo id começa com `1f81` (entre as 1000 mais
-  recentes). Prefixo ambíguo é erro; use mais letras.
+- **IDs aceitam prefixo.** `av logs 1f81` procura por esse começo de ID em todas as tarefas da lista
+  padrão. Se houver mais de uma correspondência, use um prefixo mais longo. Chats do painel podem ser
+  acessados pelo UUID completo.
 - **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, ou só o número (minutos). Entre 1 segundo e
   24 horas.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`.
