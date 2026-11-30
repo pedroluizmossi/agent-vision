@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, isIdle, type Attachment, type Task } from "@/api";
 import { useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { cx } from "@/lib/cx";
 import { projectOf } from "@/lib/usage";
 import { useFlip } from "@/lib/use-flip";
 import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
@@ -28,6 +29,7 @@ import {
  */
 export function Composer({
   task,
+  columnWidth,
   text,
   setText,
   inputRef,
@@ -37,6 +39,7 @@ export function Composer({
   onSend,
 }: {
   task: Task;
+  columnWidth?: number;
   text: string;
   setText: (text: string) => void;
   inputRef?: React.Ref<HTMLTextAreaElement>;
@@ -102,7 +105,8 @@ export function Composer({
 
   return (
     <form
-      className="min-h-0 overflow-y-auto overscroll-y-contain px-4 pt-2 pb-3 md:px-8"
+      className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
+      style={{ width: columnWidth }}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -110,7 +114,7 @@ export function Composer({
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+      <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         <QueueList task={task} />
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>

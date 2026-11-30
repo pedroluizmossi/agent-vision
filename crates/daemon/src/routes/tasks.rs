@@ -19,6 +19,7 @@ use crate::scopes::Caller;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/tasks", get(list_tasks).post(create_task))
+        .route("/api/tasks/resolve/prefix", get(resolve_task_prefix))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/export.csv", get(export_tasks_csv))
         .route("/api/tasks/prune", post(prune_tasks))
@@ -184,6 +185,25 @@ async fn list_tasks(
         blocking(&s.manager, move |m| m.list_tasks_with_meta(limit, q.before, &filter, &meta, client_ref.as_deref()))
             .await,
     )
+}
+
+#[derive(Deserialize)]
+struct PrefixQuery {
+    prefix: String,
+}
+
+async fn resolve_task_prefix(State(s): State<AppState>, Query(q): Query<PrefixQuery>) -> Response {
+    let prefix = q.prefix;
+    let lookup = prefix.clone();
+    let (id, count) = match blocking(&s.manager, move |m| m.task_prefix_matches(&lookup)).await {
+        Ok(matches) => matches,
+        Err(err) => return manager_error(err),
+    };
+    match (id, count) {
+        (Some(id), 1) => Json(id).into_response(),
+        (_, 0) => error(StatusCode::NOT_FOUND, &format!("nenhuma tarefa com id começando por `{prefix}`")),
+        _ => error(StatusCode::CONFLICT, &format!("prefixo `{prefix}` é ambíguo ({count} tarefas)")),
+    }
 }
 
 #[derive(Deserialize)]

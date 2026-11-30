@@ -66,6 +66,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
 | `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |
 | `journal_changed` | `{target, level}` | O [diário](../guias/app/diario.md) de uma origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`) ganhou ou perdeu uma entrada do nível `level`. O cliente relê o diário dela. |
 | `job_changed` | um [job](api-rest.md#jobs) | Um job começou, andou (no máximo a cada 400 ms), recebeu pedido de cancelamento ou terminou. Vai só a quem alcança o job: os de hoje são só do token mestre. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |
@@ -114,9 +115,11 @@ pedaços. Os de subagentes do Claude Code ficam de fora.
 
 Quando um cliente fica para trás no WebSocket, o daemon descarta o que ele perdeu e manda
 `{"kind":"resync"}` com o último evento gravado de cada tarefa ativa (`data.seqs`). O app relê
-listas e contagens e busca só os eventos que faltam (`GET /api/tasks/{id}/events?after=`), sem baixar
-as conversas de novo. Fora do `resync`, um `task_event` com o `seq` seguinte ao último do cache entra
-direto; se houver um buraco na sequência, o app invalida e relê a lista de eventos daquela tarefa. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
+listas e contagens e busca os eventos de conversa depois do último `seq` em cache
+(`GET /api/tasks/{id}/events?after=`). Ao reconectar, usa a resposta de `watching` para saber quais
+conversas em cache precisam dessa busca. Um `task_event` com o próximo `seq` entra direto. Um salto
+na sequência aciona a mesma busca pelo cursor. Se ela falhar ou devolver uma sequência incompleta,
+o app tenta reler a conversa inteira. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
 
 ## Narração ao vivo

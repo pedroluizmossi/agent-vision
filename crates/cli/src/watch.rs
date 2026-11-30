@@ -5,7 +5,7 @@ use std::io::{IsTerminal, Write};
 use std::time::Duration;
 
 use anyhow::bail;
-use av_core::{BusMessage, Task, TaskStatus};
+use av_core::{BusMessage, Task, TaskEvent, TaskStatus};
 use chrono::Utc;
 use futures_util::StreamExt;
 use uuid::Uuid;
@@ -20,6 +20,23 @@ enum Mode {
     Screen,
     Lines,
     Json,
+}
+
+const ACTIVITY_TAIL: usize = 200;
+
+fn latest_activity(events: &[TaskEvent]) -> Option<String> {
+    events.iter().rev().find_map(|event| render::activity(&event.kind))
+}
+
+async fn load_activity(client: &Client, id: Uuid) -> Option<String> {
+    if let Ok(tail) = client.tail_events(id, ACTIVITY_TAIL).await {
+        let activity = latest_activity(&tail);
+        if activity.is_some() || tail.len() < ACTIVITY_TAIL {
+            return activity;
+        }
+    }
+    // A atividade pode ser anterior à cauda, ou o daemon pode não oferecer a cauda.
+    latest_activity(&client.events(id, None).await.ok()?)
 }
 
 struct Watch {
@@ -88,11 +105,12 @@ impl Watch {
     async fn load(&mut self, client: &Client) -> anyhow::Result<()> {
         let tasks = client.tasks(if self.all { self.limit } else { 1000 }).await?;
         for task in tasks {
-            if !task.status.is_idle() && !self.activity.contains_key(&task.id) {
-                let events = client.events(task.id, None).await.unwrap_or_default();
-                if let Some(a) = events.iter().rev().find_map(|ev| render::activity(&ev.kind)) {
-                    self.activity.insert(task.id, a);
-                }
+            if self.mode == Mode::Screen
+                && !task.status.is_idle()
+                && !self.activity.contains_key(&task.id)
+                && let Some(activity) = load_activity(client, task.id).await
+            {
+                self.activity.insert(task.id, activity);
             }
             self.tasks.insert(task.id, task);
         }
@@ -143,7 +161,7 @@ impl Watch {
                 self.tasks.insert(task.id, task);
                 self.forget_old();
             }
-            BusMessage::TaskEvent(ev) => {
+            BusMessage::TaskEvent(ev) if self.mode == Mode::Screen => {
                 if let Some(a) = render::activity(&ev.kind) {
                     self.activity.insert(ev.task_id, a);
                 }
@@ -171,5 +189,56 @@ impl Watch {
         for (_, id) in done.into_iter().take(extra) {
             self.tasks.remove(&id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::tests::{event_fixture, mock_client, task_fixture};
+    use av_core::EventKind;
+    use axum::{Json, Router, extract::RawQuery, routing::get};
+    use std::sync::{Arc, Mutex};
+
+    #[tokio::test]
+    async fn watch_so_busca_atividade_na_tela_e_recua_quando_a_cauda_esta_cheia() {
+        let id = Uuid::new_v4();
+        let queries = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/api/tasks", get(move || async move { Json(vec![task_fixture(id, "running")]) }))
+            .route("/api/tasks/{id}/events", get({
+                let queries = queries.clone();
+                move |RawQuery(query): RawQuery| {
+                    let queries = queries.clone();
+                    async move {
+                        let mut queries = queries.lock().unwrap();
+                        queries.push(query.clone());
+                        let kind = |text: &str| EventKind::Message { text: text.into() };
+                        let events = match (query.is_some(), queries.len()) {
+                            (true, 1) => vec![event_fixture(id, 1, kind("atividade recente"))],
+                            (true, _) => (2..=ACTIVITY_TAIL as u64 + 1)
+                                .map(|seq| event_fixture(id, seq, EventKind::Status { status: TaskStatus::Running }))
+                                .collect(),
+                            (false, _) => vec![event_fixture(id, 1, kind("atividade antiga"))],
+                        };
+                        Json(events)
+                    }
+                }
+            }));
+        let (client, server) = mock_client(app).await;
+        for (mode, expected) in [
+            (Mode::Json, None),
+            (Mode::Lines, None),
+            (Mode::Screen, Some("atividade recente")),
+            (Mode::Screen, Some("atividade antiga")),
+        ] {
+            let mut watch = Watch { all: false, limit: 20, mode, tasks: HashMap::new(), activity: HashMap::new() };
+            watch.load(&client).await.unwrap();
+            assert_eq!(watch.shown().iter().map(|task| task.id).collect::<Vec<_>>(), [id]);
+            assert_eq!(watch.activity.get(&id).map(String::as_str), expected);
+        }
+        let tail = Some(format!("tail={ACTIVITY_TAIL}"));
+        assert_eq!(*queries.lock().unwrap(), [tail.clone(), tail, None]);
+        server.abort();
     }
 }

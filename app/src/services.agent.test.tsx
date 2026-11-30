@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -6,7 +6,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Service } from "@/api";
 import { createAppRouter } from "@/router";
 import { serviceInput } from "@/components/ServiceDialog";
-import { serviceControls } from "@/lib/services";
+import { useDaemonSync } from "@/lib/daemon";
+import {
+  serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
+  useServiceSuggestions, useUpdateService,
+} from "@/lib/services";
 import { loadUserSettings } from "@/lib/user-settings";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -77,6 +81,87 @@ function renderApp() {
 }
 
 const panel = async () => within(await screen.findByRole("region", { name: "Serviços" }));
+
+test("cadastros atualizam as sugestões só do projeto do serviço", async () => {
+  let registered = [service({})];
+  vi.spyOn(api, "services").mockImplementation(async () => registered);
+  vi.spyOn(api, "createService").mockImplementation(async () => {
+    const created = service({ id: "s2" });
+    registered = [...registered, created];
+    return created;
+  });
+  vi.spyOn(api, "updateService").mockImplementation(async () => {
+    const edited = { ...registered[0], command: "novo comando" };
+    registered = [edited, registered[1]];
+    return edited;
+  });
+  vi.spyOn(api, "deleteService").mockImplementation(async () => {
+    registered = registered.filter((s) => s.id !== "s1");
+  });
+  const client = new QueryClient();
+  const { result } = renderHook(() => ({
+    first: useServiceSuggestions("p1"),
+    second: useServiceSuggestions("p2"),
+    services: useServices(),
+    create: useCreateService(),
+    update: useUpdateService(),
+    remove: useDeleteService(),
+  }), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect([result.current.first, result.current.second, result.current.services].every((q) => q.isSuccess)).toBe(true));
+  vi.mocked(api.serviceSuggestions).mockClear();
+  const input = { name: "API", command: "novo comando", cwd: "api", env: {} };
+  await act(async () => { await result.current.create.mutateAsync({ projectId: "p1", input }); });
+  await act(async () => { await result.current.update.mutateAsync({ id: "s1", input }); });
+  await act(async () => { await result.current.remove.mutateAsync({ id: "s1", project_id: "p1" }); });
+  expect(api.serviceSuggestions).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(api.serviceSuggestions).mock.calls).toEqual([["p1"], ["p1"], ["p1"]]);
+  await waitFor(() => expect(result.current.services.data).toEqual(registered));
+});
+
+test("a execução atualiza o estado e só o aviso de fim da preparação relê sugestões", async () => {
+  let current = service({ prepare: { command: "gerar", cwd: "", every_start: true } });
+  vi.spyOn(api, "services").mockImplementation(async () => [current]);
+  for (const [method, status] of [
+    ["startService", "starting"], ["restartService", "starting"], ["stopService", "stopped"],
+    ["prepareService", "preparing"],
+  ] as const) {
+    vi.spyOn(api, method).mockImplementation(async () => (current = { ...current, status }));
+  }
+  let socket: { onmessage?: (msg: { data: string }) => void };
+  vi.stubGlobal("WebSocket", class {
+    constructor() { socket = this; }
+    onmessage?: (msg: { data: string }) => void;
+    close() {}
+  });
+  const client = new QueryClient();
+  const { result } = renderHook(() => {
+    useDaemonSync();
+    return {
+      first: useServiceSuggestions("p1"),
+      second: useServiceSuggestions("p2"),
+      services: useServices(),
+      run: useServiceAction(),
+    };
+  }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect([result.current.first, result.current.second, result.current.services].every((q) => q.isSuccess)).toBe(true));
+  vi.mocked(api.serviceSuggestions).mockClear();
+  for (const action of ["start", "restart", "stop", "prepare"] as const) {
+    await act(async () => { await result.current.run.mutateAsync({ id: "s1", action }); });
+    await waitFor(() => expect(result.current.services.data?.[0].status).toBe(current.status));
+  }
+  expect(api.serviceSuggestions).not.toHaveBeenCalled();
+  current = { ...current, status: "exited" };
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "services_changed" }) }));
+  await waitFor(() => expect(result.current.services.data?.[0].status).toBe("exited"));
+  expect(api.serviceSuggestions).not.toHaveBeenCalled();
+  vi.mocked(api.serviceSuggestions).mockResolvedValueOnce([suggestion]);
+  act(() => socket.onmessage?.({
+    data: JSON.stringify({ kind: "service_suggestions_changed", data: { project_id: "p1" } }),
+  }));
+  await waitFor(() => expect(result.current.first.data).toEqual([suggestion]));
+  expect(result.current.second.data).toEqual([]);
+  expect(vi.mocked(api.serviceSuggestions).mock.calls).toEqual([["p1"]]);
+});
 
 test("sem serviços, a janela chama para criar o primeiro", async () => {
   vi.spyOn(api, "services").mockResolvedValue([]);

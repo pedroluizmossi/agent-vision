@@ -742,6 +742,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resolve_prefixo_acima_de_mil_tarefas_com_visibilidade_e_escopo() {
+        let store = av_core::Store::in_memory().unwrap();
+        let antigo = uuid::Uuid::parse_str("deadbeef-aaaa-4000-8000-000000000001").unwrap();
+        let recente = uuid::Uuid::parse_str("deadbeef-bbbb-4000-8000-000000000002").unwrap();
+        let chat = uuid::Uuid::parse_str("deadbeef-aaaa-4000-8000-000000000003").unwrap();
+        let save = |id, created_at, chat| {
+            let task = serde_json::from_value(json!({
+                "id": id, "agent": "codex", "prompt": "p", "cwd": "/p", "status": "completed",
+                "created_at": created_at, "started_at": null, "finished_at": null,
+                "exit_code": null, "session_id": null, "cost_usd": null, "summary": null,
+                "retry_of": null, "chat": chat,
+            })).unwrap();
+            store.save_task(&task).unwrap();
+        };
+        let dia_antigo = "2026-11-24T10:00:00Z";
+        let dia_recente = "2026-11-25T10:00:00Z";
+        for id in 0..1000 {
+            save(uuid::Uuid::from_u128(id), dia_recente, false);
+        }
+        save(recente, dia_recente, false);
+        save(antigo, dia_antigo, false);
+        save(chat, dia_antigo, true);
+        let app = router(Manager::new(store).unwrap(), &Config::for_tests());
+        let (_, reader) = call(&app, Method::POST, "/api/tokens", Some(json!({
+            "name": "leitor", "scopes": ["tasks:read"],
+        }))).await;
+        let (_, stats) = call(&app, Method::POST, "/api/tokens", Some(json!({
+            "name": "estatísticas", "scopes": ["stats:read"],
+        }))).await;
+        let reader = reader["token"].as_str().unwrap();
+
+        const PREFIXO: &str = "/api/tasks/resolve/prefix?prefix=";
+        let lookup = |prefix: &str| {
+            let uri = format!("{PREFIXO}{prefix}");
+            let app = &app;
+            async move { call_with(app, Method::GET, &uri, None, Some(reader)).await }
+        };
+        assert_eq!(lookup("DEADBEEF-AAAA").await, (StatusCode::OK, json!(antigo)));
+        assert_eq!(lookup("deadbeef").await, (StatusCode::CONFLICT, json!({
+            "error": "prefixo `deadbeef` é ambíguo (2 tarefas)",
+        })));
+        assert_eq!(lookup("ffff").await, (StatusCode::NOT_FOUND, json!({
+            "error": "nenhuma tarefa com id começando por `ffff`",
+        })));
+        assert_eq!(call_with(
+            &app, Method::GET, &format!("{PREFIXO}deadbeef"), None, stats["token"].as_str(),
+        ).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn hooks_de_sessao_atualizam_o_mural_das_tres_clis() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("projeto");
@@ -2142,6 +2192,19 @@ JSON
     #[cfg(unix)]
     #[tokio::test]
     async fn preparacao_roda_antes_no_mesmo_pty_e_falha_impede_o_principal() {
+        async fn aviso_de_sugestoes(rx: &mut tokio::sync::broadcast::Receiver<av_core::BusMessage>, id: &str) {
+            let project_id = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    if let av_core::BusMessage::ServiceSuggestionsChanged { project_id } = rx.recv().await.unwrap() {
+                        return project_id;
+                    }
+                }
+            })
+            .await
+            .expect("a preparação deve avisar quando termina");
+            assert_eq!(project_id.to_string(), id);
+        }
+
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("projeto com espaço");
         std::fs::create_dir_all(project.join("gera dor")).unwrap();
@@ -2178,9 +2241,14 @@ JSON
             "prepare": { "command": "sleep 1; echo \"preparo:$FOO\"; pwd; echo gerado > marca.txt", "cwd": "gera dor" }
         }))
         .await;
+        let mut rx = manager.subscribe();
         let (status, started) = action(&id, "start").await;
         assert_eq!((status, &started["status"]), (StatusCode::OK, &json!("preparing")), "{started}");
         assert!(started["pid"].is_number());
+        while let Ok(msg) = rx.try_recv() {
+            assert!(!matches!(msg, av_core::BusMessage::ServiceSuggestionsChanged { .. }));
+        }
+        aviso_de_sugestoes(&mut rx, &project_id).await;
         let done = wait_service(&app, &id, "exited").await;
         assert_eq!(done["exit_code"], 4);
         let out = scrollback(&id);
@@ -2196,6 +2264,7 @@ JSON
         }))
         .await;
         action(&falha, "start").await;
+        aviso_de_sugestoes(&mut rx, &project_id).await;
         let done = wait_service(&app, &falha, "exited").await;
         assert_eq!(done["exit_code"], 7);
         assert!(!project.join("rodou.txt").exists());
@@ -2208,6 +2277,7 @@ JSON
         .await;
         let (status, body) = action(&so, "prepare").await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        aviso_de_sugestoes(&mut rx, &project_id).await;
         assert_eq!(wait_service(&app, &so, "exited").await["exit_code"], 0);
         assert!(!project.join("principal.txt").exists());
         // Sem `every_start`, a preparação que já deu certo não roda de novo no start.
@@ -2233,6 +2303,7 @@ JSON
         assert_eq!((status, &stopped["status"], &stopped["pid"]), (StatusCode::OK, &json!("stopped"), &json!(null)));
         assert!(!alive(child));
         assert!(!project.join("lento.txt").exists());
+        aviso_de_sugestoes(&mut rx, &project_id).await;
 
         // Preparação que dá certo leva o serviço adiante: `starting` e depois `running`.
         let sobe = create(json!({ "name": "Sobe", "command": "sleep 300", "prepare": { "command": "true" } })).await;

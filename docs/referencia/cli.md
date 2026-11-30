@@ -2,7 +2,7 @@
 
 <!-- Arquivo gerado: não edite à mão. -->
 
-> **Página gerada** a partir da definição da CLI (clap, `crates/cli/src/main.rs`) pelo teste `docs::referencia_da_cli_em_dia` do crate `av`. Para mudar um texto, mude o `about` ou o `help` no código e regenere com `cargo test -p av referencia_da_cli`; o CI falha se o arquivo commitado ficar diferente.
+> **Página gerada** a partir da definição da CLI (clap, `crates/cli/src/main.rs`) pelo teste `docs::referencia_da_cli_em_dia` do crate `av`. Para mudar um texto, mude o `about` ou o `help` no código e regenere com `UPDATE_REFERENCE_DOCS=1 cargo test -p av referencia_da_cli_em_dia`; o CI falha se o arquivo commitado ficar diferente.
 
 Todos os comandos, argumentos e opções da `av`. Para os fluxos de uso, veja o [guia da CLI](../guias/cli.md). Todo comando aceita `-h`/`--help`, e `av --version` mostra a versão. Onde o comando pede o id de uma tarefa, vale também o começo dele (prefixo).
 

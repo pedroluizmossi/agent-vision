@@ -287,6 +287,7 @@ dependencies = [
  "anyhow",
  "av-core",
  "av-daemon",
+ "axum",
  "chrono",
  "clap",
  "futures-util",

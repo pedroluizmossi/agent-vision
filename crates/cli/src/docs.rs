@@ -1,8 +1,7 @@
 //! Gera `docs/referencia/cli.md` a partir da definição do clap (`Cli::command()`).
 //!
-//! Mesma convenção dos tipos do TypeScript: o `cargo test` regrava o arquivo e o CI falha se o
-//! arquivo commitado ficar diferente. Os textos vêm dos `about` e `help` do código; para mudar a
-//! página, mude o código e rode `cargo test -p av referencia_da_cli`.
+//! O teste só confere o arquivo. Os textos vêm dos `about` e `help` do código; para regerar a
+//! página, rode `UPDATE_REFERENCE_DOCS=1 cargo test -p av referencia_da_cli_em_dia`.
 
 use std::fmt::Write;
 
@@ -12,7 +11,7 @@ use crate::Cli;
 
 const AVISO: &str = "<!-- Arquivo gerado: não edite à mão. -->\n\n> **Página gerada** a partir da definição da CLI \
 (clap, `crates/cli/src/main.rs`) pelo teste `docs::referencia_da_cli_em_dia` do crate `av`. Para mudar um texto, \
-mude o `about` ou o `help` no código e regenere com `cargo test -p av referencia_da_cli`; o CI falha se o \
+mude o `about` ou o `help` no código e regenere com `UPDATE_REFERENCE_DOCS=1 cargo test -p av referencia_da_cli_em_dia`; o CI falha se o \
 arquivo commitado ficar diferente.\n";
 
 /// A página inteira, em Markdown.
@@ -216,12 +215,19 @@ mod tests {
 
     #[test]
     fn referencia_da_cli_em_dia() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/referencia/cli.md");
+        let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
+        let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/cli.md");
         let page = render();
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(page.as_str()) {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, page).unwrap();
+        if std::fs::read_to_string(&path).ok().as_deref() == Some(page.as_str()) {
+            return;
         }
+        assert_eq!(
+            std::env::var("UPDATE_REFERENCE_DOCS").as_deref(),
+            Ok("1"),
+            "docs/referencia/cli.md está desatualizado. Rode `UPDATE_REFERENCE_DOCS=1 cargo test -p av referencia_da_cli_em_dia`."
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, page).unwrap();
     }
 
     #[test]

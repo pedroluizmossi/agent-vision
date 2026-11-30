@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
-import { periodRange } from "@/lib/daily-summary";
+import * as summaries from "@/lib/daily-summary";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -15,8 +15,8 @@ afterEach(() => {
 
 test("períodos do resumo usam o dia local", () => {
   const now = new Date(2026, 10, 24, 15, 0);
-  expect(periodRange("yesterday", now).map((d) => d.getDate())).toEqual([23, 24]);
-  expect(periodRange("week", now)[0].getDate()).toBe(18);
+  expect(summaries.periodRange("yesterday", now).map((d) => d.getDate())).toEqual([23, 24]);
+  expect(summaries.periodRange("week", now)[0].getDate()).toBe(18);
 });
 
 test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
@@ -49,9 +49,14 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const summary = vi.spyOn(summaries, "dailySummary");
+  const notes = vi.spyOn(summaries, "releaseNotes");
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Resumo" }));
+  const trigger = await screen.findByRole("button", { name: "Resumo" });
+  expect(summary).not.toHaveBeenCalled();
+  expect(notes).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "O que os agents fizeram" }));
   const preview = dialog.getByLabelText("Prévia do resumo");
   await waitFor(() => expect(preview.textContent).toContain("### meu app"));
@@ -59,6 +64,8 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   expect(text).toContain("3 tarefas, 2 concluídas, 1 com falha, US$ 3,50.");
   expect(text).toContain("- [x] migrar o banco — Codex: Migração aplicada.");
   expect(text).toContain("### Fora de projetos\n\n- [ ] corrigir o login — Codex _(Falhou)_");
+  expect(text.indexOf("### Fora de projetos")).toBeLessThan(text.indexOf("### meu app"));
+  expect(text.indexOf("- [x] migrar o banco")).toBeLessThan(text.indexOf("- [x] trocar o hash"));
   expect(text).not.toContain("subtarefa");
   expect(text).not.toContain("antiga");
   fireEvent.click(dialog.getByRole("button", { name: "Copiar Markdown" }));
@@ -69,4 +76,17 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   expect(preview.textContent).not.toContain("migrar o banco");
   fireEvent.click(dialog.getByRole("radio", { name: "Ontem" }));
   await waitFor(() => expect(preview.textContent).toContain("Nenhuma tarefa foi mesclada neste período."));
+  fireEvent.click(dialog.getByRole("button", { name: "Fechar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  summary.mockClear();
+  notes.mockClear();
+  await act(() => client.invalidateQueries());
+  expect(summary).not.toHaveBeenCalled();
+  expect(notes).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  const reopened = within(await screen.findByRole("dialog", { name: "O que os agents fizeram" }));
+  expect(reopened.getByRole("radio", { name: "Notas de versão" }).getAttribute("aria-checked")).toBe("true");
+  expect(reopened.getByRole("radio", { name: "Ontem" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(reopened.getByRole("button", { name: "Copiar Markdown" }));
+  await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(reopened.getByLabelText("Prévia do resumo").textContent));
 });
