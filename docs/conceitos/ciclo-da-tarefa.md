@@ -107,7 +107,8 @@ repetição diária, revisão automática e subtarefas nascem sem ele.
 
 ## Esperas antes de abrir a CLI
 
-Depois de criada, a tarefa passa por quatro esperas, nesta ordem. Cada uma grava o motivo em `waiting`.
+Depois de criada, a tarefa do usuário passa por quatro esperas, nesta ordem. A subtarefa tem ainda uma quinta, a
+[fila de subtarefas](#fila-de-subtarefas). Cada uma grava o motivo em `waiting`.
 
 ```mermaid
 flowchart LR

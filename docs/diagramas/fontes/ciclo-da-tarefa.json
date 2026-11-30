@@ -46,7 +46,7 @@
       "id": "fila",
       "type": "waiting",
       "label": "Na fila",
-      "sublabel": "quatro esperas",
+      "sublabel": "cinco esperas",
       "tag": "queued",
       "sources": [
         {
@@ -426,7 +426,7 @@
   "cards": [
     {
       "dot": "amber",
-      "title": "Na fila: as quatro esperas",
+      "title": "Na fila: as cinco esperas",
       "items": [
         "Horário, dependência, pausa e vaga são o mesmo estado queued; o motivo fica em Task.waiting (WaitReason) e é limpo quando a CLI abre",
         "A ordem é fixa: horário, dependência, pausa do projeto, vaga. Uma espera que não se aplica passa direto",
