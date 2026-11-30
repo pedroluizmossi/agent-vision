@@ -9,7 +9,7 @@ aberturas do app.
 - O painel já vem aberto; em **Configurações → Tarefas** dá para fazê-lo começar fechado. O botão ao lado
   dos detalhes abre e fecha.
 - Fica ao lado da conversa quando há largura e abaixo dela quando não há. Arraste a divisória para mudar o
-  tamanho, que fica guardado.
+  tamanho, que fica guardado. A caixa de mensagem segue a largura da coluna da conversa.
 - **Nesta tarefa** mostra o diff entre a worktree e o commit de partida, com atualização enquanto o painel
   está aberto.
 - Em **Todos**, expanda a árvore para abrir um arquivo.

@@ -96,6 +96,35 @@ function renderTask(task: Task) {
 
 const field = () => screen.getByRole("textbox", { name: "Continuar a conversa" }) as HTMLTextAreaElement;
 
+test("acompanha a largura da conversa ao abrir e fechar Arquivos e mantém o campo e o rascunho", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  let width = 960;
+  const measure = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.matches('[data-slot="scroll-area-viewport"]') && this.querySelector("h2")?.textContent === "Conversa") {
+      return new DOMRect(0, 0, width, 400);
+    }
+    return measure.call(this);
+  });
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  const input = field();
+  const files = screen.getByRole("button", { name: "Arquivos" });
+  expect(input.form?.style.width).toBe("960px");
+  fireEvent.input(input, { target: { value: "rascunho" } });
+
+  width = 680;
+  fireEvent.click(files);
+  expect(input.form?.style.width).toBe("680px");
+  expect(field()).toBe(input);
+  expect(input.value).toBe("rascunho");
+
+  width = 960;
+  fireEvent.click(files);
+  expect(input.form?.style.width).toBe("960px");
+  expect(field()).toBe(input);
+});
+
 test("o texto continua no campo quando o envio é recusado", async () => {
   renderTask(base);
   await screen.findByText("Há um arquivo.", { selector: "p" });
