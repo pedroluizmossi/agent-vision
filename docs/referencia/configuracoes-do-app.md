@@ -25,7 +25,7 @@ cliente.
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Idioma** | Inglês, Português (Brasil), Sistema | Inglês | idioma da interface; **Sistema** segue o idioma do navegador (português se for `pt*`, senão inglês) |
-| **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas rodando e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
+| **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
 | **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
