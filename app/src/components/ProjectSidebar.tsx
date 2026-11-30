@@ -413,8 +413,11 @@ function ProjectGroup({
         </MenuContent>
       </Menu>
       {project && <RemoveProjectDialog project={project} open={confirmRemove} onOpenChange={setConfirmRemove} />}
-      <CollapsiblePanel className="space-y-2 px-2 pb-2">
-        <GroupItems group={group} filtered={filtered} label={project ? name : cwd} />
+      {/* O padding fica dentro: na caixa animada, ele seria o piso da altura e o cartão daria um pulo no fim. */}
+      <CollapsiblePanel>
+        <div className="space-y-2 px-2 pb-2">
+          <GroupItems group={group} filtered={filtered} label={project ? name : cwd} />
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -523,7 +526,9 @@ function Section({ title, stateKey, reveal, children }: { title: string; stateKe
         <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="space-y-2 pt-2">{children}</CollapsiblePanel>
+      <CollapsiblePanel>
+        <div className="space-y-2 pt-2">{children}</div>
+      </CollapsiblePanel>
     </Collapsible>
   );
 }
