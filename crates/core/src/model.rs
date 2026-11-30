@@ -1222,6 +1222,52 @@ pub enum DeliveryState {
     Dropped,
 }
 
+/// Por que uma entrega foi retida ou descartada, ou a subtarefa dela não tem resultado. O que o código decide
+/// sai daqui, nunca do texto em `reason`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryReason {
+    /// Quem invocou falhou. Só esta volta sozinha, no fim do próximo turno bom dele.
+    ParentFailed,
+    ParentCancelled,
+    /// Quem invocou não registrou sessão.
+    NoSession,
+    /// Quem invocou chegou ao teto de custo.
+    CostLimit,
+    /// A worktree de quem invocou foi encerrada.
+    WorktreeClosed,
+    /// A CLI de quem invocou não foi encontrada.
+    CliMissing,
+    ChildDeleted,
+    /// Quem invocou mandou outra instrução à subtarefa.
+    Superseded,
+    /// Parada junto com as outras, com quem invocou já assentado.
+    StoppedTogether,
+    CancelledByParent,
+    /// O texto em `reason` diz qual foi.
+    Other,
+}
+
+impl DeliveryReason {
+    /// O valor da coluna `reason_code`, igual ao do JSON.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ParentFailed => "parent_failed",
+            Self::ParentCancelled => "parent_cancelled",
+            Self::NoSession => "no_session",
+            Self::CostLimit => "cost_limit",
+            Self::WorktreeClosed => "worktree_closed",
+            Self::CliMissing => "cli_missing",
+            Self::ChildDeleted => "child_deleted",
+            Self::Superseded => "superseded",
+            Self::StoppedTogether => "stopped_together",
+            Self::CancelledByParent => "cancelled_by_parent",
+            Self::Other => "other",
+        }
+    }
+}
+
 /// O resultado de uma invocação de subtarefa (`delegate` ou `send`), a caminho de quem a invocou.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -1232,7 +1278,9 @@ pub struct Delivery {
     /// O turno da subtarefa que a invocação abriu.
     pub child_turn: u32,
     pub state: DeliveryState,
+    /// O motivo em texto, para quem lê.
     pub reason: Option<String>,
+    pub reason_code: Option<DeliveryReason>,
     /// O turno do pai que a levou.
     pub sent_turn: Option<u32>,
     /// O usuário cancelou a subtarefa (e não um teto ou uma dependência).

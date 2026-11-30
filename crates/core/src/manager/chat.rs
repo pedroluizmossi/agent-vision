@@ -24,7 +24,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::adapters::Turn;
-use crate::model::{Attachment, Autonomy, BusMessage, QueuedMessage, Task, TaskStatus, WorktreeState};
+use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, QueuedMessage, Task, TaskStatus, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
@@ -316,12 +316,13 @@ impl Manager {
         let _work_claim = self.work_for_execution(id)?.map(|work| self.inner.claims.lock(work));
         self.ensure_work_resumable(id)?;
         if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
-            return Err(ManagerError::Invalid(
+            return Err(ManagerError::Refused(
+                DeliveryReason::WorktreeClosed,
                 "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),
             ));
         }
         let session = task.session_id.clone().ok_or_else(|| {
-            ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
+            ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into())
         })?;
         if let Some(autonomy) = options.autonomy {
             if let Some(parent) = task.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten())
@@ -346,9 +347,10 @@ impl Manager {
         }
         let program = self.program_for(task.spec.agent)?;
         if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
-            return Err(ManagerError::Invalid(format!(
-                "a tarefa já atingiu o teto de custo de US$ {max:.2}"
-            )));
+            return Err(ManagerError::Refused(
+                DeliveryReason::CostLimit,
+                format!("a tarefa já atingiu o teto de custo de US$ {max:.2}"),
+            ));
         }
 
         task.status = TaskStatus::Queued;

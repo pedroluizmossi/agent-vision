@@ -439,6 +439,7 @@ async fn parar_tudo_alcanca_as_filhas_de_um_pai_que_falhou() {
     assert!(s.mgr.get_task(b).unwrap().started_at.is_none(), "a da fila não chegou a abrir");
     // O resultado da que terminou antes continua esperando o pai; as que pararam não voltam.
     assert_eq!(s.states(parent.id), [(done, Held), (a, Dropped), (b, Dropped)]);
+    assert_eq!(s.mgr.deliveries(parent.id).unwrap()[1].reason_code, Some(av_core::DeliveryReason::StoppedTogether));
     assert_eq!(s.mgr.cancel_all(None).unwrap(), 0);
     s.go("siga");
     s.mgr.send_message(parent.id, "siga".into()).unwrap();

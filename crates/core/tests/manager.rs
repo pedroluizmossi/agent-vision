@@ -611,7 +611,7 @@ async fn send_message_requires_idle_task_with_session() {
     wait_terminal(&no_session, t.id).await;
     assert!(matches!(
         no_session.send_message(t.id, "oi".into()),
-        Err(av_core::ManagerError::Invalid(_))
+        Err(av_core::ManagerError::Refused(av_core::model::DeliveryReason::NoSession, _))
     ));
 }
 
@@ -765,7 +765,10 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
     // O diff continua disponível depois do merge.
     assert_eq!(mgr.task_review(task.id).await.unwrap().files.len(), 1);
     // Sem a worktree não há onde retomar a sessão, nem o que mesclar de novo.
-    assert!(matches!(mgr.send_message(task.id, "mais".into()), Err(av_core::ManagerError::Invalid(_))));
+    assert!(matches!(
+        mgr.send_message(task.id, "mais".into()),
+        Err(av_core::ManagerError::Refused(av_core::model::DeliveryReason::WorktreeClosed, _))
+    ));
     assert!(matches!(mgr.merge_worktree(task.id).await, Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_dir_all(project).unwrap();
 }

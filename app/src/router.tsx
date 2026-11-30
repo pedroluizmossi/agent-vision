@@ -15,7 +15,7 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
-import { DAEMON_ADDR } from "@/api";
+import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -133,6 +133,10 @@ function AppShell() {
   useShortcutDispatcher();
   const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
   const failed = counts?.failed ?? 0;
+  const ongoingHint = (["waiting", "blocked"] as const)
+    .filter((status) => counts?.[status])
+    .map((status) => t(`task.tree.count.${status}`, { count: counts?.[status] }))
+    .join(" · ");
 
   return (
     <div className="relative flex h-dvh flex-col overflow-clip">
@@ -172,7 +176,12 @@ function AppShell() {
           </Button>
         </nav>
         <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
-          <Stat value={counts?.running ?? 0} label={t("router.running")} className="text-running" />
+          <Stat
+            value={ongoingCount(counts)}
+            label={t("router.running")}
+            className="text-running"
+            title={ongoingHint || undefined}
+          />
           <Stat value={completed} label={t("router.completed", { count: completed })} className="text-completed" />
           <Stat value={failed} label={t("router.failed", { count: failed })} className="text-failed" />
           {settings.showCostToday && <CostToday />}
@@ -270,9 +279,9 @@ function CostToday() {
   );
 }
 
-function Stat({ value, label, className }: { value: number; label: string; className: string }) {
+function Stat({ value, label, className, title }: { value: number; label: string; className: string; title?: string }) {
   return (
-    <span>
+    <span title={title}>
       <strong className={cx("font-semibold tabular-nums", className)}>
         {value.toLocaleString(i18n.resolvedLanguage)}
       </strong>{" "}{label}

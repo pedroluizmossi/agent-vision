@@ -181,7 +181,7 @@ test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e 
   ]);
   const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
   const delivery = (id: string, state: Delivery["state"]): Delivery =>
-    ({ id, parent: waiting.id, child: child.id, child_turn: 1, state, reason: null, sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" });
+    ({ id, parent: waiting.id, child: child.id, child_turn: 1, state, reason: null, reason_code: null, sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" });
   const deliveries = vi.spyOn(api, "deliveries").mockResolvedValue([delivery("d2", "pending"), delivery("d1", "delivered")]);
   renderAt(waiting.id);
 
@@ -215,11 +215,28 @@ test("entrega retida mostra o motivo e tenta de novo", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([blocked]);
   vi.spyOn(api, "task").mockResolvedValue(blocked);
   vi.spyOn(api, "taskTree").mockResolvedValue([blocked]);
-  const held = { id: "d1", parent: blocked.id, child: child.id, child_turn: 1, state: "held" as const, reason: "a worktree sumiu", sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" };
+  const held = { id: "d1", parent: blocked.id, child: child.id, child_turn: 1, state: "held" as const, reason: "a worktree sumiu", reason_code: null, sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" };
   vi.spyOn(api, "deliveries").mockResolvedValue([held]);
   const retry = vi.spyOn(api, "retryDeliveries").mockResolvedValue([]);
   renderAt(blocked.id);
   expect(await screen.findByText("a worktree sumiu")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith(blocked.id));
+});
+
+test("entrega retida traduz o motivo pelo código; outro código mostra o texto do daemon", async () => {
+  const blocked = { ...root, status: "blocked" as const };
+  vi.spyOn(api, "tasks").mockResolvedValue([blocked]);
+  vi.spyOn(api, "task").mockResolvedValue(blocked);
+  vi.spyOn(api, "taskTree").mockResolvedValue([blocked]);
+  const held = (id: string, reason: string | null, reason_code: Delivery["reason_code"]): Delivery =>
+    ({ id, parent: blocked.id, child: child.id, child_turn: 1, state: "held", reason, reason_code, sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" });
+  vi.spyOn(api, "deliveries").mockResolvedValue([
+    held("d1", "texto cru do daemon", "worktree_closed"),
+    held("d2", "outro texto cru", "worktree_closed"),
+    held("d3", "disco cheio", "other"),
+    held("d4", null, "cost_limit"),
+  ]);
+  renderAt(blocked.id);
+  expect(await screen.findByText("A worktree da tarefa que delegou não está mais aberta. · disco cheio · A tarefa que delegou atingiu o limite de custo.")).toBeTruthy();
 });

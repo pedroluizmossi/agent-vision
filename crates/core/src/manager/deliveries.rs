@@ -9,7 +9,8 @@
 //!   `deliver` são chamados **sem** trava na mão.
 //! - **Ao menos uma vez:** a linha só fica `delivered` quando a CLI escreve o primeiro evento; antes disso o
 //!   daemon que cai a entrega de novo. O texto leva o id da entrega.
-//! - **Nada se perde em silêncio:** o que não dá para entregar fica `held`, com o motivo.
+//! - **Nada se perde em silêncio:** o que não dá para entregar fica `held`, com o motivo em texto e em
+//!   código ([`DeliveryReason`]). Só o código decide; o texto é para quem lê.
 
 use std::time::Duration;
 
@@ -18,14 +19,15 @@ use uuid::Uuid;
 
 use super::chat::TurnOrigin;
 use super::{KeyGuard, Manager, ManagerError, MessageOptions, Result};
-use crate::model::{BusMessage, Delivery, DeliveryItem, Task, TaskStatus, WorktreeState};
-use crate::store::deliveries::PARENT_FAILED;
+use crate::model::{BusMessage, Delivery, DeliveryItem, DeliveryReason, Task, TaskStatus, WorktreeState};
 use crate::store::off_runtime;
 
 /// Entregas que um turno leva de uma vez.
 const PER_TURN: usize = 10;
 /// Caracteres do resumo de cada subtarefa; o texto inteiro sai pela ferramenta `result`.
 const SUMMARY: usize = 1_500;
+
+const PARENT_FAILED: &str = "quem delegou terminou com falha; o próximo turno dele que acabar bem entrega";
 
 /// Quem lê o fim das tarefas que delegou.
 #[derive(Debug, Clone)]
@@ -143,7 +145,7 @@ impl Manager {
                 return Ok(None);
             }
             TaskStatus::Failed if !force => {
-                store.hold_ready(parent, PARENT_FAILED)?;
+                store.hold_ready(parent, DeliveryReason::ParentFailed, PARENT_FAILED)?;
                 return Ok(None);
             }
             _ => {}
@@ -170,7 +172,8 @@ impl Manager {
             Err(ManagerError::Busy(_)) => Ok(None),
             Err(e) => {
                 tracing::warn!(task = %parent, "entrega retida: {e}");
-                store.hold_ready(parent, &e.to_string())?;
+                let code = if let ManagerError::Refused(code, _) = &e { *code } else { DeliveryReason::Other };
+                store.hold_ready(parent, code, &e.to_string())?;
                 self.reassess(task)
             }
         }
@@ -483,6 +486,40 @@ mod tests {
         drop(claim);
         running.await.unwrap();
         assert_eq!(mgr.get_task(parent.id).unwrap().turns, 2);
+    }
+
+    #[tokio::test]
+    async fn retencao_guarda_o_codigo_do_que_impediu_o_turno() {
+        use DeliveryReason::*;
+        for expected in [NoSession, WorktreeClosed, CostLimit, CliMissing] {
+            let mgr = if expected == CliMissing {
+                let bins = HashMap::from([(AgentKind::Codex, PathBuf::from("/nao/existe/codex"))]);
+                Manager::with_limits(Store::in_memory().unwrap(), bins, Default::default()).unwrap()
+            } else {
+                manager()
+            };
+            let (mut parent, mut child) = family(&mgr);
+            match expected {
+                NoSession => parent.session_id = None,
+                WorktreeClosed => {
+                    parent.worktree = serde_json::from_value(serde_json::json!({
+                        "repo": "/r", "name": "x", "path": "/r/wt", "dir": "/tmp", "branch": "av/x", "base": "abc", "state": "discarded"
+                    }))
+                    .unwrap()
+                }
+                CostLimit => parent.spec.max_cost_usd = Some(0.0),
+                _ => {}
+            }
+            mgr.inner.store.save_task_state(&mut parent).unwrap();
+            child.status = TaskStatus::Completed;
+            mgr.inner.store.save_task_state(&mut child).unwrap();
+            mgr.deliver(parent.id);
+            let row = &mgr.deliveries(parent.id).unwrap()[0];
+            assert_eq!((row.state, row.reason_code), (crate::model::DeliveryState::Held, Some(expected)), "{row:?}");
+            assert_eq!(mgr.get_task(parent.id).unwrap().status, TaskStatus::Blocked);
+            // Para quem chama a API, continua o mesmo erro.
+            assert_eq!(mgr.send_message(parent.id, "oi".into()).unwrap_err().code(), "invalid");
+        }
     }
 
     fn with_worktree(mgr: &Manager) -> Task {

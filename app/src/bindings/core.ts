@@ -481,7 +481,11 @@ export type Delivery = { id: string, parent: string, child: string,
 /**
  * O turno da subtarefa que a invocação abriu.
  */
-child_turn: number, state: DeliveryState, reason: string | null, 
+child_turn: number, state: DeliveryState, 
+/**
+ * O motivo em texto, para quem lê.
+ */
+reason: string | null, reason_code: DeliveryReason | null, 
 /**
  * O turno do pai que a levou.
  */
@@ -499,6 +503,12 @@ export type DeliveryItem = { delivery: string, child: string,
  * `None`: a subtarefa foi apagada.
  */
 status: TaskStatus | null, summary: string | null, };
+
+/**
+ * Por que uma entrega foi retida ou descartada, ou a subtarefa dela não tem resultado. O que o código decide
+ * sai daqui, nunca do texto em `reason`.
+ */
+export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session" | "cost_limit" | "worktree_closed" | "cli_missing" | "child_deleted" | "superseded" | "stopped_together" | "cancelled_by_parent" | "other";
 
 /**
  * Onde está a entrega do resultado de uma subtarefa a quem a invocou.

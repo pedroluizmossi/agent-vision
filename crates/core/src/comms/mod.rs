@@ -284,9 +284,32 @@ pub fn sidecar(agent: AgentKind, transcript: &std::path::Path, parent: &str) -> 
     }
 }
 
-/// O aviso de entrega num prompt do usuário da sessão. Quem chama já tirou o que veio de outro agent.
-pub(crate) fn notice(prompt: &str, at: DateTime<Utc>) -> Option<CommsEvent> {
-    prompt.starts_with(DELIVERY_PREFIX).then(|| CommsEvent::Notice { body: clip(prompt.trim_end()), at })
+/// O aviso de entrega, num prompt que o `delivery` da CLI já reconheceu.
+pub(crate) fn notice(prompt: &str, at: DateTime<Utc>) -> CommsEvent {
+    CommsEvent::Notice { body: clip(prompt.trim_end()), at }
+}
+
+/// Reconhece, linha a linha e desde o começo do arquivo, o prompt que é uma entrega de subtarefas do av. É a
+/// regra de crédito dos extratores (o `delivery` de cada CLI), para quem lê a conversa sem extrair comunicação.
+#[derive(Default)]
+pub(crate) struct DeliveryReader {
+    child: bool,
+}
+
+impl DeliveryReader {
+    pub(crate) fn is_delivery(&mut self, agent: AgentKind, row: &Value) -> bool {
+        match agent {
+            AgentKind::ClaudeCode => claude::delivery(row).is_some(),
+            AgentKind::Codex => {
+                self.child |= codex::spawned_by(row).is_some();
+                codex::delivery(row, self.child).is_some()
+            }
+            AgentKind::Omp => {
+                self.child = omp::child_header(row).unwrap_or(self.child);
+                row["type"] == "message" && omp::delivery(&row["message"], self.child).is_some()
+            }
+        }
+    }
 }
 
 /// O texto de um prompt: o próprio `content` ou a primeira parte de texto (tipo `kind`).

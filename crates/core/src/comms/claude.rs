@@ -260,12 +260,12 @@ fn peer(origin: &Value, delivered_at: DateTime<Utc>, read_at: Option<DateTime<Ut
 
 /// A entrega de subtarefas do av, num prompt do usuário da sessão: num subagente, ou vindo de outro agent
 /// (`origin`), o mesmo começo é texto de quem mandou.
-fn delivery(row: &Value, at: DateTime<Utc>) -> Option<CommsEvent> {
+pub(super) fn delivery(row: &Value) -> Option<&str> {
     let origin = &row["origin"]["kind"];
-    if row["isSidechain"] == true || row["isMeta"] == true || !(origin.is_null() || origin == "human") {
+    if row["type"] != "user" || row["isSidechain"] == true || row["isMeta"] == true || !(origin.is_null() || origin == "human") {
         return None;
     }
-    super::notice(super::prompt_text(&row["message"]["content"], "text")?, at)
+    super::prompt_text(&row["message"]["content"], "text").filter(|text| text.starts_with(super::DELIVERY_PREFIX))
 }
 
 /// Lê uma linha do Claude Code e acrescenta em `out` o que ela diz sobre comunicação.
@@ -322,8 +322,8 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
                 let delivered = queued_at(state, message["content"].as_str()).unwrap_or(at);
                 // Chegou como prompt de um turno novo: o modelo lê nesta mesma linha.
                 out.push(peer(origin, delivered, Some(at), None));
-            } else if let Some(notice) = delivery(row, at) {
-                out.push(notice);
+            } else if let Some(prompt) = delivery(row) {
+                out.push(super::notice(prompt, at));
             } else if origin["kind"] != "coordinator" {
                 teammate_messages(&message["content"], at, &state.teammates, out);
             }
