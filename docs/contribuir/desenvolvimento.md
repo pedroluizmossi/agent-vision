@@ -47,6 +47,14 @@ cargo run -p av -- daemon             # daemon em 127.0.0.1:7317
 cd app && pnpm dev                    # UI em http://localhost:1420
 ```
 
+Para o daemon recompilar sozinho ao editar, use o `watchexec` com `--debounce`: sem ele, cada arquivo salvo
+dispara um build. **Cada reinício interrompe as tarefas e os terminais abertos**; pause-o enquanto houver algo
+rodando.
+
+```sh
+watchexec -r --debounce 5sec -e rs,toml -w crates -- cargo run -p av -- daemon
+```
+
 O app desktop inteiro, com o Vite em modo dev (`beforeDevCommand` do `tauri.conf.json`):
 
 ```sh

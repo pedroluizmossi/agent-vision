@@ -37,6 +37,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   diferente. Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
   `skip_serializing_if` só vira `?:` com `default` junto (sem `default`, use `#[ts(optional)]`);
   `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
+  **Filtro de teste pode truncar o `core.ts`:** um que case com só parte dos `export_bindings_*` (o nome de um
+  módulo com tipos exportados, como `cli_`) regrava o arquivo incompleto, e o typecheck quebra longe dali. Depois
+  de testar o core com filtro, veja `git diff --stat app/src/bindings`; se encolheu, rode
+  `cargo test -p av-core export_bindings`.
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
   seguem à mão no `app/src/api.ts`.
 - `adapters.rs`: por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
