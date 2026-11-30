@@ -186,6 +186,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   openTab("Lateral");
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
+  await run(option("Detalhes nas sessões", "Só o estado"));
   await check("Sessões das tarefas do av", true);
   await check("Manter itens aceitos na barra lateral", true);
   await check("Backlog na barra lateral", false);
@@ -214,6 +215,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await check("Atalhos de teclado", false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).sessionDetails).toBe("state");
   expect(JSON.parse(localStorage.getItem("av.settings")!).taskTimeout).toBe("120");
   expect(JSON.parse(localStorage.getItem("av.settings")!).stallMinutes).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).liveSessionMinutes).toBe("15");

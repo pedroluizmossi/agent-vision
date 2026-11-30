@@ -17,6 +17,8 @@ const PENDING_SESSIONS: usize = 200;
 
 // Um fechamento abrupto pode não emitir SessionEnd. A observação expira e o índice volta a valer.
 const LIFECYCLE_TTL: TimeDelta = TimeDelta::minutes(30);
+/// Folga entre o sinal e a última gravação do turno no histórico, que chega perto dele.
+const WAITING_SLACK: TimeDelta = TimeDelta::seconds(5);
 const LIFECYCLE_LIMIT: usize = 512;
 
 #[derive(Clone)]
@@ -25,6 +27,16 @@ pub(super) struct SessionLifecycle {
     started: Option<DateTime<Utc>>,
     at: DateTime<Utc>,
     phase: SessionPhase,
+}
+
+impl SessionLifecycle {
+    /// O estado que o sinal ainda sustenta. O sinal do turno seguinte pode se perder (daemon fora do ar, o
+    /// hook desiste e não repete): se o histórico (da sessão ou de uma filha, `written`) andou
+    /// depois do sinal, ela não está mais esperando, e sem outro sinal não há estado.
+    fn phase_after(&self, written: Option<DateTime<Utc>>) -> Option<SessionPhase> {
+        let stale = self.phase == SessionPhase::Waiting && written.is_some_and(|at| at > self.at + WAITING_SLACK);
+        (!stale).then_some(self.phase)
+    }
 }
 
 fn known_project(cwd: &Path, projects: &[String]) -> bool {
@@ -194,12 +206,24 @@ impl Manager {
         };
         for session in &mut sessions {
             if let Some(entry) = lifecycle.remove(&SessionRef { agent: session.agent, id: session.id.clone(), root: None }) {
-                session.phase = Some(entry.phase);
+                // Aqui `last_event_at` ainda é só o dos arquivos, da sessão e das filhas.
+                session.phase = entry.phase_after(Some(session.last_event_at));
                 session.last_event_at = session.last_event_at.max(entry.at);
                 session.started_at = session.started_at.or(entry.started);
             }
         }
+        // Fora da janela, o histórico pode ter andado depois do sinal (que vale por mais tempo que ela).
+        let oldest = lifecycle.values().filter(|entry| entry.phase == SessionPhase::Waiting).map(|entry| entry.at).min();
+        let written: HashMap<_, _> = match oldest {
+            Some(at) => self.inner.store.recent_session_files(at.timestamp())?
+                .into_iter().map(|s| (SessionRef { agent: s.agent, id: s.id, root: None }, s.last_event_at)).collect(),
+            None => HashMap::new(),
+        };
         for (key, entry) in lifecycle {
+            // Sem estado e fora da janela, não é uma sessão ativa.
+            if entry.phase_after(written.get(&key).copied()).is_none() {
+                continue;
+            }
             if entry.phase == SessionPhase::Ended && entry.at < since {
                 continue;
             }
@@ -369,5 +393,105 @@ impl Manager {
             .collect();
         list.sort_by_key(|s| std::cmp::Reverse(s.last_at));
         Ok(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{SessionFile, Store};
+
+    const AGENT: AgentKind = AgentKind::ClaudeCode;
+
+    struct Scene {
+        manager: Manager,
+        cwd: String,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Scene {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+            let cwd = manager.add_project(dir.path().to_str().unwrap(), None).unwrap().path;
+            Self { manager, cwd, _dir: dir }
+        }
+
+        fn signal(&self, phase: SessionPhase, at: DateTime<Utc>) {
+            let key = SessionRef { agent: AGENT, id: "s".into(), root: None };
+            let entry = SessionLifecycle { cwd: self.cwd.clone(), started: None, at, phase };
+            self.manager.inner.session_lifecycle.lock().unwrap().insert(key, entry);
+        }
+
+        fn wrote(&self, id: &str, parent: Option<&str>, at: DateTime<Utc>) {
+            let file = SessionFile {
+                path: format!("{}/{id}.jsonl", self.cwd), size: 1, mtime: at.timestamp(), offset: 1, state: Default::default(),
+                skipped: false, parent: parent.map(Into::into), root: parent.map(Into::into),
+            };
+            self.manager.inner.store
+                .save_session_chunk(AGENT, id, Some(&self.cwd), None, &file, false, &Default::default(), &[]).unwrap();
+        }
+
+        /// O estado da sessão na lista; `None` quando ela nem aparece.
+        fn phase(&self, minutes: u32) -> Option<Option<SessionPhase>> {
+            self.manager.active_sessions(minutes).unwrap().into_iter().find(|s| s.id == "s").map(|s| s.phase)
+        }
+    }
+
+    /// Um instante em segundo cheio, como o horário dos arquivos no índice.
+    fn ago(seconds: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(Utc::now().timestamp() - seconds, 0).unwrap()
+    }
+
+    #[test]
+    fn aguardando_vale_ate_a_folga_depois_do_sinal() {
+        let scene = Scene::new();
+        scene.signal(SessionPhase::Waiting, ago(60));
+        assert_eq!(scene.phase(5), Some(Some(SessionPhase::Waiting)), "sem histórico, vale o sinal");
+        let at = ago(60);
+        scene.signal(SessionPhase::Waiting, at);
+        scene.wrote("s", None, at - TimeDelta::seconds(30));
+        assert_eq!(scene.phase(5), Some(Some(SessionPhase::Waiting)));
+        scene.wrote("s", None, at + WAITING_SLACK);
+        assert_eq!(scene.phase(5), Some(Some(SessionPhase::Waiting)), "no limite ainda vale");
+        scene.wrote("s", None, at + WAITING_SLACK + TimeDelta::seconds(1));
+        assert_eq!(scene.phase(5), Some(None), "depois do limite, sem estado");
+    }
+
+    #[test]
+    fn filha_mexida_depois_do_sinal_tira_o_aguardando_e_o_stop_seguinte_devolve() {
+        let scene = Scene::new();
+        let at = ago(60);
+        scene.signal(SessionPhase::Waiting, at);
+        scene.wrote("s", None, at);
+        scene.wrote("filha", Some("s"), at + TimeDelta::seconds(5));
+        assert_eq!(scene.phase(5), Some(Some(SessionPhase::Waiting)));
+        scene.wrote("filha", Some("s"), at + TimeDelta::seconds(20));
+        assert_eq!(scene.phase(5), Some(None));
+        scene.signal(SessionPhase::Waiting, at + TimeDelta::seconds(18));
+        assert_eq!(scene.phase(5), Some(Some(SessionPhase::Waiting)));
+    }
+
+    #[test]
+    fn fora_da_janela_o_aguardando_superado_sai_da_lista() {
+        let scene = Scene::new();
+        let at = ago(20 * 60);
+        scene.signal(SessionPhase::Waiting, at);
+        scene.wrote("s", None, at + TimeDelta::seconds(5));
+        assert_eq!(scene.phase(5), Some(Some(SessionPhase::Waiting)));
+        scene.wrote("filha", Some("s"), at + TimeDelta::seconds(120));
+        assert_eq!(scene.phase(5), None);
+        assert_eq!(scene.phase(60), Some(None), "na janela maior, aparece sem estado");
+    }
+
+    #[test]
+    fn rodando_e_encerrada_nao_mudam_com_o_historico() {
+        let scene = Scene::new();
+        let at = ago(60);
+        scene.wrote("s", None, at + TimeDelta::seconds(40));
+        for phase in [SessionPhase::Running, SessionPhase::Ended] {
+            scene.signal(phase, at);
+            assert_eq!(scene.phase(5), Some(Some(phase)));
+        }
     }
 }

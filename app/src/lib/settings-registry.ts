@@ -26,6 +26,7 @@ import {
   REPO_STATUS_REFRESH_MINUTES,
   SESSION_ACTIVITY,
   SESSION_AGES,
+  SESSION_DETAILS,
   STALL_MINUTES,
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
@@ -186,6 +187,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   choice("sessionMaxAge", SESSION_AGES, (v, t) => (v === "0" ? t("settings.sessionMaxAge.all") : t("settings.sessionMaxAge.days", { count: Number(v) })), {
     section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
+  }),
+  choice("sessionDetails", SESSION_DETAILS, (v, t) => t(`settings.sessionDetails.${v}`), {
+    section: "sidebar", block: "sidebar", label: "settings.sessionDetails", description: "settings.sessionDetailsDescription",
   }),
   onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
   onOff("sidebarBacklog", { section: "sidebar", block: "sidebar", label: "settings.sidebarBacklog", description: "settings.sidebarBacklogDescription" }),

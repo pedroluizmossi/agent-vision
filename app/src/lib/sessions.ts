@@ -120,13 +120,18 @@ export function useSessionStat(agent: AgentKind, id: string) {
   });
 }
 
-/** Sessões cujo arquivo mudou nos últimos `minutes` minutos, relidas a cada 30 s. */
-export function useActiveSessions(minutes = 5) {
+/**
+ * Sessões cujo arquivo mudou nos últimos `minutes` minutos, relidas a cada 30 s. A lateral e o mural usam a
+ * mesma chave: o relógio dos dois recomeça a cada leitura, então juntos não leem mais que um só. Quem fica
+ * sempre na tela (a lateral) passa `staleTime`, para montar de novo não reler à toa.
+ */
+export function useActiveSessions(minutes = 5, { enabled = true, staleTime = 0 }: { enabled?: boolean; staleTime?: number } = {}) {
   return useQuery({
     queryKey: ["active-sessions", minutes],
     queryFn: () => api.activeSessions(minutes),
     refetchInterval: 30_000,
-    staleTime: 0,
+    enabled,
+    staleTime,
     retry: false,
   });
 }

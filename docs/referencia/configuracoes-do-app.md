@@ -66,6 +66,7 @@ painéis.
 | --- | --- | --- | --- |
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
 | **Sessões locais na lateral** | Todas, 7, 30 ou 90 dias | Todas | esconde as sessões sem uso há mais tempo; a aberta continua e a busca ainda as encontra |
+| **Detalhes nas sessões** | Tudo, Só o estado, Compacto | Tudo | o que cada cartão de sessão mostra. **Tudo**: estado do [hook](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) (rodando ou aguardando você), modelo, mensagens, última ação e subagents aninhados, com erros, tokens e duração na dica. **Só o estado**: rodando ou aguardando você. **Compacto**: só título, agent, custo e horário. Nos dois primeiros, rodando e aguardando vêm antes das demais e não somem por idade |
 | **Sessões das tarefas do av** | Ligado, Desligado | Desligado | lista também as sessões das CLIs que pertencem a uma tarefa do av, com o selo **Tarefa** |
 | **Backlog na barra lateral** | Ligado, Desligado | Ligado | a seção **Backlog** de cada projeto com planejamento ([Planejamento](../guias/app/planejamento.md)) |
 | **Manter itens aceitos na barra lateral** | Ligado, Desligado | Desligado | desligado, itens aceitos saem da seção, a não ser que tenham filhos em aberto |

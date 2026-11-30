@@ -18,7 +18,10 @@ Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`.
 Com eventos, uma sessão de projeto cadastrado aparece na abertura e passa por **Em execução**,
 **Aguardando prompt** e **Encerrada** de acordo com o ciclo da CLI. Se um evento se perder ou a CLI fechar
 abruptamente, o estado do hook expira em 30 minutos e o Mural volta a usar a atividade recente do histórico.
-Sessões encerradas seguem a janela de atividade do Mural. A varredura do histórico também preenche a
+**Aguardando prompt** deixa de valer quando o histórico da sessão, ou de um subagente dela, é gravado mais
+de 5 segundos depois do sinal: o aviso do turno seguinte pode ter se perdido, e o app não supõe que ela está
+em execução. A sessão fica sem estado até o próximo
+evento do hook. Sessões encerradas seguem a janela de atividade do Mural. A varredura do histórico também preenche a
 conversa, o modelo e os subagentes assim que os encontra.
 
 Os hooks enviam só o agente, o ID da sessão, a pasta e o evento ao daemon local. Precisam de um daemon
