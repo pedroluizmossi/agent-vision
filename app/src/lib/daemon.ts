@@ -485,7 +485,9 @@ function upsertTask(qc: QueryClient, task: Task) {
     return { ...old, pages };
   });
   qc.setQueryData(keys.task(task.id), task);
+  // Entregas: mudam com quem as espera e com a subtarefa que as produz.
   void qc.invalidateQueries({ queryKey: keys.deliveries(task.id) });
+  if (task.parent_id) void qc.invalidateQueries({ queryKey: keys.deliveries(task.parent_id) });
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
   if (task.root_id) {
     void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
@@ -993,7 +995,7 @@ export function useUnqueueMessage() {
   });
 }
 
-/** Entregas de subtarefas da tarefa; releem a cada mudança dela. Só quem mostra o motivo da retenção pede. */
+/** Entregas de subtarefas da tarefa; releem a cada mudança dela. Só a tarefa aberta pede, sem polling. */
 export function useDeliveries(id: string, enabled: boolean) {
   return useQuery({ queryKey: keys.deliveries(id), queryFn: () => api.deliveries(id), enabled, retry: false });
 }

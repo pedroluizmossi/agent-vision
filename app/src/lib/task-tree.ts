@@ -1,4 +1,4 @@
-import { isSettled, succeeded, type Task, type TaskStatus } from "@/api";
+import { isSettled, succeeded, type Delivery, type Task, type TaskStatus } from "@/api";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 
 export interface TaskTreeNode {
@@ -167,3 +167,9 @@ export function treeMs(tasks: readonly Task[], now: number): number | null {
   const end = ends.length === 0 || tasks.some((t) => !isSettled(t.status)) ? now : Math.max(...ends);
   return Math.max(0, end - Math.min(...starts));
 }
+
+const OPEN_DELIVERY: ReadonlySet<Delivery["state"]> = new Set(["pending", "ready", "sending", "held"]);
+
+/** Entregas que ainda não chegaram a quem as espera. */
+export const openDeliveries = (list: readonly Pick<Delivery, "state">[]) =>
+  list.filter((delivery) => OPEN_DELIVERY.has(delivery.state)).length;

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type Project, type Task } from "@/api";
+import { ApiError, api, type Delivery, type Project, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -43,11 +43,14 @@ const all = [root, child, grandchild, sibling];
 
 const project: Project = { id: "p1", name: "projeto", path: root.cwd, created_at: "2026-11-24T00:00:00Z" };
 
+let socket: FakeSocket | null = null;
+
 class FakeSocket {
   onopen: (() => void) | null = null;
   onmessage: ((m: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   constructor() {
+    socket = this;
     queueMicrotask(() => this.onopen?.());
   }
   close() {}
@@ -177,6 +180,9 @@ test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e 
     { ...base, seq: 4, type: "message", text: "Deleguei." },
   ]);
   const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  const delivery = (id: string, state: Delivery["state"]): Delivery =>
+    ({ id, parent: waiting.id, child: child.id, child_turn: 1, state, reason: null, sent_turn: null, created_at: "", updated_at: "" });
+  const deliveries = vi.spyOn(api, "deliveries").mockResolvedValue([delivery("d2", "pending"), delivery("d1", "delivered")]);
   renderAt(waiting.id);
 
   expect(await screen.findByRole("region", { name: "Resposta · turno 1" })).toBeTruthy();
@@ -189,6 +195,12 @@ test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e 
   fireEvent.click(row);
   expect(await screen.findByText("tudo verde")).toBeTruthy();
   expect(await screen.findByText("Aguardando 1 · a próxima chega sozinha")).toBeTruthy();
+  // A subtarefa muda: as entregas de quem a espera releem, e a conta passa a ser a delas.
+  const reads = deliveries.mock.calls.length;
+  deliveries.mockResolvedValue([delivery("d2", "ready"), delivery("d3", "pending"), delivery("d4", "held"), delivery("d1", "delivered")]);
+  act(() => socket!.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: { ...child, status: "running" } }) }));
+  expect(await screen.findByText("Aguardando 3 · a próxima chega sozinha")).toBeTruthy();
+  expect(deliveries.mock.calls.length).toBe(reads + 1);
   expect((await screen.findAllByText("· 1/2")).length).toBeGreaterThan(0);
 
   fireEvent.click(screen.getByRole("button", { name: "Cancelar tudo" }));

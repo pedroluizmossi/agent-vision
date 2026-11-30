@@ -19,7 +19,6 @@ test.each([
   ["menu-content", "scale", "0.95"],
   ["popover-content", "scale", "0.95"],
   ["tooltip-content", "scale", "0.97"],
-  ["collapsible-panel", "height", "0px"],
 ])("mantém %s invisível após o ui-sdk limpar o atributo de saída", (slot, property, value) => {
   const element = document.createElement("div");
   element.dataset.slot = slot;
@@ -44,6 +43,36 @@ test.each([
     expectInvisible();
     element.removeAttribute("data-ending-style");
     expectInvisible();
+  } finally {
+    element.remove();
+  }
+});
+
+// O painel recolhível é a exceção: o ui-sdk põe `data-closed` antes de ler a altura de onde a animação parte,
+// então só os atributos de entrada e saída podem zerá-la (o ui-sdk esconde o painel no fim da saída).
+test("o painel recolhível some ao entrar e ao sair, e `data-closed` sozinho não zera a altura", () => {
+  const element = document.createElement("div");
+  element.dataset.slot = "collapsible-panel";
+  element.style.setProperty("--collapsible-panel-height", "120px");
+  document.body.append(element);
+  const shown = () => {
+    const style = getComputedStyle(element);
+    return { height: style.height, opacity: style.opacity };
+  };
+  const hidden = { height: "0px", opacity: "0" };
+  const open = { height: "120px", opacity: "1" };
+  try {
+    element.setAttribute("data-open", "");
+    element.setAttribute("data-starting-style", "");
+    expect(shown()).toEqual(hidden);
+    element.removeAttribute("data-starting-style");
+    expect(shown()).toEqual(open);
+
+    element.removeAttribute("data-open");
+    element.setAttribute("data-closed", "");
+    expect(shown()).toEqual(open);
+    element.setAttribute("data-ending-style", "");
+    expect(shown()).toEqual(hidden);
   } finally {
     element.remove();
   }

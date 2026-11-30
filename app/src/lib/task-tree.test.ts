@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
-import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree, childProgress, treeMs } from "./task-tree";
+import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree, childProgress, openDeliveries, treeMs } from "./task-tree";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
@@ -136,4 +136,9 @@ test("o tempo da árvore vai do primeiro início ao último fim, ou até agora",
   expect(treeMs([first, second], Date.parse(at(99)))).toBe(30_000);
   expect(treeMs([first, { ...second, status: "waiting" }], Date.parse(at(99)))).toBe(99_000);
   expect(treeMs([make("3", { status: "queued", started_at: null, finished_at: null })], 0)).toBeNull();
+});
+
+test("contam como em aberto as entregas que ainda não chegaram", () => {
+  const states = ["pending", "ready", "sending", "held", "delivered", "read", "dropped"] as const;
+  expect(openDeliveries(states.map((state) => ({ state })))).toBe(4);
 });

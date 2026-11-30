@@ -108,7 +108,8 @@ test("o texto continua no campo quando o envio é recusado", async () => {
   });
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "e agora?", {}));
-  expect(await screen.findByText("a tarefa já atingiu o teto de custo")).toBeTruthy();
+  // O ui-sdk repete o erro na região `aria-live` dele (só para leitores de tela), um instante depois.
+  expect(await screen.findByText("a tarefa já atingiu o teto de custo", { selector: "[data-slot=field-error]" })).toBeTruthy();
   expect(field().value).toBe("e agora?");
 });
 

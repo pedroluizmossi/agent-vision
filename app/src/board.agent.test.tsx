@@ -283,11 +283,11 @@ async function openBoard(path = "/board") {
   return router;
 }
 
-test("o quadro separa Em revisão e pede cada coluna filtrada ao daemon", async () => {
+test("o quadro separa Para revisar e pede cada coluna filtrada ao daemon", async () => {
   const router = await openBoard();
   expect(column("Rodando").getByRole("link", { name: "migrador" })).toBeTruthy();
-  expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
-  expect(column("Em revisão").getByRole("link", { name: "isolada" })).toBeTruthy();
+  expect(column("Para revisar").getAllByRole("listitem")).toHaveLength(1);
+  expect(column("Para revisar").getByRole("link", { name: "isolada" })).toBeTruthy();
   expect(column("Falhou").getAllByRole("listitem")).toHaveLength(2);
   expect(column("Falhou").getByText("Limite de uso atingido.")).toBeTruthy();
   expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3);
@@ -330,7 +330,7 @@ test("busca, agent e período vão para o daemon", async () => {
   const byAgent = await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["codex"] }] });
   expect(byAgent.ok, byAgent.error?.message).toBe(true);
   await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
-  expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
+  expect(column("Para revisar").getAllByRole("listitem")).toHaveLength(1);
   expect(lastFilter()).toMatchObject({ agent: "codex" });
 
   const period = await agent.act({ steps: [{ ref: "Período", action: "setValue", args: ["all"] }] });
@@ -366,7 +366,7 @@ test("o cartão mostra modelo, worktree, diff, turnos e a atividade de quem est�
   );
   await live.findByText("Migração pronta.");
 
-  const review = within(column("Em revisão").getByRole("listitem"));
+  const review = within(column("Para revisar").getByRole("listitem"));
   expect(review.getByText("gpt-6 · high")).toBeTruthy();
   expect(review.getByText("av/12345678")).toBeTruthy();
   expect(review.getByText("troquei o título")).toBeTruthy();
@@ -467,11 +467,11 @@ test("uma tarefa que termina muda de coluna pelo WebSocket", async () => {
   await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
   await waitFor(() => expect(column("Concluída").getByRole("link", { name: "migrador" })).toBeTruthy());
 
-  // Mesclar tira o cartão de Em revisão.
+  // Mesclar tira o cartão de Para revisar.
   const merged = { ...isolated, status: "completed" as const, worktree: { ...worktree, state: "merged" as const } };
   tasks = tasks.map((task) => (task.id === isolated.id ? merged : task));
   act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: merged }) }));
-  await waitFor(() => expect(column("Em revisão").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(column("Para revisar").queryAllByRole("listitem")).toHaveLength(0));
   await waitFor(() => expect(column("Concluída").getByRole("link", { name: "isolada" })).toBeTruthy());
 });
 
@@ -595,7 +595,7 @@ test("o teclado anda pelos cartões, marca, limpa e abre a tarefa em foco", asyn
   expect(focusedCard()?.hasAttribute("data-cursor")).toBe(true);
 
   press("l");
-  expect(document.activeElement).toBe(column("Em revisão").getByRole("link", { name: "isolada" }));
+  expect(document.activeElement).toBe(column("Para revisar").getByRole("link", { name: "isolada" }));
   press("ArrowRight");
   expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
   press("j");

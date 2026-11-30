@@ -46,7 +46,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
-import { childProgress, treeMs } from "@/lib/task-tree";
+import { childProgress, openDeliveries, treeMs } from "@/lib/task-tree";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
@@ -151,7 +151,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     ? { text: task.summary, failed: settled && !succeeded(task.status), reply: !settled }
     : null;
   const progress = childProgress(tree).get(task.id);
-  const pending = progress ? progress.total - progress.settled : 0;
+  // O que falta chegar são as entregas em aberto; até elas carregarem, as filhas que não acabaram.
+  const deliveries = useDeliveries(task.id, task.status === "waiting").data;
+  const pending = deliveries ? openDeliveries(deliveries) : progress ? progress.total - progress.settled : 0;
   const labels = useMemo(() => new Map(tree.map((other) => [other.id, taskName(other)])), [tree]);
   const activeBelow = below.filter((other) => !isSettled(other.status)).length;
   const showResult = () => {

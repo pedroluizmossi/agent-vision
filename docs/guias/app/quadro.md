@@ -9,14 +9,14 @@ execuções; o quadro dos itens planejados (épicos, features e tarefas pelo est
 
 ## Colunas e ações
 
-As tarefas isoladas que terminaram e ainda não foram mescladas ficam em **Em revisão**, com o resumo do
+As tarefas isoladas que terminaram e ainda não foram mescladas ficam em **Para revisar**, com o resumo do
 diff.
 
 | Arrastar para | Efeito |
 | --- | --- |
 | **Cancelada** | interrompe a tarefa |
 | **Na fila** | reenvia como tarefa nova |
-| de **Em revisão** para **Concluída** | mescla a worktree na branch do projeto |
+| de **Para revisar** para **Concluída** | mescla a worktree na branch do projeto |
 
 As mesmas ações, e a revisão do diff, estão no menu `…` de cada cartão.
 
