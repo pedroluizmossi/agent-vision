@@ -10,7 +10,7 @@
       "url": "https://github.com/pedroluizmossi/agent-vision.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+      "revision": "1d4c81c4bce53f4347d52d57fe2c25c7fefdd3ea"
     }
   },
   "participants": [
@@ -22,20 +22,20 @@
       "sources": [
         {
           "path": "crates/core/src/adapters.rs",
-          "line": 183,
-          "end_line": 197,
+          "line": 291,
+          "end_line": 312,
           "label": "Claude: --mcp-config"
         },
         {
           "path": "crates/core/src/adapters.rs",
-          "line": 299,
-          "end_line": 310,
+          "line": 432,
+          "end_line": 446,
           "label": "Codex: -c mcp_servers"
         },
         {
           "path": "crates/core/src/adapters.rs",
-          "line": 451,
-          "end_line": 456,
+          "line": 598,
+          "end_line": 605,
           "label": "Oh My Pi: --extension"
         }
       ]
@@ -48,20 +48,20 @@
       "sources": [
         {
           "path": "crates/daemon/src/mcp.rs",
-          "line": 35,
-          "end_line": 42,
-          "label": "access da tarefa"
+          "line": 86,
+          "end_line": 108,
+          "label": "fontes da tarefa"
         },
         {
           "path": "crates/daemon/src/mcp.rs",
-          "line": 101,
-          "end_line": 134,
+          "line": 199,
+          "end_line": 265,
           "label": "tools/list e tools/call"
         },
         {
           "path": "crates/core/src/orchestration.rs",
-          "line": 181,
-          "end_line": 305,
+          "line": 346,
+          "end_line": 530,
           "label": "orchestration::run"
         }
       ]
@@ -74,21 +74,21 @@
       "sources": [
         {
           "path": "crates/core/src/manager/delegation.rs",
-          "line": 56,
-          "end_line": 148,
+          "line": 57,
+          "end_line": 170,
           "label": "Manager::delegate"
         },
         {
-          "path": "crates/core/src/manager/delegation.rs",
-          "line": 159,
-          "end_line": 189,
-          "label": "can_delegate e endpoint"
+          "path": "crates/core/src/manager/slots.rs",
+          "line": 1,
+          "end_line": 11,
+          "label": "fila de subtarefas"
         },
         {
-          "path": "crates/core/src/manager/task_data.rs",
-          "line": 178,
-          "end_line": 199,
-          "label": "wait_tasks"
+          "path": "crates/core/src/manager/deliveries.rs",
+          "line": 97,
+          "end_line": 177,
+          "label": "settled e deliver"
         }
       ]
     },
@@ -100,20 +100,20 @@
       "sources": [
         {
           "path": "crates/core/src/git.rs",
-          "line": 227,
-          "end_line": 275,
+          "line": 260,
+          "end_line": 291,
           "label": "create_worktree"
         },
         {
           "path": "crates/core/src/git.rs",
-          "line": 528,
-          "end_line": 591,
+          "line": 548,
+          "end_line": 607,
           "label": "git::merge"
         },
         {
           "path": "crates/core/src/manager/projects.rs",
-          "line": 128,
-          "end_line": 175,
+          "line": 140,
+          "end_line": 211,
           "label": "merge e discard"
         }
       ]
@@ -125,21 +125,21 @@
       "sublabel": "Runner próprio",
       "sources": [
         {
-          "path": "crates/core/src/manager/tasks.rs",
-          "line": 452,
-          "end_line": 503,
-          "label": "submit_inner abre a CLI"
+          "path": "crates/core/src/manager/delegation.rs",
+          "line": 223,
+          "end_line": 242,
+          "label": "open_subtask"
         },
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 46,
-          "end_line": 71,
-          "label": "Runner::start"
+          "line": 252,
+          "end_line": 287,
+          "label": "espera a vaga"
         },
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 173,
-          "end_line": 197,
+          "line": 349,
+          "end_line": 376,
           "label": "fim do turno"
         }
       ]
@@ -148,32 +148,42 @@
   "segments": [
     {
       "from": 150,
-      "to": 258,
+      "to": 255,
       "label": "Endpoint na CLI pai"
     },
     {
-      "from": 266,
-      "to": 484.0,
+      "from": 265,
+      "to": 493,
       "label": "Descoberta"
     },
     {
-      "from": 492.0,
-      "to": 892.0,
+      "from": 503,
+      "to": 786,
       "label": "delegate"
     },
     {
-      "from": 900.0,
-      "to": 1152.0,
+      "from": 796,
+      "to": 990,
+      "label": "Fila de subtarefas"
+    },
+    {
+      "from": 1000,
+      "to": 1340,
       "label": "wait"
     },
     {
-      "from": 1160.0,
-      "to": 1422.0,
+      "from": 1350,
+      "to": 1656,
+      "label": "Entrega assim que cada filha termina"
+    },
+    {
+      "from": 1666,
+      "to": 1967,
       "label": "result"
     },
     {
-      "from": 1430.0,
-      "to": 1653.0,
+      "from": 1977,
+      "to": 2227,
       "label": "merge ou discard"
     }
   ],
@@ -182,300 +192,348 @@
       "id": "openParent",
       "from": "manager",
       "to": "parentCli",
-      "y": 168,
       "label": "abre a CLI com /mcp/{id}",
       "variant": "emphasis",
-      "note": "Runner::start pede orchestration_for: endpoint só se can_delegate ou uses_code_index. As flags de cada CLI estão no cartão abaixo."
+      "note": "Runner: orchestration_for dá o endpoint e um token por turno só a quem pode delegar ou usa outra ferramenta do daemon.",
+      "y": 172
     },
     {
       "id": "listTools",
       "from": "parentCli",
       "to": "mcp",
-      "y": 290,
       "label": "initialize + tools/list",
-      "note": "TOOLS só se can_delegate: não read-only, delegates_to não vazio, abaixo de AV_MAX_DEPTH. code-index só com uses_code_index (nunca no Oh My Pi)."
+      "note": "TOOLS só se can_delegate: não read-only, delegates_to não vazio, abaixo de AV_MAX_DEPTH.",
+      "y": 287
     },
     {
       "id": "toolsBack",
       "from": "mcp",
       "to": "parentCli",
-      "y": 378,
       "label": "ferramentas filtradas",
-      "variant": "return"
+      "variant": "return",
+      "y": 365
     },
     {
       "id": "listAgents",
       "from": "parentCli",
       "to": "mcp",
-      "y": 406,
       "label": "tools/call list_agents",
-      "note": "delegable_presets: só os de delegates_to, se houver; agents instalados com modelos do cache."
+      "note": "delegable_presets: só os de delegates_to, se houver; agents instalados com modelos do cache.",
+      "y": 393
     },
     {
       "id": "agentsBack",
       "from": "mcp",
       "to": "parentCli",
-      "y": 472,
       "label": "presets + agents",
-      "variant": "return"
+      "variant": "return",
+      "y": 471
     },
     {
       "id": "callDelegate",
       "from": "parentCli",
       "to": "mcp",
-      "y": 506,
       "label": "tools/call delegate",
       "variant": "emphasis",
-      "note": "{preset | agent, prompt, autonomy?, isolated?}. O tools/call confere can_delegate de novo."
+      "note": "{preset | agent, prompt, autonomy?, isolated?, review?}. Pode delegar tudo de uma vez.",
+      "y": 525
     },
     {
       "id": "delegateChecks",
       "from": "mcp",
       "to": "manager",
-      "y": 564,
       "label": "Manager::delegate",
       "variant": "security",
-      "note": "Recusa se o pai não roda, se a profundidade ≥ AV_MAX_DEPTH (2), se há ≥ AV_MAX_SUBTASKS (4) subtarefas não finais na árvore, se o custo da árvore ≥ AV_MAX_TREE_COST ou se o preset não está em delegates_to."
-    },
-    {
-      "id": "createWorktree",
-      "from": "manager",
-      "to": "worktree",
-      "y": 662,
-      "label": "create_worktree",
-      "note": "Só isolada: isolated pedido, senão preset sem worktree e read-only rodam na pasta do pai; fora de git cai para a pasta do pai."
-    },
-    {
-      "id": "startChild",
-      "from": "manager",
-      "to": "childCli",
-      "y": 752,
-      "label": "abre a CLI da subtarefa",
-      "variant": "emphasis",
-      "note": "cwd = run_dir do pai; autonomia = pedido, preset ou pai, limitada pela do pai. Herda a origem e, Claude para Claude, a conta. Ganha o próprio /mcp/{id} se ainda pode delegar."
+      "note": "Recusa se o pai não roda, profundidade ≥ AV_MAX_DEPTH (2), criadas na árvore ≥ AV_MAX_TREE_TASKS (50), custo ≥ AV_MAX_TREE_COST ou preset fora de delegates_to. start_turn grava a filha e a entrega pending juntas.",
+      "y": 603
     },
     {
       "id": "taskQueued",
       "from": "manager",
       "to": "mcp",
-      "y": 850,
-      "label": "Task criada",
-      "variant": "return"
+      "label": "Task em queued",
+      "variant": "return",
+      "y": 736
     },
     {
       "id": "idBack",
       "from": "mcp",
       "to": "parentCli",
-      "y": 878,
-      "label": "id na hora",
-      "variant": "return"
+      "label": "id e posição na fila",
+      "variant": "return",
+      "y": 764
+    },
+    {
+      "id": "openChild",
+      "from": "manager",
+      "to": "worktree",
+      "label": "create_worktree",
+      "note": "Com vaga na árvore: AV_MAX_SUBTASKS (4) rodando, por ordem de chegada. Confere de novo custo, teto e revisada; a worktree nasce do commit atual.",
+      "y": 818
+    },
+    {
+      "id": "startChild",
+      "from": "manager",
+      "to": "childCli",
+      "label": "abre a CLI da subtarefa",
+      "variant": "emphasis",
+      "note": "cwd do pai ou worktree; autonomia limitada pela do pai. Quem está em waiting ou blocked não ocupa vaga.",
+      "y": 918
     },
     {
       "id": "callWait",
       "from": "parentCli",
       "to": "mcp",
-      "y": 914,
       "label": "tools/call wait",
-      "note": "ids vazio = todas as filhas; timeout_seconds padrão 120, máximo 300. Codex com tool_timeout_sec=600."
+      "note": "ids vazio = todas as filhas; timeout_seconds padrão 120, máximo 300.",
+      "y": 1022
     },
     {
-      "id": "waitTasks",
+      "id": "waitFirst",
       "from": "mcp",
       "to": "manager",
-      "y": 972,
-      "label": "wait_tasks",
-      "note": "Assina o barramento antes de ler o estado."
+      "label": "wait_first",
+      "note": "pause_slot libera a vaga do pai enquanto a chamada dura.",
+      "y": 1089
     },
     {
       "id": "childDone",
       "from": "childCli",
       "to": "manager",
-      "y": 1018,
-      "label": "TaskUpdated final",
+      "label": "primeira assenta",
       "variant": "dashed",
-      "note": "Acorda com TaskUpdated final ou TaskDeleted de um dos ids."
+      "note": "TaskUpdated em review, completed, failed ou cancelled acorda o wait.",
+      "y": 1156
     },
     {
       "id": "waitState",
       "from": "manager",
       "to": "mcp",
-      "y": 1066,
-      "label": "estado das tarefas",
-      "variant": "return"
+      "label": "terminadas e pendentes",
+      "variant": "return",
+      "note": "mark_read: a entrega dessas passa a read e não volta.",
+      "y": 1223
     },
     {
       "id": "waitBack",
       "from": "mcp",
       "to": "parentCli",
-      "y": 1094,
       "label": "{done, pending, tasks}",
       "variant": "return",
-      "note": "Se o tempo acaba, devolve o estado do momento; chamar de novo continua esperando."
+      "note": "Volta na primeira que termina, ou no fim do tempo.",
+      "y": 1290
+    },
+    {
+      "id": "parentEnds",
+      "from": "parentCli",
+      "to": "manager",
+      "label": "fim do turno",
+      "note": "Saiu bem com entrega aberta: o pai fica em waiting.",
+      "y": 1372
+    },
+    {
+      "id": "childSettles",
+      "from": "childCli",
+      "to": "manager",
+      "label": "filha assenta",
+      "variant": "dashed",
+      "note": "A entrega passa de pending a ready na mesma gravação; settled chama deliver.",
+      "y": 1428
+    },
+    {
+      "id": "deliverTurn",
+      "from": "manager",
+      "to": "parentCli",
+      "label": "abre turno de entrega",
+      "variant": "emphasis",
+      "note": "Mesma sessão, até 10 prontas, sem esperar as irmãs e sem disputar vaga; respeita a pausa. Se não dá para abrir: held, e o pai fica blocked.",
+      "y": 1495
+    },
+    {
+      "id": "firstEvent",
+      "from": "parentCli",
+      "to": "manager",
+      "label": "primeiro evento da CLI",
+      "variant": "return",
+      "note": "sending vira delivered. Se o daemon cai antes, volta a ready.",
+      "y": 1595
     },
     {
       "id": "callResult",
       "from": "parentCli",
       "to": "mcp",
-      "y": 1174,
       "label": "tools/call result {id}",
-      "note": "Só filhas diretas do pai; aceita o começo do id."
+      "note": "Só filhas diretas; aceita o começo do id. Filha assentada conta como lida.",
+      "y": 1688
     },
     {
       "id": "taskReview",
       "from": "mcp",
       "to": "manager",
-      "y": 1220,
       "label": "task_review",
-      "note": "Só se a worktree está Active."
+      "note": "Só se a worktree está Active.",
+      "y": 1755
     },
     {
       "id": "gitReview",
       "from": "manager",
       "to": "worktree",
-      "y": 1266,
       "label": "git::review",
-      "note": "Diff do commit base até a pasta, com arquivos novos."
+      "note": "Diff do commit base até a pasta, com arquivos novos.",
+      "y": 1811
     },
     {
       "id": "reviewBack",
       "from": "worktree",
       "to": "manager",
-      "y": 1322,
       "label": "TaskReview",
-      "variant": "return"
+      "variant": "return",
+      "y": 1867
     },
     {
       "id": "resultBack",
       "from": "mcp",
       "to": "parentCli",
-      "y": 1350,
       "label": "resumo + diff",
       "variant": "return",
-      "note": "Resumo inteiro e até 30.000 caracteres de diff; o resto fica para ler na worktree."
+      "note": "Resumo inteiro e até 30.000 caracteres de diff; o resto fica para ler na worktree.",
+      "y": 1895
     },
     {
       "id": "callMerge",
       "from": "parentCli",
       "to": "mcp",
-      "y": 1462,
       "label": "merge | discard",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "y": 1999
     },
     {
       "id": "mergeWorktree",
       "from": "mcp",
       "to": "manager",
-      "y": 1490,
       "label": "merge_worktree",
-      "note": "Ou discard_worktree. idle_worktree: a subtarefa precisa estar parada e com a worktree Active."
+      "note": "Ou discard_worktree. claim_worktree: subtarefa assentada, sem turno aberto e com a worktree Active.",
+      "y": 2027
     },
     {
       "id": "gitMerge",
       "from": "manager",
       "to": "worktree",
-      "y": 1548,
       "label": "git::merge",
       "variant": "emphasis",
-      "note": "Commit do que está solto; fast-forward ou commit de merge na branch atual da pasta do pai. Recusa conflito ou mudança local sem mexer no projeto. Depois, remove_worktree; discard só remove worktree e branch."
+      "note": "Commit do que está solto; fast-forward ou merge na branch da pasta do pai. Recusa conflito ou mudança local. Depois, remove_worktree; discard só remove.",
+      "y": 2105
     },
     {
       "id": "mergeBack",
       "from": "mcp",
       "to": "parentCli",
-      "y": 1634,
       "label": "Task merged | discarded",
-      "variant": "return"
+      "variant": "return",
+      "y": 2205
     }
   ],
   "activations": [
     {
       "participant": "parentCli",
-      "from": 162,
-      "to": 1642.0,
+      "from": 167,
+      "to": 1378,
+      "type": "external"
+    },
+    {
+      "participant": "parentCli",
+      "from": 1490,
+      "to": 2211,
       "type": "external"
     },
     {
       "participant": "manager",
-      "from": 160,
-      "to": 176,
+      "from": 167,
+      "to": 178,
       "type": "backend"
     },
     {
       "participant": "mcp",
-      "from": 285.0,
-      "to": 478.0,
+      "from": 282,
+      "to": 477,
       "type": "backend"
     },
     {
       "participant": "mcp",
-      "from": 501.0,
-      "to": 884.0,
+      "from": 520,
+      "to": 770,
       "type": "backend"
     },
     {
       "participant": "manager",
-      "from": 559.0,
-      "to": 856.0,
+      "from": 598,
+      "to": 924,
       "type": "backend"
     },
     {
       "participant": "worktree",
-      "from": 657.0,
-      "to": 672.0,
+      "from": 813,
+      "to": 824,
       "type": "database"
     },
     {
       "participant": "childCli",
-      "from": 739.0,
-      "to": 1024.0,
+      "from": 913,
+      "to": 1434,
       "type": "external"
     },
     {
       "participant": "mcp",
-      "from": 909.0,
-      "to": 1100.0,
+      "from": 1017,
+      "to": 1296,
       "type": "backend"
     },
     {
       "participant": "manager",
-      "from": 967.0,
-      "to": 1072.0,
+      "from": 1084,
+      "to": 1229,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 1367,
+      "to": 1601,
       "type": "backend"
     },
     {
       "participant": "mcp",
-      "from": 1169.0,
-      "to": 1356.0,
+      "from": 1683,
+      "to": 1901,
       "type": "backend"
     },
     {
       "participant": "manager",
-      "from": 1215.0,
-      "to": 1328.0,
+      "from": 1750,
+      "to": 1873,
       "type": "backend"
     },
     {
       "participant": "worktree",
-      "from": 1261.0,
-      "to": 1328.0,
+      "from": 1806,
+      "to": 1873,
       "type": "database"
     },
     {
       "participant": "mcp",
-      "from": 1439.0,
-      "to": 1640.0,
+      "from": 1994,
+      "to": 2211,
       "type": "backend"
     },
     {
       "participant": "manager",
-      "from": 1485.0,
-      "to": 1558.0,
+      "from": 2022,
+      "to": 2111,
       "type": "backend"
     },
     {
       "participant": "worktree",
-      "from": 1543.0,
-      "to": 1558.0,
+      "from": 2100,
+      "to": 2111,
       "type": "database"
     }
   ],
@@ -485,19 +543,30 @@
       "title": "Como o endpoint chega",
       "items": [
         "serve chama enable_orchestration com o endereço real do listener e grava agent-vision-omp.ts ao lado da pasta de worktrees",
-        "Claude Code: --mcp-config com o servidor agent_vision e --allowedTools mcp__agent_vision",
+        "Claude Code: --mcp-config com o servidor agent_vision e --allowedTools mcp__agent_vision; o token vai só em AV_MCP_TOKEN",
         "Codex: -c mcp_servers.agent_vision.url, tool_timeout_sec=600 e default_tools_approval_mode=\"approve\"",
         "Oh My Pi: --extension com as ferramentas prefixadas por av_ e o endpoint em AV_MCP_URL"
       ]
     },
     {
       "dot": "rose",
-      "title": "Limites da árvore",
+      "title": "Limites e fila da árvore",
       "items": [
+        "AV_MAX_SUBTASKS (padrão 4): só as que rodam. Acima disso a subtarefa espera na fila; delegate não é recusado",
+        "AV_MAX_TREE_TASKS (padrão 50): total criado na árvore",
         "AV_MAX_DEPTH (padrão 2): no último nível a tarefa nem recebe as ferramentas",
-        "AV_MAX_SUBTASKS (padrão 4): subtarefas na fila ou rodando, somadas na árvore inteira",
-        "AV_MAX_TREE_COST (sem teto): custo somado, com o equivalente em API dos turnos por assinatura",
-        "Subtarefas não passam pelo teto diário, pela fila AV_MAX_RUNNING nem pela pausa do projeto"
+        "AV_MAX_TREE_COST (sem teto): conferido no delegate e de novo quando a subtarefa abre",
+        "Turno de entrega, mensagem do usuário e revisão automática não disputam vaga"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Entrega do resultado",
+      "items": [
+        "Toda invocação por delegate ou send de uma tarefa vira uma linha em task_deliveries; não há opção a ligar",
+        "pending, ready, sending e delivered; read se o pai leu antes por wait ou result; held se não deu para abrir o turno; dropped se não será entregue",
+        "Com o pai rodando, o que fica pronto sai no fim do turno dele; em waiting, na hora",
+        "Revisão automática, reenvio e mensagem do usuário não criam entrega. O terminal não é acordado: recebe por wait"
       ]
     },
     {
@@ -514,8 +583,8 @@
       "dot": "slate",
       "title": "Fora da sequência",
       "items": [
-        "send: nova instrução numa subtarefa parada, na mesma conversa",
-        "cancel: cancela a subtarefa e tudo o que ela delegou",
+        "send: nova instrução numa subtarefa parada, na mesma conversa; espera na fila, e a entrega nova substitui a anterior",
+        "cancel: cancela a subtarefa e tudo o que ela delegou; como foi o pai que pediu, a entrega dela cai",
         "Nos erros, a ferramenta devolve isError com o texto, que o agent lê"
       ]
     }
