@@ -148,6 +148,7 @@ async fn reinicio_com_entrega_pronta_abre_o_turno() {
     let cli = s.dir.path().join("cli");
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.opened(a).await;
     std::fs::rename(&cli, s.dir.path().join("fora")).unwrap();
     s.go("a");
     s.at(parent.id, 1, TaskStatus::Blocked).await;
@@ -174,7 +175,8 @@ async fn entrega_retida_bloqueia_o_pai_e_sai_quando_o_usuario_pede() {
     let cli = s.dir.path().join("cli");
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Waiting).await;
-    s.until(b, |t| t.status == TaskStatus::Running).await;
+    s.opened(a).await;
+    s.opened(b).await;
     std::fs::rename(&cli, s.dir.path().join("fora")).unwrap();
     s.go("a");
     s.at(parent.id, 1, TaskStatus::Blocked).await;
@@ -286,6 +288,7 @@ async fn filha_apagada_chega_com_o_motivo() {
     let a = s.delegate(parent.id, "a");
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.opened(a).await;
     std::fs::rename(&cli, s.dir.path().join("fora")).unwrap();
     s.go("a");
     s.at(parent.id, 1, TaskStatus::Blocked).await;
