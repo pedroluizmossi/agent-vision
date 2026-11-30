@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type ApiToken } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -23,7 +24,7 @@ const SCOPES = [
 function setupDaemon() {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "scopes").mockResolvedValue(SCOPES);

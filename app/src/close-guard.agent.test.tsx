@@ -1,3 +1,4 @@
+import { taskCountsDefaults } from "@/test/fixtures";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -48,7 +49,7 @@ function renderApp() {
   );
 }
 
-const counts = (running: number) => ({ queued: 0, running, completed: 0, failed: 0, cancelled: 0, review: 0 });
+const counts = (running: number) => ({ ...taskCountsDefaults, running });
 
 test("fecha direto quando não há nada a perder", async () => {
   vi.spyOn(api, "taskCounts").mockResolvedValue(counts(2));

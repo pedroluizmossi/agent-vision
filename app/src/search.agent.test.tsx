@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { snippetParts } from "@/lib/search";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
@@ -47,7 +47,7 @@ test("busca pela paleta abre a tela de resultados e leva à tarefa", async () =>
   vi.spyOn(api, "task").mockResolvedValue(task);
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "taskTree").mockResolvedValue([task]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   const search = vi.spyOn(api, "search").mockResolvedValue([
@@ -98,7 +98,7 @@ test("busca mostra as sessões locais das CLIs e leva à sessão", async () => {
     archived: false,
   };
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });

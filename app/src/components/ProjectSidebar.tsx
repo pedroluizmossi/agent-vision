@@ -2,6 +2,7 @@ import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import {
   AlertDialog,
@@ -19,25 +20,26 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTri
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
-import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
+import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
-import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { useAddProject, useLabels, useModels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
-import { aggregateStatus, nestSubtasks } from "@/lib/task-tree";
+import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
-import { basename, count, duration, relative } from "@/lib/format";
+import { basename, count, duration, elapsed, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { sessionKey, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
+import { sessionKey, useActiveSessions, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
-import { recentSessions } from "@/lib/sidebar-sessions";
+import { backgroundCount, countPhases, liveSessions, modelLabel, recentSessions, sessionCard, sessionSubagents, sortSessions, type LivePhase } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { JobItem } from "./JobItem";
@@ -49,9 +51,19 @@ import { LabelList } from "./TaskLabels";
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
 export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
 
+/** O que espera uma ação do usuário, nas tarefas principais. */
+const YOUR_TURN: ReadonlySet<TaskStatus> = new Set(["review", "blocked", "failed"]);
+
+const FILTER_TEST: Record<Filter, (task: Task) => boolean> = {
+  active: (t) => !isSettled(t.status),
+  yours: (t) => !t.parent_id && YOUR_TURN.has(t.status),
+  all: () => true,
+  failed: (t) => t.status === "failed",
+};
+
 export function applyFilter(tasks: Task[], filter: Filter, { pinnedOnly, label }: TaskListFilter = {}): Task[] {
   return tasks.filter((t) =>
-    (filter === "active" ? !isTerminal(t.status) : filter !== "failed" || t.status === "failed") &&
+    FILTER_TEST[filter](t) &&
     (!pinnedOnly || !!t.pinned) &&
     (!label || !!t.labels?.includes(label)),
   );
@@ -61,9 +73,11 @@ export function isFiltered(filter: Filter, { pinnedOnly, label }: TaskListFilter
   return filter !== "all" || !!pinnedOnly || !!label;
 }
 
-export function filterCount(counts: TaskCounts | undefined, filter: Filter): number | undefined {
+export function filterCount(counts: TaskCounts | undefined, filter: Filter, roots = false): number | undefined {
   if (!counts) return undefined;
-  if (filter === "active") return counts.queued + counts.running;
+  // Só as contagens das principais servem: com as subtarefas junto, não há como separar.
+  if (filter === "yours") return roots ? counts.review + counts.blocked + counts.failed : undefined;
+  if (filter === "active") return activeCount(counts);
   if (filter === "failed") return counts.failed;
   return Object.values(counts).reduce((sum, n) => sum + n, 0);
 }
@@ -106,7 +120,7 @@ function groups(
       if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
     }
     if (shown.has(task)) target.tasks.push(task);
-    if (!isTerminal(task.status)) target.activeTasks++;
+    if (!isSettled(task.status)) target.activeTasks++;
   }
   for (const session of sessions) {
     const project = projectOf(session.cwd, projects);
@@ -163,6 +177,16 @@ export function ProjectSidebar({
   const live = new Set(
     (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
   );
+  // Uma consulta só, a mesma do mural ao vivo; no modo compacto, nenhuma.
+  const { sessionDetails } = settings;
+  const activeSessions = useActiveSessions(Number(settings.liveSessionMinutes), {
+    enabled: sessionDetails !== "compact" && (projects.data ?? []).length > 0,
+    staleTime: 30_000,
+  }).data;
+  const liveByKey = useMemo(
+    () => liveSessions(sessionDetails === "compact" ? undefined : activeSessions),
+    [sessionDetails, activeSessions],
+  );
   const isSessionActive = (s: LocalSession) =>
     live.has(`${s.agent}:${s.id}`) ||
     (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
@@ -201,15 +225,16 @@ export function ProjectSidebar({
           onValueChange={(value) =>
             value && navigate({ to: ".", search: (s) => ({ ...s, filter: value as Filter }) })
           }
-          className="w-full"
+          className="h-auto w-full flex-wrap"
         >
           <SegmentedControlIndicator />
           {FILTERS.map((f) => (
-            <SegmentedControlItem key={f} value={f} className="flex-1 gap-1.5">
+            <SegmentedControlItem key={f} value={f} className="flex-auto gap-1 px-1 text-xs">
               {t(`sidebar.taskFilter.${f}`)}
               <span aria-hidden className="text-muted-fg tabular-nums">
                 {/* As contagens do daemon não conhecem fixadas e etiquetas: com eles, conta o que já veio. */}
-                {(pinnedOnly || label ? undefined : filterCount(counts.data, f)) ?? applyFilter(countable, f, extra).length}
+                {(pinnedOnly || label ? undefined : filterCount(counts.data, f, !settings.countSubtasks))
+                  ?? (f === "yours" ? null : applyFilter(countable, f, extra).length)}
               </span>
             </SegmentedControlItem>
           ))}
@@ -300,6 +325,7 @@ export function ProjectSidebar({
             group={group}
             filtered={isFiltered(filter, extra)}
             indicator={indicator}
+            live={liveByKey}
             initiallyOpen={group === (selected ?? list[0])}
             selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
           />
@@ -322,12 +348,15 @@ function ProjectGroup({
   group,
   filtered,
   indicator,
+  live,
   initiallyOpen,
   selection,
 }: {
   group: Group;
   filtered: boolean;
   indicator: ActivityIndicator;
+  /** Sessões ativas por `agent:id`. */
+  live: ReadonlyMap<string, ActiveSession>;
   initiallyOpen: boolean;
   /** Item selecionado dentro deste projeto; ao mudar, o projeto se expande para mostrá-lo. */
   selection?: string;
@@ -413,8 +442,11 @@ function ProjectGroup({
         </MenuContent>
       </Menu>
       {project && <RemoveProjectDialog project={project} open={confirmRemove} onOpenChange={setConfirmRemove} />}
-      <CollapsiblePanel className="space-y-2 px-2 pb-2">
-        <GroupItems group={group} filtered={filtered} label={project ? name : cwd} />
+      {/* O padding fica dentro: na caixa animada, ele seria o piso da altura e o cartão daria um pulo no fim. */}
+      <CollapsiblePanel>
+        <div className="space-y-2 px-2 pb-2">
+          <GroupItems group={group} live={live} filtered={filtered} label={project ? name : cwd} />
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -484,15 +516,18 @@ function RemoveProjectDialog({ project, open, onOpenChange }: { project: Project
 
 export const SIDEBAR_PAGE = 10;
 
-/** Shows the first items of a long list, growing on demand, and always keeps the selected item visible. */
-function useLimited<T>(items: T[], selectedIndex: number) {
+/**
+ * Shows the first items of a long list, growing on demand, and always keeps the selected item and the
+ * first `least` items visible.
+ */
+function useLimited<T>(items: T[], selectedIndex: number, least = 0) {
   const [limit, setLimit] = useState(SIDEBAR_PAGE);
-  const shown = Math.min(items.length, Math.max(limit, selectedIndex + 1));
+  const shown = Math.min(items.length, Math.max(limit, selectedIndex + 1, least));
   return {
     visible: items.slice(0, shown),
     remaining: items.length - shown,
     more: () => setLimit(shown + SIDEBAR_PAGE * 2),
-    less: shown > SIDEBAR_PAGE ? () => setLimit(SIDEBAR_PAGE) : undefined,
+    less: shown > Math.max(SIDEBAR_PAGE, least) ? () => setLimit(SIDEBAR_PAGE) : undefined,
   };
 }
 
@@ -523,7 +558,9 @@ function Section({ title, stateKey, reveal, children }: { title: string; stateKe
         <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="space-y-2 pt-2">{children}</CollapsiblePanel>
+      <CollapsiblePanel>
+        <div className="space-y-2 pt-2">{children}</div>
+      </CollapsiblePanel>
     </Collapsible>
   );
 }
@@ -547,13 +584,13 @@ function ShowMore({ remaining, more, less }: { remaining: number; more: () => vo
   );
 }
 
-function GroupItems({ group, filtered, label }: { group: Group; filtered: boolean; label: string }) {
+function GroupItems({ group, live, filtered, label }: { group: Group; live: ReadonlyMap<string, ActiveSession>; filtered: boolean; label: string }) {
   const { project } = group;
   return (
     <>
       <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
-      {project && <SessionItems sessions={group.sessions} label={label} stateKey={`${group.key}:sessions`} />}
+      {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
 }
@@ -589,6 +626,9 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
   const now = useNow();
   const flip = useFlip<HTMLDivElement>({ enter: false });
   const expanded = useSidebarState((s) => s.subtasks);
+  // De todas as carregadas, não só das filtradas: em Ativas, as filhas que acabaram saem da lista e contam.
+  const loaded = useTasks().data;
+  const progress = useMemo(() => childProgress(loaded ?? []), [loaded]);
   // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes). As subtarefas
   // ficam dentro da tarefa principal da árvore delas.
   const nested = useMemo(
@@ -620,10 +660,10 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
           >
             {page.visible.flatMap(({ task, subtasks }) => {
               const open = !!expanded[task.id];
-              const items = [<TaskOption key={task.id} task={task} now={now} />];
+              const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} now={now} />];
               if (subtasks.length > 0) {
                 items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
-                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} now={now} nested />));
+                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} now={now} nested />));
               }
               return items;
             })}
@@ -639,27 +679,47 @@ function SubtasksToggle({ parent, subtasks, open }: { parent: Task; subtasks: Ta
   const { t } = useTranslation();
   const status = aggregateStatus(subtasks) ?? "completed";
   const state = t(`task.status.${status}`);
-  const name = t(open ? "sidebar.hideSubtasks" : "sidebar.showSubtasks", { count: subtasks.length, status: state });
+  return (
+    <NestedToggle
+      value={`${SUBTASKS_PREFIX}${parent.id}`}
+      name={t(open ? "sidebar.hideSubtasks" : "sidebar.showSubtasks", { count: subtasks.length, status: state })}
+      total={subtasks.length}
+      text={t("sidebar.subtaskCount", { count: subtasks.length })}
+      open={open}
+      mark={<StatusDot status={status} title={state} />}
+    />
+  );
+}
+
+/** A linha "↳ N" que abre e fecha o que está aninhado: subtarefas de uma tarefa, subagents de uma sessão. */
+function NestedToggle({ value, name, total, text, open, mark }: {
+  value: string;
+  name: string;
+  total: number;
+  text: string;
+  open: boolean;
+  mark?: ReactNode;
+}) {
   return (
     <ListboxItem
-      value={`${SUBTASKS_PREFIX}${parent.id}`}
+      value={value}
       label={name}
       aria-label={name}
       data-open={open ? "" : undefined}
       data-subtasks-toggle=""
-      data-flip-id={`${SUBTASKS_PREFIX}${parent.id}`}
+      data-flip-id={value}
       className="text-muted-fg data-highlighted:bg-muted hover:text-fg -mt-1 ms-4 flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-xs"
     >
       <ChevronRightIcon aria-hidden className={cx("size-3 shrink-0", open && "rotate-90")} />
       <CornerDownRightIcon aria-hidden className="size-3 shrink-0" />
-      <span aria-hidden className="tabular-nums">{count(subtasks.length)}</span>
-      <StatusDot status={status} title={state} />
-      <span aria-hidden className="truncate">{t("sidebar.subtaskCount", { count: subtasks.length })}</span>
+      <span aria-hidden className="tabular-nums">{count(total)}</span>
+      {mark}
+      <span aria-hidden className="truncate">{text}</span>
     </ListboxItem>
   );
 }
 
-function TaskOption({ task: t, now, nested = false }: { task: Task; now: number; nested?: boolean }) {
+function TaskOption({ task: t, progress, now, nested = false }: { task: Task; progress?: ChildProgress; now: number; nested?: boolean }) {
   const { t: translate } = useTranslation();
   return (
     <ListboxItem
@@ -691,6 +751,8 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
       {t.status === "failed" && t.failure && (
         <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
       )}
+      {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
+      {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
       <span className="text-muted-fg flex min-w-0 items-center gap-2 ps-4 text-xs">
         <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
         {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
@@ -703,10 +765,31 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
         )}{" "}
         {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
         <span className="ml-auto shrink-0 tabular-nums">
-          {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}
+          {isSettled(t.status) ? relative(t.created_at, now) : duration(t, now)}
         </span>
       </span>
     </ListboxItem>
+  );
+}
+
+/** "Aguardando subtarefas · 3/10", a barra e quantas rodam e esperam na fila. */
+function WaitingProgress({ progress }: { progress?: ChildProgress }) {
+  const { t } = useTranslation();
+  const label = t("task.status.waiting");
+  if (!progress) return <span className="text-waiting ps-4 text-xs">{label} </span>;
+  const { total, settled, running, queued } = progress;
+  const detail = [
+    running > 0 && t("task.tree.count.running", { count: running }),
+    queued > 0 && t("task.tree.count.queued", { count: queued }),
+  ].filter(Boolean).join(" · ");
+  return (
+    <span className="flex min-w-0 flex-col gap-1 ps-4 text-xs">
+      <span className="text-waiting tabular-nums">{label} {t("task.childProgress", { done: settled, total })} </span>
+      <span aria-hidden className="bg-muted h-1 overflow-hidden rounded-pill">
+        <span className="av-bar bg-waiting block h-full rounded-pill" style={{ width: `${(settled / total) * 100}%` }} />
+      </span>
+      {detail && <span className="text-muted-fg tabular-nums">{detail} </span>}
+    </span>
   );
 }
 
@@ -733,21 +816,183 @@ function TaskSessionBadge({ taskId }: { taskId: string }) {
   );
 }
 
-function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSession[]; label: string; stateKey: string }) {
+/** Estado de uma sessão viva: bolinha que pulsa rodando, ampulheta em segundo plano, mão levantada aguardando. O texto vai junto. */
+function SessionPhaseMark({ phase, background }: { phase: LivePhase; background: number }) {
+  const { t } = useTranslation();
+  const label = phase === "background"
+    ? t("sidebar.sessionPhase.background", { count: background })
+    : t(`sidebar.sessionPhase.${phase}`);
+  return (
+    <span data-phase={phase} title={label} className="inline-flex h-5 w-3.5 shrink-0 items-center justify-center">
+      {phase === "running"
+        ? <span aria-hidden className="bg-running size-2 animate-pulse rounded-pill motion-reduce:animate-none" />
+        : phase === "background"
+        ? <HourglassIcon aria-hidden className="text-running size-3.5" />
+        : <HandIcon aria-hidden className="text-primary size-3.5" />}
+      <span className="sr-only">{label}: </span>
+    </span>
+  );
+}
+
+/** O chip do agent com o nome curto, para sobrar espaço para o modelo na mesma linha. */
+function ShortAgentChip({ agent }: { agent: AgentKind }) {
+  return (
+    <span
+      data-brand={AGENT_BRAND[agent]}
+      title={AGENT_LABEL[agent]}
+      className="text-brand border-brand/40 bg-brand/10 shrink-0 rounded-pill border px-1.5 py-px font-medium"
+    >
+      {AGENT_SHORT_LABEL[agent]}
+    </span>
+  );
+}
+
+type ModelNames = (agent: AgentKind, id: string) => string;
+
+/**
+ * Rótulos dos modelos (`Opus 5.5`, `GPT-6.2-Sol`). Uma consulta por agent, só dos pedidos; o catálogo do
+ * Claude Code é por alias e não diz o nome dos ids gravados nas sessões, então nem é consultado.
+ */
+function useModelNames(agents: ReadonlySet<AgentKind>): ModelNames {
+  const codex = useModels("codex", agents.has("codex")).data;
+  const omp = useModels("omp", agents.has("omp")).data;
+  return (agent, id) => modelLabel(id, agent === "codex" ? codex : agent === "omp" ? omp : undefined);
+}
+
+function SessionCardBody({ session, live, stats, models, now }: {
+  session: LocalSession;
+  live: ActiveSession | undefined;
+  stats: SessionStats | undefined;
+  models: ModelNames;
+  now: number;
+}) {
+  const { t } = useTranslation();
+  const { sessionDetails } = useUserSettings();
+  const card = sessionCard(sessionDetails, live, stats);
+  const modelName = card.model && models(session.agent, card.model);
+  const date = new Date(session.updated_at_ms).toISOString();
+  const tip = card.stats && sessionTip(card.stats, t);
+  // A dica repete o modelo e as mensagens, que podem não caber na linha.
+  const title = [modelName, card.messages != null && t("sidebar.sessionMessages", { count: card.messages }), tip].filter(Boolean).join(" · ");
+  const detailed = card.model != null || card.messages != null;
+  // Parada, a linha de dados é uma só; o que tem estado ou selo pode quebrar, como sempre.
+  const oneLine = detailed && !card.phase && !session.archived && !session.task_id;
+  return (
+    <span title={title || undefined} className="flex min-w-0 flex-col gap-1">
+      <span className="flex min-w-0 gap-1">
+        {card.phase && <SessionPhaseMark phase={card.phase} background={backgroundCount(live)} />}
+        <span className="line-clamp-2 min-w-0 text-sm font-medium">{session.title || t("sidebar.untitledSession")}</span>
+      </span>{" "}
+      <span className={cx("text-muted-fg flex min-w-0 items-center gap-x-2 gap-y-1 text-xs", oneLine ? "whitespace-nowrap" : "flex-wrap")}>
+        {detailed ? <ShortAgentChip agent={session.agent} /> : <AgentChip agent={session.agent} />}{" "}
+        {session.archived && <span>{t("sidebar.archivedSession")}</span>}
+        {session.task_id && <TaskSessionBadge taskId={session.task_id} />}
+        {/* Numa linha só, o que não cabe quebra para a linha de baixo da caixa, que é cortada: some inteiro, na
+            ordem inversa da prioridade, e o horário (fora da caixa) nunca. O primeiro item, vazio, deixa até o
+            item seguinte quebrar. */}
+        <span className={oneLine ? "-ms-2 flex h-[1lh] min-w-0 flex-1 flex-wrap content-start gap-x-2 overflow-hidden" : "contents"}>
+          {oneLine && <span aria-hidden className="h-[1lh] w-0" />}
+          <SessionCost stats={stats} />{" "}
+          {card.messages != null && (
+            <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+              <MessageSquareIcon aria-hidden className="size-3" />
+              <span aria-hidden>{count(card.messages)}</span>
+              <span className="sr-only">{t("sidebar.sessionMessages", { count: card.messages })}</span>
+            </span>
+          )}{" "}
+          {modelName && <span className={oneLine ? "shrink-0" : "min-w-0 truncate"}>{modelName}</span>}
+        </span>{" "}
+        <span className="ml-auto inline-flex shrink-0 items-center gap-2">
+          {card.phase === "background" && <span className="text-running" aria-hidden>{t("sidebar.sessionBackground", { count: backgroundCount(live) })}</span>}
+          {card.phase === "waiting" && <span className="text-primary" aria-hidden>{t("sidebar.sessionWaiting")}</span>}
+          <time dateTime={date}>{relative(date, now)}</time>
+        </span>
+      </span>{" "}
+      {card.action && <span className="text-muted-fg truncate text-xs" title={card.action}>{card.action}</span>}
+      {tip && <span className="sr-only"> {tip}</span>}
+    </span>
+  );
+}
+
+/** Um subagent aninhado na sessão que o criou; abre a conversa dele. */
+function SubagentOption({ agent, child, models, now }: { agent: AgentKind; child: ActiveChild; models: ModelNames; now: number }) {
+  const { t } = useTranslation();
+  const title = child.title || t("sidebar.untitledSession");
+  const last = child.recent?.at(-1)?.text.trim();
+  return (
+    <ListboxItem
+      value={sessionKey(agent, child.id)}
+      data-flip-id={sessionKey(agent, child.id)}
+      label={title}
+      className="border-line data-highlighted:bg-muted data-selected:border-primary ms-4 flex min-w-0 flex-col gap-1 rounded-lg border px-2.5 py-2 text-left"
+    >
+      <span className="line-clamp-2 text-sm leading-snug font-medium">{title}</span>{" "}
+      {last && <span className="text-muted-fg truncate text-xs" title={last}>{last}</span>}{" "}
+      <span className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
+        {child.model && <span className="min-w-0 truncate" title={child.model}>{models(agent, child.model)}</span>}{" "}
+        <time className="ml-auto shrink-0" dateTime={child.last_event_at}>{relative(child.last_event_at, now)}</time>
+      </span>
+    </ListboxItem>
+  );
+}
+
+/** Erros de ferramenta, tokens e duração numa linha; `null` sem nenhum deles. */
+function sessionTip(stats: SessionStats, t: TFunction): string | null {
+  const { input, output, cached = 0, cache_write = 0 } = stats.tokens;
+  const span = stats.first_at && stats.last_at ? Date.parse(stats.last_at) - Date.parse(stats.first_at) : NaN;
+  const parts = [
+    stats.tool_errors > 0 && t("sidebar.sessionToolErrors", { count: stats.tool_errors }),
+    input + output + cached + cache_write > 0 &&
+      t("sidebar.sessionTokens", { value: `${count(input)} / ${count(cached + cache_write)} / ${count(output)}` }),
+    Number.isFinite(span) && t("sidebar.sessionDuration", { value: elapsed(span) }),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function SessionItems({ sessions: all, live, label, stateKey }: {
+  sessions: LocalSession[];
+  live: ReadonlyMap<string, ActiveSession>;
+  label: string;
+  stateKey: string;
+}) {
   const { t: translate } = useTranslation();
   const flip = useFlip<HTMLDivElement>();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
-  const maxAge = Number(useUserSettings().sessionMaxAge);
+  const { sessionMaxAge, sessionDetails } = useUserSettings();
+  const maxAge = Number(sessionMaxAge);
   const keep = params.agent && params.sessionId ? { agent: params.agent, id: params.sessionId } : undefined;
-  const { visible: sessions, hidden } = recentSessions(all, maxAge, now, keep);
-  const selected = sessions.findIndex((s) => s.id === params.sessionId && s.agent === params.agent);
-  const page = useLimited(sessions, selected);
+  const { visible: recent, hidden } = recentSessions(all, maxAge, now, keep, live);
+  // As vivas vêm antes do corte da página: nenhuma fica atrás de "mostrar mais".
+  const sessions = sessionDetails === "compact" ? recent : sortSessions(recent, live);
+  const phases = countPhases(sessions, live);
+  const expanded = useSidebarState((s) => s.subtasks);
+  const childrenOf = (session: LocalSession) => sessionSubagents(sessionDetails, live.get(sessionKey(session.agent, session.id)));
+  const isOpen = (session: { agent: string; id: string }) => session.id === params.sessionId;
+  const selected = sessions.findIndex((s) =>
+    s.agent === params.agent && (isOpen(s) || childrenOf(s).some((child) => child.id === params.sessionId)));
+  // Com um subagent aberto na tela, a sessão dele se expande para mostrá-lo.
+  const selectedParent = selected >= 0 && !isOpen(sessions[selected]!)
+    ? sessionKey(sessions[selected]!.agent, sessions[selected]!.id) : undefined;
+  useEffect(() => {
+    if (selectedParent) setSubtasksOpen(`session:${selectedParent}`, true);
+  }, [selectedParent]);
+  const page = useLimited(sessions, selected, phases.running + phases.background + phases.waiting);
   const stats = useSessionStatsMap().data;
+  const models = useModelNames(new Set(sessionDetails !== "full" ? [] : page.visible
+    .filter((s) => stats?.get(sessionKey(s.agent, s.id))?.models.length || childrenOf(s).some((child) => child.model))
+    .map((s) => s.agent)));
+
+  const heading = [
+    translate("sidebar.sessionCount", { count: sessions.length }),
+    phases.running > 0 && translate("sidebar.sessionsRunning", { count: phases.running }),
+    phases.background > 0 && translate("sidebar.sessionsBackground", { count: phases.background }),
+    phases.waiting > 0 && translate("sidebar.sessionsWaiting", { count: phases.waiting }),
+  ].filter(Boolean).join(" · ");
 
   return (
-    <Section title={translate("sidebar.sessionCount", { count: sessions.length })} stateKey={stateKey} reveal={selected >= 0}>
+    <Section title={heading} stateKey={stateKey} reveal={selected >= 0}>
             {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noSessions")}</p> : (
               <Listbox
                 ref={flip}
@@ -756,18 +1001,24 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
                 value={params.agent && params.sessionId ? `${params.agent}:${params.sessionId}` : null}
                 onValueChange={(value) => {
                   if (typeof value !== "string") return;
-                  const session = sessions.find((s) => `${s.agent}:${s.id}` === value);
-                  if (session) navigate({
-                    to: "/sessions/$agent/$sessionId",
-                    params: { agent: session.agent, sessionId: session.id },
-                    search: (s) => s,
-                  });
+                  if (value.startsWith(SUBTASKS_PREFIX)) {
+                    const parent = value.slice(SUBTASKS_PREFIX.length);
+                    setSubtasksOpen(parent, !expanded[parent]);
+                    return;
+                  }
+                  for (const { agent, id } of sessions.flatMap((s) => [s, ...childrenOf(s).map((c) => ({ agent: s.agent, id: c.id }))])) {
+                    if (sessionKey(agent, id) !== value) continue;
+                    void navigate({ to: "/sessions/$agent/$sessionId", params: { agent, sessionId: id }, search: (s) => s });
+                    return;
+                  }
                 }}
               >
-                {page.visible.map((session) => {
+                {page.visible.flatMap((session) => {
                   const title = session.title || translate("sidebar.untitledSession");
-                  const date = new Date(session.updated_at_ms).toISOString();
-                  return (
+                  const key = sessionKey(session.agent, session.id);
+                  const children = childrenOf(session);
+                  const open = !!expanded[`session:${key}`];
+                  const items = [
                     <ListboxItem
                       key={`${session.agent}:${session.id}`}
                       value={`${session.agent}:${session.id}`}
@@ -775,16 +1026,29 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
                       label={title}
                       className="border-line flex flex-col gap-1 rounded-lg border px-3 py-2 text-left data-highlighted:bg-muted data-selected:border-primary"
                     >
-                      <span className="line-clamp-2 text-sm font-medium">{title}</span>
-                      <span className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                        <AgentChip agent={session.agent} />
-                        {session.archived && <span>{translate("sidebar.archivedSession")}</span>}
-                        {session.task_id && <TaskSessionBadge taskId={session.task_id} />}
-                        <SessionCost stats={stats?.get(sessionKey(session.agent, session.id))} />
-                        <time className="ml-auto shrink-0" dateTime={date}>{relative(date, now)}</time>
-                      </span>
-                    </ListboxItem>
-                  );
+                      <SessionCardBody
+                        session={session}
+                        live={live.get(sessionKey(session.agent, session.id))}
+                        stats={stats?.get(sessionKey(session.agent, session.id))}
+                        models={models}
+                        now={now}
+                      />
+                    </ListboxItem>,
+                  ];
+                  if (children.length > 0) {
+                    items.push(
+                      <NestedToggle
+                        key={`${SUBTASKS_PREFIX}${key}`}
+                        value={`${SUBTASKS_PREFIX}session:${key}`}
+                        name={translate(open ? "sidebar.hideSubagents" : "sidebar.showSubagents", { count: children.length })}
+                        total={children.length}
+                        text={translate("sidebar.subagentCount", { count: children.length })}
+                        open={open}
+                      />,
+                    );
+                    if (open) items.push(...children.map((child) => <SubagentOption key={child.id} agent={session.agent} child={child} models={models} now={now} />));
+                  }
+                  return items;
                 })}
               </Listbox>
             )}

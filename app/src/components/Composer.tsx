@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ListPlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { api, isTerminal, type Attachment, type Task } from "@/api";
+import { api, isIdle, type Attachment, type Task } from "@/api";
 import { useProjects, useUnqueueMessage } from "@/lib/daemon";
 import { projectOf } from "@/lib/usage";
 import { useFlip } from "@/lib/use-flip";
@@ -46,7 +46,7 @@ export function Composer({
   onSend: (text: string, attachments: Attachment[], options: TurnOptions) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
-  const running = !isTerminal(task.status);
+  const running = !isIdle(task.status);
   const canContinue = task.session_id != null || running;
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
@@ -177,7 +177,7 @@ function QueueList({ task }: { task: Task }) {
   const flip = useFlip<HTMLOListElement>();
   const queue = task.queue ?? [];
   if (!queue.length) return null;
-  const held = isTerminal(task.status) && task.status !== "completed";
+  const held = task.status === "failed" || task.status === "cancelled";
   return (
     <section aria-label={t("task.queue.title", { count: queue.length })} className="flex flex-col gap-1.5">
       <h3 className="text-muted-fg text-xs font-medium">{t("task.queue.title", { count: queue.length })}</h3>

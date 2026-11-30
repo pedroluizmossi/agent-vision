@@ -189,10 +189,61 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
 
 `<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon.
 
-O terminal não recebe as ferramentas de orquestração (não há tarefa). **Dentro de uma tarefa delegada**,
-o `av mcp` responde vazio: a CLI da tarefa também carrega a sua configuração, mas as ferramentas dela já
-chegam pelo `agent_vision` do daemon, com o filtro de autonomia. Ele reconhece a tarefa pelo
-`AV_MCP_TOKEN` no ambiente dele ou no da CLI que o abriu.
+**Dentro de uma tarefa delegada**, o `av mcp` responde vazio: a CLI da tarefa também carrega a sua
+configuração, mas as ferramentas dela já chegam pelo `agent_vision` do daemon, com o filtro de autonomia. Ele
+reconhece a tarefa por uma marca que o daemon põe em toda CLI de agent, no ambiente dele ou no de qualquer
+processo acima.
+
+A mesma seção permite instalar e remover os [eventos de sessão do Mural](app/ao-vivo.md#estado-das-sessões-do-terminal)
+por CLI. O Claude Code usa `settings.json`, o Codex usa `hooks.json`, e o Oh My Pi recebe uma extensão na
+pasta `extensions`. As entradas de outros hooks são preservadas. Ao editar um JSON existente, a versão
+anterior fica ao lado com o sufixo `.av-hooks-backup`.
+
+### A skill agent-vision
+
+O `av` traz embutida uma skill que ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os
+cuidados. Ligar uma CLI a instala em `skills/agent-vision/SKILL.md` da CLI (Claude Code, na conta principal; Codex;
+Oh My Pi), e desligar a tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza a skill.
+
+**Configurações → Sistema** e **Configurações → Conexões** mostram, por CLI, se o MCP está ligado (e se o programa
+registrado existe) e se a skill está instalada, desatualizada ou editada, com os botões de instalar e tirar. Pela
+CLI, `av mcp clis`. Uma skill editada por você, ou que seja um link simbólico, nunca é sobrescrita nem apagada. Ela
+não aparece em **Importar das CLIs**, e manda ignorá-la quem está dentro de uma tarefa.
+
+Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <pasta>/agent-vision/SKILL.md`.
+
+## Delegar do terminal
+
+Uma CLI com MCP aberta na pasta de um projeto pode delegar tarefas ao agent-vision, sem ser um dos agents
+que ele executa. Em **Visão do projeto → Delegação pelo terminal**, a **Permissão máxima** vem em **Total**:
+vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mudar, reconecte o MCP na CLI. `av mcp status` mostra o que está valendo.
+
+- As ferramentas são as da [orquestração](orquestracao.md), sem itens planejados e sem a entrega automática do resultado (use `wait`): `list_agents`,
+  `delegate`, `wait`, `result`, `send`, `cancel`, `merge` e `discard`. Quem executa é o Claude Code, o Codex
+  ou o Oh My Pi.
+- `list_agents` traz os presets e, de cada agent, só o modelo padrão e a quantidade; com `agent`, a lista de
+  modelos e esforços dele.
+- As tarefas aparecem no app como tarefas comuns, com **Delegada no terminal por**, e seguem os tetos diários, a
+  fila e a pausa do projeto. A sessão só alcança as que ela criou; reconectar o MCP na mesma CLI mantém isso,
+  e abrir a CLI de novo começa outra sessão.
+- `full` só vale se a chamada pedir **e** a permissão máxima for Total; sem pedir, vale no máximo Pode editar. Nesse caso, um texto malicioso lido pelo agent pode
+  pedir uma tarefa sem sandbox: mantenha a aprovação de ferramentas da CLI ligada.
+- O `av` precisa ser da mesma versão do daemon.
+
+Para ligar outra CLI, registre o servidor stdio `av mcp`:
+
+```sh
+kiro-cli mcp add --name agent-vision --scope global --command av --args mcp
+gemini mcp add --scope user agent-vision av mcp
+```
+
+Numa CLI que se configura por arquivo, o formato comum é:
+
+```json
+{ "mcpServers": { "agent-vision": { "command": "av", "args": ["mcp"] } } }
+```
+
+A decisão e os limites de segurança estão na [0020](../contribuir/decisoes/0020-delegacao-pelas-sessoes-do-terminal.md).
 
 ## Oh My Pi
 

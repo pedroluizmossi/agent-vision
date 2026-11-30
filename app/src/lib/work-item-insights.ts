@@ -1,5 +1,5 @@
 import type { PlannedWorkItem, PlannedWorkKind, PlannedWorkStatus, Task } from "@/bindings/core";
-import { taskCost, type CostDisplay } from "@/lib/cost";
+import { taskParts, type CostParts } from "@/lib/cost";
 import { normalizePrompt } from "@/lib/duplicate-prompt";
 import { runSeconds } from "@/lib/task-table";
 
@@ -18,7 +18,8 @@ interface WorkItemInsightExecutions {
   byId: ReadonlyMap<string, Task>;
   /** Instante em ms usado para execuções ainda em andamento. */
   now: number;
-  costMode?: CostDisplay;
+  /** `byId` tem a lista inteira: vínculo não encontrado é de execução apagada ou de chat. */
+  complete: boolean;
 }
 
 export interface WorkItemInsightsInput {
@@ -31,7 +32,15 @@ export interface WorkItemInsightsInput {
 export type InsightItemRef = Pick<PlannedWorkItem, "id" | "title">;
 export type InsightStatusCounts = Partial<Record<PlannedWorkStatus, number>>;
 
-type RunsInsight = { kind: "runs"; costUsd: number; durationMs: number; count: number };
+interface RunsInsight {
+  kind: "runs";
+  /** Soma dos valores conhecidos; cada parte é `null` quando nenhuma execução a tem. */
+  cost: CostParts;
+  durationMs: number | null;
+  count: number;
+  /** Execuções vinculadas fora da lista ainda incompleta; com alguma, os totais são parciais. */
+  missing: number;
+}
 
 export type WorkItemInsight =
   | { kind: "missing_criteria" }
@@ -67,11 +76,15 @@ function similarTitles(a: Set<string>, b: Set<string>): boolean {
   return shared === longer.size || (shorter.size >= 2 && shared / shorter.size >= 0.8);
 }
 
+function addKnown(total: number | null, value: number | null | undefined): number | null {
+  return value == null ? total : (total ?? 0) + value;
+}
+
 function executionTotals(
   backlog: readonly WorkItemInsightBacklogEntry[],
   itemId: string,
   includeDescendants: boolean,
-  { byId, now, costMode = "equivalent" }: WorkItemInsightExecutions,
+  { byId, now, complete }: WorkItemInsightExecutions,
 ): RunsInsight | undefined {
   const itemsById = new Map<string, WorkItemInsightBacklogEntry>();
   const childrenByParent = new Map<string, string[]>();
@@ -86,8 +99,9 @@ function executionTotals(
   const pending = [itemId];
   const visited = new Set<string>();
   const counted = new Set<string>();
-  let costUsd = 0;
-  let durationMs = 0;
+  const unloaded = new Set<string>();
+  const cost = { spent: null as number | null, api: null as number | null, estimated: false };
+  let durationMs: number | null = null;
   for (const id of pending) {
     if (visited.has(id)) continue;
     visited.add(id);
@@ -96,12 +110,21 @@ function executionTotals(
     const executionId = itemsById.get(id)?.execution_id;
     if (executionId == null || counted.has(executionId)) continue;
     const task = byId.get(executionId);
-    if (!task) continue;
+    if (!task) {
+      unloaded.add(executionId);
+      continue;
+    }
     counted.add(executionId);
-    costUsd += taskCost(task, costMode) ?? 0;
-    durationMs += Math.round((runSeconds(task, now) ?? 0) * 1000);
+    const { spent, api, estimated } = taskParts(task);
+    cost.spent = addKnown(cost.spent, spent);
+    cost.api = addKnown(cost.api, api);
+    // Só o gasto conhecido e estimado torna a soma aproximada.
+    if (estimated && (spent ?? 0) > 0) cost.estimated = true;
+    const seconds = runSeconds(task, now);
+    durationMs = addKnown(durationMs, seconds === null ? null : Math.round(seconds * 1000));
   }
-  if (counted.size > 0) return { kind: "runs", costUsd, durationMs, count: counted.size };
+  const missing = complete ? 0 : unloaded.size;
+  if (counted.size > 0 || missing > 0) return { kind: "runs", cost, durationMs, count: counted.size, missing };
 }
 
 function countByStatus(items: readonly WorkItemInsightBacklogEntry[]): InsightStatusCounts {

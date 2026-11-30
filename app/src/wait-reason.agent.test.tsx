@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "esperando vaga", cwd: "/p", role: null, model: null,
@@ -24,7 +24,7 @@ test("o quadro e a tarefa dizem por que a tarefa está na fila", async () => {
   vi.spyOn(api, "task").mockResolvedValue(chained);
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "taskTree").mockResolvedValue([chained]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 2, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, queued: 2 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.stubGlobal("WebSocket", class {

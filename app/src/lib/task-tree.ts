@@ -1,4 +1,4 @@
-import type { Task, TaskStatus } from "@/api";
+import { isSettled, succeeded, type Delivery, type Task, type TaskStatus } from "@/api";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 
 export interface TaskTreeNode {
@@ -12,15 +12,22 @@ export interface TaskTreeNode {
 
 export type StatusCounts = Record<TaskStatus, number>;
 
+const emptyCounts = (): StatusCounts =>
+  ({ queued: 0, running: 0, waiting: 0, blocked: 0, review: 0, completed: 0, failed: 0, cancelled: 0 });
+
 /**
- * Estado de um grupo de subtarefas visto de fora: rodando se alguma ainda roda ou espera,
- * senão falhou se alguma falhou, senão concluído se todas concluíram; o resto é cancelado.
+ * Estado de um grupo de subtarefas visto de fora: rodando se alguma roda ou está na fila, senão com
+ * entrega retida ou aguardando se alguma não acabou, senão falhou se alguma falhou, senão para revisar
+ * ou concluído se todas acabaram bem; o resto é cancelado.
  */
 export function aggregateStatus(tasks: readonly Task[]): TaskStatus | null {
   if (tasks.length === 0) return null;
   if (tasks.some((t) => t.status === "running" || t.status === "queued")) return "running";
+  const held = tasks.filter((t) => !isSettled(t.status));
+  if (held.length > 0) return held.some((t) => t.status === "blocked") ? "blocked" : "waiting";
   if (tasks.some((t) => t.status === "failed")) return "failed";
-  return tasks.every((t) => t.status === "completed") ? "completed" : "cancelled";
+  if (!tasks.every((t) => succeeded(t.status))) return "cancelled";
+  return tasks.some((t) => t.status === "review") ? "review" : "completed";
 }
 
 /** Uma tarefa principal na lista e as subtarefas da árvore dela que estão na mesma lista. */
@@ -86,7 +93,7 @@ export function buildTaskTree(tasks: Task[], current: Task, mode: CostDisplay = 
 }
 
 export function countStatuses(node: TaskTreeNode): StatusCounts {
-  const counts: StatusCounts = { queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 };
+  const counts: StatusCounts = emptyCounts();
   const visit = (n: TaskTreeNode) => {
     counts[n.task.status] += 1;
     n.children.forEach(visit);
@@ -120,10 +127,49 @@ export function summarizeTree(tasks: Task[], root: Task, mode: CostDisplay = "eq
   if (root.root_id && root.root_id !== root.id) return null;
   const tree = buildTaskTree(tasks, root, mode);
   if (tree.children.length === 0) return null;
-  const counts: StatusCounts = { queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 };
+  const counts: StatusCounts = emptyCounts();
   for (const child of tree.children) {
     const sub = countStatuses(child);
     for (const status of Object.keys(counts) as (keyof StatusCounts)[]) counts[status] += sub[status];
   }
-  return { cost: tree.branchCost, total: tree.size - 1, done: counts.completed, counts };
+  return { cost: tree.branchCost, total: tree.size - 1, done: counts.review + counts.completed, counts };
 }
+
+/** Andamento das subtarefas diretas de uma tarefa. */
+export interface ChildProgress {
+  total: number;
+  /** As que já acabaram, bem ou mal: é o que o pai espera. */
+  settled: number;
+  running: number;
+  queued: number;
+}
+
+/** O andamento por tarefa mãe, a partir das tarefas já carregadas. */
+export function childProgress(tasks: readonly Task[]): Map<string, ChildProgress> {
+  const out = new Map<string, ChildProgress>();
+  for (const task of tasks) {
+    if (!task.parent_id) continue;
+    let entry = out.get(task.parent_id);
+    if (!entry) out.set(task.parent_id, (entry = { total: 0, settled: 0, running: 0, queued: 0 }));
+    entry.total++;
+    if (isSettled(task.status)) entry.settled++;
+    else if (task.status === "queued") entry.queued++;
+    else if (task.status === "running") entry.running++;
+  }
+  return out;
+}
+
+/** Tempo da árvore em ms: do primeiro início ao último fim, ou até agora se algo ainda não acabou. */
+export function treeMs(tasks: readonly Task[], now: number): number | null {
+  const starts = tasks.flatMap((t) => (t.started_at ? [Date.parse(t.started_at)] : []));
+  if (starts.length === 0) return null;
+  const ends = tasks.flatMap((t) => (t.finished_at ? [Date.parse(t.finished_at)] : []));
+  const end = ends.length === 0 || tasks.some((t) => !isSettled(t.status)) ? now : Math.max(...ends);
+  return Math.max(0, end - Math.min(...starts));
+}
+
+const OPEN_DELIVERY: ReadonlySet<Delivery["state"]> = new Set(["pending", "ready", "sending", "held"]);
+
+/** Entregas que ainda não chegaram a quem as espera. */
+export const openDeliveries = (list: readonly Pick<Delivery, "state">[]) =>
+  list.filter((delivery) => OPEN_DELIVERY.has(delivery.state)).length;

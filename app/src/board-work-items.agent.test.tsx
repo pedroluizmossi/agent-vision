@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type IntegrationInfo, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
-import { integrationInfoDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, taskDefaults, workItemDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "loja", path: "/projetos/loja", created_at: "2026-11-24T00:00:00Z" };
 const board: IntegrationInfo = {
@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter = {}) =>
     filter.source || filter.status === "running" ? [running] : [],
   );
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 1, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue([]);

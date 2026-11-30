@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type EventKind, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const start = Date.parse("2026-11-24T10:00:00Z");
 const at = (base: number, seconds: number) => new Date(base + seconds * 1000).toISOString();
@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
   vi.spyOn(api, "task").mockResolvedValue(task);
   vi.spyOn(api, "taskTree").mockResolvedValue([task]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "events").mockResolvedValue(eventsFrom(start, true));

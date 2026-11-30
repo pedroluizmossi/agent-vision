@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentMessage, type CommsTree, type CommsView, type Project, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
@@ -74,7 +74,7 @@ const sessionTree: CommsTree = {
 
 function setup() {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);

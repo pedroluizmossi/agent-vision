@@ -19,7 +19,7 @@ import {
   WaterfallRow,
   WaterfallRowHeader,
 } from "@ui-sdk/react/waterfall";
-import { isTerminal, type Task, type TaskEvent } from "@/api";
+import { isIdle, type Task, type TaskEvent } from "@/api";
 import { cx } from "@/lib/cx";
 import { cost, count, elapsed } from "@/lib/format";
 import { buildTimeline, summarizeTimeline, type StepKind, type TimelineStep } from "@/lib/timeline";
@@ -58,7 +58,7 @@ function useClock(running: boolean) {
 
 export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
-  const running = !isTerminal(task.status);
+  const running = !isIdle(task.status);
   const now = useClock(running);
   const [toolsOnly, setToolsOnly] = useState(false);
   const uid = useId();

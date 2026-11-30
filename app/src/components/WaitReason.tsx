@@ -5,17 +5,23 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { HourglassIcon, PlayIcon } from "lucide-react";
 import { api, type Task } from "@/api";
+import type { WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
+
+/** Um texto por motivo: motivo novo no daemon é mais uma linha aqui (o tipo cobra). */
+const WAIT_TEXT: Record<WaitReasonKind, (task: Task, t: TFunction) => string | null> = {
+  schedule: (task, t) => (task.start_at ? t("wait.schedule", { when: dateTime(task.start_at) }) : null),
+  dependency: (task, t) => (task.after ? t("wait.dependency", { id: shortId(task.after) }) : null),
+  slot: (_, t) => t("wait.slot"),
+  paused: (_, t) => t("wait.paused"),
+  subtask: (_, t) => t("wait.subtask"),
+};
 
 /** Por que a tarefa na fila ainda não começou: horário, tarefa anterior ou vaga no projeto. */
 export function waitText(task: Task, t: TFunction): string | null {
   if (task.status !== "queued" || !task.waiting) return null;
-  if (task.waiting === "schedule" && task.start_at) return t("wait.schedule", { when: dateTime(task.start_at) });
-  if (task.waiting === "dependency" && task.after) return t("wait.dependency", { id: shortId(task.after) });
-  if (task.waiting === "slot") return t("wait.slot");
-  if (task.waiting === "paused") return t("wait.paused");
-  return null;
+  return WAIT_TEXT[task.waiting]?.(task, t) ?? null;
 }
 
 export function WaitReason({ task, className }: { task: Task; className?: string }) {

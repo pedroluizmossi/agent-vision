@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskTemplate } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -52,7 +52,7 @@ function setup(templates: TaskTemplate[]) {
   vi.spyOn(api, "task").mockResolvedValue(started);
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "taskTree").mockResolvedValue([started]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
@@ -69,7 +69,7 @@ function setup(templates: TaskTemplate[]) {
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() {}
   });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory());
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);

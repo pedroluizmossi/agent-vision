@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AGENT_LABEL, type AgentKind, type TaskStatus } from "@/api";
+import { MinusIcon, XIcon, type LucideIcon, CircleAlertIcon } from "lucide-react";
+import { AGENT_LABEL, isSettled, type AgentKind, type TaskStatus } from "@/api";
 import { AGENT_BRAND, type Brand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 
 const TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
+  waiting: "text-waiting",
+  blocked: "text-blocked",
+  review: "text-review",
   completed: "text-completed",
   failed: "text-failed",
   cancelled: "text-cancelled",
@@ -15,9 +19,22 @@ const TEXT: Record<TaskStatus, string> = {
 export const STATUS_BG: Record<TaskStatus, string> = {
   queued: "bg-queued",
   running: "bg-running",
+  waiting: "bg-waiting",
+  blocked: "bg-blocked",
+  review: "bg-review",
   completed: "bg-completed",
   failed: "bg-failed",
   cancelled: "bg-cancelled",
+};
+
+/** A forma muda com o estado, para não depender só da cor; o texto do estado vem sempre junto. */
+const DOT_ICON: Partial<Record<TaskStatus, LucideIcon>> = { blocked: CircleAlertIcon, failed: XIcon, cancelled: MinusIcon };
+const DOT_SHAPE: Partial<Record<TaskStatus, string>> = {
+  running: "bg-current",
+  completed: "bg-current",
+  queued: "border border-current",
+  waiting: "border-2 border-current",
+  review: "border border-current",
 };
 
 export function StatusBadge({ status, className }: { status: TaskStatus; className?: string }) {
@@ -35,9 +52,6 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
     </span>
   );
 }
-
-/** Fim de tarefa: a bolinha "pula" quando o estado chega a um destes. */
-const SETTLED: ReadonlySet<TaskStatus> = new Set(["completed", "failed", "cancelled"]);
 
 /**
  * Bolinha decorativa na cor do estado: pulsa enquanto roda e dá um pulo curto quando o estado muda para
@@ -60,22 +74,28 @@ export function StatusDot({
   const [pops, setPops] = useState(0);
   if (seen !== status) {
     setSeen(status);
-    if (SETTLED.has(status)) setPops(pops + 1);
+    if (isSettled(status)) setPops(pops + 1);
   }
+  const Icon = DOT_ICON[status];
   return (
     <span
       key={pops}
       aria-hidden
       title={title}
+      data-status={status}
       className={cx(
         small ? "size-1.5" : "size-2",
-        "shrink-0 rounded-pill transition-colors duration-300",
-        STATUS_BG[status],
+        "inline-flex shrink-0 items-center justify-center transition-colors duration-300",
+        TEXT[status],
+        Icon ? "overflow-visible" : cx("rounded-pill", DOT_SHAPE[status]),
         status === "running" && "animate-pulse motion-reduce:animate-none",
         pops > 0 && "av-status-pop",
         className,
       )}
-    />
+    >
+      {Icon && <Icon strokeWidth={3.5} className={cx("shrink-0", small ? "size-2" : "size-3")} />}
+      {status === "review" && <span className={cx("rounded-pill bg-current", small ? "size-0.5" : "size-1")} />}
+    </span>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 import i18next from "i18next";
-import type { Task } from "@/api";
+import { succeeded, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useTasks } from "@/lib/daemon";
 import { money } from "@/lib/format";
@@ -26,7 +26,7 @@ export function summaryLine(tasks: Task[], now: Date, mode: CostDisplay = "equiv
   const [from] = periodRange("today", now);
   const today = tasks.filter((task) => !task.parent_id && Date.parse(task.created_at) >= from.getTime());
   if (today.length === 0) return null;
-  const done = today.filter((task) => task.status === "completed").length;
+  const done = today.filter((task) => succeeded(task.status)).length;
   const failed = today.filter((task) => task.status === "failed").length;
   const cost = today.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
   return i18next.t("summary.totals", { count: today.length, done, failed, cost: money(cost) });

@@ -81,7 +81,7 @@ fn coordinator_instructions(item: Uuid) -> String {
 Veja as tarefas descendentes com list_work_items e get_work_item. Para cada tarefa aberta cujas dependências \
 já foram aceitas, chame delegate com work_item = id da tarefa e um prompt completo (título, descrição e \
 critérios): a subtarefa responde pelo item e declara a entrega com finish_work_item. Delegue em paralelo o \
-que não depende entre si, espere com wait ou notify, traga o trabalho das isoladas com merge e, a cada \
+que não depende entre si, espere com wait ou encerre o turno (o resultado de cada uma abre outro), traga o trabalho das isoladas com merge e, a cada \
 aceite, delegue as tarefas que ficaram liberadas. Para pedir um ajuste numa tarefa já entregue (em revisão ou \
 aceita sem revisão exigida), use send na subtarefa que respondeu por ela: a tarefa volta a andar, e se a worktree \
 já foi mesclada o agent-vision abre uma nova tentativa do mesmo item. Não junte o ajuste a outra tarefa. \

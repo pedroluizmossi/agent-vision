@@ -66,6 +66,7 @@ painéis.
 | --- | --- | --- | --- |
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
 | **Sessões locais na lateral** | Todas, 7, 30 ou 90 dias | Todas | esconde as sessões sem uso há mais tempo; a aberta continua e a busca ainda as encontra |
+| **Detalhes nas sessões** | Tudo, Só o estado, Compacto | Tudo | o que cada cartão de sessão mostra. **Tudo**: estado do [hook](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) (rodando ou aguardando você), modelo, mensagens, última ação e subagents aninhados, com erros, tokens e duração na dica. **Só o estado**: rodando ou aguardando você. **Compacto**: só título, agent, custo e horário. Nos dois primeiros, rodando e aguardando vêm antes das demais e não somem por idade |
 | **Sessões das tarefas do av** | Ligado, Desligado | Desligado | lista também as sessões das CLIs que pertencem a uma tarefa do av, com o selo **Tarefa** |
 | **Backlog na barra lateral** | Ligado, Desligado | Ligado | a seção **Backlog** de cada projeto com planejamento ([Planejamento](../guias/app/planejamento.md)) |
 | **Manter itens aceitos na barra lateral** | Ligado, Desligado | Desligado | desligado, itens aceitos saem da seção, a não ser que tenham filhos em aberto |
@@ -85,13 +86,15 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
 | **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
 | **Atividade por cartão no Ao vivo** | 12, 24, 40 linhas | 24 | quantas linhas recentes cada cartão do [mural](../guias/app/ao-vivo.md#cartões) mostra; em foco, mais |
-| **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo |
+| **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo e as que encerraram por hook na mesma janela. Sessões em execução ou aguardando prompt seguem a validade do [hook de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) |
 | **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
 | **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
 | **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 12 000 tokens, 900 s, 72 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
 | **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, esforço, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
+| **Modo padrão do Delegar** | Nenhum (últimas escolhas), Direto, Com revisão, Coordenado | Nenhum | o [modo](../guias/app/delegar.md) que o Delegar já deixa escolhido; projeto com preset ou worktree próprios fica com os dele |
+| **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |

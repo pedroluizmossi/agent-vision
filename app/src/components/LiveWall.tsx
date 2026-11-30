@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
-import { AGENT_LABEL, isTerminal, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
+import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { activityItems, byStart, liveLines, minutesSince, type LiveLine } from "@/lib/live";
@@ -24,6 +24,7 @@ import {
   usageParts,
 } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
+import { backgroundCount } from "@/lib/sidebar-sessions";
 import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
@@ -88,7 +89,7 @@ export function LiveWall() {
   const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id).sort(byStart);
   // As subtarefas aparecem na faixa da tarefa mãe; ligado, ganham também um cartão próprio.
   const [subtaskCards, setSubtaskCards] = usePersistentState("av.live.subtaskCards", false);
-  const running = tasks.filter((task) => !isTerminal(task.status));
+  const running = tasks.filter((task) => !isSettled(task.status));
   const onWall = (id: string | null | undefined) => !!id && running.some((task) => task.id === id);
   // Sem a mãe no mural (já terminou), a subtarefa não tem onde aparecer: vira cartão.
   const active = running.filter((task) => subtaskCards || !onWall(task.parent_id));
@@ -97,7 +98,7 @@ export function LiveWall() {
     tasks.filter(
       (task) =>
         task.parent_id === parent.id &&
-        (!isTerminal(task.status) || (!!task.finished_at && Date.now() - Date.parse(task.finished_at) < SUBTASK_LINGER_MS)),
+        (!isSettled(task.status) || (!!task.finished_at && Date.now() - Date.parse(task.finished_at) < SUBTASK_LINGER_MS)),
     );
   const projects = useProjects().data ?? [];
   const services = (useServices().data ?? [])
@@ -299,7 +300,7 @@ function LiveEmpty({ tasks }: { tasks: Task[] }) {
   const { t } = useTranslation();
   const now = Date.now();
   const recent = tasks
-    .filter((task) => task.status === "completed" || task.status === "failed")
+    .filter((task) => succeeded(task.status) || task.status === "failed")
     .sort((a, b) => (b.finished_at ?? b.created_at).localeCompare(a.finished_at ?? a.created_at))
     .slice(0, RECENT_LIMIT);
   return (
@@ -608,7 +609,7 @@ const helperLink = "flex max-w-[45%] min-w-0 shrink-0 no-underline hover:underli
 /** Uma subtarefa como ajudante da tarefa mãe: na faixa (linha) ou no foco (painel com as linhas dela). */
 function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: boolean }) {
   const { t } = useTranslation();
-  const live = !isTerminal(task.status);
+  const live = !isSettled(task.status);
   const events = useTaskActivity(task.id, true).data ?? [];
   const lines = liveLines(events, panel ? 12 : 1);
   const state: HelperState = live ? "active" : task.status === "failed" ? "failed" : "done";
@@ -663,7 +664,22 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
           <AgentChip agent={session.agent} />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
           <SourceBadge session />
-          {idle < 1 && (
+          {session.phase === "background" && (
+            <span
+              title={t("live.sessionBackgroundHint", { count: backgroundCount(session) })}
+              className="text-running inline-flex items-center gap-1 text-xs"
+            >
+              <HourglassIcon aria-hidden className="size-3" />
+              <span aria-hidden>{t("live.sessionPhase.background", { count: backgroundCount(session) })}</span>
+              <span className="sr-only">{t("live.sessionBackgroundHint", { count: backgroundCount(session) })}</span>
+            </span>
+          )}
+          {session.phase && session.phase !== "background" && (
+            <span className={session.phase === "running" ? "text-running text-xs" : "text-muted-fg text-xs"}>
+              {t(`live.sessionPhase.${session.phase}`)}
+            </span>
+          )}
+          {!session.phase && idle < 1 && (
             <span
               role="img"
               aria-label={t("live.activeNow")}
@@ -706,7 +722,7 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
           {session.model && <span className="truncate font-mono">{session.model}</span>}
         </span>
         <span className="flex shrink-0 gap-2">
-          {Number.isFinite(started) && <span>{t("live.openFor", { duration: elapsed(now - started) })}</span>}
+          {session.phase !== "ended" && Number.isFinite(started) && <span>{t("live.openFor", { duration: elapsed(now - started) })}</span>}
           <time dateTime={session.last_event_at}>{idle < 1 ? t("live.justNow") : t("live.minutesAgo", { count: idle })}</time>
         </span>
       </div>
@@ -729,7 +745,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   const lines = liveLines(events, focused ? 80 : Number(liveCardLines));
   const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
   const helpersLabel = t("live.subtaskCount", { count: subtasks.length });
-  const stateOf = (sub: Task): HelperState => (!isTerminal(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
+  const stateOf = (sub: Task): HelperState => (!isSettled(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
   return (
     <li aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">

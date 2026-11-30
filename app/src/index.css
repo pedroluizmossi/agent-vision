@@ -19,6 +19,10 @@
   --completed: light-dark(oklch(0.5 0.13 155), oklch(0.77 0.15 158));
   --failed: light-dark(oklch(0.53 0.2 25), oklch(0.72 0.17 22));
   --cancelled: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 85));
+  --waiting: light-dark(oklch(0.5 0.08 225), oklch(0.77 0.1 225));
+  --blocked: light-dark(oklch(0.52 0.2 320), oklch(0.76 0.16 320));
+  /* Para revisar usa o destaque do tema. */
+  --review: var(--ui-primary);
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
   --preparing: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
 
@@ -545,14 +549,16 @@
 
   /* Painéis que abrem e fecham (blocos de ferramenta, seções): a altura medida pelo ui-sdk anima de 0 até
      a do conteúdo. Um painel já aberto na primeira pintura não anima. O `clip` com margem corta o conteúdo
-     durante a animação sem cortar o anel de foco de quem está na borda. */
+     durante a animação sem cortar o anel de foco de quem está na borda.
+     Não zere a altura em `data-closed`: ao fechar, o ui-sdk põe esse atributo antes de ler a altura de onde a
+     animação parte. Padding vertical vai num elemento dentro do painel, senão a altura não chega a 0. */
   [data-slot="collapsible-panel"] {
     height: var(--collapsible-panel-height);
     overflow: clip;
     overflow-clip-margin: 4px;
     transition: height 0.2s var(--av-ease-out), opacity 0.2s;
 
-    &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    &:is([data-starting-style], [data-ending-style]) {
       height: 0;
       opacity: 0;
     }
@@ -856,6 +862,9 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-completed: var(--completed);
   --color-failed: var(--failed);
   --color-cancelled: var(--cancelled);
+  --color-waiting: var(--waiting);
+  --color-blocked: var(--blocked);
+  --color-review: var(--review);
   --color-queued: var(--queued);
   --color-preparing: var(--preparing);
   --color-claude: var(--claude);

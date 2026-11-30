@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn referencia_da_cli_lista_todos_os_comandos() {
         let page = render();
-        for command in Cli::command().get_subcommands() {
+        for command in Cli::command().get_subcommands().filter(|c| !c.is_hide_set()) {
             assert!(page.contains(&format!("### `av {}`", command.get_name())), "{}", command.get_name());
         }
         assert!(page.contains("`--addr <ADDR>`") && page.contains("`AV_ADDR`"));

@@ -1,4 +1,12 @@
-# Tipos do TypeScript gerados dos tipos Rust pelo ts-rs (`cargo test` grava em `app/src/bindings/`).
+# O cargo mescla este arquivo com o das pastas de cima, e há worktrees dentro do repositório
+# (`.claude/worktrees`): lista é concatenada e tipo diferente dá erro. Por isso o apelido é um texto só.
+
+# Regera `app/src/bindings/core.ts` inteiro; o `cargo test` só confere (`crates/core/src/core_ts.rs`).
+[alias]
+bindings = "test -p av-core --lib --config env.CORE_TS_UPDATE='1' core_ts_em_dia"
+
+# Os testes `export_bindings_*` do ts-rs gravam só os tipos da execução, então vão para um rascunho que
+# ninguém lê. `force`: nada herdado do ambiente os manda de volta para `app/`.
 [env]
-TS_RS_EXPORT_DIR = { value = "app/src/bindings", relative = true }
+TS_RS_EXPORT_DIR = { value = "target/ts-rs", relative = true, force = true }
 TS_RS_LARGE_INT = "number"

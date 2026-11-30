@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { FolderIcon, FolderOpenIcon, GitBranchIcon, ListTreeIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
-import { isTerminal } from "@/api";
+import { activeCount, isSettled } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useGithubStatus } from "@/lib/github-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
@@ -22,6 +22,7 @@ import { ProjectInstructions } from "./ProjectInstructions";
 import { ProjectTools } from "./ProjectTools";
 import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
+import { ProjectTerminalDelegation } from "./ProjectTerminalDelegation";
 import { ProjectCommits } from "./ProjectCommits";
 import { ProjectOverview } from "./ProjectOverview";
 import { ProjectHealth } from "./ProjectHealth";
@@ -56,8 +57,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
     () => tasks.filter((task) => projectOf(task.cwd, projects)?.id === projectId),
     [tasks, projects, projectId],
   );
-  const active = mine.filter((task) => !isTerminal(task.status));
-  const recent = mine.filter((task) => isTerminal(task.status) && !task.parent_id).slice(0, 8);
+  const active = mine.filter((task) => !isSettled(task.status));
+  const recent = mine.filter((task) => isSettled(task.status) && !task.parent_id).slice(0, 8);
   const monthCost = usage.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + rowCost(row, costMode), 0);
   const projectSessions = sessions.filter((s) => s.cwd && projectOf(s.cwd, projects)?.id === projectId).slice(0, 6);
   const projectTemplates = templates.filter((tpl) => tpl.project_id === projectId);
@@ -100,7 +101,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       </header>
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label={t("projectView.active")} value={count((counts?.queued ?? 0) + (counts?.running ?? 0))} />
+        <Stat label={t("projectView.active")} value={count(activeCount(counts))} />
         <Stat label={t("projectView.review")} value={count(counts?.review ?? 0)} />
         <Stat label={t("projectView.failed")} value={count(counts?.failed ?? 0)} />
         <Stat label={t("projectView.cost30")} value={money(monthCost)} />
@@ -121,6 +122,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       )}
 
       <ProjectCodeIndex project={project} />
+
+      <ProjectTerminalDelegation project={project} />
 
       <ProjectHealth project={project} projects={projects} tasks={mine} />
 

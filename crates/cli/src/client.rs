@@ -216,6 +216,9 @@ impl Client {
             .open(&log_path)?;
         let mut cmd = std::process::Command::new(std::env::current_exe()?);
         cmd.args(["--addr", &self.addr, "daemon"])
+            // O daemon não é da tarefa que por acaso o subiu: os terminais dele herdariam a marca.
+            .env_remove(av_core::adapters::TASK_ENV)
+            .env_remove(av_core::adapters::MCP_TOKEN_ENV)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
@@ -544,10 +547,10 @@ impl Client {
 
     /// Repassa uma mensagem JSON-RPC ao MCP do terminal. `None`: o daemon não tinha o que responder
     /// (notificação).
-    pub async fn hub_message(&self, cwd: &str, message: &str) -> anyhow::Result<Option<String>> {
+    pub async fn hub_message(&self, cwd: &str, session: &str, client: &str, message: &str) -> anyhow::Result<Option<String>> {
         let resp = self
             .http()
-            .post(reqwest::Url::parse_with_params(&format!("{}/hub/mcp", self.base), [("cwd", cwd)])?)
+            .post(reqwest::Url::parse_with_params(&format!("{}/hub/mcp", self.base), [("cwd", cwd), ("session", session), ("client", client)])?)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(message.to_owned())
             .timeout(std::time::Duration::from_secs(660))
@@ -575,6 +578,11 @@ impl Client {
         let req = if on { self.http().post(url) } else { self.http().delete(url) };
         let resp = req.send().await.map_err(|e| self.connect_error(e))?;
         decode(resp).await
+    }
+
+    pub async fn install_cli_skill(&self, agent: av_core::AgentKind) -> anyhow::Result<serde_json::Value> {
+        let url = format!("{}/hub/clis/{}/skill", self.base, agent.as_str());
+        decode(self.http().post(url).send().await.map_err(|e| self.connect_error(e))?).await
     }
 
     pub async fn tokens(&self) -> anyhow::Result<Vec<av_core::store::ApiToken>> {
@@ -633,7 +641,7 @@ impl Client {
             on_event(&ev);
         }
         let task = self.task(id).await?;
-        if task.status.is_terminal() {
+        if task.status.is_settled() {
             return Ok(task.status);
         }
 
@@ -654,7 +662,7 @@ impl Client {
                 last_seq = ev.seq;
                 on_event(&ev);
                 if let EventKind::Status { status } = ev.kind
-                    && status.is_terminal()
+                    && status.is_settled()
                 {
                     return Ok(status);
                 }

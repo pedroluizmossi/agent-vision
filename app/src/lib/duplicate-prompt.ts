@@ -1,4 +1,4 @@
-import type { Task } from "@/api";
+import { isSettled, succeeded, type Task } from "@/api";
 
 /** Tamanho mínimo, já normalizado, para "um contém o outro" contar como parecido. */
 export const MIN_CONTAINED = 30;
@@ -24,8 +24,8 @@ export function similarPrompts(a: string, b: string): boolean {
   return short.length >= MIN_CONTAINED && long.includes(short);
 }
 
-// Tarefa do usuário (sem pai) no mesmo projeto, na fila, rodando ou concluída há menos de 24 h.
-// Prefere a que roda, depois a da fila, depois a concluída mais recente.
+// Tarefa do usuário (sem pai) no mesmo projeto, ativa ou concluída há menos de 24 h.
+// Prefere a que roda, depois as outras ativas, depois a concluída mais recente.
 export function findDuplicate(
   prompt: string,
   tasks: Task[],
@@ -33,14 +33,14 @@ export function findDuplicate(
   now: number,
 ): Task | null {
   if (!normalizePrompt(prompt)) return null;
-  const rank = (task: Task) => (task.status === "running" ? 0 : task.status === "queued" ? 1 : 2);
+  const rank = (task: Task) => (task.status === "running" ? 0 : !isSettled(task.status) ? 1 : 2);
   const when = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
   const candidates = tasks.filter((task) => {
     if (task.parent_id) return false;
-    if (task.status === "completed") {
+    if (succeeded(task.status)) {
       const at = when(task);
       if (!Number.isFinite(at) || now - at > RECENT_MS) return false;
-    } else if (task.status !== "running" && task.status !== "queued") {
+    } else if (isSettled(task.status)) {
       return false;
     }
     return inProject(task.cwd) && similarPrompts(prompt, task.prompt);

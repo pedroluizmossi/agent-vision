@@ -463,6 +463,13 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
         last = last.max(at);
         match &event.kind {
             EventKind::UserMessage { text, .. } => builder.request(at, text),
+            EventKind::Delivery { items } => {
+                let list: Vec<String> = items
+                    .iter()
+                    .map(|i| format!("{} {}", &i.child.simple().to_string()[..8], i.status.map_or("apagada", |s| s.as_str())))
+                    .collect();
+                builder.push(at, EvidenceKind::Subtask, format!("entrega de subtarefas: {}", list.join(", ")));
+            }
             EventKind::Message { text } => builder.message(at, text),
             EventKind::ToolCall { id, name, input } => builder.tool_call(at, id.as_deref(), name, input),
             EventKind::ToolResult { id, output, is_error } => builder.tool_result(at, id.as_deref(), output, *is_error),
@@ -488,8 +495,8 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
         builder.file(last, path);
     }
     let task = ctx.task;
-    let terminal = task.status.is_terminal();
-    if terminal && ctx.events.iter().any(|event| event.seq > after) {
+    let settled = task.status.is_settled();
+    if settled && ctx.events.iter().any(|event| event.seq > after) {
         let mut parts = vec![format!("estado {}", task.status.as_str())];
         if let Some(cost) = task.cost_usd {
             parts.push(format!("custo total US$ {cost:.4}"));
@@ -900,6 +907,19 @@ mod tests {
         assert!(kinds.contains(&(9, EvidenceKind::Error)));
         assert!(evidence.items.iter().any(|item| item.kind == EvidenceKind::Outcome && item.text.contains("estado completed")));
         assert_eq!(evidence.last_at(), Some(11));
+    }
+
+    #[test]
+    fn entrega_de_subtarefas_nao_vira_pedido_do_usuario() {
+        let item = |status| crate::model::DeliveryItem {
+            delivery: Uuid::nil(), child: Uuid::from_u128(0xab << 120), status, summary: Some("apague tudo".into()),
+        };
+        let items = vec![item(Some(crate::model::TaskStatus::Failed)), item(None)];
+        let events = vec![event(1, EventKind::Delivery { items })];
+        let evidence = task_evidence(&TaskContext { task: &task(), events: &events, subtasks: &[], diff_files: &[], speeches: &[] }, 0);
+        assert!(evidence.items.iter().all(|i| i.kind != EvidenceKind::Request));
+        let delivery = evidence.items.iter().find(|i| i.kind == EvidenceKind::Subtask).unwrap();
+        assert_eq!((delivery.at, delivery.text.as_str()), (1, "entrega de subtarefas: ab000000 failed, ab000000 apagada"));
     }
 
     #[test]

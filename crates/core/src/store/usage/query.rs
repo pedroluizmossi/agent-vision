@@ -1,6 +1,7 @@
 //! Consultas e exclusão do histórico. O filtro é compartilhado entre as leituras e o CSV.
 
 use super::*;
+use crate::store::UNSETTLED;
 
 const MONEY: &str = "json_type(o.data,'$.money.spent_reported_usd') <> 'null'
     OR json_type(o.data,'$.money.spent_estimated_usd') <> 'null' OR json_type(o.data,'$.money.legacy_spent_usd') <> 'null'
@@ -39,7 +40,7 @@ impl<'a> HistorySql<'a> {
     fn new(filter: &'a HistoryFilter) -> Self {
         Self { source: filter.source.as_str(), from: timestamp(filter.from), to: timestamp(filter.to),
             project: filter.project.map(|id| id.to_string()), agent: filter.agent.map(AgentKind::as_str), model: filter.model.as_deref(),
-            preset: filter.preset.map(|id| id.to_string()), result: filter.result.map(TaskStatus::as_str) }
+            preset: filter.preset.map(|id| id.to_string()), result: filter.result.map(|r| super::usage_result(r).as_str()) }
     }
 
     fn params(&self) -> [(&str, &dyn rusqlite::ToSql); 8] {
@@ -111,7 +112,7 @@ fn history_deliveries(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result
                 count(*) FILTER (WHERE NOT ({MONEY})),
                 (SELECT count(*) FROM usage_attempts a WHERE {ATTEMPT_FILTER}
                   AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
-                  AND a.result NOT IN ('running','queued') AND NOT EXISTS (
+                  AND a.result NOT IN {UNSETTLED} AND NOT EXISTS (
                       SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id))
          FROM chosen c JOIN usage_observations o ON o.logical_id = c.logical_id AND (o.at IS NULL OR o.at <= c.completed_at)
          WHERE (:model IS NULL OR o.model = :model)"

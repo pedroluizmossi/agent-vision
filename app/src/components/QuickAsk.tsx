@@ -5,7 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { MessageCircleQuestionIcon } from "lucide-react";
-import { AGENT_LABEL, isTerminal, type Project } from "@/api";
+import { AGENT_LABEL, isSettled, type Project } from "@/api";
 import { useSubmitTask, useTask } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { Markdown } from "./Content";
@@ -54,7 +54,7 @@ export function QuickAsk({ project }: { project: Project }) {
             <StatusBadge status={task.status} />
             <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="text-xs">{t("quickAsk.open")}</Link>
           </div>
-          {isTerminal(task.status)
+          {isSettled(task.status)
             ? (task.summary ? <Markdown text={task.summary} className="text-sm" /> : <p className="text-muted-fg text-sm">{t("quickAsk.noAnswer")}</p>)
             : <p className="text-muted-fg text-sm">{t("quickAsk.thinking")}</p>}
         </div>

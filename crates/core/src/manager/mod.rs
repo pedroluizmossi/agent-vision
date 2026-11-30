@@ -43,25 +43,31 @@
 //! - **Eventos:** `Runner::emit` junta em `pending` e `flush_events` grava numa transação e só depois
 //!   publica no bus; as linhas já prontas no stdout (até `EVENT_BATCH`) entram na mesma transação, e `save`
 //!   grava os pendentes antes.
+//! - **Estado:** `Task.status` é o estado do trabalho, e não da CLI (ADR 0021). `is_idle` (a CLI está fechada)
+//!   decide o que mexe na conversa; `is_settled` (o trabalho acabou), o que depende do fim: `after`, revisão,
+//!   `wait`, avisos, webhook, mesclar e descartar; `succeeded`, quem terminou bem. Todo fim de turno passa por
+//!   `Manager::close_turn` (`review` com a worktree própria aberta, `waiting`/`blocked` com entregas abertas), e mesclar ou descartar grava a worktree e o
+//!   `completed` juntos (`close_worktree`). Vagas (`max_active`, `slots`, ADR 0023) contam só as subtarefas
+//!   rodando fora de `wait`; as outras invocadas esperam na fila, por ordem de chegada.
 //! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
-//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Concluída com worktree aberta e `review_with`,
+//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Em `review` e com `review_with`,
 //!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
 //!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
 //!   tentativa a menos).
 //! - **Confere e depois age:** `send_message` e `delegate` seguram `Inner.claims` (por tarefa e por
 //!   árvore) da checagem até a tarefa estar em `running` ou gravada; sem isso dois pedidos juntos abrem
-//!   duas CLIs na mesma sessão ou furam `max_active`. Operação nova desse tipo usa a mesma trava.
+//!   duas CLIs na mesma sessão ou furam os limites da árvore. Operação nova desse tipo usa a mesma trava.
 //! - **Esperas pelo barramento:** quem espera outra tarefa ou o projeto só relê o banco quando a
 //!   mensagem é sobre o que espera (`task_changed`, `projects_changed`), não a cada evento.
-//! - **Aviso em vez de espera:** o pai pede com `notify` no `delegate`/`send` (`request_notice`, tabela
-//!   `task_notices`) e encerra o turno. O `Runner` chama `deliver_notices` no fim de todo turno, para o
-//!   pai da tarefa e para ela mesma; com o pai parado depois de um turno concluído e todas as pedidas
-//!   terminadas, `Store::take_ready_notices` tira os pedidos numa transação e `send_message` abre o turno
-//!   com o resultado. `wait` e `result` apagam o pedido do que o pai já viu (`notices_seen`).
+//! - **Ordem das travas** (`Inner.claims`, não reentrante): projeto do terminal ou `client_ref`, depois a
+//!   tarefa de cima (a raiz, o pai), depois a filha, por fim o item planejado. Quem cancela ou entrega segura
+//!   uma tarefa de cada vez. `running` e `merging` são folhas: ninguém pega `claims` com uma delas na mão.
+//! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
+//!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
 //! - **Desligamento:** `Manager::shutdown` encerra as CLIs pelo grupo de processos e liga `stopping`; o
 //!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
 //! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
-//!   agendadas que não começaram; `serve` chama `resume_scheduled` e, com `Limits.resume_interrupted`,
+//!   agendadas que não começaram; `serve` chama `resume_scheduled`, `resume_deliveries` e, com `Limits.resume_interrupted`,
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
@@ -70,6 +76,8 @@ mod chat;
 mod api_tokens;
 mod connections;
 mod delegation;
+mod deliveries;
+pub mod hub;
 mod forecast;
 mod jobs;
 mod journal;
@@ -80,12 +88,14 @@ mod runner;
 mod services;
 mod sessions;
 mod settings;
+mod slots;
 mod stats;
 mod task_data;
 mod tasks;
 mod terminal;
 mod work;
 
+pub use deliveries::Reader;
 pub use terminal::TerminalTurn;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
@@ -235,11 +245,16 @@ struct Inner {
     limits_dir: OnceLock<PathBuf>,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
+    session_lifecycle: Mutex<HashMap<crate::model::SessionRef, sessions::SessionLifecycle>>,
     /// Operações em segundo plano pedidas pelo usuário (decisão 0017).
     jobs: crate::jobs::Jobs,
     /// Uma decisão por tarefa (ou por árvore) de cada vez: quem confere o estado e depois age segura
     /// a trava da chave entre as duas coisas ([`KeyLocks`]).
     claims: KeyLocks,
+    /// Tarefas com a worktree sendo mesclada ou descartada: ninguém abre um turno nelas até o fim.
+    merging: Mutex<std::collections::HashSet<Uuid>>,
+    /// Vagas das subtarefas ([`slots`]).
+    subtask_slots: Arc<slots::Slots>,
     /// Grupo de processos da CLI de cada tarefa com ela aberta, para o desligamento do daemon.
     children: Mutex<HashMap<Uuid, i32>>,
     /// O daemon está desligando: os `Runner` param de gravar e as tarefas ficam como estavam, para a
@@ -247,26 +262,44 @@ struct Inner {
     stopping: std::sync::atomic::AtomicBool,
 }
 
-/// Travas por chave, em faixas: duas chaves diferentes quase nunca esperam uma pela outra, e não há
-/// mapa para crescer. Serve para trechos curtos e síncronos do tipo "confere e depois age"
-/// (continuar uma tarefa, delegar dentro de uma árvore).
-struct KeyLocks([Mutex<()>; 32]);
+/// Travas por chave: chaves diferentes nunca esperam uma pela outra, e a chave sai do conjunto quando
+/// ninguém a segura. Serve para trechos curtos e síncronos do tipo "confere e depois age" (continuar uma
+/// tarefa, delegar dentro de uma árvore). Não é reentrante, e a ordem de aquisição está no `//!` do módulo.
+#[derive(Default)]
+struct KeyLocks {
+    held: Mutex<std::collections::HashSet<Uuid>>,
+    freed: std::sync::Condvar,
+}
+
+struct KeyGuard<'a> {
+    locks: &'a KeyLocks,
+    key: Uuid,
+}
 
 impl KeyLocks {
-    fn new() -> Self {
-        Self(std::array::from_fn(|_| Mutex::new(())))
+    fn lock(&self, key: Uuid) -> KeyGuard<'_> {
+        if !self.held().insert(key) {
+            // Quem espera aqui pode estar numa task do runtime (o MCP delegando).
+            crate::store::off_runtime(|| {
+                let mut held = self.held();
+                while !held.insert(key) {
+                    held = self.freed.wait(held).unwrap_or_else(|p| p.into_inner());
+                }
+            });
+        }
+        // Só com a chave na mão: um guarda criado antes soltaria a de outro se a espera entrasse em pânico.
+        KeyGuard { locks: self, key }
     }
 
-    fn lock(&self, key: Uuid) -> std::sync::MutexGuard<'_, ()> {
-        let slot = &self.0[(key.as_u128() % 32) as usize];
-        // Quem espera aqui pode estar numa task do runtime (o MCP delegando).
-        match slot.try_lock() {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => {
-                crate::store::off_runtime(|| slot.lock().unwrap_or_else(|p| p.into_inner()))
-            }
-        }
+    fn held(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<Uuid>> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl Drop for KeyGuard<'_> {
+    fn drop(&mut self) {
+        self.locks.held().remove(&self.key);
+        self.locks.freed.notify_all();
     }
 }
 
@@ -321,8 +354,10 @@ pub struct ProjectRepoStatus {
 pub struct Limits {
     /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
     pub max_depth: u32,
-    /// Subtarefas não finais (na fila ou rodando) ao mesmo tempo, por árvore (`AV_MAX_SUBTASKS`).
+    /// Subtarefas rodando ao mesmo tempo, por árvore; as outras esperam na fila (`AV_MAX_SUBTASKS`).
     pub max_active: usize,
+    /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
+    pub max_tree_tasks: usize,
     /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
     pub max_cost: Option<f64>,
     /// Tarefas do usuário rodando ao mesmo tempo por projeto (`AV_MAX_RUNNING`); as outras
@@ -350,6 +385,7 @@ impl Default for Limits {
         Self {
             max_depth: 2,
             max_active: 4,
+            max_tree_tasks: 50,
             max_cost: None,
             max_running: None,
             max_daily_cost: None,
@@ -369,7 +405,9 @@ impl Limits {
         let default = Self::default();
         Self {
             max_depth: var("AV_MAX_DEPTH").unwrap_or(default.max_depth),
-            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active),
+            // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
+            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
+            max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
             max_cost: var("AV_MAX_TREE_COST"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
@@ -394,6 +432,10 @@ pub struct SubmitOptions {
     pub attachments: Vec<String>,
     /// Tarefa de trabalho que esta execução vai atender.
     pub work_id: Option<Uuid>,
+    /// Sessão do terminal que delega (`delegate_from_terminal`).
+    pub terminal: Option<crate::model::TerminalOrigin>,
+    /// Invocada pela tarefa mãe (`delegate`, ou a nova tentativa de um `send`): o resultado é entregue a ela.
+    pub invoked: bool,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -461,12 +503,13 @@ impl Manager {
         integrations: Integrations,
     ) -> anyhow::Result<Self> {
         // Processos de uma execução anterior do daemon morreram com ele.
+        store.reset_sending()?;
         let mut interrupted = Vec::new();
         for mut task in store.tasks_with_status(TaskStatus::Running)?
             .into_iter()
             .chain(store.tasks_with_status(TaskStatus::Queued)?)
-            // Agendadas que ainda não começaram voltam a esperar (`resume_scheduled`).
-            .filter(|t| t.spec.start_at.is_none() || t.started_at.is_some())
+            // Agendadas e subtarefas que ainda não começaram voltam a esperar (`resume_scheduled`).
+            .filter(|t| !t.waits_again())
         {
             // Terminal aberto quando o daemon caiu: ninguém pediu um turno automático. Não vira falha nem é
             // retomado sozinho; a conversa só volta ao app.
@@ -479,9 +522,8 @@ impl Manager {
                 store.append_event(&crate::model::TaskEvent {
                     task_id: task.id, seq, ts: Utc::now(), kind: crate::model::EventKind::Terminal { open: false },
                 })?;
-                task.status = TaskStatus::Completed;
                 task.finished_at = Some(Utc::now());
-                store.save_task(&task)?;
+                store.close_turn(&mut task, TaskStatus::Completed, None)?;
                 continue;
             }
             task.status = TaskStatus::Failed;
@@ -543,8 +585,11 @@ impl Manager {
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
                 scan_lock: tokio::sync::Mutex::new(()),
+                session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),
-                claims: KeyLocks::new(),
+                claims: KeyLocks::default(),
+                merging: Mutex::default(),
+                subtask_slots: Default::default(),
                 children: Mutex::new(HashMap::new()),
                 stopping: Default::default(),
             }),
@@ -751,6 +796,11 @@ impl Manager {
 }
 
 /// libgit2 é síncrona; não pode segurar uma thread do runtime.
+/// [`blocking`] para uma operação do próprio `Manager`.
+async fn blocking_op<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)?
+}
+
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> std::result::Result<T, GitError> + Send + 'static,
 ) -> Result<T> {
@@ -788,4 +838,39 @@ fn expand_home(path: &str) -> PathBuf {
         return PathBuf::from(home).join(rest.trim_start_matches('/'));
     }
     PathBuf::from(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chaves_diferentes_nao_esperam_uma_pela_outra() {
+        let locks = KeyLocks::default();
+        // Com as travas em 32 faixas, estas duas eram a mesma.
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(33));
+        let first = locks.lock(a);
+        let second = locks.lock(b);
+        assert_eq!(locks.held().len(), 2);
+        drop((first, second));
+        assert!(locks.held().is_empty(), "a chave sai quando ninguém a segura");
+    }
+
+    #[test]
+    fn a_mesma_chave_e_de_um_de_cada_vez() {
+        let locks = KeyLocks::default();
+        let inside = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..200 {
+                        let _guard = locks.lock(Uuid::nil());
+                        assert_eq!(inside.fetch_add(1, std::sync::atomic::Ordering::SeqCst), 0);
+                        inside.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        assert!(locks.held().is_empty());
+    }
 }

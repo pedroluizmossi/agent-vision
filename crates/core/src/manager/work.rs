@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
 use crate::{Task, TaskStatus};
-use crate::store::{off_runtime, work as db};
+use crate::store::{UNSETTLED, off_runtime, work as db};
 use crate::work::{WorkAction, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
 
 const MAX_WORK_DESCENDANTS: usize = 100;
@@ -118,7 +118,7 @@ fn coordinated(conn: &Connection, execution: Uuid) -> anyhow::Result<Option<Work
 }
 
 fn active(conn: &Connection, execution: Uuid) -> anyhow::Result<bool> {
-    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','running'))",
+    Ok(conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN {UNSETTLED})"),
         [execution.to_string()], |row| row.get(0))?)
 }
 
@@ -345,7 +345,7 @@ impl Manager {
     pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
         let item = self.work_for_execution(child.id)?;
         let (Some(item), Some(_)) = (item, self.work_coordinated(caller)?) else {
-            return self.send_message(child.id, message);
+            return self.send_invoked(caller, child.id, message);
         };
         let reason: String = message.chars().take(1_000).collect();
         let note = format!("Devolvido pela coordenadora: {reason}");
@@ -380,7 +380,7 @@ impl Manager {
         }
         let merged = child.worktree.as_ref().is_some_and(|w| w.state != crate::model::WorktreeState::Active);
         if !merged {
-            return self.send_message(child.id, message);
+            return self.send_invoked(caller, child.id, message);
         }
         // A worktree foi mesclada e removida: uma nova tentativa do mesmo item, que já parte do código mesclado.
         let summary: String = child.summary.as_deref().unwrap_or_default().chars().take(2_000).collect();
@@ -390,7 +390,10 @@ impl Manager {
              Resumo da tentativa anterior:\n{summary}",
             child.spec.prompt, &child.id.simple().to_string()[..8],
         );
-        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt))?;
+        let claim = self.claim_invoker(caller)?;
+        self.check_tree_tasks(self.tree(caller)?.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
+        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt), true)?;
+        drop(claim);
         // O vínculo da nova tentativa limpa a nota: o motivo da devolução volta para ela.
         self.inner.store.write_work(|conn| {
             if let Some(mut work) = db::get(conn, item)?.filter(|w| w.execution_id == Some(again.id) && w.note.is_none()) {
@@ -494,8 +497,10 @@ impl Manager {
         off_runtime(|| self.inner.store.write_work(|conn| {
             let Some(id) = db::execution_item_id(conn, task.id)? else { return Ok(true); };
             let Some(mut item) = db::get(conn, id)? else { return Ok(false); };
+            // Com entregas em aberto o trabalho não acabou: a declaração espera a tarefa assentar.
+            if !status.is_settled() { return Ok(false); }
             let evidence = db::take_declaration(conn, task, item.revision)?;
-            if item.execution_id != Some(task.id) || status != TaskStatus::Completed { return Ok(false); }
+            if item.execution_id != Some(task.id) || !status.succeeded() { return Ok(false); }
             if item.kind != WorkKind::Task {
                 // A coordenadora não precisa declarar: o conjunto vai para revisão quando todas as
                 // tarefas foram aceitas; com alguma pendente (à espera de revisão, por exemplo), segue andando.
@@ -608,7 +613,7 @@ impl Manager {
             if item.revision != revision { return Err(conflict("o item mudou durante a sincronização")); }
             if item.status == status { return Ok(item); }
             if let Some(execution) = item.execution_id {
-                let active: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','running'))",
+                let active: bool = conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN {UNSETTLED})"),
                     [execution.to_string()], |r| r.get(0)).map_err(anyhow::Error::from)?;
                 if active { return Err(conflict("o item tem execução ativa")); }
             }
@@ -629,5 +634,61 @@ impl Manager {
             db::save(conn, &item)?;
             Ok(item)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Store;
+
+    /// Um item com a execução `task` rodando, e a pasta do projeto (que precisa viver enquanto o teste roda).
+    fn running() -> (Manager, tempfile::TempDir, WorkItem, Task) {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let project = mgr.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let item = mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
+            title: "Entrega".into(), criteria: vec!["passou".into()], ..Default::default()
+        }).unwrap();
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": project.path, "status": "running",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        })).unwrap();
+        mgr.inner.store.save_task(&task).unwrap();
+        mgr.bind_work_execution(project.id, item.id, item.revision, &task).unwrap();
+        let item = mgr.work_item(project.id, item.id).unwrap();
+        (mgr, dir, item, task)
+    }
+
+    #[test]
+    fn declaracao_espera_a_tarefa_assentar() {
+        let (mgr, _dir, item, task) = running();
+        let token = mgr.issue_task_token_for_tests(task.id);
+        mgr.report_work(task.id, &token, None, Some(vec!["passou".into()])).unwrap();
+        for status in [TaskStatus::Waiting, TaskStatus::Blocked] {
+            assert!(!mgr.finish_work(&task, status).unwrap());
+            assert_eq!(mgr.work_item(item.project_id, item.id).unwrap().status, WorkStatus::InProgress);
+        }
+        assert!(mgr.finish_work(&task, TaskStatus::Review).unwrap());
+        let accepted = mgr.work_item(item.project_id, item.id).unwrap();
+        assert_eq!((accepted.status, accepted.evidence), (WorkStatus::Accepted, vec!["passou".to_owned()]));
+    }
+
+    #[test]
+    fn execucao_que_nao_assentou_ocupa_o_item() {
+        use TaskStatus::*;
+        let (mgr, _dir, item, mut task) = running();
+        for status in [Queued, Running, Waiting, Blocked, Review, Completed, Failed, Cancelled] {
+            task.status = status;
+            mgr.inner.store.save_task(&task).unwrap();
+            let free = mgr.check_work_execution(item.project_id, item.id, item.revision, Some(task.id));
+            assert_eq!(free.is_ok(), status.is_settled(), "{status:?}");
+            // O mesmo estado de antes responde logo, então a sincronização pede outro.
+            if !status.is_settled() {
+                assert!(mgr.apply_remote_work_status(item.project_id, item.id, item.revision, WorkStatus::Open).is_err(), "{status:?}");
+            }
+        }
+        assert!(mgr.apply_remote_work_status(item.project_id, item.id, item.revision, WorkStatus::Open).is_ok());
     }
 }

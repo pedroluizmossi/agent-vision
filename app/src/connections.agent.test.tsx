@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -16,7 +17,7 @@ function renderApp() {
 function setupDaemon() {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
@@ -51,9 +52,9 @@ const docs: Connection = {
 const links: CliLinks = {
   av: "/usr/local/bin/av",
   clis: [
-    { agent: "claude_code", available: true, linked: false, config: "/home/u/.claude.json" },
-    { agent: "codex", available: false, linked: false, config: "/home/u/.codex/config.toml" },
-    { agent: "omp", available: true, linked: true, command: "/usr/local/bin/av mcp", config: "/home/u/.omp/agent/mcp.json" },
+    { agent: "claude_code", available: true, linked: false, config: "/home/u/.claude.json", command_found: true, skill: "missing", skill_path: "/h/skills/agent-vision/SKILL.md" },
+    { agent: "codex", available: false, linked: false, config: "/home/u/.codex/config.toml", command_found: true, skill: "missing", skill_path: "/h/skills/agent-vision/SKILL.md" },
+    { agent: "omp", available: true, linked: true, command: "/usr/local/bin/av mcp", config: "/home/u/.omp/agent/mcp.json", command_found: true, skill: "missing", skill_path: "/h/skills/agent-vision/SKILL.md" },
   ],
 };
 const ado: ConnectionCandidate = {
@@ -100,7 +101,7 @@ test("conexões: lista, liga a CLI e importa sem o segredo", async () => {
   expect(within(dialog).getByRole("button", { name: "Ligar Codex" })).toHaveProperty("disabled", true);
   await within(dialog).findByRole("button", { name: "Ligar Claude Code" });
   const result = await agent.act({ steps: [{ ref: "Ligar Claude Code", action: "press" }] });
-  expect(result.ok).toBe(true);
+  expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(link).toHaveBeenCalledWith("claude_code", true));
   expect(await within(dialog).findByRole("button", { name: "Desligar Claude Code" })).toBeTruthy();
 
@@ -303,4 +304,61 @@ test("o uso das conexões mostra as chamadas vindas do terminal e a última cham
   expect(row.getByText("5")).toBeTruthy();
   expect(within(dialog).getByRole("columnheader", { name: "Do terminal" })).toBeTruthy();
   expect(within(dialog).getByRole("columnheader", { name: "Última chamada" })).toBeTruthy();
+});
+
+test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", async () => {
+  setupDaemon();
+  const [claude, codex] = links.clis;
+  const state: CliLinks = {
+    ...links,
+    clis: [
+      { ...claude, linked: true, command: "/x/av mcp", command_found: false, skill: "outdated" },
+      { ...codex, available: true, linked: true, skill: "foreign" },
+    ],
+  };
+  vi.spyOn(api, "cliLinks").mockResolvedValue(state);
+  vi.spyOn(api, "system").mockResolvedValue({
+    version: "0.7.0", addr: "127.0.0.1:7317", pid: 1, started_at: now, db_path: "/d/av.db", worktrees: "/d/wt", executable: "/x/av",
+    mcp_url: null, editor: null,
+    limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_daily_cost: null, prune_days: null, retry_delay_secs: 10, max_running: null, resume_interrupted: false },
+  } as never);
+  const update = vi.spyOn(api, "setCliSkill")
+    .mockRejectedValueOnce(new Error("sem permissão na pasta"))
+    .mockResolvedValue({ ...state, clis: [{ ...state.clis[0], skill: "current" }, state.clis[1]] });
+  const relink = vi.spyOn(api, "setCliLink").mockResolvedValue(state);
+  const dialog = await openSection("Sistema");
+  const first = within(await within(dialog).findByRole("listitem", { name: "Claude Code" }));
+  expect(first.getByText("ligada, mas o programa não foi encontrado")).toBeTruthy();
+  expect(first.getByText("desatualizada")).toBeTruthy();
+  // A editada pelo usuário mostra o estado e não oferece mexer.
+  const second = within(within(dialog).getByRole("listitem", { name: "Codex" }));
+  expect(second.getByText(/não é alterada/)).toBeTruthy();
+  expect(second.queryByRole("button", { name: /skill/ })).toBeNull();
+
+  fireEvent.click(first.getByRole("button", { name: "Atualizar skill no Claude Code" }));
+  expect((await within(dialog).findByText("sem permissão na pasta")).getAttribute("role")).toBe("alert");
+  fireEvent.click(first.getByRole("button", { name: "Atualizar skill no Claude Code" }));
+  expect(await first.findByRole("button", { name: "Tirar skill do Claude Code" })).toBeTruthy();
+  expect(update).toHaveBeenLastCalledWith("claude_code", true);
+  {
+    const result = await agent.act({ steps: [{ ref: "Corrigir Claude Code", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(relink).toHaveBeenCalledWith("claude_code", true));
+});
+
+test("os eventos de sessão são habilitados por CLI", async () => {
+  setupDaemon();
+  const configured = { ...links, clis: links.clis.map((cli) => ({ ...cli, available: true, session_hooks: false })) };
+  vi.spyOn(api, "cliLinks").mockResolvedValue(configured);
+  const setHooks = vi.spyOn(api, "setCliSessionHooks").mockResolvedValue({
+    ...configured, clis: configured.clis.map((cli) => ({ ...cli, session_hooks: cli.agent === "omp" })),
+  });
+  const dialog = await openSection("Conexões");
+  await within(dialog).findByRole("button", { name: "Ativar eventos de sessão do Oh My Pi" });
+  const result = await agent.act({ steps: [{ ref: "Ativar eventos de sessão do Oh My Pi", action: "press" }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(setHooks).toHaveBeenCalledWith("omp", true));
+  expect(await within(dialog).findByRole("button", { name: "Desativar eventos de sessão do Oh My Pi" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Ativar eventos de sessão do Codex" })).toBeTruthy();
 });

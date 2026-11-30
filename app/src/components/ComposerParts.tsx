@@ -147,7 +147,12 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
 }
 
 /** Botão **Anexar arquivo**, com o seletor de arquivos escondido. */
-export function AttachButton({ draft, className }: { draft: AttachmentDraft; className?: string }) {
+export function AttachButton({ draft, className, children }: {
+  draft: AttachmentDraft;
+  className?: string;
+  /** Rótulo visível; com ele, o botão fica com as classes de quem o usa. */
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -166,10 +171,11 @@ export function AttachButton({ draft, className }: { draft: AttachmentDraft; cla
         aria-label={t("task.composer.attach")}
         title={t("task.composer.attach")}
         disabled={draft.disabled}
-        className={cx(TOOL_BUTTON, className)}
+        className={children ? className : cx(TOOL_BUTTON, className)}
         onClick={() => input.current?.click()}
       >
-        <PaperclipIcon aria-hidden className="size-4" />
+        <PaperclipIcon aria-hidden className={children ? "size-3.5" : "size-4"} />
+        {children && <span>{children}</span>}
       </Button>
     </>
   );

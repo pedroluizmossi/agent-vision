@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -14,7 +14,7 @@ afterEach(() => {
 
 test("manutenção conta antes de apagar tarefas antigas", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
@@ -54,7 +54,7 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
     role: null,
     model: null,
     autonomy: "edit" as const,
-    status: "completed" as const,
+    status: "review" as const,
     created_at: "2026-11-20T00:00:00Z",
     started_at: null,
     finished_at: null,
@@ -67,14 +67,14 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
     worktree: { repo: "/projetos/app", name: "av-aaaa", path: "/wt/av-aaaa", dir: "/wt/av-aaaa", branch: "av/aaaaaaaa", base: "abc", commit: null, state: "active" as const },
   };
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   const report = vi.spyOn(api, "worktrees")
     .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }], orphans: ["/wt/av-velha"] })
     .mockResolvedValue({ open: [], orphans: [] });
-  const discard = vi.spyOn(api, "discardWorktree").mockResolvedValue({ ...task, worktree: { ...task.worktree, state: "discarded" } });
+  const discard = vi.spyOn(api, "discardWorktree").mockResolvedValue({ ...task, status: "completed", worktree: { ...task.worktree, state: "discarded" } });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -99,7 +99,7 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
 
 test("importa presets e modelos de um arquivo JSON e mostra os avisos", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });

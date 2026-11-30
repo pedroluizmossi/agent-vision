@@ -3,7 +3,7 @@
 //!
 //! Regras:
 //! - **A fila é do daemon.** Uma mensagem enviada com a tarefa rodando entra em `Task.queue` (campo do
-//!   usuário, gravado só por `Store::update_task`) e sai no fim de um turno **concluído**, uma por turno,
+//!   usuário, gravado só por `Store::update_task`) e sai no fim de um turno que acabou **bem**, uma por turno,
 //!   na ordem ([`Manager::deliver_queued`], chamado pelo `Runner`). Turno que falha ou é cancelado
 //!   segura a fila: o usuário decide (enviar outra mensagem, que destrava, ou tirar da fila).
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
@@ -13,6 +13,8 @@
 //!   sai da extensão e do conteúdo, não do que o cliente diz. Apagar a tarefa apaga a pasta.
 //!   Os da primeira mensagem, que chegam antes de a tarefa existir, esperam em `attachments/pending/` e
 //!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
+//!   A lista deles fica em `first-message.json` na pasta da tarefa: a agendada que o daemon religa, o
+//!   reenvio e a repetição diária levam os mesmos arquivos (as tarefas novas, cópias).
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
@@ -25,6 +27,7 @@ use crate::adapters::Turn;
 use crate::model::{Attachment, Autonomy, BusMessage, QueuedMessage, Task, TaskStatus, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
+use crate::store::deliveries::TurnStart;
 
 /// Maior anexo aceito.
 pub const MAX_ATTACHMENT_BYTES: usize = 10 << 20;
@@ -36,6 +39,8 @@ pub const MAX_QUEUE: usize = 20;
 pub const PENDING_TTL_HOURS: u64 = 24;
 /// Pasta dos anexos que ainda não têm tarefa (nunca colide com um id de tarefa).
 const PENDING_DIR: &str = "pending";
+/// Lista dos anexos da primeira mensagem, na pasta da tarefa (nunca colide com um anexo, que começa com 32 hex).
+const FIRST_MESSAGE_FILE: &str = "first-message.json";
 
 /// Maior nome de tarefa.
 pub const MAX_TITLE_CHARS: usize = 120;
@@ -59,6 +64,17 @@ pub struct MessageOptions {
     pub model: Option<String>,
     /// Novo esforço de raciocínio, do turno em diante (`Some("")` volta ao padrão do modelo).
     pub effort: Option<String>,
+}
+
+/// Quem abre o turno.
+pub(super) enum TurnOrigin {
+    User,
+    /// A tarefa mãe, por `send`: recebe o resultado.
+    Invoked(Uuid),
+    /// Uma sessão do terminal, por `send`.
+    Terminal,
+    /// O daemon, com o resultado de subtarefas.
+    Deliveries(Vec<crate::model::DeliveryItem>),
 }
 
 impl Manager {
@@ -112,6 +128,10 @@ impl Manager {
         }
         let dir = self.attachments_dir(task);
         std::fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
+        // O turno só existe em memória: a lista guardada refaz a primeira mensagem de uma agendada depois
+        // de reiniciar o daemon, e a dos reenvios. Fica antes dos arquivos, que sem ela se perderiam.
+        let list = serde_json::to_vec(names).map_err(anyhow::Error::from)?;
+        std::fs::write(dir.join(FIRST_MESSAGE_FILE), list).map_err(anyhow::Error::from)?;
         names
             .iter()
             .map(|name| {
@@ -120,6 +140,35 @@ impl Manager {
                 std::fs::rename(self.pending_dir().join(name), &path)
                     .map_err(|e| ManagerError::Invalid(format!("anexo não encontrado: {name} ({e})")))?;
                 Ok(Attachment { name: name.clone(), path: path.display().to_string(), mime: mime.to_owned() })
+            })
+            .collect()
+    }
+
+    /// Os anexos da primeira mensagem da tarefa que ainda estão na pasta dela.
+    pub(super) fn first_attachments(&self, task: Uuid) -> Vec<Attachment> {
+        let Ok(list) = std::fs::read(self.attachments_dir(task).join(FIRST_MESSAGE_FILE)) else { return Vec::new() };
+        let names: Vec<String> = serde_json::from_slice(&list).unwrap_or_default();
+        names
+            .iter()
+            .filter_map(|name| {
+                self.resolve_attachments(task, std::slice::from_ref(name))
+                    .inspect_err(|e| tracing::warn!(%task, "anexo da primeira mensagem perdido: {e}"))
+                    .ok()
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Copia os anexos da primeira mensagem como pendentes, com nomes novos, para outra tarefa com o
+    /// mesmo pedido (reenvio, repetição diária).
+    pub(super) fn copy_first_attachments(&self, task: Uuid) -> Result<Vec<String>> {
+        self.first_attachments(task)
+            .iter()
+            .map(|a| {
+                let bytes = std::fs::read(&a.path).map_err(anyhow::Error::from)?;
+                // O nome guardado é `<32 hex>-<nome>` ou `<32 hex>.<extensão>`.
+                let name = a.name.get(33..).filter(|_| a.name.as_bytes().get(32) == Some(&b'-'));
+                Ok(self.save_pending_attachment(name, &a.mime, &bytes)?.name)
             })
             .collect()
     }
@@ -254,14 +303,14 @@ impl Manager {
     /// Continua a conversa com as opções do turno (anexos, autonomia e modelo).
     pub fn send_message_with(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
-        self.send_locked(id, text, options)
+        self.send_locked(id, text, options, TurnOrigin::User)
     }
 
     /// [`Manager::send_message_with`] já com `claims` seguro.
-    pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+    pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions, origin: TurnOrigin) -> Result<Task> {
         validate_message(&text, &options.attachments)?;
         let mut task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
         let _work_claim = self.work_for_execution(id)?.map(|work| self.inner.claims.lock(work));
@@ -315,8 +364,18 @@ impl Manager {
             orchestration: None,
             budget_usd: None,
             attachments: options.attachments,
+            deliveries: match &origin {
+                TurnOrigin::Deliveries(items) => items.clone(),
+                _ => Vec::new(),
+            },
         };
-        Ok(self.start(task, program, turn, seq)?)
+        let start = match origin {
+            TurnOrigin::User => TurnStart::default(),
+            TurnOrigin::Invoked(parent) => TurnStart { invoked_by: Some(parent), gated: true, ..TurnStart::default() },
+            TurnOrigin::Terminal => TurnStart { gated: true, ..TurnStart::default() },
+            TurnOrigin::Deliveries(items) => TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), ..TurnStart::default() },
+        };
+        Ok(self.start(task, program, turn, seq, start)?)
     }
 
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
@@ -325,9 +384,9 @@ impl Manager {
         validate_message(&text, &attachments)?;
         let _claim = self.inner.claims.lock(id);
         let task = self.get_task(id)?;
-        let busy = !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id);
+        let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() });
+            return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() }, TurnOrigin::User);
         }
         let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, created_at: Utc::now() };
         let (task, _) = self
@@ -375,10 +434,12 @@ impl Manager {
         let _claim = self.inner.claims.lock(id);
         let Ok(task) = self.get_task(id) else { return };
         let Some(next) = task.queue.first().cloned() else { return };
-        if task.status != TaskStatus::Completed || self.inner.running.lock().unwrap().contains_key(&id) {
+        // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
+        let held = !task.status.is_idle() || matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
+        if held || self.engaged(id) {
             return;
         }
-        match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }) {
+        match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }, TurnOrigin::User) {
             Ok(_) => {
                 match self.inner.store.update_task(id, |task| {
                     let before = task.queue.len();
@@ -429,6 +490,33 @@ fn validate_message(text: &str, attachments: &[Attachment]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn fila_sai_com_a_tarefa_esperando_mas_nao_depois_de_falha() {
+        use crate::model::AgentKind;
+        use crate::store::Store;
+        let bin = std::collections::HashMap::from([(AgentKind::Codex, PathBuf::from("/bin/true"))]);
+        for (status, sent) in [
+            (TaskStatus::Waiting, true),
+            (TaskStatus::Blocked, true),
+            (TaskStatus::Review, true),
+            (TaskStatus::Completed, true),
+            (TaskStatus::Failed, false),
+            (TaskStatus::Cancelled, false),
+        ] {
+            let mgr = Manager::with_limits(Store::in_memory().unwrap(), bin.clone(), Default::default()).unwrap();
+            let task: Task = serde_json::from_value(serde_json::json!({
+                "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": status,
+                "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+                "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+                "queue": [{ "id": Uuid::new_v4(), "text": "segue", "created_at": "2026-11-24T10:00:00Z" }],
+            })).unwrap();
+            mgr.inner.store.save_task(&task).unwrap();
+            mgr.deliver_queued(task.id);
+            let after = mgr.get_task(task.id).unwrap();
+            assert_eq!((after.turns, after.queue.len()), if sent { (2, 0) } else { (1, 1) }, "{status:?}");
+        }
+    }
 
     #[test]
     fn nome_do_cliente_vira_um_nome_limpo_sem_pasta() {

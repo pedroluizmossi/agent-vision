@@ -243,6 +243,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         0 => {}
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
+    manager.resume_deliveries();
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -381,6 +382,7 @@ struct AppState {
     connections: std::sync::Arc<connections::Connections>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
+    addr: std::net::SocketAddr,
     /// Token mestre: o `guard` exige em toda rota, menos `/api/health` e o MCP (que tem token por tarefa).
     token: std::sync::Arc<str>,
     /// Último uso de cada token com escopo, para gravar `last_used_at` no máximo uma vez por minuto.
@@ -469,6 +471,7 @@ pub(crate) fn router_parts(
         services,
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
+        addr: config.addr,
         // Sem token (quem monta o router à mão), um aleatório que ninguém conhece: falha fechado.
         token: if config.token.is_empty() {
             tracing::warn!("router sem token mestre: a API vai recusar todo pedido");
@@ -736,6 +739,67 @@ mod tests {
         })
         .await
         .expect("o job não terminou")
+    }
+
+    #[tokio::test]
+    async fn hooks_de_sessao_atualizam_o_mural_das_tres_clis() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        let other = dir.path().join("projeto-fora");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_session_homes(av_core::sessions::Homes {
+            claude: vec![dir.path().join("claude")],
+            codex: dir.path().join("codex"),
+            omp: dir.path().join("omp"),
+        });
+        manager.add_project(project.to_str().unwrap(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        for agent in av_core::AgentKind::ALL {
+            let id = format!("sessao-{}", agent.as_str());
+            let signal = |event, cwd: &std::path::Path| {
+                Some(json!({ "agent": agent, "event": event, "cwd": cwd, "session_id": id }))
+            };
+            let send = |event, cwd| call(&app, Method::POST, "/api/sessions/hook", signal(event, cwd));
+            assert_eq!(send("start", &project).await.0, StatusCode::NO_CONTENT);
+            let active = || call(&app, Method::GET, "/api/sessions/active", None);
+            assert_eq!(active().await.1, json!([]));
+            manager.set_session_hooks(agent, Some((std::path::Path::new("/tmp/av"), DEFAULT_ADDR, &dir.path().join("db")))).unwrap();
+            assert_eq!(send("start", &other).await.0, StatusCode::NO_CONTENT);
+            assert_eq!(active().await.1, json!([]));
+            assert_eq!(call_with(&app, Method::POST, "/api/sessions/hook", signal("start", &project), None).await.0,
+                StatusCode::UNAUTHORIZED);
+            for (event, phase) in [("start", "waiting"), ("prompt", "running"), ("stop", "waiting"), ("end", "ended")] {
+                assert_eq!(send(event, &project).await.0, StatusCode::NO_CONTENT);
+                let (status, sessions) = active().await;
+                assert_eq!(status, StatusCode::OK);
+                assert_eq!(sessions[0]["id"], id);
+                assert_eq!(sessions[0]["phase"], phase);
+                assert!(sessions[0].get("background_subagents").is_none());
+            }
+            // A contagem do hook: ausente, nula ou zero é aguardando, e só vale no `stop`.
+            for (event, count, phase, shown) in [
+                ("prompt", json!(null), "running", json!(null)),
+                ("stop", json!(2), "background", json!(2)),
+                ("prompt", json!(2), "running", json!(null)),
+                ("stop", json!(100_000), "background", json!(av_core::cli_hooks::BACKGROUND_LIMIT)),
+                ("stop", json!(0), "waiting", json!(null)),
+                ("stop", json!(1), "background", json!(1)),
+                ("stop", json!(null), "waiting", json!(null)),
+                ("stop", json!(1), "background", json!(1)),
+                ("end", json!(1), "ended", json!(null)),
+            ] {
+                let mut body = signal(event, &project).unwrap();
+                body["background_subagents"] = count;
+                assert_eq!(call(&app, Method::POST, "/api/sessions/hook", Some(body)).await.0, StatusCode::NO_CONTENT);
+                let sessions = active().await.1;
+                assert_eq!(sessions[0]["phase"], phase);
+                assert_eq!(sessions[0]["background_subagents"], shown);
+            }
+            manager.set_session_hooks(agent, None).unwrap();
+            assert_eq!(active().await.1, json!([]));
+        }
     }
 
     /// Como [`call`], com outro token (ou nenhum).
@@ -1235,12 +1299,12 @@ JSON
         assert_eq!(counts["review"], 0);
 
         // Filtros do quadro: válidos respondem, inválidos dão 400 e projeto desconhecido 404.
-        let filtered = "/api/tasks?limit=5&project=none&agent=codex&status=completed&review=false&q=x&since=2026-01-01T00:00:00Z";
+        let filtered = "/api/tasks?limit=5&project=none&agent=codex&status=review&q=x&since=2026-01-01T00:00:00Z";
         let (status, list) = call(&app, Method::GET, filtered, None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(list, json!([]));
         assert_eq!(call(&app, Method::GET, "/api/tasks/counts?project=none&q=x", None).await.0, StatusCode::OK);
-        for bad in ["agent=gpt", "status=parada", "review=talvez", "since=ontem", "project=abc"] {
+        for bad in ["agent=gpt", "status=parada", "since=ontem", "project=abc"] {
             let (status, body) = call(&app, Method::GET, &format!("/api/tasks?{bad}"), None).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
             assert!(body["error"].is_string());
@@ -1251,6 +1315,27 @@ JSON
         assert_eq!(call(&app, Method::DELETE, &missing, None).await.0, StatusCode::NOT_FOUND);
         let page = format!("/api/tasks?before={}", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &page, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn entregas_da_tarefa_listam_e_tentam_de_novo() {
+        let store = av_core::Store::in_memory().unwrap();
+        let task: av_core::Task = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": "blocked",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        store.save_task(&task).unwrap();
+        let app = router(Manager::new(store).unwrap(), &Config::for_tests());
+        let uri = format!("/api/tasks/{}/deliveries", task.id);
+        assert_eq!(call(&app, Method::GET, &uri, None).await, (StatusCode::OK, json!([])));
+        // Nada em aberto: tentar de novo só acerta o estado.
+        assert_eq!(call(&app, Method::POST, &format!("{uri}/retry"), None).await, (StatusCode::OK, json!([])));
+        let (_, after) = call(&app, Method::GET, &format!("/api/tasks/{}", task.id), None).await;
+        assert_eq!(after["status"], "completed");
+        let missing = format!("/api/tasks/{}/deliveries/retry", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -2258,7 +2343,7 @@ JSON
         let task = manager.submit(spec).unwrap();
         let mut bus = manager.subscribe();
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
                 let _ = bus.recv().await;
             }
         })
@@ -2310,7 +2395,7 @@ JSON
                 }).await.expect("a tarefa não chegou ao estado esperado");
             }
         };
-        wait(|t| t.status.is_terminal()).await;
+        wait(|t| t.status.is_settled()).await;
         let before = manager.get_task(task.id).unwrap().turns;
 
         // O cliente só diz a tarefa: agent, pasta e sessão vêm dela.
@@ -2355,7 +2440,7 @@ JSON
         let task = manager.submit(spec).unwrap();
         let mut bus = manager.subscribe();
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
                 let _ = bus.recv().await;
             }
         })
@@ -2437,7 +2522,7 @@ JSON
         let task = manager.submit(spec).unwrap();
         let mut bus = manager.subscribe();
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
                 let _ = bus.recv().await;
             }
         })

@@ -174,7 +174,7 @@ sequenceDiagram
     end
     CLI-->>R: fim do processo
     R->>R: finish_turn: tokens e custo
-    R->>S: completed / failed
+    R->>S: review / completed / failed
     R-->>W: task_updated
     W-->>C: atualiza o cache do Query
 ```

@@ -1,4 +1,4 @@
-import { isTerminal, type PlannedWorkChildInput, type PlannedWorkItem, type PlannedWorkKind, type TaskEvent } from "@/api";
+import { isIdle, type PlannedWorkChildInput, type PlannedWorkItem, type PlannedWorkKind, type TaskEvent, type TaskStatus } from "@/api";
 import { PARENT_KIND } from "@/lib/planned-work";
 
 export type WorkDraft = Pick<PlannedWorkItem, "title" | "description" | "parent_id" | "dependencies" | "review_required" | "integration_required"> & {
@@ -145,7 +145,8 @@ export interface AssistantTurnReply {
   messages: string[];
   result?: string;
   error?: string;
-  status?: "completed" | "failed" | "cancelled";
+  /** Como o turno acabou. */
+  status?: TaskStatus;
 }
 
 export function assistantReplies(events: readonly TaskEvent[]) {
@@ -162,7 +163,7 @@ export function assistantReplies(events: readonly TaskEvent[]) {
         else reply.result = event.text;
       }
       if (event.type === "error") reply.error = event.message;
-      if (event.type === "status" && isTerminal(event.status)) {
+      if (event.type === "status" && isIdle(event.status)) {
         reply.status = event.status;
         reply = undefined;
       }

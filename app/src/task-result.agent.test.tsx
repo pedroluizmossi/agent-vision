@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type EventKind, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
@@ -40,7 +40,7 @@ function renderTask(events: TaskEvent[], data: Task = task) {
   vi.spyOn(api, "task").mockResolvedValue(data);
   vi.spyOn(api, "events").mockResolvedValue(events);
   vi.spyOn(api, "taskTree").mockResolvedValue([data]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.stubGlobal("WebSocket", class {

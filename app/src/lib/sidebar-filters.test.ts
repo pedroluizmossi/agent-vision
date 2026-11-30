@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import type { Task, TaskStatus } from "@/api";
-import { applyFilter, isFiltered } from "@/components/ProjectSidebar";
+import { applyFilter, filterCount, isFiltered } from "@/components/ProjectSidebar";
 import { taskLink } from "@/components/TaskExport";
 import { documentTitle, unseenFailures } from "@/hooks/use-document-title";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 function task(id: string, status: TaskStatus, extra: Partial<Task> = {}): Task {
   return { ...taskDefaults,
@@ -42,6 +42,14 @@ test("filtro de estado sozinho continua como antes", () => {
   expect(ids(applyFilter(tasks, "failed"))).toEqual(["b", "d"]);
 });
 
+test("Ativas inclui aguardando subtarefas e entrega retida, nas tarefas e na contagem", () => {
+  const list = [task("w", "waiting"), task("k", "blocked"), task("v", "review"), task("q", "queued")];
+  expect(ids(applyFilter(list, "active"))).toEqual(["w", "k", "q"]);
+  const counts = { ...taskCountsDefaults, queued: 1, waiting: 2, blocked: 3, review: 4, completed: 5 };
+  expect(filterCount(counts, "active")).toBe(6);
+  expect(filterCount(counts, "all")).toBe(15);
+});
+
 test("só fixadas e etiqueta combinam com o estado e entre si", () => {
   expect(ids(applyFilter(tasks, "all", { pinnedOnly: true }))).toEqual(["a", "c", "d"]);
   expect(ids(applyFilter(tasks, "all", { label: "bug" }))).toEqual(["a", "b"]);
@@ -77,4 +85,17 @@ test("falhas não vistas são as novas desde a última olhada", () => {
 test("link da tarefa usa o endereço do app com a rota em hash", () => {
   expect(taskLink("abc", { origin: "http://localhost:1420", pathname: "/" })).toBe("http://localhost:1420/#/tasks/abc");
   expect(taskLink("abc", { origin: "tauri://localhost", pathname: "/index.html" })).toBe("tauri://localhost/index.html#/tasks/abc");
+});
+
+test("Sua vez mostra só as principais para revisar, retidas ou com falha, e soma com fixadas e etiqueta", () => {
+  const list = [
+    task("v", "review", { pinned: true, labels: ["ui"] }), task("k", "blocked"), task("f", "failed", { labels: ["ui"] }),
+    task("w", "waiting"), task("c", "completed"), task("filha", "failed", { parent_id: "v" }),
+  ];
+  expect(ids(applyFilter(list, "yours"))).toEqual(["v", "k", "f"]);
+  expect(ids(applyFilter(list, "yours", { label: "ui" }))).toEqual(["v", "f"]);
+  expect(ids(applyFilter(list, "yours", { pinnedOnly: true, label: "ui" }))).toEqual(["v"]);
+  const counts = { ...taskCountsDefaults, review: 1, blocked: 2, failed: 3, completed: 9 };
+  expect(filterCount(counts, "yours", true)).toBe(6);
+  expect(filterCount(counts, "yours")).toBeUndefined();
 });

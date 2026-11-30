@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type JournalEntry, type SummaryEstimate, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { finishedJob, taskDefaults } from "@/test/fixtures";
+import { finishedJob, taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -40,7 +40,7 @@ function setup() {
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
   vi.spyOn(api, "task").mockResolvedValue(task);
   vi.spyOn(api, "events").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
@@ -116,7 +116,7 @@ test("estimativa bloqueada (projeto que recusa provedor externo) não deixa roda
 test("o panorama do projeto mostra quantas origens não têm resumo, roda depois da confirmação e o projeto pode recusar provedor externo", async () => {
   const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "templates").mockResolvedValue([]);
@@ -169,7 +169,7 @@ test("o panorama do projeto mostra quantas origens não têm resumo, roda depois
 
 test("o mural carrega as falas gravadas no diário ao abrir", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);

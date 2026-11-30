@@ -11,6 +11,7 @@ import {
   COST_DISPLAYS,
   FORECAST_PERIODS,
   DEFAULT_SETTINGS,
+  DELEGATE_MODE_DEFAULTS,
   DENSITIES,
   EDITOR_SPLITS,
   FONT_SIZES,
@@ -25,6 +26,7 @@ import {
   REPO_STATUS_REFRESH_MINUTES,
   SESSION_ACTIVITY,
   SESSION_AGES,
+  SESSION_DETAILS,
   STALL_MINUTES,
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
@@ -186,6 +188,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("sessionMaxAge", SESSION_AGES, (v, t) => (v === "0" ? t("settings.sessionMaxAge.all") : t("settings.sessionMaxAge.days", { count: Number(v) })), {
     section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
   }),
+  choice("sessionDetails", SESSION_DETAILS, (v, t) => t(`settings.sessionDetails.${v}`), {
+    section: "sidebar", block: "sidebar", label: "settings.sessionDetails", description: "settings.sessionDetailsDescription",
+  }),
   onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
   onOff("sidebarBacklog", { section: "sidebar", block: "sidebar", label: "settings.sidebarBacklog", description: "settings.sidebarBacklogDescription" }),
   onOff("sidebarBacklogAccepted", {
@@ -244,6 +249,10 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
     section: "tasks", block: "delegate", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
   },
+  choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
+    section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
+  }, "select"),
+  onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),

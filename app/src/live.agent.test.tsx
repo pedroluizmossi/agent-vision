@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type ActiveSession, type Service, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { activeSessionDefaults, taskDefaults } from "@/test/fixtures";
+import { activeSessionDefaults, taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/p", role: null, model: null,
@@ -17,7 +17,7 @@ const ev = (task: string, seq: number, e: object) => ({ task_id: task, seq, ts: 
 
 function setup(tasks: Task[], sessions: ActiveSession[] = []) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
@@ -155,7 +155,7 @@ test("o mural mantém as falas recentes em ordem e permite expandir o histórico
 
 test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedir", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([base, sub, done]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 2, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 2, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activity").mockResolvedValue([{ id: base.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);
@@ -445,4 +445,31 @@ test("os subagents de uma sessão ficam numa faixa do cartão e, no foco, numa c
   expect(panel.getByText("tudo passou")).toBeTruthy();
   expect(within(column.getByRole("listitem", { name: "Sessão sem título" })).getByText("Sem linhas recentes para mostrar.")).toBeTruthy();
   expect(focused.getByText("lançando os agents")).toBeTruthy();
+});
+
+test("os hooks atualizam o estado de uma sessão no mural", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const session: ActiveSession = {
+    ...activeSessionDefaults, agent: "codex", id: "sessao-hook", cwd: "/p",
+    title: "Sessão do terminal", last_event_at: new Date().toISOString(), phase: "running",
+  };
+  const { active, sockets } = setup([], [session]);
+  const card = within(await screen.findByRole("listitem", { name: "Sessão do terminal" }));
+  expect(card.getByText("Em execução")).toBeTruthy();
+  const socket = sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!;
+  expect(socket).toBeDefined();
+  for (const [count, hint] of [[1, "Em segundo plano: 1 subagent trabalhando"], [2, "Em segundo plano: 2 subagents trabalhando"]] as const) {
+    active.mockResolvedValue([{ ...session, phase: "background", background_subagents: count }]);
+    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
+    const label = await card.findByText(`Em segundo plano · ${count}`);
+    expect(label.parentElement!.querySelector(".lucide-hourglass")).toBeTruthy();
+    expect(label.parentElement!.querySelector(".animate-pulse")).toBeNull();
+    expect(card.getByText(hint).className).toContain("sr-only");
+    expect(card.queryByText("Em execução")).toBeNull();
+  }
+  for (const [phase, label] of [["waiting", "Aguardando prompt"], ["ended", "Encerrada"]] as const) {
+    active.mockResolvedValue([{ ...session, phase }]);
+    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
+    expect(await card.findByText(label)).toBeTruthy();
+  }
 });

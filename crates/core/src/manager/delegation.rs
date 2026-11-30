@@ -3,7 +3,7 @@
 use uuid::Uuid;
 
 use crate::adapters::Orchestration;
-use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec};
+use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec, TaskStatus};
 
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
@@ -62,8 +62,13 @@ impl Manager {
         }
         let limits = self.inner.limits;
         // Uma delegação por árvore de cada vez, da contagem até a subtarefa estar gravada: chamadas
-        // de ferramenta em paralelo do mesmo agent não furam `max_active`.
+        // de ferramenta em paralelo do mesmo agent não furam os limites.
         let _claim = self.inner.claims.lock(parent.root());
+        // E a do próprio pai até a entrega estar gravada: o fim do turno dele, sob a mesma trava, a conta.
+        let _parent_claim = (parent.root() != parent.id).then(|| self.inner.claims.lock(parent.id));
+        if !self.inner.running.lock().unwrap().contains_key(&parent.id) {
+            return Err(ManagerError::Invalid("só uma tarefa em execução pode delegar".into()));
+        }
         let tree = self.inner.store.tree(parent.root())?;
         if depth(&tree, &parent) >= limits.max_depth {
             return Err(ManagerError::Invalid(format!(
@@ -71,18 +76,9 @@ impl Manager {
                 limits.max_depth
             )));
         }
-        let active = tree.iter().filter(|t| t.parent_id.is_some() && !t.status.is_terminal()).count();
-        if active >= limits.max_active {
-            return Err(ManagerError::Invalid(format!(
-                "já há {active} subtarefas rodando (limite {}); espere alguma terminar",
-                limits.max_active
-            )));
-        }
-        let spent: f64 = tree.iter().map(Task::consumed_usd).sum();
-        if let Some(max) = limits.max_cost.filter(|max| spent >= *max) {
-            return Err(ManagerError::Invalid(format!(
-                "a árvore já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
-            )));
+        self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
+        if let Some(reason) = self.tree_over_budget(&parent)? {
+            return Err(ManagerError::Invalid(reason));
         }
 
         let allowed = self.delegable_presets(&parent)?;
@@ -159,7 +155,7 @@ impl Manager {
         };
         // Uma tarefa planejada: a subtarefa responde por ela (`bind_work_execution` confere a coordenação).
         let submit = |isolated| self.submit_inner_with(spec(isolated), None, Some(&parent), None,
-            SubmitOptions { work_id: request.work_item, ..SubmitOptions::default() });
+            SubmitOptions { work_id: request.work_item, invoked: true, ..SubmitOptions::default() });
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = if request.review.is_some() { Some(false) } else { request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false)) };
         match isolated {
@@ -173,52 +169,76 @@ impl Manager {
         }
     }
 
-    /// `parent` quer ser acordado quando a subtarefa `child` terminar ([`Manager::deliver_notices`]).
-    pub fn request_notice(&self, parent: Uuid, child: Uuid) -> Result<()> {
-        Ok(self.inner.store.add_notice(parent, child)?)
+    /// A vaga de uma subtarefa é disputada na árvore dela; a de uma tarefa de terminal, no projeto.
+    pub(super) fn slot_key(task: &Task) -> Uuid {
+        match (&task.terminal, task.parent_id) {
+            (Some(origin), None) => origin.project,
+            _ => task.root(),
+        }
     }
 
-    /// O pai já leu o fim destas subtarefas (com `wait` ou `result`): não precisa mais do aviso.
-    pub fn notices_seen(&self, children: &[Uuid]) -> Result<()> {
-        Ok(self.inner.store.drop_notices(children)?)
+    /// Em que lugar da fila de subtarefas a tarefa está; `None` se ela tem (ou já vai ter) vaga.
+    pub fn queue_position(&self, task: &Task) -> Option<usize> {
+        self.inner.subtask_slots.position(Self::slot_key(task), task.id, self.inner.limits.max_active)
     }
 
-    /// Aviso em vez de espera: se `parent` está parado depois de um turno concluído e todas as
-    /// subtarefas de que ele pediu aviso terminaram, abre um turno novo nele com o resultado delas.
-    ///
-    /// Chamado no fim de cada turno, pelo lado da subtarefa (ela terminou) e pelo lado do pai (ele
-    /// parou, e alguma pode ter terminado enquanto ele ainda rodava). Um pai cancelado ou com falha
-    /// não é acordado; os pedidos ficam para o fim do próximo turno que ele concluir.
-    pub(super) fn deliver_notices(&self, parent: Uuid) {
-        if self.stopping() {
-            return;
+    /// Enquanto a guarda vive, a tarefa espera outras e a vaga dela fica livre.
+    pub(crate) fn pause_slot(&self, id: Uuid) -> Option<super::slots::Pause> {
+        let task = self.get_task(id).ok()?;
+        self.inner.subtask_slots.pause(Self::slot_key(&task), id)
+    }
+
+    pub(super) fn check_tree_tasks(&self, created: usize, place: &str) -> Result<()> {
+        let max = self.inner.limits.max_tree_tasks;
+        if created >= max {
+            return Err(ManagerError::Invalid(format!(
+                "já foram criadas {created} subtarefas {place} (limite {max}, `AV_MAX_TREE_TASKS`); faça o resto você mesmo"
+            )));
         }
-        let Ok(task) = self.get_task(parent) else { return };
-        if task.status != crate::model::TaskStatus::Completed || self.inner.running.lock().unwrap().contains_key(&parent) {
-            return;
-        }
-        let done = match self.inner.store.take_ready_notices(parent) {
-            Ok(done) => done,
-            Err(e) => {
-                tracing::warn!(task = %parent, "não deu para ler os avisos das subtarefas: {e:#}");
-                return;
-            }
+        Ok(())
+    }
+
+    /// O motivo, se a árvore (ou a sessão do terminal) já gastou o teto.
+    pub(super) fn tree_over_budget(&self, task: &Task) -> Result<Option<String>> {
+        let Some(max) = self.inner.limits.max_cost else { return Ok(None) };
+        let (trees, what) = match (&task.terminal, task.parent_id) {
+            (Some(origin), None) => (self.session_trees(origin)?, "a sessão"),
+            _ => (self.inner.store.tree(task.root())?, "a árvore"),
         };
-        if done.is_empty() {
-            return;
-        }
-        match self.send_message(parent, notice_text(&done)) {
-            Ok(_) => tracing::info!(task = %parent, "{} subtarefa(s) terminaram: a tarefa foi acordada com o resultado", done.len()),
-            // Outro pedido abriu um turno no pai nesse meio tempo: o aviso sai no fim dele.
-            Err(ManagerError::Busy(_)) => {
-                for child in &done {
-                    if let Err(e) = self.inner.store.add_notice(parent, child.id) {
-                        tracing::warn!(task = %parent, "não deu para guardar o aviso de {}: {e:#}", child.id);
-                    }
-                }
+        let spent: f64 = trees.iter().map(Task::consumed_usd).sum();
+        Ok((spent >= max).then(|| format!("{what} já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais")))
+    }
+
+    /// Tudo o que uma sessão do terminal delegou neste projeto, com as subtarefas.
+    pub(super) fn session_trees(&self, origin: &crate::model::TerminalOrigin) -> Result<Vec<Task>> {
+        let mut out = Vec::new();
+        for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
+            if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
+                out.extend(self.inner.store.tree(task.id)?);
             }
-            Err(e) => tracing::warn!(task = %parent, "o aviso das subtarefas não foi entregue: {e}"),
         }
+        Ok(out)
+    }
+
+    /// O que se confere de novo quando a subtarefa sai da fila. Devolve a worktree, criada agora a partir do
+    /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
+    pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
+        let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
+        if let Some(reason) = self.tree_over_budget(task).map_err(failed)? {
+            return Err((TaskStatus::Cancelled, format!("não abriu: {reason}")));
+        }
+        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
+            return Err((TaskStatus::Cancelled, format!("não abriu: a tarefa já atingiu o teto de custo de US$ {max:.2}")));
+        }
+        if let Some(target) = task.spec.review_of {
+            let target = self.get_task(target).map_err(failed)?;
+            self.check_review(&target, task.parent_id == Some(target.id)).map_err(failed)?;
+        }
+        if task.spec.isolated && task.worktree.is_none() {
+            return self.create_worktree(task.id, &task.spec.cwd).map(Some)
+                .map_err(|e| (TaskStatus::Failed, format!("não deu para criar a worktree: {e}")));
+        }
+        Ok(None)
     }
 
     /// Presets para os quais a tarefa pode delegar: todos, se ela for livre.
@@ -342,35 +362,6 @@ impl Manager {
         }
     }
 }
-
-/// Caracteres do resumo de cada subtarefa no aviso; o texto inteiro sai pela ferramenta `result`.
-const NOTICE_SUMMARY: usize = 1_500;
-
-/// A mensagem que acorda o pai. Diz logo que não é o usuário falando: chega como o prompt do turno.
-fn notice_text(done: &[Task]) -> String {
-    let mut out = String::from(
-        "[Aviso do agent-vision, não é uma mensagem do usuário] As subtarefas de que você pediu aviso terminaram:\n",
-    );
-    for task in done {
-        let id = task.id.simple().to_string();
-        let who = task.spec.role.clone().unwrap_or_else(|| task.spec.agent.as_str().to_owned());
-        out.push_str(&format!("\n- {} ({who}): {}", &id[..8], task.status.as_str()));
-        if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == crate::model::WorktreeState::Active) {
-            out.push_str(&format!(", worktree na branch {}", wt.branch));
-        }
-        if let Some(summary) = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            let cut: String = summary.chars().take(NOTICE_SUMMARY).collect();
-            let more = if cut.len() < summary.len() { "…" } else { "" };
-            out.push_str(&format!("\n  {}{more}", cut.replace('\n', "\n  ")));
-        }
-    }
-    out.push_str(
-        "\n\nUse `result` para ler a resposta completa e o diff de cada uma e `merge` para trazer o trabalho \
-         das isoladas. Continue de onde parou.",
-    );
-    out
-}
-
 
 /// Quantos níveis a tarefa está abaixo da raiz da árvore (a raiz é 0).
 fn depth(tree: &[Task], task: &Task) -> u32 {

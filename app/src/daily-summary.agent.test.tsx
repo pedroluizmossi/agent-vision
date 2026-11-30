@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { periodRange } from "@/lib/daily-summary";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -37,7 +37,7 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
     },
   ];
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 2, failed: 1, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 2, failed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   const writeText = vi.fn().mockResolvedValue(undefined);

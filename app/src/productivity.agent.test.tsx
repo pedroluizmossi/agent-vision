@@ -6,7 +6,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -66,7 +66,7 @@ beforeEach(() => {
   tasks = [done, running, old];
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockImplementation((_limit, _before, filter = {}) =>
-    Promise.resolve(tasks.filter((task) => (!filter.status || task.status === filter.status) && !filter.review)),
+    Promise.resolve(tasks.filter((task) => !filter.status || task.status === filter.status)),
   );
   vi.spyOn(api, "task").mockImplementation((id) => {
     const found = [...tasks, remote].find((task) => task.id === id);
@@ -75,7 +75,7 @@ beforeEach(() => {
   vi.spyOn(api, "taskTree").mockImplementation((id) => Promise.resolve(tasks.filter((task) => task.id === id)));
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "recentEvents").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 1, completed: 2, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 1, completed: 2 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);

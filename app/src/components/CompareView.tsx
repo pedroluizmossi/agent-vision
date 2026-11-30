@@ -20,7 +20,7 @@ import { duration, shortId } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
-import { AGENT_LABEL, type FileDiff, type Task, type TaskReview } from "@/api";
+import { AGENT_LABEL, isSettled, type FileDiff, type Task, type TaskReview } from "@/api";
 import { Markdown } from "./Content";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
@@ -86,7 +86,7 @@ export function CompareView({ ids }: { ids: string[] }) {
 
   const merged = slots.find((slot) => slot.task?.worktree?.state === "merged")?.task;
   const leftovers = slots.flatMap((slot) =>
-    slot.task?.worktree?.state === "active" && slot.task.status !== "queued" && slot.task.status !== "running" ? [slot.task] : [],
+    slot.task?.worktree?.state === "active" && isSettled(slot.task.status) ? [slot.task] : [],
   );
 
   return (
@@ -239,7 +239,7 @@ function Side({ task, name, now, wins }: { task: Task; name: string; now: number
         <div><dt className="text-muted-fg text-xs">{t("compare.cost")}</dt><dd className="tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</dd></div>
         <div><dt className="text-muted-fg text-xs">{t("compare.turns")}</dt><dd className="tabular-nums">{task.turns}</dd></div>
       </dl>
-      {task.status === "completed" && state === "active" && <MergeButton task={task} name={name} />}
+      {task.status === "review" && <MergeButton task={task} name={name} />}
       <div>
         <h2 className="text-muted-fg mb-1 text-xs">{t("compare.result")}</h2>
         {task.summary ? <Markdown text={task.summary} className="text-sm" /> : <p className="text-muted-fg text-sm">{t("compare.noResult")}</p>}

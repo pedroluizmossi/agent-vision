@@ -122,7 +122,7 @@ O conteúdo do projeto **não é confiável**: os agents editam essas pastas. Po
 3. Declare o módulo em `service_profiles/mod.rs` (`mod <linguagem>;`) e acrescente o perfil a `PROFILES`.
    A ordem é a prioridade das sugestões.
 4. Se a sugestão puder vir com um aviso novo, acrescente a variante em `SuggestionWarning`, rode
-   `cargo test -p av-core export_bindings` e trate o `kind` no app (`ServiceDialog.tsx`, textos em `en` e
+   `cargo bindings` e trate o `kind` no app (`ServiceDialog.tsx`, textos em `en` e
    `pt`).
 5. Se a sugestão depender de algo da máquina (como o JDK), leve a informação pelo `SuggestContext`, que
    os testes montam com pastas temporárias.

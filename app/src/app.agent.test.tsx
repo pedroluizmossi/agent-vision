@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type ModelInfo, type Preset, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
@@ -80,7 +80,7 @@ let approve = false;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   approve = false;
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -89,7 +89,7 @@ beforeEach(() => {
     if (id === task.id) return task;
     throw new ApiError("tarefa não encontrada", 404);
   });
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "taskTree").mockResolvedValue([task]);
   vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
@@ -427,7 +427,7 @@ test("o que conta como sessão ativa segue a configuração", async () => {
   await waitFor(() => expect(activity()?.textContent).toContain("1 sessão ativa"));
   cleanup();
 
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", sessionActivity: "terminal" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, sessionActivity: "terminal" }));
   renderApp();
   await screen.findByRole("listbox", { name: "Sessões — projeto" });
   expect(activity()).toBeNull();

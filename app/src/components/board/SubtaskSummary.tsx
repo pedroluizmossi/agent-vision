@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { AGENT_LABEL, AGENT_SHORT_LABEL, type Task } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, succeeded, type Task } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
@@ -19,7 +19,7 @@ const SUBTASK_CHIPS = 6;
 export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const done = subtasks.filter((s) => s.status === "completed").length;
+  const done = subtasks.filter((s) => succeeded(s.status)).length;
   const extra = subtasks.length - SUBTASK_CHIPS;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="relative z-1 flex flex-col gap-1">

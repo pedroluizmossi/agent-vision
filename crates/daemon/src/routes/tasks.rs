@@ -38,6 +38,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/start-now", post(start_now))
         .route("/api/tasks/{id}/retry", post(retry_task))
+        .route("/api/tasks/{id}/deliveries", get(task_deliveries))
+        .route("/api/tasks/{id}/deliveries/retry", post(retry_deliveries))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
         .route(
@@ -71,10 +73,8 @@ struct FilterQuery {
     project: Option<String>,
     agent: Option<String>,
     status: Option<String>,
-    /// `true`: só as que aguardam revisão; `false`: sem elas.
-    review: Option<String>,
     q: Option<String>,
-    /// Data RFC 3339: esconde as tarefas paradas que terminaram antes dela.
+    /// Data RFC 3339: esconde as tarefas que terminaram antes dela.
     since: Option<String>,
     /// Só tarefas com esta etiqueta.
     label: Option<String>,
@@ -104,9 +104,6 @@ impl FilterQuery {
             project,
             agent: parse(self.agent).map(|a| a.parse()).transpose().map_err(ManagerError::Invalid)?,
             status: parse(self.status).map(|s| s.parse()).transpose().map_err(ManagerError::Invalid)?,
-            review: parse(self.review)
-                .map(|r| r.parse::<bool>().map_err(|_| invalid("review", &r)))
-                .transpose()?,
             text: parse(self.q),
             since: parse(self.since)
                 .map(|d| {
@@ -509,7 +506,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments, work_id }) {
+    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments, work_id, terminal: None, invoked: false }) {
         Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
         Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
         Err(e) => manager_error(e),
@@ -613,6 +610,14 @@ async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+async fn task_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.deliveries(id)).await)
+}
+
+async fn retry_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.retry_deliveries(id)).await)
 }
 
 async fn retry_task(State(s): State<AppState>, caller: Option<Extension<Caller>>, Path(id): Path<Uuid>) -> Response {

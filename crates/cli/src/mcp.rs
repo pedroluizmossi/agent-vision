@@ -7,8 +7,9 @@
 //! - **A saída padrão é só do protocolo.** Avisos vão para a saída de erro.
 //! - **Dentro de uma tarefa do daemon, fica vazio:** a CLI de uma tarefa delegada também carrega a
 //!   configuração do usuário (e com ela este servidor), mas as ferramentas da tarefa já chegam pelo
-//!   `agent_vision` do daemon, com o filtro de autonomia. A tarefa é reconhecida pelo `AV_MCP_TOKEN` no
-//!   ambiente deste processo ou no do processo pai (a CLI), que o daemon põe em toda tarefa com MCP.
+//!   `agent_vision` do daemon, com o filtro de autonomia. Sem isso, uma tarefa só leitura delegaria outra
+//!   com mais autonomia (ADR 0020). A tarefa é reconhecida pelo `AV_TASK`, que o daemon põe em toda CLI de
+//!   agent (ou pelo `AV_MCP_TOKEN`), neste processo ou em qualquer um acima dele.
 //! - Pedidos correm em paralelo (um `tools/call` demorado não segura um `ping`); a escrita na saída é
 //!   uma linha inteira por vez.
 //! - Daemon fora do ar: sobe como o resto da CLI; se não der, cada pedido recebe um erro JSON-RPC com o
@@ -22,16 +23,50 @@ use tokio::sync::Mutex;
 
 use crate::client::Client;
 
-/// Se este processo roda dentro de uma tarefa do daemon.
+/// Variáveis que o daemon põe nas CLIs que ele abre para um agent.
+const TASK_MARKS: [&str; 2] = [av_core::adapters::TASK_ENV, av_core::adapters::MCP_TOKEN_ENV];
+
+fn has_mark(env: &[u8]) -> bool {
+    env.split(|b| *b == 0).any(|var| TASK_MARKS.iter().any(|name| var.starts_with(format!("{name}=").as_bytes())))
+}
+
+/// O pai e a hora de início de um processo, do `/proc/<pid>/stat`. O nome entre parênteses pode ter
+/// espaços e parênteses: os campos contam a partir do último `)`.
+fn parse_stat(stat: &str) -> Option<(u32, u64)> {
+    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
+}
+
+fn stat(pid: u32) -> Option<(u32, u64)> {
+    parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// Se este processo roda dentro de uma tarefa do daemon. Olha todos os processos acima: uma CLI pode
+/// limpar o ambiente dos servidores MCP ou abri-los por um shell.
 fn inside_task() -> bool {
-    if std::env::var_os(av_core::adapters::MCP_TOKEN_ENV).is_some() {
+    if TASK_MARKS.iter().any(|name| std::env::var_os(name).is_some()) {
         return true;
     }
+    let mut pid = std::os::unix::process::parent_id();
+    while pid > 1 {
+        if std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| has_mark(&env)) {
+            return true;
+        }
+        let Some((parent, _)) = stat(pid) else { break };
+        pid = parent;
+    }
+    false
+}
+
+/// Identifica a sessão pela CLI que abriu este processo (pid, início e boot): reconectar o MCP na mesma
+/// CLI continua a mesma sessão e mantém o alcance sobre o que ela delegou.
+fn session_id() -> String {
     let parent = std::os::unix::process::parent_id();
-    std::fs::read(format!("/proc/{parent}/environ")).is_ok_and(|env| {
-        let needle = format!("{}=", av_core::adapters::MCP_TOKEN_ENV);
-        env.split(|b| *b == 0).any(|var| var.starts_with(needle.as_bytes()))
-    })
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+    match stat(parent) {
+        Some((_, start)) if parent > 1 && !boot.trim().is_empty() => format!("{parent}-{start}-{}", boot.trim()),
+        _ => uuid::Uuid::new_v4().to_string(),
+    }
 }
 
 /// A resposta local dentro de uma tarefa: nada além de dizer onde estão as ferramentas.
@@ -65,6 +100,9 @@ async fn write_line(out: &Mutex<tokio::io::Stdout>, line: &str) {
 pub async fn serve(client: Client) -> anyhow::Result<()> {
     let in_task = inside_task();
     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+    let session = session_id();
+    // O nome que a CLI dá no `initialize`, que vem antes de qualquer outro pedido.
+    let mut name = String::new();
     let ready: Result<(), String> = if in_task { Ok(()) } else { client.ensure_daemon().await.map_err(|e| format!("{e:#}")) };
     if let Err(e) = &ready {
         eprintln!("av mcp: {e}");
@@ -87,12 +125,16 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
             }
             continue;
         }
+        if message["method"] == "initialize" {
+            message["params"]["clientInfo"]["name"].as_str().unwrap_or_default().chars().take(80).collect::<String>().clone_into(&mut name);
+        }
         let (client, out, cwd, ready) = (client.clone(), out.clone(), cwd.clone(), ready.clone());
+        let (session, name) = (session.clone(), name.clone());
         pending.spawn(async move {
             let id = message.get("id").filter(|id| !id.is_null()).cloned();
             let reply = match ready {
                 Err(e) => Err(e),
-                Ok(()) => client.hub_message(&cwd, &line).await.map_err(|e| format!("{e:#}")),
+                Ok(()) => client.hub_message(&cwd, &session, &name, &line).await.map_err(|e| format!("{e:#}")),
             };
             match (reply, id) {
                 (Ok(Some(text)), _) => write_line(&out, &text).await,
@@ -111,6 +153,21 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marca_de_tarefa_no_ambiente() {
+        assert!(has_mark(b"HOME=/x\0AV_TASK=1\0"));
+        assert!(has_mark(b"AV_MCP_TOKEN=abc"));
+        assert!(!has_mark(b"AV_TASKS=1\0X=AV_TASK=1\0"));
+    }
+
+    #[test]
+    fn processo_com_parenteses_no_nome() {
+        let stat = format!("42 (a) b (c) S 7 {}", (0..17).map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
+        assert_eq!(parse_stat(&format!("{stat} 999 0")), Some((7, 999)));
+        assert_eq!(session_id(), session_id());
+        assert!(av_core::manager::hub::valid_session(&session_id()));
+    }
 
     #[test]
     fn dentro_de_tarefa_responde_vazio() {

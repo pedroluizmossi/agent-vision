@@ -1,6 +1,6 @@
 import type { AgentKind, Project, Task, UsageRow } from "@/api";
 import { rowCost, taskCost, type CostDisplay } from "@/lib/cost";
-import { isTerminal } from "@/api";
+import { isSettled, succeeded } from "@/api";
 import { periodDays, projectOf } from "@/lib/usage";
 
 export const HEALTH_PERIODS = [7, 30, 90] as const;
@@ -93,9 +93,9 @@ interface TaskTotals {
 const emptyTotals = (): TaskTotals => ({ completed: 0, terminal: 0, completedCost: 0, durations: [] });
 
 function addTask(totals: TaskTotals, task: Task, mode: CostDisplay) {
-  if (!isTerminal(task.status)) return;
+  if (!isSettled(task.status)) return;
   totals.terminal += 1;
-  if (task.status === "completed") {
+  if (succeeded(task.status)) {
     totals.completed += 1;
     totals.completedCost += taskCost(task, mode) ?? 0;
   }

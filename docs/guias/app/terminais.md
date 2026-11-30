@@ -34,7 +34,7 @@ O terminal de uma tarefa roda como um **turno** dela
   terminal** e **De volta à conversa do app**, com uma linha na lateral. O custo e o resultado acompanham
   (custo estimado pelos preços do catálogo). Comandos locais como `/mcp` não entram.
 - Depois de um `/clear`, o chat continua na sessão nova.
-- Fechar o terminal fecha o turno: a declaração do item planejado vale e as subtarefas com `notify` acordam
+- Fechar o terminal fecha o turno: a declaração do item planejado vale e as entregas de subtarefas acordam
   a tarefa pela conversa. No terminal, use `wait`, porque o aviso não chega a uma sessão interativa.
 - Cancelar a tarefa fecha o terminal.
 - Tarefa cuja worktree foi encerrada abre só a sessão, sem turno.

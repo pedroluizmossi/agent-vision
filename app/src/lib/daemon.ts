@@ -14,7 +14,8 @@ import { notifyCostAlert, notifyTaskFinished } from "@/lib/notify";
 import {
   ApiError,
   api,
-  isTerminal,
+  isIdle,
+  isSettled,
   type AgentKind,
   type AnnotateBody,
   type Autonomy,
@@ -97,6 +98,7 @@ export const keys = {
   labels: ["labels"] as const,
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
+  deliveries: (id: string) => ["deliveries", id] as const,
   limits: ["limits"] as const,
   /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
   boardSubtasks: ["board-subtasks"] as const,
@@ -483,6 +485,9 @@ function upsertTask(qc: QueryClient, task: Task) {
     return { ...old, pages };
   });
   qc.setQueryData(keys.task(task.id), task);
+  // Entregas: mudam com quem as espera e com a subtarefa que as produz.
+  void qc.invalidateQueries({ queryKey: keys.deliveries(task.id) });
+  if (task.parent_id) void qc.invalidateQueries({ queryKey: keys.deliveries(task.parent_id) });
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
   if (task.root_id) {
     void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
@@ -498,8 +503,8 @@ function upsertTask(qc: QueryClient, task: Task) {
   }
   if (task.source) syncSourceTasks(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
-  // Uma tarefa que terminou provavelmente mexeu nos arquivos.
-  if (isTerminal(task.status)) {
+  // Um turno que terminou provavelmente mexeu nos arquivos.
+  if (isIdle(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
     void qc.invalidateQueries({ queryKey: ["usage"] });
     void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
@@ -640,7 +645,7 @@ function resync(qc: QueryClient, seqs: Record<string, number>) {
     const id = key[1] as string;
     if (id in seqs) continue;
     const task = qc.getQueryData<Task | null>(keys.task(id)) ?? cachedTask(qc, id);
-    if (!task || !isTerminal(task.status)) finished.push(id);
+    if (!task || !isIdle(task.status)) finished.push(id);
   }
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
   catchUp(qc, [
@@ -726,9 +731,9 @@ export function useDaemonSync(): Connection {
         if (bus.kind === "task_updated") {
           const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
           upsertTask(qc, bus.data);
-          if (isTerminal(bus.data.status)) clearPartial(qc, bus.data.id);
+          if (isIdle(bus.data.status)) clearPartial(qc, bus.data.id);
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
-          if (before && !isTerminal(before.status)) notifyTaskFinished(bus.data);
+          if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
         }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);
@@ -990,6 +995,19 @@ export function useUnqueueMessage() {
   });
 }
 
+/** Entregas de subtarefas da tarefa; releem a cada mudança dela. Só a tarefa aberta pede, sem polling. */
+export function useDeliveries(id: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.deliveries(id), queryFn: () => api.deliveries(id), enabled, retry: false });
+}
+
+export function useRetryDeliveries() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.retryDeliveries(id),
+    onSuccess: (list, id) => qc.setQueryData(keys.deliveries(id), list),
+  });
+}
+
 export function useCancelTask() {
   return useMutation({ mutationFn: (id: string) => api.cancel(id) });
 }
@@ -1113,6 +1131,19 @@ export function useSetClaudeStatusline() {
   return useMutation({
     mutationFn: ({ account, on }: { account: string; on: boolean }) => api.setClaudeStatusline(account, on),
     onSuccess: (accounts) => qc.setQueryData(["claude-accounts"], accounts),
+  });
+}
+
+/** O teto da delegação pelos terminais em cada projeto. */
+export function useTerminalDelegation() {
+  return useQuery({ queryKey: ["terminal-delegation"], queryFn: () => api.terminalDelegation() });
+}
+
+export function useSetTerminalDelegation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ project, autonomy }: { project: string; autonomy: Autonomy | null }) => api.setTerminalDelegation(project, autonomy),
+    onSuccess: (all) => qc.setQueryData(["terminal-delegation"], all),
   });
 }
 

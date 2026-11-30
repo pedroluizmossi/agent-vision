@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type ModelInfo, type PlannedWorkItem, type PlannedWorkPolicy, type Project, type Task } from "@/api";
 import i18n from "@/lib/i18n";
 import { createAppRouter } from "@/router";
-import { integrationInfoDefaults, taskDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const project: Project = { id: "p1", name: "Meu app", path: "/home/dev/app", created_at: "2026-11-24T00:00:00Z" };
@@ -27,7 +27,7 @@ function item(fields: Pick<PlannedWorkItem, "id" | "title"> & Partial<PlannedWor
 }
 
 beforeEach(() => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agent: "claude_code", showModelBenchmarks: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, agent: "claude_code", showModelBenchmarks: false }));
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
@@ -199,7 +199,7 @@ test("editar tarefa e feature mostra dependentes, andamento dos filhos e execuç
     ...technicalExecution, started_at: technicalExecution.created_at, finished_at: "2026-11-24T00:00:02.500Z",
     cost_usd: 1.25, api_equivalent_usd: 3,
   }]);
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay: "spent" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, costDisplay: "spent" }));
   renderApp();
   const tree = within(await screen.findByRole("tree", { name: "Hierarquia do trabalho" }));
   fireEvent.click(tree.getByText(index.title));
@@ -228,6 +228,44 @@ test("editar tarefa e feature mostra dependentes, andamento dos filhos e execuç
   expect(featurePanel.getByText(/1 execução · US\$\s*1,25 · 2,5\s*s/)).toBeTruthy();
   expect(featurePanel.queryByText(/Tarefas dependentes/)).toBeNull();
 });
+
+const ran = { started_at: "2026-11-24T00:00:00Z", finished_at: "2026-11-24T00:00:02.500Z" };
+// Uma página cheia (50) de outras tarefas deixa a lista do app incompleta.
+const others = (total: number): Task[] => Array.from({ length: total }, (_, index) => ({ ...technicalExecution, id: `outra-${index}` }));
+
+test.each([
+  { name: "parcial com algumas execuções", tasks: [{ ...technicalExecution, ...ran, cost_usd: 1.25 }, ...others(49)], linked: ["sumida"],
+    text: /^Pelo menos 1 execução · US\$\s*1,25 · 2,5\s*s · 1 não carregada$/ },
+  { name: "parcial sem nenhuma execução", tasks: others(50), linked: ["sumida", "sumida-2"], noOwn: true,
+    text: /^Pelo menos 0 execuções · 2 não carregadas$/ },
+  { name: "lista completa com execução apagada", tasks: [{ ...technicalExecution, ...ran, cost_usd: 1.25 }], linked: ["apagada"],
+    text: /^1 execução · US\$\s*1,25 · 2,5\s*s$/ },
+  { name: "custo e duração desconhecidos", tasks: [technicalExecution], linked: [], text: /^1 execução$/ },
+  { name: "custo e duração conhecidos só em algumas", tasks: [technicalExecution, { ...technicalExecution, ...ran, id: "outra", cost_usd: 1.25 }],
+    linked: ["outra"], text: /^2 execuções · US\$\s*1,25 · 2,5\s*s$/ },
+  { name: "~ no modo padrão", tasks: [{ ...technicalExecution, cost_usd: 1.25, api_equivalent_usd: 3 }], linked: [],
+    text: /^1 execução · ~US\$\s*4,25$/ },
+  { name: "sem ~ no gasto informado", tasks: [{ ...technicalExecution, cost_usd: 1.25, api_equivalent_usd: 3 }], linked: [],
+    costDisplay: "spent", text: /^1 execução · US\$\s*1,25$/ },
+  { name: "~ no gasto estimado", tasks: [{ ...technicalExecution, cost_usd: 1.25, cost_estimated: true }], linked: [],
+    costDisplay: "spent", text: /^1 execução · ~US\$\s*1,25$/ },
+] as { name: string; tasks: Task[]; linked: string[]; noOwn?: boolean; costDisplay?: string; text: RegExp }[])(
+  "insight de execuções: $name", async ({ tasks, linked, noOwn, costDisplay, text }) => {
+    const feature = item({ id: "feature", title: "Busca", kind: "feature", criteria: ["Acessível"] });
+    const executions = noOwn ? linked : [technicalExecution.id, ...linked];
+    vi.spyOn(api, "plannedWork").mockResolvedValue([feature, ...executions.map((execution_id, index) =>
+      item({ id: `t${index}`, title: `Etapa ${index}`, parent_id: feature.id, execution_id }))]);
+    vi.mocked(api.tasks).mockImplementation(async (_limit, before) => (before ? [] : tasks));
+    if (costDisplay) localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay }));
+    renderApp();
+    const tree = within(await screen.findByRole("tree", { name: "Hierarquia do trabalho" }));
+    fireEvent.click(tree.getByText(feature.title));
+    fireEvent.click(await screen.findByRole("button", { name: "Editar item de trabalho" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Editar item de trabalho" }));
+    const panel = within(dialog.getByRole("region", { name: "Insights do item" }));
+    expect(await panel.findByText(text)).toBeTruthy();
+  },
+);
 
 test("cadastra um épico com várias tarefas agrupadas sob features em um único envio", async () => {
   vi.spyOn(api, "plannedWork").mockResolvedValue([]);

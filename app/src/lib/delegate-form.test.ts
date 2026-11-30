@@ -127,9 +127,9 @@ test("padrões do projeto: preset, agent, autonomia (nunca total) e worktree", (
   expect(projectDefaultsPatch(project({ defaults: { agent: "codex", autonomy: "full", isolated: false } }), [], DEFAULTS.defaultModels)).toEqual({
     agent: "codex", model: "gpt-5", presetIsolate: false,
   });
-  // Com preset, o agent do projeto vale, mas o modelo continua o do preset.
+  // Com preset, o agent do projeto vale, e o modelo e o esforço do preset não vão para outra CLI.
   expect(projectDefaultsPatch(project({ defaults: { preset_id: "p1", agent: "omp" } }), presets, DEFAULTS.defaultModels)).toMatchObject({
-    agent: "omp", model: "gpt-5-mini",
+    agent: "omp", model: null, effort: null,
   });
 });
 

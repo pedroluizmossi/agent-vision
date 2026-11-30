@@ -72,6 +72,7 @@ av run claude "..." --timeout 30m                    # encerra a CLI se o turno 
 | `-e`, `--effort` | esforço de raciocínio (`low`, `medium`, `high`...; veja `av models`) |
 | `-a`, `--autonomy` | `read-only`, `edit` ou `full`; padrão: a do preset, ou `edit` ([Autonomia](../referencia/autonomia.md)) |
 | `-w`, `--worktree` | roda numa worktree e branch próprias (`av/<id>`) |
+| `--mode` | `direct`, `review` ou `coordinated` ([modos](#modos)) |
 | `-f`, `--follow` | acompanha a saída até a tarefa terminar |
 | `--timeout` | tempo máximo de cada turno; passado, a CLI do agent é encerrada |
 
@@ -79,6 +80,30 @@ O prompt pode vir em várias palavras sem aspas; elas são juntadas com espaço.
 
 Com `-f`, o `av` sai com 0 se a tarefa foi concluída e com 1 se falhou ou foi cancelada. Sem `-f`, ele
 imprime a tarefa criada e volta; com `--after` ou `--at`, diz quando ela vai começar.
+
+Se a tarefa pode escrever direto na pasta e outra tarefa ativa já escreve nela sem worktree, o `av run`
+avisa no stderr e envia do mesmo jeito.
+
+### Modos
+
+```sh
+av run claude --mode direct "corrija o typo no README"
+av run claude --mode review "valide o e-mail no cadastro"
+av run claude --mode coordinated "divida o módulo de relatórios"
+```
+
+| Modo | O que faz | Não combina com |
+| ---- | --------- | --------------- |
+| `direct` | um agent, direto na pasta, sem revisão | `--worktree`, `--also` |
+| `review` | um agent numa worktree; ao concluir, o preset padrão Revisor confere o diff | |
+| `coordinated` | o preset padrão Tech lead divide o trabalho e delega; `--worktree` isola o próprio Tech lead | `--role`, `--also` |
+
+- Em `direct` e `review`, o primeiro argumento é a CLI; um preset ali é erro.
+- Em `coordinated`, é a CLI em que o Tech lead roda, ou o nome dele, que usa a CLI configurada no preset.
+  Numa CLI diferente da do preset, o modelo e o esforço dele não vão junto.
+- Os presets são achados pela marca de padrão, mesmo renomeados; se foi apagado, o comando falha.
+- Nenhum modo dá autonomia total: só `--autonomy full`.
+- Sem `--mode`, nada muda.
 
 ### Usar um preset
 
@@ -136,7 +161,7 @@ combina com `-f`. Se uma das cópias falhar no envio, as outras seguem e o `av` 
 ## Acompanhar
 
 ```sh
-av ps                               # tarefas ativas
+av ps                               # tarefas ativas (as que não terminaram)
 av ps -a                            # todas, inclusive as encerradas
 av ps -a -n 100                     # até 100 (padrão: 30)
 av show 1f81                        # detalhes de uma tarefa
@@ -191,9 +216,9 @@ Espera as tarefas terminarem e imprime o status de cada uma. Código de saída:
 
 | Código | Quando |
 | ------ | ------ |
-| 0 | todas concluídas |
+| 0 | todas terminaram bem (`review` ou `completed`) |
 | 1 | alguma falhou ou foi cancelada |
-| 2 | o tempo acabou com alguma ainda rodando |
+| 2 | o tempo acabou com alguma sem terminar (na fila, rodando, aguardando subtarefas ou com entrega retida) |
 
 Serve para scripts: `av wait 1f81 && av merge 1f81`.
 

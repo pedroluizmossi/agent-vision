@@ -15,6 +15,8 @@ export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 /** Como os blocos de chamadas de ferramenta da conversa começam. */
 export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
+/** O que o cartão de uma sessão mostra na lateral. */
+export const SESSION_DETAILS = ["full", "state", "compact"] as const;
 export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 /** Idade máxima, em dias, das sessões locais na lateral; 0 mostra todas. */
 /** Tempo máximo padrão das tarefas, em minutos; "0" é sem limite. */
@@ -61,6 +63,10 @@ export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
 /** Onde avisar do fim de uma tarefa: `both` usa o sistema fora de foco e o toast em foco. */
 export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 
+/** Modo com que o Delegar abre (`lib/delegate-modes.ts`). */
+export const DELEGATE_MODE_DEFAULTS = ["none", "direct", "review", "coordinated"] as const;
+export type DelegateModeDefault = (typeof DELEGATE_MODE_DEFAULTS)[number];
+
 export type Theme = (typeof THEMES)[number];
 /** O preset padrão marcado pelo daemon como `tech_lead`, qualquer que seja o id ou o nome dele. */
 export const DEFAULT_COORDINATOR = "builtin:tech_lead";
@@ -83,6 +89,7 @@ export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
 export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
+export type SessionDetails = (typeof SESSION_DETAILS)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type EditorSplit = (typeof EDITOR_SPLITS)[number];
 export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
@@ -121,6 +128,7 @@ export type UserSettings = {
   serviceUsage: boolean;
   activityIndicator: ActivityIndicator;
   sessionMaxAge: SessionAge;
+  sessionDetails: SessionDetails;
   taskTimeout: TaskTimeout;
   stallMinutes: StallMinutes;
   liveSessionMinutes: LiveSessionMinutes;
@@ -210,6 +218,10 @@ export type UserSettings = {
   defaultModels: Partial<Record<AgentKind, string>>;
   /** Id do preset que "Executar feature" escolhe no Delegar; `DEFAULT_COORDINATOR`: o Tech lead padrão; vazio: escolha no diálogo. */
   coordinatorPreset: string;
+  /** Modo com que o Delegar abre; `none`: nenhum, vale a última escolha de worktree e os padrões acima. */
+  delegateMode: DelegateModeDefault;
+  /** O Delegar abre com as Opções expandidas. */
+  delegateOptionsOpen: boolean;
 };
 
 const KEY = "av.settings";
@@ -235,6 +247,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   serviceUsage: true,
   activityIndicator: "count",
   sessionMaxAge: "0",
+  sessionDetails: "full",
   taskTimeout: "0",
   stallMinutes: "10",
   liveSessionMinutes: "5",
@@ -290,6 +303,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   autonomy: "edit",
   defaultModels: {},
   coordinatorPreset: DEFAULT_COORDINATOR,
+  delegateMode: "none",
+  delegateOptionsOpen: false,
 };
 
 export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
@@ -356,6 +371,7 @@ export function loadUserSettings(): UserSettings {
     liveNarrationInterval: oneOf(NARRATION_INTERVALS, values.liveNarrationInterval, d.liveNarrationInterval),
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
+    sessionDetails: oneOf(SESSION_DETAILS, values.sessionDetails, d.sessionDetails),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     commsPendingDays: oneOf(COMMS_PENDING_DAYS, values.commsPendingDays, d.commsPendingDays),
     commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
@@ -407,6 +423,8 @@ export function loadUserSettings(): UserSettings {
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
+    delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
+    delegateOptionsOpen: bool(values.delegateOptionsOpen, d.delegateOptionsOpen),
     coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
   };
 }

@@ -18,7 +18,7 @@ import {
   TimerIcon,
   WrenchIcon,
 } from "lucide-react";
-import { api, type Project, type Task } from "@/api";
+import { api, isIdle, isSettled, type Project, type Task } from "@/api";
 import { columnOf, currentActivity } from "@/lib/board";
 import { useUserSettings } from "@/lib/settings-context";
 import { keys, useModelName, useTaskActivity, useTaskReview } from "@/lib/daemon";
@@ -76,7 +76,7 @@ export function TaskCard({
   const column = columnOf(task);
   const project = showProject ? projectOf(task.cwd, projects) : undefined;
   const running = task.status === "running";
-  const stopped = column !== "queued" && column !== "running";
+  const settled = isSettled(task.status);
   const modelName = useModelName(task.agent, task.model) ?? task.model;
   const activity = currentActivity(useTaskActivity(task.id, running).data);
   const review = useTaskReview(task.id, column === "review", 30_000).data;
@@ -168,7 +168,7 @@ export function TaskCard({
                 {t("review.merge")}
               </MenuItem>
             )}
-            {stopped ? (
+            {settled ? (
               <MenuItem value="retry">
                 <RotateCcwIcon aria-hidden className="size-3.5" />
                 {t("task.retry")}
@@ -215,7 +215,7 @@ export function TaskCard({
         </p>
       )}
 
-      {stopped && task.summary && (
+      {isIdle(task.status) && task.summary && (
         <p
           className={cx("line-clamp-2 text-xs leading-snug", column === "failed" ? "text-failed" : "text-muted-fg")}
           title={task.summary}
@@ -259,7 +259,7 @@ export function TaskCard({
           </span>
         )}
         {price && <span className="shrink-0 tabular-nums">{price}</span>}
-        {stopped && task.started_at && (
+        {settled && task.started_at && (
           <span className="inline-flex shrink-0 items-center gap-1 tabular-nums" title={t("board.ranFor", { duration: ran })}>
             <TimerIcon aria-hidden className="size-3" />
             <span className="sr-only">{t("board.ranFor", { duration: ran })}</span>
@@ -267,7 +267,7 @@ export function TaskCard({
           </span>
         )}
         <span className="ml-auto shrink-0 tabular-nums">
-          {stopped ? relative(task.finished_at ?? task.created_at, now) : ran}
+          {settled ? relative(task.finished_at ?? task.created_at, now) : ran}
         </span>
       </p>
     </BoardCard>

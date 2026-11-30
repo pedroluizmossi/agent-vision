@@ -44,6 +44,9 @@ fn status_text(s: TaskStatus) -> &'static str {
     match s {
         TaskStatus::Queued => "na fila",
         TaskStatus::Running => "rodando",
+        TaskStatus::Waiting => "aguardando subtarefas",
+        TaskStatus::Blocked => "entrega retida",
+        TaskStatus::Review => "para revisar",
         TaskStatus::Completed => "concluída",
         TaskStatus::Failed => "falhou",
         TaskStatus::Cancelled => "cancelada",
@@ -55,6 +58,9 @@ fn status_paint(s: TaskStatus, text: &str) -> String {
     match s {
         TaskStatus::Queued => text.dimmed().to_string(),
         TaskStatus::Running => text.blue().to_string(),
+        TaskStatus::Waiting => text.cyan().to_string(),
+        TaskStatus::Blocked => text.yellow().to_string(),
+        TaskStatus::Review => text.magenta().to_string(),
         TaskStatus::Completed => text.green().to_string(),
         TaskStatus::Failed => text.red().to_string(),
         TaskStatus::Cancelled => text.yellow().to_string(),
@@ -112,14 +118,14 @@ pub fn task_table(tasks: &[Task], all: bool) {
     println!(
         "{}",
         format!(
-            "{:<8}  {:<11}  {:<14}  {:<10}  {:>7}  {}",
+            "{:<8}  {:<11}  {:<14}  {:<21}  {:>7}  {}",
             "ID", "AGENT", "FUNÇÃO", "STATUS", "TEMPO", "PROMPT"
         )
         .bold()
     );
     for t in tasks {
         // Pad antes de colorir para manter o alinhamento.
-        let status = status_paint(t.status, &format!("{:<10}", status_text(t.status)));
+        let status = status_paint(t.status, &format!("{:<21}", status_text(t.status)));
         println!(
             "{:<8}  {:<11}  {:<14}  {}  {:>7}  {}",
             short(t.id),
@@ -335,7 +341,15 @@ pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
                 (true, false) => "não ligada (av mcp install)".to_owned(),
                 (false, false) => "CLI não encontrada".to_owned(),
             };
-            format!("{:<12} {state}\n", l.agent.label())
+            use av_core::cli_skill::SkillState;
+            let skill = match l.skill {
+                SkillState::Missing => "não instalada (av mcp install)",
+                SkillState::Current => "instalada",
+                SkillState::Outdated => "desatualizada (av mcp install)",
+                SkillState::Foreign => "editada ou de outra origem (o agent-vision não mexe)",
+            };
+            let lost = if l.linked && !l.command_found { ", programa não encontrado (av mcp install)" } else { "" };
+            format!("{:<12} {state}{lost}\n{:<12} skill: {skill}\n", l.agent.label(), "")
         })
         .collect()
 }
@@ -346,6 +360,10 @@ pub fn hub_status_text(status: &serde_json::Value) -> String {
     match status["project"]["name"].as_str() {
         Some(name) => out.push_str(&format!("projeto: {name}\n")),
         None => out.push_str("projeto: nenhum (a pasta não é de um projeto cadastrado)\n"),
+    }
+    match status["project"]["delegation"].as_str() {
+        Some(level) => out.push_str(&format!("delegação pelo terminal: até {level}\n")),
+        None => out.push_str("delegação pelo terminal: desligada (mude na tela do projeto, no app)\n"),
     }
     let tools = status["tools"].as_array().cloned().unwrap_or_default();
     if tools.is_empty() {
@@ -537,6 +555,12 @@ fn tool_summary(name: &str, input: &serde_json::Value) -> String {
     }
 }
 
+fn delivery_line(i: &av_core::model::DeliveryItem) -> String {
+    let status = i.status.map_or_else(|| "apagada".dimmed().to_string(), status_label);
+    let summary = i.summary.as_deref().map(|s| format!(" {}", one_line(s, 160))).unwrap_or_default();
+    format!("{} {} {status}{summary}", "entrega:".magenta().bold(), short(i.child))
+}
+
 pub fn event(ev: &TaskEvent) {
     let time = ev.ts.with_timezone(&Local).format("%H:%M:%S").to_string();
     let time = time.dimmed();
@@ -551,6 +575,11 @@ pub fn event(ev: &TaskEvent) {
             .dimmed()
         ),
         EventKind::Message { text } => println!("{time} {text}"),
+        EventKind::Delivery { items } => {
+            for i in items {
+                println!("{time} {}", delivery_line(i));
+            }
+        }
         EventKind::UserMessage { text, attachments } => {
             println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200));
             for a in attachments {
@@ -657,7 +686,7 @@ fn tree_node(out: &mut String, tasks: &[Task], task: &Task, prefix: &str, last: 
     } else {
         id
     };
-    let status = format!("{:<10}", status_text(task.status));
+    let status = format!("{:<21}", status_text(task.status));
     let status = if color { status_paint(task.status, &status) } else { status };
     let role = task
         .spec
@@ -837,6 +866,18 @@ mod tests {
     use av_core::{TaskSpec, TaskWorktree, WorktreeState};
 
     #[test]
+    fn entrega_no_log_mostra_a_subtarefa_e_nao_fala_pelo_usuario() {
+        let item = |status, summary: Option<&str>| av_core::model::DeliveryItem {
+            delivery: Uuid::from_u128(1), child: Uuid::from_u128(0xab << 120), status, summary: summary.map(str::to_owned),
+        };
+        let done = strip(&delivery_line(&item(Some(TaskStatus::Completed), Some("primeira\nsegunda"))));
+        assert!(done.starts_with("entrega: ab000000 ") && done.contains("primeira") && !done.contains('\n'), "{done}");
+        assert!(done.contains(&strip(&status_label(TaskStatus::Completed))), "{done}");
+        assert!(!done.contains("você"));
+        assert_eq!(strip(&delivery_line(&item(None, None))), "entrega: ab000000 apagada");
+    }
+
+    #[test]
     fn aviso_de_versao_so_quando_o_daemon_difere() {
         assert_eq!(version_warning(Some("0.4.1"), "0.4.1"), None);
         let w = version_warning(Some("0.4.0"), "0.4.1").unwrap();
@@ -900,6 +941,7 @@ mod tests {
             client_ref: None,
             title: None,
             queue: Vec::new(),
+            terminal: None,
         }
     }
 
@@ -1286,7 +1328,7 @@ fn table(header: &[(&str, bool)], rows: &[Vec<String>], color: bool) -> String {
 
 /// Tarefas que o `av watch` mostra: as ativas, ou as `limit` mais recentes com `all`.
 pub fn watch_select<'a>(tasks: impl IntoIterator<Item = &'a Task>, all: bool, limit: usize) -> Vec<&'a Task> {
-    let mut list: Vec<&Task> = tasks.into_iter().filter(|t| all || !t.status.is_terminal()).collect();
+    let mut list: Vec<&Task> = tasks.into_iter().filter(|t| all || !t.status.is_settled()).collect();
     list.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
     list.truncate(limit);
     list
@@ -1331,7 +1373,7 @@ pub fn watch_frame(
     now: DateTime<Utc>,
     color: bool,
 ) -> String {
-    let running = tasks.iter().filter(|t| !t.status.is_terminal()).count();
+    let running = tasks.iter().filter(|t| !t.status.is_settled()).count();
     let cost = tasks.iter().filter_map(|t| t.cost_usd).fold(0.0, |a, b| a + b);
     let clock = now.with_timezone(&Local).format("%H:%M:%S");
     let head = if all {
@@ -1350,13 +1392,13 @@ pub fn watch_frame(
         return out;
     }
     let header = format!(
-        "{:<8}  {:<10}  {:<11}  {:>7}  {:>10}  {:<WATCH_ACTIVITY$}  PROMPT",
+        "{:<8}  {:<21}  {:<11}  {:>7}  {:>10}  {:<WATCH_ACTIVITY$}  PROMPT",
         "ID", "STATUS", "AGENT", "TEMPO", "CUSTO", "ATIVIDADE"
     );
     out.push_str(&paint(color, &header, |s| s.bold().to_string()));
     out.push('\n');
     for (t, depth) in family_order(tasks) {
-        let status = format!("{:<10}", status_text(t.status));
+        let status = format!("{:<21}", status_text(t.status));
         let status = if color { status_paint(t.status, &status) } else { status };
         let doing = activity.get(&t.id).map(|a| one_line(a, WATCH_ACTIVITY)).unwrap_or_default();
         let doing = format!("{doing:<WATCH_ACTIVITY$}");
@@ -1391,7 +1433,7 @@ pub fn screen(frame: &str) -> String {
 /// Uma linha por mudança de status, para quando a saída não é um terminal (logs, `tee`).
 pub fn watch_status_line(t: &Task, now: DateTime<Utc>) -> String {
     format!(
-        "{} {} {:<10} {:<11} {:>7} {:>10} {}{}",
+        "{} {} {:<21} {:<11} {:>7} {:>10} {}{}",
         now.with_timezone(&Local).format("%H:%M:%S"),
         short(t.id),
         status_text(t.status),
@@ -1698,7 +1740,7 @@ mod cli_tests {
         let mut t = task(0xabcdef12 << 96, Some(1), TaskStatus::Failed, "quebrou\ntudo", 0);
         t.cost_usd = Some(0.1);
         let line = watch_status_line(&t, Utc::now());
-        assert!(line.contains(" abcdef12 falhou     Claude Code ") && line.ends_with("US$ 0.1000 ↳ quebrou tudo"), "{line}");
+        assert!(line.contains(&format!(" abcdef12 {:<21} Claude Code ", "falhou")) && line.ends_with("US$ 0.1000 ↳ quebrou tudo"), "{line}");
     }
 
     #[test]

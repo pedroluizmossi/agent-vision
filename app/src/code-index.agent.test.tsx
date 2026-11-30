@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type CodeIndexOverview, type Preset, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "pedidos", path: "/projetos/pedidos", created_at: "2026-11-24T00:00:00Z" };
 const estoque = { id: "p2", name: "estoque", path: "/projetos/estoque", created_at: "2026-11-24T00:00:00Z" };
@@ -50,7 +50,7 @@ const overview: CodeIndexOverview = {
 beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project, estoque]);
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
@@ -148,7 +148,7 @@ test("um arquivo central abre o Delegar com a referência no projeto", async () 
   fireEvent.click(ci.getByRole("button", { name: "Perguntar a um agent sobre src/main/Pedido.java" }));
   const prompt = await delegatePrompt();
   await waitFor(() => expect(prompt.value).toBe("Em `src/main/Pedido.java:L14`:\n\n"));
-  expect(within(await screen.findByRole("dialog", { name: "Delegar tarefa" })).getByText(project.path)).toBeTruthy();
+  expect(within(await screen.findByRole("dialog", { name: "Delegar tarefa" })).getByText(project.path, { selector: "[data-slot=field-description]" })).toBeTruthy();
 });
 
 test("delegar correção monta o prompt com as bibliotecas vulneráveis", async () => {

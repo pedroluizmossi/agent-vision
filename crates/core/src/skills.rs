@@ -441,7 +441,8 @@ impl SkillLibrary {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let path = entry.path();
-                if !valid_name(&name) || !path.join("SKILL.md").is_file() {
+                // A que o próprio agent-vision instala nas CLIs não vira skill das tarefas.
+                if name == crate::cli_skill::NAME || !valid_name(&name) || !path.join("SKILL.md").is_file() {
                     continue;
                 }
                 let description = read_text(&path.join("SKILL.md"), MAX_SKILL_BYTES).map(|t| description_of(&t)).unwrap_or_default();

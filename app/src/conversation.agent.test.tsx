@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555",
@@ -74,7 +74,7 @@ beforeEach(() => {
   localStorage.removeItem("av.workspace");
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "events").mockResolvedValue(events);
@@ -108,7 +108,8 @@ test("o texto continua no campo quando o envio é recusado", async () => {
   });
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "e agora?", {}));
-  expect(await screen.findByText("a tarefa já atingiu o teto de custo")).toBeTruthy();
+  // O ui-sdk repete o erro na região `aria-live` dele (só para leitores de tela), um instante depois.
+  expect(await screen.findByText("a tarefa já atingiu o teto de custo", { selector: "[data-slot=field-error]" })).toBeTruthy();
   expect(field().value).toBe("e agora?");
 });
 

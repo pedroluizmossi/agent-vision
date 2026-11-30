@@ -17,6 +17,7 @@ beforeEach(() => {
   localStorage.removeItem("av.layout.panel");
   panel.reload();
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.spyOn(api, "activeSessions").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "githubStatus").mockResolvedValue([]);
 });

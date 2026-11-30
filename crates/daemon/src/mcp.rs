@@ -35,7 +35,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::ai_memory::AiMemorySource;
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ReviewSource, Skipped, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -151,16 +151,28 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 }
 
 /// As fontes de uma sessão do terminal na pasta `cwd` (`av mcp`): conexões e skills marcadas para o
-/// terminal mais as do projeto da pasta. Sem orquestração e sem filtro de autonomia: quem aprova cada
-/// ferramenta é a CLI do usuário.
-pub(crate) async fn terminal_sources(s: &AppState, cwd: Option<String>) -> (Assembled, Option<av_core::Project>) {
+/// terminal mais as do projeto da pasta, sem filtro de autonomia (quem aprova cada ferramenta é a CLI do
+/// usuário), e a orquestração, se o projeto deixa os terminais delegarem (`manager/hub.rs`, ADR 0020).
+pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembled, Option<av_core::Project>) {
+    let cwd = query.cwd.clone().filter(|c| c.starts_with('/'));
+    let (session, client) = (query.session.clone(), query.client.clone().unwrap_or_default());
+    let manager = s.manager.clone();
+    let dir = cwd.clone();
+    let caller = tokio::task::spawn_blocking(move || match (session, dir) {
+        (Some(session), Some(dir)) => manager.terminal_caller(&session, &client, &dir),
+        _ => Ok(None),
+    });
+    let caller = caller.await.ok().and_then(Result::ok).flatten();
     let manager = s.manager.clone();
     let resolved = tokio::task::spawn_blocking(move || manager.terminal_tools(cwd.as_deref())).await;
     let (connections, skills, project) = match resolved {
         Ok(Ok(found)) => found,
         _ => (Vec::new(), Vec::new(), None),
     };
-    let mut out = Assembled { sources: Vec::new(), delegate: false, skipped: Vec::new() };
+    let mut out = Assembled { sources: Vec::new(), delegate: caller.is_some(), skipped: Vec::new() };
+    if let Some(caller) = caller {
+        out.sources.push(Box::new(TerminalOrchestration { manager: s.manager.clone(), caller }));
+    }
     connection_sources(s, &connections, false, &mut out).await;
     skills_source(s, &skills, &mut out);
     (out, project)
@@ -258,6 +270,10 @@ async fn handle(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool)
 pub(crate) struct HubQuery {
     /// Pasta da sessão do terminal (escolhe o projeto).
     cwd: Option<String>,
+    /// Identifica a sessão, para ela só alcançar o que delegou (`av mcp` antigo não manda).
+    session: Option<String>,
+    /// O nome que a CLI deu de si.
+    client: Option<String>,
 }
 
 /// `POST /api/hub/mcp`: o MCP das sessões do terminal, que o `av mcp` repassa (token mestre).
@@ -269,11 +285,11 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
         return StatusCode::ACCEPTED.into_response();
     };
     let params = &message["params"];
-    let cwd = query.cwd.filter(|c| c.starts_with('/'));
+    let cwd = query.cwd.clone().filter(|c| c.starts_with('/'));
     let result = match method {
         "ping" => Ok(json!({})),
         "initialize" => {
-            let (assembled, project) = terminal_sources(&s, cwd).await;
+            let (assembled, project) = terminal_sources(&s, &query).await;
             let (toolbox, _) = assembled.toolbox().await;
             let mut instructions = toolbox.instructions.clone();
             if let Some(project) = project {
@@ -287,7 +303,7 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
             }))
         }
         "tools/list" | "tools/call" => {
-            let (toolbox, _) = terminal_sources(&s, cwd).await.0.toolbox().await;
+            let (toolbox, _) = terminal_sources(&s, &query).await.0.toolbox().await;
             let started = std::time::Instant::now();
             let result = handle(method, params, &toolbox, true).await;
             if method == "tools/call"
@@ -364,11 +380,15 @@ pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>
 }
 
 /// `GET /api/hub/status?cwd=`: o que uma sessão do terminal naquela pasta recebe.
-pub(crate) async fn hub_status(State(s): State<AppState>, Query(query): Query<HubQuery>) -> Response {
-    let (assembled, project) = terminal_sources(&s, query.cwd.filter(|c| c.starts_with('/'))).await;
+pub(crate) async fn hub_status(State(s): State<AppState>, Query(mut query): Query<HubQuery>) -> Response {
+    // Consulta, não sessão: o catálogo é o mesmo para qualquer uma.
+    query.session.get_or_insert_with(|| "consulta".into());
+    let (assembled, project) = terminal_sources(&s, &query).await;
+    let manager = s.manager.clone();
+    let delegation = tokio::task::spawn_blocking(move || manager.terminal_delegation()).await.ok().and_then(Result::ok).unwrap_or_default();
     let (toolbox, _) = assembled.toolbox().await;
     let mut out = describe(&toolbox);
-    out["project"] = project.map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name, "path": p.path }));
+    out["project"] = project.map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name, "path": p.path, "delegation": delegation.get(&p.id) }));
     Json(out).into_response()
 }
 
@@ -392,6 +412,59 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn hub_so_entrega_orquestracao_no_projeto_ligado() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().canonicalize().unwrap().display().to_string();
+        let project = manager.add_project(&path, None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let send = |method: &'static str, uri: String, token: String, body: Value| {
+            let app = app.clone();
+            async move {
+                let req = Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header(header::HOST, "127.0.0.1:7317")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::from(body.to_string()))
+                    .unwrap();
+                let resp = app.oneshot(req).await.unwrap();
+                let status = resp.status();
+                let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+            }
+        };
+        let master = crate::TEST_TOKEN.to_owned();
+        let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+        let hub = format!("/api/hub/mcp?cwd={path}&client=kiro-cli");
+        let tools = |body: Value| body["result"]["tools"].as_array().unwrap().clone();
+
+        assert_eq!(tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1).len(), TOOLS.len());
+        let uri = format!("/api/hub/delegation/{}", project.id);
+        // Nem um token com todos os escopos muda a delegação, e um corpo vazio não a desliga.
+        let scopes = crate::scopes::ALL.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
+        let (status, created) = send("POST", "/api/tokens".into(), master.clone(), json!({ "name": "ci", "scopes": scopes })).await;
+        assert!(status.is_success(), "{created}");
+        let scoped = created["token"].as_str().unwrap().to_owned();
+        assert!(!send("PUT", uri.clone(), scoped.clone(), json!({ "autonomy": "full" })).await.0.is_success());
+        assert!(!send("POST", format!("{hub}&session=sessao-um"), scoped, list.clone()).await.0.is_success());
+        assert!(!send("PUT", uri.clone(), master.clone(), json!({})).await.0.is_success());
+        assert!(send("PUT", uri.clone(), master.clone(), json!({ "autonomy": "edit" })).await.0.is_success());
+
+        let found = tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1);
+        assert_eq!(found.len(), TOOLS.len());
+        let delegate = found.iter().find(|t| t["name"] == "delegate").unwrap();
+        assert!(delegate["inputSchema"]["properties"]["notify"].is_null() && delegate["inputSchema"]["properties"]["work_item"].is_null());
+        assert_eq!(delegate["annotations"]["readOnlyHint"], false);
+        assert_eq!(found.iter().find(|t| t["name"] == "wait").unwrap()["annotations"]["readOnlyHint"], true);
+        // Um `av mcp` antigo, sem sessão, fica sem as ferramentas.
+        assert!(tools(send("POST", hub.clone(), master.clone(), list.clone()).await.1).is_empty());
+        assert!(send("PUT", uri, master.clone(), json!({ "autonomy": null })).await.0.is_success());
+        assert!(tools(send("POST", format!("{hub}&session=sessao-um"), master, list).await.1).is_empty());
     }
 
     #[tokio::test]

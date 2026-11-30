@@ -7,7 +7,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::manager::{Delegation, Manager, ManagerError};
+use crate::manager::hub::TerminalCaller;
+use crate::manager::{Delegation, Manager, ManagerError, Reader};
 use crate::model::{Task, WorktreeState};
 
 /// Variável com o endpoint MCP da tarefa, lida pela extensão do Oh My Pi.
@@ -19,12 +20,14 @@ pub const OMP_DELEGATE_ENV: &str = "AV_MCP_DELEGATE";
 pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o trabalho com outros agents. \
 Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar \
 uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, \
-`result` para ler a resposta e o diff, `delegate` com `notify` para encerrar o seu turno e ser acordado com \
-o resultado em vez de esperar, `send` para pedir ajustes e `merge` para trazer o trabalho de \
-uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; \
+`result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de \
+uma subtarefa isolada para a sua pasta. O resultado de cada subtarefa chega a você assim que ela termina: se não \
+tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; \
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
 const WAIT_DEFAULT_SECS: u64 = 120;
+/// Algumas CLIs cortam uma chamada de ferramenta em 60 s.
+const TERMINAL_WAIT_SECS: u64 = 50;
 const WAIT_MAX_SECS: u64 = 300;
 /// Limite de caracteres de diff devolvido por `result`.
 const MAX_DIFF: usize = 30_000;
@@ -59,19 +62,9 @@ const fn param(name: &'static str, kind: ParamKind, required: bool, doc: &'stati
 
 const ID: Param = param("id", ParamKind::Text, true, "Id da subtarefa (ou o começo dele).");
 
-const NOTIFY: Param = param(
-    "notify",
-    ParamKind::Flag,
-    false,
-    "Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o \
-     agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso \
-     vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso \
-     não vem.",
-);
-
-/// O que a resposta de `delegate` e `send` diz quando o aviso foi pedido.
-const NOTIFY_NOTE: &str = "Você será acordado com o resultado quando ela terminar (junto com as outras de que \
-pediu aviso). Pode encerrar o turno em vez de esperar.";
+/// O que a resposta de `delegate` e `send` diz a uma tarefa.
+const DELIVERY_NOTE: &str = "O resultado chega a você assim que ela terminar. Pode encerrar o turno em vez de esperar: \
+o agent-vision abre um turno novo em você com ele.";
 
 pub const TOOLS: &[Tool] = &[
     Tool {
@@ -85,7 +78,9 @@ pub const TOOLS: &[Tool] = &[
         doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. \
               A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem \
               mais autonomia que a sua. As que podem escrever rodam numa worktree git própria \
-              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado.",
+              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado. Pode delegar \
+              tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre sozinho, em \
+              ordem. A worktree parte do commit que existir quando ela abrir.",
         params: &[
             param(
                 "preset",
@@ -123,13 +118,13 @@ pub const TOOLS: &[Tool] = &[
                  dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
                  diga o que foi pedido e o que conferir.",
             ),
-            NOTIFY,
         ],
     },
     Tool {
         name: "wait",
-        doc: "Espera subtarefas terminarem e devolve o estado de cada uma. Se o tempo acabar antes, \
-              devolve o estado do momento: chame de novo para continuar esperando.",
+        doc: "Espera até a primeira das subtarefas terminar e devolve as que terminaram e você ainda não viu (em \
+              `tasks`) e as que seguem trabalhando (em `waiting`). Chame de novo para esperar a próxima; `done` diz \
+              que não falta nenhuma. Se o tempo acabar antes, `tasks` vem vazia.",
         params: &[
             param("ids", ParamKind::TextList, false, "Subtarefas a esperar. Vazio: todas as suas."),
             param("timeout_seconds", ParamKind::Number, false, "Tempo máximo de espera (padrão 120, máximo 300)."),
@@ -146,7 +141,7 @@ pub const TOOLS: &[Tool] = &[
               que responde por uma tarefa da feature que você coordena, devolve a tarefa: em revisão ou aceita \
               sozinha, ela volta a andar (aceita pelo usuário, é recusada). Se a worktree já foi mesclada, abre \
               uma nova tentativa do mesmo item, a partir do código atual, e devolve o id dela.",
-        params: &[ID, param("message", ParamKind::Text, true, "A instrução."), NOTIFY],
+        params: &[ID, param("message", ParamKind::Text, true, "A instrução.")],
     },
     Tool { name: "cancel", doc: "Cancela uma subtarefa em execução (e as que ela delegou).", params: &[ID] },
     Tool {
@@ -212,13 +207,143 @@ pub fn omp_extension_source() -> String {
         .replace("__TOKEN_ENV__", crate::adapters::MCP_TOKEN_ENV)
 }
 
+/// Quem chama as ferramentas: uma tarefa, ou uma sessão do terminal (ADR 0020).
+#[derive(Clone, Copy)]
+enum Caller<'a> {
+    Task(Uuid),
+    Terminal(&'a TerminalCaller),
+}
+
+impl Caller<'_> {
+    fn children(self, mgr: &Manager) -> Result<Vec<Task>, ManagerError> {
+        match self {
+            Caller::Task(id) => mgr.children(id),
+            Caller::Terminal(caller) => mgr.terminal_children(caller),
+        }
+    }
+
+    fn reader(self) -> Reader {
+        match self {
+            Caller::Task(id) => Reader::Task(id),
+            Caller::Terminal(caller) => Reader::Terminal(caller.origin.session.clone()),
+        }
+    }
+
+    /// Uma tarefa já tem o teto conferido na delegação; o do terminal pode ter mudado desde então.
+    fn check(self, mgr: &Manager, task: &Task) -> Result<(), ManagerError> {
+        match self {
+            Caller::Task(_) => Ok(()),
+            Caller::Terminal(caller) => mgr.check_terminal_ceiling(caller, task),
+        }
+    }
+}
+
+/// Orientação para as sessões do terminal.
+pub const TERMINAL_INSTRUCTIONS: &str = "Ferramentas do agent-vision para delegar trabalho a outros agents a partir \
+desta sessão. Use `list_agents` para ver os presets, `delegate` para criar uma tarefa (roda em paralelo e devolve um \
+id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o \
+trabalho isolado para a pasta do projeto. Você só alcança as tarefas criadas nesta sessão. Delegue só quando o \
+usuário pedir ou quando o ganho for claro: cada tarefa gasta do plano dele. Só peça autonomia `full` se o usuário \
+pedir isso. A tarefa começa sem o seu contexto, então escreva um prompt completo.";
+
+/// Parâmetros que dependem de um item planejado, que o terminal não tem.
+const TASK_ONLY: [&str; 1] = ["work_item"];
+
+/// O texto de cada ferramenta no terminal, onde não há tarefa pai: o de [`TOOLS`] fala de subtarefas e da
+/// autonomia de quem delega.
+fn terminal_doc(tool: &str) -> Option<&'static str> {
+    Some(match tool {
+        "list_agents" => "Lista para quem dá para delegar: os presets (agents já configurados para um papel, com a \
+            descrição de quando usar) e os agents instalados, com o modelo padrão e quantos modelos cada um tem. \
+            Passe `agent` só se precisar da lista de modelos e esforços dele.",
+        "delegate" => "Cria uma tarefa no agent-vision para outro agent e devolve o id na hora; ela roda em paralelo e \
+            aparece no app. Trabalha na pasta desta sessão e não recebe o seu contexto. Um preset decide se ela roda \
+            numa worktree git própria; sem preset, a que pode escrever roda numa. A worktree parte do commit que existir \
+            quando ela abrir: mudanças sem commit não vão junto. Pode delegar tudo de uma vez: o que passar do \
+            limite espera na fila. Use `merge` para trazer o resultado.",
+        "wait" => "Espera até a primeira das tarefas desta sessão terminar e devolve as que terminaram e você ainda não \
+            viu (em `tasks`) e as que seguem trabalhando (em `waiting`). Chame de novo para esperar a próxima; `done` \
+            diz que não falta nenhuma. Se o tempo acabar antes, `tasks` vem vazia.",
+        "result" => "Resposta final de uma tarefa desta sessão e, se ela rodou isolada, o diff do que mudou.",
+        "send" => "Manda uma nova instrução para uma tarefa parada desta sessão, que continua a mesma conversa.",
+        "cancel" => "Cancela uma tarefa em execução desta sessão (e as que ela delegou).",
+        "merge" => "Leva o trabalho de uma tarefa isolada e parada para a pasta do projeto e encerra a worktree dela. \
+            Recusa se houver conflito com mudanças locais. Confirme com o usuário antes.",
+        "discard" => "Joga fora a worktree e a branch de uma tarefa isolada e parada. Confirme com o usuário antes.",
+        _ => return None,
+    })
+}
+
+/// O mesmo para os parâmetros.
+fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
+    Some(match (tool, param) {
+        ("delegate", "autonomy") => "read-only, edit ou full. Padrão: a do preset, no máximo edit. Nunca passa da permissão \
+            máxima do projeto; só peça full se o usuário pedir."
+            .into(),
+        ("delegate", "isolated") => "Rodar numa worktree própria. Padrão: o que o preset pede; sem preset, sim quando a \
+            tarefa pode escrever e a pasta é um repositório git."
+            .into(),
+        ("delegate", "prompt") => "Instruções completas para a tarefa.".into(),
+        ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda só \
+            leitura dentro da worktree e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
+            conferir."
+            .into(),
+        ("wait", "ids") => "Tarefas a esperar. Vazio: todas as desta sessão.".into(),
+        ("wait", "timeout_seconds") => format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS})."),
+        (_, "id") => "Id da tarefa (ou o começo dele).".into(),
+        _ => return None,
+    })
+}
+
+/// As ferramentas como o `tools/list` do terminal as devolve, com as marcas que a CLI usa para pedir
+/// aprovação.
+pub fn terminal_tools() -> Vec<Value> {
+    TOOLS
+        .iter()
+        .map(|tool| {
+            let mut schema = input_schema(tool);
+            if let Some(properties) = schema["properties"].as_object_mut() {
+                properties.retain(|name, _| !TASK_ONLY.contains(&name.as_str()));
+                for (name, property) in properties.iter_mut() {
+                    if let Some(doc) = terminal_param_doc(tool.name, name) {
+                        property["description"] = doc.into();
+                    }
+                }
+                if tool.name == "list_agents" {
+                    properties.insert("agent".into(), json!({
+                        "type": "string",
+                        "description": "claude, codex ou omp: devolve só este agent, com todos os modelos e esforços.",
+                    }));
+                }
+            }
+            json!({
+                "name": tool.name,
+                "description": terminal_doc(tool.name).unwrap_or(tool.doc),
+                "inputSchema": schema,
+                "annotations": {
+                    "readOnlyHint": matches!(tool.name, "list_agents" | "wait" | "result"),
+                    "destructiveHint": matches!(tool.name, "delegate" | "send" | "cancel" | "merge" | "discard"),
+                },
+            })
+        })
+        .collect()
+}
+
+/// Executa uma ferramenta em nome de uma sessão do terminal.
+pub async fn call_from_terminal(mgr: &Manager, caller: &TerminalCaller, name: &str, args: &Value) -> Result<String, String> {
+    if TASK_ONLY.iter().any(|field| !args[*field].is_null()) {
+        return Err("`work_item` não vale no terminal".into());
+    }
+    run(mgr, Caller::Terminal(caller), name, args).await.map_err(|e| e.to_string())
+}
+
 /// Executa uma ferramenta em nome da tarefa `caller`. O texto devolvido vai para o agent;
 /// `Err` vira um resultado de ferramenta com erro, que o agent também lê.
 pub async fn call(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, String> {
-    run(mgr, caller, name, args).await.map_err(|e| e.to_string())
+    run(mgr, Caller::Task(caller), name, args).await.map_err(|e| e.to_string())
 }
 
-async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, ManagerError> {
+async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Result<String, ManagerError> {
     let text = |field: &str| args[field].as_str().map(str::trim).filter(|s| !s.is_empty());
     let required = |field: &str| {
         text(field).ok_or_else(|| ManagerError::Invalid(format!("o argumento `{field}` é obrigatório")))
@@ -226,6 +351,53 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
     let child = || required("id").and_then(|id| resolve(mgr, caller, id));
 
     Ok(match name {
+        // A conversa do terminal paga o contexto: o catálogo inteiro (dezenas de modelos) só vem pedido.
+        "list_agents" if matches!(caller, Caller::Terminal(_)) => {
+            let installed = |kind: crate::model::AgentKind| mgr.resolve_binary(kind).is_some();
+            let kind = text("agent").map(str::parse::<crate::model::AgentKind>).transpose().map_err(ManagerError::Invalid)?;
+            if let Some(kind) = kind {
+                if !installed(kind) {
+                    return Err(ManagerError::Invalid(format!("a CLI do {} não está instalada", kind.label())));
+                }
+                let models: Vec<Value> = mgr
+                    .cached_models(kind)
+                    .into_iter()
+                    .map(|m| json!({ "id": m.id, "name": m.name, "default": m.default, "efforts": m.efforts }))
+                    .collect();
+                let note = models.is_empty().then_some("o catálogo deste agent ainda não foi consultado");
+                return Ok(json!({ "agent": kind.as_str(), "models": models, "note": note }).to_string());
+            }
+            let presets: Vec<Value> = mgr
+                .presets()?
+                .into_iter()
+                .map(|p| {
+                    json!({
+                        "preset": p.name,
+                        "when_to_use": p.description,
+                        "agent": p.agent.as_str(),
+                        "autonomy": p.autonomy,
+                        "isolated": p.isolated,
+                        "installed": installed(p.agent),
+                    })
+                })
+                .collect();
+            let agents: Vec<Value> = mgr
+                .agents()
+                .into_iter()
+                .filter(|a| a.available)
+                .map(|a| {
+                    let models = mgr.cached_models(a.kind);
+                    json!({
+                        "agent": a.kind.as_str(),
+                        "label": a.label,
+                        "default_model": models.iter().find(|m| m.default).map(|m| &m.id),
+                        // Vazio é "ainda não consultado", não "sem modelos".
+                        "models": (!models.is_empty()).then_some(models.len()),
+                    })
+                })
+                .collect();
+            json!({ "presets": presets, "agents": agents, "note": "Passe `agent` para ver os modelos de um deles. `models` nulo: catálogo ainda não consultado." }).to_string()
+        }
         "list_agents" => {
             let agents: Vec<Value> = mgr
                 .agents()
@@ -242,8 +414,11 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     json!({ "agent": a.kind.as_str(), "label": a.label, "models": models })
                 })
                 .collect();
-            let presets: Vec<Value> = mgr
-                .delegable_presets(&mgr.get_task(caller)?)?
+            let allowed = match caller {
+                Caller::Task(id) => mgr.delegable_presets(&mgr.get_task(id)?)?,
+                Caller::Terminal(_) => unreachable!("tratado acima"),
+            };
+            let presets: Vec<Value> = allowed
                 .into_iter()
                 .map(|p| {
                     json!({
@@ -268,23 +443,24 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             fn parse<T: std::str::FromStr<Err = String>>(value: Option<&str>) -> Result<Option<T>, ManagerError> {
                 value.map(str::parse).transpose().map_err(ManagerError::Invalid)
             }
-            let task = mgr.delegate(
-                caller,
-                Delegation {
-                    preset: text("preset").map(str::to_owned),
-                    agent: parse(text("agent"))?,
-                    prompt: required("prompt")?.to_owned(),
-                    role: text("role").map(str::to_owned),
-                    model: text("model").map(str::to_owned),
-                    effort: text("effort").map(str::to_owned),
-                    autonomy: parse(text("autonomy"))?,
-                    isolated: args["isolated"].as_bool(),
-                    work_item: text("work_item").map(|id| id.parse()).transpose()
-                        .map_err(|_| ManagerError::Invalid("`work_item` precisa ser o id de um item planejado".into()))?,
-                    review: text("review").map(|id| resolve(mgr, caller, id).map(|t| t.id)).transpose()?,
-                },
-            )?;
-            pretty(&with_notice(mgr, caller, &task, args)?)
+            let request = Delegation {
+                preset: text("preset").map(str::to_owned),
+                agent: parse(text("agent"))?,
+                prompt: required("prompt")?.to_owned(),
+                role: text("role").map(str::to_owned),
+                model: text("model").map(str::to_owned),
+                effort: text("effort").map(str::to_owned),
+                autonomy: parse(text("autonomy"))?,
+                isolated: args["isolated"].as_bool(),
+                work_item: text("work_item").map(|id| id.parse()).transpose()
+                    .map_err(|_| ManagerError::Invalid("`work_item` precisa ser o id de um item planejado".into()))?,
+                review: text("review").map(|id| resolve(mgr, caller, id).map(|t| t.id)).transpose()?,
+                };
+            let task = match caller {
+                Caller::Task(id) => mgr.delegate(id, request)?,
+                Caller::Terminal(caller) => mgr.delegate_from_terminal(caller, request)?,
+            };
+            pretty(&invoked(mgr, caller, &task))
         }
         "wait" => {
             let ids = match args["ids"].as_array().filter(|l| !l.is_empty()) {
@@ -292,28 +468,30 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     .iter()
                     .map(|v| resolve(mgr, caller, v.as_str().unwrap_or_default()).map(|t| t.id))
                     .collect::<Result<Vec<_>, _>>()?,
-                None => mgr.children(caller)?.into_iter().map(|t| t.id).collect(),
+                None => caller.children(mgr)?.into_iter().map(|t| t.id).collect(),
             };
             if ids.is_empty() {
-                return Err(ManagerError::Invalid("esta tarefa não delegou nenhuma subtarefa".into()));
+                return Err(ManagerError::Invalid("você não delegou nenhuma tarefa".into()));
             }
-            let secs = args["timeout_seconds"].as_f64().map_or(WAIT_DEFAULT_SECS, |s| s.max(0.0) as u64);
-            // Quem não quer segurar o turno aqui pede o aviso (`notify`) e encerra o turno.
-            let tasks = mgr.wait_tasks(&ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
-            let pending = tasks.iter().filter(|t| !t.status.is_terminal()).count();
-            // O que terminou já está sendo lido agora: não precisa acordar o pai por isso depois.
-            let seen: Vec<Uuid> = tasks.iter().filter(|t| t.status.is_terminal()).map(|t| t.id).collect();
-            mgr.notices_seen(&seen)?;
+            let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
+            let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
+            // Quem espera não ocupa vaga: as subtarefas dele podem precisar dela.
+            let _pause = match caller {
+                Caller::Task(id) => mgr.pause_slot(id),
+                Caller::Terminal(_) => None,
+            };
+            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
             pretty(&json!({
-                "done": pending == 0,
-                "pending": pending,
+                "done": waiting.is_empty(),
+                "pending": waiting.len(),
                 "tasks": tasks.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
+                "waiting": waiting.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
             }))
         }
         "result" => {
             let task = child()?;
-            if task.status.is_terminal() {
-                mgr.notices_seen(&[task.id])?;
+            if task.status.is_settled() {
+                mgr.mark_read(&caller.reader(), std::slice::from_ref(&task))?;
             }
             let mut out = pretty(&brief(&task, usize::MAX));
             if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
@@ -324,15 +502,28 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             out
         }
         "send" => {
-            let task = mgr.send_to_child(caller, &child()?, required("message")?.to_owned())?;
-            pretty(&with_notice(mgr, caller, &task, args)?)
+            let target = child()?;
+            caller.check(mgr, &target)?;
+            let message = required("message")?.to_owned();
+            let task = match caller {
+                Caller::Task(id) => mgr.send_to_child(id, &target, message)?,
+                Caller::Terminal(_) => mgr.send_from_terminal(target.id, message)?,
+            };
+            pretty(&invoked(mgr, caller, &task))
         }
         "cancel" => {
             let task = child()?;
-            mgr.cancel(task.id)?;
+            match caller {
+                Caller::Task(id) => mgr.cancel_child(id, task.id)?,
+                Caller::Terminal(_) => mgr.cancel(task.id)?,
+            }
             format!("cancelamento pedido para {}", task.id)
         }
-        "merge" => pretty(&brief(&mgr.merge_worktree(child()?.id).await?, MAX_SUMMARY)),
+        "merge" => {
+            let target = child()?;
+            caller.check(mgr, &target)?;
+            pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
+        }
         "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
         other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
     })
@@ -391,10 +582,10 @@ fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> String {
     out
 }
 
-fn resolve(mgr: &Manager, caller: Uuid, id: &str) -> Result<Task, ManagerError> {
+fn resolve(mgr: &Manager, caller: Caller<'_>, id: &str) -> Result<Task, ManagerError> {
     let id = id.trim().to_ascii_lowercase();
-    let mut matches: Vec<Task> = mgr
-        .children(caller)?
+    let mut matches: Vec<Task> = caller
+        .children(mgr)?
         .into_iter()
         .filter(|t| !id.is_empty() && t.id.to_string().starts_with(&id))
         .collect();
@@ -426,14 +617,17 @@ fn brief(task: &Task, max_summary: usize) -> Value {
     })
 }
 
-/// O resumo da subtarefa e, com `notify` nos argumentos, o pedido de aviso registrado.
-fn with_notice(mgr: &Manager, caller: Uuid, task: &Task, args: &Value) -> Result<Value, ManagerError> {
+/// O resumo da tarefa invocada, com o aviso de que o resultado chega sozinho (o terminal não é acordado).
+fn invoked(mgr: &Manager, caller: Caller<'_>, task: &Task) -> Value {
     let mut out = brief(task, MAX_SUMMARY);
-    if args["notify"].as_bool() == Some(true) {
-        mgr.request_notice(caller, task.id)?;
-        out["notify"] = NOTIFY_NOTE.into();
+    if matches!(caller, Caller::Task(_)) {
+        out["note"] = DELIVERY_NOTE.into();
     }
-    Ok(out)
+    if let Some(position) = mgr.queue_position(task) {
+        out["queue_position"] = position.into();
+        out["queue_note"] = format!("Ficou na fila, na posição {position}: abre sozinha quando sobrar vaga. Não precisa reenviar.").into();
+    }
+    out
 }
 
 fn pretty(value: &Value) -> String {
@@ -512,6 +706,20 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, page).unwrap();
         }
+    }
+
+    #[test]
+    fn terminal_descreve_as_ferramentas_sem_falar_de_tarefa_pai() {
+        for tool in terminal_tools() {
+            let name = tool["name"].as_str().unwrap();
+            assert!(terminal_doc(name).is_some(), "{name} sem texto do terminal");
+            let text = tool.to_string();
+            for wrong in ["ubtarefa", "ou a sua", "notify", "work_item", "coordena"] {
+                assert!(!text.contains(wrong), "{name}: {wrong}");
+            }
+        }
+        // As tarefas seguem com o texto delas.
+        assert!(TOOLS.iter().find(|t| t.name == "list_agents").unwrap().params.is_empty());
     }
 
     #[test]

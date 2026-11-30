@@ -32,9 +32,30 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/skills/{name}/file", get(get_skill_file).put(put_skill_file))
         .route("/api/hub/mcp", post(crate::mcp::hub))
         .route("/api/hub/status", get(crate::mcp::hub_status))
+        .route("/api/hub/delegation", get(delegation))
+        .route("/api/hub/delegation/{project}", axum::routing::put(set_delegation))
         .route("/api/hub/clis", get(cli_links))
         .route("/api/hub/clis/{agent}", post(link_cli).delete(unlink_cli))
+        .route("/api/hub/clis/{agent}/skill", post(install_skill).delete(uninstall_skill))
+        .route("/api/hub/clis/{agent}/hooks", post(install_hooks).delete(uninstall_hooks))
         .route("/api/tasks/{id}/tools", get(crate::mcp::task_tools))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DelegationInput {
+    /// O teto; `null` desliga. Obrigatório: um corpo vazio não desliga por engano.
+    #[serde(deserialize_with = "Option::deserialize")]
+    autonomy: Option<av_core::Autonomy>,
+}
+
+async fn delegation(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.terminal_delegation()).await)
+}
+
+/// Muda o teto ou desliga a delegação pelos terminais de um projeto (ADR 0020). Só o token mestre: dá até `full`.
+async fn set_delegation(State(s): State<AppState>, Path(project): Path<uuid::Uuid>, Json(input): Json<DelegationInput>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_terminal_delegation(project, input.autonomy)).await)
 }
 
 async fn list(State(s): State<AppState>) -> Response {
@@ -238,6 +259,43 @@ async fn set_link(s: AppState, agent: String, on: bool) -> Response {
         Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+async fn set_skill(s: AppState, agent: String, on: bool) -> Response {
+    let Ok(agent) = agent.parse::<AgentKind>() else {
+        return error(StatusCode::NOT_FOUND, "agent desconhecido");
+    };
+    match blocking(&s.manager, move |m| m.set_cli_skill(agent, on)).await {
+        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn install_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>) -> Response {
+    let Some(av) = av_binary() else {
+        return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon");
+    };
+    let addr = s.addr.to_string();
+    let db = s.system.db_path.clone();
+    match blocking(&s.manager, move |m| m.set_session_hooks(agent, Some((&av, &addr, &db)))).await {
+        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn uninstall_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>) -> Response {
+    match blocking(&s.manager, move |m| m.set_session_hooks(agent, None)).await {
+        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn install_skill(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
+    set_skill(s, agent, true).await
+}
+
+async fn uninstall_skill(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
+    set_skill(s, agent, false).await
 }
 
 async fn link_cli(State(s): State<AppState>, Path(agent): Path<String>) -> Response {

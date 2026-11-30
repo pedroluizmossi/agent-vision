@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
@@ -24,7 +24,7 @@ afterEach(() => {
 
 test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela lateral", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([base, finished, elsewhere]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 1, running: 1, completed: 4, failed: 2, cancelled: 0, review: 3 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, queued: 1, running: 1, waiting: 1, blocked: 1, completed: 1, failed: 2, review: 3 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "templates").mockResolvedValue([]);
@@ -59,7 +59,7 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
   await waitFor(() => expect(router.state.location.pathname).toBe("/projects/p1"));
   await screen.findByRole("heading", { name: "meu app" });
   const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
-  await waitFor(() => expect(value("Rodando ou na fila")).toBe("2"));
+  await waitFor(() => expect(value("Ativas")).toBe("4"));
   expect(value("Aguardando revisão")).toBe("3");
   await waitFor(() => expect(value("Custo (30 dias)")?.replace(/ /g, " ")).toBe("US$ 1,25"));
   expect(await screen.findByText("2 mudanças locais")).toBeTruthy();
@@ -75,7 +75,7 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
 
 test("a visão do projeto exporta as tarefas dele em CSV com ponto e vírgula", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "templates").mockResolvedValue([]);

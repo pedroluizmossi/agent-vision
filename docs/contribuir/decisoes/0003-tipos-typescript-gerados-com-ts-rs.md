@@ -12,18 +12,18 @@ e um campo (`account` em `LocalSession`) que faltava.
 ## Decisão
 
 Os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e `#[ts(export, export_to = "core.ts")]`. O
-`cargo test` grava `app/src/bindings/core.ts` (configurado em `.cargo/config.toml`), e `api.ts` e
-`lib/sessions.ts` reexportam de lá.
+`cargo bindings` grava `app/src/bindings/core.ts`, e `api.ts` e `lib/sessions.ts` reexportam de lá.
 
 ## Consequências
 
-- Mudou um desses tipos? Rode `cargo test -p av-core export_bindings` e commite o arquivo gerado. O CI
-  falha se ele ficar diferente.
-- O arquivo é reescrito com os tipos exportados **naquela execução**: um `cargo test -p av-core` com outro
-  filtro (`cargo test -p av-core skills`) grava um `core.ts` só com os tipos dos testes que rodaram. Se
-  isso acontecer, rode de novo o `export_bindings` sem filtro de módulo antes de commitar.
+- Mudou um desses tipos? Rode `cargo bindings` e commite o arquivo gerado. O `cargo test` falha se ele
+  estiver desatualizado (teste `core_ts_em_dia`), e com ele o CI.
+- Nenhum teste grava no app. O ts-rs reescreve o arquivo com os tipos exportados **naquela execução**, e um
+  filtro o deixava truncado; agora os testes dele escrevem em `target/ts-rs`, e o conteúdo conferido ou
+  gravado vem de uma exportação completa: o binário de testes do core roda a si mesmo num diretório
+  temporário (`crates/core/src/core_ts.rs`).
 - Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
-- Só o core gera (cada crate testa num processo próprio e o export reescreve o arquivo). Os tipos montados
+- Só o core gera (a exportação completa sai do binário de testes dele). Os tipos montados
   no daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...) continuam escritos à mão
   no `api.ts`.
 - Detalhes de mapeamento: `skip_serializing_if` só vira `?:` com `default` junto (sem ele, use

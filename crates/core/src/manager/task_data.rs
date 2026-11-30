@@ -90,7 +90,6 @@ impl Manager {
             exclude,
             agent: filter.agent,
             status: filter.status,
-            review: filter.review,
             text: filter.text.clone(),
             since: filter.since,
             label: filter
@@ -114,12 +113,17 @@ impl Manager {
         let mut doomed = self.descendants(&task)?;
         doomed.push(task);
         {
-            let running = self.inner.running.lock().unwrap();
-            if let Some(busy) = doomed.iter().find(|t| !t.status.is_terminal() || running.contains_key(&t.id)) {
+            if let Some(busy) = doomed.iter().find(|t| !t.status.is_idle() || self.engaged(t.id)) {
                 return Err(ManagerError::Busy(busy.id));
             }
         }
+        let parent = doomed.last().and_then(|t| t.parent_id);
         for task in doomed {
+            // Uma entrega pode ter aberto um turno entre a conferência e aqui.
+            let _claim = self.inner.claims.lock(task.id);
+            if self.get_task(task.id).is_ok_and(|t| !t.status.is_idle()) || self.engaged(task.id) {
+                return Err(ManagerError::Busy(task.id));
+            }
             // O que não foi mesclado vai embora junto com a tarefa.
             if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
                 git::remove_worktree(wt)?;
@@ -129,6 +133,9 @@ impl Manager {
             }
             self.drop_attachments(task.id);
             self.publish(BusMessage::TaskDeleted(task.id));
+        }
+        if let Some(parent) = parent {
+            self.deliver(parent);
         }
         Ok(())
     }
@@ -320,20 +327,20 @@ impl Manager {
         Ok(task)
     }
 
-    /// Espera as tarefas pararem, até `timeout`. Devolve o estado delas no fim da espera.
+    /// Espera o trabalho das tarefas acabar, até `timeout`. Devolve o estado delas no fim da espera.
     pub async fn wait_tasks(&self, ids: &[Uuid], timeout: Duration) -> Result<Vec<Task>> {
         // Assina antes de ler para não perder a mudança de status no intervalo.
         let mut bus = self.subscribe();
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let tasks = ids.iter().map(|id| self.get_task(*id)).collect::<Result<Vec<_>>>()?;
-            if tasks.iter().all(|t| t.status.is_terminal()) {
+            if tasks.iter().all(|t| t.status.is_settled()) {
                 return Ok(tasks);
             }
             loop {
                 match tokio::time::timeout_at(deadline, bus.recv()).await {
                     Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return Ok(tasks),
-                    Ok(Ok(BusMessage::TaskUpdated(t))) if ids.contains(&t.id) && t.status.is_terminal() => break,
+                    Ok(Ok(BusMessage::TaskUpdated(t))) if ids.contains(&t.id) && t.status.is_settled() => break,
                     Ok(Ok(BusMessage::TaskDeleted(id))) if ids.contains(&id) => break,
                     // Ficou para trás no barramento: relê tudo.
                     Ok(Err(broadcast::error::RecvError::Lagged(_))) => break,

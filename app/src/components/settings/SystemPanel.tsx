@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_LABEL, DAEMON_ADDR, api, type AgentKind, type FormatStats } from "@/api";
+import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { AgentChip } from "@/components/StatusBadge";
 import { useAgentVersion, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
 import { bytes, cost, count, dateTime, money } from "@/lib/format";
@@ -11,7 +12,7 @@ import { useResourceUsage, usageParts } from "@/lib/services";
 import { cx } from "@/lib/cx";
 import { tauri, useDaemonEmbedded } from "@/lib/tauri";
 
-/** Somente leitura: como o daemon está rodando e quais CLIs ele encontra. */
+/** Como o daemon está rodando, quais CLIs ele encontra e o MCP e a skill do agent-vision em cada uma. */
 export function SystemPanel({ active }: { active: boolean }) {
   const { t } = useTranslation();
   const system = useSystem(active);
@@ -80,6 +81,8 @@ export function SystemPanel({ active }: { active: boolean }) {
         </dl>
       </section>
 
+      {info && <CliLinksBlock />}
+
       {info && limits && (
         <section aria-labelledby="settings-system-orchestration" className="flex flex-col gap-2">
           <h3 id="settings-system-orchestration" className="text-sm font-medium">
@@ -89,6 +92,7 @@ export function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
             <Row label={t("settings.system.maxDepth")}>{limits.max_depth}</Row>
             <Row label={t("settings.system.maxActive")}>{limits.max_active}</Row>
+            <Row label={t("settings.system.maxTreeTasks")}>{limits.max_tree_tasks}</Row>
             <Row label={t("settings.system.maxCost")}>
               {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
             </Row>

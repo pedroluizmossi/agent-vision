@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const narrationDefaults = {
@@ -23,7 +24,7 @@ function renderApp() {
 function setupDaemon() {
   vi.spyOn(api, "liveNarrationSettings").mockResolvedValue({ settings: narrationDefaults, defaults: narrationDefaults });
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
@@ -143,34 +144,95 @@ test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos 
   expect(screen.queryByLabelText("Chave")).toBeNull();
 });
 
-test("preferências são editáveis pelo agent, gravadas na hora e viram padrões de delegação após reabrir o app", async () => {
+// Uma ação do agent por preferência, cada uma com o app inteiro na tela: um teste por grupo de abas, para
+// nenhum juntar ações demais.
+const option = (ref: string, label: string) => {
+  const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
+  const item = controls.find((entry) => entry.label === ref)?.items?.find((item) => item.label === label);
+  expect(item, `${ref}: ${label}`).toBeDefined();
+  return { ref, action: "setValue" as const, args: [item!.label] };
+};
+const run = async (step: Parameters<typeof agent.act>[0]["steps"][number]) => {
+  const result = await agent.act({ steps: [step] });
+  expect(result.ok, result.error?.message).toBe(true);
+};
+const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+const check = (ref: string, checked: boolean) => run({ ref, action: "setChecked", args: [checked] });
+
+async function openSettings() {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const app = renderApp();
   await screen.findByRole("button", { name: "Configurações" });
-  {
-    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
-    expect(result.ok, result.error?.message).toBe(true);
-  }
+  await run({ ref: "Configurações", action: "press" });
   await screen.findByRole("dialog", { name: "Configurações" });
-  const option = (ref: string, label: string) => {
-    const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
-    const item = controls.find((entry) => entry.label === ref)?.items?.find((item) => item.label === label);
-    expect(item, `${ref}: ${label}`).toBeDefined();
-    return { ref, action: "setValue" as const, args: [item!.label] };
-  };
-  const run = async (step: Parameters<typeof agent.act>[0]["steps"][number]) => {
-    const result = await agent.act({ steps: [step] });
-    expect(result.ok, result.error?.message).toBe(true);
-  };
-  const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
-  const check = (ref: string, checked: boolean) => run({ ref, action: "setChecked", args: [checked] });
+  return app;
+}
 
+const saved = () => JSON.parse(localStorage.getItem("av.settings")!);
+
+test("preferências gerais e da lateral são editáveis pelo agent e gravadas na hora", async () => {
+  await openSettings();
   await check("Contagem no título da janela", false);
   await check("Gasto de hoje no cabeçalho", false);
   await check("Mostrar custo da árvore nos cartões", false);
   await check("Contar subtarefas", true);
   await check("Subtarefas como cartões no quadro", true);
+  openTab("Lateral");
+  await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
+  await run(option("Sessões locais na lateral", "30 dias"));
+  await run(option("Detalhes nas sessões", "Só o estado"));
+  await check("Sessões das tarefas do av", true);
+  await check("Manter itens aceitos na barra lateral", true);
+  await check("Backlog na barra lateral", false);
+  expect(saved()).toMatchObject({
+    titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, boardSubtasks: true,
+    activityIndicator: "dot", sessionMaxAge: "30", sessionDetails: "state", showTaskSessions: true,
+    sidebarBacklog: false, sidebarBacklogAccepted: true,
+  });
+});
+
+test("preferências das tarefas são editáveis pelo agent e gravadas na hora", async () => {
+  await openSettings();
+  openTab("Tarefas");
+  await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
+  await check("Feature nos cartões", false);
+  await check("Itens planejados na paleta", false);
+  await check("Gasto por item planejado", false);
+  await run(option("Tempo máximo padrão", "2 h"));
+  await run(option("Avisar de tarefa parada", "30 min"));
+  await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
+  await run(option("Narrador Spark", "Texto e voz"));
+  await run(option("Intervalo de atualização", "5 s"));
+  await run(option("Avisar dos limites do plano", "90%"));
+  expect(saved()).toMatchObject({
+    workTrail: "parent", workOnCards: false, workInPalette: false, workInUsage: false,
+    taskTimeout: "120", stallMinutes: "30", liveSessionMinutes: "15", limitWarnPercent: "90",
+    liveNarrationMode: "voice", liveNarrationInterval: "5",
+  });
+});
+
+test("preferências da tela da tarefa, de integrações e de atalhos são editáveis pelo agent e gravadas na hora", async () => {
+  await openSettings();
+  openTab("Tarefas");
+  await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
+  await run(option("Editor e conversa", "Empilhados"));
+  await check("Avisar de pedido repetido no Delegar", false);
+  await check("Avisar no Delegar quando as tarefas param com o app", false);
+  await run(option("Mensagens pendentes entre agents", "30 dias"));
+  await check("Mostrar mensagens inferidas", false);
+  openTab("Integrações");
+  await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
+  openTab("Atalhos");
+  await check("Atalhos de teclado", false);
+  expect(saved()).toMatchObject({
+    openFiles: false, editorSplit: "vertical", warnDuplicatePrompt: false, embeddedDaemonHint: false,
+    commsPendingDays: "30", commsShowInferred: false, showModelBenchmarks: false, keyboardShortcuts: false,
+  });
+});
+
+test("a aparência vale na hora e, com os padrões de delegação, após reabrir o app", async () => {
+  const app = await openSettings();
   openTab("Aparência");
   for (const [ref, label] of [
     ["Modo", "Escuro"],
@@ -182,60 +244,9 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
     ["Fonte do código e do terminal", "15"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
-  openTab("Lateral");
-  await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
-  await run(option("Sessões locais na lateral", "30 dias"));
-  await check("Sessões das tarefas do av", true);
-  await check("Manter itens aceitos na barra lateral", true);
-  await check("Backlog na barra lateral", false);
   openTab("Tarefas");
-  await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
-  await check("Feature nos cartões", false);
-  await check("Itens planejados na paleta", false);
-  await check("Gasto por item planejado", false);
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
-  await run(option("Tempo máximo padrão", "2 h"));
-  await run(option("Avisar de tarefa parada", "30 min"));
-  await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
-  await run(option("Narrador Spark", "Texto e voz"));
-  await run(option("Intervalo de atualização", "5 s"));
-  await run(option("Avisar dos limites do plano", "90%"));
-  await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
-  await run(option("Editor e conversa", "Empilhados"));
-  await check("Avisar de pedido repetido no Delegar", false);
-  await check("Avisar no Delegar quando as tarefas param com o app", false);
-  await run(option("Mensagens pendentes entre agents", "30 dias"));
-  await check("Mostrar mensagens inferidas", false);
-  openTab("Integrações");
-  await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
-  openTab("Atalhos");
-  await check("Atalhos de teclado", false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).taskTimeout).toBe("120");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).stallMinutes).toBe("30");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).liveSessionMinutes).toBe("15");
-  expect(loadUserSettings()).toMatchObject({ liveNarrationMode: "voice", liveNarrationInterval: "5" });
-  expect(JSON.parse(localStorage.getItem("av.settings")!).limitWarnPercent).toBe("90");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).warnDuplicatePrompt).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).embeddedDaemonHint).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).showModelBenchmarks).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).commsPendingDays).toBe("30");
-  expect(JSON.parse(localStorage.getItem("av.settings")!).commsShowInferred).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).titleCounts).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).showCostToday).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).boardTreeCost).toBe(false);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).countSubtasks).toBe(true);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).boardSubtasks).toBe(true);
-  expect(JSON.parse(localStorage.getItem("av.settings")!).showTaskSessions).toBe(true);
-  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({
-    sidebarBacklog: false, sidebarBacklogAccepted: true, workTrail: "parent",
-    workOnCards: false, workInPalette: false, workInUsage: false,
-  });
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -258,6 +269,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   fireEvent.click(delegate);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Opções" }));
   expect((await dialog.findByRole("radio", { name: /Oh My Pi/ })).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByText("/projetos/meu app", { selector: "[data-slot=field-description]" })).toBeTruthy();
@@ -429,7 +441,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: {
-      max_depth: 2, max_active: 4, max_cost: null, max_running: 3,
+      max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3,
       prune_days: 60, resume_interrupted: true, github_status_secs: 120,
     },
     session_scan_secs: 60,
@@ -600,7 +612,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
 
 test("contagem no título da janela segue a preferência", async () => {
   setupDaemon();
-  vi.mocked(api.taskCounts).mockResolvedValue({ queued: 0, running: 2, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.mocked(api.taskCounts).mockResolvedValue({ ...taskCountsDefaults, running: 2 });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", titleCounts: false }));
   const app = renderApp();
   await screen.findByRole("button", { name: "Configurações" });
@@ -886,4 +898,22 @@ test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", asyn
     provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
   })));
   expect(saveKey).not.toHaveBeenCalled();
+});
+
+test("modo e Opções do Delegar são preferências, e valor inválido volta ao padrão", async () => {
+  setupDaemon();
+  expect(loadUserSettings()).toMatchObject({ delegateMode: "none", delegateOptionsOpen: false });
+  localStorage.setItem("av.settings", JSON.stringify({ delegateMode: "outro", delegateOptionsOpen: "sim" }));
+  expect(loadUserSettings()).toMatchObject({ delegateMode: "none", delegateOptionsOpen: false });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Tarefas" }));
+  const result = await agent.act({ steps: [
+    { ref: "Modo padrão do Delegar", action: "setValue", args: ["Com revisão"] },
+    { ref: "Abrir o Delegar com as Opções expandidas", action: "setChecked", args: [true] },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  expect(loadUserSettings()).toMatchObject({ delegateMode: "review", delegateOptionsOpen: true });
 });

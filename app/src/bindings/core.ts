@@ -41,7 +41,7 @@ export type ActiveLine = { kind: ActiveLineKind, text: string, at: string | null
 export type ActiveLineKind = "user" | "agent" | "tool" | "error";
 
 /**
- * Sessão com o arquivo mexido há pouco (`GET /api/sessions/active`).
+ * Sessão observada pelo hook ou com o arquivo mexido há pouco (`GET /api/sessions/active`).
  */
 export type ActiveSession = { agent: AgentKind, id: string, cwd: string | null, title: string | null, last_event_at: string, 
 /**
@@ -65,7 +65,11 @@ task_id: string | null,
  * mais recente para a mais antiga, no máximo [`ACTIVE_CHILDREN`]. Uma filha ativa mantém a mãe na
  * lista mesmo com o arquivo da mãe parado.
  */
-children: Array<ActiveChild>, };
+children: Array<ActiveChild>, phase?: SessionPhase | null, 
+/**
+ * Quantos subagents rodavam em segundo plano no fim do último turno; só com `phase` em `background`.
+ */
+background_subagents?: number | null, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
@@ -278,7 +282,15 @@ command?: string | null,
 /**
  * Onde a configuração fica.
  */
-config: string, };
+config: string, 
+/**
+ * O programa registrado existe (um `av` movido ou apagado deixa a CLI sem as ferramentas).
+ */
+command_found: boolean, 
+/**
+ * A skill que ensina a usar o agent-vision (`cli_skill.rs`) e onde ela fica.
+ */
+skill: SkillState, skill_path: string, session_hooks?: boolean | null, };
 
 /**
  * Situação da CLI de um serviço.
@@ -463,6 +475,37 @@ export type DayValue = {
 day: string, value: number, };
 
 /**
+ * O resultado de uma invocação de subtarefa (`delegate` ou `send`), a caminho de quem a invocou.
+ */
+export type Delivery = { id: string, parent: string, child: string, 
+/**
+ * O turno da subtarefa que a invocação abriu.
+ */
+child_turn: number, state: DeliveryState, reason: string | null, 
+/**
+ * O turno do pai que a levou.
+ */
+sent_turn: number | null, 
+/**
+ * O usuário cancelou a subtarefa (e não um teto ou uma dependência).
+ */
+cancelled_by_user: boolean, created_at: string, updated_at: string, };
+
+/**
+ * Uma entrega dentro do turno que a levou ao pai.
+ */
+export type DeliveryItem = { delivery: string, child: string, 
+/**
+ * `None`: a subtarefa foi apagada.
+ */
+status: TaskStatus | null, summary: string | null, };
+
+/**
+ * Onde está a entrega do resultado de uma subtarefa a quem a invocou.
+ */
+export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
+
+/**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
  */
 export type EstimateBasis = "preset" | "model" | "agent";
@@ -474,7 +517,7 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1281,6 +1324,11 @@ prepare?: ServicePrepare | null, };
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
 
 /**
+ * Estado informado pelo hook da sessão local.
+ */
+export type SessionPhase = "waiting" | "running" | "background" | "ended";
+
+/**
  * Sessão local de uma CLI citada num aviso do barramento.
  */
 export type SessionRef = { agent: AgentKind, id: string, 
@@ -1417,6 +1465,8 @@ path: string,
  */
 hash: string, imported_at: string, };
 
+export type SkillState = "missing" | "current" | "outdated" | "foreign";
+
 /**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
  * a flag `g`) com o grupo nomeado `file` e os grupos opcionais `symbol` e `line`.
@@ -1540,7 +1590,11 @@ title?: string,
  * Mensagens do usuário esperando o turno atual acabar; saem uma por turno, na ordem. Campo do
  * usuário: só [`crate::Store::update_task`] grava.
  */
-queue?: Array<QueuedMessage>, agent: AgentKind, prompt: string, cwd: string, 
+queue?: Array<QueuedMessage>, 
+/**
+ * Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
+ */
+terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -1683,11 +1737,7 @@ next: number,
  */
 reset: boolean, };
 
-export type TaskCounts = { queued: number, running: number, completed: number, failed: number, cancelled: number, 
-/**
- * Concluídas com a worktree ainda aberta, à espera de merge. Já entram em `completed`.
- */
-review: number, };
+export type TaskCounts = { queued: number, running: number, waiting: number, blocked: number, review: number, completed: number, failed: number, cancelled: number, };
 
 /**
  * Custo e duração típicos. Os valores são `None` quando nenhuma tarefa da conta os informa.
@@ -1711,7 +1761,7 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1884,7 +1934,10 @@ skills?: Array<string> | null,
  */
 account?: string | null, };
 
-export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+/**
+ * Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
+ */
+export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review" | "completed" | "failed" | "cancelled";
 
 /**
  * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
@@ -1933,6 +1986,15 @@ export type TemplateInput = { name: string, agent: AgentKind, prompt: string,
  * Projeto padrão; rodar o modelo pode escolher outro.
  */
 project_id: string | null, preset_id: string | null, role: string | null, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, };
+
+/**
+ * A sessão do terminal de onde uma tarefa saiu.
+ */
+export type TerminalOrigin = { session: string, 
+/**
+ * O nome que a CLI deu de si (`kiro-cli`, `gemini-cli`...): só informação, não identidade.
+ */
+client: string, project: string, };
 
 /**
  * Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.
@@ -2144,7 +2206,7 @@ export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: num
 /**
  * Motivo da espera de uma tarefa na fila.
  */
-export type WaitReason = "schedule" | "dependency" | "slot" | "paused";
+export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask";
 
 /**
  * Issue do GitHub ou work item do Azure DevOps.

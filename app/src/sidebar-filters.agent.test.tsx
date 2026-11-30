@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskCounts } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const app: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
@@ -44,7 +44,7 @@ let counts: TaskCounts;
 
 beforeEach(() => {
   resetSidebarState();
-  counts = { queued: 0, running: 0, completed: 3, failed: 1, cancelled: 0, review: 0 };
+  counts = { ...taskCountsDefaults, completed: 3, failed: 1 };
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   localStorage.setItem("av.sidebar", JSON.stringify({ open: { p1: true, p2: true } }));
   vi.spyOn(api, "tasks").mockResolvedValue([login, docs, deploy, header]);

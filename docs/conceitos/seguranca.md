@@ -231,9 +231,12 @@ configurou:
   copiado.
 - **Tarefa só leitura** recebe só as ferramentas de leitura de cada conexão, pela lista da conexão ou pela
   marcação do servidor; sem nenhuma das duas, a ferramenta conta como escrita.
+- **Delegar do terminal** vale em todo projeto cadastrado, por padrão até `full`. A autonomia máxima de cada projeto é aplicada no
+  daemon e mudada ou desligada só com o token mestre. Evita acidente, mas não isola uma CLI com shell, que lê o token mestre
+  ([0020](../contribuir/decisoes/0020-delegacao-pelas-sessoes-do-terminal.md)).
 - **`/api/hub/mcp`** entrega ferramentas com as credenciais do usuário: só o token mestre, que o `av mcp`
   lê do arquivo como o resto da CLI. **Dentro de uma tarefa**, o `av mcp` que a CLI dela carregar responde
-  vazio (reconhece o `AV_MCP_TOKEN` no ambiente dele ou no da CLI), para as ferramentas da tarefa virem só
+  vazio (reconhece o `AV_TASK` ou o `AV_MCP_TOKEN` no ambiente dele ou no de qualquer processo acima), para as ferramentas da tarefa virem só
   pelo `agent_vision`, com o filtro de autonomia.
 - **Skills** são instruções para os agents: só as da tarefa são alcançáveis, e `skill_file` só lê arquivo
   de texto dentro da pasta da skill, sem seguir link para fora. As pastas de onde elas são importadas (das

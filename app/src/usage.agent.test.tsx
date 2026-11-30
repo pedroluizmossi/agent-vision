@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
-import { usageRowDefaults } from "@/test/fixtures";
+import { usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
@@ -29,7 +29,7 @@ afterEach(() => {
 
 test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
@@ -116,14 +116,14 @@ test("limpar histórico exige confirmação e usa a origem e o intervalo selecio
 
 test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 24 h", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "system").mockResolvedValue({
     version: "0.1.0", addr: "127.0.0.1:7317", pid: 1, executable: null, started_at: "2026-11-24T00:00:00Z",
     db_path: "/x.db", worktrees: "/w", mcp_url: null,
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: null, max_daily_cost: 5 },
+    limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: null, max_daily_cost: 5 },
     spent_last_day: 6.5,
   } as never);
   vi.stubGlobal("WebSocket", class {
@@ -142,7 +142,7 @@ test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 2
 
 test("baixar CSV da tela de uso respeita o agrupamento e o separador escolhido", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
@@ -197,7 +197,7 @@ test("baixar CSV da tela de uso respeita o agrupamento e o separador escolhido",
 
 test("a tela de uso lista as ferramentas mais usadas por agent", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue([]);
@@ -223,7 +223,7 @@ test("a tela de uso lista as ferramentas mais usadas por agent", async () => {
 
 test("a tela de uso mostra os limites do plano e o equivalente em API das assinaturas", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue([
@@ -262,7 +262,7 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
 
 function mockBase() {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
@@ -392,7 +392,7 @@ test("no Diário a tela de uso não lista tarefas e sessões mais caras", async 
 
 test("projeção do uso segue período, orçamento e custo mostrado das configurações", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue(rows);
@@ -443,7 +443,7 @@ test("projeção do uso segue período, orçamento e custo mostrado das configur
 
 test("sem orçamento, a projeção oferece definir um nas configurações", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue(rows);

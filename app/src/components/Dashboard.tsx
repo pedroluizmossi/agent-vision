@@ -24,7 +24,7 @@ import {
   SlidersHorizontalIcon,
   CircleStopIcon,
 } from "lucide-react";
-import { AGENT_LABEL, isTerminal, type Project, type Task } from "@/api";
+import { AGENT_LABEL, isSettled, succeeded, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
@@ -76,14 +76,14 @@ export function Dashboard() {
   }, [partial, isFetchingNextPage, fetchNextPage]);
 
   const finishedToday = list.filter((task) => task.finished_at && Date.parse(task.finished_at) >= dayStart);
-  const completedToday = finishedToday.filter((task) => task.status === "completed").length;
+  const completedToday = finishedToday.filter((task) => succeeded(task.status)).length;
   const failedToday = finishedToday.filter((task) => task.status === "failed").length;
   const costMode = useCostDisplay();
   // Uso de hoje das tarefas e das sessões locais das CLIs, pelo momento do consumo (como a tela Uso).
   const today = useCostToday(now);
 
   const active = list
-    .filter((task) => !isTerminal(task.status))
+    .filter((task) => !isSettled(task.status))
     .sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
   const retried = new Set(list.map((task) => task.retry_of));
   // Falhas não reenviadas e concluídas à espera de revisão (a mesma regra da coluna do quadro).
@@ -97,7 +97,7 @@ export function Dashboard() {
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const reviewing = reviewingId ? list.find((task) => task.id === reviewingId) : undefined;
-  const recent = list.filter((task) => task.status === "completed");
+  const recent = list.filter((task) => succeeded(task.status));
   const activeIn = (project: Project) =>
     active.filter((task) => projectOf(task.cwd, projects)?.id === project.id).length;
 
@@ -116,7 +116,7 @@ export function Dashboard() {
             dot="bg-completed"
             label={t("home.stat.completedToday")}
             value={count(completedToday)}
-            detail={t("home.stat.total", { count: counts?.completed ?? 0 })}
+            detail={t("home.stat.total", { count: (counts?.completed ?? 0) + (counts?.review ?? 0) })}
           />
           <Stat
             dot="bg-failed"

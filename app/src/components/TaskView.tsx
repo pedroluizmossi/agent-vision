@@ -45,13 +45,14 @@ import {
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
+import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
+import { childProgress, openDeliveries, treeMs } from "@/lib/task-tree";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
-import { cost, count, dateTime, duration, shortId } from "@/lib/format";
+import { cost, count, dateTime, duration, shortId, elapsed } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
@@ -68,7 +69,7 @@ import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
 import { useOpenInEditor } from "./OpenInEditor";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
-import { ReviewDialog } from "./ReviewDialog";
+import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
@@ -123,7 +124,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const modelName = useModelName(task.agent, task.model);
-  const running = !isTerminal(task.status);
+  const running = !isIdle(task.status);
+  const settled = isSettled(task.status);
   // Turno aberto no terminal (ADR 0019): a tarefa roda pela CLI interativa, e a conversa entra na fila.
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
@@ -137,6 +139,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
+  const treeDuration = treeMs([task, ...below], now);
   const costMode = useCostDisplay();
   const treeCost = below.reduce((sum, other) => sum + (taskCost(other, costMode) ?? 0), taskCost(task, costMode) ?? 0);
   const shownCost = costText(taskParts(task), costMode);
@@ -144,9 +147,15 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     : task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd);
   const split = costMode === "equivalent" && task.cost_usd != null && task.api_equivalent_usd != null;
 
-  const result: TaskResult | null = isTerminal(task.status) && task.summary
-    ? { text: task.summary, failed: task.status !== "completed" }
+  const result: TaskResult | null = !running && task.summary
+    ? { text: task.summary, failed: settled && !succeeded(task.status), reply: !settled }
     : null;
+  const progress = childProgress(tree).get(task.id);
+  // O que falta chegar são as entregas em aberto; até elas carregarem, as filhas que não acabaram.
+  const deliveries = useDeliveries(task.id, task.status === "waiting").data;
+  const pending = deliveries ? openDeliveries(deliveries) : progress ? progress.total - progress.settled : 0;
+  const labels = useMemo(() => new Map(tree.map((other) => [other.id, taskName(other)])), [tree]);
+  const activeBelow = below.filter((other) => !isSettled(other.status)).length;
   const showResult = () => {
     if (view !== "conversation") setView("conversation");
     const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -154,6 +163,29 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       document.getElementById(RESULT_ID)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }),
     );
   };
+  const cancelTask = () =>
+    cancel.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.cancelError"), { description: e.message }));
+  // A rota de cancelar alcança as subtarefas: com alguma ativa, o botão diz isso e pergunta antes.
+  const cancelButton = activeBelow > 0 || (!running && !settled) ? (
+    <Confirm
+      trigger={<><SquareIcon aria-hidden /> {t("task.cancelAll")}</>}
+      triggerClassName="text-failed"
+      disabled={cancel.isPending}
+      title={t("task.cancelAllTitle")}
+      description={t("task.cancelAllDescription", { count: activeBelow })}
+      confirm={t("task.cancelAll")}
+      destructive
+      onConfirm={() => void cancelTask()}
+    />
+  ) : (
+    <Button
+      className="text-failed"
+      data-agent-confirm={t("task.cancelConfirm")}
+      onClick={() => void cancelTask()}
+    >
+      <SquareIcon /> {t("task.cancel")}
+    </Button>
+  );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
 
   return (
@@ -168,7 +200,12 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 {task.title ? taskName(task) : task.prompt}
               </h1>
               <RenameTaskButton task={task} />
-              <StatusBadge status={task.status} className="text-sm" />
+              <span className="inline-flex items-center gap-1.5">
+                <StatusBadge status={task.status} className="text-sm" />
+                {task.status === "waiting" && progress && (
+                  <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
+                )}
+              </span>
               <PinButton task={task} />
               {task.chat && <ChatBadge task={task} />}
               <WaitReason task={task} className="text-sm" />
@@ -205,7 +242,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   {t("task.delegatedBy", { id: shortId(task.parent_id) })}
                 </Link>
               )}
-              {result && (
+              {result && !result.reply && (
                 <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
                   <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
                 </Button>
@@ -264,17 +301,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               )}
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               <ExportMenu task={task} />
-              <Button
-                className="text-failed"
-                data-agent-confirm={t("task.cancelConfirm")}
-                onClick={() =>
-                  cancel.mutateAsync(task.id).catch((e: Error) =>
-                    toast.error(t("task.cancelError"), { description: e.message }),
-                  )
-                }
-              >
-                <SquareIcon /> {t("task.cancel")}
-              </Button>
+              {cancelButton}
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -284,26 +311,29 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
                 />
               )}
-              <Button
-                onClick={() =>
-                  retry
-                    .mutateAsync(task.id)
-                    .then((t) =>
-                      navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
-                    )
-                    .catch((e: Error) =>
-                      toast.error(t("task.retryError"), { description: e.message }),
-                    )
-                }
-              >
-                <RotateCcwIcon /> {t("task.retry")}
-              </Button>
+              {settled ? (
+                <Button
+                  onClick={() =>
+                    retry
+                      .mutateAsync(task.id)
+                      .then((t) =>
+                        navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
+                      )
+                      .catch((e: Error) =>
+                        toast.error(t("task.retryError"), { description: e.message }),
+                      )
+                  }
+                >
+                  <RotateCcwIcon /> {t("task.retry")}
+                </Button>
+              ) : cancelButton}
               <FollowUpButton task={task} />
               <MoreActions task={task} compareWith={compareWith} subtasks={below.length} />
             </div>
           )}
         </div>
 
+        {task.status === "blocked" && <HeldDelivery task={task} />}
         <ResumeInterrupted task={task} />
         <FailureHint task={task} />
       </header>
@@ -326,7 +356,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 ) : view === "timeline" ? (
                   <TaskTimeline task={task} events={events} />
                 ) : (
-                  <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} taskId={task.id} />
+                  <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} taskId={task.id}
+                    turnCards taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0} />
                 )}
               </ScrollAreaContent>
             </ScrollAreaViewport>
@@ -414,6 +445,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               />
               <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
               <Meta label={t("task.duration")} value={duration(task, now)} />
+              {below.length > 0 && treeDuration != null && <Meta label={t("task.treeDuration")} value={elapsed(treeDuration)} />}
               {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText! : shownCost} />}
               {/* Com gasto e equivalente em API juntos no custo, mostra as duas partes. */}
               {split && <Meta label={t("task.spent")} value={spentText!} />}
@@ -434,6 +466,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {task.timeout_secs ? (
                 <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
               ) : null}
+              {task.terminal && <Meta label={t("task.terminalOrigin")} value={task.terminal.client} />}
               {(task.auto_retry ?? 0) > 0 && (
                 <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
               )}
@@ -466,6 +499,25 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         </aside>
       )}
     </section>
+  );
+}
+
+/** Por que a entrega está retida, e o pedido de tentar de novo. */
+function HeldDelivery({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const retry = useRetryDeliveries();
+  const held = (useDeliveries(task.id, true).data ?? []).filter((delivery) => delivery.state === "held");
+  const reasons = [...new Set(held.map((delivery) => delivery.reason).filter(Boolean))];
+  return (
+    <div role="status" className="text-blocked flex flex-wrap items-center gap-2 text-sm">
+      <span className="min-w-0">{reasons.length > 0 ? reasons.join(" · ") : t("task.held")}</span>
+      <Button
+        disabled={retry.isPending}
+        onClick={() => retry.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.retryDeliveryError"), { description: e.message }))}
+      >
+        <RotateCcwIcon aria-hidden /> {t("task.retryDelivery")}
+      </Button>
+    </div>
   );
 }
 

@@ -150,6 +150,10 @@ export interface DelegatePlannedWork {
   prompt: string;
   /** Id do preset que o Delegar escolhe (o coordenador de uma feature); ignorado se não existir. */
   preset?: string;
+  /** Feature ou épico: quem executa é um coordenador. */
+  coordinates?: boolean;
+  /** O item exige integração: a execução precisa de worktree. */
+  integrates?: boolean;
 }
 
 export function isDelegatePlannedWork(value: unknown): value is DelegatePlannedWork {

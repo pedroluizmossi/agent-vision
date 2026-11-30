@@ -32,9 +32,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `model.rs`: tipos do domínio (`TaskSpec`, `Task`, `EventKind`, `BusMessage`, `Project`, `Preset`...),
   serializados em `snake_case`.
 - **Tipos do TypeScript gerados (ts-rs):** os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e
-  `#[ts(export, export_to = "core.ts")]`; o `cargo test` grava `app/src/bindings/core.ts`. Mudou um desses
-  tipos? Rode `cargo test -p av-core export_bindings` e commite o arquivo gerado; o CI falha se ele ficar
-  diferente. Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
+  `#[ts(export, export_to = "core.ts")]`. Mudou um desses tipos? Rode `cargo bindings`, que regera
+  `app/src/bindings/core.ts` inteiro, e commite o arquivo. O `cargo test` nunca grava ali: o teste
+  `core_ts_em_dia` (`core_ts.rs`) só compara e falha, também no CI, se o arquivo estiver desatualizado.
+  Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também; não há lista a manter.
   `skip_serializing_if` só vira `?:` com `default` junto (sem `default`, use `#[ts(optional)]`);
   `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
@@ -48,9 +49,16 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
+  - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (CLI fechada) e `is_settled`
+    (trabalho acabou), e use `succeeded` em vez de comparar com `Completed`.
+  - Todo fim de turno passa por `Manager::close_turn`, e toda invocação de subtarefa por `Store::start_turn`
+    (ADR 0022): fora deles a entrega ao pai se perde. A ordem das travas está no `//!` de `manager/mod.rs`.
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.
+- `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
+  `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`**, senão
+  a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
@@ -68,6 +76,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
   `mcp add` da própria CLI, e no Oh My Pi pelo `mcp.json` com backup.
+- `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
+  cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
 - `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com
   o filtro de segredos (`redact`), e confere o resumo do modelo (`Summary::sanitize`); **não chama modelo**.
   Mudou o formato de log de uma CLI? Ajuste o `Builder` com teste.

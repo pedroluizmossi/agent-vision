@@ -85,7 +85,7 @@ do processo (stdio). O valor nunca vai para o banco, para o log, para o argv nem
   daemon (`POST /api/hub/mcp`, token mestre, que o `av` lê do arquivo como sempre), sobe o daemon se
   preciso e manda a pasta da sessão, para o daemon escolher o projeto.
 - O terminal recebe as conexões e skills marcadas **para o terminal** mais as do projeto da pasta. Não
-  recebe a orquestração (não há tarefa) e não passa pelo filtro de autonomia: na sessão do usuário, quem
+  recebe a orquestração (mudou na [0020](0020-delegacao-pelas-sessoes-do-terminal.md)) e não passa pelo filtro de autonomia: na sessão do usuário, quem
   aprova cada ferramenta é a própria CLI.
 - **Ligar as CLIs ao agent-vision** (`av mcp install`, ou o botão no app) só acontece a pedido do
   usuário: roda o `mcp add` da própria CLI (Claude Code e Codex) e, no Oh My Pi, que não tem esse

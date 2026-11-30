@@ -1,6 +1,6 @@
 // Regras puras do formulário do Delegar: os campos, o que cada escolha preenche e o pedido que
 // vai para o daemon. O estado mora em `useDelegateForm` (`components/delegate/use-delegate-form.ts`).
-import { isTerminal, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpecInput, type TaskTemplate, type TemplateInput, type WorkItemRef } from "@/api";
+import { isSettled, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpecInput, type TaskTemplate, type TemplateInput, type WorkItemRef } from "@/api";
 import { projectOf } from "@/lib/projects";
 import { DEFAULT_COORDINATOR, type UserSettings } from "@/lib/user-settings";
 
@@ -163,6 +163,8 @@ export function projectDefaultsPatch(
   if (own.agent) {
     patch.agent = own.agent;
     if (!ownPreset) patch.model = defaultModels[own.agent] ?? null;
+    // O modelo e o esforço do preset são de outra CLI.
+    else if (ownPreset.agent !== own.agent) Object.assign(patch, { model: defaultModels[own.agent] ?? null, effort: null });
   }
   if (own.autonomy && own.autonomy !== "full") patch.autonomy = own.autonomy;
   if (own.isolated != null) patch.presetIsolate = own.isolated;
@@ -238,7 +240,7 @@ export function defaultProject(projects: Project[], taskCwd: string | null, last
 /** Tarefas principais ativas do projeto, que a nova pode esperar terminar. */
 export function waitableTasks(tasks: Task[], project: Project | undefined, projects: Project[]): Task[] {
   return project
-    ? tasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
+    ? tasks.filter((task) => !task.parent_id && !isSettled(task.status) && projectOf(task.cwd, projects)?.id === project.id)
     : [];
 }
 
@@ -284,7 +286,8 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
 }
 
 /** Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI). */
-export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string): TaskSpecInput[] {
+export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string, presets: Preset[] = []): TaskSpecInput[] {
+  const reviewer = presets.find((p) => p.id === fields.reviewWith);
   return compareTargets(fields).map((kind) => ({
     agent: kind,
     prompt,
@@ -293,6 +296,7 @@ export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string
     autonomy: fields.autonomy,
     isolated: true,
     source: fields.source,
+    ...(reviewer && { review_with: reviewer.id }),
   }));
 }
 

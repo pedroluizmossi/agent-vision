@@ -1,9 +1,9 @@
-import { isTerminal, type AgentKind, type Project, type Task, type TaskEvent, type TaskFilter } from "@/api";
+import { isSettled, type AgentKind, type Project, type Task, type TaskEvent, type TaskFilter } from "@/api";
 import { toolSummary } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 
-/** Colunas do quadro: o estado da tarefa, com as concluídas que aguardam merge à parte. */
-export const COLUMNS = ["queued", "running", "review", "completed", "failed", "cancelled"] as const;
+/** Colunas do quadro: uma por estado da tarefa. */
+export const COLUMNS = ["queued", "running", "waiting", "blocked", "review", "completed", "failed", "cancelled"] as const;
 export type Column = (typeof COLUMNS)[number];
 
 /** Até quando olhar para trás nas tarefas paradas. */
@@ -24,15 +24,11 @@ export interface BoardFilter {
 }
 
 /** Concluída numa worktree que ainda não foi mesclada nem descartada. */
-export const inReview = (task: Task) => task.status === "completed" && task.worktree?.state === "active";
+export const inReview = (task: Task) => task.status === "review";
 
-export const columnOf = (task: Task): Column => (inReview(task) ? "review" : task.status);
+export const columnOf = (task: Task): Column => task.status;
 
-export function columnQuery(column: Column): Pick<TaskFilter, "status" | "review"> {
-  if (column === "review") return { status: "completed", review: true };
-  if (column === "completed") return { status: "completed", review: false };
-  return { status: column };
-}
+export const columnQuery = (column: Column): Pick<TaskFilter, "status"> => ({ status: column });
 
 export function periodStart(period: Period, now = Date.now()): string | undefined {
   if (period === "all") return undefined;
@@ -66,7 +62,7 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
   if (q && !`${task.prompt} ${task.role ?? ""}`.toLowerCase().includes(q)) return false;
   if (filter.label && !task.labels?.includes(filter.label)) return false;
   const since = periodStart(filter.period, now);
-  if (since && isTerminal(task.status) && !inReview(task)) {
+  if (since && isSettled(task.status) && task.status !== "review") {
     return Date.parse(task.finished_at ?? "") >= Date.parse(since);
   }
   return true;
@@ -74,7 +70,7 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
 
 export type DropAction = "cancel" | "retry" | "merge";
 
-const active = (column: Column) => column === "queued" || column === "running";
+const active = (column: Column) => !isSettled(column);
 
 /**
  * O que soltar um cartão de `from` em `to` pede ao daemon. As colunas seguem o estado da
@@ -114,6 +110,7 @@ export function currentActivity(events: TaskEvent[] | undefined): Activity | nul
       case "thinking":
         return { kind: "thinking", text: firstLine(event.text) };
       case "user_message":
+      case "delivery":
         return null;
     }
   }

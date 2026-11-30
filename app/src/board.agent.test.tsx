@@ -5,10 +5,9 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type AgentInfo, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree, type UsageRow } from "@/api";
-import { inReview } from "@/lib/board";
 import { projectOf } from "@/lib/projects";
 import { createAppRouter } from "@/router";
-import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 
@@ -53,7 +52,7 @@ const worktree: TaskWorktree = {
   commit: null,
   state: "active",
 };
-const isolated = makeTask("isolada", "completed", {
+const isolated = makeTask("isolada", "review", {
   agent: "codex",
   model: "gpt-6",
   effort: "high",
@@ -69,7 +68,6 @@ let tasks = initialTasks;
 function matches(task: Task, filter: TaskFilter) {
   if (filter.status && task.status !== filter.status) return false;
   if (filter.roots !== undefined && !task.parent_id !== filter.roots) return false;
-  if (filter.review !== undefined && inReview(task) !== filter.review) return false;
   if (filter.agent && task.agent !== filter.agent) return false;
   if (filter.project) {
     const owner = projectOf(task.cwd, [project]);
@@ -80,7 +78,7 @@ function matches(task: Task, filter: TaskFilter) {
 }
 
 // Sem filtro (cabeçalho e visão geral) responde números fixos, com tarefas além das carregadas.
-const fixedCounts: TaskCounts = { queued: 2, running: 1, completed: 9, failed: 2, cancelled: 0, review: 1 };
+const fixedCounts: TaskCounts = { ...taskCountsDefaults, queued: 2, running: 1, completed: 8, failed: 2, review: 1 };
 function counts(filter?: TaskFilter): Promise<TaskCounts> {
   // O cabeçalho pede só as principais (`roots`), sem nenhum outro recorte.
   const { roots: _, ...rest } = filter ?? {};
@@ -94,7 +92,9 @@ function counts(filter?: TaskFilter): Promise<TaskCounts> {
     completed: n("completed") + (filter.project ? 0 : 6),
     failed: n("failed"),
     cancelled: n("cancelled"),
-    review: shown.filter(inReview).length,
+    waiting: n("waiting"),
+    blocked: n("blocked"),
+    review: n("review"),
   });
 }
 
@@ -283,11 +283,11 @@ async function openBoard(path = "/board") {
   return router;
 }
 
-test("o quadro separa Em revisão e pede cada coluna filtrada ao daemon", async () => {
+test("o quadro separa Para revisar e pede cada coluna filtrada ao daemon", async () => {
   const router = await openBoard();
   expect(column("Rodando").getByRole("link", { name: "migrador" })).toBeTruthy();
-  expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
-  expect(column("Em revisão").getByRole("link", { name: "isolada" })).toBeTruthy();
+  expect(column("Para revisar").getAllByRole("listitem")).toHaveLength(1);
+  expect(column("Para revisar").getByRole("link", { name: "isolada" })).toBeTruthy();
   expect(column("Falhou").getAllByRole("listitem")).toHaveLength(2);
   expect(column("Falhou").getByText("Limite de uso atingido.")).toBeTruthy();
   expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3);
@@ -300,8 +300,8 @@ test("o quadro separa Em revisão e pede cada coluna filtrada ao daemon", async 
 
   // Só as consultas do quadro; a barra lateral lista sem filtro.
   const calls = vi.mocked(api.tasks).mock.calls.map(([, , filter]) => filter).filter((filter) => filter?.status);
-  expect(calls).toContainEqual(expect.objectContaining({ status: "completed", review: true }));
-  expect(calls).toContainEqual(expect.objectContaining({ status: "completed", review: false }));
+  expect(calls).toContainEqual(expect.objectContaining({ status: "review" }));
+  expect(calls).toContainEqual(expect.objectContaining({ status: "completed" }));
   // O padrão é a última semana.
   expect(calls.every((filter) => typeof filter?.since === "string")).toBe(true);
 
@@ -330,7 +330,7 @@ test("busca, agent e período vão para o daemon", async () => {
   const byAgent = await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["codex"] }] });
   expect(byAgent.ok, byAgent.error?.message).toBe(true);
   await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
-  expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
+  expect(column("Para revisar").getAllByRole("listitem")).toHaveLength(1);
   expect(lastFilter()).toMatchObject({ agent: "codex" });
 
   const period = await agent.act({ steps: [{ ref: "Período", action: "setValue", args: ["all"] }] });
@@ -366,7 +366,7 @@ test("o cartão mostra modelo, worktree, diff, turnos e a atividade de quem est�
   );
   await live.findByText("Migração pronta.");
 
-  const review = within(column("Em revisão").getByRole("listitem"));
+  const review = within(column("Para revisar").getByRole("listitem"));
   expect(review.getByText("gpt-6 · high")).toBeTruthy();
   expect(review.getByText("av/12345678")).toBeTruthy();
   expect(review.getByText("troquei o título")).toBeTruthy();
@@ -467,12 +467,23 @@ test("uma tarefa que termina muda de coluna pelo WebSocket", async () => {
   await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
   await waitFor(() => expect(column("Concluída").getByRole("link", { name: "migrador" })).toBeTruthy());
 
-  // Mesclar tira o cartão de Em revisão.
-  const merged = { ...isolated, worktree: { ...worktree, state: "merged" as const } };
+  // Mesclar tira o cartão de Para revisar.
+  const merged = { ...isolated, status: "completed" as const, worktree: { ...worktree, state: "merged" as const } };
   tasks = tasks.map((task) => (task.id === isolated.id ? merged : task));
   act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: merged }) }));
-  await waitFor(() => expect(column("Em revisão").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(column("Para revisar").queryAllByRole("listitem")).toHaveLength(0));
   await waitFor(() => expect(column("Concluída").getByRole("link", { name: "isolada" })).toBeTruthy());
+});
+
+test("aguardando subtarefas e entrega retida têm coluna própria e só oferecem cancelar", async () => {
+  tasks = [...initialTasks, makeTask("esperando", "waiting"), makeTask("retida", "blocked")];
+  await openBoard();
+  await waitFor(() => expect(column("Aguardando subtarefas").getByRole("link", { name: "esperando" })).toBeTruthy());
+  expect(column("Entrega retida").getByRole("link", { name: "retida" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Ações de esperando" }));
+  expect(await screen.findByRole("menuitem", { name: "Cancelar" })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Reenviar como nova" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Mesclar" })).toBeNull();
 });
 
 test("o menu do cartão reenvia, mescla com aprovação e cancela as ativas só com aprovação", async () => {
@@ -488,7 +499,7 @@ test("o menu do cartão reenvia, mescla com aprovação e cancela as ativas só 
   fireEvent.click(await screen.findByRole("menuitem", { name: "Reenviar como nova" }));
   await waitFor(() => expect(retried).toHaveBeenCalledWith(failed.id));
 
-  const merged = vi.spyOn(api, "mergeWorktree").mockResolvedValue({ ...isolated, worktree: { ...worktree, state: "merged" } });
+  const merged = vi.spyOn(api, "mergeWorktree").mockResolvedValue({ ...isolated, status: "completed", worktree: { ...worktree, state: "merged" } });
   const merge = { steps: [{ ref: "Ações de isolada", action: "press", args: ["Mesclar"] }] };
   expect((await agent.act(merge)).ok).toBe(false);
   expect(merged).not.toHaveBeenCalled();
@@ -584,7 +595,7 @@ test("o teclado anda pelos cartões, marca, limpa e abre a tarefa em foco", asyn
   expect(focusedCard()?.hasAttribute("data-cursor")).toBe(true);
 
   press("l");
-  expect(document.activeElement).toBe(column("Em revisão").getByRole("link", { name: "isolada" }));
+  expect(document.activeElement).toBe(column("Para revisar").getByRole("link", { name: "isolada" }));
   press("ArrowRight");
   expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
   press("j");

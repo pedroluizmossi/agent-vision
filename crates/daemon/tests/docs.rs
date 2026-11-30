@@ -11,6 +11,8 @@ const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     "AV_MCP_URL",
     // O daemon define para a CLI de cada tarefa (token dela no `/mcp/{id}`); ninguém configura.
     "AV_MCP_TOKEN",
+    // O daemon define em toda CLI que abre para um agent (o `av mcp` a reconhece); ninguém configura.
+    "AV_TASK",
 ];
 
 fn raiz() -> PathBuf {

@@ -26,7 +26,8 @@ só quando o usuário pede para importar ([0013](0013-conexoes-e-skills-no-daemo
   statusline do Claude Code (`statusline.rs`), que troca o `statusLine` do `settings.json` da conta e
   guarda o anterior num backup, e ligar as CLIs ao agent-vision (`cli_link.rs`,
   [0013](0013-conexoes-e-skills-no-daemon.md)), que registra o `av mcp` pelo `mcp add` da própria CLI ou,
-  no Oh My Pi, no `mcp.json` dele com backup.
+  no Oh My Pi, no `mcp.json` dele com backup. A ligação também permite instalar e remover os
+  [hooks de sessão](../../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) explicitamente.
 - Para não reler arquivos grandes, o daemon mantém um índice próprio no banco (`session_files`,
   `session_usage`, `session_tools`, `comms_events`), que pode ser apagado e refeito a partir das pastas.
 - O custo das sessões não é gravado: é calculado na consulta.

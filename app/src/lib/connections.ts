@@ -123,6 +123,25 @@ export function useSetCliLink() {
   });
 }
 
+export function useSetCliSessionHooks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agent, on }: { agent: AgentKind; on: boolean }) => api.setCliSessionHooks(agent, on),
+    onSuccess: (links) => {
+      qc.setQueryData(CLI_LINKS, links);
+      void qc.invalidateQueries({ queryKey: ["active-sessions"] });
+    },
+  });
+}
+
+export function useSetCliSkill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agent, on }: { agent: AgentKind; on: boolean }) => api.setCliSkill(agent, on),
+    onSuccess: (links) => qc.setQueryData(CLI_LINKS, links),
+  });
+}
+
 export function useTaskTools(id: string, enabled: boolean) {
   return useQuery({ queryKey: ["task-tools", id], queryFn: () => api.taskTools(id), enabled, retry: false });
 }

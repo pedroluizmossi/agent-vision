@@ -2,9 +2,11 @@ import i18next from "i18next";
 import { tauri } from "@/lib/tauri";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
-// rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
+// rode `cargo bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
   Attachment,
+  Delivery,
+  DeliveryItem,
   JournalEntry,
   JournalLevel,
   JournalTarget,
@@ -168,6 +170,8 @@ export type {
   Summary,
   SummaryItem,
   Attachment,
+  Delivery,
+  DeliveryItem,
   QueuedMessage,
   TaskPartial,
   ActiveLine,
@@ -356,14 +360,12 @@ export type BusMessage =
   /** Resposta ao `watch`: o último evento gravado das tarefas que o cliente passou a acompanhar. */
   | { kind: "watching"; data: { seqs: Record<string, number> } };
 
-/** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` e `review` só valem na lista). */
+/** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` só vale na lista). */
 export interface TaskFilter {
   /** Id do projeto, ou `"none"` para as tarefas fora de todos os projetos. */
   project?: string;
   agent?: AgentKind;
   status?: TaskStatus;
-  /** `true`: só as que aguardam revisão; `false`: sem elas. */
-  review?: boolean;
   q?: string;
   /** ISO 8601: esconde as tarefas paradas que terminaram antes. */
   since?: string;
@@ -400,6 +402,7 @@ export interface SystemInfo {
   limits: {
     max_depth: number;
     max_active: number;
+    max_tree_tasks: number;
     max_cost: number | null;
     max_running: number | null;
     max_daily_cost?: number | null;
@@ -1291,8 +1294,13 @@ export const api = {
   importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
     request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
+  setCliSessionHooks: (agent: AgentKind, on: boolean) =>
+    request<CliLinks>(`/hub/clis/${agent}/hooks`, { method: on ? "POST" : "DELETE" }),
   setCliLink: (agent: AgentKind, on: boolean) =>
     request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),
+  /** Instala, atualiza ou tira a skill do agent-vision na CLI, sem mexer no MCP. */
+  setCliSkill: (agent: AgentKind, on: boolean) =>
+    request<CliLinks>(`/hub/clis/${agent}/skill`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
   plugins: () => request<PluginInfo[]>("/plugins"),
@@ -1482,6 +1490,9 @@ export const api = {
   wsUrl: () => `${wsBase()}/ws`,
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
+  deliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries`),
+  /** Solta as entregas retidas e tenta entregar de novo. */
+  retryDeliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries/retry`, { method: "POST" }),
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
@@ -1581,6 +1592,11 @@ export const api = {
   /** Põe (`on`) ou tira o repasse dos limites do plano no statusline da conta. */
   setClaudeStatusline: (account: string, on: boolean) =>
     request<ClaudeAccounts>(`/accounts/claude/${encodeURIComponent(account)}/statusline`, { method: on ? "POST" : "DELETE" }),
+  /** O teto de autonomia da delegação pelos terminais em cada projeto, por id; `null` é desligada. */
+  terminalDelegation: () => request<Record<string, Autonomy | null>>("/hub/delegation"),
+  /** Muda o teto ou desliga (`null`) a delegação pelos terminais no projeto. */
+  setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
+    request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>
@@ -1604,6 +1620,16 @@ export function isAgentKind(value: unknown): value is AgentKind {
   return typeof value === "string" && Object.hasOwn(AGENT_LABEL, value);
 }
 
-export const isTerminal = (s: TaskStatus) =>
-  s === "completed" || s === "failed" || s === "cancelled";
+/** Tarefas ativas nas contagens do daemon: as que ainda não acabaram. */
+export const activeCount = (counts: TaskCounts | undefined) =>
+  counts ? counts.queued + counts.running + counts.waiting + counts.blocked : 0;
+
+/** A CLI está fechada: dá para mandar mensagem. */
+export const isIdle = (s: TaskStatus) => s !== "queued" && s !== "running";
+
+/** O trabalho acabou (esperando subtarefas ou com entrega retida, ainda não). */
+export const isSettled = (s: TaskStatus) => succeeded(s) || s === "failed" || s === "cancelled";
+
+/** O trabalho acabou bem, mesclado ou ainda por revisar. */
+export const succeeded = (s: TaskStatus) => s === "review" || s === "completed";
 

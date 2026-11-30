@@ -4,17 +4,22 @@ import { useTranslation } from "react-i18next";
 import { ChevronDownIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
-import type { Task, TaskStatus } from "@/api";
+import { AGENT_LABEL, type Task, type TaskStatus } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { duration, money } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/lib/task-tree";
-import { AgentChip, StatusBadge } from "./StatusBadge";
+import { taskName } from "@/lib/task-name";
+import { cx } from "@/lib/cx";
+import { StatusDot } from "./StatusBadge";
 
-const SUMMARY_ORDER: TaskStatus[] = ["running", "queued", "completed", "failed", "cancelled"];
+const SUMMARY_ORDER: TaskStatus[] = ["running", "queued", "waiting", "blocked", "review", "completed", "failed", "cancelled"];
 const SUMMARY_TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
+  waiting: "text-waiting",
+  blocked: "text-blocked",
+  review: "text-review",
   completed: "text-completed",
   failed: "text-failed",
   cancelled: "text-cancelled",
@@ -72,11 +77,20 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
   const nodeCost = costText(taskParts(task), useCostDisplay());
   const branchCost = branch && node.branchCost != null ? money(node.branchCost) : null;
 
+  const details = [
+    current && t("task.tree.current"),
+    task.role,
+    AGENT_LABEL[task.agent],
+    task.status === "failed" && task.failure && t(`failure.${task.failure}.title`),
+    nodeCost,
+    branchCost && t("task.tree.branchCost", { cost: branchCost }),
+  ].filter(Boolean);
+
   return (
     <TreeItem value={task.id} label={task.role || task.prompt}>
       <TreeItemLabel
         className="min-w-0 text-sm"
-        title={task.prompt}
+        title={[t(`task.status.${task.status}`), ...details, task.prompt].join(" · ")}
         render={current ? undefined : <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />}
       >
         {branch && (
@@ -84,21 +98,12 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
             <ChevronDownIcon aria-hidden />
           </TreeItemIndicator>
         )}
-        <AgentChip agent={task.agent} />
-        <span className="min-w-0 flex-1 truncate">
-          {task.role && <span className="font-medium capitalize">{task.role}: </span>}
-          <span className="text-muted-fg">{task.prompt}</span>
-        </span>
-        {current && <span className="text-muted-fg text-xs">{t("task.tree.current")}</span>}
-        <StatusBadge status={task.status} />
-        {task.status === "failed" && task.failure && (
-          <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>
-        )}
-        <span className="text-muted-fg hidden text-xs tabular-nums sm:inline">{duration(task, now)}</span>
-        {nodeCost && <span className="text-muted-fg text-xs tabular-nums">{nodeCost}</span>}
-        {branchCost && (
-          <span className="text-muted-fg text-xs tabular-nums">{t("task.tree.branchCost", { cost: branchCost })}</span>
-        )}
+        <StatusDot status={task.status} />
+        <span className="sr-only">{t(`task.status.${task.status}`)}: </span>
+        <span className={cx("min-w-0 flex-1 truncate", current && "font-medium")}>{taskName(task)}</span>
+        {/* O resto está na dica e para leitores de tela: na largura do painel, só cabem estado, título e tempo. */}
+        <span className="sr-only">{details.join(" · ")}</span>
+        <span className="text-muted-fg shrink-0 text-xs tabular-nums">{duration(task, now)}</span>
       </TreeItemLabel>
       {branch && (
         <TreeGroup>

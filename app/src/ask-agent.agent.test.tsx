@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const other: Project = { id: "p2", name: "outro", path: "/home/dev/outro", created_at: "2026-11-24T00:00:00Z" };
@@ -30,7 +30,7 @@ const task: Task = { ...taskDefaults,
   model: null,
   autonomy: "edit",
   isolated: true,
-  status: "completed",
+  status: "review",
   created_at: "2026-11-24T00:00:00Z",
   started_at: "2026-11-24T00:00:00Z",
   finished_at: "2026-11-24T00:00:05Z",
@@ -81,7 +81,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
   vi.spyOn(api, "task").mockResolvedValue(task);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([other, project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "events").mockResolvedValue([]);
@@ -132,7 +132,7 @@ test("pedir ao agent abre o Delegar com o trecho selecionado, o projeto da taref
   const prompt = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
   const expected = "Em `src/titulo.ts:L2-L3`:\n\n```ts\nsegunda\nterceira\n```\n\n";
   await waitFor(() => expect(prompt.value).toBe(expected));
-  expect(within(dialog).getByText(project.path)).toBeTruthy();
+  expect(within(dialog).getByText(project.path, { selector: "[data-slot=field-description]" })).toBeTruthy();
   await waitFor(() => {
     expect(document.activeElement).toBe(prompt);
     expect(prompt.selectionStart).toBe(expected.length);

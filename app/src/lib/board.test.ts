@@ -40,12 +40,14 @@ const worktree = (state: "active" | "merged" | "discarded") => ({
   state,
 });
 
-test("concluída com worktree aberta vai para Em revisão; mesclada volta para Concluída", () => {
-  expect(columnOf(task({ worktree: worktree("active") }))).toBe("review");
+test("a coluna e a consulta são o próprio estado", () => {
+  expect(columnOf(task({ status: "review", worktree: worktree("active") }))).toBe("review");
   expect(columnOf(task({ worktree: worktree("merged") }))).toBe("completed");
+  expect(columnOf(task({ status: "waiting" }))).toBe("waiting");
+  expect(columnOf(task({ status: "blocked" }))).toBe("blocked");
   expect(columnOf(task({ status: "failed", worktree: worktree("active") }))).toBe("failed");
-  expect(columnQuery("review")).toEqual({ status: "completed", review: true });
-  expect(columnQuery("completed")).toEqual({ status: "completed", review: false });
+  expect(columnQuery("review")).toEqual({ status: "review" });
+  expect(columnQuery("completed")).toEqual({ status: "completed" });
   expect(columnQuery("running")).toEqual({ status: "running" });
 });
 
@@ -55,6 +57,11 @@ test("soltar só pede cancelar o que está ativo, reenviar o que parou e mesclar
   expect(dropAction("failed", "queued")).toBe("retry");
   expect(dropAction("review", "queued")).toBe("retry");
   expect(dropAction("review", "completed")).toBe("merge");
+  expect(dropAction("waiting", "cancelled")).toBe("cancel");
+  expect(dropAction("blocked", "cancelled")).toBe("cancel");
+  expect(dropAction("waiting", "queued")).toBeNull();
+  expect(dropAction("waiting", "completed")).toBeNull();
+  expect(dropAction("blocked", "completed")).toBeNull();
   expect(dropAction("running", "completed")).toBeNull();
   expect(dropAction("completed", "review")).toBeNull();
   expect(dropAction("review", "cancelled")).toBeNull();
@@ -74,7 +81,8 @@ test("o filtro do quadro segue o critério do daemon", () => {
   // O período não esconde o que está ativo nem o que aguarda revisão.
   const old = { finished_at: "2026-01-01T00:00:00Z" };
   expect(matchesBoard(task(old), { period: "day" }, projects, now)).toBe(false);
-  expect(matchesBoard(task({ ...old, worktree: worktree("active") }), { period: "day" }, projects, now)).toBe(true);
+  expect(matchesBoard(task({ ...old, status: "review", worktree: worktree("active") }), { period: "day" }, projects, now)).toBe(true);
+  expect(matchesBoard(task({ ...old, status: "waiting" }), { period: "day" }, projects, now)).toBe(true);
   expect(matchesBoard(task({ status: "running", finished_at: null }), { period: "day" }, projects, now)).toBe(true);
   expect(periodStart("all")).toBeUndefined();
 });
@@ -95,7 +103,7 @@ test("a atividade é a ferramenta em uso ou o começo da última mensagem", () =
 });
 
 test("agrupar por etiqueta repete a tarefa em cada etiqueta e junta as sem etiqueta no fim", () => {
-  const empty = { queued: [], running: [], review: [], completed: [], failed: [], cancelled: [] };
+  const empty = { queued: [], running: [], waiting: [], blocked: [], review: [], completed: [], failed: [], cancelled: [] };
   const lanes = groupByLabel({
     ...empty,
     running: [task({ id: "a", labels: ["ui", "bug"] })],

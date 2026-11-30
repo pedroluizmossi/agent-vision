@@ -11,7 +11,19 @@ use crate::git::{self, TaskReview};
 use crate::integrations::{self, Integrations, Remote};
 use crate::model::{Autonomy, BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeReport, WorktreeState};
 
-use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, expand_home};
+use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op, expand_home};
+
+/// Enquanto vive, a tarefa está ocupada com a worktree.
+pub(super) struct Merging<'a> {
+    mgr: &'a Manager,
+    id: Uuid,
+}
+
+impl Drop for Merging<'_> {
+    fn drop(&mut self) {
+        self.mgr.inner.merging.lock().unwrap().remove(&self.id);
+    }
+}
 
 impl Manager {
     /// Arquivos do projeto para referenciar no prompt (`@arquivo`): caminhos relativos à pasta.
@@ -127,32 +139,49 @@ impl Manager {
 
     /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
-        let (mut task, mut wt) = self.idle_worktree(id)?;
-        let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
-        let summary: String = summary.chars().take(72).collect();
-        wt = blocking(move || {
+        self.with_worktree(id, |task, mut wt| {
+            let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
+            let summary: String = summary.chars().take(72).collect();
             let commit = git::merge(&wt, &summary)?;
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
             git::remove_worktree(&wt)?;
             Ok(wt)
         })
-        .await?;
-        task.worktree = Some(wt);
-        self.save_and_publish(task)
+        .await
     }
 
     /// Joga fora a worktree e a branch da tarefa.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
-        let (mut task, mut wt) = self.idle_worktree(id)?;
-        wt = blocking(move || {
+        self.with_worktree(id, |_, mut wt| {
             git::remove_worktree(&wt)?;
             wt.state = WorktreeState::Discarded;
             Ok(wt)
         })
-        .await?;
-        task.worktree = Some(wt);
-        self.save_and_publish(task)
+        .await
+    }
+
+    /// Roda `action` sobre a worktree da tarefa, que fica ocupada até o resultado estar gravado. Tudo na mesma
+    /// thread: se quem pediu desistir no meio, o git e a gravação terminam assim mesmo.
+    pub(super) async fn with_worktree(
+        &self,
+        id: Uuid,
+        action: impl FnOnce(&Task, TaskWorktree) -> std::result::Result<TaskWorktree, git::GitError> + Send + 'static,
+    ) -> Result<Task> {
+        let mgr = self.clone();
+        blocking_op(move || {
+            let (task, wt, busy) = mgr.claim_worktree(id)?;
+            let done = match action(&task, wt) {
+                Ok(wt) => mgr.close_worktree(task, wt),
+                Err(e) => Err(e.into()),
+            };
+            drop(busy);
+            // O que chegou enquanto ela estava ocupada.
+            mgr.deliver(id);
+            mgr.deliver_queued(id);
+            done
+        })
+        .await
     }
 
     fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
@@ -161,20 +190,35 @@ impl Manager {
             .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
     }
 
-    /// Tarefa parada com a worktree ainda de pé.
-    fn idle_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree)> {
+    /// Tarefa que já terminou, com a worktree ainda de pé.
+    pub(super) fn claim_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree, Merging<'_>)> {
+        let _claim = self.inner.claims.lock(id);
         let task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
+        }
+        if !task.status.is_settled() {
+            return Err(ManagerError::Invalid(
+                "a tarefa ainda tem entregas de subtarefas em aberto; a worktree só pode ser mesclada ou descartada quando ela terminar".into(),
+            ));
         }
         let wt = self.worktree_of(&task)?;
         if wt.state != WorktreeState::Active {
             return Err(ManagerError::Invalid("a worktree desta tarefa já foi encerrada".into()));
         }
-        Ok((task, wt))
+        self.inner.merging.lock().unwrap().insert(id);
+        Ok((task, wt, Merging { mgr: self, id }))
     }
 
-    fn save_and_publish(&self, mut task: Task) -> Result<Task> {
+    /// A tarefa tem um turno aberto ou a worktree sendo mesclada: não dá para abrir um turno agora.
+    pub(super) fn engaged(&self, id: Uuid) -> bool {
+        self.inner.running.lock().unwrap().contains_key(&id) || self.inner.merging.lock().unwrap().contains(&id)
+    }
+
+    /// Grava a worktree mesclada ou descartada e, na mesma gravação, o estado: a tarefa em revisão conclui.
+    fn close_worktree(&self, mut task: Task, wt: TaskWorktree) -> Result<Task> {
+        task.worktree = Some(wt);
+        task.status = task.settled_as(task.status);
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.
         self.inner.store.save_task_state(&mut task)?;
@@ -299,6 +343,10 @@ impl Manager {
         project.paused = paused;
         self.inner.store.update_project(&project)?;
         self.publish(BusMessage::ProjectsChanged);
+        if !paused {
+            // As entregas não abrem turno num projeto pausado.
+            self.resume_deliveries();
+        }
         Ok(project)
     }
 

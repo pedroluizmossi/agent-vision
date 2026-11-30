@@ -62,7 +62,8 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
 | `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
 | `task_changes` | `seq`, `task_id`, `kind`, `from_status`, `to_status`, `at` | O feed durável de mudanças das tarefas ([abaixo](#feed-de-mudanças)). |
-| `task_notices` | `child`, `parent` | Subtarefas de que o pai pediu aviso quando terminarem ([Orquestração](../guias/orquestracao.md#aviso-em-vez-de-espera)). Apagar a tarefa apaga os pedidos dela. |
+| `task_deliveries` | `id`, `parent`, `child`, `child_turn`, `state`, `reason`, `sent_turn`, `cancelled_by_user`, `created_at`, `updated_at`; único por (`parent`, `child`, `child_turn`) | As [entregas de subtarefas](ciclo-da-tarefa.md#entregas-de-subtarefas). Apagar a tarefa que invocou apaga as dela; apagar a subtarefa deixa a entrega aberta pronta, com o motivo. |
+| `task_reads` | `reader`, `child`, `turn` | O fim (turno) de cada tarefa que `wait`, `result` ou uma entrega já mostrou a quem a delegou: o id da tarefa ou `terminal:<sessão>`. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome de variável ou comando), nunca o valor. |
 | `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
@@ -125,7 +126,7 @@ reinício do daemon.
 - **Ordem.** `seq` é `AUTOINCREMENT` e só a conexão de escrita grava, então `seq` segue a ordem em que as
   transações terminaram, sem buracos (fora os que a retenção abre no começo).
 - **Fim de turno.** Não tem linha própria: continuar uma tarefa parada sempre a leva por `queued` e
-  `running`, e a volta a `completed` aparece como mudança de estado. O número do turno está em `turns`.
+  `running`, e a volta a `review` ou `completed` aparece como mudança de estado. O número do turno está em `turns`.
 - **Leitura** por cursor (`Store::changes_after`, `Manager::changes`): as mudanças depois de `after`
   (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
   retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.
@@ -241,7 +242,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com as
   arquivos anexados à conversa (imagens, PDF e texto; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). As da primeira mensagem esperam o envio em
-  `attachments/pending` (as que ninguém usa somem em 24 horas). Apagar a tarefa apaga a subpasta
+  `attachments/pending` (as que ninguém usa somem em 24 horas), e a lista
+  delas fica em `first-message.json` na subpasta da tarefa, para o agendamento e os reenvios. Apagar a tarefa apaga a subpasta
   ([API REST](../referencia/api-rest.md)).
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).

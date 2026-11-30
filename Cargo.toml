@@ -16,3 +16,11 @@ av-daemon = { path = "crates/daemon" }
 sha2 = "0.11"
 # Manifesto dos plugins (`plugin.toml`, `crates/daemon/src/plugins/manifest.rs`).
 toml = "1"
+
+# Compilar e linkar mais rápido: só arquivo e linha no debuginfo (o backtrace continua útil), e nada nas
+# dependências. Para depurar com variáveis no gdb/lldb: `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

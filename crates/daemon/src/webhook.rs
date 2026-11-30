@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use av_core::{Manager, Task, TaskChange, TaskChangeKind, TaskStatus, WorktreeState};
+use av_core::{Manager, Task, TaskChange, TaskChangeKind, TaskStatus};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -108,7 +108,7 @@ pub enum Event {
 
 /// Se a mudança de `before` para o estado atual da tarefa merece aviso, e qual.
 pub fn decide(before: Option<TaskStatus>, task: &Task, settings: &WebhookSettings) -> Option<Event> {
-    if !settings.enabled || settings.url.is_empty() || before.is_some_and(TaskStatus::is_terminal) {
+    if !settings.enabled || settings.url.is_empty() || before.is_some_and(TaskStatus::is_settled) {
         return None;
     }
     if task.parent_id.is_some() && !settings.subtasks {
@@ -122,7 +122,7 @@ pub fn decide(before: Option<TaskStatus>, task: &Task, settings: &WebhookSetting
         return None;
     }
     let event = match task.status {
-        TaskStatus::Completed if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) => Event::Review,
+        TaskStatus::Review => Event::Review,
         TaskStatus::Completed => Event::Completed,
         TaskStatus::Failed => Event::Failed,
         TaskStatus::Cancelled => Event::Cancelled,
@@ -419,9 +419,14 @@ mod tests {
         let s = on();
         assert_eq!(decide(Some(TaskStatus::Running), &task("completed", false, None), &s), Some(Event::Completed));
         assert_eq!(decide(None, &task("failed", false, None), &s), Some(Event::Failed));
-        assert_eq!(decide(Some(TaskStatus::Running), &task("completed", false, Some("active")), &s), Some(Event::Review));
+        assert_eq!(decide(Some(TaskStatus::Running), &task("review", false, Some("active")), &s), Some(Event::Review));
         // Já terminada antes: uma atualização (ex.: anotação) não avisa de novo.
         assert_eq!(decide(Some(TaskStatus::Completed), &task("completed", false, None), &s), None);
+        // Mesclar o que estava em revisão não é outro fim; esperar subtarefas não é fim nenhum.
+        assert_eq!(decide(Some(TaskStatus::Review), &task("completed", false, None), &s), None);
+        assert_eq!(decide(Some(TaskStatus::Running), &task("waiting", false, None), &s), None);
+        assert_eq!(decide(Some(TaskStatus::Running), &task("blocked", false, None), &s), None);
+        assert_eq!(decide(Some(TaskStatus::Waiting), &task("completed", false, None), &s), Some(Event::Completed));
         assert_eq!(decide(Some(TaskStatus::Running), &task("cancelled", false, None), &s), None);
         assert_eq!(decide(Some(TaskStatus::Running), &task("completed", true, None), &s), None);
         let subtasks = WebhookSettings { subtasks: true, ..on() };
@@ -562,7 +567,7 @@ mod tests {
         let task = manager.submit(spec).unwrap();
         for _ in 0..500 {
             let current = manager.get_task(task.id).unwrap();
-            if current.status.is_terminal() {
+            if current.status.is_settled() {
                 return current;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

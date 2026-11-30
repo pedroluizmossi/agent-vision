@@ -22,7 +22,7 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
-import { api, isTerminal, type FileDiff, type Task, type TaskWorktree } from "@/api";
+import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } from "@/api";
 import { useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
@@ -51,7 +51,9 @@ export function ReviewDialog({
   const discard = useDiscardWorktree();
   const data = review.data;
   const active = worktree.state === "active";
-  const idle = isTerminal(task.status);
+  const idle = isIdle(task.status);
+  // Mesclar e descartar esperam o trabalho acabar, com as entregas das subtarefas.
+  const settled = isSettled(task.status);
   const busy = merge.isPending || discard.isPending;
   const target = data?.target_branch;
   // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent.
@@ -137,7 +139,7 @@ export function ReviewDialog({
 
         {active && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {!idle && <p className="text-muted-fg me-auto text-sm">{t("review.running")}</p>}
+            {!settled && <p className="text-muted-fg me-auto text-sm">{t(idle ? "review.unsettled" : "review.running")}</p>}
             {canComment && comments.length > 0 && (
               <Button
                 disabled={!idle || sending}
@@ -147,13 +149,13 @@ export function ReviewDialog({
                 <SendIcon aria-hidden /> {t("review.sendComments", { count: comments.length })}
               </Button>
             )}
-            {idle && data && target == null && (
+            {settled && data && target == null && (
               <p className="text-cancelled me-auto text-sm">{t("review.detachedHead")}</p>
             )}
             <Confirm
               trigger={<><Trash2Icon aria-hidden /> {t("review.discard")}</>}
               triggerClassName="text-failed"
-              disabled={!idle || busy}
+              disabled={!settled || busy}
               title={t("review.discardTitle")}
               description={t("review.discardDescription", { branch: worktree.branch })}
               confirm={t("review.discard")}
@@ -168,7 +170,7 @@ export function ReviewDialog({
             <Confirm
               trigger={<><GitMergeIcon aria-hidden /> {target ? t("review.mergeInto", { branch: target }) : t("review.merge")}</>}
               triggerClassName="bg-primary text-primary-fg border-primary"
-              disabled={!idle || busy || !data || data.files.length === 0 || target == null}
+              disabled={!settled || busy || !data || data.files.length === 0 || target == null}
               title={t("review.mergeTitle")}
               description={t("review.mergeDescription", { branch: target ?? "" })}
               confirm={t("review.merge")}
@@ -219,7 +221,7 @@ function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOp
   );
 }
 
-function Confirm({
+export function Confirm({
   trigger,
   triggerClassName,
   disabled,

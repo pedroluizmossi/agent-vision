@@ -5,17 +5,16 @@ import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { AGENT_LABEL, api, type Connection, type ConnectionCandidate, type ConnectionToolUsage } from "@/api";
+import { api, type Connection, type ConnectionCandidate, type ConnectionToolUsage } from "@/api";
+import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
 import {
   joinCommand,
-  useCliLinks,
   useConnectionCandidates,
   useConnectionUsage,
   useConnections,
   useDeleteConnection,
   useSaveConnection,
-  useSetCliLink,
 } from "@/lib/connections";
 import { cx } from "@/lib/cx";
 import { count, dateTime, relative } from "@/lib/format";
@@ -154,50 +153,6 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
         </p>
       )}
     </li>
-  );
-}
-
-/** Ligar as CLIs ao `av mcp`: depois disso, as sessões do terminal recebem as conexões marcadas para ele. */
-function CliLinksBlock() {
-  const { t } = useTranslation();
-  const links = useCliLinks();
-  const set = useSetCliLink();
-  const [error, setError] = useState<string | null>(null);
-  const toggle = async (agent: keyof typeof AGENT_LABEL, on: boolean) => {
-    setError(null);
-    try {
-      await set.mutateAsync({ agent, on });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("connections.cliError"));
-    }
-  };
-  return (
-    <section aria-labelledby="cli-links-title" className="border-line flex flex-col gap-2 rounded-lg border p-3">
-      <div className="flex flex-col gap-0.5">
-        <h4 id="cli-links-title" className="text-sm font-medium">{t("connections.clis")}</h4>
-        <p className="text-muted-fg text-xs">{t("connections.clisHint")}</p>
-      </div>
-      {links.isError && <p role="alert" className="text-failed text-sm">{links.error.message}</p>}
-      {links.data && !links.data.av && <p role="alert" className="text-failed text-sm">{t("connections.noAv")}</p>}
-      <ul aria-label={t("connections.clis")} className="flex flex-col gap-1.5">
-        {(links.data?.clis ?? []).map((cli) => (
-          <li key={cli.agent} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="w-28 shrink-0">{AGENT_LABEL[cli.agent]}</span>
-            <span className={cx("text-xs", cli.linked ? "text-completed" : "text-muted-fg")}>
-              {cli.linked ? t("connections.linked") : cli.available ? t("connections.notLinked") : t("connections.cliMissing")}
-            </span>
-            <Button
-              className="ml-auto"
-              disabled={set.isPending || (!cli.available && !cli.linked) || !links.data?.av}
-              onClick={() => void toggle(cli.agent, !cli.linked)}
-            >
-              {cli.linked ? t("connections.unlink", { cli: AGENT_LABEL[cli.agent] }) : t("connections.link", { cli: AGENT_LABEL[cli.agent] })}
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
-    </section>
   );
 }
 

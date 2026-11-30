@@ -224,10 +224,14 @@ pub struct TaskReview {
 const MAX_FILES: usize = 300;
 const MAX_PATCH: usize = 256 * 1024;
 
-/// Cria a branch `av/<id>` no HEAD do repositório de `cwd` e a worktree `av-<id>` dela em `dest`.
-/// Mudanças sem commit na pasta do projeto não vão junto.
-pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree, GitError> {
-    let name = format!("av-{id}");
+/// Se dá para criar uma worktree a partir de `cwd`, sem criar nada.
+pub fn check_worktree(cwd: &Path) -> Result<(), GitError> {
+    let (repo, _) = repository(cwd)?;
+    head_commit(&repo).map(drop)
+}
+
+/// O repositório de `cwd` e a pasta de trabalho dele.
+fn repository(cwd: &Path) -> Result<(Repository, std::path::PathBuf), GitError> {
     let repo = match Repository::discover(cwd) {
         Ok(repo) => repo,
         Err(e) if e.code() == ErrorCode::NotFound => {
@@ -242,9 +246,21 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         .workdir()
         .ok_or_else(|| GitError::Invalid("o repositório não tem pasta de trabalho".into()))?
         .canonicalize()?;
-    let head = repo.head().and_then(|h| h.peel_to_commit()).map_err(|_| {
+    Ok((repo, root))
+}
+
+fn head_commit(repo: &Repository) -> Result<git2::Commit<'_>, GitError> {
+    repo.head().and_then(|h| h.peel_to_commit()).map_err(|_| {
         GitError::Invalid("o repositório ainda não tem commits; não há de onde criar a worktree".into())
-    })?;
+    })
+}
+
+/// Cria a branch `av/<id>` no HEAD do repositório de `cwd` e a worktree `av-<id>` dela em `dest`.
+/// Mudanças sem commit na pasta do projeto não vão junto.
+pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree, GitError> {
+    let name = format!("av-{id}");
+    let (repo, root) = repository(cwd)?;
+    let head = head_commit(&repo)?;
 
     let branch_name = format!("av/{id}");
     let branch = repo.branch(&branch_name, &head, false)?;

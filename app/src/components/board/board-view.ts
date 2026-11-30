@@ -5,13 +5,10 @@ import { COLUMNS, type BoardFilter, type Column } from "@/lib/board";
 import { useBoardColumn } from "@/lib/daemon";
 import { STATUS_BG } from "@/components/StatusBadge";
 
-export const COLUMN_BG: Record<Column, string> = { ...STATUS_BG, review: "bg-primary" };
+export const COLUMN_BG: Record<Column, string> = STATUS_BG;
 
 export function columnTotal(counts: TaskCounts | undefined, column: Column): number | undefined {
-  if (!counts) return undefined;
-  if (column === "review") return counts.review;
-  if (column === "completed") return counts.completed - counts.review;
-  return counts[column];
+  return counts?.[column];
 }
 
 export function useColumnLabel() {
@@ -50,6 +47,8 @@ export function useColumnQueries(filter: BoardFilter, pageSize: number) {
   const queries = {
     queued: useBoardColumn(filter, "queued", pageSize),
     running: useBoardColumn(filter, "running", pageSize),
+    waiting: useBoardColumn(filter, "waiting", pageSize),
+    blocked: useBoardColumn(filter, "blocked", pageSize),
     review: useBoardColumn(filter, "review", pageSize),
     completed: useBoardColumn(filter, "completed", pageSize),
     failed: useBoardColumn(filter, "failed", pageSize),

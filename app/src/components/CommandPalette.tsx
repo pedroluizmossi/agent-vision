@@ -29,7 +29,7 @@ import {
   SlidersHorizontalIcon,
 } from "lucide-react";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
+import { AGENT_LABEL, api, isSettled, type Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
@@ -275,7 +275,7 @@ export function CommandPalette() {
         </DialogContent>
       </Dialog>
       <TemplatesDialog />
-      <StopAllButton active={tasks.filter((task) => !task.parent_id && !isTerminal(task.status)).length} />
+      <StopAllButton active={tasks.filter((task) => !task.parent_id && !isSettled(task.status)).length} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </>
   );

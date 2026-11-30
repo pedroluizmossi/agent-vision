@@ -1,5 +1,5 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
-import type { Attachment, EventKind, Task, TaskEvent, TaskPartial } from "@/api";
+import type { Attachment, DeliveryItem, EventKind, Task, TaskEvent, TaskPartial } from "@/api";
 
 export interface TurnOutcome {
   isError: boolean;
@@ -17,6 +17,8 @@ export interface TurnMetadata {
   errors: string[];
   technical: TechnicalLine[];
   startedAt: string;
+  /** Número do turno na conversa: cada pedido ou entrega abre um. */
+  number: number;
 }
 
 /** O que a conversa guarda além das partes: o turno (resposta), os anexos (pedido) e o pedaço sendo escrito. */
@@ -27,6 +29,8 @@ export interface TranscriptMetadata {
   terminal?: boolean;
   /** Primeira mensagem depois de a conversa trocar de lugar: a tela põe um divisor antes dela. */
   section?: "terminal" | "app";
+  /** As entregas de subtarefas que abriram este turno (o daemon, não o usuário). */
+  deliveries?: DeliveryItem[];
   /** Resposta parcial do agent, mostrada no fim da mensagem até a completa chegar. */
   streaming?: { thinking: boolean; text: string };
 }
@@ -50,6 +54,7 @@ export function createTranscript() {
   let lastSeq = -1;
   let assistant: TranscriptMessage | null = null;
   let turn: TurnMetadata | null = null;
+  let turns = 0;
   let pendingWithoutId: ToolCallPart[] = [];
   let decided = false;
   let terminal = false;
@@ -64,6 +69,7 @@ export function createTranscript() {
     lastSeq = -1;
     assistant = null;
     turn = null;
+    turns = 0;
     pendingWithoutId = [];
     decided = false;
     terminal = false;
@@ -83,7 +89,7 @@ export function createTranscript() {
 
   const ensureAssistant = (e: TranscriptEvent) => {
     if (!assistant) {
-      turn = { errors: [], technical: [], startedAt: e.ts };
+      turn = { errors: [], technical: [], startedAt: e.ts, number: Math.max(1, turns) };
       assistant = { id: `a-${e.seq}`, role: "assistant", parts: [], createdAt: new Date(e.ts), metadata: { turn } };
       push(assistant);
     }
@@ -94,6 +100,7 @@ export function createTranscript() {
   const apply = (e: TranscriptEvent) => {
     switch (e.type) {
       case "user_message":
+        turns++;
         assistant = null;
         turn = null;
         pendingWithoutId = [];
@@ -105,6 +112,15 @@ export function createTranscript() {
           ...(e.attachments?.length ? { metadata: { attachments: e.attachments } } : {}),
         });
         break;
+      case "delivery": {
+        turns++;
+        assistant = null;
+        turn = null;
+        pendingWithoutId = [];
+        const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, deliveries: e.items };
+        break;
+      }
       case "terminal":
         terminal = e.open;
         assistant = null;

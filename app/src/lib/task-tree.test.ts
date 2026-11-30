@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
-import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree } from "./task-tree";
-import { taskDefaults } from "@/test/fixtures";
+import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree, childProgress, openDeliveries, treeMs } from "./task-tree";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "raiz",
@@ -68,7 +68,7 @@ describe("buildTaskTree", () => {
 describe("countStatuses e branchIds", () => {
   test("conta os estados do ramo e lista os nós com filhos", () => {
     const tree = buildTaskTree([root, a, b, a1], root);
-    expect(countStatuses(tree)).toEqual({ queued: 0, running: 1, completed: 2, failed: 1, cancelled: 0 });
+    expect(countStatuses(tree)).toEqual({ ...taskCountsDefaults, running: 1, completed: 2, failed: 1 });
     expect(branchIds(tree)).toEqual(["raiz", "a"]);
   });
 });
@@ -79,7 +79,7 @@ describe("summarizeTree", () => {
     expect(summary?.cost).toBeCloseTo(0.6);
     expect(summary?.total).toBe(3);
     expect(summary?.done).toBe(2);
-    expect(summary?.counts).toEqual({ queued: 0, running: 0, completed: 2, failed: 1, cancelled: 0 });
+    expect(summary?.counts).toEqual({ ...taskCountsDefaults, completed: 2, failed: 1 });
   });
 
   test("sem subtarefas, ou para uma subtarefa, não há resumo", () => {
@@ -100,6 +100,9 @@ describe("aggregateStatus", () => {
     expect(aggregateStatus([a, b, make("q", { status: "queued" })])).toBe("running");
     expect(aggregateStatus([a, b])).toBe("failed");
     expect(aggregateStatus([a, a1])).toBe("completed");
+    expect(aggregateStatus([a, make("v", { status: "review" })])).toBe("review");
+    expect(aggregateStatus([b, make("w", { status: "waiting" })])).toBe("waiting");
+    expect(aggregateStatus([make("w", { status: "waiting" }), make("k", { status: "blocked" })])).toBe("blocked");
     expect(aggregateStatus([a, make("c", { status: "cancelled" })])).toBe("cancelled");
   });
 });
@@ -117,4 +120,25 @@ describe("nestSubtasks", () => {
     expect(nestSubtasks([a, a1]).map((n) => [n.task.id, n.subtasks.map((t) => t.id)])).toEqual([["a", ["a1"]]]);
     expect(nestSubtasks([b, a1]).map((n) => n.task.id)).toEqual(["b", "a1"]);
   });
+});
+
+test("o andamento conta as filhas diretas que já acabaram, rodam ou esperam", () => {
+  const kid = (id: string, status: Task["status"]) => make(id, { parent_id: "mae", status });
+  const map = childProgress([kid("1", "review"), kid("2", "failed"), kid("3", "running"), kid("4", "queued"), kid("5", "waiting"), make("neta", { parent_id: "1" })]);
+  expect(map.get("mae")).toEqual({ total: 5, settled: 2, running: 1, queued: 1 });
+  expect(map.get("outra")).toBeUndefined();
+});
+
+test("o tempo da árvore vai do primeiro início ao último fim, ou até agora", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 10, 24, 0, 0, s)).toISOString();
+  const first = make("1", { status: "completed", started_at: at(0), finished_at: at(10) });
+  const second = make("2", { status: "review", started_at: at(5), finished_at: at(30) });
+  expect(treeMs([first, second], Date.parse(at(99)))).toBe(30_000);
+  expect(treeMs([first, { ...second, status: "waiting" }], Date.parse(at(99)))).toBe(99_000);
+  expect(treeMs([make("3", { status: "queued", started_at: null, finished_at: null })], 0)).toBeNull();
+});
+
+test("contam como em aberto as entregas que ainda não chegaram", () => {
+  const states = ["pending", "ready", "sending", "held", "delivered", "read", "dropped"] as const;
+  expect(openDeliveries(states.map((state) => ({ state })))).toBe(4);
 });
