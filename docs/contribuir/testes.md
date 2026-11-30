@@ -66,22 +66,27 @@ Um campo novo obrigatório num tipo gerado entra ali.
 ## Tipos do TypeScript gerados
 
 Os tipos que a API devolve saem dos tipos Rust do core pelo ts-rs: levam `#[derive(ts_rs::TS)]` e
-`#[ts(export, export_to = "core.ts")]`, e o `cargo test` grava `app/src/bindings/core.ts`
-(`TS_RS_EXPORT_DIR` em `.cargo/config.toml`). `app/src/api.ts` e `lib/sessions.ts` reexportam de lá.
-Não edite o arquivo gerado.
+`#[ts(export, export_to = "core.ts")]`, e o resultado fica em `app/src/bindings/core.ts`.
+`app/src/api.ts` e `lib/sessions.ts` reexportam de lá. Não edite o arquivo gerado.
 
 Mudou um desses tipos? Rode e commite o arquivo gerado:
 
 ```sh
-cargo test -p av-core export_bindings
+cargo bindings
 ```
+
+O comando regera o arquivo inteiro, de uma vez e só se o conteúdo mudou. O `cargo test`, com ou sem
+filtro, nunca grava ali: os testes `export_bindings_*` do ts-rs escrevem em `target/ts-rs`, e o teste
+`core_ts_em_dia` compara o commitado com uma exportação completa (`crates/core/src/core_ts.rs`).
+Duas rodadas simultâneas na mesma pasta dividem o rascunho `target/ts-rs` e podem fazer um
+`export_bindings_*` falhar; o `core.ts` não é afetado, e basta rodar de novo.
 
 Regras do ts-rs no projeto:
 
 - Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
 - `skip_serializing_if` só vira `?:` com `default` junto; sem `default`, use `#[ts(optional)]`.
 - `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
-- Só o core gera (cada crate testa num processo próprio e o export reescreve o arquivo). Os tipos do
+- Só o core gera (a exportação completa sai do binário de testes do `av-core`). Os tipos do
   daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...) seguem escritos à mão
   no `api.ts`.
 
@@ -92,6 +97,6 @@ mesma branch cancela a execução anterior.
 
 | Job | O que faz |
 | --- | --------- |
-| **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). Depois confere que `app/src/bindings` não mudou: se mudou, alguém alterou um tipo Rust sem commitar o arquivo gerado. |
+| **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). O teste `core_ts_em_dia` falha se alguém alterou um tipo Rust sem commitar o `core.ts` regerado; depois, um passo confere que os testes não mexeram em `app/src/bindings`. |
 | **App (typecheck, testes, build)** | `pnpm install --frozen-lockfile`, `pnpm build` (`tsc -b` + `vite build`) e `pnpm test`, com Node 24 e pnpm 11. Guarda o `dist` para o job seguinte. |
 | **Tauri (shell do app)** | Instala o webkit2gtk e roda `cargo clippy --locked -p agent-vision-app --all-targets` com o `dist` do job anterior (o `generate_context!` embute o frontend). |

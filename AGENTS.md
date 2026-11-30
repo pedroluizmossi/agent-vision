@@ -32,15 +32,12 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `model.rs`: tipos do domínio (`TaskSpec`, `Task`, `EventKind`, `BusMessage`, `Project`, `Preset`...),
   serializados em `snake_case`.
 - **Tipos do TypeScript gerados (ts-rs):** os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e
-  `#[ts(export, export_to = "core.ts")]`; o `cargo test` grava `app/src/bindings/core.ts`. Mudou um desses
-  tipos? Rode `cargo test -p av-core export_bindings` e commite o arquivo gerado; o CI falha se ele ficar
-  diferente. Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
+  `#[ts(export, export_to = "core.ts")]`. Mudou um desses tipos? Rode `cargo bindings`, que regera
+  `app/src/bindings/core.ts` inteiro, e commite o arquivo. O `cargo test` nunca grava ali: o teste
+  `core_ts_em_dia` (`core_ts.rs`) só compara e falha, também no CI, se o arquivo estiver desatualizado.
+  Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também; não há lista a manter.
   `skip_serializing_if` só vira `?:` com `default` junto (sem `default`, use `#[ts(optional)]`);
   `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
-  **Filtro de teste pode truncar o `core.ts`:** um que case com só parte dos `export_bindings_*` (o nome de um
-  módulo com tipos exportados, como `cli_`) regrava o arquivo incompleto, e o typecheck quebra longe dali. Depois
-  de testar o core com filtro, veja `git diff --stat app/src/bindings`; se encolheu, rode
-  `cargo test -p av-core export_bindings`.
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
   seguem à mão no `app/src/api.ts`.
 - `adapters.rs`: por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da

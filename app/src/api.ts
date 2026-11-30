@@ -2,7 +2,7 @@ import i18next from "i18next";
 import { tauri } from "@/lib/tauri";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
-// rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
+// rode `cargo bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
   Attachment,
   JournalEntry,

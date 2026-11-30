@@ -22,7 +22,7 @@ Em `crates/core/src/manager/mod.rs`, dê a ele a variável do caminho do binári
 (`AV_<NOME>_BIN`). Com ela, `Manager::with_binaries` e `env_binaries` resolvem o programa, e a aba
 **Sistema** mostra se a CLI foi encontrada.
 
-`AgentKind` é exportado para o TypeScript pelo ts-rs: rode `cargo test -p av-core export_bindings` e
+`AgentKind` é exportado para o TypeScript pelo ts-rs: rode `cargo bindings` e
 commite `app/src/bindings/core.ts` ([ADR 0003](decisoes/0003-tipos-typescript-gerados-com-ts-rs.md)).
 
 ## 2. O adapter
@@ -187,7 +187,7 @@ Rode só os testes relacionados:
 ```sh
 cargo test -p av-core adapters
 cargo test -p av-core --test manager
-cargo test -p av-core export_bindings   # depois de mudar AgentKind
+cargo bindings                         # depois de mudar AgentKind
 ```
 
 Mais sobre testes em [Testes](testes.md).
