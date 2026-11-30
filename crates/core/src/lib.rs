@@ -8,6 +8,7 @@ mod cache;
 mod catalog;
 pub mod cli_config;
 pub mod cli_link;
+pub mod cli_skill;
 pub mod comms;
 pub mod connections;
 pub mod cost;

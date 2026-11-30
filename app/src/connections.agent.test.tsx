@@ -51,9 +51,9 @@ const docs: Connection = {
 const links: CliLinks = {
   av: "/usr/local/bin/av",
   clis: [
-    { agent: "claude_code", available: true, linked: false, config: "/home/u/.claude.json" },
-    { agent: "codex", available: false, linked: false, config: "/home/u/.codex/config.toml" },
-    { agent: "omp", available: true, linked: true, command: "/usr/local/bin/av mcp", config: "/home/u/.omp/agent/mcp.json" },
+    { agent: "claude_code", available: true, linked: false, config: "/home/u/.claude.json", command_found: true, skill: "missing", skill_path: "/h/skills/agent-vision/SKILL.md" },
+    { agent: "codex", available: false, linked: false, config: "/home/u/.codex/config.toml", command_found: true, skill: "missing", skill_path: "/h/skills/agent-vision/SKILL.md" },
+    { agent: "omp", available: true, linked: true, command: "/usr/local/bin/av mcp", config: "/home/u/.omp/agent/mcp.json", command_found: true, skill: "missing", skill_path: "/h/skills/agent-vision/SKILL.md" },
   ],
 };
 const ado: ConnectionCandidate = {
@@ -100,7 +100,7 @@ test("conexões: lista, liga a CLI e importa sem o segredo", async () => {
   expect(within(dialog).getByRole("button", { name: "Ligar Codex" })).toHaveProperty("disabled", true);
   await within(dialog).findByRole("button", { name: "Ligar Claude Code" });
   const result = await agent.act({ steps: [{ ref: "Ligar Claude Code", action: "press" }] });
-  expect(result.ok).toBe(true);
+  expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(link).toHaveBeenCalledWith("claude_code", true));
   expect(await within(dialog).findByRole("button", { name: "Desligar Claude Code" })).toBeTruthy();
 
@@ -303,4 +303,45 @@ test("o uso das conexões mostra as chamadas vindas do terminal e a última cham
   expect(row.getByText("5")).toBeTruthy();
   expect(within(dialog).getByRole("columnheader", { name: "Do terminal" })).toBeTruthy();
   expect(within(dialog).getByRole("columnheader", { name: "Última chamada" })).toBeTruthy();
+});
+
+test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", async () => {
+  setupDaemon();
+  const [claude, codex] = links.clis;
+  const state: CliLinks = {
+    ...links,
+    clis: [
+      { ...claude, linked: true, command: "/x/av mcp", command_found: false, skill: "outdated" },
+      { ...codex, available: true, linked: true, skill: "foreign" },
+    ],
+  };
+  vi.spyOn(api, "cliLinks").mockResolvedValue(state);
+  vi.spyOn(api, "system").mockResolvedValue({
+    version: "0.7.0", addr: "127.0.0.1:7317", pid: 1, started_at: now, db_path: "/d/av.db", worktrees: "/d/wt", executable: "/x/av",
+    mcp_url: null, editor: null,
+    limits: { max_depth: 2, max_active: 4, max_cost: null, max_daily_cost: null, prune_days: null, retry_delay_secs: 10, max_running: null, resume_interrupted: false },
+  } as never);
+  const update = vi.spyOn(api, "setCliSkill")
+    .mockRejectedValueOnce(new Error("sem permissão na pasta"))
+    .mockResolvedValue({ ...state, clis: [{ ...state.clis[0], skill: "current" }, state.clis[1]] });
+  const relink = vi.spyOn(api, "setCliLink").mockResolvedValue(state);
+  const dialog = await openSection("Sistema");
+  const first = within(await within(dialog).findByRole("listitem", { name: "Claude Code" }));
+  expect(first.getByText("ligada, mas o programa não foi encontrado")).toBeTruthy();
+  expect(first.getByText("desatualizada")).toBeTruthy();
+  // A editada pelo usuário mostra o estado e não oferece mexer.
+  const second = within(within(dialog).getByRole("listitem", { name: "Codex" }));
+  expect(second.getByText(/não é alterada/)).toBeTruthy();
+  expect(second.queryByRole("button", { name: /skill/ })).toBeNull();
+
+  fireEvent.click(first.getByRole("button", { name: "Atualizar skill no Claude Code" }));
+  expect((await within(dialog).findByText("sem permissão na pasta")).getAttribute("role")).toBe("alert");
+  fireEvent.click(first.getByRole("button", { name: "Atualizar skill no Claude Code" }));
+  expect(await first.findByRole("button", { name: "Tirar skill do Claude Code" })).toBeTruthy();
+  expect(update).toHaveBeenLastCalledWith("claude_code", true);
+  {
+    const result = await agent.act({ steps: [{ ref: "Corrigir Claude Code", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(relink).toHaveBeenCalledWith("claude_code", true));
 });

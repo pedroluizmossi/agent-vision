@@ -194,6 +194,19 @@ configuração, mas as ferramentas dela já chegam pelo `agent_vision` do daemon
 reconhece a tarefa por uma marca que o daemon põe em toda CLI de agent, no ambiente dele ou no de qualquer
 processo acima.
 
+### A skill agent-vision
+
+O `av` traz embutida uma skill que ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os
+cuidados. Ligar uma CLI a instala em `skills/agent-vision/SKILL.md` da CLI (Claude Code, na conta principal; Codex;
+Oh My Pi), e desligar a tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza a skill.
+
+**Configurações → Sistema** e **Configurações → Conexões** mostram, por CLI, se o MCP está ligado (e se o programa
+registrado existe) e se a skill está instalada, desatualizada ou editada, com os botões de instalar e tirar. Pela
+CLI, `av mcp clis`. Uma skill editada por você, ou que seja um link simbólico, nunca é sobrescrita nem apagada. Ela
+não aparece em **Importar das CLIs**, e manda ignorá-la quem está dentro de uma tarefa.
+
+Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <pasta>/agent-vision/SKILL.md`.
+
 ## Delegar do terminal
 
 Uma CLI com MCP aberta na pasta de um projeto pode delegar tarefas ao agent-vision, sem ser um dos agents
@@ -203,6 +216,8 @@ vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mu
 - As ferramentas são as da [orquestração](orquestracao.md), sem `notify` e sem itens planejados: `list_agents`,
   `delegate`, `wait`, `result`, `send`, `cancel`, `merge` e `discard`. Quem executa é o Claude Code, o Codex
   ou o Oh My Pi.
+- `list_agents` traz os presets e, de cada agent, só o modelo padrão e a quantidade; com `agent`, a lista de
+  modelos e esforços dele.
 - As tarefas aparecem no app como tarefas comuns, com **Delegada no terminal por**, e seguem os tetos diários, a
   fila e a pausa do projeto. A sessão só alcança as que ela criou; reconectar o MCP na mesma CLI mantém isso,
   e abrir a CLI de novo começa outra sessão.

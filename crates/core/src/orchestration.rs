@@ -250,6 +250,50 @@ pedir isso. A tarefa começa sem o seu contexto, então escreva um prompt comple
 /// Parâmetros que dependem de um turno ou de um item planejado, que o terminal não tem.
 const TASK_ONLY: [&str; 2] = ["notify", "work_item"];
 
+/// O texto de cada ferramenta no terminal, onde não há tarefa pai: o de [`TOOLS`] fala de subtarefas e da
+/// autonomia de quem delega.
+fn terminal_doc(tool: &str) -> Option<&'static str> {
+    Some(match tool {
+        "list_agents" => "Lista para quem dá para delegar: os presets (agents já configurados para um papel, com a \
+            descrição de quando usar) e os agents instalados, com o modelo padrão e quantos modelos cada um tem. \
+            Passe `agent` só se precisar da lista de modelos e esforços dele.",
+        "delegate" => "Cria uma tarefa no agent-vision para outro agent e devolve o id na hora; ela roda em paralelo e \
+            aparece no app. Trabalha na pasta desta sessão e não recebe o seu contexto. Um preset decide se ela roda \
+            numa worktree git própria; sem preset, a que pode escrever roda numa. A worktree parte do último commit: \
+            mudanças sem commit não vão junto. Use `merge` para trazer o resultado.",
+        "wait" => "Espera as tarefas desta sessão terminarem e devolve o estado de cada uma. Se o tempo acabar antes, \
+            devolve o estado do momento: chame de novo para continuar esperando.",
+        "result" => "Resposta final de uma tarefa desta sessão e, se ela rodou isolada, o diff do que mudou.",
+        "send" => "Manda uma nova instrução para uma tarefa parada desta sessão, que continua a mesma conversa.",
+        "cancel" => "Cancela uma tarefa em execução desta sessão (e as que ela delegou).",
+        "merge" => "Leva o trabalho de uma tarefa isolada e parada para a pasta do projeto e encerra a worktree dela. \
+            Recusa se houver conflito com mudanças locais. Confirme com o usuário antes.",
+        "discard" => "Joga fora a worktree e a branch de uma tarefa isolada e parada. Confirme com o usuário antes.",
+        _ => return None,
+    })
+}
+
+/// O mesmo para os parâmetros.
+fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
+    Some(match (tool, param) {
+        ("delegate", "autonomy") => "read-only, edit ou full. Padrão: a do preset, no máximo edit. Nunca passa da permissão \
+            máxima do projeto; só peça full se o usuário pedir."
+            .into(),
+        ("delegate", "isolated") => "Rodar numa worktree própria. Padrão: o que o preset pede; sem preset, sim quando a \
+            tarefa pode escrever e a pasta é um repositório git."
+            .into(),
+        ("delegate", "prompt") => "Instruções completas para a tarefa.".into(),
+        ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda só \
+            leitura dentro da worktree e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
+            conferir."
+            .into(),
+        ("wait", "ids") => "Tarefas a esperar. Vazio: todas as desta sessão.".into(),
+        ("wait", "timeout_seconds") => format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS})."),
+        (_, "id") => "Id da tarefa (ou o começo dele).".into(),
+        _ => return None,
+    })
+}
+
 /// As ferramentas como o `tools/list` do terminal as devolve, com as marcas que a CLI usa para pedir
 /// aprovação.
 pub fn terminal_tools() -> Vec<Value> {
@@ -259,13 +303,21 @@ pub fn terminal_tools() -> Vec<Value> {
             let mut schema = input_schema(tool);
             if let Some(properties) = schema["properties"].as_object_mut() {
                 properties.retain(|name, _| !TASK_ONLY.contains(&name.as_str()));
-                if let Some(timeout) = properties.get_mut("timeout_seconds") {
-                    timeout["description"] = format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS}).").into();
+                for (name, property) in properties.iter_mut() {
+                    if let Some(doc) = terminal_param_doc(tool.name, name) {
+                        property["description"] = doc.into();
+                    }
+                }
+                if tool.name == "list_agents" {
+                    properties.insert("agent".into(), json!({
+                        "type": "string",
+                        "description": "claude, codex ou omp: devolve só este agent, com todos os modelos e esforços.",
+                    }));
                 }
             }
             json!({
                 "name": tool.name,
-                "description": tool.doc,
+                "description": terminal_doc(tool.name).unwrap_or(tool.doc),
                 "inputSchema": schema,
                 "annotations": {
                     "readOnlyHint": matches!(tool.name, "list_agents" | "wait" | "result"),
@@ -298,6 +350,53 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
     let child = || required("id").and_then(|id| resolve(mgr, caller, id));
 
     Ok(match name {
+        // A conversa do terminal paga o contexto: o catálogo inteiro (dezenas de modelos) só vem pedido.
+        "list_agents" if matches!(caller, Caller::Terminal(_)) => {
+            let installed = |kind: crate::model::AgentKind| mgr.resolve_binary(kind).is_some();
+            let kind = text("agent").map(str::parse::<crate::model::AgentKind>).transpose().map_err(ManagerError::Invalid)?;
+            if let Some(kind) = kind {
+                if !installed(kind) {
+                    return Err(ManagerError::Invalid(format!("a CLI do {} não está instalada", kind.label())));
+                }
+                let models: Vec<Value> = mgr
+                    .cached_models(kind)
+                    .into_iter()
+                    .map(|m| json!({ "id": m.id, "name": m.name, "default": m.default, "efforts": m.efforts }))
+                    .collect();
+                let note = models.is_empty().then_some("o catálogo deste agent ainda não foi consultado");
+                return Ok(json!({ "agent": kind.as_str(), "models": models, "note": note }).to_string());
+            }
+            let presets: Vec<Value> = mgr
+                .presets()?
+                .into_iter()
+                .map(|p| {
+                    json!({
+                        "preset": p.name,
+                        "when_to_use": p.description,
+                        "agent": p.agent.as_str(),
+                        "autonomy": p.autonomy,
+                        "isolated": p.isolated,
+                        "installed": installed(p.agent),
+                    })
+                })
+                .collect();
+            let agents: Vec<Value> = mgr
+                .agents()
+                .into_iter()
+                .filter(|a| a.available)
+                .map(|a| {
+                    let models = mgr.cached_models(a.kind);
+                    json!({
+                        "agent": a.kind.as_str(),
+                        "label": a.label,
+                        "default_model": models.iter().find(|m| m.default).map(|m| &m.id),
+                        // Vazio é "ainda não consultado", não "sem modelos".
+                        "models": (!models.is_empty()).then_some(models.len()),
+                    })
+                })
+                .collect();
+            json!({ "presets": presets, "agents": agents, "note": "Passe `agent` para ver os modelos de um deles. `models` nulo: catálogo ainda não consultado." }).to_string()
+        }
         "list_agents" => {
             let agents: Vec<Value> = mgr
                 .agents()
@@ -316,7 +415,7 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                 .collect();
             let allowed = match caller {
                 Caller::Task(id) => mgr.delegable_presets(&mgr.get_task(id)?)?,
-                Caller::Terminal(_) => mgr.presets()?,
+                Caller::Terminal(_) => unreachable!("tratado acima"),
             };
             let presets: Vec<Value> = allowed
                 .into_iter()
@@ -601,6 +700,20 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, page).unwrap();
         }
+    }
+
+    #[test]
+    fn terminal_descreve_as_ferramentas_sem_falar_de_tarefa_pai() {
+        for tool in terminal_tools() {
+            let name = tool["name"].as_str().unwrap();
+            assert!(terminal_doc(name).is_some(), "{name} sem texto do terminal");
+            let text = tool.to_string();
+            for wrong in ["ubtarefa", "ou a sua", "notify", "work_item", "coordena"] {
+                assert!(!text.contains(wrong), "{name}: {wrong}");
+            }
+        }
+        // As tarefas seguem com o texto delas.
+        assert!(TOOLS.iter().find(|t| t.name == "list_agents").unwrap().params.is_empty());
     }
 
     #[test]

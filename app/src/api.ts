@@ -1293,6 +1293,9 @@ export const api = {
   cliLinks: () => request<CliLinks>("/hub/clis"),
   setCliLink: (agent: AgentKind, on: boolean) =>
     request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),
+  /** Instala, atualiza ou tira a skill do agent-vision na CLI, sem mexer no MCP. */
+  setCliSkill: (agent: AgentKind, on: boolean) =>
+    request<CliLinks>(`/hub/clis/${agent}/skill`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
   plugins: () => request<PluginInfo[]>("/plugins"),

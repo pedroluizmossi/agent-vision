@@ -440,8 +440,10 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 | GET | `/api/hub/status?cwd=` | O que uma sessão do terminal na pasta recebe: `{project, tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. |
 | GET | `/api/hub/delegation` | A autonomia máxima que os terminais podem delegar em cada projeto: `{<id do projeto>: "read_only"\|"edit"\|"full"\|null}`; `null` é desligada. Sem escolha, `full`. |
 | PUT | `/api/hub/delegation/{project}` | `{"autonomy": "read_only"\|"edit"\|"full"\|null}`: muda a autonomia máxima, ou desliga com `null`. Responde como o GET. Ver [Delegar do terminal](../guias/conexoes.md#delegar-do-terminal). |
-| GET | `/api/hub/clis` | Se cada CLI está ligada ao agent-vision: `{av, clis: [{agent, available, linked, command?, config}]}`. `av` é o binário que as CLIs vão abrir. |
+| GET | `/api/hub/clis` | Se cada CLI está ligada ao agent-vision: `{av, clis: [{agent, available, linked, command?, command_found, config, skill, skill_path}]}`. `skill`: `missing`, `current`, `outdated` ou `foreign` (editada, de outra origem ou um link). `av` é o binário que as CLIs vão abrir. |
 | POST | `/api/hub/clis/{agent}` | Liga a CLI (`claude_code`, `codex` ou `omp`): registra `av mcp` como o servidor `agent-vision`. Responde como o GET; 400 sem o `av` no PATH do daemon. |
+| POST | `/api/hub/clis/{agent}/skill` | Instala ou atualiza só a skill `agent-vision` na CLI. Recusa uma cópia editada. Responde como o GET. |
+| DELETE | `/api/hub/clis/{agent}/skill` | Tira a skill, se não foi editada. |
 | DELETE | `/api/hub/clis/{agent}` | Tira o servidor `agent-vision` da CLI. |
 | GET | `/api/tasks/{id}/tools` | As ferramentas que a tarefa recebe agora pelo MCP do daemon e o que ficou de fora, com o motivo: `{tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. Monta o catálogo de verdade (pode subir um servidor stdio). |
 

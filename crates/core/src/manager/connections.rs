@@ -243,6 +243,21 @@ impl Manager {
             crate::cli_link::unlink(agent, &places, program.as_deref())
         };
         done.map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
+        // A skill acompanha a ligação. Uma editada pelo usuário fica, e o estado devolvido mostra isso.
+        if let Err(e) = Self::apply_cli_skill(&places, agent, on) {
+            tracing::warn!("skill do agent-vision em {}: {e:#}", agent.label());
+        }
+        self.cli_links()
+    }
+
+    fn apply_cli_skill(places: &crate::cli_link::Places, agent: crate::model::AgentKind, on: bool) -> anyhow::Result<()> {
+        let dir = places.skills(agent);
+        if on { crate::cli_skill::install(dir) } else { crate::cli_skill::uninstall(dir) }
+    }
+
+    /// Instala (ou atualiza) ou tira só a skill, sem mexer no MCP da CLI.
+    pub fn set_cli_skill(&self, agent: crate::model::AgentKind, on: bool) -> Result<Vec<crate::cli_link::CliLink>> {
+        Self::apply_cli_skill(&self.link_places()?, agent, on).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
         self.cli_links()
     }
 

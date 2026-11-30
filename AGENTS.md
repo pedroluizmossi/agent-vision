@@ -71,6 +71,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
   `mcp add` da própria CLI, e no Oh My Pi pelo `mcp.json` com backup.
+- `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
+  cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
 - `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com
   o filtro de segredos (`redact`), e confere o resumo do modelo (`Summary::sanitize`); **não chama modelo**.
   Mudou o formato de log de uma CLI? Ajuste o `Builder` com teste.

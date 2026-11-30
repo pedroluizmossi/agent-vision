@@ -4246,6 +4246,16 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
         args
     };
     let id = |text: String| serde_json::from_str::<serde_json::Value>(&text).unwrap()["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    // A lista curta não traz o catálogo de modelos; ele só vem pedido, por agent.
+    let list = |args: serde_json::Value| {
+        let (mgr, one) = (mgr.clone(), one.clone());
+        async move { call_from_terminal(&mgr, &one, "list_agents", &args).await }
+    };
+    let short: serde_json::Value = serde_json::from_str(&list(serde_json::json!({})).await.unwrap()).unwrap();
+    assert!(short["agents"][0]["models"].is_null() && short["presets"].as_array().is_some_and(|p| !p.is_empty()));
+    let models: serde_json::Value = serde_json::from_str(&list(serde_json::json!({ "agent": "claude" })).await.unwrap()).unwrap();
+    assert!(models["models"].is_array() && models["presets"].is_null());
+    assert!(list(serde_json::json!({ "agent": "outro" })).await.is_err());
     // Pedir `full` com o teto em `edit` não passa; a tarefa é de topo e guarda de onde saiu.
     let first = id(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "autonomy": "full" }))).await.unwrap());
     let task = mgr.get_task(first).unwrap();

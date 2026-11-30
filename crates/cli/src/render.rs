@@ -335,7 +335,15 @@ pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
                 (true, false) => "não ligada (av mcp install)".to_owned(),
                 (false, false) => "CLI não encontrada".to_owned(),
             };
-            format!("{:<12} {state}\n", l.agent.label())
+            use av_core::cli_skill::SkillState;
+            let skill = match l.skill {
+                SkillState::Missing => "não instalada (av mcp install)",
+                SkillState::Current => "instalada",
+                SkillState::Outdated => "desatualizada (av mcp install)",
+                SkillState::Foreign => "editada ou de outra origem (o agent-vision não mexe)",
+            };
+            let lost = if l.linked && !l.command_found { ", programa não encontrado (av mcp install)" } else { "" };
+            format!("{:<12} {state}{lost}\n{:<12} skill: {skill}\n", l.agent.label(), "")
         })
         .collect()
 }

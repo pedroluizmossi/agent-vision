@@ -580,6 +580,11 @@ impl Client {
         decode(resp).await
     }
 
+    pub async fn install_cli_skill(&self, agent: av_core::AgentKind) -> anyhow::Result<serde_json::Value> {
+        let url = format!("{}/hub/clis/{}/skill", self.base, agent.as_str());
+        decode(self.http().post(url).send().await.map_err(|e| self.connect_error(e))?).await
+    }
+
     pub async fn tokens(&self) -> anyhow::Result<Vec<av_core::store::ApiToken>> {
         self.get("/tokens").await
     }

@@ -31,6 +31,9 @@ Codex e o Oh My Pi. Nenhuma precisa de adapter.
   processos acima. Antes valia o `AV_MCP_TOKEN`, que uma tarefa só leitura sem ferramentas não recebe: ela
   alcançaria estas ferramentas e delegaria com mais autonomia que a própria.
 
+- **O `av` traz a skill `agent-vision`** (`cli_skill.rs`), instalada nas CLIs junto da ligação e só a pedido. É
+  orientação: as regras que precisam valer ficam no daemon e no texto das ferramentas.
+
 ## Consequências
 
 - **O teto evita acidente; não é isolamento.** Uma CLI com shell, rodando como o usuário, lê o token mestre e

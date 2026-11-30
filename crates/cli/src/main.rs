@@ -388,7 +388,8 @@ enum McpAction {
         cwd: Option<std::path::PathBuf>,
     },
     /// Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex
-    /// pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup). Sem agent: as três que existirem.
+    /// pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup) e instala a skill. Numa já ligada, só
+    /// instala ou atualiza a skill. Sem agent: as três que existirem.
     Install {
         /// claude_code, codex ou omp.
         agents: Vec<String>,
@@ -398,8 +399,10 @@ enum McpAction {
         /// claude_code, codex ou omp.
         agents: Vec<String>,
     },
-    /// Mostra se cada CLI está ligada ao agent-vision.
+    /// Mostra se cada CLI está ligada ao agent-vision e se a skill dele está instalada.
     Clis,
+    /// Imprime a skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
+    Skill,
 }
 
 #[derive(Subcommand)]
@@ -1219,6 +1222,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::hub_status_text(&status));
             }
         }
+        Command::Mcp { action: Some(McpAction::Skill) } => print!("{}", av_core::cli_skill::text()),
         Command::Mcp { action: Some(McpAction::Clis) } => {
             client.ensure_daemon().await?;
             let links = client.cli_links().await?;
@@ -1238,13 +1242,16 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             client.ensure_daemon().await?;
             let current: Vec<av_core::cli_link::CliLink> = serde_json::from_value(client.cli_links().await?["clis"].clone())?;
             let targets: Vec<AgentKind> = if agents.is_empty() {
-                current.iter().filter(|l| l.available && l.linked != on).map(|l| l.agent).collect()
+                current.iter().filter(|l| if on { l.available } else { l.linked || l.skill != av_core::cli_skill::SkillState::Missing }).map(|l| l.agent).collect()
             } else {
                 agents.iter().map(|a| a.parse::<AgentKind>().map_err(|e| anyhow::anyhow!("{e}"))).collect::<anyhow::Result<_>>()?
             };
             let mut last = None;
             for agent in targets {
-                match client.set_cli_link(agent, on).await {
+                // Já ligada, com o programa no lugar: só a skill, sem mexer na configuração da CLI.
+                let ready = on && current.iter().any(|l| l.agent == agent && l.linked && l.command_found);
+                let done = if ready { client.install_cli_skill(agent).await } else { client.set_cli_link(agent, on).await };
+                match done {
                     Ok(links) => {
                         eprintln!("{}: {}", agent.label(), if on { "ligado" } else { "desligado" });
                         last = Some(links);

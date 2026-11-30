@@ -278,7 +278,15 @@ command?: string | null,
 /**
  * Onde a configuração fica.
  */
-config: string, };
+config: string, 
+/**
+ * O programa registrado existe (um `av` movido ou apagado deixa a CLI sem as ferramentas).
+ */
+command_found: boolean, 
+/**
+ * A skill que ensina a usar o agent-vision (`cli_skill.rs`) e onde ela fica.
+ */
+skill: SkillState, skill_path: string, };
 
 /**
  * Situação da CLI de um serviço.
@@ -1416,6 +1424,8 @@ path: string,
  * [`tree_hash`] da cópia logo depois de importar.
  */
 hash: string, imported_at: string, };
+
+export type SkillState = "missing" | "current" | "outdated" | "foreign";
 
 /**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com

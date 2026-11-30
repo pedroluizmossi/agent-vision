@@ -35,6 +35,11 @@ pub struct CliLink {
     pub command: Option<String>,
     /// Onde a configuração fica.
     pub config: String,
+    /// O programa registrado existe (um `av` movido ou apagado deixa a CLI sem as ferramentas).
+    pub command_found: bool,
+    /// A skill que ensina a usar o agent-vision (`cli_skill.rs`) e onde ela fica.
+    pub skill: crate::cli_skill::SkillState,
+    pub skill_path: String,
 }
 
 /// Onde ficam as configurações.
@@ -44,6 +49,9 @@ pub struct Places {
     pub claude_json: PathBuf,
     pub codex_config: PathBuf,
     pub omp_mcp: PathBuf,
+    pub claude_skills: PathBuf,
+    pub codex_skills: PathBuf,
+    pub omp_skills: PathBuf,
 }
 
 impl Places {
@@ -54,7 +62,23 @@ impl Places {
             Some(dir) if dir != home.join(".claude") => dir.join(".claude.json"),
             _ => home.join(".claude.json"),
         };
-        Self { claude_json, codex_config: codex_home.join("config.toml"), omp_mcp: omp_home.join("mcp.json") }
+        Self {
+            claude_json,
+            codex_config: codex_home.join("config.toml"),
+            omp_mcp: omp_home.join("mcp.json"),
+            claude_skills: claude_primary.map_or_else(|| home.join(".claude"), Path::to_path_buf).join("skills"),
+            codex_skills: codex_home.join("skills"),
+            omp_skills: omp_home.join("skills"),
+        }
+    }
+
+    /// A pasta de skills da CLI.
+    pub fn skills(&self, agent: AgentKind) -> &Path {
+        match agent {
+            AgentKind::ClaudeCode => &self.claude_skills,
+            AgentKind::Codex => &self.codex_skills,
+            AgentKind::Omp => &self.omp_skills,
+        }
     }
 }
 
@@ -62,6 +86,11 @@ fn describe(command: &Value, args: &Value) -> Option<String> {
     let command = command.as_str()?;
     let args: Vec<&str> = args.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     Some(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" "))
+}
+
+/// O programa existe: pelo caminho, ou no PATH.
+fn found(entry: Option<&Value>) -> bool {
+    entry.and_then(|v| v["command"].as_str()).is_some_and(|c| which::which(c).is_ok())
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -76,6 +105,9 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
         .and_then(|text| text.parse::<toml::Table>().ok())
         .and_then(|doc| doc.get("mcp_servers")?.get(SERVER_NAME).cloned());
     let omp = read_json(&places.omp_mcp).map(|doc| doc["mcpServers"][SERVER_NAME].clone()).filter(|v| !v.is_null());
+    let codex_json = codex.as_ref().and_then(|v| serde_json::to_value(v).ok());
+    let skill = |agent| crate::cli_skill::state(places.skills(agent));
+    let skill_path = |agent| crate::cli_skill::file(places.skills(agent)).display().to_string();
     vec![
         CliLink {
             agent: AgentKind::ClaudeCode,
@@ -83,6 +115,9 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
             linked: claude.is_some(),
             command: claude.as_ref().and_then(|v| describe(&v["command"], &v["args"])),
             config: places.claude_json.display().to_string(),
+            command_found: found(claude.as_ref()),
+            skill: skill(AgentKind::ClaudeCode),
+            skill_path: skill_path(AgentKind::ClaudeCode),
         },
         CliLink {
             agent: AgentKind::Codex,
@@ -93,6 +128,9 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
                 describe(&as_json["command"], &as_json["args"])
             }),
             config: places.codex_config.display().to_string(),
+            command_found: found(codex_json.as_ref()),
+            skill: skill(AgentKind::Codex),
+            skill_path: skill_path(AgentKind::Codex),
         },
         CliLink {
             agent: AgentKind::Omp,
@@ -100,6 +138,9 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
             linked: omp.is_some(),
             command: omp.as_ref().and_then(|v| describe(&v["command"], &v["args"])),
             config: places.omp_mcp.display().to_string(),
+            command_found: found(omp.as_ref()),
+            skill: skill(AgentKind::Omp),
+            skill_path: skill_path(AgentKind::Omp),
         },
     ]
 }
@@ -202,6 +243,9 @@ mod tests {
             claude_json: dir.path().join(".claude.json"),
             codex_config: dir.path().join("codex/config.toml"),
             omp_mcp: dir.path().join("omp/mcp.json"),
+            claude_skills: dir.path().join("skills/claude"),
+            codex_skills: dir.path().join("skills/codex"),
+            omp_skills: dir.path().join("skills/omp"),
         };
         let claude = fake_cli(dir.path(), "claude");
         let codex = fake_cli(dir.path(), "codex");
@@ -226,6 +270,10 @@ mod tests {
         assert!(found[0].linked && found[0].command.as_deref() == Some("/usr/local/bin/av mcp"));
         assert!(!found[1].available && !found[1].linked);
         assert!(found[2].linked);
+        assert!(!found[0].command_found, "o av registrado não existe aqui");
+        assert_eq!(found[0].skill, crate::cli_skill::SkillState::Missing);
+        crate::cli_skill::install(places.skills(AgentKind::Codex)).unwrap();
+        assert_eq!(status(&places, &|_| None)[1].skill, crate::cli_skill::SkillState::Current);
 
         unlink(AgentKind::Omp, &places, None).unwrap();
         assert!(read_json(&places.omp_mcp).unwrap()["mcpServers"].get("agent-vision").is_none());

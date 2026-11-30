@@ -704,7 +704,7 @@ Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem
 av mcp [subcomando]
 ```
 
-Subcomandos: `av mcp status`, `av mcp install`, `av mcp uninstall`, `av mcp clis`.
+Subcomandos: `av mcp status`, `av mcp install`, `av mcp uninstall`, `av mcp clis`, `av mcp skill`.
 
 ### `av mcp status`
 
@@ -720,7 +720,7 @@ av mcp status [opções]
 
 ### `av mcp install`
 
-Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup). Sem agent: as três que existirem.
+Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup) e instala a skill. Numa já ligada, só instala ou atualiza a skill. Sem agent: as três que existirem.
 
 ```sh
 av mcp install [AGENTS]...
@@ -744,10 +744,18 @@ av mcp uninstall [AGENTS]...
 
 ### `av mcp clis`
 
-Mostra se cada CLI está ligada ao agent-vision.
+Mostra se cada CLI está ligada ao agent-vision e se a skill dele está instalada.
 
 ```sh
 av mcp clis
+```
+
+### `av mcp skill`
+
+Imprime a skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
+
+```sh
+av mcp skill
 ```
 
 ### `av connections`
