@@ -1,7 +1,7 @@
 # Autonomia
 
 O que cada nível de `--autonomy` libera em cada CLI, e como a função e as instruções chegam a ela. As
-opções saem de `build_invocation` em `crates/core/src/adapters.rs`.
+opções saem de `build_invocation` em `crates/core/src/adapters/`.
 
 ## Níveis por CLI
 

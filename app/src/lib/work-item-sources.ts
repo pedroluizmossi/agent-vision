@@ -15,7 +15,7 @@ interface BuiltinPresentation {
   label: string;
   /** Ação de comentar na origem. */
   comment: string;
-  /** Título do board ao lado do quadro. */
+  /** Título do board da fonte no painel da sprint. */
   board: string;
 }
 
@@ -63,7 +63,7 @@ export function sourceCommentLabel(t: TFunction, provider: IntegrationProvider) 
   return known ? t(known.comment) : t("sourceComment.open.other");
 }
 
-/** Título do board de itens ao lado do quadro. */
+/** Título do board da fonte no painel da sprint do quadro. */
 export function sourceBoardTitle(t: TFunction, provider: IntegrationProvider, info?: Pick<IntegrationInfo, "name"> | null) {
   const known = builtin(provider);
   return known ? t(known.board) : t("itemsBoard.title.other", { name: sourceName(t, provider, info) });
@@ -73,6 +73,60 @@ export function sourceBoardTitle(t: TFunction, provider: IntegrationProvider, in
 export function itemNumber(provider: IntegrationProvider, id: string, kind?: string | null) {
   if (provider === "azure_devops" && kind) return `${kind} ${id}`;
   return isBuiltinProvider(provider) ? `#${id}` : id;
+}
+
+/** Um item reconhecido no endereço: a fonte, o número e onde ele mora (organização ou repositório). */
+export interface ItemLink {
+  provider: BuiltinProvider;
+  id: string;
+  home: string;
+}
+
+function parseUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw.trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Onde os itens do endereço moram: no Azure DevOps a organização (os números são dela), no GitHub o repositório. */
+export function itemHome(provider: IntegrationProvider, raw: string): string | null {
+  const url = parseUrl(raw);
+  if (!url) return null;
+  const host = url.host.toLowerCase();
+  const [first, second] = url.pathname.split("/").filter(Boolean);
+  if (provider === "azure_devops") {
+    if (host.endsWith(".visualstudio.com")) return `azure/${host.slice(0, -".visualstudio.com".length)}`;
+    return host === "dev.azure.com" && first ? `azure/${first.toLowerCase()}` : null;
+  }
+  if (provider === "github") return first && second ? `${host}/${first}/${second}`.toLowerCase() : null;
+  return null;
+}
+
+/** O item de um link do Azure DevOps (`/_workitems/edit/1`, ou um board com `?workitem=1`) ou de uma issue. */
+export function parseItemLink(raw: string): ItemLink | null {
+  const url = parseUrl(raw);
+  if (!url) return null;
+  const azure = itemHome("azure_devops", raw);
+  if (azure) {
+    const id = /\/_workitems\/edit\/(\d+)/.exec(url.pathname)?.[1] ?? /^\d+$/.exec(url.searchParams.get("workitem") ?? "")?.[0];
+    return id ? { provider: "azure_devops", id, home: azure } : null;
+  }
+  const id = /^\/[^/]+\/[^/]+\/issues\/(\d+)\/?$/.exec(url.pathname)?.[1];
+  const home = itemHome("github", raw);
+  return id && home ? { provider: "github", id, home } : null;
+}
+
+/** A fonte do projeto em que o link mora; `null` se for de outra organização ou repositório. */
+export function sourceOfLink<T extends Pick<IntegrationInfo, "provider" | "url">>(link: ItemLink, sources: readonly T[]): T | null {
+  return sources.find((s) => s.provider === link.provider && itemHome(s.provider, s.url) === link.home) ?? null;
+}
+
+/** Como a fonte mostra o comentário publicado: o Azure DevOps recebe texto puro; as de plugin, não há como saber. */
+export function commentFormat(provider: IntegrationProvider): "markdown" | "plain" {
+  return provider === "github" ? "markdown" : "plain";
 }
 
 /**

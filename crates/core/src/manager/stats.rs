@@ -83,6 +83,24 @@ impl Manager {
         })
     }
 
+    /// Saúde do projeto nos últimos `days` dias (contando hoje) e nos `days` anteriores, no fuso do cliente.
+    /// Uma pasta é do projeto mais específico que a contém.
+    pub fn project_health(&self, id: Uuid, days: u32, tz_offset_minutes: i32, cost: crate::health::HealthCost) -> Result<crate::health::ProjectHealth> {
+        let projects = self.projects()?;
+        if !projects.iter().any(|p| p.id == id) {
+            return Err(ManagerError::ProjectNotFound(id));
+        }
+        let own = |cwd: &str| super::projects::project_of(&projects, cwd).is_some_and(|p| p.id == id);
+        let days = days.clamp(1, 183);
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        let mut rows = self.usage(days * 2, tz)?;
+        rows.retain(|row| own(&row.cwd));
+        let mut tasks = self.inner.store.tasks_created_since(usage_since(days * 2, tz))?;
+        tasks.retain(|task| own(&task.spec.cwd));
+        let today = (Utc::now() + chrono::Duration::minutes(tz.into())).date_naive();
+        Ok(crate::health::summarize(&rows, tasks, days, today, tz, cost))
+    }
+
     pub fn durable_usage(&self, filter: &crate::store::HistoryFilter) -> Result<Vec<UsageRow>> {
         Ok(self.inner.store.durable_usage(filter)?)
     }

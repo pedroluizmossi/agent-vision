@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 import { AGENT_LABEL, succeeded, type Project, type Task } from "@/api";
 import { money } from "@/lib/format";
-import { projectOf } from "@/lib/usage";
+import { projectOf } from "@/lib/projects";
 import { taskTitle } from "@/lib/task-actions";
 
 export const SUMMARY_PERIODS = ["today", "yesterday", "week"] as const;

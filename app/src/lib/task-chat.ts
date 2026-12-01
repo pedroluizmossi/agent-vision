@@ -36,6 +36,28 @@ export function effortChoices(
   return current && !efforts.includes(current) ? [...efforts, current] : efforts;
 }
 
+const slug = (text: string) =>
+  text.toLowerCase().replace(/\[.*\]$/, "").replace(/^.*\//, "").replace(/[^a-z0-9]+/g, "-").replace(/-\d{8}$/, "").replace(/^-|-$/g, "");
+
+/**
+ * Se quem respondeu é o modelo escolhido (`null`: o padrão da CLI). O escolhido pode ser um apelido
+ * ("sonnet") e a resposta vir com o id completo: quem os liga é o nome no catálogo ("Sonnet 5.5").
+ */
+export function answeredAsChosen(
+  catalog: ReadonlyArray<{ id: string; name: string; default: boolean }>,
+  chosen: string | null,
+  used: string,
+): boolean {
+  const target = chosen ? catalog.find((m) => m.id === chosen) : catalog.find((m) => m.default);
+  const id = chosen || target?.id;
+  if (!id) return false;
+  const answer = slug(used);
+  if (answer === slug(id)) return true;
+  if (target) return answer.endsWith(`-${slug(target.name)}`) || answer === slug(target.name);
+  // Sem catálogo, só um apelido sem versão pode casar com uma parte do id.
+  return !/\d/.test(id) && answer.split("-").includes(slug(id));
+}
+
 /** O último pedido do usuário, para repeti-lo depois de um turno que não concluiu. */
 export interface LastRequest {
   text: string;

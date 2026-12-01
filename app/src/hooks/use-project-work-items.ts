@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import type { IntegrationProvider } from "@/api";
+import { useQuery } from "@tanstack/react-query";
+import { api, type IntegrationProvider } from "@/api";
 import { useProjectIntegrations, useSourceTasks, useWorkItems, type WorkItemFilters } from "@/lib/daemon";
 import { summarizeSourceTasks, type WorkItemsView } from "@/lib/work-items";
 
-/** Fonte, itens abertos e as tarefas de cada item, para o projeto e os filtros dados. */
+/** Fonte, itens abertos, a ordem das colunas na fonte (vazia sem ela) e as tarefas de cada item, para o projeto e os filtros dados. */
 export function useProjectWorkItems(projectId: string | null, view: WorkItemsView, q = "") {
   const sources = useProjectIntegrations(projectId ?? undefined);
   const source = sources.data?.find((s) => s.provider === view.provider) ?? sources.data?.[0];
@@ -14,7 +15,14 @@ export function useProjectWorkItems(projectId: string | null, view: WorkItemsVie
   const items = useWorkItems(projectId ?? "", provider, q, ready, filters);
   const list = useMemo(() => items.data ?? [], [items.data]);
   const ids = useMemo(() => list.map((item) => item.id), [list]);
-  const tasks = useSourceTasks(projectId ?? "", provider, ids);
-  const summaries = useMemo(() => summarizeSourceTasks(tasks.data ?? []), [tasks.data]);
-  return { sources, source, provider, filters, ready, items, list, summaries };
+  const tasks = useSourceTasks(projectId ?? "", source, ids);
+  const summaries = useMemo(() => summarizeSourceTasks(tasks.data ?? [], source), [tasks.data, source]);
+  const columns = useQuery({
+    queryKey: ["work-item-columns", projectId, provider],
+    queryFn: () => api.workItemColumns(projectId!, provider),
+    enabled: ready,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  return { sources, source, provider, filters, ready, items, list, summaries, tasksFailed: tasks.isError, columns: columns.data };
 }

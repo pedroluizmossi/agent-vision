@@ -28,10 +28,12 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/wait", post(wait_tasks))
         .route("/api/tasks/activity", get(task_activity))
         .route("/api/worktrees", get(worktrees))
+        .route("/api/worktrees/checks", get(worktree_checks))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
         .route("/api/tasks/{id}/meta", put(set_meta))
+        .route("/api/tasks/{id}/close", post(close_task))
         .route("/api/tasks/{id}/promote", post(promote_chat))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
@@ -87,6 +89,10 @@ struct FilterQuery {
     source: Option<String>,
     /// Ids dos itens de origem, separados por vírgula (até [`SOURCE_IDS`]).
     source_ids: Option<String>,
+    /// Endereço da fonte: só os itens que moram ali, em qualquer projeto.
+    source_home: Option<String>,
+    /// `true`: também as tarefas que citam o item como referência.
+    source_related: Option<String>,
 }
 
 /// Quantos itens de origem um filtro aceita (a janela Work Items pede os da lista de uma vez).
@@ -124,14 +130,22 @@ impl FilterQuery {
                 .map(|r| r.parse::<bool>().map_err(|_| invalid("roots", &r)))
                 .transpose()?,
             source: match (parse(self.source), parse(self.source_ids)) {
-                (None, None) => None,
+                (None, None) if self.source_home.is_none() && self.source_related.is_none() => None,
                 (Some(provider), Some(ids)) => {
                     let ids: Vec<String> =
                         ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();
                     if ids.is_empty() || ids.len() > SOURCE_IDS {
                         return Err(invalid("source_ids", &ids.len().to_string()));
                     }
-                    Some(SourceFilter { provider: provider.parse().map_err(ManagerError::Invalid)?, ids })
+                    Some(SourceFilter {
+                        provider: provider.parse().map_err(ManagerError::Invalid)?,
+                        ids,
+                        home: parse(self.source_home),
+                        related: parse(self.source_related)
+                            .map(|r| r.parse::<bool>().map_err(|_| invalid("source_related", &r)))
+                            .transpose()?
+                            .unwrap_or(false),
+                    })
                 }
                 _ => return Err(ManagerError::Invalid("source e source_ids vão juntos".into())),
             },
@@ -277,6 +291,10 @@ async fn worktrees(State(s): State<AppState>) -> Response {
     respond(s.manager.worktree_report().await)
 }
 
+async fn worktree_checks(State(s): State<AppState>) -> Response {
+    respond(s.manager.worktree_checks().await)
+}
+
 #[derive(Deserialize)]
 struct PruneBody {
     days: u32,
@@ -302,6 +320,16 @@ struct AnnotateBody {
     labels: Option<Vec<String>>,
     /// Nome da tarefa; vazio volta a usar a primeira linha do pedido.
     title: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CloseBody {
+    closed: bool,
+}
+
+/// Conclui (`closed: true`) ou reabre a tarefa, sem mudar o estado dela.
+async fn close_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<CloseBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_closed(id, body.closed)).await)
 }
 
 /// Transforma um chat do painel numa tarefa comum (aparece no quadro e nas listas).
@@ -824,7 +852,9 @@ mod tests {
         let filter = source(Some("azure_devops"), Some("345, 346,,")).unwrap();
         assert_eq!(
             filter.source,
-            Some(SourceFilter { provider: Provider::AzureDevops.id(), ids: vec!["345".into(), "346".into()] })
+            Some(SourceFilter {
+                provider: Provider::AzureDevops.id(), ids: vec!["345".into(), "346".into()], home: None, related: false,
+            })
         );
         assert_eq!(source(None, None).unwrap().source, None);
         assert!(source(Some("azure_devops"), None).is_err());
@@ -834,6 +864,17 @@ mod tests {
         assert!(source(Some("github"), Some(",")).is_err());
         let many = (0..=SOURCE_IDS).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
         assert!(source(Some("github"), Some(&many)).is_err());
+        let with = |ids: Option<&str>, related: &str| {
+            FilterQuery {
+                source: ids.map(|_| "github".into()), source_ids: ids.map(Into::into), source_related: Some(related.into()),
+                source_home: Some("https://github.com/dono/app".into()), ..FilterQuery::default()
+            }
+            .parse()
+        };
+        let found = with(Some("1"), "true").unwrap().source.unwrap();
+        assert_eq!((found.home.as_deref(), found.related), (Some("https://github.com/dono/app"), true));
+        assert!(with(Some("1"), "sim").is_err());
+        assert!(with(None, "true").is_err());
     }
 
     /// Daemon com um projeto cadastrado e uma CLI que nunca roda (as tarefas ficam agendadas).

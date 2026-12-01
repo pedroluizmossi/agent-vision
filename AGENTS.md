@@ -40,13 +40,15 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
   seguem à mão no `app/src/api.ts`.
-- `adapters.rs`: por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
+- `adapters/`: um arquivo por CLI, atrás do trait `Adapter` (regras no `//!` de `mod.rs`): o que é particular de um
+  provider fica nele, e `Runner`, banco e app não perguntam qual é. Medida acumulada na sessão sai marcada em
+  `Result.cumulative` e o `Runner` desconta pela `Task.meter`. Por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
   CLI em `EventKind`), com testes de linhas JSONL reais no fim do arquivo.
 - `manager/`: o `Manager`, um `impl Manager` por assunto; as regras das tarefas estão no `//!` de
   `manager/mod.rs`. Invariantes:
   - **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
     nunca muda tarefas existentes.
-  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`) são gravados só por `Store::update_task`;
+  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `commented_at`, `closed_at`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
   - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (CLI fechada) e `is_settled`
@@ -59,6 +61,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
   `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`**, senão
   a tarefa alcança estas ferramentas pelo MCP do usuário.
+- `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
+  em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
+- `health.rs`: saúde do projeto, pura, com o período inteiro.
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
@@ -88,7 +93,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório e os agents editam essas pastas.
 - `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
-  tokens. O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
+  tokens. O HTML dos itens vira Markdown em `html_markdown.rs` (texto escapado, tempo linear, sem recursão), e imagem
+  só sai se estiver no texto do item: anexo por `Integration::image`, de fora por `remote_image.rs` do daemon (nunca
+  afrouxe a checagem de endereço público: a URL é de quem escreveu o item). No app,
+  `WorkItemMarkdown` mostra esse texto. O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
   `ExternalSources`, e o que devolvem passa por `untrusted`.
 - Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`,
   `terminate`), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
@@ -164,8 +172,10 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
 - Ações e atalhos (`lib/actions.ts`, `lib/app-actions.ts`, `lib/keymap.ts`): **não crie listener de
   `keydown` global**; defina uma ação (aparece na paleta, na ajuda e em Configurações → Atalhos) e trate com
   `useActionHandler(id, run)`. Escopo vem de `data-scope` no foco e da rota.
-- Quadro (`components/board/`): as colunas são o estado das tarefas, que é do daemon. Soltar um cartão só
-  pede a ação; **não guarde ordem ou coluna de cartão no app.**
+- Quadro (`components/board/`, ADR 0024): três visões (`plan/`, `work/`, `executions/`) e o detalhe do item;
+  a visão e o item abertos ficam na URL. Colunas e grupos são o estado, que é do daemon. Soltar um cartão só
+  pede a ação; **não guarde ordem ou coluna de cartão no app.** No Trabalho só tarefas são cartões (feature e
+  épico, só quando esperam o usuário), e trazer um item de fora é sempre ação explícita.
 - Work items: o provedor é um id de texto, **nunca compare com uma lista fechada**; a apresentação de cada
   fonte fica em `lib/work-item-sources.ts`.
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista
@@ -190,7 +200,7 @@ sobe `av daemon --exit-on-eof` pelo `wsl.exe`, segurando a entrada padrão. `lin
 Passa por todas as camadas; passo a passo em `docs/contribuir/adicionar-agent.md`:
 
 1. `AgentKind` em `crates/core/src/model.rs` (`as_str`, `label`, `binary`) e a variável `AV_<NOME>_BIN`.
-2. `build_invocation` e `parse_line` em `adapters.rs`, com testes de parsing. Entregue as ferramentas de
+2. Um `Adapter` em `adapters/`, listado em `adapters::of`, com testes sobre um stream real em `fixtures/`. Entregue as ferramentas de
    orquestração (`Turn.orchestration`) sem pedir aprovação, com o token só por `AV_MCP_TOKEN`.
 3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`.
 4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.

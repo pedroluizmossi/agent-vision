@@ -25,7 +25,7 @@ visível, atualize ou crie o teste correspondente.
 
 ## Rust
 
-- **Adapters** (`crates/core/src/adapters.rs`): testes com linhas JSONL reais de cada CLI no fim do
+- **Adapters** (`crates/core/src/adapters/`): testes com linhas JSONL reais de cada CLI no fim do
   arquivo. Um formato novo de CLI entra ali como teste de parsing.
 - **Manager** (`crates/core/tests/manager.rs`): integração com uma CLI falsa, um script shell, via
   `Manager::with_binaries` e `Store::in_memory()`. Cobre envio, fila, delegação e o resto das regras

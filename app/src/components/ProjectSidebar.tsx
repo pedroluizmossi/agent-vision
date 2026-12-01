@@ -30,7 +30,7 @@ import { useAddProject, useLabels, useModels, useProjectGit, useProjects, useRem
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
-import { taskName } from "@/lib/task-name";
+import { taskHeading, taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
 import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
 import { terminalsQuery } from "@/lib/terminals";
@@ -605,9 +605,9 @@ function BacklogItems({ project, label, stateKey }: { project: Project; label: s
     <Section title={t("sidebar.backlogCount", { count: open })} stateKey={stateKey} reveal={false}>
       <SidebarBacklogTree projectId={project.id} nodes={nodes} label={label} />
       <Link
-        to="/projects/$projectId/backlog"
+        to="/board/$projectId"
         params={{ projectId: project.id }}
-        search={(s) => s}
+        search={(s) => ({ ...s, view: "plan", item: undefined })}
         className="text-primary block px-1 text-xs underline-offset-2 hover:underline"
       >
         {t("sidebar.openBacklog")}
@@ -744,7 +744,7 @@ function TaskOption({ task: t, progress, now, nested = false }: { task: Task; pr
               <span className="sr-only">{translate("sidebar.pinned")} </span>
             </>
           )}
-          {t.title ? taskName(t) : t.prompt}
+          {taskHeading(t)}
         </span>
       </span>{" "}
       <LabelList labels={t.labels} />{" "}

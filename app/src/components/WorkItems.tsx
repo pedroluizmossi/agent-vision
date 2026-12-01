@@ -28,7 +28,7 @@ import { StatusDot } from "./StatusBadge";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
-import { isBuiltinProvider, itemNumber, sourceBrand, sourceItemLabel, sourceName } from "@/lib/work-item-sources";
+import { isBuiltinProvider, itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceItemLabel, sourceName } from "@/lib/work-item-sources";
 
 /** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps; o próprio id numa fonte de plugin. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
@@ -43,6 +43,7 @@ export function delegateWorkItem(projectId: string, item: WorkItem) {
 /** Quantas tarefas saíram do item, com a cor do estado (rodando, se alguma está ativa). */
 export function SourceTasksBadge({ summary }: { summary: SourceTasksSummary }) {
   const { t } = useTranslation();
+  if (!summary.status) return null;
   const label = t("workItems.tasks", { count: summary.count, status: t(`task.status.${summary.status}`) });
   return (
     <span role="img" aria-label={label} title={label} className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
@@ -117,17 +118,22 @@ export function WorkItemPicker({
   const sources = useProjectIntegrations(projectId).data ?? [];
   const [chosen, setChosen] = useState<IntegrationProvider | null>(null);
   // O item vinculado decide a fonte; senão, a escolhida ou a primeira.
-  const integration =
-    sources.find((s) => s.provider === (value?.provider ?? chosen)) ?? sources[0];
+  const base = sources.find((s) => s.provider === (value?.provider ?? chosen)) ?? sources[0];
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);
-  const q = useDebounced(query.trim(), 300);
+  const typed = useDebounced(query.trim(), 300);
+  // Um link colado busca o item pelo número, na fonte em que ele mora; de outro lugar, o mesmo número seria outro item.
+  const link = parseItemLink(typed);
+  const linked = link && sourceOfLink(link, sources);
+  const foreign = link !== null && !linked;
+  const integration = linked ?? base;
+  const q = linked ? link.id : typed;
   const provider = integration?.provider ?? "";
-  const items = useWorkItems(projectId, provider, q, open && integration?.available === true);
+  const items = useWorkItems(projectId, provider, q, open && !foreign && integration?.available === true);
   const byId = new Map((items.data ?? []).map((item) => [item.id, item]));
 
-  if (!integration) return null;
+  if (!integration || !base) return null;
   // "Issue do GitHub" nas embutidas; o nome que o daemon manda numa fonte de plugin.
   const label = isBuiltinProvider(provider) ? sourceItemLabel(t, provider) : sourceName(t, provider, integration);
   // Projeto com repositório no GitHub e board no Azure DevOps: escolhe de onde puxar.
@@ -196,12 +202,13 @@ export function WorkItemPicker({
     <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]" data-brand={sourceBrand(provider)}>
       {switcher}
       <Combobox
-        key={provider}
+        // A fonte do link não remonta o campo, senão o texto colado se perderia.
+        key={base.provider}
         value={null}
         onValueChange={(id) => {
           if (typeof id === "string" && id) void pick(id);
         }}
-        items={(items.data ?? []).map((item) => ({ value: item.id, label: `${workItemNumber(item)} ${item.title}` }))}
+        items={(foreign ? [] : (items.data ?? [])).map((item) => ({ value: item.id, label: `${workItemNumber(item)} ${item.title}` }))}
         filter={false}
         status={items.isFetching ? "loading" : items.isError ? "error" : "idle"}
         onQueryChange={(next, details) => {
@@ -235,7 +242,7 @@ export function WorkItemPicker({
             }
           </ComboboxStatus>
           <ComboboxEmpty>
-            {(state) => (state.empty && !state.loading && !items.isError ? t("workItems.empty") : null)}
+            {(state) => (state.empty && !state.loading && !items.isError ? t(foreign ? "workItems.foreignLink" : "workItems.empty") : null)}
           </ComboboxEmpty>
           <ComboboxList className="max-h-64 overflow-y-auto">
             {(state) =>

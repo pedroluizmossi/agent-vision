@@ -635,7 +635,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
         // Não vai para o log da tarefa (o `Runner` entrega ao `Manager`).
-        EventKind::RateLimit { .. } | EventKind::Partial { .. } => {}
+        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } => {}
     }
 }
 
@@ -931,6 +931,8 @@ mod tests {
             root_id: parent.map(|_| Uuid::from_u128(1)),
             tokens: None,
             usage_by_model: Vec::new(),
+            context: None,
+            meter: None,
             interrupted: false,
             failure: None,
             waiting: None,
@@ -941,6 +943,8 @@ mod tests {
             client_ref: None,
             title: None,
             queue: Vec::new(),
+            closed_at: None,
+            commented_at: None,
             terminal: None,
         }
     }

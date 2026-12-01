@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { changedOptions, effortChoices } from "./task-chat";
+import { answeredAsChosen, changedOptions, effortChoices } from "./task-chat";
 
 describe("changedOptions", () => {
   test("manda só o que mudou em relação à tarefa", () => {
@@ -30,4 +30,23 @@ describe("effortChoices", () => {
     expect(effortChoices(catalog, "sonnet", "xhigh")).toEqual(["low", "high", "xhigh"]);
     expect(effortChoices([], "", "")).toEqual([]);
   });
+});
+
+test("o modelo que respondeu casa com o escolhido mesmo por apelido", () => {
+  const catalog = [
+    { id: "opus", name: "Opus 5.5", default: true },
+    { id: "haiku", name: "Haiku 5.5", default: false },
+    { id: "claude-opus-5", name: "Opus 5", default: false },
+  ];
+  expect(answeredAsChosen(catalog, "opus", "claude-opus-5-5[1m]")).toBe(true);
+  expect(answeredAsChosen(catalog, null, "claude-opus-5-5")).toBe(true);
+  expect(answeredAsChosen(catalog, "haiku", "claude-haiku-5-5-20260101")).toBe(true);
+  expect(answeredAsChosen(catalog, "haiku", "claude-sonnet-5-5")).toBe(false);
+  expect(answeredAsChosen(catalog, "opus", "claude-opus-5")).toBe(false);
+  expect(answeredAsChosen(catalog, "claude-opus-5", "claude-opus-5-5")).toBe(false);
+  // Sem catálogo.
+  expect(answeredAsChosen([], "sonnet", "claude-sonnet-5-5")).toBe(true);
+  expect(answeredAsChosen([], "gpt-6.2-sol", "gpt-6.2-sol-mini")).toBe(false);
+  expect(answeredAsChosen([], "openai/gpt-6.2-sol", "gpt-6.2-sol")).toBe(true);
+  expect(answeredAsChosen([], null, "claude-opus-5-5")).toBe(false);
 });

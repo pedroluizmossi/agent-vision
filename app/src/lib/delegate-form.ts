@@ -26,6 +26,8 @@ export interface DelegateFields {
   account: string | null;
   /** Issue ou work item de onde a tarefa sai; vale só para o projeto em que foi escolhido. */
   source: WorkItemRef | null;
+  /** Itens de referência, além do de origem. */
+  related: WorkItemRef[];
   /** Tarefa ativa do mesmo projeto que precisa terminar antes; `null` começa agora. */
   after: string | null;
   /** Comparar agents: o mesmo pedido também vai para estas CLIs, cada uma na sua worktree. */
@@ -83,6 +85,7 @@ export function initialFields(defaults: DelegateDefaults): DelegateFields {
     effort: null,
     account: null,
     source: null,
+    related: [],
     after: null,
     alsoTo: [],
     autoRetry: 0,
@@ -103,6 +106,7 @@ export function openFields(defaults: DelegateDefaults, projectId: string | null)
     model: defaults.defaultModels[defaults.agent] ?? null,
     effort: null,
     source: null,
+    related: [],
     role: "",
     presetIsolate: null,
     after: null,
@@ -118,6 +122,7 @@ export function openFields(defaults: DelegateDefaults, projectId: string | null)
 export const SUBMITTED_PATCH: Partial<DelegateFields> = {
   alsoTo: [],
   source: null,
+  related: [],
   role: "",
   presetIsolate: null,
   model: null,
@@ -198,6 +203,7 @@ export function taskPatch(task: Task, presets: Preset[], projects: Project[]): P
     autonomy: task.autonomy === "full" ? "edit" : task.autonomy,
     presetIsolate: task.isolated ?? false,
     source: task.source ?? null,
+    related: task.related ?? [],
     ...(origin ? { projectId: origin.id } : {}),
   };
 }
@@ -274,6 +280,7 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
     autonomy,
     isolated,
     source,
+    ...(fields.related.length > 0 ? { related: fields.related } : {}),
     // Só vai quando há espera: sem ela o pedido fica igual ao de antes.
     ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
     ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
@@ -296,6 +303,7 @@ export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string
     autonomy: fields.autonomy,
     isolated: true,
     source: fields.source,
+    ...(fields.related.length > 0 ? { related: fields.related } : {}),
     ...(reviewer && { review_with: reviewer.id }),
   }));
 }

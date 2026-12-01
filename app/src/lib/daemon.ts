@@ -35,6 +35,8 @@ import {
   type UsageForecastParams,
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
+import { itemHome } from "@/lib/work-item-sources";
+import { itemRefs, type ItemSource } from "@/lib/work-items";
 import { invalidateSessions } from "@/lib/session-sync";
 import { JOURNAL_KEY } from "@/lib/journal";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
@@ -65,6 +67,7 @@ export const keys = {
   tasks: ["tasks"] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
+  worktreeChecks: ["worktree-checks"] as const,
   templates: ["templates"] as const,
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
@@ -265,6 +268,15 @@ export function useUsage(days: number, source: UsageSource = "tasks") {
   });
 }
 
+/** Saúde do projeto; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
+export function useProjectHealth(projectId: string, days: number, cost: "equivalent" | "spent") {
+  return useQuery({
+    queryKey: ["usage", "health", projectId, days, cost],
+    queryFn: () => api.projectHealth(projectId, days, cost),
+    placeholderData: (previous) => previous,
+  });
+}
+
 /** Projeção do uso; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
 export function useUsageForecast(params: UsageForecastParams | null) {
   return useQuery({
@@ -295,14 +307,16 @@ export function useProjectGit(projectId: string | undefined, live = true) {
 }
 
 /** Fontes de itens do projeto: GitHub pelo remote, Azure DevOps pela configuração ou pelo remote. */
-export function useProjectIntegrations(projectId: string | undefined) {
-  return useQuery({
-    queryKey: keys.integrations(projectId ?? ""),
-    queryFn: () => api.projectIntegrations(projectId!),
-    enabled: !!projectId,
+export const projectIntegrationsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: keys.integrations(projectId),
+    queryFn: () => api.projectIntegrations(projectId),
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+export function useProjectIntegrations(projectId: string | undefined) {
+  return useQuery({ ...projectIntegrationsQuery(projectId ?? ""), enabled: !!projectId });
 }
 
 /** Filtros que trocam os da configuração só na consulta (janela Work Items). */
@@ -344,17 +358,23 @@ export function useRefreshWorkItems() {
 }
 
 /**
- * Tarefas que saíram dos itens `ids` deste projeto. O WebSocket mantém as que já estão aqui (ver
+ * Tarefas que saíram dos itens `ids` ou os citam, em qualquer projeto: vários usam o mesmo board, e a tarefa
+ * costuma rodar noutro. Uma fonte de plugin não tem endereço que diga isso e fica no projeto. O WebSocket mantém as que já estão aqui (ver
  * `upsertTask`); uma tarefa nova de um item faz a consulta rodar de novo.
  */
-export function useSourceTasks(projectId: string, provider: IntegrationProvider, ids: readonly string[]) {
-  return useQuery({
+export const sourceTasksQuery = (projectId: string, source: ItemSource | undefined, ids: readonly string[]) => {
+  const provider = source?.provider ?? "";
+  const scope = source && itemHome(provider, source.url) ? { source_home: source.url } : { project: projectId };
+  return queryOptions({
     queryKey: keys.sourceTasks(projectId, provider, ids),
-    queryFn: () => api.tasks(500, undefined, { project: projectId, source: provider, source_ids: [...ids] }),
-    enabled: ids.length > 0,
+    queryFn: () => api.tasks(500, undefined, { ...scope, source: provider, source_ids: [...ids], source_related: true }),
+    enabled: source !== undefined && ids.length > 0,
     staleTime: 60_000,
-    placeholderData: (previous) => previous,
   });
+};
+
+export function useSourceTasks(projectId: string, source: ItemSource | undefined, ids: readonly string[]) {
+  return useQuery({ ...sourceTasksQuery(projectId, source, ids), placeholderData: (previous) => previous });
 }
 
 export const workItemQuery = (projectId: string, provider: IntegrationProvider, id: string) =>
@@ -450,15 +470,27 @@ export function useModelName(kind: AgentKind, id: string | null | undefined) {
   return id ? data?.find((m) => m.id === id)?.name : undefined;
 }
 
-export function useModels(kind: AgentKind, enabled: boolean) {
-  return useQuery({
+const modelsQuery = (kind: AgentKind) =>
+  queryOptions({
     queryKey: ["models", kind],
-    queryFn: ({ signal }) => api.models(kind, signal),
-    enabled,
+    // Sem `signal`: com ele, o menu que fecha (ou o StrictMode, que remonta) no meio da carga a cancela, e o
+    // trabalho da CLI se perde.
+    queryFn: () => api.models(kind),
     // O daemon guarda o catálogo por 10 minutos; aqui basta não repetir a consulta à toa.
     staleTime: 5 * 60_000,
+    // Buscar de novo abre a CLI (até uns 2 s): o catálogo velho fica e aparece na hora enquanto o novo vem.
+    gcTime: Infinity,
     retry: false,
   });
+
+export function useModels(kind: AgentKind, enabled: boolean) {
+  return useQuery({ ...modelsQuery(kind), enabled });
+}
+
+/** Adianta o catálogo de modelos de uma CLI; não faz nada se ele já estiver em dia. */
+export function usePrefetchModels() {
+  const qc = useQueryClient();
+  return (kind: AgentKind) => void qc.prefetchQuery(modelsQuery(kind));
 }
 
 function upsertTask(qc: QueryClient, task: Task) {
@@ -501,11 +533,14 @@ function upsertTask(qc: QueryClient, task: Task) {
   if (task.parent_id) {
     qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
   }
-  if (task.source) syncSourceTasks(qc, task);
+  if (task.source || task.related?.length) syncSourceTasks(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
+  // O estado da execução muda o que o item planejado aceita (`blocked`).
+  if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
   // Um turno que terminou provavelmente mexeu nos arquivos.
   if (isIdle(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
+    void qc.invalidateQueries({ queryKey: keys.worktreeChecks });
     void qc.invalidateQueries({ queryKey: ["usage"] });
     void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
   } else if (costChanged(before, task)) {
@@ -521,11 +556,11 @@ function costChanged(before: Task | null | undefined, task: Task): boolean {
   return before.cost_usd !== task.cost_usd || before.api_equivalent_usd !== task.api_equivalent_usd;
 }
 
-/** Troca a tarefa nas listas por item de origem; se ela é nova num item listado, a lista relê. */
+/** Troca a tarefa nas listas por item (de origem ou citado); se ela é nova num item listado, a lista relê. */
 function syncSourceTasks(qc: QueryClient, task: Task) {
   for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
     const [, , provider, ids] = key as ReturnType<typeof keys.sourceTasks>;
-    if (provider !== task.source!.provider || !ids.includes(task.source!.id)) continue;
+    if (!itemRefs(task).some((ref) => ref.provider === provider && ids.includes(ref.id))) continue;
     if (tasks?.some((t) => t.id === task.id)) {
       qc.setQueryData<Task[]>(key, tasks.map((t) => (t.id === task.id ? task : t)));
     } else {
@@ -955,6 +990,33 @@ export function useContinueSession() {
   });
 }
 
+/** Vincula a tarefa a um item de origem (`null`: desvincula). Os selos dos itens contam as tarefas pela origem. */
+export function useSetTaskSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item }: { id: string; item: { provider: IntegrationProvider; id: string } | null }) =>
+      item ? api.setTaskSource(id, item.provider, item.id) : api.clearTaskSource(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useTaskRelated() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item, add }: { id: string; item: { provider: IntegrationProvider; id: string }; add: boolean }) =>
+      (add ? api.addTaskRelated : api.removeTaskRelated)(id, item.provider, item.id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useCloseTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, closed }: { id: string; closed: boolean }) => api.closeTask(id, closed),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
 export function useAnnotateTask() {
   const qc = useQueryClient();
   return useMutation({
@@ -1066,6 +1128,11 @@ export function useProjectChanges(id: string, enabled: boolean) {
     refetchInterval: enabled ? 4000 : false,
     retry: false,
   });
+}
+
+/** O que o merge de cada worktree encontraria; as pastas mudam por fora, então relê enquanto a janela está aberta. */
+export function useWorktreeChecks() {
+  return useQuery({ queryKey: keys.worktreeChecks, queryFn: api.worktreeChecks, staleTime: 0, refetchInterval: 30_000 });
 }
 
 export function useMergeWorktree() {

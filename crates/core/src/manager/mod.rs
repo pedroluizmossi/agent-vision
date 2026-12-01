@@ -534,6 +534,7 @@ impl Manager {
             task.finished_at = Some(Utc::now());
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
             task.interrupted = task.session_id.is_some();
+            task.closed_at = None;
             store.save_task(&task)?;
             if task.interrupted && task.parent_id.is_none() {
                 interrupted.push(task.id);

@@ -313,12 +313,16 @@ impl Manager {
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
-        let _work_claim = self.work_for_execution(id)?.map(|work| self.inner.claims.lock(work));
+        let work = self.work_for_execution(id)?;
+        let _work_claim = work.map(|work| self.inner.claims.lock(work));
         self.ensure_work_resumable(id)?;
         if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
             return Err(ManagerError::Refused(
                 DeliveryReason::WorktreeClosed,
-                "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),
+                match work {
+                    Some(_) => "a worktree desta execução já foi encerrada; abra uma nova execução do item".into(),
+                    None => "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),
+                },
             ));
         }
         let session = task.session_id.clone().ok_or_else(|| {
@@ -370,6 +374,8 @@ impl Manager {
                 TurnOrigin::Deliveries(items) => items.clone(),
                 _ => Vec::new(),
             },
+            // Quem abre a CLI confere na sessão (`Runner::execute`).
+            code_mode: false,
         };
         let start = match origin {
             TurnOrigin::User => TurnStart::default(),

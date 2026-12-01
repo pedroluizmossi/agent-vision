@@ -45,13 +45,24 @@ pub struct StoreFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
-    /// Só as tarefas que saíram destes itens: provedor (`github`, `azure_devops`) e ids.
-    pub source: Option<(String, Vec<String>)>,
+    /// Só as tarefas que saíram destes itens.
+    pub source: Option<StoreSource>,
     /// Só tarefas com todos estes pares em `meta`. As chaves já passaram por
     /// [`crate::model::validate_meta_key`]: entram no caminho JSON, e o valor vai como parâmetro.
     pub meta: Vec<(String, String)>,
     /// Só a tarefa enviada com este `client_ref` (a mesma expressão do índice `tasks_client_ref`).
     pub client_ref: Option<String>,
+}
+
+/// [`crate::model::SourceFilter`] com o lugar já traduzido em começos de endereço.
+#[derive(Debug, Clone, Default)]
+pub struct StoreSource {
+    /// Provedor (`github`, `azure_devops`...).
+    pub provider: String,
+    pub ids: Vec<String>,
+    /// Começos de endereço aceitos, em minúsculas; vazio aceita qualquer um.
+    pub homes: Vec<String>,
+    pub related: bool,
 }
 
 impl StoreFilter {
@@ -108,13 +119,37 @@ impl StoreFilter {
             None => {}
         }
         // A mesma expressão do índice `tasks_source`.
-        if let Some((provider, ids)) = &self.source {
+        if let Some(StoreSource { provider, ids, homes, related }) = &self.source {
             let marks = vec!["?"; ids.len()].join(", ");
-            sql.push_str(&format!(
-                " AND json_extract(data, '$.source.id') IN ({marks}) AND json_extract(data, '$.source.provider') = ?"
-            ));
-            args.extend(ids.iter().map(|id| Value::from(id.clone())));
-            args.push(provider.clone().into());
+            let mut item = |id: &str, kind: &str, url: &str| {
+                args.extend(ids.iter().map(|id| Value::from(id.clone())));
+                args.push(provider.clone().into());
+                let home = homes.iter().map(|home| {
+                    args.push(home.clone().into());
+                    args.push(home.clone().into());
+                    format!("substr(lower({url}), 1, length(?)) = ?")
+                });
+                let home: Vec<String> = home.collect();
+                let home = if home.is_empty() { String::new() } else { format!(" AND ({})", home.join(" OR ")) };
+                format!("({id} IN ({marks}) AND {kind} = ?{home})")
+            };
+            let source = item(
+                "json_extract(data, '$.source.id')",
+                "json_extract(data, '$.source.provider')",
+                "json_extract(data, '$.source.url')",
+            );
+            if *related {
+                let cited = item(
+                    "json_extract(r.value, '$.id')", "json_extract(r.value, '$.provider')", "json_extract(r.value, '$.url')",
+                );
+                // A contagem é a expressão do índice `tasks_related`: só as tarefas com referências são abertas.
+                sql.push_str(&format!(
+                    " AND ({source} OR (json_array_length(data, '$.related') > 0 \
+                     AND EXISTS (SELECT 1 FROM json_each(data, '$.related') r WHERE {cited})))"
+                ));
+            } else {
+                sql.push_str(&format!(" AND {source}"));
+            }
         }
         for (key, value) in &self.meta {
             // A chave entra no caminho JSON: só passa a que segue a regra (`[a-z0-9._-]`, sem aspas);
@@ -297,6 +332,17 @@ struct UserFields {
     title: Option<String>,
     #[serde(default)]
     queue: Vec<crate::model::QueuedMessage>,
+    #[serde(default)]
+    source: Option<crate::model::WorkItemRef>,
+    #[serde(default)]
+    related: Vec<crate::model::WorkItemRef>,
+    #[serde(default)]
+    commented_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    closed_at: Option<DateTime<Utc>>,
+    /// O estado gravado: não é do usuário, só diz se a tarefa voltou a trabalhar.
+    #[serde(default)]
+    status: Option<TaskStatus>,
 }
 
 /// Quanto o feed `task_changes` guarda: linhas de até 7 dias...
@@ -359,6 +405,11 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.meta = user.meta;
         task.title = user.title;
         task.queue = user.queue;
+        task.spec.source = user.source;
+        task.spec.related = user.related;
+        task.commented_at = user.commented_at;
+        let before = user.status.unwrap_or(task.status);
+        task.closed_at = user.closed_at.filter(|_| Task::keeps_closed(before, task.status));
     }
     Ok(())
 }
@@ -532,6 +583,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
+             CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
                  WHERE json_extract(data, '$.client_ref') IS NOT NULL;
@@ -872,6 +924,17 @@ impl Store {
             Ok((row.get(0)?, row.get(1)?))
         })?;
         Ok((id.map(|id| id.parse()).transpose()?, count))
+    }
+
+    /// As tarefas criadas a partir de `since`, menos os chats do painel.
+    pub fn tasks_created_since(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<Task>> {
+        let mut sql = String::from("SELECT data FROM tasks WHERE created_at >= ?");
+        let mut args: Vec<Value> = vec![since.to_rfc3339().into()];
+        StoreFilter { chat: Some(false), ..Default::default() }.push_where(&mut sql, &mut args, true);
+        let conn = self.read();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(args), |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
     /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
@@ -2639,6 +2702,9 @@ mod tests {
         let store = Store::in_memory().unwrap();
         let mut running = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
         store.save_task(&running).unwrap();
+        let link = crate::model::WorkItemRef {
+            provider: "jira".parse().unwrap(), id: "PROJ-1".into(), title: "Login".into(), url: "https://jira.example/PROJ-1".into(),
+        };
         // O usuário anota enquanto o `Runner` segura uma cópia antiga da tarefa.
         let (annotated, changed) = store
             .update_task(running.id, |t| {
@@ -2647,6 +2713,10 @@ mod tests {
                 t.labels = vec!["bug".into()];
                 t.spec.chat = true;
                 t.meta.insert("workflow.step".into(), "revisar".into());
+                t.spec.source = Some(link.clone());
+                t.closed_at = Some(Utc::now());
+                t.spec.related = vec![link.clone()];
+                t.commented_at = Some(Utc::now());
                 true
             })
             .unwrap()
@@ -2664,6 +2734,38 @@ mod tests {
         assert_eq!(stored.labels, vec!["bug".to_owned()]);
         assert_eq!(stored.meta.get("workflow.step").map(String::as_str), Some("revisar"));
         assert_eq!(running.meta, stored.meta);
+        assert_eq!(stored.spec.related, vec![link.clone()]);
+        assert!(stored.commented_at.is_some());
+        assert_eq!(stored.spec.source, Some(link));
+        // Pedido durante o turno: vale porque ele acabou em `completed`.
+        assert!(stored.closed_at.is_some() && running.closed_at == stored.closed_at);
+        // Um turno novo reabre, e o fim dele não fecha de novo.
+        running.status = TaskStatus::Queued;
+        store.save_task_state(&mut running).unwrap();
+        assert!(running.closed_at.is_none());
+        running.status = TaskStatus::Completed;
+        store.save_task_state(&mut running).unwrap();
+        assert!(store.get_task(running.id).unwrap().unwrap().closed_at.is_none());
+    }
+
+    #[test]
+    fn pedido_de_concluir_so_vale_se_o_turno_acabar_bem_e_sem_worktree() {
+        use TaskStatus::*;
+        for (before, after, keeps) in [
+            (Running, Completed, true), (Running, Waiting, true), (Waiting, Queued, true), (Running, Failed, false),
+            (Running, Cancelled, false), (Running, Review, false), (Review, Completed, true), (Failed, Failed, true),
+            (Completed, Queued, false), (Cancelled, Running, false),
+        ] {
+            assert_eq!(Task::keeps_closed(before, after), keeps, "{before:?} -> {after:?}");
+        }
+        let store = Store::in_memory().unwrap();
+        for (end, keeps) in [(Completed, true), (Failed, false), (Cancelled, false)] {
+            let mut t = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
+            store.save_task(&t).unwrap();
+            store.update_task(t.id, |t| { t.closed_at = Some(Utc::now()); true }).unwrap();
+            store.close_turn(&mut t, end, None).unwrap();
+            assert_eq!(store.get_task(t.id).unwrap().unwrap().closed_at.is_some(), keeps, "{end:?}");
+        }
     }
 
     #[test]
@@ -3146,7 +3248,9 @@ mod tests {
         }
         let ids = |provider: &str, items: &[&str]| {
             let filter = StoreFilter {
-                source: Some((provider.into(), items.iter().map(|i| i.to_string()).collect())),
+                source: Some(StoreSource {
+                    provider: provider.into(), ids: items.iter().map(|i| i.to_string()).collect(), ..Default::default()
+                }),
                 ..StoreFilter::default()
             };
             store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
@@ -3154,6 +3258,40 @@ mod tests {
         assert_eq!(ids("azure_devops", &["345", "346"]), vec![b.id, a.id]);
         assert_eq!(ids("github", &["345"]), vec![c.id]);
         assert!(ids("azure_devops", &["999"]).is_empty());
+    }
+
+    #[test]
+    fn itens_de_origem_por_lugar_e_por_referencia() {
+        use crate::integrations::{Provider, item_home};
+        let store = Store::in_memory().unwrap();
+        let link = |url: &str| crate::model::WorkItemRef {
+            provider: Provider::Github.id(), id: "12".into(), title: "t".into(), url: url.into(),
+        };
+        let here = "https://github.com/Dono/app/issues/12";
+        let elsewhere = "https://github.com/dono/app-2/issues/12";
+        let mut tasks = Vec::new();
+        for (n, (source, related)) in
+            [(Some(here), None), (Some(elsewhere), None), (None, Some(here)), (None, Some(elsewhere)), (None, None)].into_iter().enumerate()
+        {
+            let mut t = task(&format!("2026-11-24T1{n}:00:00Z"), "codex", None, "completed", 0.0);
+            t.spec.source = source.map(link);
+            t.spec.related = related.map(link).into_iter().collect();
+            store.save_task(&t).unwrap();
+            tasks.push(t.id);
+        }
+        let found = |home: bool, related: bool| {
+            let homes = if home { item_home(&Provider::Github.id(), "https://github.com/dono/app").unwrap() } else { Vec::new() };
+            let source = StoreSource { provider: "github".into(), ids: vec!["12".into()], homes, related };
+            let filter = StoreFilter { source: Some(source), ..StoreFilter::default() };
+            let mut ids: Vec<_> = store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect();
+            ids.reverse();
+            ids
+        };
+        // `app` não pega `app-2`, e maiúsculas no endereço não contam.
+        assert_eq!(found(true, false), [tasks[0]]);
+        assert_eq!(found(true, true), [tasks[0], tasks[2]]);
+        assert_eq!(found(false, false), [tasks[0], tasks[1]]);
+        assert_eq!(found(false, true), [tasks[0], tasks[1], tasks[2], tasks[3]]);
     }
 
     #[test]

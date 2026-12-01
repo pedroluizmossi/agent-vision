@@ -43,7 +43,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup() {
+function setup({ strict = false, route = "/" } = {}) {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
@@ -65,8 +65,9 @@ function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))} />
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [route] }))} />
     </QueryClientProvider>,
+    { reactStrictMode: strict },
   );
 }
 
@@ -150,11 +151,143 @@ test("com autonomia total na preferência o chat novo avisa e envia com ela", as
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  expect(await within(form).findByText("Sem sandbox nem aprovações. Use com cuidado.")).toBeTruthy();
+  // O aviso vai na própria autonomia: no texto, no tooltip e no nome do controle.
+  const autonomy = await within(form).findByRole("combobox", { name: "Permissões da mensagem. Sem sandbox nem aprovações. Use com cuidado." });
+  expect(autonomy.textContent).toContain("Autonomia total");
+  expect(autonomy.title).toBe("Sem sandbox nem aprovações. Use com cuidado.");
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: chat.prompt } });
   await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ autonomy: "full", chat: true })));
+});
+
+test("o menu do modelo adianta o catálogo dos outros agents e escolher um modelo troca o agent", async () => {
+  setup();
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "omp", label: "Oh My Pi", binary: "omp", path: null, available: false },
+  ]);
+  const model = (id: string, name: string) => ({ id, name, description: null, provider: null, default: true, efforts: ["low"], default_effort: null });
+  const models = vi.spyOn(api, "models").mockImplementation(async (kind) => [kind === "codex" ? model("gpt-6.2-sol", "GPT-6.2 Sol") : model("opus", "Opus 5.5")]);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  const region = await openPanel();
+  fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
+  const form = await within(region).findByRole("form", { name: "Novo chat" });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Claude Code"));
+  const kinds = () => models.mock.calls.map(([kind]) => kind);
+  expect(kinds()).toEqual([]);
+
+  const button = within(form).getByRole("button", { name: /Modelo e esforço/ });
+  fireEvent.pointerEnter(button);
+  await waitFor(() => expect(kinds()).toEqual(["claude_code"]));
+  fireEvent.click(button);
+  await waitFor(() => expect(kinds()).toEqual(["claude_code", "codex"]));
+  expect(screen.queryByRole("menuitem", { name: "Oh My Pi" })).toBeNull();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-6.2 Sol" }));
+  expect(await within(form).findByRole("button", { name: /GPT-6\.2 Sol/ })).toBeTruthy();
+  expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Codex");
+
+  fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: "oi" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ agent: "codex", model: "gpt-6.2-sol" })));
+});
+
+test("enquanto o catálogo de outro agent carrega, o menu e o botão dizem isso em vez de Padrão", async () => {
+  setup();
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+  ]);
+  const model = (id: string, name: string) => ({ id, name, description: null, provider: null, default: true, efforts: [], default_effort: null });
+  let arrive = () => {};
+  vi.spyOn(api, "models").mockImplementation((kind) => kind === "claude_code"
+    ? Promise.resolve([model("opus", "Opus 5.5")])
+    : new Promise((resolve) => { arrive = () => resolve([model("gpt-6.2-sol", "GPT-6.2 Sol")]); }));
+  const region = await openPanel();
+  fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
+  const form = await within(region).findByRole("form", { name: "Novo chat" });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Claude Code"));
+
+  fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
+  await screen.findByRole("menuitemradio", { name: "Padrão do agent (Opus 5.5)" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
+  expect(await screen.findByRole("menuitem", { name: /Carregando/ })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Padrão do agent" })).toBeNull();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+  // Trocar o agent pela linha também busca o catálogo, e o botão ganha o nome quando ele chega.
+  fireEvent.click(within(form).getByRole("combobox", { name: "Agent" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
+  expect(await within(form).findByRole("button", { name: /Modelo e esforço: .*Carregando/ })).toBeTruthy();
+  arrive();
+  expect(await within(form).findByRole("button", { name: "Modelo e esforço: GPT-6.2 Sol" })).toBeTruthy();
+});
+
+test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", async () => {
+  // Fora da tela inicial: ali outros componentes observam o catálogo e escondem o cancelamento.
+  localStorage.setItem("av.chatAgent", JSON.stringify("codex"));
+  setup({ strict: true, route: "/live" });
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+  ]);
+  const model = (id: string, name: string) => ({ id, name, description: null, provider: null, default: true, efforts: [], default_effort: null });
+  let arrive = () => {};
+  const models = vi.spyOn(api, "models").mockImplementation((kind, signal) => kind === "codex"
+    ? Promise.resolve([model("gpt-6.2-sol", "GPT-6.2 Sol")])
+    : new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("cancelada")));
+        arrive = () => resolve([model("opus", "Opus 5.5")]);
+      }));
+  const region = await openPanel();
+  fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
+  const form = await within(region).findByRole("form", { name: "Novo chat" });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Codex"));
+  fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
+  await screen.findByRole("menuitem", { name: "Claude Code" });
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Claude Code" })).toBeNull());
+  arrive();
+  fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Claude Code" }));
+  expect(await screen.findByRole("menuitem", { name: "Opus 5.5" })).toBeTruthy();
+  expect(models.mock.calls.filter(([kind]) => kind === "claude_code")).toHaveLength(1);
+});
+
+test("com vários providers, cada um é um submenu e o botão diz de qual é o modelo", async () => {
+  setup();
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
+  ]);
+  const model = (provider: string, id: string, name: string) => ({ id: `${provider}/${id}`, name, provider, description: null, default: false, efforts: [], default_effort: null });
+  vi.spyOn(api, "models").mockImplementation(async (kind) => kind !== "omp" ? [] : [
+    model("anthropic", "claude-haiku-4-5", "Claude Haiku 4.5"),
+    model("anthropic", "claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
+    model("opencode-go", "glm", "GLM"),
+  ]);
+  const region = await openPanel();
+  fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
+  const form = await within(region).findByRole("form", { name: "Novo chat" });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Claude Code"));
+  fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Oh My Pi" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "anthropic" }));
+  // Nomes repetidos no mesmo provider levam o id.
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Claude Haiku 4\.5.*claude-haiku-4-5-20251001/ }));
+  expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Claude Haiku 4.5 (anthropic)" })).toBeTruthy();
+  expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Oh My Pi");
+
+  // Com o agent já escolhido, os providers vêm direto no menu, com o modelo em vigor ao lado.
+  fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
+  expect(await screen.findByRole("menuitem", { name: /anthropic.*Claude Haiku 4\.5/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "opencode-go" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "GLM" }));
+  expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): GLM (opencode-go)" })).toBeTruthy();
 });
 
 test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra o processo", async () => {

@@ -368,6 +368,7 @@ impl Manager {
             autonomy: input.autonomy,
             isolated: input.isolated,
             source: None,
+            related: Vec::new(),
             preset_id,
             instructions: None,
             delegates_to: None,

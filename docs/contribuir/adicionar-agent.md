@@ -27,7 +27,9 @@ commite `app/src/bindings/core.ts` ([ADR 0003](decisoes/0003-tipos-typescript-ge
 
 ## 2. O adapter
 
-Em `crates/core/src/adapters.rs`, cada CLI tem uma seção com duas funções.
+Em `crates/core/src/adapters/`, cada CLI é um arquivo com um `Adapter`, ligado ao tipo em `adapters::of`. Os
+métodos com corpo no trait são o caso comum: só escreva os que fogem dele (arquivo de sessão, stderr, conta). Se a
+CLI informa custo ou tokens **acumulados na sessão**, marque em `Result.cumulative`; o `Runner` desconta.
 
 ### `build_invocation`
 
@@ -129,7 +131,7 @@ cadastrados ([ADR 0008](decisoes/0008-sessoes-locais-somente-leitura.md)):
 
 ## Testes
 
-Os testes do adapter ficam no fim de `adapters.rs`, com linhas JSONL **reais**, copiadas da saída da
+Os testes do adapter ficam em `adapters/tests.rs` (streams inteiros em `adapters/fixtures/`, sem caminhos, ids nem dados da conta), com linhas JSONL **reais**, copiadas da saída da
 CLI. Para cada agent, cubra pelo menos:
 
 - a invocação: prompt no stdin, flags de cada autonomia, retomada da sessão e a orquestração

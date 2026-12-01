@@ -171,6 +171,14 @@ impl Manager {
         Ok(Some(TerminalTurn { args, env, cancel }))
     }
 
+    /// A sessão é do Code Mode do Claude Code, que só a retoma com ele ligado. Lê o arquivo: fora do runtime.
+    pub fn session_code_mode(&self, agent: crate::AgentKind, session: &str, claude_home: Option<&Path>) -> bool {
+        agent == crate::AgentKind::ClaudeCode
+            && self.homes()
+                .and_then(|homes| crate::sessions::session_file(&homes, agent, session, claude_home))
+                .is_some_and(|file| crate::sessions::claude_code_mode(&file))
+    }
+
     fn terminal_file(&self, task: &Task, session: &str) -> Option<PathBuf> {
         let account = task.spec.account.as_deref().and_then(|a| self.claude_home_for(a));
         crate::sessions::session_file(&self.homes()?, task.spec.agent, session, account.as_deref())
@@ -239,6 +247,11 @@ impl Manager {
                     let tokens = u.tokens.unwrap_or_default();
                     super::runner::add_to_task(&mut task, model, tokens, &u.money, u.money.reported_usd, &mut seen);
                     task.tokens = Some(task.tokens.unwrap_or_default() + tokens);
+                    // Entra no acumulado da sessão: os tokens são exatos; o custo, só a CLI sabe.
+                    if let Some(meter) = task.meter.as_mut().filter(|m| m.session == mark.session) {
+                        meter.cost_usd = None;
+                        meter.tokens = meter.tokens.map(|sum| sum + tokens);
+                    }
                     models.insert(model.to_owned());
                     if !model.is_empty() { task.model_used = Some(model.to_owned()); }
                 }
@@ -263,10 +276,11 @@ impl Manager {
                     ConversationKind::Message { text } => EventKind::Message { text },
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },
-                    ConversationKind::ToolCall { id, name, input } => EventKind::ToolCall { id: Some(id), name, input },
-                    ConversationKind::ToolResult { id, output, is_error } => EventKind::ToolResult {
-                        id: Some(id), output: crate::adapters::truncate(&output), is_error,
-                    },
+                    ConversationKind::ToolCall { id, name, input } => EventKind::ToolCall { id: Some(id), name, input, parent: None },
+                    ConversationKind::ToolResult { id, output, is_error } => {
+                        let (output, full_chars) = crate::adapters::truncate(&output);
+                        EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None }
+                    }
                 };
                 mark.push(task.id, at, kind);
             }
@@ -294,7 +308,8 @@ impl Manager {
         }
         self.sync_mark(id, &mut mark).await;
         if let Some(text) = mark.last_text.clone() {
-            mark.push(id, Utc::now(), EventKind::Result { text: Some(text), is_error: false, cost_usd: None, duration_ms: None, tokens: None, model: None });
+            mark.push(id, Utc::now(), EventKind::Result { text: Some(text), is_error: false, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
+                by_model: Vec::new(), cumulative: Default::default() });
         }
         mark.push(id, Utc::now(), EventKind::Terminal { open: false });
         self.flush_terminal(&mut mark);

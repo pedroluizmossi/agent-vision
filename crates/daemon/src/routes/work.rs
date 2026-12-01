@@ -1,7 +1,7 @@
 //! Itens planejados e transições do usuário. O token mestre autoriza todas estas rotas.
 
-use av_core::work::{WorkAction, WorkChild, WorkFields, WorkKind};
-use axum::{Json, Router, extract::{Path, State}, response::Response, routing::{get, post}};
+use av_core::work::{PromptLang, WorkAction, WorkChild, WorkFields, WorkKind};
+use axum::{Json, Router, extract::{Path, Query, State}, response::Response, routing::{get, post}};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -13,7 +13,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/work", get(overview))
         .route("/api/projects/{project_id}/work", get(list).post(create))
         .route("/api/projects/{project_id}/work/policies", get(super::work_sync::policies).put(super::work_sync::update_policies))
+        .route("/api/projects/{project_id}/work/import", post(super::work_sync::import))
         .route("/api/projects/{project_id}/work/{id}", get(detail).put(update))
+        .route("/api/projects/{project_id}/work/{id}/prompt", get(prompt))
         .route("/api/projects/{project_id}/work/{id}/transition", post(transition))
         .route("/api/projects/{project_id}/work/{id}/external", get(super::work_sync::get_link)
             .put(super::work_sync::bind).delete(super::work_sync::unlink).post(super::work_sync::sync))
@@ -42,6 +44,13 @@ async fn create(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body)
 
 async fn detail(State(s): State<AppState>, Path((project, id)): Path<(Uuid, Uuid)>) -> Response {
     respond(blocking(&s.manager, move |m| m.work_item(project, id)).await)
+}
+
+#[derive(Deserialize)]
+struct PromptQuery { #[serde(default)] lang: PromptLang }
+
+async fn prompt(State(s): State<AppState>, Path((project, id)): Path<(Uuid, Uuid)>, Query(q): Query<PromptQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| Ok(serde_json::json!({ "prompt": m.work_prompt(project, id, q.lang)? }))).await)
 }
 
 #[derive(Deserialize)]

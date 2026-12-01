@@ -62,7 +62,7 @@ const MAX_BODY: usize = 4000;
 const MAX_PENDING: usize = 64;
 /// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
 /// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
-pub const INDEX_VERSION: u32 = 6;
+pub const INDEX_VERSION: u32 = 7;
 /// Começo do prompt do turno que entrega resultados de subtarefas (`Manager::deliver`).
 pub const DELIVERY_PREFIX: &str = "[Aviso do agent-vision, não é uma mensagem do usuário]";
 /// Quem assina uma entrega sem a filha conhecida.

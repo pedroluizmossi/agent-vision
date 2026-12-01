@@ -32,8 +32,10 @@ cliente.
 | **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
+| **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
+| **Painel da sprint no quadro** | Ligado, Desligado | Desligado | o board da fonte, só leitura, embaixo da visão Trabalho ([Quadro](../guias/app/quadro.md#painel-da-sprint)) |
 
 ## Aparência
 
@@ -101,6 +103,8 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
 | **Mensagens pendentes entre agents** | 1, 3, 7, 30 dias | 7 dias | até quantos dias atrás a visão geral procura mensagens entre agents que falharam ou não chegaram |
 | **Mostrar mensagens inferidas** | Ligado, Desligado | Ligado | na aba **Comunicação**, mensagens ligadas por texto e horário parecidos, sem a chave da CLI |
+| **Comentar no item ao encerrar** | Perguntar, Nunca | Perguntar | abre o comentário ao encerrar uma tarefa vinculada, se você ainda não comentou |
+| **Nome da tarefa pelo item vinculado** | Ligado, Desligado | Ligado | mostra o número e o título do item em vez do pedido |
 | **Item planejado na tela da tarefa** | Épico › feature › tarefa, Feature › tarefa, Esconder | Épico › feature › tarefa | o caminho do item planejado acima do título da execução ([Planejamento](../guias/app/planejamento.md)) |
 | **Feature nos cartões** | Ligado, Desligado | Ligado | os cartões do quadro e do Ao vivo mostram a feature da execução |
 | **Itens planejados na paleta** | Ligado, Desligado | Ligado | a paleta de comandos acha épicos, features e tarefas planejadas |
@@ -148,6 +152,8 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | --- | --- | --- | --- |
 | **Mostrar só repositórios que precisam de atenção** | Ligado, Desligado | Ligado | filtra o bloco **Repositórios** da visão geral; erros continuam visíveis |
 | **Intervalo de atualização do GitHub** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
+| **Encurtar os títulos dos work items** | Ligado, Desligado | Ligado | ver [Janela Work items](../guias/integracoes/github.md#janela-work-items) |
+| **Tags que indicam bloqueio** | texto, separado por vírgula | `blocked, bloqueado, bloqueada, impedido, impedida` | destaca o item na janela Work items; vale também a tag que começa com uma delas (`bloqueado-externo`) |
 | GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 
@@ -195,7 +201,7 @@ subiu (ver [Ambiente](ambiente.md)).
 - **Formato dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das tarefas
   e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes. Os
   tipos que não trazem uso (títulos, anexos, estado da interface) ficam numa lista de ignorados com o
-  motivo de cada um (`session_stats.rs` e `adapters.rs`) e não entram na conta. Um tipo novo aqui
+  motivo de cada um (`session_stats.rs` e `adapters/`) e não entram na conta. Um tipo novo aqui
   costuma ser mudança de formato da CLI, e o uso dela pode estar subcontado.
 - **Ferramentas das integrações** (`GET /api/system/tools`): o daemon roda de verdade o `gh` e o `az` e
   mostra se estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e
@@ -208,7 +214,7 @@ perderam (ver [`resync`](websocket.md#resync)).
 ## Outras preferências guardadas no navegador
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
-`av.layout.*` (tamanhos e janelas), `av.board`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
+`av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
 `av.projectHealth.period`, `av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace` e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

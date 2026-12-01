@@ -2,7 +2,7 @@
 
 use av_core::AgentKind;
 use av_core::store::{HistoryFilter, HistorySource, UsagePurge};
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -16,6 +16,7 @@ use crate::AppState;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/stats/usage", get(usage_stats))
+        .route("/api/projects/{id}/health", get(project_health))
         .route("/api/stats/usage/history", get(usage_history))
         .route("/api/stats/usage/export", get(usage_export))
         .route("/api/stats/usage/forecast", get(usage_forecast))
@@ -61,6 +62,20 @@ fn usage_sources(source: Option<&str>) -> Option<(bool, bool, bool)> {
         "all" => Some((true, true, true)),
         _ => None,
     }
+}
+
+#[derive(Deserialize)]
+struct HealthQuery {
+    /// Tamanho do período (padrão 30, máximo 183); o anterior tem o mesmo.
+    days: Option<u32>,
+    #[serde(default)]
+    tz_offset: i32,
+    #[serde(default)]
+    cost: av_core::health::HealthCost,
+}
+
+async fn project_health(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<HealthQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.project_health(id, q.days.unwrap_or(30), q.tz_offset, q.cost)).await)
 }
 
 fn unknown_source(source: Option<&str>) -> Response {

@@ -41,10 +41,41 @@ A lista segue o board do time:
 - os itens não encerrados (fora dos estados Closed, Done, Removed, Resolved, Completed e Cut), com a
   coluna do board de cada um.
 
+Com o time configurado, o daemon lê também as colunas do board do nível escolhido, na ordem dele (em
+**todos** os níveis, vale o de requisitos), por `az devops invoke` nos recursos `backlogs` e `columns` da
+área `work`. Elas ordenam os painéis do app e ficam guardadas por cinco minutos. Sem time não há board.
+
+Trazer um item para o plano ([GitHub](github.md#trazer-um-item-para-o-plano)) usa, por projeto, o nível
+escolhido para cada tipo (User Story, Bug, Feature, Epic...).
+
 Ao abrir um item, o daemon busca também o pai e os filhos (até 50, numa consulta WIQL por id) e os
 comentários (por `az devops invoke`). Se essas consultas extras falharem, o item vem sem elas. Além do
 que o GitHub traz, as instruções do Delegar ganham os passos para reproduzir, os critérios de aceite, o
 item pai e os filhos.
+
+## Texto, imagens e anexos
+
+A descrição, os passos, os critérios e os comentários em HTML viram Markdown: títulos, listas (também as do Quill,
+com recuo por classe), tabelas, código, links e imagens. O que é texto é escapado, então um `#` ou um `<` digitado no
+item aparece como foi escrito. Um JSON colado com um item de lista por linha vira um bloco de código. Campo que o
+Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai nas instruções do Delegar.
+
+- **Imagem anexada ao item** (`/_apis/wit/attachments/` da organização): o daemon baixa pelo `az`, com o seu login, e
+  o app mostra na janela **Work items**. Só png, jpeg, gif e webp, até 10 MB.
+- **Imagem de outro site** (Zendesk, GitHub...): o daemon também baixa e o app mostra, sem credencial, cookie nem
+  `Referer`. Só `https` na porta padrão, só a que está no texto do item, até 10 MB e 20 s, e nunca de um endereço da
+  rede interna, nem por redirecionamento. O site vê o IP da sua máquina. Se ela exigir login, aparecem o motivo e
+  **Abrir no navegador**.
+- **Outros anexos** aparecem em **Anexos**, com nome e tamanho, e abrem no navegador (com o seu login do Azure
+  DevOps).
+
+## Comentar e mudar o estado
+
+A janela **Work items** pede também pai, prioridade, bloqueio (`Blocked`), prazo, iteração, criador e a data em
+que o item entrou no estado. Se a organização não tiver algum desses campos, a consulta é refeita só com o básico.
+O motivo do bloqueio é um campo criado por cada processo: vale o `Custom.*` com "motivo" ou "reason" e
+"imped", "bloque" ou "block" no nome. Pull requests do Azure Repos abrem direto; nos do GitHub, o Azure DevOps
+não informa o repositório, e o botão abre o item.
 
 O comentário do resultado é publicado com `az boards work-item update --discussion`, e a mudança de
 estado usa os estados do tipo do item ([Mudar o estado do item](github.md#mudar-o-estado-do-item)).

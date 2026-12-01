@@ -1,7 +1,8 @@
 # Backlog do projeto
 
 O backlog organiza o trabalho de um projeto em **épicos**, **features** e **tarefas de trabalho**, sem abrir
-uma CLI. Abra pela visão do projeto ou cadastre um item por **Novo trabalho → Novo item de trabalho** (o
+uma CLI. Ele fica na visão **Plano** do quadro ([Planejamento](planejamento.md#o-plano)): abra pelo quadro, pela
+visão do projeto ou cadastre um item por **Novo trabalho → Novo item de trabalho** (o
 formulário e o assistente de planejamento estão em [Delegar tarefa](delegar.md)). As regras de fundo estão nas
 decisões [0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) e
 [0018](../../contribuir/decisoes/0018-feature-executada-por-um-coordenador.md).
@@ -14,7 +15,8 @@ a execução precisa declarar a entrega pronta, com uma evidência por critério
 
 Numa tarefa de trabalho, **Delegar execução** abre o Delegar com o título, a descrição e os critérios. Quando
 o agent declara a entrega e o turno termina bem, a tarefa é aceita, ou vai para **em revisão** se exigir
-revisão ou integração. Em revisão, **Aceitar item de trabalho** fecha a tarefa e **Pedir ajustes** a devolve.
+revisão ou integração. Em revisão, **Aceitar item de trabalho** fecha a tarefa e **Pedir ajustes** a devolve com
+uma mensagem para a execução. Em espera, **Responder** manda a resposta à execução.
 Uma tarefa que depende de outra só pode ser delegada depois que a outra for aceita.
 
 **Marcar como feita sem execução** serve só para trabalho feito fora do agent-vision: nenhum agent roda, a
@@ -48,4 +50,6 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
 
 Um item pode ser vinculado a uma issue do GitHub ou a um work item do Azure DevOps, com políticas de
 sincronização por provedor (**Políticas de sincronização**). No modo manual, aceitar localmente não fecha o
-item remoto. Ver [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
+item remoto. Em **Tipos trazidos da fonte**, a mesma política diz em que nível cada tipo é trazido; sem linha,
+Epic vira épico, Feature, User Story, Product Backlog Item e Requirement viram feature e o resto vira tarefa,
+sem diferenciar maiúsculas. Ver [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).

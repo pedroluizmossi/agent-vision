@@ -444,6 +444,11 @@ env?: { [key in string]: string },
  */
 cwd?: string | null, };
 
+/**
+ * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
+ */
+export type ContextUse = { used: number, window?: number, };
+
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
@@ -532,7 +537,19 @@ attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<Delivery
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
  */
-id: string | null, name: string, input: unknown, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+id: string | null, name: string, input: unknown, 
+/**
+ * Chamada que abriu o subagente dono desta; `None` no próprio agent.
+ */
+parent?: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+/**
+ * Quantos caracteres a saída tinha, quando foi cortada.
+ */
+full_chars?: number, 
+/**
+ * Como em `ToolCall`.
+ */
+parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -540,7 +557,15 @@ tokens?: TokenUsage | null,
 /**
  * Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
  */
-model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "partial", thinking: boolean, text: string, };
+model?: string | null, 
+/**
+ * Por que o turno parou, quando não foi por ter acabado.
+ */
+stop?: StopReason, 
+/**
+ * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
+ */
+by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, };
 
 /**
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
@@ -629,6 +654,31 @@ enabled: boolean,
  * Só as issues atribuídas a quem está logado no `gh`.
  */
 assigned_to_me: boolean, };
+
+export type HealthDay = { 
+/**
+ * Dia no fuso pedido, `AAAA-MM-DD`.
+ */
+day: string, cost: number, };
+
+export type HealthGroup = { agent: AgentKind, model: string | null, tasks: number, success: number | null, cost: number, median_duration: number | null, };
+
+/**
+ * Números de um período. `null` quando não há base para calcular (sem tarefas terminadas, por exemplo).
+ */
+export type HealthNumbers = { tasks: number, 
+/**
+ * Concluídas ÷ terminadas (0 a 1).
+ */
+success: number | null, cost: number, 
+/**
+ * Custo das concluídas ÷ quantidade de concluídas.
+ */
+avg_cost: number | null, 
+/**
+ * Duração mediana, em segundos, das tarefas terminadas.
+ */
+median_duration: number | null, };
 
 /**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
@@ -839,6 +889,31 @@ url: string,
 token_env?: string | null, };
 
 /**
+ * O que aconteceria se a worktree de uma tarefa fosse mesclada agora ([`merge_check`]).
+ */
+export type MergeCheck = { 
+/**
+ * Arquivos alterados, relativos à raiz do repositório (até `MAX_FILES`).
+ */
+paths: Array<string>, 
+/**
+ * Quantos são ao todo.
+ */
+files: number, additions: number, deletions: number, 
+/**
+ * Branch que recebe o merge; `None` com HEAD destacado.
+ */
+target_branch: string | null, 
+/**
+ * Arquivos em conflito com a branch de destino.
+ */
+conflicts: Array<string>, 
+/**
+ * Arquivos com mudança local no projeto que o merge sobrescreveria.
+ */
+local_changes: Array<string>, };
+
+/**
  * Estado de uma mensagem, do mais fraco ao mais forte.
  */
 export type MessageStatus = "failed" | "sent" | "delivered" | "read";
@@ -939,6 +1014,11 @@ cached: number | null,
 cache_write: number | null, };
 
 /**
+ * Uso de um turno num modelo.
+ */
+export type ModelTurn = { model: string, tokens: TokenUsage, cost_usd: number | null, };
+
+/**
  * Uso de uma tarefa num modelo (`Task::usage_by_model`).
  */
 export type ModelUsage = { 
@@ -1004,6 +1084,11 @@ export type OverviewFormat = "standup" | "changelog" | "report";
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
+ * O motivo de um item não aceitar execução.
+ */
+export type PlannedWorkBlock = "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
+
+/**
  * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
  * pela execução raiz (`Task::root_id`).
  */
@@ -1013,16 +1098,38 @@ export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: str
 
 export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
 
-export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
+/**
+ * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
+ * (`manager/work.rs`); nunca é gravado.
+ */
+blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
 
 /**
+ * O item externo a que um item planejado está vinculado, com o que as telas precisam para mostrar e abrir.
+ */
+export type PlannedWorkLink = { item_id: string, provider: IntegrationProvider, 
+/**
+ * Id do item na fonte.
+ */
+item: string, url: string, };
+
+/**
  * O planejamento de todos os projetos, para as telas que mostram o trabalho fora do backlog.
  */
-export type PlannedWorkOverview = { items: Array<PlannedWorkItem>, executions: Array<PlannedWorkExecution>, };
+export type PlannedWorkOverview = { items: Array<PlannedWorkItem>, executions: Array<PlannedWorkExecution>, 
+/**
+ * Vínculos com o backlog externo, um por item vinculado.
+ */
+links: Array<PlannedWorkLink>, };
 
-export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, };
+export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, 
+/**
+ * Tipo da fonte (`User Story`, `Bug`) → nível em que ele é trazido. Sem entrada, vale [`default_import_kind`].
+ */
+import?: { [key in string]: PlannedWorkKind }, };
 
 export type PlannedWorkStatus = "open" | "in_progress" | "waiting" | "in_review" | "accepted";
 
@@ -1155,6 +1262,16 @@ export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | n
  * Teto de gasto das tarefas do projeto nas últimas 24 h, em dólares; passou, novas são recusadas.
  */
 max_daily_cost?: number | null, };
+
+export type ProjectHealth = { current: HealthNumbers, previous: HealthNumbers, groups: Array<HealthGroup>, 
+/**
+ * Custo por dia do período atual, do mais antigo para hoje.
+ */
+days: Array<HealthDay>, 
+/**
+ * As falhas mais recentes do período atual, da mais nova para a mais antiga.
+ */
+failures: Array<Task>, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
@@ -1334,6 +1451,11 @@ prepare?: ServicePrepare | null, };
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
 
 /**
+ * Até onde o acumulado da sessão já foi contado. `None` numa medida: não se sabe (a sessão andou por fora).
+ */
+export type SessionMeter = { session: string, cost_usd: number | null, tokens: TokenUsage | null, };
+
+/**
  * Estado informado pelo hook da sessão local.
  */
 export type SessionPhase = "waiting" | "running" | "background" | "ended";
@@ -1494,6 +1616,11 @@ library: Array<string>, };
 export type StatuslineState = "none" | "other" | "installed";
 
 /**
+ * Por que um turno parou antes de acabar.
+ */
+export type StopReason = "budget" | "max_turns" | "aborted" | "error";
+
+/**
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
@@ -1555,7 +1682,7 @@ tokens?: TokenUsage | null,
  * Tokens e custo informado pela CLI por modelo, somados dos turnos. Guardam o que entrou no
  * cálculo de `cost_usd`/`api_equivalent_usd` (ver [`crate::cost`]). Vazio nas tarefas antigas.
  */
-usage_by_model?: Array<ModelUsage>, 
+usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter, 
 /**
  * Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
  */
@@ -1602,6 +1729,16 @@ title?: string,
  */
 queue?: Array<QueuedMessage>, 
 /**
+ * Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
+ * Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
+ * o limpa ([`Task::keeps_closed`]).
+ */
+closed_at?: string, 
+/**
+ * Quando o usuário comentou no item de origem por aqui; trocar a origem limpa. Campo do usuário.
+ */
+commented_at?: string, 
+/**
  * Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
  */
 terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string, 
@@ -1621,6 +1758,11 @@ isolated: boolean,
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
+/**
+ * Outros itens de referência (até [`MAX_RELATED`]). Só `source` recebe o comentário e conta nas listas por
+ * item; subtarefas e revisão não herdam estes.
+ */
+related?: Array<WorkItemRef>, 
 /**
  * Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
  * `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
@@ -1776,7 +1918,19 @@ attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<Delivery
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
  */
-id: string | null, name: string, input: unknown, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+id: string | null, name: string, input: unknown, 
+/**
+ * Chamada que abriu o subagente dono desta; `None` no próprio agent.
+ */
+parent?: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+/**
+ * Quantos caracteres a saída tinha, quando foi cortada.
+ */
+full_chars?: number, 
+/**
+ * Como em `ToolCall`.
+ */
+parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -1784,7 +1938,15 @@ tokens?: TokenUsage | null,
 /**
  * Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
  */
-model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "partial", thinking: boolean, text: string, });
+model?: string | null, 
+/**
+ * Por que o turno parou, quando não foi por ter acabado.
+ */
+stop?: StopReason, 
+/**
+ * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
+ */
+by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, });
 
 /**
  * Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).
@@ -1849,6 +2011,11 @@ isolated: boolean,
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
+/**
+ * Outros itens de referência (até [`MAX_RELATED`]). Só `source` recebe o comentário e conta nas listas por
+ * item; subtarefas e revisão não herdam estes.
+ */
+related?: Array<WorkItemRef>, 
 /**
  * Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
  * `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
@@ -2243,11 +2410,11 @@ labels: Array<string>, assignees: Array<string>, updated_at: string | null,
  */
 column: string | null, 
 /**
- * Descrição em texto. Só vem ao buscar um item; a lista não traz.
+ * Descrição em Markdown. Só vem ao buscar um item; a lista não traz.
  */
 body: string | null, 
 /**
- * Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
+ * Item pai (Feature, Epic). Só no Azure DevOps.
  */
 parent: WorkItemRelative | null, 
 /**
@@ -2257,12 +2424,63 @@ children: Array<WorkItemRelative>,
 /**
  * Os últimos comentários, do mais antigo ao mais novo. Só ao buscar um item.
  */
-comments: Array<WorkItemComment>, };
+comments: Array<WorkItemComment>, 
+/**
+ * Os arquivos anexados ao item. Só no Azure DevOps e só ao buscar um item.
+ */
+attachments: Array<WorkItemAttachment>, 
+/**
+ * 1 é a mais alta.
+ */
+priority: number | null, 
+/**
+ * Marcado como bloqueado no campo próprio da fonte (as tags são com quem mostra).
+ */
+blocked: boolean, 
+/**
+ * Por que está bloqueado. Só ao buscar um item.
+ */
+blocked_reason: string | null, 
+/**
+ * Quando entrou no estado atual. `updated_at` muda com qualquer edição.
+ */
+state_changed_at: string | null, due_at: string | null, comment_count: number | null, 
+/**
+ * Iteração, sem o nome do projeto na frente.
+ */
+sprint: string | null, created_by: string | null, created_at: string | null, 
+/**
+ * Itens relacionados, sem hierarquia. Só ao buscar um item.
+ */
+related: Array<WorkItemRelative>, 
+/**
+ * Pull requests vinculados. Só ao buscar um item.
+ */
+pulls: Array<WorkItemPull>, };
 
 /**
- * Comentário de uma issue ou work item, em texto.
+ * Arquivo anexado a um work item, para abrir no navegador.
+ */
+export type WorkItemAttachment = { name: string, 
+/**
+ * Em bytes, quando a fonte diz.
+ */
+size: number | null, url: string, };
+
+/**
+ * Comentário de uma issue ou work item, em Markdown.
  */
 export type WorkItemComment = { author: string | null, created_at: string | null, body: string, };
+
+/**
+ * Pull request vinculado a um work item.
+ */
+export type WorkItemPull = { number: number, 
+/**
+ * Vazio quando a fonte não diz de que repositório ele é: o Azure DevOps guarda, nos do GitHub, um id
+ * interno que a API dele não traduz.
+ */
+url: string | null, };
 
 /**
  * Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
@@ -2286,6 +2504,19 @@ id: string, label: string,
  * É o estado atual do item.
  */
 current: boolean, };
+
+/**
+ * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).
+ */
+export type WorktreeCheck = { task_id: string, 
+/**
+ * Raiz do repositório de origem: só worktrees do mesmo disputam arquivos.
+ */
+repo: string, check: MergeCheck | null, 
+/**
+ * Por que não deu para ler a worktree.
+ */
+error: string | null, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

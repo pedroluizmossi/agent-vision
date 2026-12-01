@@ -32,6 +32,7 @@ export const TOOL_WINDOWS: readonly ToolWindowSpec[] = [
   { id: "services", title: "services.title", anchor: "bottom", size: 320, minSize: 160, visible: false },
   { id: "workItems", title: "workItems.title", anchor: "right", size: 380, minSize: 280, visible: false },
   { id: "activity", title: "activity.title", anchor: "right", size: 340, minSize: 260, visible: false },
+  { id: "review", title: "reviewQueue.title", anchor: "right", size: 360, minSize: 280, visible: false },
 ];
 
 export interface ToolWindowState {

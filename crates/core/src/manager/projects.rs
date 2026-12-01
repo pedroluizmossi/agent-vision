@@ -9,9 +9,12 @@ use uuid::Uuid;
 
 use crate::git::{self, TaskReview};
 use crate::integrations::{self, Integrations, Remote};
-use crate::model::{Autonomy, BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeReport, WorktreeState};
+use crate::model::{Autonomy, BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op, expand_home};
+
+/// Quantas worktrees [`Manager::worktree_checks`] confere por vez: cada uma lê a pasta inteira.
+const MAX_CHECKS: usize = 50;
 
 /// Enquanto vive, a tarefa está ocupada com a worktree.
 pub(super) struct Merging<'a> {
@@ -23,6 +26,17 @@ impl Drop for Merging<'_> {
     fn drop(&mut self) {
         self.mgr.inner.merging.lock().unwrap().remove(&self.id);
     }
+}
+
+/// O projeto mais específico que contém a pasta.
+pub(super) fn project_of<'a>(projects: &'a [Project], cwd: &str) -> Option<&'a Project> {
+    projects
+        .iter()
+        .filter(|p| {
+            let root = p.path.trim_end_matches('/');
+            cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|p| p.path.len())
 }
 
 impl Manager {
@@ -68,14 +82,7 @@ impl Manager {
 
     /// O projeto mais específico que contém a pasta.
     pub(super) fn project_for(&self, cwd: &str) -> Result<Option<Project>> {
-        Ok(self
-            .projects()?
-            .into_iter()
-            .filter(|p| {
-                let root = p.path.trim_end_matches('/');
-                cwd == root || cwd.starts_with(&format!("{root}/"))
-            })
-            .max_by_key(|p| p.path.len()))
+        Ok(project_of(&self.projects()?, cwd).cloned())
     }
 
     /// Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon.
@@ -114,6 +121,29 @@ impl Manager {
         .await
         .map_err(anyhow::Error::from)?;
         Ok(report)
+    }
+
+    /// O que o merge de cada worktree aberta encontraria agora, das tarefas mais novas para as mais antigas.
+    pub async fn worktree_checks(&self) -> Result<Vec<WorktreeCheck>> {
+        let mut tasks = crate::store::off_runtime(|| self.inner.store.tasks_with_open_worktree())?;
+        tasks.sort_by_key(|t| std::cmp::Reverse(t.created_at));
+        tasks.truncate(MAX_CHECKS);
+        blocking(move || {
+            Ok::<_, git::GitError>(
+                tasks
+                    .into_iter()
+                    .filter_map(|task| {
+                        let wt = task.worktree?;
+                        let (check, error) = match git::merge_check(&wt) {
+                            Ok(check) => (Some(check), None),
+                            Err(e) => (None, Some(e.to_string())),
+                        };
+                        Some(WorktreeCheck { task_id: task.id, repo: wt.repo, check, error })
+                    })
+                    .collect(),
+            )
+        })
+        .await
     }
 
     /// O que a tarefa mudou na worktree dela.

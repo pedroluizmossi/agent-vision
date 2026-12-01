@@ -13,8 +13,9 @@ use crate::model::{AgentKind, ModelPrice, Task, TaskStatus, TokenUsage, UsageRow
 
 use super::{Store, agent_of, utc};
 
-mod query;
 mod csv;
+mod cumulative;
+mod query;
 
 #[cfg(test)]
 #[path = "usage/tests.rs"]
@@ -119,7 +120,7 @@ impl UsageMoney {
             spent_estimated_usd: cost.spent.filter(|_| cost.estimated),
             api_equivalent_usd: cost.api_equivalent,
             rate: input.price.filter(|_| input.reported_usd.is_none()),
-            subscription: (input.agent != AgentKind::Omp).then_some(input.subscription),
+            subscription: (!crate::adapters::of(input.agent).always_list_price()).then_some(input.subscription),
             ..Default::default()
         }
     }
@@ -338,7 +339,8 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
         conn.execute("ALTER TABLE usage_session_cursors ADD COLUMN floor INTEGER", [])?;
     }
     if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'usage_history_v1')", [], |r| r.get::<_, bool>(0))? {
-        return date_legacy_tasks(conn);
+        date_legacy_tasks(conn)?;
+        return cumulative::repair(conn);
     }
     // A cópia e a marca são atômicas; depois dela, qualquer migração pode descartar o índice.
     let tx = conn.unchecked_transaction()?;
@@ -347,7 +349,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     tx.execute("INSERT INTO settings (key, data) VALUES ('usage_history_v1', 'true')", [])?;
     tx.execute("INSERT OR IGNORE INTO settings (key, data) VALUES ('usage_history_legacy_at', 'true')", [])?;
     tx.commit()?;
-    Ok(())
+    cumulative::repair(conn)
 }
 
 fn project_at(conn: &Connection, cwd: Option<&str>, reconstructed: bool) -> anyhow::Result<UsageProject> {

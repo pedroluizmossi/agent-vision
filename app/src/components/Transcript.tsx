@@ -31,7 +31,7 @@ import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
-import { cost, shortId, timeOfDay, toolSummary } from "@/lib/format";
+import { cost, count, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { messageText, metadataOf, turnOf, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment } from "@/api";
@@ -385,12 +385,14 @@ function SentMessage({ send, result, agentLink }: { send: Extract<AgentToolCall,
 }
 
 /** O agent criou subagentes, teammates ou workers. O pedido e o resultado ficam ao abrir. */
-function SpawnActivity({ call, spawn, result, running, agentLink }: {
+function SpawnActivity({ call, spawn, result, running, agentLink, children }: {
   call: ToolCall;
   spawn: Extract<AgentToolCall, { kind: "spawn" }>;
   result?: ToolResult;
   running: boolean;
   agentLink?: AgentLink;
+  /** O que o subagente fez, quando a CLI informa. */
+  children?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const output = typeof result?.content === "string" ? result.content : result?.content == null ? "" : JSON.stringify(result.content);
@@ -412,6 +414,7 @@ function SpawnActivity({ call, spawn, result, running, agentLink }: {
         {spawn.agentType && <span className="text-muted-fg font-mono text-xs">{spawn.agentType}</span>}
         {spawn.description && <span className="text-muted-fg">· {spawn.description}</span>}
       </p>
+      {children}
       <Activity
         icon={<WrenchIcon />}
         title={t("transcript.agent.details")}
@@ -455,6 +458,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const streaming = metadataOf(message)?.streaming;
   const replyPart = turnCard ? message.parts.findLastIndex((p) => p.type === "text") : -1;
   const copyText = messageText(message);
+  const { parents = {}, fullChars = {} } = metadataOf(message) ?? {};
   // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
   const firstNew = useRef(arrived ? 0 : message.parts.length);
   const isNew = (index: number) => animateNew && index >= firstNew.current;
@@ -465,7 +469,7 @@ const AssistantMessage = memo(function AssistantMessage({
     : null;
 
   // Cada parte vira um nó; as de trabalho (ferramentas e raciocínio) levam o que o bloco precisa contar.
-  const items: PartItem[] = message.parts.map((part, i) => {
+  const drawn: PartItem[] = message.parts.map((part, i) => {
     // Partes não têm id próprio; texto e raciocínio só existem pela posição.
     const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
     switch (part.type) {
@@ -494,13 +498,13 @@ const AssistantMessage = memo(function AssistantMessage({
           return { key, node: <SentMessage key={key} send={comms} result={results.get(part.id)} agentLink={agentLink} /> };
         }
         if (comms?.kind === "spawn") {
-          return { key, node: <SpawnActivity key={key} call={part} spawn={comms} result={results.get(part.id)} running={running} agentLink={agentLink} /> };
+          return { key, spawn: { call: part, spawn: comms, result: results.get(part.id) } };
         }
         const done = results.get(part.id);
         return {
           key,
           work: { name: part.name, failed: done?.state === "error", pending: running && !done },
-          node: <ToolActivity key={key} call={part} result={done} running={running} />,
+          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} />,
         };
       }
       case "tool-result":
@@ -512,6 +516,23 @@ const AssistantMessage = memo(function AssistantMessage({
         return { key };
     }
   });
+
+  // O trabalho de um subagente fica dentro do bloco que o abriu; sem esse bloco na mensagem, fica solto.
+  const spawns = new Set(drawn.flatMap((item) => (item.spawn ? [item.key] : [])));
+  const draw = (item: PartItem): PartItem => {
+    if (!item.spawn) return item;
+    const own = drawn.filter((other) => other.key !== item.key && parents[other.key] === item.key).map(draw);
+    const working = running && !item.spawn.result;
+    return {
+      key: item.key,
+      node: (
+        <SpawnActivity key={item.key} {...item.spawn} running={running} agentLink={agentLink}>
+          {own.length > 0 && <div className="border-line ml-2 flex flex-col gap-1 border-l pl-4">{groupWork(own, working)}</div>}
+        </SpawnActivity>
+      ),
+    };
+  };
+  const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "")).map(draw);
 
   return (
     <div className="group flex flex-col gap-2.5">
@@ -542,6 +563,7 @@ const AssistantMessage = memo(function AssistantMessage({
             <CheckCircle2Icon className="size-4" />
           )}
           {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
+          {turn.outcome.stop && <span>{t(`transcript.stop.${turn.outcome.stop}`)}</span>}
           {turn.outcome.costUsd != null && (
             <span className="text-muted-fg tabular-nums">{cost(turn.outcome.costUsd)}</span>
           )}
@@ -570,7 +592,13 @@ const AssistantMessage = memo(function AssistantMessage({
 
 type WorkInfo = { name: string; failed: boolean; pending: boolean };
 /** Uma parte da mensagem já desenhada; `work` marca ferramentas e raciocínio ("skip": saída já mostrada). */
-type PartItem = { key: string; node?: React.ReactNode; work?: WorkInfo | "skip" };
+type PartItem = {
+  key: string;
+  node?: React.ReactNode;
+  work?: WorkInfo | "skip";
+  /** Abriu um subagente: o bloco é desenhado depois, com o trabalho dele dentro. */
+  spawn?: { call: ToolCall; spawn: Extract<AgentToolCall, { kind: "spawn" }>; result?: ToolResult };
+};
 
 /**
  * Junta as partes de trabalho seguidas (duas ou mais) num [`WorkGroup`], para o texto do agent não se perder
@@ -690,10 +718,13 @@ function ToolActivity({
   call,
   result,
   running,
+  fullChars,
 }: {
   call?: ToolCall;
   result?: ToolResult;
   running: boolean;
+  /** Quantos caracteres a saída tinha, se foi cortada. */
+  fullChars?: number;
 }) {
   const { t } = useTranslation();
   const name = call?.name;
@@ -718,6 +749,7 @@ function ToolActivity({
           language={isShell ? "bash" : "json"}
         />
       )}
+      {fullChars != null && <p className="text-muted-fg text-xs">{t("transcript.outputCut", { total: count(fullChars) })}</p>}
       {result ? (
         <CodeBlock
           label={name == null ? t("transcript.orphanOutput") : t("transcript.toolOutput", { name })}

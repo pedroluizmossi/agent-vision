@@ -37,6 +37,7 @@ fn spec() -> TaskSpec {
         autonomy: Autonomy::ReadOnly,
         isolated: false,
         source: None,
+        related: Vec::new(),
         preset_id: None,
         instructions: None,
         delegates_to: None,
@@ -368,6 +369,137 @@ async fn terminal_abre_turno_com_a_feature_em_revisao_sem_desfazer_o_aceite_do_u
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+fn issue(number: u32) -> av_core::integrations::WorkItem {
+    serde_json::from_value(serde_json::json!({
+        "provider": "github", "id": number.to_string(), "title": format!("Issue {number}"), "kind": null, "state": "open",
+        "url": format!("https://github.com/o/r/issues/{number}"), "labels": [], "assignees": [], "updated_at": null,
+        "body": null, "comments": [],
+    })).unwrap()
+}
+
+#[tokio::test]
+async fn execucao_de_item_vinculado_leva_a_origem() {
+    use av_core::work::WorkKind;
+    let dir = git_project();
+    let (mgr, project, feature, tasks, lead) = coordinating(&dir, false, &["Sem vínculo"]).await;
+    let source = |task: &av_core::Task| task.spec.source.clone().map(|s| (s.id, s.title, s.url));
+    assert_eq!(source(&lead), None, "item sem vínculo não tem origem");
+    let linked = mgr.import_work_item(project, WorkKind::Task, Some(feature), &issue(7), None).unwrap();
+    let expected = |n: u32, title: &str| Some((n.to_string(), title.to_owned(), format!("https://github.com/o/r/issues/{n}")));
+
+    // Subtarefa com item: a origem do próprio item. Sem vínculo, a herdada do pai (aqui, nenhuma).
+    let to = |item: Uuid| av_core::Delegation { work_item: Some(item), isolated: Some(true), ..delegation("implemente") };
+    let child = mgr.delegate(lead.id, to(linked.id)).unwrap();
+    assert_eq!(source(&child), expected(7, "Issue 7"));
+    assert_eq!(source(&mgr.delegate(lead.id, to(tasks[0])).unwrap()), None);
+
+    // Avulsa vinculada, e a escolha explícita de quem envia vale mais.
+    let alone = mgr.import_work_item(project, WorkKind::Task, None, &issue(8), None).unwrap();
+    let path = dir.to_str().unwrap().to_owned();
+    let send = |source| mgr.submit_with(
+        TaskSpec { cwd: path.clone(), source, ..spec() },
+        av_core::SubmitOptions { work_id: Some(alone.id), ..Default::default() },
+    ).unwrap().0;
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    let first = send(None);
+    assert_eq!(source(&first), expected(8, "Issue 8"));
+    wait_terminal(&mgr, first.id).await;
+    let again = mgr.retry(first.id).unwrap();
+    assert_eq!(source(&again), expected(8, "Issue 8"));
+    wait_terminal(&mgr, again.id).await;
+    let chosen = av_core::model::WorkItemRef {
+        provider: "github".parse().unwrap(), id: "99".into(), title: "Outra".into(), url: "https://github.com/o/r/issues/99".into(),
+    };
+    let explicit = send(Some(chosen));
+    assert_eq!(source(&explicit), expected(99, "Outra"));
+    wait_terminal(&mgr, explicit.id).await;
+
+    // Tentativa de antes do vínculo: o reenvio já leva a origem.
+    let plain = mgr.create_work_item(project, WorkKind::Task, av_core::work::WorkFields { title: "Depois".into(), ..Default::default() }).unwrap();
+    let before = mgr.submit_with(
+        TaskSpec { cwd: path.clone(), ..spec() },
+        av_core::SubmitOptions { work_id: Some(plain.id), ..Default::default() },
+    ).unwrap().0;
+    assert_eq!(source(&before), None);
+    wait_terminal(&mgr, before.id).await;
+    let link = mgr.work_external(project, alone.id).unwrap();
+    mgr.set_work_external(project, alone.id, None).unwrap();
+    mgr.set_work_external(project, plain.id, link).unwrap();
+    let retried = mgr.retry(before.id).unwrap();
+    assert_eq!(source(&retried), expected(8, "Depois"));
+    wait_terminal(&mgr, retried.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn responder_e_pedir_ajustes_retomam_o_item_pela_execucao() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind, WorkStatus};
+    let dir = git_project();
+    // Cada turno espera o próprio `liberar` na worktree e o consome.
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+rm liberar
+echo trabalho >> feito.txt
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let project = mgr.add_project(dir.to_str().unwrap(), None).unwrap().id;
+    let item = mgr.create_work_item(project, WorkKind::Task, WorkFields {
+        title: "Entrega".into(), review_required: true, ..Default::default()
+    }).unwrap().id;
+    let get = || mgr.work_item(project, item).unwrap();
+    let task = mgr.submit_with(
+        TaskSpec { cwd: dir.to_str().unwrap().into(), isolated: true, autonomy: Autonomy::Edit, ..spec() },
+        av_core::SubmitOptions { work_id: Some(item), ..Default::default() },
+    ).unwrap().0;
+    let worktree = PathBuf::from(&task.worktree.as_ref().unwrap().dir);
+    let end_turn = || async {
+        std::fs::write(worktree.join("liberar"), "").unwrap();
+        wait_terminal(&mgr, task.id).await;
+    };
+    let token = || mgr.issue_task_token_for_tests(task.id);
+
+    // Responder: em espera, a mensagem reabre o turno, o item volta a andar e a nota some.
+    running(&mgr, task.id).await;
+    mgr.report_work(task.id, &token(), Some(("qual formato?".into(), true)), None).unwrap();
+    end_turn().await;
+    assert_eq!((get().status, get().note.as_deref()), (WorkStatus::Waiting, Some("qual formato?")));
+    mgr.send_message(task.id, "CSV".into()).unwrap();
+    running(&mgr, task.id).await;
+    assert_eq!((get().status, get().note), (WorkStatus::InProgress, None));
+    mgr.report_work(task.id, &token(), None, Some(vec!["feito".into()])).unwrap();
+    end_turn().await;
+    assert_eq!(get().status, WorkStatus::InReview);
+
+    // Em revisão a mensagem é recusada; pedir ajustes a libera.
+    let refused = mgr.send_message(task.id, "ajuste".into()).unwrap_err().to_string();
+    assert!(refused.contains("peça ajustes"), "{refused}");
+    mgr.transition_work_item(project, item, WorkAction::RequestChanges, false).unwrap();
+    mgr.send_message(task.id, "ajuste".into()).unwrap();
+    running(&mgr, task.id).await;
+    assert_eq!(get().status, WorkStatus::InProgress);
+    mgr.report_work(task.id, &token(), None, Some(vec!["ajustado".into()])).unwrap();
+    end_turn().await;
+    assert_eq!((get().status, get().evidence), (WorkStatus::InReview, vec!["ajustado".to_owned()]));
+
+    // Aceito e reaberto: a mensagem também o faz andar.
+    mgr.transition_work_item(project, item, WorkAction::Accept, false).unwrap();
+    let refused = mgr.send_message(task.id, "mais".into()).unwrap_err().to_string();
+    assert!(refused.contains("reabra"), "{refused}");
+    mgr.transition_work_item(project, item, WorkAction::Reopen, false).unwrap();
+    mgr.send_message(task.id, "mais".into()).unwrap();
+    running(&mgr, task.id).await;
+    assert_eq!(get().status, WorkStatus::InProgress);
+    end_turn().await;
+
+    // Worktree mesclada: a recusa diz o que fazer, e o item fica como estava.
+    mgr.merge_worktree(task.id).await.unwrap();
+    let refused = mgr.send_message(task.id, "mais".into()).unwrap_err().to_string();
+    assert!(refused.contains("abra uma nova execução do item"), "{refused}");
+    assert_eq!(get().status, WorkStatus::InProgress);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn subtarefa_comum_nao_recebe_item_planejado() {
     use av_core::work::{WorkFields, WorkKind};
@@ -560,8 +692,9 @@ async fn send_message_resumes_the_session() {
     let bin = fake_claude(
         r#"read prompt
 echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
-echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $*\"}]}}"
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":0.25}""#,
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}]}}"
+case "$*" in *--resume*) total=0.75 ;; *) total=0.25 ;; esac
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":$total}""#,
     );
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
@@ -573,9 +706,11 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.summary.as_deref(), Some("ok: e agora?"));
-    assert_eq!(done.cost_usd, Some(0.5));
+    // `total_cost_usd` acumula na sessão: o segundo turno custou a diferença.
+    assert_eq!(done.cost_usd, Some(0.75));
 
     let events = mgr.events(task.id, None).unwrap();
+    assert!(events.iter().any(|e| matches!(e.kind, EventKind::Result { cost_usd: Some(c), .. } if c == 0.5)));
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
     assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![] });
@@ -1717,10 +1852,35 @@ async fn subtarefa_esperando_nao_ocupa_vaga_da_arvore() {
 }
 
 #[tokio::test]
+async fn continuar_sessao_do_code_mode_retoma_com_o_modo_ligado() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("projects/-projeto");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("sess-code.jsonl"), "{\"type\":\"repl-mode\",\"replMode\":true,\"sessionId\":\"sess-code\"}\n").unwrap();
+    std::fs::write(dir.join("sess-comum.jsonl"), "{\"type\":\"user\",\"sessionId\":\"sess-comum\"}\n").unwrap();
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
+    );
+    let mgr = manager(bin);
+    mgr.set_session_homes(av_core::sessions::Homes {
+        claude: vec![home.path().to_owned()],
+        codex: home.path().join("codex"),
+        omp: home.path().join("omp"),
+    });
+    for (session, mode) in [("sess-code", "1"), ("sess-comum", "0")] {
+        let task = mgr.continue_session(spec(), session.into()).unwrap();
+        let done = wait_terminal(&mgr, task.id).await;
+        let args = done.summary.unwrap();
+        assert!(args.contains(&format!("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:{mode}")), "{args}");
+    }
+}
+
+#[tokio::test]
 async fn continuar_sessao_local_retoma_no_primeiro_turno() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $*\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
     );
     let mgr = manager(bin);
     let task = mgr
@@ -2110,6 +2270,44 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert_eq!(wait_terminal(&restarted, waiting.id).await.status, TaskStatus::Completed);
 }
 
+#[tokio::test]
+async fn vincular_e_encerrar_durante_o_turno_sobrevivem_e_uma_mensagem_reabre() {
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let task = mgr.submit(TaskSpec { cwd: project.path.clone(), ..spec() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(task.id).unwrap().status != TaskStatus::Running {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    let source: av_core::model::WorkItemRef = serde_json::from_value(serde_json::json!({
+        "provider": "azure_devops", "id": "7", "title": "Item", "url": "https://dev.azure.com/o/p/_workitems/edit/7"
+    })).unwrap();
+    mgr.set_source(task.id, Some(source.clone())).unwrap();
+    mgr.set_closed(task.id, true).unwrap();
+    std::fs::write(root.path().join("liberar"), "").unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!((done.status, done.spec.source), (TaskStatus::Completed, Some(source.clone())));
+    assert!(done.closed_at.is_some());
+
+    mgr.send_message(task.id, "mais uma".into()).unwrap();
+    let again = wait_turns(&mgr, task.id, 2).await;
+    assert!(again.closed_at.is_none());
+    assert_eq!(again.spec.source, Some(source.clone()));
+    assert_eq!(mgr.retry(task.id).unwrap().spec.source, Some(source));
+
+    // Na execução planejada, a origem é a do item.
+    let item = mgr.create_work_item(project.id, av_core::work::WorkKind::Task, av_core::work::WorkFields { title: "Item".into(), ..Default::default() }).unwrap();
+    let planned = mgr.submit_with(
+        TaskSpec { cwd: project.path.clone(), ..spec() },
+        av_core::SubmitOptions { work_id: Some(item.id), ..Default::default() },
+    ).unwrap().0;
+    assert!(matches!(mgr.set_source(planned.id, None), Err(av_core::ManagerError::Conflict(_))));
+}
+
 fn manager_with_store(store: Store, bin: PathBuf) -> Manager {
     Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap()
 }
@@ -2253,7 +2451,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"deu certo
 async fn instrucoes_do_projeto_vao_para_as_tarefas_novas() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $*\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
     );
     let mgr = manager(bin);
     let dir = std::env::temp_dir().join(format!("av-instr-{}", Uuid::new_v4()));
@@ -3374,7 +3572,8 @@ async fn tarefa_soma_tokens_e_custo_informado_por_modelo_a_cada_turno() {
     let bin = fake_claude(
         r#"cat >/dev/null
 echo '{"type":"system","subtype":"init","session_id":"sess-modelo","model":"claude-opus-5-5"}'
-echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.25,"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}'"#,
+case "$*" in *--resume*) total=0.5 ;; *) total=0.25 ;; esac
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"total_cost_usd\":$total,\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":90,\"output_tokens\":5}}""#,
     );
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
@@ -4125,7 +4324,7 @@ fn eco_lento(pausa: &str) -> PathBuf {
         r#"read prompt
 echo '{{"type":"system","subtype":"init","session_id":"sess-1"}}'
 sleep {pausa}
-echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $*\"}}]}}}}"
+echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}}]}}}}"
 echo "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}}""#
     ))
 }
@@ -4519,4 +4718,35 @@ async fn panorama_do_planejamento_liga_a_execucao_ao_item() {
     assert_eq!(overview.items.iter().map(|i| i.id).collect::<Vec<_>>(), [feature.id, item.id]);
     assert_eq!(overview.executions.len(), 1, "a execução avulsa não tem item");
     assert_eq!((overview.executions[0].execution_id, overview.executions[0].item_id), (execucao.id, item.id));
+}
+
+/// Codex falso: cada turno informa o total da sessão, como a CLI real.
+#[tokio::test]
+async fn tokens_acumulados_do_codex_contam_uma_vez_e_o_contexto_vem_da_sessao() {
+    let dir = tempfile::tempdir().unwrap();
+    let codex = dir.path().join("codex");
+    std::fs::write(&codex, r#"#!/bin/sh
+cat >/dev/null
+case "$*" in *resume*) total=150 ;; *) total=100 ;; esac
+echo '{"type":"thread.started","thread_id":"thread-acumula"}'
+echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_input_tokens\":0,\"output_tokens\":10}}"
+"#).unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = dir.path().join("home");
+    let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
+    std::fs::create_dir_all(&day).unwrap();
+    let file = day.join("rollout-2026-11-24T00-00-00-thread-acumula.jsonl");
+    let count = |total: u64| format!(r#"{{"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{total},"cached_input_tokens":0,"output_tokens":10}},"last_token_usage":{{"total_tokens":42}},"model_context_window":258400}}}}}}"#);
+    std::fs::write(&file, count(100)).unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
+    mgr.set_codex_home(home);
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, ..spec() }).unwrap();
+    let first = wait_terminal(&mgr, task.id).await;
+    assert_eq!(first.tokens.unwrap().input, 100);
+    let context = first.context.expect("contexto lido da sessão");
+    assert_eq!((context.used, context.window), (42, Some(258_400)));
+    mgr.send_message(task.id, "e agora?".into()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
+    assert_eq!(done.usage_by_model.iter().map(|u| u.tokens.input).sum::<u64>(), 150);
 }

@@ -111,6 +111,11 @@ pub struct TaskSpec {
     /// Issue ou work item de onde a tarefa saiu.
     #[serde(default)]
     pub source: Option<WorkItemRef>,
+    /// Outros itens de referência (até [`MAX_RELATED`]). Só `source` recebe o comentário e conta nas listas por
+    /// item; subtarefas e revisão não herdam estes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<WorkItemRef>>")]
+    pub related: Vec<WorkItemRef>,
     /// Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
     /// `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
     #[serde(default)]
@@ -524,6 +529,29 @@ fn default_true() -> bool {
     true
 }
 
+/// Quantos itens de referência uma tarefa guarda.
+pub const MAX_RELATED: usize = 10;
+
+/// Os itens de referência sem repetição e sem o de origem, até [`MAX_RELATED`].
+pub fn normalize_related(source: Option<&WorkItemRef>, items: Vec<WorkItemRef>) -> Result<Vec<WorkItemRef>, String> {
+    let mut out: Vec<WorkItemRef> = Vec::new();
+    for item in items {
+        if !source.into_iter().chain(&out).any(|other| other.same_item(&item)) {
+            out.push(item);
+        }
+    }
+    if out.len() > MAX_RELATED {
+        return Err(format!("uma tarefa guarda até {MAX_RELATED} itens de referência"));
+    }
+    Ok(out)
+}
+
+impl WorkItemRef {
+    pub fn same_item(&self, other: &WorkItemRef) -> bool {
+        self.provider == other.provider && self.id == other.id
+    }
+}
+
 /// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -679,6 +707,12 @@ pub struct Task {
     /// cálculo de `cost_usd`/`api_equivalent_usd` (ver [`crate::cost`]). Vazio nas tarefas antigas.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub usage_by_model: Vec<ModelUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context: Option<ContextUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub meter: Option<SessionMeter>,
     /// Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
@@ -716,6 +750,16 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<QueuedMessage>>")]
     pub queue: Vec<QueuedMessage>,
+    /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
+    /// Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
+    /// o limpa ([`Task::keeps_closed`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub closed_at: Option<DateTime<Utc>>,
+    /// Quando o usuário comentou no item de origem por aqui; trocar a origem limpa. Campo do usuário.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub commented_at: Option<DateTime<Utc>>,
     /// Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -733,6 +777,16 @@ pub struct TerminalOrigin {
 }
 
 impl Task {
+    /// Se `closed_at` continua valendo quando o estado vai de `before` a `after`: voltar a trabalhar reabre,
+    /// e o pedido feito durante o trabalho só vale se ele acabar em `completed`.
+    pub fn keeps_closed(before: TaskStatus, after: TaskStatus) -> bool {
+        if before.is_settled() {
+            after.is_settled()
+        } else {
+            !after.is_settled() || after == TaskStatus::Completed
+        }
+    }
+
     /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
     pub fn run_dir(&self) -> &str {
         self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
@@ -996,12 +1050,24 @@ pub enum EventKind {
         name: String,
         #[ts(type = "unknown")]
         input: serde_json::Value,
+        /// Chamada que abriu o subagente dono desta; `None` no próprio agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        parent: Option<String>,
     },
     ToolResult {
         #[serde(default)]
         id: Option<String>,
         output: String,
         is_error: bool,
+        /// Quantos caracteres a saída tinha, quando foi cortada.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        full_chars: Option<u64>,
+        /// Como em `ToolCall`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        parent: Option<String>,
     },
     Result {
         text: Option<String>,
@@ -1014,6 +1080,18 @@ pub enum EventKind {
         /// Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+        /// Por que o turno parou, quando não foi por ter acabado.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        stop: Option<StopReason>,
+        /// O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<ModelTurn>>")]
+        by_model: Vec<ModelTurn>,
+        /// Quais medidas o adapter leu como total da sessão. O `Runner` as troca pelo valor do turno antes
+        /// de gravar, então isto não vai para o log.
+        #[serde(skip)]
+        cumulative: Cumulative,
     },
     Stderr {
         line: String,
@@ -1030,6 +1108,11 @@ pub enum EventKind {
     RateLimit {
         limits: Vec<UsageLimit>,
     },
+    /// Contexto da conversa. Não vai para o log: o `Runner` guarda o último em `Task.context`.
+    Context {
+        used: Option<u64>,
+        window: Option<u64>,
+    },
     /// Pedaço da resposta enquanto ela é gerada: o texto acumulado do bloco atual. Não vai para o log
     /// da tarefa: o `Runner` publica no barramento ([`BusMessage::TaskPartial`]) e a resposta completa
     /// chega depois como `message` ou `thinking`.
@@ -1037,6 +1120,73 @@ pub enum EventKind {
         thinking: bool,
         text: String,
     },
+}
+
+/// Por que um turno parou antes de acabar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    /// Teto de custo da CLI.
+    Budget,
+    /// Limite de passos da CLI.
+    MaxTurns,
+    Aborted,
+    Error,
+}
+
+/// Uso de um turno num modelo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ModelTurn {
+    pub model: String,
+    pub tokens: TokenUsage,
+    pub cost_usd: Option<f64>,
+}
+
+/// Medidas de um `Result` que são o total da sessão, e não do turno.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cumulative {
+    pub cost: bool,
+    pub tokens: bool,
+}
+
+/// Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ContextUse {
+    pub used: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub window: Option<u64>,
+}
+
+/// Até onde o acumulado da sessão já foi contado. `None` numa medida: não se sabe (a sessão andou por fora).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct SessionMeter {
+    pub session: String,
+    pub cost_usd: Option<f64>,
+    pub tokens: Option<TokenUsage>,
+}
+
+/// O valor do turno a partir do total da sessão; `None` sem saber o que já foi contado. Um total menor que o
+/// anterior quer dizer que a CLI recomeçou a conta.
+fn since(base: Option<f64>, total: f64) -> Option<f64> {
+    base.map(|base| if total < base { total } else { total - base })
+}
+
+impl SessionMeter {
+    /// Troca um custo acumulado pelo do turno e anda a marca.
+    pub fn cost_of_turn(&mut self, total: f64) -> Option<f64> {
+        since(self.cost_usd.replace(total), total)
+    }
+
+    /// Como [`Self::cost_of_turn`], para os tokens.
+    pub fn tokens_of_turn(&mut self, total: TokenUsage) -> Option<TokenUsage> {
+        let base = self.tokens.replace(total)?;
+        Some(total.checked_sub(base).unwrap_or(total))
+    }
 }
 
 /// Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
@@ -1504,6 +1654,18 @@ fn no_tokens(n: &u64) -> bool {
     *n == 0
 }
 
+impl TokenUsage {
+    /// `None` se alguma parte de `base` passa da daqui.
+    pub fn checked_sub(self, base: TokenUsage) -> Option<TokenUsage> {
+        Some(TokenUsage {
+            input: self.input.checked_sub(base.input)?,
+            output: self.output.checked_sub(base.output)?,
+            cached: self.cached.checked_sub(base.cached)?,
+            cache_write: self.cache_write.checked_sub(base.cache_write)?,
+        })
+    }
+}
+
 impl std::ops::Add for TokenUsage {
     type Output = TokenUsage;
 
@@ -1622,6 +1784,18 @@ pub struct WorktreeReport {
     pub orphans: Vec<String>,
 }
 
+/// A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorktreeCheck {
+    pub task_id: Uuid,
+    /// Raiz do repositório de origem: só worktrees do mesmo disputam arquivos.
+    pub repo: String,
+    pub check: Option<crate::git::MergeCheck>,
+    /// Por que não deu para ler a worktree.
+    pub error: Option<String>,
+}
+
 /// Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -1689,6 +1863,11 @@ pub struct TaskFilter {
 pub struct SourceFilter {
     pub provider: crate::integrations::ProviderId,
     pub ids: Vec<String>,
+    /// Só os itens que moram no mesmo lugar que este endereço ([`crate::integrations::item_home`]): em outro
+    /// repositório, o mesmo número é outro item.
+    pub home: Option<String>,
+    /// Também as tarefas que só citam o item como referência (`related`).
+    pub related: bool,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).

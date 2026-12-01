@@ -183,7 +183,11 @@ recomeça com um piso de horário: só entra uso posterior ao último já regist
 reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
 
 O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
-em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`.
+em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`. O vínculo
+de um item com a fonte externa fica em `work_external` (um por item, e um externo só em um item), e a
+política de sincronização do projeto, com o nível em que cada tipo da fonte é trazido, em
+`work_sync_policies`. Trazer um item grava `work_items` e `work_external` na mesma transação
+([ADR 0024](../contribuir/decisoes/0024-quadro-plano-trabalho-e-execucoes.md)).
 A fila continua representando execuções, que não dão aceite por si só.
 
 ### Espaço em disco
@@ -221,7 +225,7 @@ chaves com o prefixo `av.`:
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
 | `lib/task-workspace.tsx` | `av.workspace` | Abas do editor, rascunhos de arquivo e mensagem não enviada, por tarefa ou projeto. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
-| `lib/work-items.ts` | `av.workItems` | Projeto, fonte e filtros da janela Work Items. |
+| `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |
 
 Essas chaves valem só naquele navegador ou naquela instalação do app.
@@ -249,3 +253,6 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
   quando o daemon sobe.
+
+`usage_before_cumulative` guarda a tarefa, a observação e os eventos como eram antes de o uso acumulado da sessão
+ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não a lê.

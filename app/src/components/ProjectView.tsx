@@ -8,7 +8,7 @@ import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, use
 import { useGithubStatus } from "@/lib/github-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
-import { projectOf } from "@/lib/usage";
+import { projectOf } from "@/lib/projects";
 import { runCommand } from "@/lib/commands";
 import { count, money, relative, shortId } from "@/lib/format";
 import { rowCost, useCostDisplay } from "@/lib/cost";
@@ -88,7 +88,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
           <OpenInEditor target={{ project: projectId }} />
           <ExportTasksButton filter={{ project: projectId }} name={project.name} />
-          <Button render={<Link to="/projects/$projectId/backlog" params={{ projectId }} />}>
+          <Button render={<Link to="/board/$projectId" params={{ projectId }} search={(s) => ({ ...s, view: "plan" })} />}>
             <ListTreeIcon aria-hidden /> {t("plannedWork.title")}
           </Button>
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
@@ -125,7 +125,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
       <ProjectTerminalDelegation project={project} />
 
-      <ProjectHealth project={project} projects={projects} tasks={mine} />
+      <ProjectHealth project={project} />
 
       <QuickAsk project={project} />
 

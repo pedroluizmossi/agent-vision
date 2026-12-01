@@ -1,3 +1,4 @@
+import { projectOf } from "@/lib/projects";
 import { AGENT_LABEL, type Project, type UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
 
@@ -56,16 +57,6 @@ export interface UsageSummary {
   days: UsageDay[];
   /** Legenda: as séries que aparecem no gráfico, na ordem. */
   legend: { series: number; key: string; label: string }[];
-}
-
-/** Projeto cuja pasta contém `cwd` (o mais específico), como o daemon faz nos filtros. */
-export function projectOf(cwd: string, projects: Project[]): Project | null {
-  let best: Project | null = null;
-  for (const project of projects) {
-    const root = project.path.replace(/\/+$/, "");
-    if ((cwd === root || cwd.startsWith(`${root}/`)) && (!best || root.length > best.path.length)) best = project;
-  }
-  return best;
 }
 
 export function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]): [string, string] {

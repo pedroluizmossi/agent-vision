@@ -24,6 +24,7 @@ import {
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
+  REVIEW_FAILURES,
   SESSION_ACTIVITY,
   SESSION_AGES,
   SESSION_DETAILS,
@@ -32,6 +33,7 @@ import {
   TASK_TIMEOUTS,
   THEMES,
   WORK_TRAILS,
+  COMMENT_ON_CLOSE,
   type UserSettings,
 } from "@/lib/user-settings";
 
@@ -128,6 +130,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
   onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription" }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
+  choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
+    section: "general", block: "window", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
+  }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
     section: "general", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
@@ -141,6 +146,7 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
+  onOff("boardSprint", { section: "general", block: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
 
   choice("theme", THEMES, (v, t) => t(v === "system" ? "settings.system" : v === "light" ? "settings.light" : "settings.dark"), {
     section: "appearance", block: "theme", label: "settings.mode",
@@ -278,6 +284,10 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
     section: "tasks", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
   }),
+  choice("commentOnClose", COMMENT_ON_CLOSE, (v, t) => t(`settings.commentOnClose.${v}`), {
+    section: "tasks", block: "planning", label: "settings.commentOnClose", description: "settings.commentOnCloseDescription",
+  }),
+  onOff("taskItemTitle", { section: "tasks", block: "planning", label: "settings.taskItemTitle", description: "settings.taskItemTitleDescription" }),
   onOff("workOnCards", { section: "tasks", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
   onOff("workInPalette", { section: "tasks", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
   onOff("workInUsage", { section: "tasks", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
@@ -323,6 +333,13 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+  onOff("workItemShortTitles", {
+    section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
+  }),
+  {
+    id: "workItemBlockedTags", kind: "custom", keys: ["workItemBlockedTags"], layout: "inline",
+    section: "integrations", block: "workItems", label: "settings.workItemBlockedTags", description: "settings.workItemBlockedTagsDescription",
+  },
   onOff("showModelBenchmarks", {
     section: "integrations", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
   }),

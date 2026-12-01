@@ -21,6 +21,11 @@ mesmo diretório, retomando a conversa:
 - Uma sessão do Claude Code abre com a conta dela (ver [Contas do Claude Code](contas.md)); a conta
   padrão (`~/.claude`) abre sem `CLAUDE_CONFIG_DIR`, para a CLI achar os servidores MCP do `~/.claude.json`.
 
+- Uma sessão do Claude Code em Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, experimental) reabre com o
+  modo ligado, porque a CLI recusa retomá-la sem ele; continuar a sessão como tarefa faz o mesmo. As demais
+  tarefas rodam com o modo desligado, seja qual for a configuração do usuário. As chamadas feitas dentro de
+  um script só aparecem quando ele termina, que é quando a CLI as grava.
+
 ### Terminal de uma tarefa
 
 O terminal de uma tarefa roda como um **turno** dela

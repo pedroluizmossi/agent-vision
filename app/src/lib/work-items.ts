@@ -1,9 +1,9 @@
-// Regras da janela Work Items, do board ao lado do quadro e do prompt montado a partir de um item,
+// Regras da janela Work Items, do painel da sprint e da Entrada do quadro e do prompt montado a partir de um item,
 // mais a preferência `av.workItems`. Os textos traduzidos chegam prontos em `labels`; nada aqui fala
 // com o daemon.
 import { useSyncExternalStore } from "react";
-import { isSettled, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
-import { PROVIDER_ID } from "./work-item-sources";
+import { isSettled, type IntegrationInfo, type IntegrationProvider, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
+import { PROVIDER_ID, itemHome, parseItemLink, type ItemLink } from "./work-item-sources";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
@@ -24,11 +24,11 @@ export function groupWorkItems(items: readonly WorkItem[]): WorkItemGroup[] {
   return [...groups].map(([name, grouped]) => ({ name, items: grouped }));
 }
 
-// O board do Azure não informa a ordem das colunas pela CLI: a ordem segue o fluxo comum dos
-// processos (novo, em andamento, revisão, feito), e as colunas que nada reconhece ficam no meio.
+// Sem a ordem das colunas da fonte, vale o fluxo comum dos processos (novo, em andamento, revisão,
+// feito), e as colunas que nada reconhece ficam no meio.
 const STAGES: readonly RegExp[] = [
-  /new|to ?do|proposed|backlog|novo|a fazer|pendente|design/i,
-  /active|doing|progress|committed|develop|andamento|fazendo|ativo|approved/i,
+  /new|to ?do|proposed|backlog|prioriz|novo|a fazer|pendente|design/i,
+  /active|doing|progress|committed|develop|desenvolv|andamento|fazendo|ativo|approved/i,
   /review|resolved|test|qa|homolog|valida|revis|ready|pronto/i,
   /done|closed|complete|conclu|fechad|finaliz|removed/i,
 ];
@@ -38,47 +38,78 @@ const stageOf = (name: string) => {
   return stage === -1 ? 1.5 : stage;
 };
 
-/** Colunas na ordem do fluxo; empates mantêm a ordem em que apareceram. */
-export function orderColumns(groups: readonly WorkItemGroup[]): WorkItemGroup[] {
+/**
+ * Colunas na ordem da fonte (`order`), com as vazias, e no fim as que ela não listou. Sem essa ordem,
+ * seguem o fluxo; empates mantêm a ordem em que apareceram.
+ */
+export function orderColumns(groups: readonly WorkItemGroup[], order: readonly string[] = []): WorkItemGroup[] {
+  if (order.length > 0) {
+    const byName = new Map(groups.map((group) => [group.name, group]));
+    return [
+      ...[...new Set(order)].map((name) => byName.get(name) ?? { name, items: [] }),
+      ...orderColumns(groups.filter((group) => !order.includes(group.name))),
+    ];
+  }
   return groups
     .map((group, index) => ({ group, index, stage: group.name ? stageOf(group.name) : 4 }))
     .sort((a, b) => a.stage - b.stage || a.index - b.index)
     .map(({ group }) => group);
 }
 
-/** Identifica o item nos atributos `data-work-item` e `data-source` dos cartões. */
-export const sourceKey = (provider: string, id: string) => `${provider}:${id}`;
+/** A fonte cujos itens se contam: o endereço diz onde eles moram. */
+export type ItemSource = Pick<IntegrationInfo, "provider" | "url">;
 
-/** O que as tarefas de um item dizem, para o selo da lista. */
+export const itemRefs = (task: Pick<Task, "source" | "related">): WorkItemRef[] =>
+  [...(task.source ? [task.source] : []), ...(task.related ?? [])];
+
+/** O que as tarefas de um item dizem, para a lista e o detalhe. */
 export interface SourceTasksSummary {
+  /** As que saíram do item, sem as subtarefas delas; zero quando ele só foi citado. */
   count: number;
   /** As que ainda não acabaram. */
   active: number;
-  /** Estado que o selo mostra: rodando se alguma está ativa, senão o da mais recente. */
-  status: TaskStatus;
+  /** Estado que resume: rodando se alguma está ativa, senão o da mais recente; nulo sem tarefa. */
+  status: TaskStatus | null;
   /** Da mais recente à mais antiga. */
   tasks: Task[];
+  /** Subtarefas delas: herdam a origem, e contá-las junto inflaria o número. */
+  subtasks: Task[];
+  /** As que só citam o item como referência. */
+  mentions: Task[];
 }
 
-/** Tarefas por id do item de origem. `tasks` vem do daemon já filtrado pelo provedor e pelo projeto. */
-export function summarizeSourceTasks(tasks: readonly Task[]): Map<string, SourceTasksSummary> {
-  const byItem = new Map<string, Task[]>();
-  for (const task of tasks) {
-    const id = task.source?.id;
-    if (!id) continue;
-    const list = byItem.get(id);
-    if (list) list.push(task);
-    else byItem.set(id, [task]);
+/**
+ * Tarefas por id do item. O daemon já filtrou, mas uma tarefa que cita um item daqui pode ter saído de outro lugar, com
+ * um número que coincide: só contam as referências da mesma fonte.
+ */
+export function summarizeSourceTasks(tasks: readonly Task[], source?: ItemSource): Map<string, SourceTasksSummary> {
+  const home = source ? itemHome(source.provider, source.url) : null;
+  const here = (ref: WorkItemRef) =>
+    !source || (ref.provider === source.provider && (!home || itemHome(ref.provider, ref.url) === home));
+  const known = new Set(tasks.map((task) => task.id));
+  const byItem = new Map<string, { tasks: Task[]; subtasks: Task[]; mentions: Task[] }>();
+  const entry = (id: string) => {
+    const found = byItem.get(id) ?? { tasks: [], subtasks: [], mentions: [] };
+    byItem.set(id, found);
+    return found;
+  };
+  for (const task of [...tasks].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+    if (task.source && here(task.source)) {
+      const own = entry(task.source.id);
+      (task.parent_id && known.has(task.parent_id) ? own.subtasks : own.tasks).push(task);
+    }
+    for (const ref of task.related ?? []) {
+      if (here(ref) && ref.id !== task.source?.id && !task.parent_id) entry(ref.id).mentions.push(task);
+    }
   }
   const out = new Map<string, SourceTasksSummary>();
-  for (const [id, list] of byItem) {
-    const sorted = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const active = sorted.filter((t) => !isSettled(t.status));
+  for (const [id, found] of byItem) {
+    const active = found.tasks.filter((t) => !isSettled(t.status));
     out.set(id, {
-      count: sorted.length,
+      ...found,
+      count: found.tasks.length,
       active: active.length,
-      status: active.some((t) => t.status === "running") ? "running" : (active[0] ?? sorted[0]!).status,
-      tasks: sorted,
+      status: active.some((t) => t.status === "running") ? "running" : (active[0] ?? found.tasks[0])?.status ?? null,
     });
   }
   return out;
@@ -140,6 +171,49 @@ export function otherSourceLinks(prompt: string, linkedUrl: string | null): stri
   return [...new Set(found)].filter((url) => url !== linkedUrl);
 }
 
+/** Quantos itens de referência uma tarefa guarda (o mesmo do daemon). */
+export const MAX_RELATED = 10;
+
+/** Um item citado nas instruções; sem `link`, o endereço é de uma fonte que o app não sabe ler. */
+export interface CitedItem {
+  url: string;
+  label: string;
+  link: ItemLink | null;
+}
+
+/**
+ * Itens citados nas instruções que não estão em `linked`, na ordem do texto: qualquer link reconhecido e as
+ * linhas de origem. O bloco do item vinculado fica de fora, porque os comentários dele citam outros itens.
+ */
+export function citedItems(prompt: string, linked: readonly WorkItemRef[], block: string | null): CitedItem[] {
+  const key = (url: string) => {
+    const link = parseItemLink(url);
+    return link ? `${link.provider} ${link.home} ${link.id}` : url;
+  };
+  const seen = new Set(linked.map((ref) => key(ref.url)));
+  const text = block ? prompt.split(block).join("\n") : prompt;
+  const sourceLines = new Set(otherSourceLinks(text, null));
+  const out: CitedItem[] = [];
+  for (const [match] of text.matchAll(/https?:\/\/[^\s<>"'\x60)\]]+/g)) {
+    const url = sourceLines.has(match) ? match : match.replace(/[.,;:!?*_]+$/, "");
+    const link = parseItemLink(url);
+    if ((!link && !sourceLines.has(url)) || seen.has(key(url))) continue;
+    seen.add(key(url));
+    out.push({ url, link, label: link ? `#${link.id}` : itemLabelFromUrl(url) });
+  }
+  return out;
+}
+
+/**
+ * A fonte `provider` é a mesma nos dois projetos: o mesmo repositório ou board. Sem endereço (uma fonte
+ * de plugin sem página) não há como saber, e conta como outra.
+ */
+export function sameSource(provider: IntegrationProvider, before: readonly IntegrationInfo[], after: readonly IntegrationInfo[]): boolean {
+  const url = (sources: readonly IntegrationInfo[]) => sources.find((source) => source.provider === provider)?.url;
+  const from = url(before);
+  return !!from && from === url(after);
+}
+
 /** `#183022` a partir do link de um work item ou issue; o próprio link se não reconhecer. */
 export const itemLabelFromUrl = (url: string) => {
   const id = /\/(?:_workitems\/edit|issues)\/(\d+)/.exec(url)?.[1];
@@ -176,10 +250,16 @@ export interface WorkItemsView {
   mine: boolean;
   /** Só a sprint atual do time (Azure DevOps com time configurado). */
   sprint: boolean;
+  grouping: WorkItemsGrouping;
+  /** Grupos recolhidos na lista, pelo id. */
+  collapsed: string[];
 }
 
+/** Por que a lista agrupa: coluna do board, tipo do item ou andamento das tarefas dele. */
+export type WorkItemsGrouping = "column" | "kind" | "run";
+
 export const WORK_ITEMS_KEY = "av.workItems";
-export const DEFAULT_WORK_ITEMS_VIEW: WorkItemsView = { projectId: null, provider: null, mine: true, sprint: true };
+export const DEFAULT_WORK_ITEMS_VIEW: WorkItemsView = { projectId: null, provider: null, mine: true, sprint: true, grouping: "column", collapsed: [] };
 
 /** Confere o que veio do armazenamento; campos estranhos voltam ao padrão. */
 export function readWorkItemsView(raw: unknown): WorkItemsView {
@@ -190,10 +270,12 @@ export function readWorkItemsView(raw: unknown): WorkItemsView {
     provider: typeof value.provider === "string" && PROVIDER_ID.test(value.provider) ? value.provider : null,
     mine: typeof value.mine === "boolean" ? value.mine : DEFAULT_WORK_ITEMS_VIEW.mine,
     sprint: typeof value.sprint === "boolean" ? value.sprint : DEFAULT_WORK_ITEMS_VIEW.sprint,
+    grouping: value.grouping === "kind" || value.grouping === "run" ? value.grouping : "column",
+    collapsed: Array.isArray(value.collapsed) ? value.collapsed.filter((id): id is string => typeof id === "string") : [],
   };
 }
 
-// A janela e o board leem a mesma preferência; o cache acompanha o texto guardado, então um
+// A janela e o quadro leem a mesma preferência; o cache acompanha o texto guardado, então um
 // `localStorage` limpo (ou mudado em outra aba) volta a valer.
 let cachedRaw: string | null | undefined;
 let cachedView: WorkItemsView = DEFAULT_WORK_ITEMS_VIEW;
@@ -242,13 +324,13 @@ function subscribeView(listener: () => void) {
   };
 }
 
-/** Os filtros da janela Work Items, que o board ao lado do quadro também segue. */
+/** Os filtros da janela Work Items, que a Entrada e o painel da sprint também seguem. */
 export function useWorkItemsView() {
   const view = useSyncExternalStore(subscribeView, snapshot, snapshot);
   return [view, updateWorkItemsView] as const;
 }
 
-/** Item escolhido em outra tela (o board ao lado do quadro) para abrir na janela Work Items. */
+/** Item escolhido em outra tela (a Entrada ou o painel da sprint) para abrir na janela Work Items. */
 export interface WorkItemSelection {
   projectId: string;
   provider: string;

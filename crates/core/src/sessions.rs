@@ -739,7 +739,7 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                             Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
                             Some("tool_use") => tool_call(part, "id", "input"),
-                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error"),
+                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error").map(|kind| with_virtual_output(kind, &row)),
                             _ => None,
                         };
                         if let Some(kind) = kind {
@@ -863,6 +863,51 @@ fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<Conve
         output,
         is_error: row[error] == true,
     })
+}
+
+/// Claude Code em Code Mode: a chamada feita de dentro do script vira linhas `isVirtual`, com o
+/// `tool_result` vazio e a saída só em `toolUseResult`.
+fn with_virtual_output(kind: ConversationKind, row: &Value) -> ConversationKind {
+    match kind {
+        ConversationKind::ToolResult { id, output, is_error } if output.is_empty() && row["isVirtual"] == true => {
+            ConversationKind::ToolResult { id, output: virtual_output(&row["toolUseResult"]), is_error }
+        }
+        kind => kind,
+    }
+}
+
+/// Texto de um `toolUseResult`. O de uma edição repete o arquivo inteiro: fica só o caminho dele.
+fn virtual_output(result: &Value) -> String {
+    if let Some(stdout) = result["stdout"].as_str() {
+        let stderr = result["stderr"].as_str().unwrap_or_default().trim();
+        return [stdout.trim_end(), stderr].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+    }
+    if let Some(text) = result["file"]["content"].as_str().or_else(|| result["filePath"].as_str()).or_else(|| result.as_str()) {
+        return text.to_owned();
+    }
+    match result {
+        Value::Null => String::new(),
+        Value::Array(parts) if !parts.is_empty() && parts.iter().all(|part| part["text"].is_string()) => {
+            parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n")
+        }
+        value => value.to_string(),
+    }
+}
+
+/// A sessão do Claude Code em `path` está em Code Mode: vale a última linha `repl-mode`.
+pub(crate) fn claude_code_mode(path: &Path) -> bool {
+    let Ok(file) = fs::File::open(path) else { return false };
+    let mut on = false;
+    for line in io::BufReader::new(file).split(b'\n') {
+        let Ok(line) = line else { break };
+        // As linhas do modo são curtas e começam pelo tipo; as outras nem passam pelo JSON.
+        if line.starts_with(br#"{"type":"repl-mode""#)
+            && let Ok(row) = serde_json::from_slice::<Value>(&line)
+        {
+            on = row["replMode"] == true;
+        }
+    }
+    on
 }
 
 /// Limites da busca nas sessões: só as mais recentes, só o começo de arquivos enormes e um
@@ -1004,20 +1049,9 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
 /// Quanto do fim da sessão do Codex é lido para achar os limites mais recentes.
 const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
-/// O que a sessão do Codex guarda e o `codex exec --json` não manda no stream.
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct CodexTurn {
-    /// Últimos limites de uso, se a conta for de um plano por assinatura.
-    pub limits: Option<Vec<crate::model::UsageLimit>>,
-    /// Plano da assinatura (`plus`, `pro`); `None` com chave de API.
-    pub plan: Option<String>,
-    /// Modelo do último turno.
-    pub model: Option<String>,
-}
-
 /// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Só procura nas pastas dos
 /// dias `days` (`AAAA/MM/DD`) e só lê o fim do arquivo.
-pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<CodexTurn> {
+pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<crate::adapters::TurnExtras> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
@@ -1034,12 +1068,13 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
     let mut tail = Vec::new();
     file.read_to_end(&mut tail).ok()?;
     let text = String::from_utf8_lossy(&tail);
-    let mut turn = CodexTurn::default();
+    let mut turn = crate::adapters::TurnExtras::default();
     let mut limits_seen = false;
     for line in text.lines().rev() {
         let wants_limits = !limits_seen && line.contains("\"rate_limits\"");
         let wants_model = turn.model.is_none() && line.contains("\"turn_context\"");
-        if !wants_limits && !wants_model {
+        let wants_usage = turn.session_tokens.is_none() && line.contains("\"total_token_usage\"");
+        if !wants_limits && !wants_model && !wants_usage {
             continue;
         }
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
@@ -1053,7 +1088,13 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
         if wants_model && row["type"] == "turn_context" {
             turn.model = payload["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
         }
-        if limits_seen && turn.model.is_some() {
+        let info = &payload["info"];
+        if wants_usage && let Some(total) = crate::adapters::codex_tokens(&info["total_token_usage"]) {
+            turn.session_tokens = Some(total);
+            turn.context = info["last_token_usage"]["total_tokens"].as_u64()
+                .map(|used| crate::model::ContextUse { used, window: info["model_context_window"].as_u64() });
+        }
+        if limits_seen && turn.model.is_some() && turn.session_tokens.is_some() {
             break;
         }
     }
@@ -1585,6 +1626,50 @@ mod tests {
         assert!(codex_turn(&root, "inexistente", &days).is_none());
         assert!(codex_turn(&root, "../t1", &days).is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn code_mode_mostra_a_saida_das_chamadas_do_script() {
+        let call = |id: &str, content: &str, is_error: bool, result: &str| {
+            format!(r#"{{"type":"user","sessionId":"s","isVirtual":true,"message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{id}","content":"{content}","is_error":{is_error}}}]}},"toolUseResult":{result}}}"#)
+        };
+        let lines = [
+            call("bash", "", false, r#"{"stdout":"oi\n","stderr":"aviso","interrupted":false,"isImage":false,"noOutputExpected":false}"#),
+            call("read", "", false, r##"{"type":"text","file":{"filePath":"/p/README.md","content":"# agent-vision","numLines":1,"startLine":1,"totalLines":94}}"##),
+            call("edit", "", false, r#"{"filePath":"/p/a.rs","originalFile":"tudo","structuredPatch":[]}"#),
+            call("mcp", "", false, r#"{"presets":[]}"#),
+            call("erro", "Exit code 2", true, "null"),
+            // Fora do Code Mode, um resultado vazio continua vazio.
+            r#"{"type":"user","sessionId":"s","message":{"content":[{"type":"tool_result","tool_use_id":"normal","content":""}]},"toolUseResult":{"stdout":"x"}}"#.to_owned(),
+        ];
+        let events = parse_conversation(lines.join("\n").as_bytes(), Agent::ClaudeCode, "s", false).unwrap();
+        let got: Vec<_> = events.iter().map(|e| match &e.kind {
+            ConversationKind::ToolResult { id, output, is_error } => (id.as_str(), output.as_str(), *is_error),
+            _ => panic!("só resultados"),
+        }).collect();
+        assert_eq!(got, [
+            ("bash", "oi\naviso", false),
+            ("read", "# agent-vision", false),
+            ("edit", "/p/a.rs", false),
+            ("mcp", r#"{"presets":[]}"#, false),
+            ("erro", "Exit code 2", true),
+            ("normal", "", false),
+        ]);
+    }
+
+    #[test]
+    fn code_mode_vale_o_ultimo_modo_da_sessao() {
+        let path = std::env::temp_dir().join(format!("av-code-mode-{}.jsonl", uuid::Uuid::new_v4()));
+        let mode = |on: bool| format!("{{\"type\":\"repl-mode\",\"replMode\":{on},\"sessionId\":\"s\"}}\n");
+        let user = "{\"type\":\"user\",\"message\":{\"content\":\"\\\"repl-mode\\\"\"}}\n";
+        fs::write(&path, format!("{}{user}", mode(true))).unwrap();
+        assert!(claude_code_mode(&path));
+        fs::write(&path, format!("{}{user}{}", mode(true), mode(false))).unwrap();
+        assert!(!claude_code_mode(&path));
+        fs::write(&path, user).unwrap();
+        assert!(!claude_code_mode(&path));
+        fs::remove_file(&path).unwrap();
+        assert!(!claude_code_mode(&path));
     }
 
     #[test]

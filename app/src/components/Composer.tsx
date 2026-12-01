@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 import { ListPlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { api, isIdle, type Attachment, type Task } from "@/api";
-import { useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { AGENT_LABEL, api, isIdle, type Attachment, type Autonomy, type Task } from "@/api";
+import { useModels, useProjects, useUnqueueMessage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
-import { projectOf } from "@/lib/usage";
+import { basename, count } from "@/lib/format";
+import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
-import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { answeredAsChosen, changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
   MESSAGE_FIELD,
@@ -22,7 +24,7 @@ import {
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
- * quando o turno acabar; parada, vai na hora, com as opções do turno (autonomia, modelo e esforço). O
+ * quando o turno acabar; parada, vai na hora, com as opções do turno (modelo e esforço no botão, autonomia na linha). O
  * texto só sai do campo quando o envio dá certo. ↑ e ↓ com o campo vazio (ou mostrando o histórico)
  * percorrem os pedidos anteriores. Arquivos (imagem, PDF, texto) entram por colar, arrastar ou pelo
  * botão; `@` (ou o botão **Arquivo**) cita um arquivo do projeto.
@@ -169,8 +171,45 @@ export function Composer({
             className={MESSAGE_FIELD}
           />
         </MessageBox>
+        <ConversationLine
+          task={task}
+          folder={project?.name ?? basename(task.cwd)}
+          autonomy={running ? task.autonomy : options.autonomy ?? task.autonomy}
+          onAutonomy={running || blocked ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
+        />
       </div>
     </form>
+  );
+}
+
+/**
+ * O que vale na conversa: agent e pasta (fixos), autonomia do próximo envio e quanto da janela está
+ * ocupada (sem o tamanho dela, só os tokens). O modelo que respondeu só aparece se não for o escolhido.
+ */
+function ConversationLine({ task, folder, autonomy, onAutonomy }: {
+  task: Task;
+  folder: string;
+  autonomy: Autonomy;
+  onAutonomy?: (value: Autonomy) => void;
+}) {
+  const { t } = useTranslation();
+  const known = useModels(task.agent, false).data ?? [];
+  const { used, window } = task.context ?? {};
+  const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
+  const context = used == null ? null : percent == null
+    ? t("task.context.tokens", { used: count(used) })
+    : t("task.context.window", { percent: count(percent), used: count(used), window: count(window!) });
+  const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
+    ? known.find((m) => m.id === task.model_used)?.name ?? task.model_used
+    : null;
+  return (
+    <ComposerLine>
+      <span>{AGENT_LABEL[task.agent]}</span>
+      <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
+      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
+      {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
+      {context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>}
+    </ComposerLine>
   );
 }
 

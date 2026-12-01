@@ -118,6 +118,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         // Conexões (decisão 0013): validade da credencial por comando e ociosidade dos servidores stdio.
         "credential_ttl_secs": s.system.credential_ttl_secs,
         "stdio_idle_secs": s.system.stdio_idle_secs,
+        "tool_output_chars": av_core::adapters::tool_output_chars(),
         "skills_dir": s.manager.skills_dir().display().to_string(),
         // Pastas extras de JDKs das sugestões de serviço (`AV_JDK_DIRS`), além dos lugares conhecidos.
         "jdk_dirs": av_core::service_profiles::jdk::configured_dirs()

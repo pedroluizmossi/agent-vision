@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{Store, UsageAttribution, upsert_task};
 use crate::{ManagerError, Task};
-use crate::work::{WorkExecution, WorkItem, WorkKind};
+use crate::work::{ExternalWork, WorkExecution, WorkItem, WorkKind, WorkLink};
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -41,6 +41,55 @@ pub(crate) fn list(conn: &Connection, project: Uuid) -> anyhow::Result<Vec<WorkI
         .collect()
 }
 
+/// Os vínculos externos dos itens conhecidos. Um vínculo ilegível não derruba o panorama.
+pub(crate) fn links(conn: &Connection, known: &[WorkItem]) -> anyhow::Result<Vec<WorkLink>> {
+    let known: std::collections::HashSet<Uuid> = known.iter().map(|i| i.id).collect();
+    let mut stmt = conn.prepare("SELECT item_id, data FROM work_external ORDER BY rowid")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    Ok(rows
+        .filter_map(|row| {
+            let (id, data) = row.ok()?;
+            let item_id = Uuid::parse_str(&id).ok().filter(|id| known.contains(id))?;
+            let link: ExternalWork = serde_json::from_str(&data).ok()?;
+            Some(WorkLink { item_id, provider: link.provider, item: link.item, url: link.url })
+        })
+        .collect())
+}
+
+pub(crate) fn external(conn: &Connection, id: Uuid) -> anyhow::Result<Option<ExternalWork>> {
+    let data = conn.query_row("SELECT data FROM work_external WHERE item_id = ?1", [id.to_string()], |r| r.get::<_, String>(0)).optional()?;
+    Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
+}
+
+pub(crate) fn save_external(conn: &Connection, id: Uuid, link: &ExternalWork) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO work_external VALUES (?1,?2) ON CONFLICT(item_id) DO UPDATE SET data = excluded.data",
+        params![id.to_string(), serde_json::to_string(link)?],
+    )?;
+    Ok(())
+}
+
+/// Outro item de um projeto cadastrado já vinculado ao mesmo externo. O endereço identifica o externo em
+/// qualquer projeto; sem endereço (fonte de plugin sem página), valem provedor e id no mesmo projeto.
+pub(crate) fn linked_elsewhere(conn: &Connection, project: Uuid, id: Uuid, link: &ExternalWork) -> anyhow::Result<Option<WorkItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT w.data, e.data FROM work_external e JOIN work_items w ON w.id = e.item_id
+         JOIN projects p ON p.id = w.project_id WHERE e.item_id <> ?1 ORDER BY e.rowid")?;
+    let rows = stmt.query_map([id.to_string()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (item, data) = row?;
+        // Um vínculo ilegível não impede os outros.
+        let (Ok(item), Ok(other)) = (serde_json::from_str::<WorkItem>(&item), serde_json::from_str::<ExternalWork>(&data)) else { continue };
+        let same = if link.url.is_empty() {
+            item.project_id == project && other.provider == link.provider && other.item == link.item
+        } else {
+            other.url == link.url
+        };
+        if same { return Ok(Some(item)); }
+    }
+    Ok(None)
+}
+
 /// Itens dos projetos pedidos e as execuções atribuídas a eles, na ordem de criação.
 pub(crate) fn overview(conn: &Connection, projects: &[Uuid]) -> anyhow::Result<(Vec<WorkItem>, Vec<WorkExecution>)> {
     let mut items = Vec::new();
@@ -64,10 +113,11 @@ pub(crate) fn get(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkItem
 }
 
 pub(crate) fn save(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
+    let stored = WorkItem { blocked: None, ..item.clone() };
     conn.execute(
         "INSERT INTO work_items(id,project_id,data) VALUES (?1,?2,?3)
          ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-        params![item.id.to_string(), item.project_id.to_string(), serde_json::to_string(item)?],
+        params![item.id.to_string(), item.project_id.to_string(), serde_json::to_string(&stored)?],
     )?;
     Ok(())
 }
@@ -97,6 +147,12 @@ pub(crate) fn bind(conn: &Transaction<'_>, item: &WorkItem, task: &Task) -> anyh
     upsert_task(conn, task)?;
     conn.execute("INSERT INTO work_executions VALUES (?1,?2)", params![task.id.to_string(), item.id.to_string()])?;
     save(conn, item)
+}
+
+/// Liga ao item uma execução que já existe, sem tocar na tarefa.
+pub(crate) fn adopt(conn: &Transaction<'_>, item: &WorkItem, execution: Uuid) -> anyhow::Result<()> {
+    conn.execute("INSERT INTO work_executions VALUES (?1,?2)", params![execution.to_string(), item.id.to_string()])?;
+    Ok(())
 }
 
 pub(crate) fn declare(conn: &Connection, item: &WorkItem, task: &Task, evidence: &[String]) -> anyhow::Result<()> {

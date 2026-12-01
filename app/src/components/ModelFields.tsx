@@ -21,6 +21,7 @@ import type { AgentKind, ModelBenchmark, ModelInfo } from "@/api";
 import { cheaperAlternative, matchModelBenchmark, useBenchmarks } from "@/lib/benchmarks";
 import { day, money, percent, perMillion, score } from "@/lib/format";
 import { useModels } from "@/lib/daemon";
+import { groupByProvider } from "@/lib/model-groups";
 import { modelBrand, providerBrand } from "@/lib/brands";
 import { useUserSettings } from "@/lib/settings-context";
 import { BrandDot } from "./StatusBadge";
@@ -266,15 +267,4 @@ function BenchmarkMeta({ benchmark: b, detailed, attribution }: { benchmark: Mod
 /** Todos os níveis de esforço do catálogo, sem repetir, na ordem em que aparecem. */
 function allEfforts(models: ModelInfo[]) {
   return [...new Set(models.flatMap((m) => m.efforts))];
-}
-
-/** Agrupa por provedor, na ordem em que a CLI listou; sem provedor vira um grupo só, sem título. */
-function groupByProvider(models: ModelInfo[]) {
-  const groups = new Map<string | null, ModelInfo[]>();
-  for (const m of models) {
-    const list = groups.get(m.provider) ?? [];
-    list.push(m);
-    groups.set(m.provider, list);
-  }
-  return [...groups].map(([provider, list]) => ({ provider, models: list }));
 }

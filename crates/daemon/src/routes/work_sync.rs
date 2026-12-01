@@ -1,12 +1,12 @@
 //! Sincronização de estado com o backlog externo, opt-in por projeto e provedor.
 
-use av_core::{ManagerError, integrations::{ProjectRef, ProviderId}, work::{ExternalWork, SyncAuthority, SyncDirection, SyncMode, SyncPolicy, WorkStatus}};
-use axum::{Json, extract::{Path, State}, response::Response};
+use av_core::{ManagerError, integrations::{ProjectRef, ProviderId}, work::{ExternalWork, SyncAuthority, SyncDirection, SyncMode, SyncPolicy, WorkKind, WorkStatus, import_kind}};
+use axum::{Json, extract::{Path, State}, response::{IntoResponse, Response}};
 use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{blocking, respond};
+use super::{blocking, manager_error, respond};
 use crate::AppState;
 
 type ItemPath = Path<(Uuid, Uuid)>;
@@ -40,13 +40,55 @@ async fn bind_link(s: &AppState, project: Uuid, id: Uuid, body: Bind) -> Result<
     let (project_ref, settings) = context(s, project).await?;
     let remote = s.integrations.get(project_ref.clone(), body.provider.clone(), &settings, &body.item).await
         .map_err(|e| conflict(format!("não foi possível verificar o item remoto: {e}")))?;
-    let remote_state = s.integrations.states(project_ref, body.provider.clone(), &settings, &remote.id).await.ok()
-        .and_then(|rows| rows.into_iter().find(|row| row.current).map(|r| r.id));
+    let remote_state = current_state(s, project_ref, body.provider.clone(), &settings, &remote.id).await;
     let link = ExternalWork { provider: body.provider, item: remote.id, url: remote.url,
         remote_state, synced_at: None, error: None, local_status: item.status };
     let saved = link.clone();
     blocking(&s.manager, move |m| m.set_work_external(project, id, Some(saved))).await?;
     Ok(link)
+}
+
+#[derive(Deserialize)]
+pub(super) struct Import { provider: ProviderId, item: String, #[serde(default)] kind: Option<WorkKind>, #[serde(default)] parent_id: Option<Uuid>,
+    /// Execução que já saiu do item e passa a responder por ele; só como tarefa.
+    #[serde(default)]
+    adopt: Option<Uuid> }
+
+/// Traz um item da fonte: lê lá e cria o item já vinculado aqui. Não escreve na fonte.
+pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body): Json<Import>) -> Response {
+    let _guard = s.work_sync.lock().await;
+    let (project_ref, settings) = match context(&s, project).await {
+        Ok(context) => context,
+        Err(e) => return manager_error(e),
+    };
+    let remote = match s.integrations.get(project_ref.clone(), body.provider.clone(), &settings, &body.item).await {
+        Ok(remote) => remote,
+        Err(e) => return crate::integrations::integration_error(e),
+    };
+    let state = current_state(&s, project_ref, body.provider, &settings, &remote.id).await;
+    let imported = blocking(&s.manager, move |m| {
+        let kind = match body.kind {
+            Some(kind) => kind,
+            None => import_kind(remote.kind.as_deref(), m.work_policies(project)?.iter().find(|p| p.provider == remote.provider)),
+        };
+        match body.adopt {
+            Some(execution) if kind == WorkKind::Task => {
+                m.import_work_item_with_execution(project, body.parent_id, &remote, state, execution)
+            }
+            Some(_) => Err(ManagerError::Invalid("uma execução só responde por uma tarefa".into())),
+            None => m.import_work_item(project, kind, body.parent_id, &remote, state),
+        }
+    }).await;
+    match imported {
+        Ok(item) => Json(item).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+/// O estado atual na fonte; sem ele, a primeira sincronização o lê.
+async fn current_state(s: &AppState, project: ProjectRef, provider: ProviderId, settings: &av_core::integrations::IntegrationSettings, item: &str) -> Option<String> {
+    s.integrations.states(project, provider, settings, item).await.ok()
+        .and_then(|rows| rows.into_iter().find(|row| row.current).map(|row| row.id))
 }
 
 pub(super) async fn unlink(State(s): State<AppState>, Path((project, id)): ItemPath) -> Response {
@@ -192,7 +234,7 @@ mod tests {
         let provider = ProviderId::new("github").unwrap();
         (ExternalWork { provider: provider.clone(), item: "1".into(), url: "https://example.invalid/1".into(),
             remote_state: Some("open".into()), local_status: WorkStatus::Open, synced_at: None, error: None },
-         SyncPolicy { provider, mode: SyncMode::Automatic, direction, authority,
+         SyncPolicy { provider, mode: SyncMode::Automatic, direction, authority, import: Default::default(),
             states: [(WorkStatus::Open, "open".into()), (WorkStatus::Accepted, "closed".into())].into() })
     }
 

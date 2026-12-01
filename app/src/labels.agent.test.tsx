@@ -114,19 +114,18 @@ test("adicionar e remover etiquetas na tela da tarefa salva no daemon", async ()
   expect(await within(section).findByText("Nenhuma etiqueta ainda.")).toBeTruthy();
 });
 
-test("clicar na etiqueta de um cartão filtra o quadro e o filtro volta a mostrar tudo", async () => {
-  renderApp("/board");
+test("clicar na etiqueta de uma execução filtra a lista e o filtro volta a mostrar tudo", async () => {
+  renderApp("/board?view=executions");
   await screen.findByRole("heading", { name: "Quadro" });
-  const board = () => within(screen.getByRole("group", { name: "Tarefas por estado" }));
-  const done = () => within(board().getByRole("list", { name: "Concluída" }));
-  await waitFor(() => expect(done().getAllByRole("listitem")).toHaveLength(2));
+  const done = () => within(screen.getByRole("rowgroup", { name: "Concluída" }));
+  await waitFor(() => expect(done().getAllByRole("link")).toHaveLength(2));
 
   // A lateral também mostra as etiquetas.
   const sidebar = await screen.findByRole("listbox", { name: "Tarefas — meu app" });
   await waitFor(() => expect(within(sidebar).getAllByText("bug").length).toBeGreaterThan(0));
 
   fireEvent.click(done().getByRole("button", { name: "Filtrar pela etiqueta bug" }));
-  await waitFor(() => expect(done().getAllByRole("listitem")).toHaveLength(1));
+  await waitFor(() => expect(done().getAllByRole("link")).toHaveLength(1));
   expect(done().getByRole("link", { name: "login" })).toBeTruthy();
   expect(vi.mocked(api.tasks).mock.calls.at(-1)?.[2]).toMatchObject({ label: "bug" });
   expect(vi.mocked(api.taskCounts).mock.calls.some(([filter]) => filter?.label === "bug")).toBe(true);
@@ -135,5 +134,5 @@ test("clicar na etiqueta de um cartão filtra o quadro e o filtro volta a mostra
     const result = await agent.act({ steps: [{ ref: "Etiqueta", action: "setValue", args: ["all"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  await waitFor(() => expect(done().getAllByRole("listitem")).toHaveLength(2));
+  await waitFor(() => expect(done().getAllByRole("link")).toHaveLength(2));
 });

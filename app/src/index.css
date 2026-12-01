@@ -46,6 +46,16 @@
   --brand-omp: light-dark(oklch(0.55 0.2 350), oklch(0.76 0.14 350));
   --brand-other: var(--ui-muted-foreground);
   --brand: var(--brand-other);
+  /* Tipo do work item (ícone): as cores que o Azure Boards usa em cada um. */
+  --kind-story: light-dark(oklch(0.53 0.17 245), oklch(0.74 0.13 240));
+  --kind-bug: light-dark(oklch(0.55 0.2 25), oklch(0.7 0.18 25));
+  --kind-epic: light-dark(oklch(0.58 0.17 50), oklch(0.76 0.16 55));
+  --kind-feature: light-dark(oklch(0.5 0.2 310), oklch(0.74 0.15 310));
+  --kind-task: light-dark(oklch(0.56 0.12 90), oklch(0.85 0.15 95));
+  --kind-test: light-dark(oklch(0.52 0.1 185), oklch(0.77 0.11 185));
+  --kind-impediment: light-dark(oklch(0.52 0.2 355), oklch(0.73 0.16 355));
+  --kind-other: var(--ui-muted-foreground);
+  --kind: var(--kind-other);
   /* Matizes longe das cores de estado (running 250, completed 155, failed 25), para um projeto
      no gráfico não parecer um estado. */
   --series-1: light-dark(oklch(0.55 0.15 290), oklch(0.74 0.12 290));
@@ -351,7 +361,7 @@
 @layer components {
   :root:is([data-av-preset="glass"], [data-av-preset="glass3d"])
     :is(
-      .bg-bg:not([data-task-card]),
+      .bg-bg,
       [data-slot="popover-content"],
       [data-slot="menu-content"],
       [data-slot="select-content"],
@@ -429,10 +439,6 @@
   :root[data-av-preset="glass3d"] [data-slot="dialog-content"],
   :root[data-av-preset="glass3d"] [data-slot="alert-dialog-content"] {
     box-shadow: var(--av-card-shadow);
-  }
-
-  :root[data-av-preset="glass3d"] [data-task-card]:hover:not([data-dragging]) {
-    translate: 0 -2px;
   }
 }
 
@@ -615,11 +621,6 @@
   /* Barras de progresso do ui-sdk andam até o valor novo. */
   :is([data-slot="progress-indicator"], [data-slot="meter-indicator"]) {
     transition: width 0.4s var(--av-ease-out), inset-inline-end 0.4s var(--av-ease-out), background-color 0.2s;
-  }
-
-  /* Cartão do quadro: borda, fundo e (no Vidro 3D) relevo mudam suave. */
-  [data-task-card] {
-    transition: border-color 0.15s, background-color 0.15s, opacity 0.15s, box-shadow 0.15s, translate 0.15s;
   }
 }
 
@@ -870,6 +871,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-brand: var(--brand);
+  --color-kind: var(--kind);
 
   /* As classes rounded-* do Tailwind seguem a configuração de cantos (--ui-radius), nas
      mesmas proporções do web.css. rounded-pill é o equivalente de rounded-full: pílula ou
@@ -902,6 +904,13 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
 [data-brand="opencode"] { --brand: var(--brand-opencode); }
 [data-brand="omp"] { --brand: var(--brand-omp); }
 [data-brand="other"] { --brand: var(--brand-other); }
+[data-kind="story"] { --kind: var(--kind-story); }
+[data-kind="bug"] { --kind: var(--kind-bug); }
+[data-kind="epic"] { --kind: var(--kind-epic); }
+[data-kind="feature"] { --kind: var(--kind-feature); }
+[data-kind="task"] { --kind: var(--kind-task); }
+[data-kind="test"] { --kind: var(--kind-test); }
+[data-kind="impediment"] { --kind: var(--kind-impediment); }
 
 @layer base {
   html,
@@ -980,16 +989,4 @@ pre code {
 [data-av-shading] .xterm .xterm-scrollable-element,
 [data-av-shading] .xterm .xterm-screen {
   background-color: transparent !important;
-}
-
-/* Linha do board de work items até uma tarefa rodando: o tracejado anda do item para a tarefa. */
-@keyframes av-link-flow {
-  to {
-    stroke-dashoffset: -22;
-  }
-}
-
-.link-flow {
-  stroke-dasharray: 8 3;
-  animation: av-link-flow 0.9s linear infinite;
 }

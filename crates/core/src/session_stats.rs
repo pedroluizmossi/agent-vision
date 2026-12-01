@@ -276,17 +276,24 @@ fn claude_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, ou
             }
             let model = state.model.clone();
             let id = message["id"].as_str().map(str::to_owned);
-            let new_message = id.is_none() || id != state.last_message_id;
+            // Code Mode: a chamada feita de dentro do script vem numa linha `isVirtual`, com id próprio e uso
+            // zero. Não é resposta, e não pode tomar o lugar do último id: a resposta somaria duas vezes.
+            let inner = row["isVirtual"] == true;
+            let new_message = !inner && (id.is_none() || id != state.last_message_id);
             let bucket = out.bucket(at, model.as_deref());
             for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_use") {
-                bucket.tool(part["name"].as_str().unwrap_or("tool"));
+                let name = part["name"].as_str().unwrap_or("tool");
+                // `REPL` e `Poll` só embrulham as chamadas do script, que já contam nas linhas delas.
+                if !matches!(name, "REPL" | "Poll") {
+                    bucket.tool(name);
+                }
             }
             if new_message && let Some(tokens) = claude_tokens(&message["usage"]) {
                 bucket.tokens = bucket.tokens + tokens;
                 bucket.messages += 1;
                 out.measurement(at, state, None, Some(tokens), None);
             }
-            if id.is_some() {
+            if id.is_some() && !inner {
                 state.last_message_id = id;
             }
             let quota = if row["quotaLimits"].is_object() { &row["quotaLimits"] } else { &row["apiErrorParams"]["rate_limit_info"] };
@@ -873,6 +880,26 @@ mod tests {
         // O trecho seguinte repete a última resposta (mesmo id): não soma de novo.
         let again = r#"{"type":"assistant","timestamp":"2026-11-24T11:31:05Z","message":{"id":"m3","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":5,"output_tokens":1}}}"#;
         assert_eq!(total(&parse_lines(AgentKind::ClaudeCode, again, &mut state)).messages, 0);
+    }
+
+    #[test]
+    fn code_mode_conta_as_chamadas_do_script_sem_inflar_as_mensagens() {
+        let real = |block: &str| format!(r#"{{"type":"assistant","timestamp":"2026-11-30T05:44:50Z","message":{{"id":"m1","model":"claude-opus-5-5","content":[{block}],"usage":{{"input_tokens":2,"output_tokens":10}}}}}}"#);
+        let inner = |id: &str, name: &str| format!(r#"{{"type":"assistant","isVirtual":true,"timestamp":"2026-11-30T05:44:53Z","message":{{"id":"{id}","model":"<synthetic>","content":[{{"type":"tool_use","id":"repl_{id}","name":"{name}","input":{{}}}}],"usage":{{"input_tokens":0,"output_tokens":0}}}}}}"#);
+        let text = [
+            real(r#"{"type":"tool_use","id":"t1","name":"REPL","input":{"code":"1"}}"#),
+            inner("v1", "Bash"),
+            inner("v2", "Read"),
+            // A mesma resposta continua depois das linhas virtuais: não soma de novo.
+            real(r#"{"type":"tool_use","id":"t2","name":"Poll","input":{}}"#),
+        ].join("\n");
+        let mut state = ParseState::default();
+        let parsed = parse_lines(AgentKind::ClaudeCode, &text, &mut state);
+        let sum = total(&parsed);
+        assert_eq!((sum.messages, sum.tool_calls), (1, 2));
+        assert_eq!((sum.tokens.input, sum.tokens.output), (2, 10));
+        assert_eq!(parsed.usage.len(), 1);
+        assert_eq!(state.model.as_deref(), Some("claude-opus-5-5"));
     }
 
     #[test]

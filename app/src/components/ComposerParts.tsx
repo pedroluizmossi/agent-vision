@@ -1,4 +1,4 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
@@ -17,21 +17,22 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@ui-sdk/react/menu";
-import type { AgentKind, Attachment, Autonomy } from "@/api";
+import { AGENT_LABEL, type AgentKind, type Attachment, type Autonomy, type ModelInfo } from "@/api";
 import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
+import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
-import { useModels } from "@/lib/daemon";
+import { useModels, usePrefetchModels } from "@/lib/daemon";
 import { insertReference, typedMention } from "@/lib/file-match";
+import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
+import { BrandDot } from "./StatusBadge";
 import { FileReferencePicker } from "./FileReferencePicker";
 
 /**
  * Peças do campo de mensagem, usadas na conversa (`Composer`) e nas primeiras mensagens (novo chat e
  * bot de ajuda): arquivos anexados, `@` dos arquivos do projeto, histórico com ↑/↓ e as opções de
- * autonomia, modelo e esforço.
+ * modelo e esforço. A autonomia fica na linha embaixo do campo (`ComposerLine`).
  */
-
-const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
 
 /** Anexo no campo: enviando (só o arquivo local) ou já guardado no daemon. */
 export interface PendingAttachment {
@@ -287,27 +288,33 @@ export interface TurnBase {
 }
 
 /**
- * Modelo, esforço e autonomia do próximo envio, como nos apps de chat (Claude, ChatGPT, Gemini): um
- * botão ao lado do enviar mostra o que vale ("Sonnet 5.5 · Alto") e abre um menu com os modelos e os
- * submenus de esforço e autonomia. Os níveis de esforço seguem o modelo escolhido e o padrão de cada
+ * Modelo e esforço do próximo envio, como nos apps de chat (Claude, ChatGPT, Gemini): um
+ * botão ao lado do enviar mostra o que vale ("Sonnet 5.5 · Alto") e abre um menu com os modelos e o
+ * submenu de esforço. Os níveis de esforço seguem o modelo escolhido e o padrão de cada
  * um vem marcado. Escolha diferente da tarefa deixa o botão destacado. `agent` nulo (ainda não se sabe
  * qual) desliga o botão; `onOpen` avisa quando o usuário abre, para quem só carrega o agent sob demanda.
+ * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
+ * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, base, options, setOptions, showAutonomy = true, onOpen }: {
+export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, others = [], onAgentChange }: {
   agent: AgentKind | null;
   base: TurnBase;
   options: TurnOptions;
   setOptions: (options: TurnOptions) => void;
-  showAutonomy?: boolean;
   onOpen?: () => void;
+  others?: AgentKind[];
+  onAgentChange?: (agent: AgentKind, options: TurnOptions) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  // O catálogo abre a CLI: só quando o usuário abre o menu (depois fica no cache e dá nome ao botão).
+  const prefetch = usePrefetchModels();
+  const warm = () => {
+    if (agent) prefetch(agent);
+  };
+  // O catálogo abre a CLI: só quando o usuário vai ao menu (depois fica no cache e dá nome ao botão).
   const models = useModels(agent ?? "claude_code", open && agent != null);
   const known = agent ? (models.data ?? []) : [];
-  const changed = Object.keys(changedOptions(base, options)).length > 0;
-  const autonomy = options.autonomy ?? base.autonomy;
+  const changed = Object.keys(changedOptions(base, { model: options.model, effort: options.effort })).length > 0;
   const model = options.model ?? base.model ?? "";
   const effort = options.effort ?? base.effort ?? "";
   const defaultModel = known.find((m) => m.default);
@@ -315,8 +322,12 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
   const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
   const defaultEffort = target?.default_effort ?? null;
   const efforts = effortChoices(known, model, effort);
-  const modelName = model ? (known.find((m) => m.id === model)?.name ?? model) : (defaultModel?.name ?? t("task.composer.defaultModelShort"));
-  const summary = effort ? `${modelName} · ${effortLabel(effort)}` : modelName;
+  const loading = (agent == null || models.isFetching) && !known.length;
+  const modelName = agent && loading && !model ? t("delegate.loadingModels") : model ? (target ? target.name : model) : (defaultModel?.name ?? t("task.composer.defaultModelShort"));
+  const groups = groupByProvider(known);
+  // Com vários providers o mesmo modelo aparece em mais de um: o botão diz de qual é o escolhido.
+  const named = model && target?.provider && groups.length > 1 ? `${modelName} (${target.provider})` : modelName;
+  const summary = effort ? `${named} · ${effortLabel(effort)}` : named;
   const chooseModel = (next: string) => {
     // O esforço só fica se o novo modelo também o aceitar.
     const keep = effort === "" || effortChoices(known, next, "").includes(effort);
@@ -324,7 +335,6 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
   };
   const modelItems = [
     { value: "", label: defaultModel ? t("delegate.defaultModelNamed", { name: defaultModel.name }) : t("delegate.defaultModel") },
-    ...known.map((m) => ({ value: m.id, label: m.name })),
     ...(model && !known.some((m) => m.id === model) ? [{ value: model, label: model }] : []),
   ];
   const effortItems = [
@@ -342,6 +352,8 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
     >
       <MenuTrigger
         render={<Button />}
+        onPointerEnter={warm}
+        onFocus={warm}
         // Sem agent e sem `onOpen` não há o que mostrar; com `onOpen`, abrir é o que carrega o agent.
         disabled={agent == null && !onOpen}
         aria-label={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
@@ -356,17 +368,42 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
       </MenuTrigger>
       <MenuContent className="min-w-64">
         <MenuRadioGroup value={model} onValueChange={(value) => typeof value === "string" && chooseModel(value)}>
-          <MenuGroupLabel className="text-muted-fg text-xs">{t("delegate.model")}</MenuGroupLabel>
-          {modelItems.map((item) => (
+          <MenuGroupLabel className="text-muted-fg text-xs">{agent && others.length ? AGENT_LABEL[agent] : t("delegate.model")}</MenuGroupLabel>
+          {!loading && modelItems.map((item) => (
             <MenuRadioItem key={item.value || "default"} value={item.value}>
               <MenuItemIndicator />
               {item.label}
             </MenuRadioItem>
           ))}
-          {(agent == null || models.isFetching) && !known.length && (
+          {loading && (
             <MenuItem disabled value="loading">{t("delegate.loadingModels")}</MenuItem>
           )}
+          <ModelGroups
+            models={known}
+            chosen={model}
+            list={(items) => items.map((m) => (
+              <MenuRadioItem key={m.id} value={m.id}>
+                <MenuItemIndicator />
+                <ModelName model={m} siblings={items} />
+              </MenuRadioItem>
+            ))}
+            group={(items) => (
+              <MenuRadioGroup value={model} onValueChange={(value) => typeof value === "string" && chooseModel(value)}>{items}</MenuRadioGroup>
+            )}
+          />
         </MenuRadioGroup>
+        {others.length > 0 && <MenuSeparator />}
+        {others.map((kind) => (
+          <AgentModels
+            key={kind}
+            agent={kind}
+            load={open}
+            onChoose={(next, catalog) => {
+              const keep = effort === "" || effortChoices(catalog, next, "").includes(effort);
+              onAgentChange?.(kind, { ...options, model: next, effort: keep ? effort : "" });
+            }}
+          />
+        ))}
         <MenuSeparator />
         <MenuSub>
           <MenuSubTrigger>
@@ -385,29 +422,84 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
             </MenuRadioGroup>
           </MenuSubContent>
         </MenuSub>
-        {showAutonomy && (
-          <MenuSub>
-            <MenuSubTrigger>
-              <span className="flex-1">{t("delegate.autonomy")}</span>
-              <span className="text-muted-fg text-xs">{t(`delegate.autonomy.${autonomy}`)}</span>
-              <ChevronRightIcon aria-hidden className="size-3.5" />
-            </MenuSubTrigger>
-            <MenuSubContent className="min-w-52">
-              <MenuRadioGroup value={autonomy} onValueChange={(value) => typeof value === "string" && setOptions({ ...options, autonomy: value as Autonomy })}>
-                {AUTONOMIES.map((a) => (
-                  <MenuRadioItem key={a} value={a}>
-                    <MenuItemIndicator />
-                    {t(`delegate.autonomy.${a}`)}
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
-            </MenuSubContent>
-          </MenuSub>
-        )}
         <MenuSeparator />
         <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>
       </MenuContent>
     </Menu>
+  );
+}
+
+/** Os modelos do catálogo: direto na lista ou, com mais de um provider, um submenu para cada. */
+function ModelGroups({ models, chosen, list, group = (items) => items }: {
+  models: ModelInfo[];
+  chosen?: string;
+  list: (models: ModelInfo[]) => ReactNode;
+  group?: (items: ReactNode) => ReactNode;
+}) {
+  const groups = groupByProvider(models);
+  if (groups.length < 2) return list(models);
+  return groups.map(({ provider, models: items }) => {
+    if (!provider) return <Fragment key="">{list(items)}</Fragment>;
+    const current = items.find((m) => m.id === chosen);
+    return (
+      <MenuSub key={provider}>
+        <MenuSubTrigger>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <BrandDot brand={providerBrand(provider)} />
+            {provider}
+          </span>
+          {current && <span className="text-muted-fg max-w-40 truncate text-xs">{current.name}</span>}
+          <ChevronRightIcon aria-hidden className="size-3.5" />
+        </MenuSubTrigger>
+        <MenuSubContent className="min-w-52">{group(list(items))}</MenuSubContent>
+      </MenuSub>
+    );
+  });
+}
+
+function ModelName({ model, siblings }: { model: ModelInfo; siblings: ModelInfo[] }) {
+  const detail = modelDetail(siblings, model);
+  return (
+    <span className="flex flex-col">
+      {model.name}
+      {detail && <span className="text-muted-fg text-xs">{detail}</span>}
+    </span>
+  );
+}
+
+/** Os modelos de outro agent, num submenu; o catálogo é buscado já com o menu de fora aberto (`load`). */
+function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolean; onChoose: (model: string, catalog: ModelInfo[]) => void }) {
+  const { t } = useTranslation();
+  const models = useModels(agent, load);
+  const known = models.data ?? [];
+  // Sem o catálogo, "Padrão do agent" pareceria a única opção: ele só entra com a resposta (ou a falha).
+  const loading = models.isFetching && !known.length;
+  const standard = known.find((m) => m.default);
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <span className="flex-1">{AGENT_LABEL[agent]}</span>
+        <ChevronRightIcon aria-hidden className="size-3.5" />
+      </MenuSubTrigger>
+      <MenuSubContent className="min-w-52">
+        {!loading && (
+          <MenuItem value={`${agent}:`} onSelect={() => onChoose("", known)}>
+            {standard ? t("delegate.defaultModelNamed", { name: standard.name }) : t("delegate.defaultModel")}
+          </MenuItem>
+        )}
+        <ModelGroups
+          models={known}
+          list={(items) => items.map((m) => (
+            <MenuItem key={m.id} value={`${agent}:${m.id}`} onSelect={() => onChoose(m.id, known)}>
+              <ModelName model={m} siblings={items} />
+            </MenuItem>
+          ))}
+        />
+        {loading && (
+          <MenuItem disabled value={`${agent}:loading`}>{t("delegate.loadingModels")}</MenuItem>
+        )}
+      </MenuSubContent>
+    </MenuSub>
   );
 }
 

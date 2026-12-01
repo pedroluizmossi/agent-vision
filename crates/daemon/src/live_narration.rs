@@ -1267,8 +1267,7 @@ mod tests {
     fn fala_do_agente_e_saida_de_ferramenta_tem_fontes_distintas() {
         let message = event(EventKind::Message { text: "O QA passou".into() }, 1);
         let tool = event(EventKind::ToolResult {
-            id: None, output: r#"{"result":"O QA passou","request_id":"id-interno"}"#.into(), is_error: false,
-        }, 2);
+            id: None, output: r#"{"result":"O QA passou","request_id":"id-interno"}"#.into(), is_error: false, full_chars: None, parent: None }, 2);
         let mut events: Vec<_> = [message, tool].into_iter().filter_map(Evidence::from_event).collect();
         assert!(Selection { event: Some(0), text: "O QA passou".into() }.into_notice(&events, Language::Portuguese).unwrap().is_none());
         for (id, event) in events.iter_mut().enumerate() {
@@ -1295,8 +1294,7 @@ mod tests {
         let mut result = Evidence::from_event(event(EventKind::ToolResult {
             id: None,
             output: r#"{"status":"passed","passed":3,"failed":0,"build_sha":"a27c2d1"}"#.into(),
-            is_error: false,
-        }, 42)).unwrap();
+            is_error: false, full_chars: None, parent: None }, 42)).unwrap();
         result.eligible = true;
         let notice = Selection { event: Some(0), text: "Todos os testes passaram em homologação.".into() }
             .into_notice(&[result], Language::Portuguese).unwrap().unwrap();
@@ -1309,8 +1307,7 @@ mod tests {
     #[test]
     fn relata_arquivo_ausente_sem_acrescentar_um_impacto() {
         let mut result = Evidence::from_event(event(EventKind::ToolResult {
-            id: None, output: "cat: staging.log: No such file or directory".into(), is_error: true,
-        }, 7)).unwrap();
+            id: None, output: "cat: staging.log: No such file or directory".into(), is_error: true, full_chars: None, parent: None }, 7)).unwrap();
         result.eligible = true;
         let notice = Selection { event: Some(0), text: "O deploy foi bloqueado.".into() }
             .into_notice(&[result], Language::Portuguese).unwrap().unwrap();

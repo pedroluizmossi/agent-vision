@@ -1,0 +1,371 @@
+//! Tradução entre o modelo do orquestrador e cada CLI de agent, uma por arquivo: como montar a invocação e
+//! como normalizar a saída JSONL em [`EventKind`].
+//!
+//! # Regras
+//!
+//! - **O que é particular de uma CLI fica no [`Adapter`] dela.** `Runner`, banco e app só veem o formato
+//!   comum. Um provider novo é um arquivo ao lado, listado em [`of`].
+//! - **Campo ausente é "a CLI não informou"**: o adapter não inventa valor, e quem mostra esconde.
+//! - O adapter é puro (linha → evento) e o [`ParseState`] vive uma invocação. Número acumulado na sessão sai
+//!   marcado em `Result.cumulative`; quem desconta o que já contou é o `Runner`, pela `Task.meter`.
+//! - O que a CLI só grava em arquivo sai de [`Adapter::after_turn`] e [`Adapter::session_tokens`].
+
+mod claude;
+mod codex;
+mod omp;
+
+pub(crate) use claude::claude_limits;
+pub(crate) use codex::codex_tokens;
+
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+
+use crate::model::{AgentKind, Attachment, ContextUse, EventKind, TaskSpec, TokenUsage, UsageLimit};
+
+/// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
+pub fn tool_output_chars() -> usize {
+    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        std::env::var("AV_TOOL_OUTPUT_CHARS").ok().and_then(|v| v.trim().parse().ok()).filter(|n| *n > 0).unwrap_or(16_000)
+    })
+}
+
+/// Processo a ser executado. O prompt vai por stdin para não depender de
+/// escaping de argumentos (e para prompts que começam com `-`).
+#[derive(Debug, Clone)]
+pub struct Invocation {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub stdin: String,
+    /// Variáveis de ambiente a mais para o processo.
+    pub env: Vec<(String, String)>,
+}
+
+/// Nome do servidor MCP de orquestração dentro das CLIs (`mcp__agent_vision__delegate`...).
+pub const MCP_SERVER: &str = "agent_vision";
+
+/// Ferramentas do Claude Code que uma tarefa só leitura com MCP mantém (`--tools`).
+const READ_TOOLS: &str = "Read,Grep,Glob";
+
+/// Como a CLI alcança as ferramentas de orquestração (delegar, esperar, mesclar) desta tarefa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Orchestration {
+    /// Endpoint MCP (HTTP) do daemon já com o id da tarefa.
+    pub url: String,
+    /// Extensão que expõe as mesmas ferramentas no Oh My Pi, que não aceita MCP por execução.
+    pub omp_extension: Option<PathBuf>,
+    /// Token desta tarefa no `/mcp/{id}`, criado quando o turno abre. Vai para a CLI só pela
+    /// variável [`MCP_TOKEN_ENV`], nunca no argv (que qualquer usuário da máquina lê no `ps`).
+    pub token: String,
+    /// A tarefa pode delegar: no Oh My Pi, a extensão só registra as ferramentas de orquestração com isto.
+    pub delegate: bool,
+}
+
+/// Variável de ambiente com o token da tarefa no servidor MCP do daemon (as três CLIs).
+pub const MCP_TOKEN_ENV: &str = "AV_MCP_TOKEN";
+
+/// Marca toda CLI que o daemon abre para um agent, com ou sem MCP: é por ela que o `av mcp` da configuração
+/// do usuário sabe que está numa tarefa e não oferece as ferramentas do terminal (ADR 0020).
+pub const TASK_ENV: &str = "AV_TASK";
+
+/// Liga ou desliga o Code Mode (experimental) do Claude Code.
+pub const CODE_MODE_ENV: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+
+/// Valor de `--settings` que fixa o Code Mode. Com `-p`, o Claude Code só o liga por aqui (a variável do
+/// processo não basta), e o que vem aqui vale sobre o `settings.json` do usuário.
+pub fn code_mode_settings(on: bool) -> String {
+    json!({ "env": { CODE_MODE_ENV: if on { "1" } else { "0" } } }).to_string()
+}
+
+/// Variáveis que levam o token da tarefa à CLI.
+fn token_env(turn: &Turn) -> Vec<(String, String)> {
+    turn.orchestration.iter().map(|o| (MCP_TOKEN_ENV.to_owned(), o.token.clone())).collect()
+}
+
+/// Um turno da conversa: a instrução e, a partir do segundo, a sessão a retomar.
+#[derive(Debug, Clone)]
+pub struct Turn {
+    pub prompt: String,
+    pub resume: Option<String>,
+    /// `None`: a tarefa roda sem as ferramentas de orquestração.
+    pub orchestration: Option<Orchestration>,
+    /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
+    pub budget_usd: Option<f64>,
+    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image`; o
+    /// resto, e tudo no Claude Code e no Oh My Pi, vai pelo caminho no fim do prompt (lido pela ferramenta
+    /// de leitura da CLI), com a pasta liberada no Claude.
+    pub attachments: Vec<Attachment>,
+    /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
+    pub deliveries: Vec<crate::model::DeliveryItem>,
+    /// A sessão retomada é do Code Mode do Claude Code, que recusa continuá-la com ele desligado.
+    pub code_mode: bool,
+}
+
+impl Turn {
+    pub fn first(spec: &TaskSpec) -> Self {
+        Self {
+            prompt: spec.prompt.clone(),
+            resume: None,
+            orchestration: None,
+            budget_usd: None,
+            attachments: Vec::new(),
+            deliveries: Vec::new(),
+            code_mode: false,
+        }
+    }
+
+    /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
+    /// `skip_images`, as imagens ficam de fora (o Codex as recebe por `--image`).
+    fn prompt_with_paths(&self, skip_images: bool) -> String {
+        let list: Vec<String> = self
+            .attachments
+            .iter()
+            .filter(|a| !(skip_images && a.is_image()))
+            .map(|a| format!("- {}", a.path))
+            .collect();
+        if list.is_empty() {
+            return self.prompt.clone();
+        }
+        format!("{}\n\nArquivos anexados (leia cada um):\n{}", self.prompt, list.join("\n"))
+    }
+
+    /// Pastas dos anexos, sem repetir, na ordem.
+    fn attachment_dirs(&self) -> Vec<String> {
+        let mut dirs: Vec<String> = Vec::new();
+        for a in &self.attachments {
+            if let Some(dir) = std::path::Path::new(&a.path).parent().map(|d| d.display().to_string())
+                && !dirs.contains(&dir)
+            {
+                dirs.push(dir);
+            }
+        }
+        dirs
+    }
+}
+
+/// Onde achar o que a CLI grava da sessão de uma tarefa.
+#[derive(Debug, Clone)]
+pub struct SessionProbe {
+    pub session: String,
+    /// Quando a tarefa foi criada.
+    pub started: DateTime<Utc>,
+    pub codex_home: Option<PathBuf>,
+}
+
+/// O que a CLI grava no arquivo da sessão e não manda no stream.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TurnExtras {
+    pub model: Option<String>,
+    /// Plano da assinatura; `None` com chave de API.
+    pub plan: Option<String>,
+    pub limits: Option<Vec<UsageLimit>>,
+    pub context: Option<ContextUse>,
+    /// Tokens acumulados na sessão inteira.
+    pub session_tokens: Option<TokenUsage>,
+}
+
+/// Uma CLI de agent. Os métodos com corpo são o caso comum: só quem foge dele os escreve.
+pub trait Adapter: Sync {
+    fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation;
+
+    /// Uma linha JSON da saída; `None` quando ela não é de um tipo que o parser lê.
+    fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>>;
+
+    /// Tipos da saída que de propósito não viram evento.
+    fn ignored(&self) -> &'static [&'static str];
+
+    /// Nome de uma linha para a contagem de formato, com o subtipo quando ele decide o que a linha é.
+    fn stream_name(&self, v: &Value) -> String {
+        crate::formats::type_name(&v["type"])
+    }
+
+    /// Uma linha do stderr. Algumas CLIs só contam uma falha por ali.
+    fn parse_stderr(&self, line: String) -> EventKind {
+        EventKind::Stderr { line }
+    }
+
+    /// Argumentos e variáveis que levam o MCP da tarefa à CLI interativa ([`interactive_tools`]).
+    fn interactive_tools(&self, orchestration: &Orchestration) -> (Vec<String>, Vec<(String, String)>);
+
+    /// Variáveis que escolhem a conta pela pasta de configuração; `None` remove a variável.
+    fn account_env(&self, _home: &Path) -> Vec<(&'static str, Option<PathBuf>)> {
+        Vec::new()
+    }
+
+    /// O custo que a CLI informa é sempre preço de lista, mesmo com plano por assinatura.
+    fn always_list_price(&self) -> bool {
+        false
+    }
+
+    /// Lê o fim da sessão quando o turno acaba. Síncrono: fora do runtime.
+    fn after_turn(&self, _probe: &SessionProbe) -> Option<TurnExtras> {
+        None
+    }
+
+    /// Tokens que a sessão já acumulava antes do turno, para a CLI que só informa o total.
+    fn session_tokens(&self, probe: &SessionProbe) -> Option<TokenUsage> {
+        self.after_turn(probe).and_then(|extras| extras.session_tokens)
+    }
+}
+
+/// O adapter de um agent: o único lugar que liga o tipo à implementação.
+pub fn of(agent: AgentKind) -> &'static dyn Adapter {
+    match agent {
+        AgentKind::ClaudeCode => &claude::ClaudeCode,
+        AgentKind::Codex => &codex::Codex,
+        AgentKind::Omp => &omp::Omp,
+    }
+}
+
+pub fn build_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    of(spec.agent).invocation(spec, program, turn)
+}
+
+
+/// Estado mantido entre linhas de um mesmo processo.
+#[derive(Debug, Default)]
+pub struct ParseState {
+    last_message: Option<String>,
+    /// Custo e tokens somados das mensagens, nas CLIs que os informam por mensagem.
+    cost: Option<f64>,
+    tokens: Option<TokenUsage>,
+    /// Modelo da última resposta do próprio agent (não a de um subagente).
+    model: Option<String>,
+    /// Linhas JSON lidas e as que nenhum parser reconheceu; o `Runner` entrega ao `Manager`.
+    pub tally: crate::formats::Tally,
+    /// Bloco da resposta sendo gerado: se é raciocínio e o texto acumulado.
+    partial: Option<(bool, String)>,
+}
+
+impl ParseState {
+    /// Junta um pedaço ao bloco atual (outro tipo de bloco começa um novo) e devolve o acumulado.
+    fn push_partial(&mut self, thinking: bool, piece: Option<&str>) -> Option<EventKind> {
+        let piece = piece.filter(|p| !p.is_empty())?;
+        let block = match &mut self.partial {
+            Some((kind, text)) if *kind == thinking => {
+                text.push_str(piece);
+                text
+            }
+            slot => &mut slot.insert((thinking, piece.to_owned())).1,
+        };
+        Some(EventKind::Partial { thinking, text: block.clone() })
+    }
+}
+
+
+pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<EventKind> {
+    let line = line.trim();
+    if line.is_empty() {
+        return vec![];
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return vec![EventKind::Raw { line: line.to_string() }];
+    };
+    let adapter = of(agent);
+    let events = adapter.parse(&value, state);
+    let unhandled = events.is_none().then(|| adapter.stream_name(&value));
+    state.tally.line(unhandled, adapter.ignored());
+    events.unwrap_or_default()
+}
+
+/// Argumentos e variáveis que levam o MCP da tarefa a uma CLI **interativa** (o terminal da tarefa,
+/// ADR 0019): o mesmo servidor do modo não interativo, sem tocar no modo de permissão nem no modelo,
+/// que ficam com quem digita. Os argumentos vão antes do `--resume`/`resume` da sessão. O token vai só
+/// pela variável [`MCP_TOKEN_ENV`].
+pub fn interactive_tools(agent: AgentKind, orchestration: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
+    of(agent).interactive_tools(orchestration)
+}
+
+
+// -------------------------------------------------------------------- helpers
+
+fn str_field(v: &Value) -> Option<String> {
+    v.as_str().map(String::from)
+}
+
+/// Texto de sistema da tarefa: a função e, quando ela vem de um preset, as instruções dele.
+fn persona(spec: &TaskSpec) -> Option<String> {
+    let role = non_empty(&spec.role).map(|role| {
+        format!(
+            "Você foi delegado pelo orquestrador agent-vision para atuar com a função: {role}. \
+             Concentre-se nessa função."
+        )
+    });
+    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
+pub(crate) fn limit_window(name: &str) -> String {
+    match name {
+        "five_hour" | "5h" => "five_hour".into(),
+        "seven_day" | "weekly" => "weekly".into(),
+        other => other.to_owned(),
+    }
+}
+
+/// O esforço vai para a config TOML do Codex (`-c`), então só passa se for uma palavra simples.
+/// O `Manager` já recusa valores inválidos; aqui é a última barreira.
+fn effort(spec: &TaskSpec) -> Option<&str> {
+    non_empty(&spec.effort).filter(|e| crate::model::valid_effort(e))
+}
+
+fn non_empty(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn push_text(out: &mut Vec<EventKind>, text: Option<&str>, thinking: bool) {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return;
+    };
+    let text = text.to_string();
+    out.push(if thinking {
+        EventKind::Thinking { text }
+    } else {
+        EventKind::Message { text }
+    });
+}
+
+/// Conteúdo de ferramenta pode vir como string, lista de blocos `{type:text}` ou JSON qualquer.
+fn content_to_string(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|i| match i["text"].as_str() {
+                Some(t) => t.to_string(),
+                None => i.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(_) => match v["content"] {
+            Value::Null => v.to_string(),
+            ref inner => content_to_string(inner),
+        },
+        other => other.to_string(),
+    }
+}
+
+/// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.
+pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
+    let limit = tool_output_chars();
+    let total = s.chars().count();
+    if total <= limit {
+        return (s.to_string(), None);
+    }
+    let cut: String = s.chars().take(limit).collect();
+    (format!("{cut}\n… [saída truncada]"), Some(total as u64))
+}
+
+/// O resultado de uma ferramenta, já cortado.
+fn tool_result(id: Option<String>, output: &str, is_error: bool, parent: Option<String>) -> EventKind {
+    let (output, full_chars) = truncate(output);
+    EventKind::ToolResult { id, output, is_error, full_chars, parent }
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod adapter_tests;

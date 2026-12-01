@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, 
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { api, type PlannedWorkChildInput, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind, type Project } from "@/api";
-import { invalidatePlannedWork, PARENT_KIND, plannedWorkKey, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
+import { PARENT_KIND, saveWork, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { criteriaLines, MAX_NEW_WORK_ITEMS, type WorkProposal } from "@/lib/planned-work-assistant";
 import { PlannedWorkAssistant } from "./PlannedWorkAssistant";
 import { PlannedWorkChildren, type WorkChildDraft } from "./PlannedWorkChildren";
@@ -22,6 +22,22 @@ interface EditorProps {
   items: PlannedWorkItem[];
   item?: PlannedWorkItem;
   onSaved: (item: PlannedWorkItem) => void;
+  /** Mensagem já escrita no assistente, para o usuário só enviar. */
+  question?: string;
+}
+
+/** O editor sem gatilho próprio, para uma ação de outra peça. */
+export function PlannedWorkEditorDialog({ onOpenChange, ...props }: EditorProps & { onOpenChange: (open: boolean) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogBackdrop />
+      <DialogContent className="modal-xl lg:overflow-clip">
+        <DialogTitle>{t(props.item ? "plannedWork.edit" : "plannedWork.create")}</DialogTitle>
+        <EditorForm {...props} open />
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export function PlannedWorkEditor(props: EditorProps) {
@@ -49,13 +65,16 @@ export function PlannedWorkEditor(props: EditorProps) {
   );
 }
 
-export function CreatePlannedWorkDialog({ open, onOpenChange, projects, initialProjectId, finalFocus }: {
+/** Cria um item num projeto a escolher. Sem `onSaved`, leva ao item no Plano. */
+export function CreatePlannedWorkDialog({ open, onOpenChange, projects, initialProjectId, finalFocus, onSaved }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: Project[];
   initialProjectId?: string;
-  finalFocus: () => HTMLElement | null;
+  finalFocus?: () => HTMLElement | null;
+  onSaved?: (item: PlannedWorkItem) => void;
 }) {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -64,7 +83,13 @@ export function CreatePlannedWorkDialog({ open, onOpenChange, projects, initialP
         <DialogTitle>{t("plannedWork.create")}</DialogTitle>
         <DialogDescription>{t("work.new.description")}</DialogDescription>
         {open && <CreateInProject projects={projects} initialProjectId={initialProjectId}
-          onSaved={() => onOpenChange(false)} />}
+          onSaved={(item) => {
+            onOpenChange(false);
+            if (onSaved) onSaved(item);
+            else void navigate({
+              to: "/board/$projectId", params: { projectId: item.project_id }, search: (s) => ({ ...s, view: "plan", item: item.id }),
+            });
+          }} />}
       </DialogContent>
     </Dialog>
   );
@@ -73,10 +98,9 @@ export function CreatePlannedWorkDialog({ open, onOpenChange, projects, initialP
 function CreateInProject({ projects, initialProjectId, onSaved }: {
   projects: Project[];
   initialProjectId?: string;
-  onSaved: () => void;
+  onSaved: (item: PlannedWorkItem) => void;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const query = useQueryClient();
   const [projectId, setProjectId] = useState(() =>
     projects.find((project) => project.id === initialProjectId)?.id ?? (projects.length === 1 ? projects[0].id : ""));
@@ -96,10 +120,8 @@ function CreateInProject({ projects, initialProjectId, onSaved }: {
       </Field>
       {project && backlog.data ? (
         <EditorForm key={project.id} projectId={project.id} items={backlog.data} open onSaved={(item) => {
-          query.setQueryData<PlannedWorkItem[]>(plannedWorkKey(project.id), (items) => [...(items ?? []), item]);
-          void invalidatePlannedWork(query);
-          onSaved();
-          void navigate({ to: "/projects/$projectId/backlog", params: { projectId: project.id } });
+          void saveWork(query, item);
+          onSaved(item);
         }} />
       ) : (
         <>
@@ -125,7 +147,7 @@ function childPayload(items: WorkChildDraft[]): { children: PlannedWorkChildInpu
   return { children, count, complete };
 }
 
-function EditorForm({ projectId, item, items, open, onSaved }: EditorProps & { open: boolean }) {
+function EditorForm({ projectId, item, items, open, onSaved, question }: EditorProps & { open: boolean }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<PlannedWorkKind>(item?.kind ?? "task");
   const [title, setTitle] = useState(item?.title ?? "");
@@ -275,7 +297,7 @@ function EditorForm({ projectId, item, items, open, onSaved }: EditorProps & { o
   return (
     <div className="grid gap-4 lg:h-[min(70dvh,44rem)] lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">
       {form}
-      <PlannedWorkAssistant open={open} projectId={projectId} itemId={item?.id} items={items} apply={apply} draft={draft} />
+      <PlannedWorkAssistant open={open} projectId={projectId} itemId={item?.id} items={items} apply={apply} draft={draft} initialQuestion={question} />
     </div>
   );
 }

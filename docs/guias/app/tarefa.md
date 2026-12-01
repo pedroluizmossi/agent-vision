@@ -49,10 +49,16 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
 - **@** (ou o botão **Arquivo**) cita um arquivo do projeto, como no Delegar: escolha na lista e o campo
   ganha `@caminho`.
 - **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
-  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo**, e os submenus, o **esforço** e
-  a **autonomia** da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
+  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**
+  da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
   modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
-  destacado. Numa subtarefa, a autonomia não passa da de quem a delegou.
+  destacado.
+- Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
+  a CLI informa o tamanho da janela. Com o agent parado, a autonomia é um menu que vale da próxima mensagem em
+  diante; a **total** aparece em destaque, com o aviso. Numa subtarefa, ela não passa da de quem a delegou. O
+  modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
+- O que um subagente faz aparece dentro do bloco que o abriu. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
+  tamanho que tinha, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
 - Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.
@@ -78,6 +84,21 @@ conversa. Em telas estreitas o painel abre por cima da conversa.
 A tela também mostra, quando for o caso: os **Critérios de aceite**, para quando a tarefa está
 agendada, de quem ela depende (**Começar depois de**), quantas tentativas automáticas ainda restam e
 por que ela ainda está **Na fila** (ver [Delegar tarefa](delegar.md#execução)).
+
+Nos detalhes, **Vincular item** liga a tarefa já criada a um item da fonte do projeto, e dá para trocar ou
+desvincular. Só a ligação muda: o texto do item não vai para o agent, nada é escrito na fonte e as subtarefas
+existentes ficam como estão. Numa execução de item planejado, a origem vem do item e não muda por aqui.
+
+**Encerrar** marca que você deu o assunto por encerrado, sem mudar o estado da tarefa. Encerrada, a tela troca o
+selo **Concluída** por **Encerrada** e só oferece **Reabrir** e o menu **Mais**; o campo de mensagem sai até
+reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando, **Encerrar quando terminar**
+vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o
+comentário do resultado para você revisar; nada é publicado sem confirmar. A pergunta não volta depois que você
+comenta, e **Configurações → Tarefas → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
+como ele vai sair: Markdown no GitHub, texto puro no Azure DevOps e nas fontes de plugins.
+
+A tarefa principal vinculada a um item aparece como **#número · título** (um nome dado por você vale mais;
+**Nome da tarefa pelo item vinculado** desliga). Os detalhes também listam os itens de referência.
 
 Os tokens de entrada (incluindo cache) e de saída são somados por tarefa e aparecem aqui; o custo e a
 regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md). **Por modelo** separa,

@@ -17,6 +17,7 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub mod plugins;
+mod remote_image;
 mod routes;
 pub mod sandbox;
 pub mod scopes;
@@ -37,7 +38,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::Router;
 use tower_http::cors::CorsLayer;
 
@@ -553,6 +554,8 @@ pub(crate) fn router_parts(
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
         .route("/api/projects/{id}/open-editor", post(editor::open_project))
+        .route("/api/tasks/{id}/source", put(integrations::set_task_source).delete(integrations::clear_task_source))
+        .route("/api/tasks/{id}/related", post(integrations::add_task_related).delete(integrations::remove_task_related))
         .route("/api/tasks/{id}/source/comment", post(integrations::comment_on_source))
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
         .route("/api/integrations", get(integrations::get_settings).post(integrations::save_settings))
@@ -564,7 +567,9 @@ pub(crate) fn router_parts(
         .route("/api/code-index/assistant", post(code_index::assistant))
         .route("/api/projects/{id}/code-index", get(code_index::project))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
+        .route("/api/projects/{id}/work-item-columns", get(integrations::work_item_columns))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
+        .route("/api/projects/{id}/work-items/{item}/image", get(integrations::work_item_image))
         .route("/api/projects/{id}/work-items/{item}/states", get(integrations::work_item_states))
         .route("/api/projects/{id}/work-items/{item}/state", post(integrations::set_work_item_state))
         .route("/mcp/{task}", post(mcp::post))
@@ -2866,6 +2871,169 @@ JSON
         assert_eq!(scopes[0]["name"], scopes::ALL[0].0);
         assert!(scopes[0]["description"].is_string());
         assert_eq!(call_with(&app, Method::GET, "/api/scopes", None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn imagem_do_work_item_so_com_o_token_mestre() {
+        use av_core::integrations::{Integrations, Provider};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let az = dir.path().join("az");
+        let guid = "1ab2c3d4-0000-4000-8000-00000000000f";
+        let url = format!("https://dev.azure.com/acme/_apis/wit/attachments/{guid}");
+        let script = format!(
+            r#"#!/bin/sh
+case "$*" in
+  *"--resource attachments"*) while [ "$1" != "--out-file" ]; do shift; done; printf 'GIF89a...' > "$2" ;;
+  *"--resource comments"*) echo '{{"comments":[]}}' ;;
+  *) echo '{{"id":7,"fields":{{"System.Title":"x","System.Description":"<img src={url}><img src=https://127.0.0.1/interno.png>"}}}}' ;;
+esac
+"#
+        );
+        std::fs::write(&az, script).unwrap();
+        std::fs::set_permissions(&az, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let integrations = Integrations::with_binaries([(Provider::AzureDevops, az)].into());
+        let manager =
+            Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let path = repo_com_remote(dir.path().join("app"), "https://dev.azure.com/acme/Loja/_git/app");
+        let project = manager.add_project(path.to_str().unwrap(), None).unwrap();
+        let uri = |url: &str| format!("/api/projects/{}/work-items/7/image?provider=azure_devops&url={url}", project.id);
+
+        let request = axum::http::Request::get(uri(&url))
+            .header("host", "127.0.0.1:7317")
+            .header("authorization", format!("Bearer {TEST_TOKEN}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = tower::ServiceExt::oneshot(app.clone(), request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/gif");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["cache-control"], "private, max-age=3600");
+        assert_eq!(axum::body::to_bytes(response.into_body(), 1024).await.unwrap().as_ref(), b"GIF89a...");
+
+        // Fora do item nada é buscado; no item, endereço interno é recusado.
+        assert_eq!(call(&app, Method::GET, &uri("https://e.example/a.png"), None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::GET, &uri("https://127.0.0.1/interno.png"), None).await.0, StatusCode::BAD_GATEWAY);
+        let all: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, scoped) = scoped_token(&app, &all).await;
+        assert_eq!(call_with(&app, Method::GET, &uri(&url), None, Some(&scoped)).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn trazer_item_da_fonte_cria_o_vinculo_e_nao_escreve_nela() {
+        use av_core::integrations::{Integrations, Provider};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("gh.log");
+        let gh = dir.path().join("gh");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$2\" = view ] || exit 1\ncase \"$3\" in\n  404) echo 'GraphQL: Could not resolve to an issue or pull request with the number of 404.' >&2; exit 1 ;;\n  500) echo 'sem rede' >&2; exit 1 ;;\nesac\necho '{{\"number\":'$3',\"title\":\"Login quebra\",\"body\":\"A tela fica branca\",\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/'$3'\"}}'\n",
+            log.display()
+        );
+        std::fs::write(&gh, script).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
+        let store = av_core::Store::in_memory().unwrap();
+        let task = uuid::Uuid::new_v4();
+        let old: av_core::Task = serde_json::from_value(json!({
+            "id": task, "agent": "codex", "prompt": "p", "cwd": dir.path().join("app"), "role": null, "model": null,
+            "effort": null, "autonomy": "edit", "isolated": false, "source": null, "status": "completed",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": 0,
+            "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        })).unwrap();
+        store.save_task(&old).unwrap();
+        let manager = Manager::with_integrations(store, av_core::Limits::default(), integrations).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let path = repo_com_remote(dir.path().join("app"), "https://github.com/org/app.git");
+        let project = manager.add_project(path.to_str().unwrap(), None).unwrap().id;
+        let work = format!("/api/projects/{project}/work");
+        let import = format!("{work}/import");
+        let body = |item: &str| json!({ "provider": "github", "item": item, "kind": "task" });
+
+        let (status, item) = call(&app, Method::POST, &import, Some(body("#7"))).await;
+        assert_eq!(status, StatusCode::OK, "{item}");
+        assert_eq!((&item["title"], &item["description"], &item["criteria"], &item["status"]),
+            (&json!("Login quebra"), &json!("A tela fica branca"), &json!([]), &json!("open")));
+        let id = item["id"].as_str().unwrap();
+        let external = format!("{work}/{id}/external");
+        let (_, link) = call(&app, Method::GET, &external, None).await;
+        assert_eq!((&link["item"], &link["remote_state"]), (&json!("7"), &json!("open")));
+        let (_, overview) = call(&app, Method::GET, "/api/work", None).await;
+        assert_eq!(overview["links"], json!([{ "item_id": id, "provider": "github", "item": "7", "url": "https://github.com/org/app/issues/7" }]));
+
+        // Uma tarefa que já existe, vinculada depois: o título e o endereço vêm da fonte.
+        let source = format!("/api/tasks/{task}/source");
+        let forged = json!({ "provider": "github", "id": "7", "title": "forjado", "url": "https://mal.example" });
+        let (status, linked) = call(&app, Method::PUT, &source, Some(forged.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        assert_eq!(linked["source"], json!({ "provider": "github", "id": "7", "title": "Login quebra", "url": "https://github.com/org/app/issues/7" }));
+        assert_eq!(call(&app, Method::PUT, &source, Some(json!({ "provider": "github", "id": "404" }))).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(manager.get_task(task).unwrap().spec.source.unwrap().id, "7");
+        // Referências: promover uma troca de lugar com a origem, e a lista não repete.
+        let related = format!("/api/tasks/{task}/related");
+        for _ in 0..2 {
+            let (status, with) = call(&app, Method::POST, &related, Some(json!({ "provider": "github", "id": "8" }))).await;
+            assert_eq!((status, with["related"].as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{with}");
+        }
+        manager.mark_commented(task, &manager.get_task(task).unwrap().spec.source.unwrap()).unwrap();
+        assert!(manager.get_task(task).unwrap().commented_at.is_some());
+        let (_, swapped) = call(&app, Method::PUT, &source, Some(json!({ "provider": "github", "id": "8" }))).await;
+        assert_eq!((&swapped["source"]["id"], &swapped["related"][0]["id"]), (&json!("8"), &json!("7")));
+        assert!(swapped.get("commented_at").is_none());
+        let (_, without) = call(&app, Method::DELETE, &format!("{related}?provider=github&id=7"), None).await;
+        assert!(without.get("related").is_none(), "{without}");
+        assert_eq!(call(&app, Method::PUT, &source, Some(json!({ "provider": "github", "id": "7" }))).await.0, StatusCode::OK);
+        let (_, limited) = scoped_token(&app, &scopes::ALL.iter().map(|(name, _)| *name).collect::<Vec<_>>()).await;
+        assert_eq!(call_with(&app, Method::PUT, &source, Some(forged), Some(&limited)).await.0, StatusCode::FORBIDDEN);
+        let (status, unlinked) = call(&app, Method::DELETE, &source, None).await;
+        assert_eq!((status, &unlinked["source"]), (StatusCode::OK, &json!(null)));
+        // Concluir e reabrir não mexem no estado.
+        let close = format!("/api/tasks/{task}/close");
+        let (status, closed) = call(&app, Method::POST, &close, Some(json!({ "closed": true }))).await;
+        assert_eq!((status, &closed["status"]), (StatusCode::OK, &json!("completed")));
+        assert!(closed["closed_at"].is_string());
+        let (_, reopened) = call(&app, Method::POST, &close, Some(json!({ "closed": false }))).await;
+        assert!(reopened.get("closed_at").is_none());
+
+        // Repetido, por trazer ou por vincular outro item.
+        let (status, again) = call(&app, Method::POST, &import, Some(body("7"))).await;
+        assert_eq!((status, &again["code"]), (StatusCode::CONFLICT, &json!("conflict")), "{again}");
+        let (_, other) = call(&app, Method::POST, &work, Some(json!({ "kind": "task", "title": "Outro" }))).await;
+        let other = format!("{work}/{}/external", other["id"].as_str().unwrap());
+        let bind = json!({ "provider": "github", "item": "7" });
+        assert_eq!(call(&app, Method::PUT, &other, Some(bind.clone())).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&app, Method::PUT, &external, Some(bind)).await.0, StatusCode::OK);
+
+        // Erros da fonte e do plano.
+        assert_eq!(call(&app, Method::POST, &import, Some(body("404"))).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::POST, &import, Some(body("500"))).await.0, StatusCode::BAD_GATEWAY);
+        let mut orphan = body("8");
+        orphan["parent_id"] = json!(id);
+        assert_eq!(call(&app, Method::POST, &import, Some(orphan)).await.0, StatusCode::BAD_REQUEST);
+        let missing = format!("/api/projects/{}/work/import", uuid::Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &missing, Some(body("8"))).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(manager.work_items(project).unwrap().len(), 2);
+        assert!(std::fs::read_to_string(&log).unwrap().lines().all(|call| call.starts_with("issue view")));
+
+        // O plano é só do token mestre; as colunas da fonte, de quem lê os work items.
+        let every: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, token) = scoped_token(&app, &every).await;
+        for (method, uri) in [(Method::GET, "/api/work"), (Method::GET, &work), (Method::POST, &import), (Method::GET, &external)] {
+            let sent = (method == Method::POST).then(|| body("9"));
+            assert_eq!(call_with(&app, method, uri, sent, Some(&token)).await.0, StatusCode::FORBIDDEN, "{uri}");
+        }
+        let columns = format!("/api/projects/{project}/work-item-columns?provider=github");
+        let (_, reader) = scoped_token(&app, &["work_items:read"]).await;
+        assert_eq!(call_with(&app, Method::GET, &columns, None, Some(&reader)).await, (StatusCode::OK, json!([])));
+        let (_, writer) = scoped_token(&app, &["work_items:write"]).await;
+        assert_eq!(call_with(&app, Method::GET, &columns, None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+        let azure = format!("/api/projects/{project}/work-item-columns?provider=azure_devops");
+        assert_eq!(call(&app, Method::GET, &azure, None).await.0, StatusCode::BAD_REQUEST);
     }
 
     #[cfg(unix)]

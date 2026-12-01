@@ -53,7 +53,7 @@ impl UsageCost {
 
 /// Custo de um uso. Sem custo informado e sem preço (ou sem modelo), devolve tudo vazio.
 pub fn usage_cost(input: &UsageInput) -> UsageCost {
-    let list_price = input.subscription || input.agent == AgentKind::Omp;
+    let list_price = input.subscription || crate::adapters::of(input.agent).always_list_price();
     let (usd, estimated) = match input.reported_usd {
         Some(usd) => (usd, false),
         None => {

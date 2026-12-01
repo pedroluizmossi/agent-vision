@@ -80,7 +80,20 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
             terminal::shell_program()
         }
     };
+    keep_code_mode(&s, &mut spec).await;
     spawn_response(s.terminals.clone(), program, spec, |_| {}).await
+}
+
+/// Sessão do Code Mode do Claude Code: a CLI recusa retomá-la com o modo desligado, e o ambiente do daemon
+/// pode não ser o do terminal onde ela nasceu. A variável vai no ambiente e no `--settings`.
+async fn keep_code_mode(s: &AppState, spec: &mut TerminalSpec) {
+    let (Some(agent), Some(session)) = (spec.agent, spec.session_id.as_deref().map(str::trim).filter(|id| !id.is_empty())) else { return };
+    let (manager, session, home) = (s.manager.clone(), session.to_owned(), spec.config_dir.clone());
+    let on = tokio::task::spawn_blocking(move || manager.session_code_mode(agent, &session, home.as_deref())).await;
+    if on.unwrap_or(false) {
+        spec.extra_args.extend(["--settings".to_owned(), av_core::adapters::code_mode_settings(true)]);
+        spec.extra_env.push((av_core::adapters::CODE_MODE_ENV.to_owned(), "1".to_owned()));
+    }
 }
 
 /// Abre o terminal de uma tarefa com um turno dela: o MCP da tarefa, o token só no ambiente e, ao sair
@@ -102,10 +115,12 @@ async fn task_terminal(s: AppState, mut spec: TerminalSpec, task_id: Uuid) -> Re
     };
     let Some(turn) = turn else {
         spec.task_id = None;
+        keep_code_mode(&s, &mut spec).await;
         return spawn_response(s.terminals.clone(), program, spec, |_| {}).await;
     };
     spec.extra_args = turn.args;
     spec.extra_env = turn.env;
+    keep_code_mode(&s, &mut spec).await;
     // Cancelar a tarefa fecha o terminal; o fim do processo fecha o turno.
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (manager, handle, flag) = (s.manager.clone(), tokio::runtime::Handle::current(), cancelled.clone());

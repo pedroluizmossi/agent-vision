@@ -119,6 +119,23 @@ export function relative(iso: string, now: number): string {
   return date.format(timestamp);
 }
 
+/** O dia local de um instante ("30/09/2026"); data inválida fica vazia. */
+export function localDay(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? getFormatters().date.format(timestamp) : "";
+}
+
+/** Há quanto tempo, curto ("3 h", "12 d", "2 meses"); data inválida fica vazia. */
+export function age(iso: string, now: number): string {
+  const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
+  if (!Number.isFinite(s)) return "";
+  const [value, unit] = s < 3600 ? [Math.max(1, Math.floor(s / 60)), "minute"] as const
+    : s < 86400 ? [Math.floor(s / 3600), "hour"] as const
+    : s < 60 * 86400 ? [Math.floor(s / 86400), "day"] as const
+    : [Math.floor(s / (30 * 86400)), "month"] as const;
+  return new Intl.NumberFormat(i18n.resolvedLanguage, { style: "unit", unit, unitDisplay: unit === "month" ? "short" : "narrow" }).format(value);
+}
+
 export function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }

@@ -95,9 +95,11 @@ test("lista os itens por coluna, com o selo das tarefas, e pede só os meus da s
   const doing = await view.findByRole("region", { name: "Doing" });
   expect(within(doing).getByText("Checkout em duas etapas")).toBeTruthy();
   expect(view.getByRole("region", { name: "New" })).toBeTruthy();
-  expect(await within(doing).findByRole("img", { name: "1 tarefa, a última: Rodando" })).toBeTruthy();
+  expect(await within(doing).findByText("1 tarefa · Rodando")).toBeTruthy();
   expect(api.workItems).toHaveBeenCalledWith("p1", "azure_devops", "", expect.anything(), { mine: true, sprint: true });
-  expect(api.tasks).toHaveBeenCalledWith(500, undefined, { project: "p1", source: "azure_devops", source_ids: ["345", "346"] });
+  expect(api.tasks).toHaveBeenCalledWith(500, undefined, {
+    source_home: board.url, source: "azure_devops", source_ids: ["345", "346"], source_related: true,
+  });
 
   fireEvent.click(view.getByRole("button", { name: "Sprint atual" }));
   await waitFor(() =>
@@ -112,7 +114,8 @@ test("o detalhe mostra pai, filhos, comentários e as tarefas, e delega com o it
     body: "Pagamento separado do endereço.",
     parent: { id: "10", title: "Checkout novo", kind: "Feature", state: "Active", url: "u" },
     children: [{ id: "401", title: "Ajustar a API", kind: "Task", state: "New", url: "u" }],
-    comments: [{ author: "Bia", created_at: "2026-11-20T10:00:00Z", body: "Faltou o total" }],
+    comments: [{ author: "Bia", created_at: "2026-11-20T10:00:00Z", body: "Faltou **o total**" }],
+    attachments: [{ name: "erro.txt", size: 2048, url: "https://dev.azure.com/acme/anexo" }],
   });
   vi.spyOn(api, "presets").mockResolvedValue([]);
   renderApp();
@@ -123,8 +126,15 @@ test("o detalhe mostra pai, filhos, comentários e as tarefas, e delega com o it
   expect(detail.getByText("Pagamento separado do endereço.")).toBeTruthy();
   expect(within(detail.getByRole("region", { name: "Pai" })).getByText("Checkout novo")).toBeTruthy();
   expect(within(detail.getByRole("region", { name: "Filhos" })).getByText("Ajustar a API")).toBeTruthy();
-  expect(within(detail.getByRole("region", { name: "Comentários recentes" })).getByText("Faltou o total")).toBeTruthy();
-  expect(within(detail.getByRole("region", { name: "Tarefas deste item" })).getByRole("link", { name: "Checkout em duas etapas" })).toBeTruthy();
+  expect(within(detail.getByRole("region", { name: "Comentários recentes" })).getByText("o total").textContent).toBe("o total");
+  // Cada comentário é um cartão próprio, com o autor no nome.
+  expect(within(detail.getByRole("article", { name: "Comentário de Bia" })).getByText("Bia")).toBeTruthy();
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  fireEvent.click(within(detail.getByRole("region", { name: "Anexos" })).getByRole("button", { name: /erro\.txt/ }));
+  expect(opened).toHaveBeenCalledWith("https://dev.azure.com/acme/anexo", "_blank", "noopener,noreferrer");
+  // Texto num elemento próprio: sem isso o botão fica com a largura de um só de ícone.
+  expect(detail.getByRole("button", { name: "Mudar o estado (agora: Active)" }).children).toHaveLength(2);
+  expect(await within(detail.getByRole("region", { name: "Tarefas deste item" })).findByRole("link", { name: /Checkout em duas etapas/ })).toBeTruthy();
 
   fireEvent.click(detail.getByRole("button", { name: "Delegar" }));
   const dialog = within(await screen.findByRole("dialog"));
@@ -132,7 +142,7 @@ test("o detalhe mostra pai, filhos, comentários e as tarefas, e delega com o it
   const prompt = dialog.getByRole("textbox", { name: /Instruções/ }) as HTMLTextAreaElement;
   expect(prompt.value).toContain("## Item pai\n\nFeature 10: Checkout novo (Active)");
   expect(prompt.value).toContain("- Task 401: Ajustar a API (New)");
-  expect(prompt.value).toContain("Faltou o total");
+  expect(prompt.value).toContain("Faltou **o total**");
 
   fireEvent.click(view.getByRole("button", { name: "Voltar para a lista" }));
   expect(await view.findByRole("region", { name: "Doing" })).toBeTruthy();
@@ -180,4 +190,313 @@ test("delegar outro item troca o texto do anterior, e reabrir o Delegar devolve 
   await waitFor(() => expect(field.value).toBe("apenas revisa o item abaixo."));
   await setPrompt(`${field.value}\n\nOrigem: ${story.url}`);
   expect(await reopened.findByText("As instruções citam #345, mas nenhum item está vinculado à tarefa.")).toBeTruthy();
+});
+
+const second = { id: "p2", name: "api", path: "/projetos/api", created_at: "2026-11-24T00:00:00Z" };
+const third = { id: "p3", name: "site", path: "/projetos/site", created_at: "2026-11-24T00:00:00Z" };
+
+async function delegateStory() {
+  vi.mocked(api.projects).mockResolvedValue([project, second, third]);
+  localStorage.setItem("av.workItems", JSON.stringify({ projectId: "p1" }));
+  vi.spyOn(api, "workItem").mockResolvedValue({ ...story, body: "Corpo do checkout." });
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  renderApp();
+  fireEvent.click(await (await panel()).findByRole("button", { name: "Delegar Checkout em duas etapas" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByRole("link", { name: /#345/ });
+  return dialog;
+}
+const changeProject = async (dialog: ReturnType<typeof within>, name: string) => {
+  fireEvent.click(dialog.getByRole("combobox", { name: "Projeto" }));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+  await waitFor(() => expect(dialog.getByRole("combobox", { name: "Projeto" }).textContent).toContain(name));
+};
+const CHECKING = "Conferindo se o novo projeto usa a mesma fonte…";
+const UNLINKED = "As instruções citam #345, mas nenhum item está vinculado à tarefa.";
+const submitButton = (dialog: ReturnType<typeof within>) => dialog.getByRole("button", { name: "Delegar" }) as HTMLButtonElement;
+const draft = () => JSON.parse(localStorage.getItem("av.delegateDraftItem") ?? "null");
+
+test("trocar para um projeto com o mesmo board mantém o vínculo, e o envio leva os dois", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(linked);
+  let answer!: (sources: IntegrationInfo[]) => void;
+  const pending = new Promise<IntegrationInfo[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? pending : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  expect(await dialog.findByText(CHECKING)).toBeTruthy();
+  expect(submitButton(dialog).disabled).toBe(true);
+
+  await act(async () => answer([board]));
+  await waitFor(() => expect(dialog.queryByText(CHECKING)).toBeNull());
+  expect(dialog.getByRole("link", { name: /#345/ })).toBeTruthy();
+  expect(dialog.queryByText(UNLINKED)).toBeNull();
+  await waitFor(() => expect(draft()?.projectId).toBe("p2"));
+  expect(submitButton(dialog).disabled).toBe(false);
+  fireEvent.click(submitButton(dialog));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ cwd: second.path, source: expect.objectContaining({ id: "345" }) }),
+  ));
+});
+
+test.each([
+  ["outro board", async () => [{ ...board, url: "https://dev.azure.com/acme/Outro/_boards" }]],
+  ["consulta que falha", async () => { throw new Error("sem resposta"); }],
+])("trocar de projeto desfaz o vínculo e avisa: %s", async (_name, answer: () => Promise<IntegrationInfo[]>) => {
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? answer() : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  expect(await dialog.findByText(UNLINKED)).toBeTruthy();
+  expect(dialog.queryByRole("link", { name: /#345/ })).toBeNull();
+  await waitFor(() => expect(draft()).toBeNull());
+  expect(submitButton(dialog).disabled).toBe(false);
+});
+
+test("trocar de novo durante a conferência desfaz o vínculo e descarta a resposta antiga", async () => {
+  let answer!: (sources: IntegrationInfo[]) => void;
+  const pending = new Promise<IntegrationInfo[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? pending : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  await dialog.findByText(CHECKING);
+  await changeProject(dialog, "site");
+  expect(await dialog.findByText(UNLINKED)).toBeTruthy();
+  await act(async () => answer([board]));
+  expect(dialog.getByText(UNLINKED)).toBeTruthy();
+  expect(dialog.queryByText(CHECKING)).toBeNull();
+  expect(draft()).toBeNull();
+});
+
+test("a resposta de uma conferência antiga não desfaz o vínculo refeito ao reabrir", async () => {
+  let answer!: (sources: IntegrationInfo[]) => void;
+  const pending = new Promise<IntegrationInfo[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? pending : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  await dialog.findByText(CHECKING);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click((await panel()).getByRole("button", { name: "Delegar Checkout em duas etapas" }));
+  const reopened = within(await screen.findByRole("dialog"));
+  expect(await reopened.findByRole("link", { name: /#345/ })).toBeTruthy();
+  await act(async () => answer([]));
+  expect(reopened.getByRole("link", { name: /#345/ })).toBeTruthy();
+  expect(reopened.queryByText(UNLINKED)).toBeNull();
+});
+
+test("o aviso vincula o item citado e acrescenta o link de board como referência", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(linked);
+  const dialog = await delegateStory();
+  fireEvent.click(dialog.getByRole("button", { name: "Desvincular item" }));
+  await setPrompt(`Compare com https://dev.azure.com/acme/Loja/_boards/board/t/T/Stories?workitem=346\n\nOrigem: ${story.url}`);
+  vi.mocked(api.workItem).mockImplementation(async (_p, _s, id) => (id === "345" ? story : other));
+  fireEvent.click(await dialog.findByRole("button", { name: "Vincular #345" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Adicionar #346 como referência" }));
+  expect(await dialog.findByRole("button", { name: "Tirar a referência 346" })).toBeTruthy();
+  await waitFor(() => expect(submitButton(dialog).disabled).toBe(false));
+  fireEvent.click(submitButton(dialog));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    source: expect.objectContaining({ id: "345" }), related: [expect.objectContaining({ id: "346" })],
+  })));
+});
+
+test("o que está fora das colunas do board vai para um grupo só, e recolher um grupo é lembrado", async () => {
+  vi.spyOn(api, "workItemColumns").mockResolvedValue(["New", "Doing"]);
+  vi.mocked(api.workItems).mockResolvedValue([story, other, item("9", "Épico de outro board", "Em andamento")]);
+  renderApp();
+  const view = await panel();
+  const off = within(await view.findByRole("region", { name: "Fora do board" }));
+  // O grupo não diz a coluna, então o item diz.
+  expect(off.getByText(/Em andamento/)).toBeTruthy();
+  expect(view.getAllByRole("region").map((group: HTMLElement) => group.getAttribute("aria-label"))).toEqual(["New", "Doing", "Fora do board"]);
+
+  fireEvent.click(within(view.getByRole("region", { name: "Doing" })).getByRole("button", { name: /^Doing/ }));
+  await waitFor(() => expect(view.queryByRole("button", { name: /^User Story 345/ })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.workItems")!).collapsed).toEqual(["column:Doing"]);
+  // A busca abre tudo: um resultado escondido pareceria não existir.
+  fireEvent.input(view.getByRole("searchbox", { name: "Buscar work items" }), { target: { value: "checkout" } });
+  expect(await view.findByRole("button", { name: /^User Story 345/ })).toBeTruthy();
+});
+
+test("o card encurta o título, destaca o bloqueio e só mostra o responsável sem o filtro dos meus", async () => {
+  vi.mocked(api.workItems).mockResolvedValue([
+    { ...item("1", "[ABC] ABC-1 - [rules] Erro de concorrência", "New"), labels: ["bloqueado-externo", "zendesk"] },
+    item("2", "[ABC] Dois", "New"),
+    item("3", "[ABC] Três", "New"),
+  ]);
+  renderApp();
+  const view = await panel();
+  const row = await view.findByRole("button", { name: /^User Story 1 Erro de concorrência/ });
+  expect(row.title).toBe("[ABC] ABC-1 - [rules] Erro de concorrência");
+  expect(within(row).getByText(/1 · ABC-1 · rules · zendesk|ABC-1 · rules · zendesk/)).toBeTruthy();
+  expect(within(row).getByText("bloqueado-externo").className).toContain("text-failed");
+  expect(row.textContent).not.toContain("Ana");
+  fireEvent.click(view.getByRole("button", { name: "Atribuídos a mim" }));
+  expect((await view.findByRole("button", { name: /^User Story 1 Erro/ })).textContent).toContain("Ana");
+});
+
+test("filtra por tipo e agrupa por execução", async () => {
+  vi.mocked(api.workItems).mockResolvedValue([story, { ...other, kind: "Bug" }]);
+  renderApp();
+  const view = await panel();
+  fireEvent.click(await view.findByRole("button", { name: "Agrupar por: Coluna" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Execução" }));
+  expect(within(await view.findByRole("region", { name: "Rodando" })).getByText("Checkout em duas etapas")).toBeTruthy();
+  expect(within(view.getByRole("region", { name: "Sem tarefa" })).getByText("Cupom de desconto")).toBeTruthy();
+
+  fireEvent.click(view.getByRole("button", { name: "Tipo" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Bug" }));
+  await waitFor(() => expect(view.queryByRole("region", { name: "Rodando" })).toBeNull());
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  fireEvent.click(view.getByRole("button", { name: "Limpar filtros" }));
+  expect(await view.findByRole("region", { name: "Rodando" })).toBeTruthy();
+});
+
+test("as setas andam pelos itens, e fechar o detalhe devolve o foco ao item", async () => {
+  vi.spyOn(api, "workItem").mockResolvedValue(story);
+  renderApp();
+  const view = await panel();
+  const first = await view.findByRole("button", { name: /^User Story 346/ });
+  const second = view.getByRole("button", { name: /^User Story 345/ });
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(second);
+  fireEvent.keyDown(second, { key: "Home" });
+  expect(document.activeElement).toBe(first);
+  fireEvent.click(second);
+  fireEvent.click(await view.findByRole("button", { name: "Voltar para a lista" }));
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-work-item")).toBe("345"));
+});
+
+test("com largura, a lista fica ao lado do item aberto", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 600));
+  vi.spyOn(api, "workItem").mockResolvedValue({ ...story, body: "Corpo." });
+  renderApp();
+  const view = await panel();
+  fireEvent.click(await view.findByRole("button", { name: /^User Story 345/ }));
+  expect(await view.findByText("Corpo.")).toBeTruthy();
+  expect(view.getByRole("button", { name: /^User Story 345/ }).getAttribute("aria-current")).toBe("true");
+  expect(view.getByRole("button", { name: /^User Story 346/ })).toBeTruthy();
+  // Busca e filtros ficam sobre a lista, e as ações do item continuam ao alcance do teclado.
+  expect(view.getByRole("searchbox", { name: "Buscar work items" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Delegar Cupom de desconto" })).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Fechar o item" }));
+  await waitFor(() => expect(view.queryByText("Corpo.")).toBeNull());
+});
+
+test("o menu do item muda o estado na origem", async () => {
+  vi.spyOn(api, "workItemStates").mockResolvedValue([
+    { id: "Active", label: "Active", current: true }, { id: "Test", label: "Test", current: false },
+  ]);
+  const change = vi.spyOn(api, "setWorkItemState").mockResolvedValue({ ok: true });
+  renderApp();
+  const view = await panel();
+  fireEvent.click(await view.findByRole("button", { name: "Mais ações de Checkout em duas etapas" }));
+  expect(api.workItemStates).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^Estado/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Test" }));
+  await waitFor(() => expect(change).toHaveBeenCalled());
+});
+
+test("o card mostra pai, prioridade, bloqueio oficial, tempo no estado, prazo e comentários", async () => {
+  vi.mocked(api.workItems).mockResolvedValue([{
+    ...story, labels: [], priority: 1, blocked: true, comment_count: 9,
+    updated_at: new Date().toISOString(), state_changed_at: new Date(Date.now() - 12 * 86_400_000).toISOString(),
+    due_at: "2020-01-10T15:00:00Z", parent: { id: "10", title: "Sustentação", kind: "Epic", state: "New", url: "u" },
+  }]);
+  renderApp();
+  const row = within(await (await panel()).findByRole("button", { name: /^User Story 345/ }));
+  expect(row.getByText(/P1/)).toBeTruthy();
+  expect(row.getByText("Bloqueado")).toBeTruthy();
+  expect(row.getByText("Sustentação")).toBeTruthy();
+  expect(row.getByText("Venceu em 10/01/2020").className).toContain("text-failed");
+  expect(row.getByText("9 comentários")).toBeTruthy();
+  // A idade é a do estado, e não a da última edição.
+  expect(row.getByText(/12/, { selector: "time" }).title).toMatch(/^Neste estado desde .*\nAtualizado em/);
+});
+
+test("o detalhe mostra motivo do impedimento, criador, iteração, relacionados e PRs", async () => {
+  vi.spyOn(api, "workItem").mockResolvedValue({
+    ...story, blocked: true, blocked_reason: "Aguardando outra equipe", sprint: "Time / SP0", created_by: "Carla", priority: 2,
+    related: [{ id: "77", title: "Outro caso", kind: "Bug", state: "Active", url: "u" }],
+    pulls: [{ number: 52, url: "https://dev.azure.com/acme/p/_git/r/pullrequest/52" }, { number: 14, url: null }],
+  });
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  renderApp();
+  const view = await panel();
+  fireEvent.click(await view.findByRole("button", { name: /^User Story 345/ }));
+  expect(await view.findByText("Bloqueado: Aguardando outra equipe")).toBeTruthy();
+  for (const text of ["Time / SP0", "Carla"]) expect(view.getByText(text)).toBeTruthy();
+  expect(within(view.getByRole("region", { name: "Itens relacionados" })).getByText("Outro caso")).toBeTruthy();
+  // O resumo do topo só lista o que existe, e cada atalho leva o foco à seção.
+  const sections = within(view.getByRole("navigation", { name: "Seções do item" }));
+  expect(sections.getAllByRole("button").map((button: HTMLElement) => button.textContent)).toEqual([
+    "Itens relacionados1", "Pull requests2", "Tarefas deste item1",
+  ]);
+  fireEvent.click(sections.getByRole("button", { name: /Pull requests/ }));
+  expect(document.activeElement).toBe(view.getByRole("region", { name: "Pull requests" }));
+  const pulls = within(view.getByRole("region", { name: "Pull requests" }));
+  fireEvent.click(pulls.getByRole("button", { name: "PR #52" }));
+  expect(opened).toHaveBeenLastCalledWith("https://dev.azure.com/acme/p/_git/r/pullrequest/52", "_blank", "noopener,noreferrer");
+  // O do GitHub não tem endereço: abre o item, onde o vínculo está.
+  fireEvent.click(pulls.getByRole("button", { name: /PR #14/ }));
+  expect(opened).toHaveBeenLastCalledWith(story.url, "_blank", "noopener,noreferrer");
+});
+
+test("cada tipo de item tem a sua cor, e um tipo desconhecido fica neutro", async () => {
+  const kinds = ["User Story", "Bug", "Epic", "Feature", "Task", "Test Case", "Spike"];
+  vi.mocked(api.workItems).mockResolvedValue(kinds.map((kind, i) => ({ ...item(String(i), kind, "New"), kind })));
+  renderApp();
+  const view = await panel();
+  await view.findByRole("button", { name: "Delegar Spike" });
+  expect(kinds.map((kind) => view.getAllByTitle(kind).find((el: HTMLElement) => el.classList.contains("text-kind"))?.getAttribute("data-kind") ?? null))
+    .toEqual(["story", "bug", "epic", "feature", "task", "test", null]);
+});
+
+const run = (patch: Partial<Task>): Task => ({ ...linked, related: [], ...patch }) as Task;
+
+test("as execuções do item vêm de qualquer projeto, sem contar subtarefas e separando quem só o citou", async () => {
+  vi.mocked(api.projects).mockResolvedValue([project, second]);
+  localStorage.setItem("av.workItems", JSON.stringify({ projectId: "p1" }));
+  vi.spyOn(api, "workItem").mockResolvedValue(story);
+  const main = run({
+    id: "a", status: "completed", cwd: second.path, turns: 8, cost_usd: 1.5, started_at: "2026-11-27T10:00:00Z",
+    finished_at: "2026-11-27T10:05:00Z", summary: "## Corrigido o total",
+  });
+  const tasks = [
+    main,
+    run({ id: "b", parent_id: "a", status: "completed", turns: 1, cost_usd: null }),
+    run({ id: "c", status: "failed", source: { ...linked.source!, id: "999", url: "https://dev.azure.com/acme/Loja/_workitems/edit/999", title: "Outra origem" }, related: [linked.source!] }),
+    // O mesmo número noutra organização é outro item.
+    run({ id: "d", status: "failed", source: { ...linked.source!, url: "https://dev.azure.com/outra/P/_workitems/edit/345" }, related: [] }),
+  ];
+  vi.mocked(api.tasks).mockImplementation(async (_limit, _before, filter = {}) => (filter.source ? tasks : []));
+  renderApp();
+  const view = await panel();
+  const row = await view.findByRole("button", { name: /^User Story 345/ });
+  expect(await within(row).findByText("1 tarefa · Concluída")).toBeTruthy();
+  fireEvent.click(row);
+  const section = within(await view.findByRole("region", { name: "Tarefas deste item" }));
+  // O custo avisa que falta o de uma delas.
+  expect(await section.findByText(/^9 turnos · 1 subtarefa · US\$\s1,50 \(há tarefa sem custo informado\)$/)).toBeTruthy();
+  const links = section.getAllByRole("link");
+  expect(links).toHaveLength(2);
+  expect(links[0].textContent).toMatch(/api · 8 turnos · último turno: 5\s?min 0\s?s · US\$/);
+  expect(links[0].textContent).toContain("Corrigido o total");
+  expect(section.getByText("Citado por 1 tarefa")).toBeTruthy();
+  expect(links[1].textContent).toContain("Outra origem");
+});
+
+test("sem resposta do daemon, o item não finge que nunca foi executado", async () => {
+  vi.spyOn(api, "workItem").mockResolvedValue(story);
+  vi.mocked(api.tasks).mockImplementation(async (_limit, _before, filter = {}) => {
+    if (filter.source) throw new Error("fora do ar");
+    return [];
+  });
+  renderApp();
+  const view = await panel();
+  expect(await view.findByText("Não deu para consultar as tarefas destes itens.")).toBeTruthy();
+  fireEvent.click(await view.findByRole("button", { name: /^User Story 345/ }));
+  const section = within(await view.findByRole("region", { name: "Tarefas deste item" }));
+  expect(await section.findByRole("alert")).toBeTruthy();
+  expect(section.queryByText("Nenhuma tarefa saiu deste item ainda.")).toBeNull();
 });

@@ -229,7 +229,9 @@ impl Store {
             }
         };
         keep_user_fields(&tx, task)?;
+        let before = task.status;
         task.status = turn_state(&tx, task, status)?;
+        task.closed_at = task.closed_at.filter(|_| crate::model::Task::keeps_closed(before, task.status));
         let event = seq.map(|seq| TaskEvent { task_id: task.id, seq, ts: Utc::now(), kind: EventKind::Status { status: task.status } });
         if let Some(event) = &event {
             super::insert_event(&tx, event)?;

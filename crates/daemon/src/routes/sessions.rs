@@ -284,6 +284,7 @@ async fn continue_session(
         autonomy: body.autonomy,
         isolated: false,
         source: None,
+        related: Vec::new(),
         preset_id: None,
         instructions: None,
         delegates_to: None,

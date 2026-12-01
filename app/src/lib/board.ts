@@ -2,8 +2,8 @@ import { isSettled, type AgentKind, type Project, type Task, type TaskEvent, typ
 import { toolSummary } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 
-/** Colunas do quadro: uma por estado da tarefa. */
-export const COLUMNS = ["queued", "running", "waiting", "blocked", "review", "completed", "failed", "cancelled"] as const;
+/** Grupos da visão Execuções, um por estado da tarefa, na ordem da tela. */
+export const COLUMNS = ["running", "review", "waiting", "blocked", "queued", "failed", "cancelled", "completed"] as const;
 export type Column = (typeof COLUMNS)[number];
 
 /** Até quando olhar para trás nas tarefas paradas. */
@@ -19,7 +19,7 @@ export interface BoardFilter {
   /** Só tarefas com esta etiqueta. */
   label?: string;
   period: Period;
-  /** Só as tarefas principais: as subtarefas ficam resumidas no cartão da mãe. */
+  /** Só as tarefas principais: as subtarefas ficam resumidas na linha da mãe. */
   roots?: boolean;
 }
 
@@ -68,29 +68,6 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
   return true;
 }
 
-export type DropAction = "cancel" | "retry" | "merge";
-
-const active = (column: Column) => !isSettled(column);
-
-/**
- * O que soltar um cartão de `from` em `to` pede ao daemon. As colunas seguem o estado da
- * tarefa, então só alguns movimentos fazem sentido: cancelar o que está ativo, reenviar o
- * que parou e mesclar o que aguarda revisão.
- */
-export function dropAction(from: Column, to: Column): DropAction | null {
-  if (to === "cancelled" && active(from)) return "cancel";
-  if (to === "queued" && !active(from)) return "retry";
-  if (from === "review" && to === "completed") return "merge";
-  return null;
-}
-
-/** Aviso mostrado na coluna enquanto ela aceita o cartão arrastado. */
-export const DROP_HINT: Partial<Record<Column, DropAction>> = {
-  queued: "retry",
-  completed: "merge",
-  cancelled: "cancel",
-};
-
 export type Activity = { kind: "tool" | "message" | "thinking"; text: string };
 
 const firstLine = (text: string) => text.split("\n").find((line) => line.trim())?.trim() ?? "";
@@ -117,7 +94,7 @@ export function currentActivity(events: TaskEvent[] | undefined): Activity | nul
   return null;
 }
 
-/** Como o quadro se divide em faixas. */
+/** Como a lista se divide em faixas. */
 export const GROUPINGS = ["none", "project", "label"] as const;
 export type Grouping = (typeof GROUPINGS)[number];
 
@@ -161,25 +138,31 @@ export function rootsWithSubtasks(tasks: Iterable<Task>): Set<string> {
   return roots;
 }
 
-/** Para onde as teclas de navegação do quadro levam o foco. */
+/** Para onde as teclas de navegação levam o foco da lista. */
 export type CursorMove = "up" | "down" | "left" | "right";
 
+export interface CursorPosition {
+  group: number;
+  row: number;
+}
+
 /**
- * O próximo cartão em foco numa grade de colunas (os ids de cada coluna, na ordem da tela).
- * Sem cartão em foco (ou se ele sumiu), começa no primeiro da primeira coluna com cartões.
- * Para os lados, pula colunas vazias e mantém a linha quando dá; nas bordas, fica onde está.
+ * A próxima linha em foco, dados os tamanhos dos grupos na ordem da tela. Para cima e para baixo a lista é
+ * uma só; para os lados, vai à primeira linha do grupo vizinho que tenha linhas. Sem foco, começa na
+ * primeira linha; nas bordas, fica onde está.
  */
-export function moveCursor(grid: readonly (readonly string[])[], current: string | null, move: CursorMove): string | null {
-  const col = current === null ? -1 : grid.findIndex((ids) => ids.includes(current));
-  if (col < 0) return grid.find((ids) => ids.length > 0)?.[0] ?? null;
-  const ids = grid[col]!;
-  const row = ids.indexOf(current!);
-  if (move === "up") return ids[Math.max(0, row - 1)]!;
-  if (move === "down") return ids[Math.min(ids.length - 1, row + 1)]!;
-  const step = move === "left" ? -1 : 1;
-  for (let i = col + step; i >= 0 && i < grid.length; i += step) {
-    const next = grid[i]!;
-    if (next.length > 0) return next[Math.min(row, next.length - 1)]!;
+export function moveCursor(sizes: readonly number[], at: CursorPosition | null, move: CursorMove): CursorPosition | null {
+  const neighbor = (from: number, step: number) => {
+    for (let g = from + step; g >= 0 && g < sizes.length; g += step) if (sizes[g]! > 0) return g;
+    return null;
+  };
+  if (!at) {
+    const first = neighbor(-1, 1);
+    return first === null ? null : { group: first, row: 0 };
   }
-  return current;
+  if (move === "down" && at.row + 1 < sizes[at.group]!) return { ...at, row: at.row + 1 };
+  if (move === "up" && at.row > 0) return { ...at, row: at.row - 1 };
+  const group = neighbor(at.group, move === "down" || move === "right" ? 1 : -1);
+  if (group === null) return at;
+  return { group, row: move === "up" ? sizes[group]! - 1 : 0 };
 }
