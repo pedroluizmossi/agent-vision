@@ -135,6 +135,14 @@ impl Manager {
     }
 }
 
+impl Manager {
+    /// As regras de [`Manager::create_service`] num serviço que ainda não vai ser salvo (o rascunho da IA,
+    /// `crate::service_assist`): o mesmo serviço normalizado, ou o motivo da recusa.
+    pub fn normalize_service_input(input: ServiceInput) -> Result<ServiceInput> {
+        normalize_service(input)
+    }
+}
+
 fn normalize_service(input: ServiceInput) -> Result<ServiceInput> {
     let invalid = |msg: &str| Err(ManagerError::Invalid(msg.into()));
     let name = input.name.trim().to_owned();

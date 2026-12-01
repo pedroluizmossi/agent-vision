@@ -166,6 +166,8 @@ export type { StopReason };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };
+import type { ServiceDraft } from "@/bindings/core";
+export type { ServiceDraft };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
 export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
@@ -1602,6 +1604,14 @@ export const api = {
   activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
   scanSessions: () => request<Job>("/sessions/scan", { method: "POST" }),
   jobs: () => request<Job[]>("/jobs"),
+  /** "Configurar com IA": abre o job que devolve um rascunho de serviço (`ServiceDraft`) em `result`. */
+  assistService: (projectId: string, body: {
+    agent: AgentKind;
+    model?: string | null;
+    effort?: string | null;
+    current?: ServiceInput | null;
+    language?: string;
+  }) => request<Job>(`/projects/${projectId}/services/assist`, { method: "POST", body: JSON.stringify(body) }),
   cancelJob: (id: string) => request<Job>(`/jobs/${id}/cancel`, { method: "POST" }),
   sessionComms: (agent: AgentKind, id: string) =>
     request<CommsView>(`/sessions/${agent}/${encodeURIComponent(id)}/comms`),

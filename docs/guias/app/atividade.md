@@ -23,7 +23,7 @@ Em todos esses lugares, o job mostra o mesmo que na janela: andamento, custo e *
 
 | Seção | O quê | Ao clicar |
 | --- | --- | --- |
-| **Jobs** | operações longas rodando: resumo, panorama, atualização de benchmarks, varredura de sessões, recálculo do histórico de uso | o nome da tarefa, sessão ou projeto abre a origem |
+| **Jobs** | operações longas rodando: resumo, panorama, atualização de benchmarks, varredura de sessões, recálculo do histórico de uso, configuração de serviço com IA | o nome da tarefa, sessão ou projeto abre a origem |
 | **Tarefas** | as que estão rodando e as que estão na fila | abre a tarefa |
 | **Serviços** | os que têm processo vivo (preparando, subindo, rodando, prontos ou parando) | abre a janela Serviços |
 | **Terminais** | os abertos, com o agent e a pasta | abre o terminal |

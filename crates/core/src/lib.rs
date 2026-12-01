@@ -29,6 +29,7 @@ pub mod manager;
 pub mod model;
 pub mod orchestration;
 pub mod process;
+pub mod service_assist;
 pub mod service_profiles;
 pub mod session_stats;
 pub mod secret;

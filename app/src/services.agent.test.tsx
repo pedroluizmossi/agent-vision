@@ -702,3 +702,50 @@ test("com o consumo dos serviços desligado, a janela não pede /usage", async (
   expect(group.getByRole("button", { name: /^API/ }).textContent).not.toMatch(/CPU/);
   expect(usage).not.toHaveBeenCalled();
 });
+
+test("configurar com IA: pede ao agent escolhido com o formulário atual e só preenche ao aplicar", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([{ kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true }]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
+  const create = vi.spyOn(api, "createService").mockResolvedValue(service({ id: "s9", name: "Pedidos" }));
+  const assist = vi.spyOn(api, "assistService").mockResolvedValue({
+    id: "j1", kind: "services.assist", target: "p1", subject: "loja", status: "done", started_at: "2026-12-01T10:00:00Z",
+    cancellable: true, cancel_requested: false, cost_usd: 0.04,
+    result: {
+      input: { name: "Pedidos", command: "./mvnw spring-boot:run", cwd: "order", env: { JAVA_HOME: "/opt/jdk8" }, env_file: null, health_url: null, prepare: null },
+      notes: ["O projeto pede o JDK 8, que está em /opt/jdk8."],
+    },
+  });
+  renderApp();
+  const win = await panel();
+  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
+  await waitFor(() => expect((dialog.getByRole("textbox", { name: "Nome" }) as HTMLInputElement).value).toBe("loja"));
+  {
+    const result = await agent.act({ steps: [{ ref: "Comando", action: "setValue", args: ["mvn exec:java"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  const assistant = within(dialog.getByRole("region", { name: "Configurar com IA" }));
+  fireEvent.click(await assistant.findByRole("button", { name: "Pedir à IA" }));
+  await waitFor(() => expect(assist).toHaveBeenCalled());
+  expect(assist.mock.calls[0]).toEqual(["p1", expect.objectContaining({
+    agent: "codex", current: expect.objectContaining({ name: "loja", command: "mvn exec:java" }), language: "pt-BR",
+  })]);
+  expect(await assistant.findByText("O projeto pede o JDK 8, que está em /opt/jdk8.")).toBeTruthy();
+  // Até aplicar, o formulário continua com o que o usuário escreveu.
+  expect((dialog.getByRole("textbox", { name: "Comando" }) as HTMLTextAreaElement).value).toBe("mvn exec:java");
+
+  fireEvent.click(assistant.getByRole("button", { name: "Preencher o formulário" }));
+  expect((dialog.getByRole("textbox", { name: "Comando" }) as HTMLTextAreaElement).value).toBe("./mvnw spring-boot:run");
+  expect(assistant.getByText(/Preenchido pela IA/)).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0]).toEqual([
+    "p1",
+    { name: "Pedidos", command: "./mvnw spring-boot:run", cwd: "order", env: { JAVA_HOME: "/opt/jdk8" }, env_file: null, health_url: null, prepare: null },
+  ]);
+});

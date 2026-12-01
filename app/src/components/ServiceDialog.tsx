@@ -29,10 +29,11 @@ import { Input } from "@ui-sdk/react/input";
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from "@ui-sdk/react/password-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import type { Project, Service, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
+import type { Project, Service, ServiceDraft, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
 import { cx } from "@/lib/cx";
 import { looksLikeEnvList, parseEnvList } from "@/lib/env-paste";
 import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateService } from "@/lib/services";
+import { ServiceAssistant } from "./ServiceAssistant";
 
 interface EnvRow {
   key: number;
@@ -294,6 +295,18 @@ export function ServiceDialog({
     if (hasAdvanced(next)) setAdvancedOpen(true);
   };
   const applySuggestion = (s: ServiceSuggestion) => apply(draftOf(s, draft.projectId), s);
+  // O rascunho da IA foi pedido e aplicado de propósito: troca tudo, inclusive o que o usuário editou.
+  const applyAssist = ({ input }: ServiceDraft) => {
+    const next = draftOf(input, draft.projectId);
+    setDraft(next);
+    setEdited(new Set());
+    setPicked(null);
+    if (hasAdvanced(next)) setAdvancedOpen(true);
+  };
+  const currentInput = (() => {
+    const input = serviceInput(draft);
+    return typeof input === "string" ? null : input;
+  })();
   const changeProject = (projectId: string) => {
     if (projectId === draft.projectId) return;
     const next = draftOf(null, projectId);
@@ -459,6 +472,9 @@ export function ServiceDialog({
                 selected={picked ? suggestionKey(picked) : null}
                 onPick={applySuggestion}
               />
+            )}
+            {draft.projectId && (
+              <ServiceAssistant key={draft.projectId} projectId={draft.projectId} current={currentInput} onApply={applyAssist} />
             )}
 
             <fieldset className={cx(section, "flex flex-col gap-2")}>

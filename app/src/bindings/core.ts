@@ -1363,6 +1363,15 @@ health_url?: string | null,
 prepare?: ServicePrepare | null, };
 
 /**
+ * O serviço que o modelo propõe e o porquê das escolhas.
+ */
+export type ServiceDraft = { input: ServiceInput, 
+/**
+ * Motivos e pendências, em frases curtas (o JDK que falta, o perfil escolhido).
+ */
+notes: Array<string>, };
+
+/**
  * O que o usuário edita num serviço. O projeto vem da rota e não muda depois.
  */
 export type ServiceInput = { name: string, 

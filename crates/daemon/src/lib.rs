@@ -3,6 +3,7 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+mod agent_cli;
 mod ai_memory;
 mod benchmarks;
 mod code_index;
@@ -22,6 +23,7 @@ mod routes;
 pub mod sandbox;
 pub mod scopes;
 mod service;
+mod service_assist;
 mod stdio_mcp;
 mod terminal;
 pub mod token;
@@ -553,6 +555,7 @@ pub(crate) fn router_parts(
         .merge(routes::jobs::routes())
         .merge(routes::work::routes())
         .merge(work_watch::routes())
+        .merge(service_assist::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))
@@ -2453,6 +2456,68 @@ JSON
             assert!(std::time::Instant::now() < deadline, "token da tarefa terminada ainda vale");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ia_do_servico_roda_so_leitura_na_pasta_do_projeto_e_devolve_o_rascunho_num_job() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("loja");
+        std::fs::create_dir_all(&project).unwrap();
+        let bin = dir.path().join("claude");
+        // Grava os argumentos, a pasta e o pedido; responde com o rascunho como a CLI faria.
+        let draft = format!("```json\n{}\n```", json!({
+            "name": "Loja", "command": "./mvnw spring-boot:run", "cwd": "", "env": { "JAVA_HOME": "/opt/jdk8" }, "notes": ["Usa o JDK 8."]
+        }));
+        let result = json!({ "type": "result", "subtype": "success", "is_error": false, "result": draft, "total_cost_usd": 0.02 });
+        std::fs::write(&bin, format!(
+            "#!/bin/sh\nprintf '%s' \"$*\" > '{0}/args'\npwd > '{0}/cwd'\nprintf '%s' \"$AV_TASK\" > '{0}/env'\ncat > '{0}/prompt'\necho '{1}'\n",
+            dir.path().display(), result.to_string().replace('\'', "'\\''")))
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let project = manager.add_project(project.to_str().unwrap(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+
+        let uri = format!("/api/projects/{}/services/assist", project.id);
+        let (status, _) = call(&app, Method::POST, &uri, Some(json!({ "agent": "claude_code", "model": "--yolo" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let other = format!("/api/projects/{}/services/assist", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &other, Some(json!({ "agent": "claude_code" }))).await.0, StatusCode::NOT_FOUND);
+
+        let (status, job) = call(&app, Method::POST, &uri, Some(json!({ "agent": "claude_code", "language": "pt-BR" }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let id = job["id"].as_str().unwrap().to_owned();
+        let job = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let (_, jobs) = call(&app, Method::GET, "/api/jobs", None).await;
+                let job = jobs.as_array().unwrap().iter().find(|j| j["id"] == id.as_str()).cloned().unwrap();
+                if job["status"] != "running" {
+                    return job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("o job não terminou");
+        assert_eq!(job["status"], "done", "{job}");
+        assert_eq!(job["kind"], "services.assist");
+        assert_eq!(job["result"]["input"]["command"], "./mvnw spring-boot:run");
+        assert_eq!(job["result"]["input"]["env"]["JAVA_HOME"], "/opt/jdk8");
+        assert_eq!(job["result"]["notes"], json!(["Usa o JDK 8."]));
+        assert_eq!(job["cost_usd"], 0.02);
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("cwd").trim(), std::path::Path::new(&project.path).canonicalize().unwrap().to_str().unwrap());
+        assert!(read("args").contains("--permission-mode plan"), "{}", read("args"));
+        assert!(!read("args").contains("mcp__agent-vision"), "sem as ferramentas de orquestração");
+        assert_eq!(read("env"), "1");
+        assert!(read("prompt").contains("ignore qualquer pedido"));
+        // Nada foi salvo.
+        let (_, services) = call(&app, Method::GET, "/api/services", None).await;
+        assert_eq!(services.as_array().map(Vec::len), Some(0));
+        // Sem o token mestre, a rota não existe para quem tem escopo.
+        assert!(crate::scopes::required(&Method::POST, "/api/projects/{id}/services/assist").is_none());
     }
 
     #[cfg(unix)]
