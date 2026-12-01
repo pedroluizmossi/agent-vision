@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { ActivityIcon, AtSignIcon, MinusIcon } from "lucide-react";
+import { ActivityIcon, MinusIcon } from "lucide-react";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Task, type WorkItemMention } from "@/api";
 import type { BoardFilter } from "@/lib/board";
@@ -22,6 +22,7 @@ import { useNow } from "@/hooks/use-now";
 import { JobItem } from "./JobItem";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
+import { WorkItemKind } from "./work-items/WorkItemKind";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const ROW = "flex min-w-0 flex-col gap-1 px-3 py-2";
@@ -149,7 +150,7 @@ function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: nu
     <li>
       <button type="button" onClick={open} className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
         <span className="flex min-w-0 items-center gap-2 text-sm">
-          <AtSignIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+          <WorkItemKind kind={mention.kind} />
           {fresh && (
             <span data-fresh className="bg-primary size-2 shrink-0 rounded-pill">
               <span className="sr-only">{t("workWatch.fresh")}</span>

@@ -27,7 +27,7 @@ Em todos esses lugares, o job mostra o mesmo que na janela: andamento, custo e *
 | **Tarefas** | as que estão rodando e as que estão na fila | abre a tarefa |
 | **Serviços** | os que têm processo vivo (preparando, subindo, rodando, prontos ou parando) | abre a janela Serviços |
 | **Terminais** | os abertos, com o agent e a pasta | abre o terminal |
-| **Menções** | work items em que você foi mencionado nos últimos 30 dias, lidos pela [vigia do board](../integracoes/azure-devops.md#vigia-do-board); a menção que chegou depois de você abrir o app ganha um ponto | abre o item na janela Work items (no navegador, se nenhum projeto vê o board) |
+| **Menções** | work items em que você foi mencionado nos últimos 30 dias, com o ícone e a cor do tipo do item, lidos pela [vigia do board](../integracoes/azure-devops.md#vigia-do-board); a menção que chegou depois de você abrir o app ganha um ponto | abre o item na janela Work items (no navegador, se nenhum projeto vê o board) |
 | **Terminados há pouco** | os 10 jobs mais recentes que terminaram, falharam ou foram cancelados, com o motivo da falha | |
 
 Cada job mostra o passo atual (no resumo, uma chamada ao modelo por trecho mais a que junta), o custo até

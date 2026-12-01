@@ -553,6 +553,9 @@ test("as menções aparecem na janela Atividade e abrem o item nos Work items", 
   renderApp();
   const activity = within(await screen.findByRole("region", { name: "Atividade" }));
   const mentions = within(await activity.findByRole("region", { name: /Menções/ }));
-  fireEvent.click(mentions.getByRole("button", { name: /Mudou\s*#346 Cupom de desconto/ }));
+  const mention = mentions.getByRole("button", { name: /Mudou\s*#346 Cupom de desconto/ });
+  // O ícone e a cor são os do tipo do item, como na janela Work items.
+  expect(mention.querySelector('[data-kind="story"]')?.getAttribute("title")).toBe("User Story");
+  fireEvent.click(mention);
   expect(await (await panel()).findByRole("article", { name: "User Story 346 Cupom de desconto" })).toBeTruthy();
 });
