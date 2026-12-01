@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import type { AgentMessage, NodeRef } from "@/api";
+import { contrast } from "@/test/contrast";
 import {
   buildCommsTree,
   continuesPrevious,
@@ -81,4 +83,12 @@ describe("chat em grupo", () => {
     expect(continuesPrevious(first, at("2026-11-25T03:36:00Z", { to: s("c") }))).toBe(false);
     expect(continuesPrevious(undefined, first)).toBe(false);
   });
+});
+
+test("as iniciais do avatar têm contraste em toda a roda de cores", () => {
+  const ink = readFileSync("src/index.css", "utf8").match(/--av-on-chat:\s*(oklch\([^)]+\));/)![1]!;
+  const colors = new Set(Array.from({ length: 3000 }, (_, i) => participantColor(`agent-${i}`)));
+  expect(colors.size).toBeGreaterThanOrEqual(360);
+  expect(contrast("oklch(1 0 0)", "oklch(0 0 0)")).toBeCloseTo(21, 3);
+  for (const color of colors) expect(contrast(ink, color)).toBeGreaterThanOrEqual(4.5);
 });

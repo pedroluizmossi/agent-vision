@@ -1,0 +1,28 @@
+// Põe a aparência salva no <html> antes da primeira pintura. Sem isto, o tema só entra quando o React monta e
+// a janela abre no claro do Grafite. É um arquivo à parte porque a CSP do desktop recusa script embutido na
+// página, e não é módulo porque um módulo só roda depois da pintura.
+// Os campos são os de `APPEARANCE` (`src/lib/user-settings.ts`); `appearance-boot.test.ts` confere. Valor
+// inválido não casa com nenhuma regra do CSS e o app o corrige ao montar.
+(function () {
+  try {
+    var saved = JSON.parse(localStorage.getItem("av.settings") || "null") || {};
+    var fields = {
+      "data-av-theme": "theme",
+      "data-av-preset": "preset",
+      "data-av-accent": "accent",
+      "data-av-accent-blocks": "accentBlocks",
+      "data-av-font-size": "fontSize",
+      "data-av-density": "density",
+      "data-av-radius": "radius",
+      "data-av-motion": "reduceMotion",
+      "data-av-code-size": "codeFontSize",
+      "data-av-text-motion": "textAnimation",
+    };
+    for (var name in fields) {
+      var value = saved[fields[name]];
+      if (typeof value === "string") document.documentElement.setAttribute(name, value);
+    }
+  } catch {
+    // Preferência ilegível: fica o padrão do CSS até o app montar.
+  }
+})();

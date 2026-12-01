@@ -7,6 +7,20 @@
 
 @source "../node_modules/streamdown/dist/*.js";
 
+/* `dark:` segue o modo do app (`data-av-theme`), e só em "system" o do sistema. O padrão do Tailwind olha
+   sempre o sistema. O `:where` não soma especificidade. */
+@custom-variant dark {
+  &:where(:root[data-av-theme="dark"], :root[data-av-theme="dark"] *) {
+    @slot;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-av-theme="light"]), :root:not([data-av-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
 /* O `Resizable` muda esta variável a cada passo do arraste e só o próprio painel a lê. Herdada, recalcularia o
    estilo de tudo o que está dentro do painel. */
 @property --resizable-panel-size {
@@ -91,6 +105,8 @@
   --av-accent-pink: light-dark(oklch(0.52 0.19 350), oklch(0.77 0.13 350));
   --av-accent-violet: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
   --av-on-accent: light-dark(oklch(0.99 0 0), oklch(0.18 0.01 265));
+  /* Texto sobre a cor cheia de um participante (`participantColor`), que é clara nos dois modos. */
+  --av-on-chat: oklch(0.2 0.02 265);
 }
 
 /* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. Os blocos
@@ -879,6 +895,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-codex: var(--codex);
   --color-brand: var(--brand);
   --color-kind: var(--kind);
+  --color-on-chat: var(--av-on-chat);
 
   /* As classes rounded-* do Tailwind seguem a configuração de cantos (--ui-radius), nas
      mesmas proporções do web.css. rounded-pill é o equivalente de rounded-full: pílula ou

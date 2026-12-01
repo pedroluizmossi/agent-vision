@@ -477,32 +477,21 @@ export function saveUserSettings(settings: UserSettings) {
   localStorage.setItem(KEY, JSON.stringify(settings));
 }
 
-const APPEARANCE_ATTRIBUTES = [
-  "data-av-theme",
-  "data-av-preset",
-  "data-av-accent",
-  "data-av-accent-blocks",
-  "data-av-font-size",
-  "data-av-density",
-  "data-av-radius",
-  "data-av-motion",
-  "data-av-code-size",
-  "data-av-text-motion",
-];
+/** Atributo do `<html>` de cada preferência de aparência; `public/appearance.js` repete a lista. */
+export const APPEARANCE = {
+  "data-av-theme": "theme",
+  "data-av-preset": "preset",
+  "data-av-accent": "accent",
+  "data-av-accent-blocks": "accentBlocks",
+  "data-av-font-size": "fontSize",
+  "data-av-density": "density",
+  "data-av-radius": "radius",
+  "data-av-motion": "reduceMotion",
+  "data-av-code-size": "codeFontSize",
+  "data-av-text-motion": "textAnimation",
+} as const satisfies Record<`data-av-${string}`, keyof UserSettings>;
 
 export function applyAppearance(root: HTMLElement, settings: UserSettings) {
-  const values = [
-    settings.theme,
-    settings.preset,
-    settings.accent,
-    settings.accentBlocks,
-    settings.fontSize,
-    settings.density,
-    settings.radius,
-    settings.reduceMotion,
-    settings.codeFontSize,
-    settings.textAnimation,
-  ];
-  APPEARANCE_ATTRIBUTES.forEach((name, i) => root.setAttribute(name, values[i]));
-  return () => APPEARANCE_ATTRIBUTES.forEach((name) => root.removeAttribute(name));
+  for (const [name, key] of Object.entries(APPEARANCE)) root.setAttribute(name, settings[key]);
+  return () => Object.keys(APPEARANCE).forEach((name) => root.removeAttribute(name));
 }

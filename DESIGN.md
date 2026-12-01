@@ -119,7 +119,10 @@ blocos, mantendo a luminosidade (e o contraste) do tema.
 
 ### Temas
 
-`data-av-preset` no `<html>` escolhe o tema; `data-av-theme` força claro ou escuro. Os temas:
+`data-av-preset` no `<html>` escolhe o tema; `data-av-theme` força claro ou escuro. Os dois (e os outros
+atributos de aparência) são postos por `app/public/appearance.js` antes da primeira pintura e depois pelo app
+(`APPEARANCE`, em `lib/user-settings.ts`); atributo novo entra nos dois. A variante `dark:` do Tailwind segue o
+`data-av-theme`, mas prefira um token com `light-dark()`. Os temas:
 
 - **Grafite** (padrão): cinzas frios, destaque neutro.
 - **Indigo**, **Ardósia** (azul), **Areia** (âmbar), **Papel**, **Névoa**, **Crepúsculo**: paletas
@@ -148,6 +151,9 @@ sobre o bloco nos dois modos. As exceções conhecidas, mantidas de propósito:
 - Na Ardósia e na Areia claras, a página é mais escura que no Grafite: `cancelled`, `--brand-anthropic` e
   `--brand-openai` caem para 4,3:1 sobre `bg-bg` e passam sobre `--av-surface`. Prefira mostrá-las dentro de
   blocos.
+
+Texto sobre a cor cheia de um participante da conversa (`--chat`, as iniciais do avatar) usa `text-on-chat`:
+essa cor é clara nos dois modos e branco não passa.
 
 Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois modos.
 

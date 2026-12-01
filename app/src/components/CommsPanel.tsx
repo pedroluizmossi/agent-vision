@@ -380,7 +380,7 @@ function MessageItem({ message, names, short, continued }: {
         {!continued && (
           <Avatar className="size-8 overflow-hidden rounded-pill">
             <AvatarFallback
-              className="flex size-8 items-center justify-center rounded-pill text-xs leading-none font-semibold text-white"
+              className="flex size-8 items-center justify-center rounded-pill text-xs leading-none font-semibold text-on-chat"
               style={{ background: "var(--chat)" }}
             >
               <span aria-hidden="true">{initials(avatarName)}</span>

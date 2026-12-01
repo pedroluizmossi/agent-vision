@@ -310,7 +310,7 @@ function AgentName({ name, agentLink }: { name: string; agentLink?: AgentLink })
 function AgentAvatar({ name }: { name: string }) {
   return (
     <Avatar className="size-7 shrink-0 overflow-hidden rounded-pill" style={agentColor(name)}>
-      <AvatarFallback className="flex size-7 items-center justify-center rounded-pill text-[0.65rem] leading-none font-semibold text-white" style={{ background: "var(--chat)" }}>
+      <AvatarFallback className="flex size-7 items-center justify-center rounded-pill text-[0.65rem] leading-none font-semibold text-on-chat" style={{ background: "var(--chat)" }}>
         <span aria-hidden="true">{initials(name)}</span>
       </AvatarFallback>
     </Avatar>
