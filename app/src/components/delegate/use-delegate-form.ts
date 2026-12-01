@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from "react";
 import type { ToolsChoice } from "@/components/delegate/ToolsSection";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem } from "@/api";
+import { api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
+import { projectIntegrationsQuery, workItemQuery, useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { recentPrompts } from "@/lib/prompt-history";
 import { findDuplicate } from "@/lib/duplicate-prompt";
 import { projectOf } from "@/lib/projects";
@@ -34,7 +35,9 @@ import {
 import { deriveMode, folderConflict, isDelegateMode, modePatch, modePresets, modeUnavailable, offeredModes, projectOverridesMode, type DelegateMode } from "@/lib/delegate-modes";
 import { useAttachmentDraft } from "@/components/ComposerParts";
 import { toWorkItemRef } from "@/components/WorkItems";
-import { otherSourceLinks, replaceWorkItemBlock, workItemPrompt, type DelegateWorkItem, type DraftWorkItem } from "@/lib/work-items";
+import { citedItems, replaceWorkItemBlock, type CitedItem, sameSource, workItemPrompt, type DelegateWorkItem, type DraftWorkItem } from "@/lib/work-items";
+import { MAX_RELATED } from "@/lib/work-items";
+import { sourceOfLink } from "@/lib/work-item-sources";
 import { dateTime } from "@/lib/format";
 
 // Callback com identidade fixa que sempre chama a versão mais nova: as seções memoizadas não
@@ -74,6 +77,10 @@ export function useDelegateForm(defaults: UserSettings) {
   const [open, setOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
+  const latestFields = useRef(fields);
+  useLayoutEffect(() => {
+    latestFields.current = fields;
+  });
   const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
   // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
   const [draftPrompt, setDraftPrompt] = usePersistentState("av.delegateDraft", "", 400);
@@ -87,6 +94,19 @@ export function useDelegateForm(defaults: UserSettings) {
   // O item cujo texto está no rascunho: escolher outro troca o bloco em vez de somar, e reabrir o
   // diálogo com o bloco ainda lá devolve o vínculo.
   const [draftItem, setDraftItem] = usePersistentState<DraftWorkItem | null>("av.delegateDraftItem", null);
+  // Conferência da fonte do item ao trocar de projeto; nula quando não há uma em andamento. O ref
+  // descarta a resposta de uma conferência que já não vale.
+  const qc = useQueryClient();
+  const sourceCheck = useRef<object | null>(null);
+  const [checkingSource, setCheckingSource] = useState(false);
+  const linkRun = useRef<object | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
+  const cancelSourceCheck = () => {
+    linkRun.current = null;
+    setLinking(null);
+    sourceCheck.current = null;
+    setCheckingSource(false);
+  };
   // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
   const [historyIndex, setHistoryIndex] = useState(-1);
   const attachments = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
@@ -129,7 +149,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const conflict = open ? folderConflict(allTasks, { cwd, fields, isolated }) : null;
   const scheduleInvalid = isScheduleInvalid(fields.schedule);
   const canSubmit =
-    !scheduleInvalid &&
+    !scheduleInvalid && !checkingSource && !linking &&
     prompt.trim() !== "" && project != null && !submitting && !attachments.uploading && selected?.available !== false;
 
   // Setters com identidade fixa para as seções memoizadas.
@@ -153,18 +173,40 @@ export function useDelegateForm(defaults: UserSettings) {
   const changeRole = useStableCallback((value: string) => dispatch({ type: "role", value, presets }));
   const changeProject = useStableCallback((next: string | null) => {
     if (planned || next === fields.projectId) return;
-    setDraftItem(null);
+    const { projectId: from } = fields;
+    const items = [...(fields.source ? [fields.source] : []), ...fields.related];
+    // Trocar de novo com a conferência anterior em andamento desfaz o vínculo.
+    const keepable = !sourceCheck.current && items.length > 0 && from && next ? { items, from, next } : null;
+    cancelSourceCheck();
+    if (!keepable) setDraftItem(null);
     dispatch({
       type: "patch",
       patch: {
-        // A origem vale para o repositório do projeto (o comentário vai por ele): trocar de
-        // projeto desfaz o vínculo; o texto fica, e o diálogo avisa que ele cita outro item.
-        source: null,
+        // O comentário vai pela fonte do projeto: o vínculo só fica se ela for a mesma no novo (o
+        // board configurado vale para todos). Senão, o texto fica e o diálogo avisa.
+        source: keepable ? fields.source : null,
+        related: keepable ? fields.related : [],
         projectId: next,
         ...projectDefaultsPatch(projects.find((p) => p.id === next), presets, defaults.defaultModels),
       },
     });
+    if (keepable) void checkSource(keepable);
   });
+  // Até a resposta chegar o envio espera: a tarefa não sai com um vínculo que o projeto não alcança.
+  const checkSource = async ({ items, from, next }: { items: WorkItemRef[]; from: string; next: string }) => {
+    const check = {};
+    sourceCheck.current = check;
+    setCheckingSource(true);
+    const kept = await Promise.all([
+      qc.fetchQuery(projectIntegrationsQuery(from)),
+      qc.fetchQuery(projectIntegrationsQuery(next)),
+    ]).then(([before, after]) => items.filter((item) => sameSource(item.provider, before, after)), (): WorkItemRef[] => []);
+    if (sourceCheck.current !== check) return;
+    cancelSourceCheck();
+    const source = fields.source && kept.includes(fields.source) ? fields.source : null;
+    setDraftItem((current) => current && source && { ...current, projectId: next });
+    dispatch({ type: "patch", patch: { source, related: latestFields.current.related.filter((item) => kept.includes(item)) } });
+  };
   const changeMode = (next: DelegateMode) => {
     if (!modes.includes(next) || modeUnavailable(next, roles, canIsolate)) return;
     dispatch({ type: "patch", patch: modePatch(next, fields, roles, presets, defaults, project) });
@@ -176,21 +218,56 @@ export function useDelegateForm(defaults: UserSettings) {
   const changeAgent = useStableCallback((next: AgentKind) =>
     dispatch({ type: "agent", agent: next, defaultModels: defaults.defaultModels }),
   );
-  // Preenche as instruções com o item. O texto do item anterior, se ainda está inteiro, dá lugar
-  // ao novo; o que o usuário escreveu fica onde estava.
-  const insertWorkItem = (item: WorkItem, projectId: string | null) => {
-    const block = workItemPrompt(item, {
+  const itemBlock = (item: WorkItem) =>
+    workItemPrompt(item, {
       source: t("workItems.sourceLabel"),
       parent: t("workItems.promptParent"),
       children: t("workItems.promptChildren"),
       comments: t("workItems.promptComments"),
       date: dateTime,
     });
+  // Preenche as instruções com o item. O texto do item anterior, se ainda está inteiro, dá lugar
+  // ao novo; o que o usuário escreveu fica onde estava.
+  const insertWorkItem = (item: WorkItem, projectId: string | null) => {
+    const block = itemBlock(item);
     const previous = draftItem?.block ?? null;
     setDraftPrompt((current) => replaceWorkItemBlock(current, previous, block));
     setDraftItem({ projectId, source: toWorkItemRef(item), block });
   };
+  // "Vincular" no aviso: o item citado vira a origem (ou uma referência, se já há origem), sem mexer no texto.
+  const linkCited = async ({ url, link }: CitedItem) => {
+    const { projectId } = fields;
+    if (!link || !projectId || linking) return;
+    const run = {};
+    linkRun.current = run;
+    setLinking(url);
+    try {
+      const source = sourceOfLink(link, await qc.fetchQuery(projectIntegrationsQuery(projectId)));
+      if (!source) throw new Error(t("workItems.foreignLink"));
+      const item = await qc.fetchQuery(workItemQuery(projectId, source.provider, link.id));
+      const latest = latestFields.current;
+      // O diálogo fechou, ou o projeto ou o item mudou enquanto este carregava.
+      if (linkRun.current !== run || latest.projectId !== projectId) return;
+      const ref = toWorkItemRef(item);
+      if (latest.source) {
+        dispatch({ type: "patch", patch: { related: [...latest.related, ref].slice(0, MAX_RELATED) } });
+        return;
+      }
+      dispatch({ type: "patch", patch: { source: ref } });
+      const block = itemBlock(item);
+      if (prompt.includes(block)) setDraftItem({ projectId, source: ref, block });
+    } catch (e) {
+      if (linkRun.current === run) toast.error(t("workItems.loadError"), { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      if (linkRun.current === run) {
+        linkRun.current = null;
+        setLinking(null);
+      }
+    }
+  };
+  const removeRelated = (ref: WorkItemRef) => dispatch({ type: "patch", patch: { related: fields.related.filter((x) => x !== ref) } });
   const pickWorkItem = useStableCallback((item: WorkItem | null) => {
+    cancelSourceCheck();
     dispatch({ type: "patch", patch: { source: item && toWorkItemRef(item) } });
     if (item) {
       insertWorkItem(item, fields.projectId);
@@ -270,6 +347,7 @@ export function useDelegateForm(defaults: UserSettings) {
   };
 
   const applyTemplate = (template: TaskTemplate) => {
+    cancelSourceCheck();
     setOptionsOpen(true);
     dispatch({ type: "patch", patch: { ...templatePatch(template, presets, projects), reviewWith: null } });
     setPrompt(template.prompt);
@@ -282,6 +360,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const onOpenChange = (next: boolean) => {
     // Os anexos acompanham o rascunho; os de um item planejado saem com ele.
     if (planned) clearAttachments();
+    cancelSourceCheck();
     setPlanned(null);
     setError(null);
     if (next) {
@@ -399,6 +478,7 @@ export function useDelegateForm(defaults: UserSettings) {
     scheduleInvalid,
     canSubmit,
     submitting,
+    checkingSource,
     attachments,
     estimateQuery,
     currentSpec,
@@ -408,7 +488,10 @@ export function useDelegateForm(defaults: UserSettings) {
     changeIsolate,
     changeAgent,
     pickWorkItem,
-    otherItems: otherSourceLinks(prompt, fields.source?.url ?? null),
+    cited: citedItems(prompt, [...(fields.source ? [fields.source] : []), ...fields.related], draftItem?.block ?? null),
+    linkCited,
+    linking,
+    removeRelated,
     applyTemplate,
     templateFor,
     applyPrefill,

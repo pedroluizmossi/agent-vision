@@ -145,6 +145,10 @@ case "$1 $2 $3" in
   "devops invoke --area")
     case "$*" in
       *"--resource workItemTypeStates"*) echo '{{"count":3,"value":[{{"name":"New","category":"Proposed"}},{{"name":"Active","category":"InProgress"}},{{"name":"Closed","category":"Completed"}}]}}' ;;
+      *"--resource backlogs"*)
+        case "$*" in *"team=SEM-ACESSO"*) echo "ERROR: TF400813: sem acesso" >&2; exit 1 ;; esac
+        echo '{{"value":[{{"id":"Microsoft.EpicCategory","name":"Epics"}},{{"id":"Microsoft.RequirementCategory","name":"Itens do backlog"}}]}}' ;;
+      *"--resource columns"*) echo '{{"value":[{{"name":"New"}},{{"name":"Em teste"}},{{"name":"Closed"}}]}}' ;;
       *) echo '{{"comments":[]}}' ;;
     esac ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
@@ -207,6 +211,40 @@ async fn board_do_time_no_azure_devops_vale_para_qualquer_projeto() {
     assert!(query.contains("IN GROUP 'Microsoft.RequirementCategory'"), "{query}");
     assert!(calls.lines().any(|c| c.starts_with("boards area team list --team EQUIPE")), "{calls}");
 
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[tokio::test]
+async fn colunas_do_board_do_nivel_configurado_ficam_guardadas() {
+    let project = repo_with_origin("git@github.com:contoso/app.git");
+    let log = temp_dir("av-log").join("az.log");
+    let integrations = Integrations::with_binaries(HashMap::from([
+        (Provider::AzureDevops, fake_az(&log)), (Provider::Github, fake_gh(&log)),
+    ]));
+    let mut settings = IntegrationSettings::default();
+    settings.azure_devops.organization = "https://dev.azure.com/contoso".into();
+    settings.azure_devops.project = "Projeto Exemplo".into();
+    let az = Provider::AzureDevops;
+    // Sem time, ou no GitHub, não há board: nenhuma chamada.
+    assert!(integrations.columns(project.clone(), az, &settings).await.unwrap().is_empty());
+    assert!(integrations.columns(project.clone(), Provider::Github, &settings).await.unwrap().is_empty());
+    assert!(!log.exists());
+
+    settings.azure_devops.team = "EQUIPE".into();
+    for _ in 0..2 {
+        assert_eq!(integrations.columns(project.clone(), az, &settings).await.unwrap(), ["New", "Em teste", "Closed"]);
+    }
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(calls.lines().count(), 2, "{calls}");
+    let board = "devops invoke --area work --resource columns --route-parameters project=Projeto Exemplo team=EQUIPE board=Itens do backlog ";
+    assert!(calls.lines().nth(1).unwrap().starts_with(board), "{calls}");
+
+    // Nível que o time não usa: sem board. Erro da CLI volta como erro e não fica guardado.
+    settings.azure_devops.backlog = BacklogLevel::Features;
+    assert!(integrations.columns(project.clone(), az, &settings).await.unwrap().is_empty());
+    settings.azure_devops.team = "SEM-ACESSO".into();
+    let failed = integrations.columns(project.clone(), az, &settings).await;
+    assert!(matches!(&failed, Err(IntegrationError::Cli(m)) if m.contains("TF400813")), "{failed:?}");
     std::fs::remove_dir_all(project).unwrap();
 }
 

@@ -630,6 +630,31 @@ enabled: boolean,
  */
 assigned_to_me: boolean, };
 
+export type HealthDay = { 
+/**
+ * Dia no fuso pedido, `AAAA-MM-DD`.
+ */
+day: string, cost: number, };
+
+export type HealthGroup = { agent: AgentKind, model: string | null, tasks: number, success: number | null, cost: number, median_duration: number | null, };
+
+/**
+ * Números de um período. `null` quando não há base para calcular (sem tarefas terminadas, por exemplo).
+ */
+export type HealthNumbers = { tasks: number, 
+/**
+ * Concluídas ÷ terminadas (0 a 1).
+ */
+success: number | null, cost: number, 
+/**
+ * Custo das concluídas ÷ quantidade de concluídas.
+ */
+avg_cost: number | null, 
+/**
+ * Duração mediana, em segundos, das tarefas terminadas.
+ */
+median_duration: number | null, };
+
 /**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
  * ou, nas sessões locais, sessões que tiveram uso nela.
@@ -1029,6 +1054,11 @@ export type OverviewFormat = "standup" | "changelog" | "report";
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
+ * O motivo de um item não aceitar execução.
+ */
+export type PlannedWorkBlock = "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
+
+/**
  * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
  * pela execução raiz (`Task::root_id`).
  */
@@ -1038,16 +1068,38 @@ export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: str
 
 export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
 
-export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
+/**
+ * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
+ * (`manager/work.rs`); nunca é gravado.
+ */
+blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
 
 /**
+ * O item externo a que um item planejado está vinculado, com o que as telas precisam para mostrar e abrir.
+ */
+export type PlannedWorkLink = { item_id: string, provider: IntegrationProvider, 
+/**
+ * Id do item na fonte.
+ */
+item: string, url: string, };
+
+/**
  * O planejamento de todos os projetos, para as telas que mostram o trabalho fora do backlog.
  */
-export type PlannedWorkOverview = { items: Array<PlannedWorkItem>, executions: Array<PlannedWorkExecution>, };
+export type PlannedWorkOverview = { items: Array<PlannedWorkItem>, executions: Array<PlannedWorkExecution>, 
+/**
+ * Vínculos com o backlog externo, um por item vinculado.
+ */
+links: Array<PlannedWorkLink>, };
 
-export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, };
+export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, 
+/**
+ * Tipo da fonte (`User Story`, `Bug`) → nível em que ele é trazido. Sem entrada, vale [`default_import_kind`].
+ */
+import?: { [key in string]: PlannedWorkKind }, };
 
 export type PlannedWorkStatus = "open" | "in_progress" | "waiting" | "in_review" | "accepted";
 
@@ -1180,6 +1232,16 @@ export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | n
  * Teto de gasto das tarefas do projeto nas últimas 24 h, em dólares; passou, novas são recusadas.
  */
 max_daily_cost?: number | null, };
+
+export type ProjectHealth = { current: HealthNumbers, previous: HealthNumbers, groups: Array<HealthGroup>, 
+/**
+ * Custo por dia do período atual, do mais antigo para hoje.
+ */
+days: Array<HealthDay>, 
+/**
+ * As falhas mais recentes do período atual, da mais nova para a mais antiga.
+ */
+failures: Array<Task>, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
@@ -1627,6 +1689,16 @@ title?: string,
  */
 queue?: Array<QueuedMessage>, 
 /**
+ * Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
+ * Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
+ * o limpa ([`Task::keeps_closed`]).
+ */
+closed_at?: string, 
+/**
+ * Quando o usuário comentou no item de origem por aqui; trocar a origem limpa. Campo do usuário.
+ */
+commented_at?: string, 
+/**
  * Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
  */
 terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string, 
@@ -1646,6 +1718,11 @@ isolated: boolean,
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
+/**
+ * Outros itens de referência (até [`MAX_RELATED`]). Só `source` recebe o comentário e conta nas listas por
+ * item; subtarefas e revisão não herdam estes.
+ */
+related?: Array<WorkItemRef>, 
 /**
  * Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
  * `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
@@ -1874,6 +1951,11 @@ isolated: boolean,
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
+/**
+ * Outros itens de referência (até [`MAX_RELATED`]). Só `source` recebe o comentário e conta nas listas por
+ * item; subtarefas e revisão não herdam estes.
+ */
+related?: Array<WorkItemRef>, 
 /**
  * Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
  * `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
@@ -2268,7 +2350,7 @@ labels: Array<string>, assignees: Array<string>, updated_at: string | null,
  */
 column: string | null, 
 /**
- * Descrição em texto. Só vem ao buscar um item; a lista não traz.
+ * Descrição em Markdown. Só vem ao buscar um item; a lista não traz.
  */
 body: string | null, 
 /**
@@ -2282,10 +2364,23 @@ children: Array<WorkItemRelative>,
 /**
  * Os últimos comentários, do mais antigo ao mais novo. Só ao buscar um item.
  */
-comments: Array<WorkItemComment>, };
+comments: Array<WorkItemComment>, 
+/**
+ * Os arquivos anexados ao item. Só no Azure DevOps e só ao buscar um item.
+ */
+attachments: Array<WorkItemAttachment>, };
 
 /**
- * Comentário de uma issue ou work item, em texto.
+ * Arquivo anexado a um work item, para abrir no navegador.
+ */
+export type WorkItemAttachment = { name: string, 
+/**
+ * Em bytes, quando a fonte diz.
+ */
+size: number | null, url: string, };
+
+/**
+ * Comentário de uma issue ou work item, em Markdown.
  */
 export type WorkItemComment = { author: string | null, created_at: string | null, body: string, };
 

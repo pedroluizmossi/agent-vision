@@ -64,3 +64,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0021](0021-status-e-o-estado-do-trabalho.md) | O status da tarefa é o estado do trabalho | 2026-11-29 |
 | [0022](0022-entrega-de-subtarefas.md) | O resultado de uma subtarefa é entregue a quem a invocou | 2026-11-29 |
 | [0023](0023-fila-de-subtarefas.md) | Subtarefas acima do limite esperam na fila | 2026-11-30 |
+| [0024](0024-quadro-plano-trabalho-e-execucoes.md) | O quadro tem Plano, Trabalho e Execuções | 2026-11-30 |

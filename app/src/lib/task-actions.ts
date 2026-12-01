@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type Task } from "@/api";
 import { bulkSummary, bulkTargets, canMessage, runBulk, type BulkAction, type BulkResult } from "@/lib/bulk";
+import { itemTitle } from "@/lib/task-name";
 import { useCancelTask, useDeleteTask, useMergeWorktree, useRetryTask } from "@/lib/daemon";
 
 /** Cancelar, reenviar e mesclar com os avisos de sucesso e erro, para as telas que listam tarefas. */
@@ -69,4 +70,4 @@ export function useBulkMessage() {
   };
 }
 
-export const taskTitle = (task: Task) => task.role || task.prompt;
+export const taskTitle = (task: Task) => itemTitle(task) || task.role || task.prompt;

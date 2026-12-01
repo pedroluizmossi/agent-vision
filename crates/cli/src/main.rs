@@ -690,6 +690,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 // Com --also, todas em worktree: é o que permite comparar as respostas.
                 isolated: worktree || !also.is_empty() || plan.as_ref().map_or(preset.is_some_and(|p| p.isolated), |p| p.isolated),
                 source: None,
+                related: Vec::new(),
                 preset_id: preset.map(|p| p.id),
                 instructions: None,
                 delegates_to: None,

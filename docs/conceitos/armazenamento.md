@@ -183,7 +183,11 @@ recomeça com um piso de horário: só entra uso posterior ao último já regist
 reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
 
 O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
-em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`.
+em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`. O vínculo
+de um item com a fonte externa fica em `work_external` (um por item, e um externo só em um item), e a
+política de sincronização do projeto, com o nível em que cada tipo da fonte é trazido, em
+`work_sync_policies`. Trazer um item grava `work_items` e `work_external` na mesma transação
+([ADR 0024](../contribuir/decisoes/0024-quadro-plano-trabalho-e-execucoes.md)).
 A fila continua representando execuções, que não dão aceite por si só.
 
 ### Espaço em disco

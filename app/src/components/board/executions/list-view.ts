@@ -1,32 +1,24 @@
 import { useMemo } from "react";
-import { useTranslation } from "react-i18next";
-import type { Task, TaskCounts } from "@/api";
+import type { Task } from "@/api";
 import { COLUMNS, type BoardFilter, type Column } from "@/lib/board";
 import { useBoardColumn } from "@/lib/daemon";
-import { STATUS_BG } from "@/components/StatusBadge";
+import type { WorkIndex } from "@/lib/planned-work";
 
-export const COLUMN_BG: Record<Column, string> = STATUS_BG;
-
-export function columnTotal(counts: TaskCounts | undefined, column: Column): number | undefined {
-  return counts?.[column];
-}
-
-export function useColumnLabel() {
-  const { t } = useTranslation();
-  return (column: Column) => (column === "review" ? t("board.column.review") : t(`task.status.${column}`));
-}
-
-/** O que todas as formas de montar as colunas repassam aos cartões. */
-export interface ColumnsView {
-  collapsed: Column[];
+/** O que todas as formas de montar a lista repassam às linhas. */
+export interface ListView {
+  collapsed: readonly Column[];
   onToggleColumn: (column: Column) => void;
-  /** Clicar numa etiqueta de um cartão filtra o quadro por ela. */
+  /** Clicar numa etiqueta filtra a lista por ela. */
   onLabel: (label: string) => void;
+  /** Abre o item planejado no painel de detalhe. */
+  onItem: (id: string) => void;
   /** Presente só no modo de seleção. */
   selection?: Selection;
-  /** O cartão em foco pelo teclado. */
+  /** A linha em foco pelo teclado. */
   cursor: string | null;
   onCursor: (id: string) => void;
+  /** O planejamento; `null` esconde a coluna do item, e sem `ready` ainda não dá para dizer "avulsa". */
+  work: { index: WorkIndex; ready: boolean } | null;
 }
 
 export interface Selection {
@@ -35,14 +27,14 @@ export interface Selection {
   start: () => void;
   stop: () => void;
   set: (ids: readonly string[], on: boolean) => void;
-  /** Marca ou desmarca um cartão; com `range`, o intervalo desde o último marcado na coluna. */
+  /** Marca ou desmarca uma linha; com `range`, o intervalo desde a última marcada no grupo. */
   pick: (column: readonly string[], id: string, on: boolean, range: boolean) => void;
-  /** Cada grupo de colunas informa as tarefas que carregou; devolve a limpeza. */
+  /** Cada lista informa as tarefas que carregou; devolve a limpeza. */
   register: (source: string, tasks: Map<string, Task>) => () => void;
   tasks: () => Task[];
 }
 
-/** Uma consulta por coluna, sempre na mesma ordem, e as tarefas carregadas por id. */
+/** Uma consulta por estado, sempre na mesma ordem, e as tarefas carregadas por id. */
 export function useColumnQueries(filter: BoardFilter, pageSize: number) {
   const queries = {
     queued: useBoardColumn(filter, "queued", pageSize),
@@ -70,3 +62,21 @@ export function useColumnQueries(filter: BoardFilter, pageSize: number) {
 }
 
 export type ColumnQuery = ReturnType<typeof useBoardColumn>;
+
+/** A busca da URL ao sair para a tarefa: a visão e o item abertos são só do Quadro. */
+export function taskSearch<T extends object>(search: T): T {
+  return { ...search, view: undefined, item: undefined };
+}
+
+// Larguras das células, iguais no cabeçalho e nas linhas. O que some em largura menor segue nos detalhes.
+export const CELL = {
+  agent: "hidden w-36 shrink-0 @2xl:block",
+  title: "min-w-0 flex-[3] basis-0",
+  item: "hidden w-44 shrink-0 @5xl:block",
+  project: "hidden w-32 shrink-0 @6xl:block",
+  // Em largura menor, o que ela faz agora desce para baixo do título.
+  now: "order-last min-w-0 flex-[2] basis-full @xl:order-none @xl:basis-0",
+  time: "hidden w-24 shrink-0 @3xl:block",
+  cost: "hidden w-20 shrink-0 @4xl:block",
+  actions: "flex w-32 shrink-0 justify-end gap-1",
+} as const;

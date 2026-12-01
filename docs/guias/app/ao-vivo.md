@@ -130,7 +130,7 @@ cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
   cortado (o texto inteiro fica na dica). Linhas novas entram com o efeito de **Entrada do texto**.
   **Atividade por cartão no Ao vivo** (Configurações → Tarefas: 12, 24 ou 40 linhas; padrão 24) diz
   quantas linhas o cartão mostra; em foco, ele mostra até 80. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
-  há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#cartões)).
+  há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
 - **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas
   (até 40, lidas do fim do histórico, no mesmo formato dos cartões de tarefa),
   o projeto, o modelo e há quanto tempo estão abertas. "Há pouco" é a **Janela de sessão ativa no Ao

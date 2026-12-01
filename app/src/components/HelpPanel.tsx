@@ -11,7 +11,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { runCommand } from "@/lib/commands";
 import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { changedOptions, type TurnOptions } from "@/lib/task-chat";
-import { projectOf } from "@/lib/usage";
+import { projectOf } from "@/lib/projects";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
@@ -41,7 +41,7 @@ function useScreenProject(projects: Project[]): Project | null {
   const params = useParams({ strict: false }) as { projectId?: string; taskId?: string };
   const task = useTask(params.taskId ?? "").data;
   if (params.projectId) return projects.find((p) => p.id === params.projectId) ?? null;
-  if (task) return projectOf(task.cwd, projects);
+  if (task) return projectOf(task.cwd, projects) ?? null;
   return null;
 }
 

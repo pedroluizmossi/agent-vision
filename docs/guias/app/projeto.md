@@ -29,8 +29,7 @@ em `av.projectHealth.period`):
 - uma tabela por agent e modelo (tarefas, sucesso, custo e duração mediana), ordenável por coluna;
 - as **Falhas recentes**, até cinco, com a causa provável quando o daemon a reconheceu.
 
-Tarefas e custo vêm de `GET /api/stats/usage` e cobrem o período inteiro; sucesso, duração e falhas
-usam as tarefas já carregadas no app. **Copiar em Markdown** leva os números e a tabela por agent e
+Os números vêm de `GET /api/projects/{id}/health` e cobrem o período inteiro. **Copiar em Markdown** leva os números e a tabela por agent e
 modelo para colar num status ou numa issue.
 
 ## Pergunta rápida sobre o projeto

@@ -1,5 +1,5 @@
 // Bloco da visão geral: itens planejados que esperam alguém (revisão do usuário ou decisão pedida
-// pelo agent). Cada linha abre o item no backlog do projeto.
+// pelo agent). Cada linha abre o item na visão Trabalho do projeto.
 import { useTranslation } from "react-i18next";
 import { useProjects } from "@/lib/daemon";
 import { count } from "@/lib/format";
@@ -32,7 +32,7 @@ export function PlannedWorkPanel() {
             const project = projects.find((p) => p.id === item.project_id);
             return (
               <li key={item.id}>
-                <WorkLink item={item} className="border-line hover:bg-muted flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm no-underline">
+                <WorkLink item={item} view="work" className="border-line hover:bg-muted flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm no-underline">
                   <span className="flex min-w-0 items-center gap-2">
                     <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
                     <span className="sr-only">{t(`plannedWork.kind.${item.kind}`)}: </span>

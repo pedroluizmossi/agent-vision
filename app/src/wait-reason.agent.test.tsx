@@ -34,7 +34,7 @@ test("o quadro e a tarefa dizem por que a tarefa está na fila", async () => {
   });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/board"] }))} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/board?view=executions"] }))} /></QueryClientProvider>);
   expect((await screen.findAllByText("esperando vaga no projeto")).length).toBeGreaterThan(0);
   expect((await screen.findAllByText("esperando a tarefa cccccccc terminar")).length).toBeGreaterThan(0);
 });

@@ -8,6 +8,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   type RouterHistory,
   useNavigate,
   useParams,
@@ -45,10 +46,12 @@ import { useCostToday } from "@/lib/cost-today";
 import { money } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import i18n, { applyLanguage } from "@/lib/i18n";
+import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
+import { validateBoardSearch } from "@/lib/board-view-search";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
@@ -72,7 +75,6 @@ const CompareView = lazyScreen(() => import("@/components/CompareView").then((m)
 const LiveWall = lazyScreen(() => import("@/components/LiveWall").then((m) => m.LiveWall));
 const TaskTable = lazyScreen(() => import("@/components/TaskTable").then((m) => m.TaskTable));
 const ProjectView = lazyScreen(() => import("@/components/ProjectView").then((m) => m.ProjectView));
-const ProjectBacklog = lazyScreen(() => import("@/components/ProjectBacklog").then((m) => m.ProjectBacklog));
 const SessionView = lazyScreen(() => import("@/components/SessionView").then((m) => m.SessionView));
 const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => m.UsageView));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
@@ -113,6 +115,7 @@ function AppShell() {
     return () => window.removeEventListener("languagechange", update);
   }, [settings.language]);
   useRestoreLastLocation();
+  setItemTitles(settings.taskItemTitle);
   useDocumentTitle(settings.titleCounts, settings.countSubtasks);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
@@ -161,18 +164,18 @@ function AppShell() {
         </div>
         <nav aria-label={t("nav.main")} className="flex shrink-0 items-center gap-0.5 min-[1800px]:gap-1">
           <Button
-            render={<Link to="/" search={(s) => s} activeOptions={{ exact: true, includeSearch: false }} />}
+            render={<Link to="/" search={(s) => validateRootSearch(s)} activeOptions={{ exact: true, includeSearch: false }} />}
             className={NAV_LINK}
           >
             <HouseIcon aria-hidden /> {t("nav.home")}
           </Button>
-          <Button render={<Link to="/board" search={(s) => s} />} className={NAV_LINK}>
+          <Button render={<Link to="/board" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <SquareKanbanIcon aria-hidden /> {t("nav.board")}
           </Button>
-          <Button render={<Link to="/live" search={(s) => s} />} className={NAV_LINK}>
+          <Button render={<Link to="/live" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <RadioIcon aria-hidden /> {t("nav.live")}
           </Button>
-          <Button render={<Link to="/usage" search={(s) => s} />} className={NAV_LINK}>
+          <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
         </nav>
@@ -387,11 +390,12 @@ const taskRoute = createRoute({
   component: TaskPage,
 });
 
-const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/board", component: () => <Board /> });
+const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/board", validateSearch: validateBoardSearch, component: () => <Board /> });
 
 const projectBoardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/board/$projectId",
+  validateSearch: validateBoardSearch,
   component: () => {
     const { projectId } = projectBoardRoute.useParams();
     return <Board projectId={projectId} />;
@@ -436,13 +440,10 @@ const projectRoute = createRoute({
 const projectBacklogRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId/backlog",
-  // `item` abre o backlog com um item escolhido (links da lateral, da execução e da paleta).
-  validateSearch: (search: Record<string, unknown>): { item?: string } =>
-    typeof search.item === "string" && search.item ? { item: search.item } : {},
-  component: () => {
-    const { projectId } = projectBacklogRoute.useParams();
-    const { item } = projectBacklogRoute.useSearch();
-    return <ProjectBacklog key={projectId} projectId={projectId} itemId={item} />;
+  // O backlog virou a visão Plano do quadro.
+  validateSearch: validateBoardSearch,
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: "/board/$projectId", params, search: { ...search, view: "plan" }, replace: true });
   },
 });
 

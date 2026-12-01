@@ -202,6 +202,7 @@ impl Manager {
             autonomy: Autonomy::ReadOnly,
             isolated: false,
             source: task.spec.source.clone(),
+            related: Vec::new(),
             preset_id: Some(preset.id),
             instructions: None,
             delegates_to: None,
@@ -421,6 +422,8 @@ impl Manager {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
+        spec.related = crate::model::normalize_related(spec.source.as_ref(), std::mem::take(&mut spec.related))
+            .map_err(ManagerError::Invalid)?;
         spec.criteria = spec.criteria.iter().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect();
         spec.account = spec.account.take().map(|a| a.trim().to_owned()).filter(|a| !a.is_empty());
         if let Some(account) = &spec.account {
@@ -574,6 +577,21 @@ impl Manager {
             };
             let work = self.work_item(project, id)?;
             spec.criteria.clone_from(&work.fields.criteria);
+            if spec.prompt.trim().is_empty() {
+                spec.prompt = self.work_prompt(project, id, crate::work::PromptLang::default())?;
+            }
+            // A origem vem do vínculo do item. A subtarefa herda a do pai, mas a do próprio item vale mais.
+            if spec.source.is_none() || parent.is_some() {
+                let link = self.work_external(project, id).unwrap_or_else(|e| {
+                    tracing::warn!(item = %id, "vínculo externo ilegível: {e}");
+                    None
+                });
+                if let Some(link) = link {
+                    spec.source = Some(crate::model::WorkItemRef {
+                        provider: link.provider, id: link.item, title: work.fields.title.clone(), url: link.url,
+                    });
+                }
+            }
             Some((project, work))
         } else { None };
         let spec = self.prepare_spec(spec)?;
@@ -690,6 +708,8 @@ impl Manager {
             client_ref: options.client_ref,
             title: None,
             queue: Vec::new(),
+            closed_at: None,
+            commented_at: None,
             terminal: options.terminal,
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;

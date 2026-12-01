@@ -1,11 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowUpIcon, ClipboardCopyIcon, EqualIcon, HeartPulseIcon } from "lucide-react";
-import { AGENT_LABEL, type Project, type Task } from "@/api";
+import { AGENT_LABEL, type HealthGroup, type HealthNumbers, type Project, type ProjectHealth as Health } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { count, elapsed, money, relative, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
@@ -13,29 +13,29 @@ import i18n from "@/lib/i18n";
 import { taskTitle } from "@/lib/task-actions";
 import {
   healthMarkdown,
-  HEALTH_PERIODS, change, sortGroups, summarizeHealth, validPeriod,
-  type HealthGroup, type HealthPeriod, type HealthSort, type HealthSortKey,
+  HEALTH_PERIODS, change, sortGroups, validPeriod,
+  type HealthPeriod, type HealthSort, type HealthSortKey,
 } from "@/lib/project-health";
 import { useCostDisplay } from "@/lib/cost";
-import { useUsage } from "@/lib/daemon";
+import { useProjectHealth } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
 
 const percent = (ratio: number) => `${count(Math.round(ratio * 100))}%`;
 const seconds = (s: number | null) => (s == null ? "—" : elapsed(s * 1000));
 
+const NONE: HealthNumbers = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
+/** Enquanto a resposta não chega. */
+const EMPTY: Health = { current: NONE, previous: NONE, groups: [], days: [], failures: [] };
+
 /** Como os agents estão indo no projeto: números do período, comparação, agents, falhas e custo por dia. */
-export function ProjectHealth({ project, projects, tasks }: { project: Project; projects: Project[]; tasks: Task[] }) {
+export function ProjectHealth({ project }: { project: Project }) {
   const { t } = useTranslation();
   const [saved, setSaved] = usePersistentState<number>("av.projectHealth.period", 30);
   const period = validPeriod(saved);
-  // O dobro do período: o anterior, de mesmo tamanho, é a base da comparação.
-  const usage = useUsage(period * 2);
   const [sort, setSort] = useState<HealthSort>({ key: "cost", dir: "desc" });
   const costMode = useCostDisplay();
-  const summary = useMemo(
-    () => summarizeHealth(usage.data ?? [], tasks, projects, project.id, period, new Date(), costMode),
-    [usage.data, tasks, projects, project.id, period, costMode],
-  );
+  const health = useProjectHealth(project.id, period, costMode);
+  const summary = health.data ?? EMPTY;
   const groupLabel = (g: HealthGroup) => `${AGENT_LABEL[g.agent]} ${g.model ?? t("usage.defaultModel")}`;
   const rows = sortGroups(summary.groups, sort, groupLabel);
   const toggle = (key: HealthSortKey) =>
@@ -64,7 +64,7 @@ export function ProjectHealth({ project, projects, tasks }: { project: Project; 
         </SegmentedControl>
       </header>
 
-      {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
+      {health.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
 
       <dl aria-label={t("projectHealth.numbers")} className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <HealthNumber label={t("projectHealth.tasks")} value={count(current.tasks)}
@@ -73,10 +73,10 @@ export function ProjectHealth({ project, projects, tasks }: { project: Project; 
           delta={<Delta points={current.success == null || previous.success == null ? null : current.success - previous.success} good="up" period={period} />} />
         <HealthNumber label={t("projectHealth.cost")} value={money(current.cost)}
           delta={<Delta ratio={change(current.cost, previous.cost)} good="down" period={period} />} />
-        <HealthNumber label={t("projectHealth.avgCost")} value={current.avgCost == null ? "—" : money(current.avgCost)}
-          delta={<Delta ratio={change(current.avgCost, previous.avgCost)} good="down" period={period} />} />
-        <HealthNumber label={t("projectHealth.duration")} value={seconds(current.medianDuration)}
-          delta={<Delta ratio={change(current.medianDuration, previous.medianDuration)} good="down" period={period} />} />
+        <HealthNumber label={t("projectHealth.avgCost")} value={current.avg_cost == null ? "—" : money(current.avg_cost)}
+          delta={<Delta ratio={change(current.avg_cost, previous.avg_cost)} good="down" period={period} />} />
+        <HealthNumber label={t("projectHealth.duration")} value={seconds(current.median_duration)}
+          delta={<Delta ratio={change(current.median_duration, previous.median_duration)} good="down" period={period} />} />
       </dl>
 
       <CostChart days={summary.days} total={current.cost} period={period} />
@@ -104,7 +104,7 @@ export function ProjectHealth({ project, projects, tasks }: { project: Project; 
                 </thead>
                 <tbody>
                   {rows.map((g) => (
-                    <tr key={g.key} className="border-line border-t">
+                    <tr key={`${g.agent} ${g.model ?? ""}`} className="border-line border-t">
                       <td className="py-1">
                         <span className="flex min-w-0 items-center gap-2">
                           <AgentChip agent={g.agent} />
@@ -114,7 +114,7 @@ export function ProjectHealth({ project, projects, tasks }: { project: Project; 
                       <td className="py-1 text-right tabular-nums">{count(g.tasks)}</td>
                       <td className="py-1 text-right tabular-nums">{g.success == null ? "—" : percent(g.success)}</td>
                       <td className="py-1 text-right tabular-nums">{money(g.cost)}</td>
-                      <td className="py-1 text-right tabular-nums">{seconds(g.medianDuration)}</td>
+                      <td className="py-1 text-right tabular-nums">{seconds(g.median_duration)}</td>
                     </tr>
                   ))}
                 </tbody>

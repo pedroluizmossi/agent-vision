@@ -28,6 +28,17 @@ impl Drop for Merging<'_> {
     }
 }
 
+/// O projeto mais específico que contém a pasta.
+pub(super) fn project_of<'a>(projects: &'a [Project], cwd: &str) -> Option<&'a Project> {
+    projects
+        .iter()
+        .filter(|p| {
+            let root = p.path.trim_end_matches('/');
+            cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|p| p.path.len())
+}
+
 impl Manager {
     /// Arquivos do projeto para referenciar no prompt (`@arquivo`): caminhos relativos à pasta.
     pub async fn project_file_index(&self, id: Uuid) -> Result<(Vec<String>, bool)> {
@@ -71,14 +82,7 @@ impl Manager {
 
     /// O projeto mais específico que contém a pasta.
     pub(super) fn project_for(&self, cwd: &str) -> Result<Option<Project>> {
-        Ok(self
-            .projects()?
-            .into_iter()
-            .filter(|p| {
-                let root = p.path.trim_end_matches('/');
-                cwd == root || cwd.starts_with(&format!("{root}/"))
-            })
-            .max_by_key(|p| p.path.len()))
+        Ok(project_of(&self.projects()?, cwd).cloned())
     }
 
     /// Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon.

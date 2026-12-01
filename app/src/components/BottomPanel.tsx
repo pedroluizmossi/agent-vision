@@ -29,7 +29,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
-import { projectOf } from "@/lib/usage";
+import { projectOf } from "@/lib/projects";
 import type { TurnOptions } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TerminalScreen } from "./TerminalView";

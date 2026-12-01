@@ -351,7 +351,7 @@
 @layer components {
   :root:is([data-av-preset="glass"], [data-av-preset="glass3d"])
     :is(
-      .bg-bg:not([data-task-card]),
+      .bg-bg,
       [data-slot="popover-content"],
       [data-slot="menu-content"],
       [data-slot="select-content"],
@@ -429,10 +429,6 @@
   :root[data-av-preset="glass3d"] [data-slot="dialog-content"],
   :root[data-av-preset="glass3d"] [data-slot="alert-dialog-content"] {
     box-shadow: var(--av-card-shadow);
-  }
-
-  :root[data-av-preset="glass3d"] [data-task-card]:hover:not([data-dragging]) {
-    translate: 0 -2px;
   }
 }
 
@@ -615,11 +611,6 @@
   /* Barras de progresso do ui-sdk andam até o valor novo. */
   :is([data-slot="progress-indicator"], [data-slot="meter-indicator"]) {
     transition: width 0.4s var(--av-ease-out), inset-inline-end 0.4s var(--av-ease-out), background-color 0.2s;
-  }
-
-  /* Cartão do quadro: borda, fundo e (no Vidro 3D) relevo mudam suave. */
-  [data-task-card] {
-    transition: border-color 0.15s, background-color 0.15s, opacity 0.15s, box-shadow 0.15s, translate 0.15s;
   }
 }
 
@@ -980,16 +971,4 @@ pre code {
 [data-av-shading] .xterm .xterm-scrollable-element,
 [data-av-shading] .xterm .xterm-screen {
   background-color: transparent !important;
-}
-
-/* Linha do board de work items até uma tarefa rodando: o tracejado anda do item para a tarefa. */
-@keyframes av-link-flow {
-  to {
-    stroke-dashoffset: -22;
-  }
-}
-
-.link-flow {
-  stroke-dasharray: 8 3;
-  animation: av-link-flow 0.9s linear infinite;
 }

@@ -19,7 +19,7 @@ A **paleta de comandos** abre com `Ctrl+K` (`⌘K` no macOS) ou pelo botão de b
   opções das [configurações](../../referencia/configuracoes-do-app.md) com aquele nome; escolher uma abre a
   seção com a opção marcada.
 - Com texto digitado, o grupo **Planejamento** lista épicos, features e tarefas planejadas; escolher um
-  abre o backlog do projeto nele ([Planejamento](planejamento.md)).
+  abre o item no Plano do Quadro ([Planejamento](planejamento.md)).
 
 ## Atalhos de uma tecla
 

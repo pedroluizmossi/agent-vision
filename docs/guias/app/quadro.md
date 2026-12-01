@@ -1,33 +1,96 @@
 # Quadro
 
-O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) mostra as tarefas em colunas por
-estado. Arrastar um cartão pede uma ação ao daemon, e o cartão muda de coluna quando o daemon avisa.
+O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) tem três visões, escolhidas no alto:
 
-No alto, **Execuções** e **Planejamento** trocam o que as colunas mostram. Esta página trata das
-execuções; o quadro dos itens planejados (épicos, features e tarefas pelo estado do item) está em
-[Planejamento](planejamento.md).
+| Visão | Responde | Mostra |
+| --- | --- | --- |
+| **Plano** | o que falta entregar | a árvore épico › feature › tarefa ([Planejamento](planejamento.md)) |
+| **Trabalho** | em que pé está | a Entrada e as tarefas planejadas pelo estado, com a execução atual dentro do cartão |
+| **Execuções** | o que as CLIs estão fazendo | as execuções dos agents, em lista agrupada por estado |
 
-## Colunas e ações
+A busca e o projeto valem para as três. Clicar num item abre o detalhe dele ao lado, em qualquer visão. A
+visão e o item aberto ficam no endereço (`?view=plan|work|executions&item=<id>`); sem visão no endereço,
+vale a última usada (`av.boardView`).
 
-As tarefas isoladas que terminaram e ainda não foram mescladas ficam em **Para revisar**, com o resumo do
-diff.
+## Trabalho
 
-| Arrastar para | Efeito |
+As colunas são o estado do item, que é do daemon:
+
+| Coluna | O que tem |
 | --- | --- |
-| **Cancelada** | interrompe a tarefa |
-| **Na fila** | reenvia como tarefa nova |
-| de **Para revisar** para **Concluída** | mescla a worktree na branch do projeto |
+| **Entrada** | o que está aberto no Azure DevOps, no GitHub e nas fontes de plugin e ainda não foi trazido |
+| **Aberto** | tarefas planejadas ainda sem trabalho |
+| **Em andamento** | tarefas com trabalho em curso |
+| **Esperando você** | em espera de uma decisão ou em revisão |
+| **Aceito** | tarefas aceitas nos últimos 7 dias, em 30 dias ou todas |
 
-As mesmas ações, e a revisão do diff, estão no menu `…` de cada cartão.
+Só tarefas viram cartões; uma feature ou um épico aparece quando espera você. O cartão mostra o vínculo
+externo, a feature e o projeto, a dependência que falta, a nota de quem espera e a execução atual: agent,
+estado, tempo, o que está fazendo agora e custo. As outras execuções do item viram **+ N tentativas**.
+A linha do alto resume quantos itens esperam você, estão em andamento e estão na Entrada. A busca vale
+para título, descrição, feature e número externo.
 
-**Aguardando subtarefas** e **Entrega retida** só aparecem quando há cartões nelas.
+### Arrastar no Trabalho
 
-## Cartões
+Arrastar só pede a ação; o cartão muda de coluna quando o daemon avisa.
 
-Os cartões mostram:
+| Arrastar | Efeito |
+| --- | --- |
+| da **Entrada** para **Aberto** | traz como tarefa (na faixa de uma feature, dentro dela) |
+| de **Aberto** para **Em andamento** | abre o Delegar; recusado com dependência pendente |
+| de **Esperando você** para **Aceito** | aceita o item em revisão; se ele exige integração, abre o detalhe |
+
+Nenhum outro destino aceita o cartão.
+
+### Entrada
+
+- Lê as fontes do projeto, ou de todos. Os filtros **Atribuídos a mim** e **Sprint atual** são os mesmos
+  da janela **Work items**.
+- Esconde o que já está vinculado a um item planejado, em qualquer projeto. O mesmo item vindo de dois
+  projetos aparece uma vez, e trazer pergunta o projeto.
+- **Trazer como…** cria o item planejado já vinculado. O nível sugerido vem do tipo na fonte e da política
+  do projeto; uma feature ou um épico trazido abre no Plano. Trazer não escreve nada na fonte.
+- **Buscar na fonte ou nº**, no alto da coluna, consulta o Azure DevOps, o GitHub e as fontes de plugin pelo
+  título (a partir de duas letras) ou pelo número. Ela procura em todos os itens abertos da fonte, fora de
+  **Atribuídos a mim**, da **Sprint atual** e dos 50 listados; pelo número, também acha um item fechado. O
+  que já foi trazido aparece como link para o item. A busca do alto do quadro faz o mesmo, junto com as colunas.
+- Clicar no título abre o item na janela **Work items**.
+- Uma fonte com erro ou sem a CLI vira uma linha e não derruba as outras. Cada fonte lista até 50 itens, e
+  a coluna avisa quando cortou.
+
+A configuração das fontes está em [Azure DevOps](../integracoes/azure-devops.md) e
+[GitHub](../integracoes/github.md).
+
+### Faixas
+
+**Agrupar** divide o Trabalho por feature ou por projeto, com um cabeçalho de colunas só no topo e a
+Entrada fixa à esquerda. A faixa da feature mostra o progresso, a execução coordenadora e as ações dela;
+a de uma feature aceita começa recolhida. As colunas e faixas recolhidas, o agrupamento e o período ficam
+no navegador (`av.boardWork`).
+
+### Painel da sprint
+
+O botão **Painel da sprint** (ou **Painel da sprint no quadro**, em Configurações → Geral) mostra embaixo,
+só para leitura, o board da fonte: a sprint atual do Azure DevOps ou as issues do GitHub. As colunas
+seguem a ordem da fonte, com as vazias; as que ela não listou vão no fim. Cada item ligado mostra o estado
+da execução, ou do item planejado, e abre o detalhe; os outros abrem na janela **Work items**. O painel
+segue o projeto do quadro ou, em **Todos os projetos**, o escolhido nele. O tamanho fica em
+`av.layout.board-sprint`.
+
+## Execuções
+
+As execuções ficam numa lista agrupada por estado. As tarefas isoladas que terminaram e ainda não foram
+mescladas ficam em **Para revisar**, com o resumo do diff. **Aguardando subtarefas** e **Entrega retida**
+só aparecem quando há execuções nelas.
+
+Interromper, reenviar, mesclar e revisar o diff estão no menu `…` de cada linha.
+
+### O que cada execução mostra
+
+Cada linha mostra:
 
 - modelo e esforço, a branch da worktree, custo e quantas mensagens a tarefa recebeu;
-- as etiquetas (clicar numa delas filtra o quadro por ela; o filtro **Etiqueta** volta a mostrar tudo);
+- as etiquetas (clicar numa delas filtra a lista por ela; o filtro **Etiqueta** volta a mostrar tudo);
 - o resultado ou o motivo da falha, com a causa provável (ver [Tela da tarefa](tarefa.md#falhas));
 - enquanto rodam, a ferramenta ou mensagem mais recente do agent;
 - quanto a tarefa rodou (ícone de cronômetro) nas paradas, e o tempo correndo nas que rodam;
@@ -35,7 +98,7 @@ Os cartões mostram:
 
 Uma tarefa **Na fila** diz por que ainda não começou: agendada para um horário, esperando a tarefa
 anterior terminar ou esperando vaga no projeto (`Task.waiting`, que some quando ela começa). Num projeto
-pausado, o cartão diz "o projeto está pausado". O mesmo motivo aparece na tela da tarefa e no mural.
+pausado, a linha diz "o projeto está pausado". O mesmo motivo aparece na tela da tarefa e no mural.
 
 Uma tarefa rodando que não manda evento há mais que o limite de **Configurações → Tarefas → Avisar de
 tarefa parada** (padrão 10 min) ganha o aviso "sem atividade há N min" no quadro, no mural Ao vivo e
@@ -44,26 +107,26 @@ na tela dela. O daemon guarda em memória a hora do último evento de cada CLI a
 
 ### Subtarefas
 
-As subtarefas delegadas pelos agents não viram cartões nem entram nas contagens das colunas:
+As subtarefas delegadas pelos agents não viram linhas próprias nem entram nas contagens dos estados:
 
-- O cartão da tarefa mãe mostra um chip por subtarefa (agent e estado) e quantas já foram concluídas;
+- A linha da tarefa mãe mostra um chip por subtarefa (agent e estado) e quantas já foram concluídas;
   um clique abre a lista com o link de cada uma.
-- O cartão de quem delegou também mostra o custo da árvore inteira, com uma barra de progresso. Passar
+- A linha de quem delegou também mostra o custo da árvore inteira, com uma barra de progresso. Passar
   o mouse mostra quantas estão rodando, concluídas, com falha e canceladas.
 - A árvore é buscada logo quando o quadro sabe que a tarefa tem subtarefas (pelas subtarefas recentes)
-  e, senão, só ao passar o mouse ou focar o cartão.
-- **Subtarefas como cartões no quadro** (Configurações → Geral) volta a mostrar cada subtarefa como um
-  cartão próprio.
+  e, senão, só ao passar o mouse ou focar a linha.
+- **Subtarefas como cartões no quadro** (Configurações → Geral) volta a mostrar cada subtarefa numa
+  linha própria.
 - **Mostrar custo da árvore nos cartões** (Configurações → Geral) desliga o custo e a barra.
 
 A delegação entre agents está em [Orquestração](../orquestracao.md).
 
-## Seleção e ações em massa
+### Seleção e ações em massa
 
 **Selecionar** liga o modo de seleção:
 
-- Cada cartão ganha uma caixa de marcar. Shift+clique marca um intervalo dentro da coluna, e o botão no
-  topo de cada coluna marca todas as carregadas nela.
+- Cada linha ganha uma caixa de marcar. Shift+clique marca um intervalo dentro do estado, e o botão no
+  cabeçalho de cada estado marca todas as carregadas nele.
 - A barra de ações em massa cancela as que rodam ou estão na fila, reenvia ou apaga as paradas e mescla
   as que estão em revisão, mostrando a quantas cada ação se aplica.
 - **Mensagem** manda o mesmo texto (ex.: "rode os testes") para todas as tarefas paradas selecionadas
@@ -72,48 +135,20 @@ A delegação entre agents está em [Orquestração](../orquestracao.md).
   falhou"); as que falharam continuam marcadas.
 - Esc ou **Concluir** sai do modo.
 
-## Filtros e faixas
+### Filtros
 
-- Cada coluna é paginada e filtrada pelo daemon: por projeto, agent, texto do prompt ou função e
+- A lista é paginada e filtrada pelo daemon: por projeto, agent, etiqueta, texto do prompt ou função e
   período (hoje, 7 dias ou tudo). O período não esconde o que está ativo nem o que aguarda revisão.
-- Colunas podem ser recolhidas.
-- O campo **Agrupar** divide o quadro em faixas: por projeto (em **Todos os projetos**) ou por
-  etiqueta. Por etiqueta, uma tarefa com várias etiquetas aparece em cada faixa e as sem etiqueta ficam
-  em **Sem etiqueta**.
-- As faixas repartem as tarefas já carregadas, e **Carregar mais tarefas** busca a próxima página de
-  todas as colunas.
+- Os grupos de estado podem ser recolhidos.
 
-Essas preferências ficam no navegador (`av.board`).
+### Teclado
 
-## Work items ao lado do quadro
-
-O botão **Work items** do cabeçalho do quadro abre, ao lado (em cima, em telas estreitas), o board do
-Azure DevOps do projeto, ou as issues do GitHub, com as colunas do board na ordem do fluxo (novo, em
-andamento, revisão, feito).
-
-- Uma linha liga cada cartão do Azure às tarefas que saíram dele: tracejada na fila, andando enquanto o
-  agent trabalha e tracejada quando o cartão está rolado para fora da coluna.
-- **Linhas até as tarefas** escolhe entre só as ativas, todas ou nenhuma. Passar o mouse num item ou
-  numa tarefa destaca as linhas dele.
-- Os filtros **Atribuídos a mim** e **Sprint atual** são os mesmos da janela **Work items**. Clicar num
-  cartão abre o item nela, e o botão de enviar abre o Delegar com o item escolhido.
-- Em **Todos os projetos**, o board mostra o projeto escolhido nele.
-- No cabeçalho do board, **Mover para baixo das tarefas** (ou **para o lado**) troca a posição, e
-  **Expandir** faz o board ocupar a área inteira do quadro (apertar de novo traz as tarefas de volta).
-- O painel aberto, a posição, o expandido, o modo das linhas e os tamanhos ficam em `av.board` e
-  `av.layout.board-items*`.
-
-A configuração das fontes e a janela **Work items** estão em [Azure DevOps](../integracoes/azure-devops.md)
-e [GitHub](../integracoes/github.md).
-
-## Teclado
-
-O quadro funciona pelo teclado, fora de campos de texto e diálogos:
+A lista funciona pelo teclado, fora de campos de texto e diálogos:
 
 | Tecla | Ação |
 | --- | --- |
-| `J`/`K` (ou ↓/↑) | próximo ou anterior cartão da coluna |
-| `H`/`L` (ou ←/→) | coluna à esquerda ou à direita |
+| `J`/`K` (ou ↓/↑) | próxima ou anterior execução |
+| `H`/`L` (ou ←/→) | estado anterior ou seguinte |
 | `Enter` | abre a tarefa em foco |
 | `X` | marca ou desmarca (ligando o modo de seleção) |
 | `Esc` | limpa o foco e a seleção |

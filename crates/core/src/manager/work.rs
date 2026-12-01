@@ -14,9 +14,14 @@ use uuid::Uuid;
 use super::{Manager, ManagerError, Result};
 use crate::{Task, TaskStatus};
 use crate::store::{UNSETTLED, off_runtime, work as db};
-use crate::work::{WorkAction, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
+use crate::work::{ExternalWork, PromptLang, WorkAction, WorkBlock, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
 
 const MAX_WORK_DESCENDANTS: usize = 100;
+/// Tetos em bytes, também do que vem da fonte ao trazer um item ([`Manager::import_work_item`]).
+const MAX_TITLE: usize = 512;
+const MAX_DESCRIPTION: usize = 32_768;
+const MAX_IMPORT_KINDS: usize = 50;
+const MAX_IMPORT_KIND_CHARS: usize = 128;
 
 fn invalid(message: &str) -> ManagerError { ManagerError::Invalid(message.into()) }
 fn conflict(message: &str) -> ManagerError { ManagerError::Conflict(message.into()) }
@@ -26,7 +31,7 @@ fn get(conn: &Connection, project: Uuid, id: Uuid) -> Result<WorkItem> {
 
 fn validate(items: &[WorkItem], item: &WorkItem) -> Result<()> {
     let find = |id| items.iter().find(|i| i.id == id);
-    if item.fields.title.trim().is_empty() || item.fields.title.len() > 512 || item.fields.description.len() > 32_768 {
+    if item.fields.title.trim().is_empty() || item.fields.title.len() > MAX_TITLE || item.fields.description.len() > MAX_DESCRIPTION {
         return Err(invalid("título ou descrição inválidos"));
     }
     if item.fields.criteria.len() > 20 || item.fields.criteria.iter().any(|c| c.trim().is_empty() || c.len() > 2048) {
@@ -60,9 +65,23 @@ fn validate(items: &[WorkItem], item: &WorkItem) -> Result<()> {
     Ok(())
 }
 
+/// Corta em `max` bytes, sem partir um caractere, e marca o corte com reticências.
+fn clip(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.len() <= max { return text.to_owned(); }
+    format!("{}…", text[..text.floor_char_boundary(max - '…'.len_utf8())].trim_end())
+}
+
+fn refuse_linked(conn: &Connection, project: Uuid, id: Uuid, link: &ExternalWork) -> Result<()> {
+    match db::linked_elsewhere(conn, project, id, link)? {
+        Some(other) => Err(ManagerError::Conflict(format!("este item da fonte já está vinculado a \"{}\"", other.fields.title))),
+        None => Ok(()),
+    }
+}
+
 fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
     WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-        status: WorkStatus::Open, execution_id: None, note: None, evidence: vec![], accepted_at: None, revision: 1 }
+        status: WorkStatus::Open, execution_id: None, note: None, evidence: vec![], accepted_at: None, revision: 1, blocked: None }
 }
 
 fn save_tree(tx: &Transaction<'_>, root: &WorkItem, children: Vec<WorkChild>) -> Result<()> {
@@ -103,12 +122,50 @@ fn bindable(conn: &Connection, project: Uuid, id: Uuid, revision: i64, retry_of:
     if matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview) {
         return Err(conflict("este item não pode receber uma execução agora"));
     }
+    if item.kind != WorkKind::Task && !has_pending_task(&db::list(conn, project)?, &item) {
+        return Err(conflict("a feature ou o épico não tem tarefa pendente"));
+    }
     if let Some(previous) = item.execution_id {
         if retry_of.is_some_and(|id| id != previous) {
             return Err(conflict("outra tentativa é responsável por este item"));
         }
         if active(conn, previous)? { return Err(conflict("o item já tem uma execução ativa")); }
     }
+    Ok(item)
+}
+
+/// As tarefas abaixo do item, na ordem do backlog.
+fn tasks_below<'a>(items: &'a [WorkItem], item: &WorkItem) -> Vec<&'a WorkItem> {
+    items.iter().filter(|i| i.kind == WorkKind::Task && descends(items, i.id, item.id)).collect()
+}
+
+fn has_pending_task(items: &[WorkItem], item: &WorkItem) -> bool {
+    tasks_below(items, item).iter().any(|task| task.status != WorkStatus::Accepted)
+}
+
+/// Por que o item não aceita execução agora. O envio confere em [`bindable`], com uma diferença: lá a
+/// dependência pendente não recusa, porque o `Runner` espera por ela antes de começar.
+fn block(conn: &Connection, items: &[WorkItem], item: &WorkItem) -> anyhow::Result<Option<WorkBlock>> {
+    Ok(match item.status {
+        WorkStatus::Accepted => Some(WorkBlock::Accepted),
+        WorkStatus::InReview => Some(WorkBlock::InReview),
+        _ if item.execution_id.map(|e| active(conn, e)).transpose()?.unwrap_or(false) => Some(WorkBlock::Active),
+        _ if !ready(conn, item)? => Some(WorkBlock::Dependencies),
+        _ if item.kind != WorkKind::Task && !has_pending_task(items, item) => Some(WorkBlock::NoPendingTasks),
+        _ => None,
+    })
+}
+
+/// Preenche `blocked` nos itens de um projeto.
+fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> {
+    let blocks = items.iter().map(|item| block(conn, items, item)).collect::<anyhow::Result<Vec<_>>>()?;
+    for (item, blocked) in items.iter_mut().zip(blocks) { item.blocked = blocked; }
+    Ok(())
+}
+
+/// O item como a API o devolve, com o bloqueio calculado.
+fn shown(conn: &Connection, mut item: WorkItem) -> anyhow::Result<WorkItem> {
+    item.blocked = block(conn, &db::list(conn, item.project_id)?, &item)?;
     Ok(item)
 }
 
@@ -214,20 +271,38 @@ impl Manager {
 
     pub fn work_items(&self, project: Uuid) -> Result<Vec<WorkItem>> {
         self.check_work_project(project)?;
-        Ok(self.inner.store.read_work(|conn| db::list(conn, project))?)
+        Ok(self.inner.store.read_work(|conn| {
+            let mut items = db::list(conn, project)?;
+            fill_blocks(conn, &mut items)?;
+            Ok(items)
+        })?)
     }
 
     /// O planejamento de todos os projetos cadastrados, com o vínculo de cada execução ao item dela.
     pub fn work_overview(&self) -> Result<crate::work::WorkOverview> {
         let projects: Vec<Uuid> = self.projects()?.into_iter().map(|p| p.id).collect();
-        let (items, executions) = self.inner.store.read_work(|conn| db::overview(conn, &projects))?;
-        Ok(crate::work::WorkOverview { items, executions })
+        let (items, executions, links) = self.inner.store.read_work(|conn| {
+            let (mut items, executions) = db::overview(conn, &projects)?;
+            // Cada projeto é um trecho seguido da lista.
+            for chunk in items.chunk_by_mut(|a, b| a.project_id == b.project_id) { fill_blocks(conn, chunk)?; }
+            let links = db::links(conn, &items)?;
+            Ok((items, executions, links))
+        })?;
+        Ok(crate::work::WorkOverview { items, executions, links })
     }
 
     pub fn work_item(&self, project: Uuid, id: Uuid) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.read_work(|conn| db::get(conn, id))?
-            .filter(|item| item.project_id == project).ok_or(ManagerError::NotFound(id))
+        self.inner.store.read_work(|conn| {
+            db::get(conn, id)?.filter(|item| item.project_id == project).map(|item| shown(conn, item)).transpose()
+        })?.ok_or(ManagerError::NotFound(id))
+    }
+
+    /// O prompt com que o item é executado ([`crate::work::execution_prompt`]).
+    pub fn work_prompt(&self, project: Uuid, id: Uuid, lang: PromptLang) -> Result<String> {
+        let item = self.work_item(project, id)?;
+        let items = self.inner.store.read_work(|conn| db::list(conn, project))?;
+        Ok(crate::work::execution_prompt(&item, &tasks_below(&items, &item), &items, lang))
     }
 
     pub fn create_work_item(&self, project: Uuid, kind: WorkKind, fields: WorkFields) -> Result<WorkItem> {
@@ -241,7 +316,30 @@ impl Manager {
             save_tree(tx, &item, children)?;
             // Filho novo num pai aceito: o conjunto deixou de estar entregue.
             reopen_ancestors(tx, &item)?;
-            Ok(item)
+            Ok(shown(tx, item)?)
+        })
+    }
+
+    /// Traz um item da fonte para o plano: o item nasce já vinculado, na mesma transação. Nada é escrito
+    /// na fonte, e critérios não são inventados: o corpo inteiro vira a descrição.
+    pub fn import_work_item(&self, project: Uuid, kind: WorkKind, parent: Option<Uuid>, remote: &crate::integrations::WorkItem, remote_state: Option<String>) -> Result<WorkItem> {
+        self.check_work_project(project)?;
+        let item = new_item(project, kind, WorkFields {
+            title: clip(&remote.title, MAX_TITLE),
+            description: clip(remote.body.as_deref().unwrap_or_default(), MAX_DESCRIPTION),
+            parent_id: parent,
+            ..WorkFields::default()
+        });
+        let link = ExternalWork {
+            provider: remote.provider.clone(), item: remote.id.clone(), url: remote.url.clone(),
+            remote_state, synced_at: None, error: None, local_status: item.status,
+        };
+        self.inner.store.write_work(|tx| {
+            refuse_linked(tx, project, item.id, &link)?;
+            save_tree(tx, &item, Vec::new())?;
+            reopen_ancestors(tx, &item)?;
+            db::save_external(tx, item.id, &link)?;
+            Ok(shown(tx, item)?)
         })
     }
 
@@ -262,7 +360,7 @@ impl Manager {
             }
             save_tree(tx, &item, children)?;
             reopen_ancestors(tx, &item)?;
-            Ok(item)
+            Ok(shown(tx, item)?)
         })
     }
 
@@ -271,7 +369,7 @@ impl Manager {
         self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             match action {
-                WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok(item),
+                WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok(shown(conn, item)?),
                 WorkAction::Accept => {
                     if item.fields.integration_required && !integrated { return Err(conflict("confirme a integração da entrega")); }
                     if item.kind == WorkKind::Task && item.execution_id.is_some() && item.status != WorkStatus::InReview {
@@ -299,7 +397,7 @@ impl Manager {
                 _ => return Err(conflict("transição inválida para o estado do item")),
             }
             db::save(conn, &item)?;
-            Ok(item)
+            Ok(shown(conn, item)?)
         })
     }
 
@@ -412,10 +510,15 @@ impl Manager {
 
     pub(super) fn ensure_work_resumable(&self, execution: Uuid) -> Result<()> {
         let item = self.inner.store.read_work(|conn| Ok(db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()))?;
-        if item.is_some_and(|item| item.execution_id != Some(execution) || matches!(item.status, WorkStatus::InReview | WorkStatus::Accepted)) {
-            return Err(conflict("a execução não pode retomar este item"));
+        let Some(item) = item else { return Ok(()) };
+        if item.execution_id != Some(execution) {
+            return Err(conflict("outra execução responde por este item agora; continue por ela"));
         }
-        Ok(())
+        match item.status {
+            WorkStatus::InReview => Err(conflict("o item está em revisão; peça ajustes antes de mandar a mensagem")),
+            WorkStatus::Accepted => Err(conflict("o item já foi aceito; reabra antes de mandar a mensagem")),
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn work_dependencies_ready(&self, execution: Uuid) -> Result<bool> {
@@ -479,15 +582,17 @@ impl Manager {
         })
     }
 
+    /// O turno da execução responsável começou: o item que esperava resposta, ou que foi reaberto, volta a andar.
     pub(super) fn begin_work(&self, execution: Uuid) -> Result<()> {
         off_runtime(|| self.inner.store.write_work(|conn| {
             if let Some(id) = db::execution_item_id(conn, execution)?
                 && let Some(mut item) = db::get(conn, id)?
-                && item.execution_id == Some(execution) && item.status == WorkStatus::Waiting
+                && item.execution_id == Some(execution) && matches!(item.status, WorkStatus::Waiting | WorkStatus::Open)
             {
                 item.status = WorkStatus::InProgress;
                 item.note = None;
                 db::save(conn, &item)?;
+                start_ancestors(conn, &item)?;
             }
             Ok(())
         }))
@@ -550,6 +655,11 @@ impl Manager {
             if policy.mode == SyncMode::Automatic && policy.states.is_empty() {
                 return Err(invalid("mapeie ao menos um estado para automatizar"));
             }
+            if policy.import.len() > MAX_IMPORT_KINDS || policy.import.keys().any(|kind| {
+                kind.trim().is_empty() || kind.chars().count() > MAX_IMPORT_KIND_CHARS || kind.chars().any(char::is_control)
+            }) {
+                return Err(invalid("tipos trazidos inválidos (até 50 tipos de 128 caracteres)"));
+            }
             for state in policy.states.values() {
                 if state.trim() != state || state.is_empty() || state.len() > 256 || state.chars().any(char::is_control) {
                     return Err(invalid("estado remoto inválido"));
@@ -568,23 +678,22 @@ impl Manager {
     }
 
     pub fn work_external(&self, project: Uuid, id: Uuid) -> Result<Option<crate::work::ExternalWork>> {
-        use rusqlite::OptionalExtension;
         self.work_item(project, id)?;
-        Ok(self.inner.store.read_work(|conn| {
-            let data = conn.query_row("SELECT data FROM work_external WHERE item_id=?1", [id.to_string()],
-                |r| r.get::<_, String>(0)).optional()?;
-            Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
-        })?)
+        Ok(self.inner.store.read_work(|conn| db::external(conn, id))?)
     }
 
+    /// Grava ou tira o vínculo do item. Apontar para um externo já vinculado a outro item é recusado; regravar
+    /// o mesmo endereço (a sincronização) não confere de novo.
     pub fn set_work_external(&self, project: Uuid, id: Uuid, link: Option<crate::work::ExternalWork>) -> Result<Option<crate::work::ExternalWork>> {
         self.check_work_project(project)?;
         self.inner.store.write_work(|conn| {
             get(conn, project, id)?;
             if let Some(link) = &link {
-                let data = serde_json::to_string(link).map_err(anyhow::Error::from)?;
-                conn.execute("INSERT INTO work_external VALUES (?1,?2) ON CONFLICT(item_id) DO UPDATE SET data=excluded.data",
-                    rusqlite::params![id.to_string(), data]).map_err(anyhow::Error::from)?;
+                let current = db::external(conn, id).ok().flatten();
+                if !current.is_some_and(|c| c.provider == link.provider && c.item == link.item && c.url == link.url) {
+                    refuse_linked(conn, project, id, link)?;
+                }
+                db::save_external(conn, id, link)?;
             } else {
                 conn.execute("DELETE FROM work_external WHERE item_id=?1", [id.to_string()]).map_err(anyhow::Error::from)?;
             }
@@ -675,6 +784,96 @@ mod tests {
         assert_eq!((accepted.status, accepted.evidence), (WorkStatus::Accepted, vec!["passou".to_owned()]));
     }
 
+    fn remote(number: u32) -> crate::integrations::WorkItem {
+        serde_json::from_value(serde_json::json!({
+            "provider": "github", "id": number.to_string(), "title": format!("Issue {number}"), "kind": null, "state": "open",
+            "url": format!("https://github.com/o/r/issues/{number}"), "labels": [], "assignees": [], "updated_at": null,
+            "body": "Corpo", "comments": [],
+        })).unwrap()
+    }
+
+    #[test]
+    fn trazer_cria_item_e_vinculo_juntos_e_recusa_externo_repetido() {
+        let (mgr, _dir, item, _) = running();
+        let project = item.project_id;
+        let feature = mgr.create_work_item(project, WorkKind::Feature, WorkFields { title: "F".into(), ..Default::default() }).unwrap();
+        let before = mgr.work_items(project).unwrap().len();
+        // Pai do nível errado ou que não existe: nem item, nem vínculo.
+        for parent in [item.id, Uuid::new_v4()] {
+            let refused = mgr.import_work_item(project, WorkKind::Task, Some(parent), &remote(1), None);
+            assert!(matches!(refused, Err(ManagerError::Invalid(_))));
+        }
+        assert_eq!(mgr.work_items(project).unwrap().len(), before);
+        assert!(mgr.work_overview().unwrap().links.is_empty());
+
+        let brought = mgr.import_work_item(project, WorkKind::Task, Some(feature.id), &remote(1), Some("open".into())).unwrap();
+        assert_eq!((brought.fields.title.as_str(), brought.fields.description.as_str()), ("Issue 1", "Corpo"));
+        assert!(brought.fields.criteria.is_empty() && brought.status == WorkStatus::Open && brought.execution_id.is_none());
+        let link = mgr.work_external(project, brought.id).unwrap().unwrap();
+        assert_eq!((link.item.as_str(), link.remote_state.as_deref(), link.local_status), ("1", Some("open"), WorkStatus::Open));
+        let links = mgr.work_overview().unwrap().links;
+        assert_eq!(links.iter().map(|l| (l.item_id, l.item.as_str(), l.url.as_str())).collect::<Vec<_>>(),
+            [(brought.id, "1", "https://github.com/o/r/issues/1")]);
+
+        // Repetido, no mesmo projeto ou em outro.
+        let other_dir = tempfile::tempdir().unwrap();
+        let other = mgr.add_project(other_dir.path().to_str().unwrap(), None).unwrap();
+        for target in [project, other.id] {
+            assert!(matches!(mgr.import_work_item(target, WorkKind::Task, None, &remote(1), None), Err(ManagerError::Conflict(_))));
+        }
+        assert!(mgr.work_items(other.id).unwrap().is_empty());
+        // Vincular à mão segue a mesma regra; o próprio item pode regravar o vínculo.
+        assert!(matches!(mgr.set_work_external(project, item.id, Some(link.clone())), Err(ManagerError::Conflict(_))));
+        mgr.set_work_external(project, brought.id, Some(link.clone())).unwrap();
+        // Desvinculado, o externo pode ser trazido de novo.
+        mgr.set_work_external(project, brought.id, None).unwrap();
+        mgr.import_work_item(other.id, WorkKind::Task, None, &remote(1), None).unwrap();
+        // O vínculo de um projeto removido não prende o externo.
+        mgr.remove_project(other.id).unwrap();
+        assert!(mgr.work_overview().unwrap().links.is_empty());
+        mgr.set_work_external(project, item.id, Some(link)).unwrap();
+    }
+
+    #[test]
+    fn trazer_corta_o_que_passa_do_teto_e_sem_endereco_vale_o_id_no_projeto() {
+        let (mgr, _dir, item, _) = running();
+        let mut source = remote(2);
+        source.title = "é".repeat(MAX_TITLE);
+        source.body = Some("ã".repeat(MAX_DESCRIPTION));
+        source.url = String::new();
+        let brought = mgr.import_work_item(item.project_id, WorkKind::Epic, None, &source, None).unwrap();
+        assert!(brought.fields.title.len() <= MAX_TITLE && brought.fields.title.ends_with('…'));
+        assert!(brought.fields.description.len() <= MAX_DESCRIPTION && brought.fields.description.ends_with('…'));
+        assert!(matches!(mgr.import_work_item(item.project_id, WorkKind::Epic, None, &source, None), Err(ManagerError::Conflict(_))));
+        let mut another = source.clone();
+        another.id = "3".into();
+        mgr.import_work_item(item.project_id, WorkKind::Epic, None, &another, None).unwrap();
+    }
+
+    #[test]
+    fn politica_confere_os_tipos_trazidos_e_le_a_gravada_sem_eles() {
+        let (mgr, _dir, item, _) = running();
+        let project = item.project_id;
+        let old = r#"[{"provider":"github","mode":"manual","direction":"both","authority":"local","states":{"open":"open"}}]"#;
+        mgr.inner.store.write_work(|conn| {
+            conn.execute("INSERT INTO work_sync_policies VALUES (?1,?2)", rusqlite::params![project.to_string(), old])
+                .map_err(anyhow::Error::from)?;
+            Ok(())
+        }).unwrap();
+        let policies = mgr.work_policies(project).unwrap();
+        assert!(policies[0].import.is_empty());
+        let save = |keys: Vec<String>| {
+            let mut policies = policies.clone();
+            policies[0].import = keys.into_iter().map(|k| (k, WorkKind::Task)).collect();
+            mgr.set_work_policies(project, policies)
+        };
+        for bad in [vec![" ".into()], vec!["a\nb".into()], vec!["x".repeat(129)], (0..51).map(|n| n.to_string()).collect()] {
+            assert!(matches!(save(bad), Err(ManagerError::Invalid(_))));
+        }
+        save(vec!["User Story".into(), "é".repeat(128)]).unwrap();
+        assert_eq!(mgr.work_policies(project).unwrap()[0].import.get("User Story"), Some(&WorkKind::Task));
+    }
+
     #[test]
     fn execucao_que_nao_assentou_ocupa_o_item() {
         use TaskStatus::*;
@@ -690,5 +889,46 @@ mod tests {
             }
         }
         assert!(mgr.apply_remote_work_status(item.project_id, item.id, item.revision, WorkStatus::Open).is_ok());
+    }
+
+    #[test]
+    fn bloqueio_diz_o_motivo_e_feature_sem_tarefa_pendente_nao_recebe_execucao() {
+        let (mgr, _dir, item, mut execution) = running();
+        let project = item.project_id;
+        let blocked = |id| mgr.work_item(project, id).unwrap().blocked;
+        assert_eq!(blocked(item.id), Some(WorkBlock::Active));
+        execution.status = TaskStatus::Failed;
+        mgr.inner.store.save_task(&execution).unwrap();
+        assert_eq!(blocked(item.id), None);
+
+        let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project, kind,
+            WorkFields { title: title.into(), parent_id, dependencies, ..Default::default() }).unwrap();
+        let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+        assert_eq!(feature.blocked, Some(WorkBlock::NoPendingTasks));
+        let check = || mgr.check_work_execution(project, feature.id, mgr.work_item(project, feature.id).unwrap().revision, None);
+        assert!(matches!(check(), Err(ManagerError::Conflict(_))));
+        let first = new(WorkKind::Task, "Primeira", Some(feature.id), vec![]);
+        let second = new(WorkKind::Task, "Segunda", Some(feature.id), vec![first.id]);
+        assert_eq!((first.blocked, second.blocked, blocked(feature.id)), (None, Some(WorkBlock::Dependencies), None));
+        check().unwrap();
+        // O panorama e a lista dizem o mesmo, e o bloqueio não é gravado.
+        for items in [mgr.work_items(project).unwrap(), mgr.work_overview().unwrap().items] {
+            assert_eq!(items.iter().find(|i| i.id == second.id).unwrap().blocked, Some(WorkBlock::Dependencies));
+        }
+        assert_eq!(mgr.inner.store.read_work(|conn| db::get(conn, second.id)).unwrap().unwrap().blocked, None);
+
+        let prompt = mgr.work_prompt(project, feature.id, PromptLang::En).unwrap();
+        assert_eq!(prompt, format!("Feature\n\nTasks:\n- [Open] Primeira ({})\n- [Open] Segunda ({}) · depends on: Primeira", first.id, second.id));
+        assert!(mgr.work_prompt(project, feature.id, PromptLang::Pt).unwrap().contains("Segunda (") );
+
+        for id in [first.id, second.id] {
+            let done = mgr.transition_work_item(project, id, WorkAction::Accept, false).unwrap();
+            assert_eq!(done.blocked, Some(WorkBlock::Accepted));
+        }
+        assert_eq!(blocked(feature.id), Some(WorkBlock::InReview));
+        // Ajuste pedido sem tarefa nova: não há o que coordenar.
+        mgr.transition_work_item(project, feature.id, WorkAction::RequestChanges, false).unwrap();
+        assert_eq!(blocked(feature.id), Some(WorkBlock::NoPendingTasks));
+        assert!(check().is_err());
     }
 }

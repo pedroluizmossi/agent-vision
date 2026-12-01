@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { defaultTranslations, Streamdown } from "streamdown";
+import { defaultTranslations, Streamdown, type Components } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
@@ -12,13 +12,15 @@ const markdownLabels = Object.keys(defaultTranslations);
 
 /**
  * Markdown do app. `live`: o texto está chegando agora (anima só o que é novo, ver `lib/text-motion.ts`);
- * `caret`: mostra o cursor no fim enquanto `live`.
+ * `caret`: mostra o cursor no fim enquanto `live`. `components` troca como as tags aparecem (os work items); o
+ * objeto precisa ser estável, e o texto é lido como pronto, sem completar o Markdown que ficou aberto.
  */
-export function Markdown({ text, className, live = false, caret = false }: {
+export function Markdown({ text, className, live = false, caret = false, components }: {
   text: string;
   className?: string;
   live?: boolean;
   caret?: boolean;
+  components?: Components;
 }) {
   const { t } = useTranslation();
   const motion = useTextMotion();
@@ -32,6 +34,8 @@ export function Markdown({ text, className, live = false, caret = false }: {
     <Streamdown
       className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
+      mode={components ? "static" : undefined}
+      components={components}
       animated={animate ?? undefined}
       isAnimating={animate !== null || showCaret}
       caret={showCaret ? "block" : undefined}

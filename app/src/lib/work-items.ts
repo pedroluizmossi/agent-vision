@@ -1,9 +1,9 @@
-// Regras da janela Work Items, do board ao lado do quadro e do prompt montado a partir de um item,
+// Regras da janela Work Items, do painel da sprint e da Entrada do quadro e do prompt montado a partir de um item,
 // mais a preferência `av.workItems`. Os textos traduzidos chegam prontos em `labels`; nada aqui fala
 // com o daemon.
 import { useSyncExternalStore } from "react";
-import { isSettled, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
-import { PROVIDER_ID } from "./work-item-sources";
+import { isSettled, type IntegrationInfo, type IntegrationProvider, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
+import { PROVIDER_ID, parseItemLink, type ItemLink } from "./work-item-sources";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
@@ -24,11 +24,11 @@ export function groupWorkItems(items: readonly WorkItem[]): WorkItemGroup[] {
   return [...groups].map(([name, grouped]) => ({ name, items: grouped }));
 }
 
-// O board do Azure não informa a ordem das colunas pela CLI: a ordem segue o fluxo comum dos
-// processos (novo, em andamento, revisão, feito), e as colunas que nada reconhece ficam no meio.
+// Sem a ordem das colunas da fonte, vale o fluxo comum dos processos (novo, em andamento, revisão,
+// feito), e as colunas que nada reconhece ficam no meio.
 const STAGES: readonly RegExp[] = [
-  /new|to ?do|proposed|backlog|novo|a fazer|pendente|design/i,
-  /active|doing|progress|committed|develop|andamento|fazendo|ativo|approved/i,
+  /new|to ?do|proposed|backlog|prioriz|novo|a fazer|pendente|design/i,
+  /active|doing|progress|committed|develop|desenvolv|andamento|fazendo|ativo|approved/i,
   /review|resolved|test|qa|homolog|valida|revis|ready|pronto/i,
   /done|closed|complete|conclu|fechad|finaliz|removed/i,
 ];
@@ -38,16 +38,23 @@ const stageOf = (name: string) => {
   return stage === -1 ? 1.5 : stage;
 };
 
-/** Colunas na ordem do fluxo; empates mantêm a ordem em que apareceram. */
-export function orderColumns(groups: readonly WorkItemGroup[]): WorkItemGroup[] {
+/**
+ * Colunas na ordem da fonte (`order`), com as vazias, e no fim as que ela não listou. Sem essa ordem,
+ * seguem o fluxo; empates mantêm a ordem em que apareceram.
+ */
+export function orderColumns(groups: readonly WorkItemGroup[], order: readonly string[] = []): WorkItemGroup[] {
+  if (order.length > 0) {
+    const byName = new Map(groups.map((group) => [group.name, group]));
+    return [
+      ...[...new Set(order)].map((name) => byName.get(name) ?? { name, items: [] }),
+      ...orderColumns(groups.filter((group) => !order.includes(group.name))),
+    ];
+  }
   return groups
     .map((group, index) => ({ group, index, stage: group.name ? stageOf(group.name) : 4 }))
     .sort((a, b) => a.stage - b.stage || a.index - b.index)
     .map(({ group }) => group);
 }
-
-/** Identifica o item nos atributos `data-work-item` e `data-source` dos cartões. */
-export const sourceKey = (provider: string, id: string) => `${provider}:${id}`;
 
 /** O que as tarefas de um item dizem, para o selo da lista. */
 export interface SourceTasksSummary {
@@ -140,6 +147,49 @@ export function otherSourceLinks(prompt: string, linkedUrl: string | null): stri
   return [...new Set(found)].filter((url) => url !== linkedUrl);
 }
 
+/** Quantos itens de referência uma tarefa guarda (o mesmo do daemon). */
+export const MAX_RELATED = 10;
+
+/** Um item citado nas instruções; sem `link`, o endereço é de uma fonte que o app não sabe ler. */
+export interface CitedItem {
+  url: string;
+  label: string;
+  link: ItemLink | null;
+}
+
+/**
+ * Itens citados nas instruções que não estão em `linked`, na ordem do texto: qualquer link reconhecido e as
+ * linhas de origem. O bloco do item vinculado fica de fora, porque os comentários dele citam outros itens.
+ */
+export function citedItems(prompt: string, linked: readonly WorkItemRef[], block: string | null): CitedItem[] {
+  const key = (url: string) => {
+    const link = parseItemLink(url);
+    return link ? `${link.provider} ${link.home} ${link.id}` : url;
+  };
+  const seen = new Set(linked.map((ref) => key(ref.url)));
+  const text = block ? prompt.split(block).join("\n") : prompt;
+  const sourceLines = new Set(otherSourceLinks(text, null));
+  const out: CitedItem[] = [];
+  for (const [match] of text.matchAll(/https?:\/\/[^\s<>"'\x60)\]]+/g)) {
+    const url = sourceLines.has(match) ? match : match.replace(/[.,;:!?*_]+$/, "");
+    const link = parseItemLink(url);
+    if ((!link && !sourceLines.has(url)) || seen.has(key(url))) continue;
+    seen.add(key(url));
+    out.push({ url, link, label: link ? `#${link.id}` : itemLabelFromUrl(url) });
+  }
+  return out;
+}
+
+/**
+ * A fonte `provider` é a mesma nos dois projetos: o mesmo repositório ou board. Sem endereço (uma fonte
+ * de plugin sem página) não há como saber, e conta como outra.
+ */
+export function sameSource(provider: IntegrationProvider, before: readonly IntegrationInfo[], after: readonly IntegrationInfo[]): boolean {
+  const url = (sources: readonly IntegrationInfo[]) => sources.find((source) => source.provider === provider)?.url;
+  const from = url(before);
+  return !!from && from === url(after);
+}
+
 /** `#183022` a partir do link de um work item ou issue; o próprio link se não reconhecer. */
 export const itemLabelFromUrl = (url: string) => {
   const id = /\/(?:_workitems\/edit|issues)\/(\d+)/.exec(url)?.[1];
@@ -193,7 +243,7 @@ export function readWorkItemsView(raw: unknown): WorkItemsView {
   };
 }
 
-// A janela e o board leem a mesma preferência; o cache acompanha o texto guardado, então um
+// A janela e o quadro leem a mesma preferência; o cache acompanha o texto guardado, então um
 // `localStorage` limpo (ou mudado em outra aba) volta a valer.
 let cachedRaw: string | null | undefined;
 let cachedView: WorkItemsView = DEFAULT_WORK_ITEMS_VIEW;
@@ -242,13 +292,13 @@ function subscribeView(listener: () => void) {
   };
 }
 
-/** Os filtros da janela Work Items, que o board ao lado do quadro também segue. */
+/** Os filtros da janela Work Items, que a Entrada e o painel da sprint também seguem. */
 export function useWorkItemsView() {
   const view = useSyncExternalStore(subscribeView, snapshot, snapshot);
   return [view, updateWorkItemsView] as const;
 }
 
-/** Item escolhido em outra tela (o board ao lado do quadro) para abrir na janela Work Items. */
+/** Item escolhido em outra tela (a Entrada ou o painel da sprint) para abrir na janela Work Items. */
 export interface WorkItemSelection {
   projectId: string;
   provider: string;

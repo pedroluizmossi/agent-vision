@@ -67,6 +67,9 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
     if let Some(source) = &task.spec.source {
         meta.push(format!("- **Origem:** [{}]({})", source.title, source.url));
     }
+    for item in &task.spec.related {
+        meta.push(format!("- **Referência:** [{}]({})", item.title, item.url));
+    }
     let _ = writeln!(out, "{}\n", meta.join("\n"));
 
     // Tarefas antigas não gravaram a instrução inicial como evento.

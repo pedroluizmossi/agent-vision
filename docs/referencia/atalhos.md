@@ -48,10 +48,10 @@ Escopo `board`. Valem na tela do quadro (`#/board`).
 
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
-| Próximo cartão da coluna | `J` ou `↓` | No quadro | - | não | `board.down` |
-| Cartão anterior da coluna | `K` ou `↑` | No quadro | - | não | `board.up` |
-| Coluna à esquerda | `H` ou `←` | No quadro | - | não | `board.left` |
-| Coluna à direita | `L` ou `→` | No quadro | - | não | `board.right` |
+| Próxima execução da lista | `J` ou `↓` | No quadro | - | não | `board.down` |
+| Execução anterior da lista | `K` ou `↑` | No quadro | - | não | `board.up` |
+| Grupo de execuções anterior | `H` ou `←` | No quadro | - | não | `board.left` |
+| Próximo grupo de execuções | `L` ou `→` | No quadro | - | não | `board.right` |
 | Abrir a tarefa em foco | `Enter` | No quadro | - | não | `board.open` |
 | Marcar ou desmarcar a tarefa em foco | `X` | No quadro | - | não | `board.select` |
 | Limpar o foco e a seleção | `Esc` | No quadro | - | não | `board.clear` |

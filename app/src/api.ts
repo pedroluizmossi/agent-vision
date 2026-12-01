@@ -24,6 +24,7 @@ import type {
   PlannedWorkFields as CorePlannedWorkFields,
   PlannedWorkItem,
   PlannedWorkKind,
+  PlannedWorkLink,
   PlannedWorkOverview,
   PlannedWorkStatus,
   PlannedWorkAction,
@@ -147,6 +148,7 @@ import type {
   UsageRowSource,
   WaitReason,
   WorkItem,
+  WorkItemAttachment,
   WorkItemComment,
   WorkItemRef,
   WorkItemRelative,
@@ -160,6 +162,8 @@ export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
+import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
+export type { HealthGroup, HealthNumbers, ProjectHealth };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
@@ -293,6 +297,7 @@ export type {
   UsageRowSource,
   WaitReason,
   WorkItem,
+  WorkItemAttachment,
   WorkItemComment,
   WorkItemRef,
   WorkItemRelative,
@@ -309,7 +314,7 @@ export type {
 export type TaskSpecInput = Pick<TaskSpec, "agent" | "prompt" | "cwd"> & Partial<TaskSpec>;
 export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string };
 
-export type { PlannedWorkItem, PlannedWorkOverview, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
+export type { PlannedWorkItem, PlannedWorkOverview, PlannedWorkLink, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
 export interface PlannedWorkChildInput {
   kind: "feature" | "task";
   title: string;
@@ -1129,6 +1134,16 @@ async function attachmentBlob(id: string, name: string): Promise<Blob> {
   return resp.blob();
 }
 
+/** Uma imagem do item que precisa do login da fonte (`GET /projects/{id}/work-items/{item}/image`). */
+async function workItemImage(projectId: string, provider: IntegrationProvider, id: string, url: string): Promise<Blob> {
+  const query = new URLSearchParams({ provider, url });
+  const resp = await fetch(`${base()}/projects/${projectId}/work-items/${encodeURIComponent(id)}/image?${query}`, {
+    headers: await authHeaders(),
+  });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
 async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
@@ -1155,6 +1170,11 @@ export interface DirListing {
   path: string;
   parent: string | null;
   dirs: { name: string; path: string }[];
+}
+
+/** Item da lista de uma fonte, com o nível em que ele entra no planejamento do projeto. */
+export interface ListedWorkItem extends WorkItem {
+  plan_kind?: PlannedWorkKind;
 }
 
 export const api = {
@@ -1379,6 +1399,17 @@ export const api = {
   codeIndexAssistant: () => request<{ preset: Preset; cwd: string }>("/code-index/assistant", { method: "POST" }),
   projectCodeIndex: (id: string, refresh = false) =>
     request<ProjectCodeIndex>(`/projects/${id}/code-index${refresh ? "?refresh=true" : ""}`),
+  /** Vincula a tarefa a um item; o título e o endereço vêm da fonte. */
+  setTaskSource: (id: string, provider: IntegrationProvider, item: string) =>
+    request<Task>(`/tasks/${id}/source`, { method: "PUT", body: JSON.stringify({ provider, id: item }) }),
+  clearTaskSource: (id: string) => request<Task>(`/tasks/${id}/source`, { method: "DELETE" }),
+  addTaskRelated: (id: string, provider: IntegrationProvider, item: string) =>
+    request<Task>(`/tasks/${id}/related`, { method: "POST", body: JSON.stringify({ provider, id: item }) }),
+  removeTaskRelated: (id: string, provider: IntegrationProvider, item: string) =>
+    request<Task>(`/tasks/${id}/related?${new URLSearchParams({ provider, id: item })}`, { method: "DELETE" }),
+  /** Conclui ou reabre, sem mudar o estado; rodando, vale quando o turno acabar. */
+  closeTask: (id: string, closed: boolean) =>
+    request<Task>(`/tasks/${id}/close`, { method: "POST", body: JSON.stringify({ closed }) }),
   /** Comenta na issue/work item de onde a tarefa saiu. */
   commentOnSource: (id: string, body: string) =>
     request<{ ok: boolean; url: string }>(`/tasks/${id}/source/comment`, { method: "POST", body: JSON.stringify({ body }) }),
@@ -1425,6 +1456,12 @@ export const api = {
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),
+  /** O prompt com que o item é executado, com os rótulos no idioma pedido. */
+  plannedWorkPrompt: (projectId: string, id: string, lang: "en" | "pt") =>
+    request<{ prompt: string }>(`/projects/${projectId}/work/${id}/prompt?lang=${lang}`),
+  /** Saúde do projeto em `days` dias, com o período anterior de mesmo tamanho. */
+  projectHealth: (id: string, days: number, cost: "equivalent" | "spent") =>
+    request<ProjectHealth>(`/projects/${id}/health?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&cost=${cost}`),
   createPlannedWork: (projectId: string, body: PlannedWorkFields & { kind: PlannedWorkKind }) =>
     request<PlannedWorkItem>(`/projects/${projectId}/work`, { method: "POST", body: JSON.stringify(body) }),
   updatePlannedWork: (projectId: string, id: string, body: PlannedWorkFields) =>
@@ -1435,6 +1472,14 @@ export const api = {
     request<PlannedWorkPolicy[]>(`/projects/${projectId}/work/policies`),
   savePlannedWorkPolicies: (projectId: string, policies: PlannedWorkPolicy[]) =>
     request<PlannedWorkPolicy[]>(`/projects/${projectId}/work/policies`, { method: "PUT", body: JSON.stringify(policies) }),
+  /** Cria o item já vinculado ao externo, numa operação só; 409 se o externo já está vinculado a outro item. */
+  importPlannedWork: (
+    projectId: string,
+    body: { provider: IntegrationProvider; item: string; kind: PlannedWorkKind; parent_id?: string | null },
+  ) => request<PlannedWorkItem>(`/projects/${projectId}/work/import`, { method: "POST", body: JSON.stringify(body) }),
+  /** Colunas do board da fonte, na ordem dela; vazio quando a fonte não informa. */
+  workItemColumns: (projectId: string, provider: IntegrationProvider) =>
+    request<string[]>(`/projects/${projectId}/work-item-columns?provider=${encodeURIComponent(provider)}`),
   plannedWorkExternalLink: (projectId: string, id: string) =>
     request<PlannedWorkExternalLink | null>(`/projects/${projectId}/work/${id}/external`),
   linkPlannedWorkExternal: (projectId: string, id: string, body: { provider: IntegrationProvider; item: string }) =>
@@ -1453,10 +1498,11 @@ export const api = {
   ) => {
     const params = new URLSearchParams({ provider, q });
     for (const [key, value] of Object.entries(filters)) if (value !== undefined) params.set(key, String(value));
-    return request<WorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
+    return request<ListedWorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
   },
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
+  workItemImage,
   /** Estados para os quais o item pode ir, com o atual marcado. */
   workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItemState[]>(

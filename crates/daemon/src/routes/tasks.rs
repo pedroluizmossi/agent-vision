@@ -33,6 +33,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
         .route("/api/tasks/{id}/meta", put(set_meta))
+        .route("/api/tasks/{id}/close", post(close_task))
         .route("/api/tasks/{id}/promote", post(promote_chat))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
@@ -307,6 +308,16 @@ struct AnnotateBody {
     labels: Option<Vec<String>>,
     /// Nome da tarefa; vazio volta a usar a primeira linha do pedido.
     title: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CloseBody {
+    closed: bool,
+}
+
+/// Conclui (`closed: true`) ou reabre a tarefa, sem mudar o estado dela.
+async fn close_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<CloseBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_closed(id, body.closed)).await)
 }
 
 /// Transforma um chat do painel numa tarefa comum (aparece no quadro e nas listas).

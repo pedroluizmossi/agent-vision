@@ -10,12 +10,12 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
-import { ExternalLinkIcon, Settings2Icon } from "lucide-react";
-import { api, type PlannedWorkItem, type PlannedWorkPolicy, type PlannedWorkStatus, type PlannedWorkSyncDirection } from "@/api";
-import { useProjectIntegrations } from "@/lib/daemon";
+import { ExternalLinkIcon, PlusIcon, Settings2Icon, XIcon } from "lucide-react";
+import { api, type PlannedWorkItem, type PlannedWorkKind, type PlannedWorkPolicy, type PlannedWorkStatus, type PlannedWorkSyncDirection } from "@/api";
+import { useProjectIntegrations, useProjects } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
-import { invalidatePlannedWork } from "@/lib/planned-work";
+import { invalidatePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { itemNumber, sourceName } from "@/lib/work-item-sources";
 
 const STATUSES: PlannedWorkStatus[] = ["open", "in_progress", "waiting", "in_review", "accepted"];
@@ -28,11 +28,13 @@ function usePolicies(projectId: string, enabled = true) {
   return useQuery({ queryKey: policiesKey(projectId), queryFn: () => api.plannedWorkPolicies(projectId), enabled });
 }
 
-export function PlannedWorkPolicies({ projectId }: { projectId: string }) {
+/** Políticas de sincronização do projeto; sem `projectId` (todos os projetos), o diálogo deixa escolher. */
+export function PlannedWorkPolicies({ projectId }: { projectId?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const policies = usePolicies(projectId, open);
-  const integrations = useProjectIntegrations(open ? projectId : undefined);
+  const projects = useProjects().data ?? [];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const project = projectId ?? chosen ?? (projects.length === 1 ? projects[0].id : null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger><Settings2Icon aria-hidden /> {t("plannedWork.external.policies")}</DialogTrigger>
@@ -42,20 +44,78 @@ export function PlannedWorkPolicies({ projectId }: { projectId: string }) {
         {open && (
           <>
             <p className="text-muted-fg text-sm">{t("plannedWork.external.policyHint")}</p>
-            {(policies.isPending || integrations.isPending) && <p role="status" className="text-muted-fg text-sm">{t("plannedWork.external.loading")}</p>}
-            {policies.isError && <p role="alert" className="text-failed text-sm">{policies.error.message}</p>}
-            {integrations.isError && <p role="alert" className="text-failed text-sm">{integrations.error.message}</p>}
-            {policies.data && integrations.data && (
-              <PolicySettings projectId={projectId} policies={policies.data} providers={
-                [...new Set([...integrations.data.map((source) => source.provider), ...policies.data.map((policy) => policy.provider)])]
-                  .map((provider) => ({ value: provider, label: sourceName(t, provider, integrations.data.find((source) => source.provider === provider)) }))
-              } />
+            {!projectId && (
+              <ChoiceField label={t("plannedWork.external.project")} value={project} onChange={setChosen}
+                placeholder={t("work.new.chooseProject")} options={projects.map(({ id, name }) => ({ value: id, label: name }))} />
             )}
+            {project && <ProjectPolicies key={project} projectId={project} />}
           </>
         )}
         <DialogClose className="self-end">{t("plannedWork.external.close")}</DialogClose>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ProjectPolicies({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
+  const policies = usePolicies(projectId);
+  const integrations = useProjectIntegrations(projectId);
+  return (
+    <>
+      {(policies.isPending || integrations.isPending) && <p role="status" className="text-muted-fg text-sm">{t("plannedWork.external.loading")}</p>}
+      {policies.isError && <p role="alert" className="text-failed text-sm">{policies.error.message}</p>}
+      {integrations.isError && <p role="alert" className="text-failed text-sm">{integrations.error.message}</p>}
+      {policies.data && integrations.data && (
+        <PolicySettings projectId={projectId} policies={policies.data} providers={
+          [...new Set([...integrations.data.map((source) => source.provider), ...policies.data.map((policy) => policy.provider)])]
+            .map((provider) => ({ value: provider, label: sourceName(t, provider, integrations.data.find((source) => source.provider === provider)) }))
+        } />
+      )}
+    </>
+  );
+}
+
+interface ImportRow {
+  key: number;
+  type: string;
+  kind: PlannedWorkKind;
+}
+
+const importRows = (policy: PlannedWorkPolicy): ImportRow[] =>
+  Object.entries(policy.import ?? {}).map(([type, kind], key) => ({ key, type, kind }));
+
+/** Tipo da fonte → nível em que ele é trazido da Entrada. Lista vazia: vale o padrão do app. */
+function ImportMapping({ rows, onChange }: { rows: ImportRow[]; onChange: (rows: ImportRow[]) => void }) {
+  const { t } = useTranslation();
+  const set = (key: number, patch: Partial<ImportRow>) => onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend className="text-sm font-semibold">{t("plannedWork.external.import")}</legend>
+      <p className="text-muted-fg text-xs">{t("plannedWork.external.importHint")}</p>
+      {rows.map((row, i) => (
+        <div key={row.key} className="flex min-w-0 items-end gap-2">
+          <Field className="min-w-0 flex-1">
+            <FieldLabel>{t("plannedWork.external.importType", { number: i + 1 })}</FieldLabel>
+            <Input value={row.type} onValueChange={(type) => set(row.key, { type })} placeholder="User Story" />
+          </Field>
+          <div className="min-w-0 flex-1">
+            <ChoiceField label={t("plannedWork.external.importKind", { number: i + 1 })} value={row.kind}
+              options={WORK_KINDS.map((value) => ({ value, label: t(`plannedWork.kind.${value}`) }))}
+              onChange={(kind) => set(row.key, { kind })} />
+          </div>
+          <Button data-variant="ghost" aria-label={t("plannedWork.external.importRemove", { type: row.type || i + 1 })}
+            onClick={() => onChange(rows.filter(({ key }) => key !== row.key))}>
+            <XIcon aria-hidden className="size-4" />
+          </Button>
+        </div>
+      ))}
+      <Button className="self-start" onClick={() => onChange([
+        ...rows, { key: Math.max(-1, ...rows.map(({ key }) => key)) + 1, type: "", kind: "task" },
+      ])}>
+        <PlusIcon aria-hidden /> {t("plannedWork.external.importAdd")}
+      </Button>
+    </fieldset>
   );
 }
 
@@ -81,6 +141,7 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: PlannedW
   const { t } = useTranslation();
   const client = useQueryClient();
   const [draft, setDraft] = useState(policy);
+  const [imports, setImports] = useState(() => importRows(policy));
   const key = policiesKey(projectId);
   const save = useMutation({
     mutationFn: (next: PlannedWorkPolicy) => api.savePlannedWorkPolicies(projectId, [
@@ -88,8 +149,13 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: PlannedW
     ]),
     onSuccess: (policies) => {
       client.setQueryData(key, policies);
+      // O nível em que cada item entra vem na lista.
+      void client.invalidateQueries({ queryKey: ["work-items", projectId] });
       const saved = policies.find(({ provider }) => provider === policy.provider);
-      if (saved) setDraft(saved);
+      if (saved) {
+        setDraft(saved);
+        setImports(importRows(saved));
+      }
       toast.success(t("plannedWork.external.policySaved"));
     },
   });
@@ -102,7 +168,8 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: PlannedW
         const remote = draft.states[status]?.trim();
         if (remote) states[status] = remote;
       }
-      save.mutate({ ...draft, states });
+      const types = imports.flatMap(({ type, kind }) => (type.trim() ? [[type.trim(), kind] as const] : []));
+      save.mutate({ ...draft, states, import: types.length ? Object.fromEntries(types) : undefined });
     }}>
       <ChoiceField label={t("plannedWork.external.mode")} value={draft.mode}
         options={MODES.map((value) => ({ value, label: t(`plannedWork.external.mode.${value}`) }))}
@@ -125,6 +192,7 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: PlannedW
           </Field>
         ))}
       </fieldset>
+      <ImportMapping rows={imports} onChange={setImports} />
       {save.isError && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
       <Button type="submit" data-variant="solid" className="self-end" disabled={save.isPending}
         data-agent-confirm={draft.mode === "automatic" ? t("plannedWork.external.enableConfirm") : undefined}>
@@ -134,12 +202,13 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: PlannedW
   );
 }
 
-function ChoiceField<T extends string>({ label, value, options, onChange, disabled }: {
+function ChoiceField<T extends string>({ label, value, options, onChange, disabled, placeholder }: {
   label: string;
   value: T | null;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  placeholder?: string;
 }) {
   return (
     <Field>
@@ -147,7 +216,7 @@ function ChoiceField<T extends string>({ label, value, options, onChange, disabl
       <Select value={value} items={options} disabled={disabled} onValueChange={(next) => {
         if (next !== null) onChange(next);
       }}>
-        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+        <SelectTrigger className="w-full"><SelectValue placeholder={placeholder} /></SelectTrigger>
         <SelectContent>
           {options.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
         </SelectContent>
@@ -243,7 +312,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
         </>
       ) : link.isSuccess && (
         integrations.data?.length ? (
-          <form className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={(event) => {
+          <form className="flex flex-col gap-2" onSubmit={(event) => {
             event.preventDefault();
             if (provider && remoteId.trim() && !action.isPending) action.mutate("link");
           }}>
@@ -255,7 +324,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
             </Field>
             <Button type="submit" data-agent-confirm={t("plannedWork.external.linkConfirm", { id: remoteId })}
               disabled={!remoteId.trim() || action.isPending}>{t("plannedWork.external.link")}</Button>
-            <FieldDescription className="sm:col-span-3">{t("plannedWork.external.linkHint")}</FieldDescription>
+            <FieldDescription>{t("plannedWork.external.linkHint")}</FieldDescription>
           </form>
         ) : <p className="text-muted-fg text-sm">{t(integrations.isPending ? "plannedWork.external.loading" : "plannedWork.external.noProviders")}</p>
       )}

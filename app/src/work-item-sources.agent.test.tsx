@@ -105,14 +105,15 @@ test("a fonte de um plugin aparece com o nome do daemon, número igual ao id e s
   expect(view.getByRole("article").closest("[data-brand]")?.getAttribute("data-brand")).toBe("other");
 });
 
-test("o board ao lado do quadro mostra a fonte do plugin sem chave crua", async () => {
+test("o painel da sprint do quadro mostra a fonte do plugin sem chave crua", async () => {
   localStorage.setItem("av.workItems", JSON.stringify({ projectId: "p1", provider: "jira", mine: false, sprint: false }));
   localStorage.setItem(
     "av.layout.windows",
     JSON.stringify({ v: 1, windows: {}, visible: { left: "projects", right: null, bottom: null }, floating: [] }),
   );
-  localStorage.setItem("av.board", JSON.stringify({ items: true }));
-  renderApp("/board/p1");
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", boardSprint: true }));
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [], executions: [], links: [] });
+  renderApp("/board/p1?view=work");
   const board = await screen.findByRole("region", { name: "Itens de Jira" });
   expect(await within(board).findByText("Tela branca no login")).toBeTruthy();
   expect(board.getAttribute("data-brand")).toBe("other");

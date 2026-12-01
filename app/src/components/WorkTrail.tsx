@@ -1,9 +1,10 @@
-// O item planejado (épico › feature › tarefa) junto das execuções, fora da tela do backlog.
+// O item planejado (épico › feature › tarefa) junto das execuções, fora do Plano.
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { BoxIcon, BoxesIcon, ChevronRightIcon, SquareCheckIcon, type LucideIcon } from "lucide-react";
 import type { PlannedWorkItem, PlannedWorkKind, PlannedWorkStatus, Task } from "@/api";
+import type { BoardViewId } from "@/lib/board-view-search";
 import { cx } from "@/lib/cx";
 import { cardWork, trimTrail, useWorkIndex, workOf, workPath } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
@@ -23,13 +24,18 @@ export const WORK_STATUS_TEXT: Record<PlannedWorkStatus, string> = {
   accepted: "text-completed",
 };
 
-/** Abre o item no backlog do projeto, já escolhido. */
-export function WorkLink({ item, className, children }: { item: PlannedWorkItem; className?: string; children: ReactNode }) {
+/** Abre o item no quadro do projeto, já no detalhe. */
+export function WorkLink({ item, view = "plan", className, children }: {
+  item: PlannedWorkItem;
+  view?: BoardViewId;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <Link
-      to="/projects/$projectId/backlog"
+      to="/board/$projectId"
       params={{ projectId: item.project_id }}
-      search={(s) => ({ ...s, item: item.id })}
+      search={(s) => ({ ...s, view, item: item.id })}
       className={className}
     >
       {children}

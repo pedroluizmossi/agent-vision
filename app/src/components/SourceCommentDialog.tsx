@@ -13,12 +13,14 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { MessageSquareReplyIcon, SendIcon } from "lucide-react";
 import { AGENT_LABEL, api, type Task } from "@/api";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
-import { sourceCommentLabel } from "@/lib/work-item-sources";
+import { commentFormat, sourceCommentLabel } from "@/lib/work-item-sources";
+import { WorkItemMarkdown } from "./WorkItemMarkdown";
 
 /** Texto inicial do comentário: o resultado da tarefa, para o usuário revisar antes de enviar. */
 export function defaultComment(task: Task, t: TFunction, mode: CostDisplay = "equivalent"): string {
@@ -46,6 +48,7 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
   const dialog = controller ?? own;
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const source = task.source!;
   const send = async () => {
@@ -64,6 +67,7 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
   return (
     <Dialog controller={dialog} onOpenChange={(next) => {
       if (next) {
+        setPreview(false);
         setBody(defaultComment(task, t, costMode));
         setError(null);
       }
@@ -87,7 +91,25 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
           </div>
           <Field invalid={error != null}>
             <FieldLabel>{t("sourceComment.body")}</FieldLabel>
-            <Textarea rows={8} value={body} onValueChange={setBody} submitShortcut="mod+enter" required />
+            <SegmentedControl aria-label={t("sourceComment.mode")} value={preview ? "preview" : "edit"}
+              onValueChange={(value) => value && setPreview(value === "preview")} className="self-start text-xs">
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="edit">{t("sourceComment.edit")}</SegmentedControlItem>
+              <SegmentedControlItem value="preview">{t("sourceComment.preview")}</SegmentedControlItem>
+            </SegmentedControl>
+            {preview ? (
+              <div role="region" aria-label={t("sourceComment.preview")} tabIndex={0}
+                className="border-line max-h-96 min-h-40 overflow-y-auto rounded-lg border px-3 py-2 text-sm">
+                {commentFormat(source.provider) === "markdown"
+                  ? <WorkItemMarkdown text={body} />
+                  : <p className="whitespace-pre-wrap wrap-anywhere">{body}</p>}
+              </div>
+            ) : (
+              <Textarea rows={8} value={body} onValueChange={setBody} submitShortcut="mod+enter" required />
+            )}
+            {preview && commentFormat(source.provider) === "plain" && (
+              <FieldDescription>{t("sourceComment.plainHint")}</FieldDescription>
+            )}
             {error !== null
               ? <FieldError match>{error || t("sourceComment.error")}</FieldError>
               : <FieldDescription>{t("sourceComment.hint")}</FieldDescription>}

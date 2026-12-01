@@ -6,7 +6,7 @@ import { BULK_ACTIONS, bulkTargets, type BulkAction } from "@/lib/bulk";
 import { cx } from "@/lib/cx";
 import { useBulkActions } from "@/lib/task-actions";
 import { BulkMessage } from "./BulkMessage";
-import type { Selection } from "./board-view";
+import type { Selection } from "./list-view";
 
 const BULK_ICON: Record<BulkAction, typeof SquareIcon> = {
   cancel: SquareIcon,
@@ -41,7 +41,7 @@ export function BulkBar({ selection }: { selection: Selection }) {
   return (
     <Toolbar
       aria-label={t("board.bulk.label")}
-      className="border-line bg-bg flex flex-wrap items-center gap-2 border-t px-4 py-2 md:px-8"
+      className="border-line bg-bg flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-2 md:px-8"
     >
       <span role="status" className="me-auto text-sm font-medium tabular-nums">
         {t("board.bulk.selected", { count: selection.selected.size })}

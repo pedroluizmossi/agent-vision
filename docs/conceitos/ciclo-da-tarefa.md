@@ -318,7 +318,9 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 ## Campos do usuário
 
 `pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas), `meta`, `title`
-(nome dado pelo usuário) e `queue` (fila da conversa) são do usuário e podem mudar enquanto a tarefa roda.
+(nome dado pelo usuário), `queue` (fila da conversa), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem) e `closed_at` (concluída pelo
+usuário) são do usuário e podem mudar enquanto a tarefa roda. `closed_at` não muda o estado: pedido durante o
+trabalho, vale se ele acabar em `completed`; um turno novo o limpa.
 
 `meta` é um mapa pequeno de textos para quem automatiza (um cliente da API, um plugin): até 20 chaves, cada
 chave com 1 a 64 bytes de `[a-z0-9._-]` e um ponto que separa o namespace do resto (`workflow.step`), cada

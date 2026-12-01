@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { Project, UsageRow } from "@/api";
 import {
-  NO_PROJECT, OTHER, axisTicks, change, dailyTotals, metricValue, periodDays, projectOf, rowsInPeriod, sumUsage, summarizeUsage,
+  NO_PROJECT, OTHER, axisTicks, change, dailyTotals, metricValue, periodDays, rowsInPeriod, sumUsage, summarizeUsage,
 } from "@/lib/usage";
+import { projectOf } from "@/lib/projects";
 import { usageRowDefaults } from "@/test/fixtures";
 
 const projects: Project[] = [
@@ -17,7 +18,7 @@ const row = (day: string, cwd: string, cost: number, extra: Partial<UsageRow> = 
 test("projeto mais específico ganha e pastas parecidas não contam", () => {
   expect(projectOf("/p/app/lib/src", projects)?.id).toBe("b");
   expect(projectOf("/p/app", projects)?.id).toBe("a");
-  expect(projectOf("/p/application", projects)).toBeNull();
+  expect(projectOf("/p/application", projects)).toBeUndefined();
 });
 
 test("dias do período terminam hoje, no fuso local", () => {

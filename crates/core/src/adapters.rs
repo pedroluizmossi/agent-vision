@@ -890,6 +890,7 @@ mod tests {
             autonomy: Autonomy::Edit,
             isolated: false,
             source: None,
+            related: Vec::new(),
             preset_id: None,
             instructions: None,
             delegates_to: None,

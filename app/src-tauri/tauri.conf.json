@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' data: http://127.0.0.1:7317 ws://127.0.0.1:7317 ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' data: http://127.0.0.1:7317 ws://127.0.0.1:7317 ipc: http://ipc.localhost"
     }
   },
   "bundle": {

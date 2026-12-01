@@ -18,13 +18,14 @@ import { cx } from "@/lib/cx";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
 import { isDelegatePlannedWork } from "@/lib/planned-work";
-import { isDelegateWorkItem, itemLabelFromUrl } from "@/lib/work-items";
+import { isDelegateWorkItem } from "@/lib/work-items";
 import type { UserSettings } from "@/lib/user-settings";
 import { SpecPreview } from "./SpecPreview";
 import { EstimateHint } from "./EstimateHint";
 import { LimitWarning } from "./UsageLimits";
 import { CreatePlannedWorkDialog } from "./PlannedWorkEditor";
 import { WorkItemPicker } from "./WorkItems";
+import { CitedItems } from "./delegate/CitedItems";
 import { useDelegateForm } from "./delegate/use-delegate-form";
 import { AgentSection } from "./delegate/AgentSection";
 import { CriteriaField } from "./delegate/CriteriaField";
@@ -133,14 +134,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               attachments={form.attachments}
               error={form.error}
             />
-            {!form.planned && form.otherItems.length > 0 && (
-              <p role="status" className="text-failed text-xs">
-                {t(fields.source ? "workItems.otherItems" : "workItems.unlinkedItems", {
-                  count: form.otherItems.length,
-                  items: form.otherItems.map(itemLabelFromUrl).join(", "),
-                })}
-              </p>
-            )}
+            {form.checkingSource && <p role="status" className="text-muted-fg text-xs">{t("workItems.checkingSource")}</p>}
+            {!form.planned && <CitedItems form={form} />}
             {form.duplicate && <DuplicateNotice duplicate={form.duplicate} onOpen={() => form.setOpen(false)} />}
             {form.conflict && <FolderNotice task={form.conflict} onOpen={() => form.setOpen(false)} />}
 

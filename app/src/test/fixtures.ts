@@ -31,6 +31,7 @@ export const workItemDefaults = {
   parent: null,
   children: [],
   comments: [],
+  attachments: [],
 } satisfies Partial<WorkItem>;
 
 /** Campos de `IntegrationInfo` que a maioria dos testes não usa. */

@@ -21,7 +21,7 @@ nenhum. A configuração fica no SQLite do daemon (tabela `settings`, chave `int
 
 ## Delegar a partir de um item
 
-Em **Delegar tarefa**, escolha um item aberto (busca pelo título, ou pelo número). Quando o projeto tem
+Em **Delegar tarefa**, escolha um item aberto (busca pelo título, pelo número, ou colando o link, inclusive o de um board). Quando o projeto tem
 as duas fontes, escolha antes entre GitHub e Azure DevOps.
 
 - As instruções são preenchidas com o título, a descrição, os comentários mais recentes e o link do item
@@ -30,14 +30,32 @@ as duas fontes, escolha antes entre GitHub e Azure DevOps.
   por ela herdam a mesma origem.
 - O conteúdo do item foi escrito por outras pessoas e vai para o prompt: vêm os 10 comentários mais
   recentes, cada um cortado em 4000 caracteres.
-- A tarefa se vincula a um item só. Escolher outro item troca o texto do anterior no mesmo lugar (se ele
+- A tarefa se vincula a um item, que recebe o comentário e conta nas listas, e guarda até 10 itens de
+  **referência**, que subtarefas não herdam. Escolher outro item troca o texto do anterior no mesmo lugar (se ele
   não foi editado); desvincular tira o texto do item; o vínculo volta ao reabrir o Delegar com o texto
   ainda no rascunho.
-- Se as instruções citarem um item que não é o vinculado (texto editado ou projeto trocado), o Delegar
-  avisa.
+- Trocar de projeto mantém o vínculo quando a fonte do item é a mesma no novo projeto: o mesmo repositório
+  ou o mesmo board (o board configurado do Azure DevOps vale para todos os projetos). Enquanto confere, o
+  Delegar não envia. Se a fonte for outra, não tiver página ou a conferência falhar, o vínculo é desfeito e
+  o texto fica. Trocar de novo durante a conferência também o desfaz.
+- Se as instruções citarem um item que não é o vinculado (texto editado ou vínculo desfeito ao trocar de
+  projeto), o Delegar avisa e oferece **Vincular**, ou **Adicionar como referência** se já houver um vinculado.
+  O texto não muda. Link de outra organização ou repositório é recusado.
 
 A lista traz até 50 itens. O daemon guarda cada lista por um minuto; as chamadas às CLIs têm 30 s de
 limite.
+
+## Trazer um item para o plano
+
+A **Entrada** do [quadro](../app/quadro.md) lista os itens abertos da fonte que ainda não estão no plano.
+Trazer é sempre um pedido seu: o daemon lê o item e cria o épico, a feature ou a tarefa com o mesmo título e
+descrição, já vinculado a ele. Nada é escrito na fonte, e critérios de aceite não são inventados.
+
+- Um item da fonte fica em um item do plano só, entre todos os projetos. Trazer ou vincular de novo é
+  recusado até o primeiro ser desvinculado.
+- O título passa a ser do plano: mudar um lado não muda o outro. O estado só é sincronizado pela política do
+  projeto, que começa manual ([Planejamento](../app/planejamento.md)).
+- Uma execução do item vinculado já leva a origem, e o resultado pode ser comentado nela.
 
 ## Janela Work items
 
@@ -97,7 +115,7 @@ adicionar ou remover um projeto invalida o cache. Rota: `GET /api/github/status`
 ## Por dentro
 
 As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration` (listar, ler,
-comentar, estados e mudar o estado). O provedor de um item é um id de texto (`github`, `azure_devops` ou o
+comentar, estados, mudar o estado e colunas do board). O provedor de um item é um id de texto (`github`, `azure_devops` ou o
 id de um plugin); as duas embutidas são variantes em `Provider`/`Source`, e as fontes de fora do core
 chegam pelo ponto de extensão `ExternalSources`, que o daemon preenche com as dos plugins. Abrir PRs ainda
 não existe. As rotas (`/api/integrations*`, `/api/projects/{id}/integrations`, `/work-items`) estão na

@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { Task, WorkItem } from "@/api";
-import { taskDefaults, workItemDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 import {
   DEFAULT_WORK_ITEMS_VIEW,
+  citedItems,
   groupWorkItems,
   isDelegateWorkItem,
   onWorkItemSelected,
@@ -13,6 +14,7 @@ import {
   otherSourceLinks,
   replaceWorkItemBlock,
   readWorkItemsView,
+  sameSource,
   summarizeSourceTasks,
   workItemPrompt,
 } from "./work-items";
@@ -139,6 +141,14 @@ test("as colunas do board seguem o fluxo: novo, em andamento, revisão, feito", 
     "Closed",
     "",
   ]);
+  expect(names(["Teste", "Em Desenvolvimento", "Priorizado"])).toEqual(["Priorizado", "Em Desenvolvimento", "Teste"]);
+});
+
+test("a ordem da fonte manda, com as colunas vazias, e as que ela não listou vão no fim", () => {
+  const groups = groupWorkItems(["Outra", "Teste", "Novo"].map((column, i) => item(String(i), { column })));
+  expect(orderColumns(groups, ["Teste", "Vazia", "Novo"]).map((g) => [g.name, g.items.length])).toEqual([
+    ["Teste", 1], ["Vazia", 0], ["Novo", 1], ["Outra", 1],
+  ]);
 });
 
 test("o bloco de outro item toma o lugar do anterior, e o texto do usuário fica onde estava", () => {
@@ -186,4 +196,25 @@ test("a escolha feita com a janela fechada sobrevive a um render descartado e é
   expect(seen).toEqual(["346", "347"]);
   expect(peekPendingWorkItem()).toBeNull();
   stop();
+});
+
+test("a fonte é a mesma só com o mesmo provedor e o mesmo endereço", () => {
+  const source = (provider: string, url: string) => ({ ...integrationInfoDefaults, provider, label: "", url, binary: "", available: true });
+  const board = source("azure_devops", "https://dev.azure.com/o/P/_workitems");
+  const repo = source("github", "https://github.com/d/r");
+  expect(sameSource("azure_devops", [repo, board], [board])).toBe(true);
+  expect(sameSource("github", [repo, board], [source("github", "https://github.com/d/outro"), board])).toBe(false);
+  expect(sameSource("azure_devops", [board], [])).toBe(false);
+  expect(sameSource("jira", [source("jira", "")], [source("jira", "")])).toBe(false);
+});
+
+test("acha os itens citados, de board ou do próprio item, menos os vinculados e os do bloco", () => {
+  const ref = (id: string) => ({ provider: "azure_devops", id, title: "", url: `https://dev.azure.com/acme/P/_workitems/edit/${id}` });
+  const block = "Título\n\nVeja https://dev.azure.com/acme/P/_workitems/edit/5\n\nOrigem: " + ref("2").url;
+  const prompt = "Ticket https://dev.azure.com/acme/P%20Q/_boards/board/t/T/Stories?workitem=1, e (https://github.com/d/r/issues/7).\n"
+    + "De novo https://acme.visualstudio.com/P/_workitems/edit/1\nOrigem: https://jira.example/browse/PROJ-1\nhttps://exemplo.com/x\n\n" + block;
+  expect(citedItems(prompt, [ref("2")], block).map((c) => [c.label, c.link?.provider ?? null])).toEqual([
+    ["#1", "azure_devops"], ["#7", "github"], ["https://jira.example/browse/PROJ-1", null],
+  ]);
+  expect(citedItems(prompt, [ref("1"), ref("2")], block).map((c) => c.label)).not.toContain("#1");
 });

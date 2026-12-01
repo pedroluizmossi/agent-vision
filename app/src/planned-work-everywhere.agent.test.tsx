@@ -60,6 +60,7 @@ beforeEach(() => {
   vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({
     items,
     executions: [{ execution_id: execution.id, item_id: indexTask.id }],
+    links: [],
   });
   vi.spyOn(api, "plannedWorkExternalLink").mockResolvedValue(null);
   vi.spyOn(api, "plannedWorkPolicies").mockResolvedValue([]);
@@ -78,7 +79,7 @@ function renderApp(path = "/") {
   return router;
 }
 
-test("a lateral mostra o backlog do projeto e abre o item escolhido no backlog", async () => {
+test("a lateral mostra o backlog do projeto e abre o item escolhido no Plano", async () => {
   const router = renderApp("/");
   // Aceitos saem da lateral por padrão; os quatro em aberto contam.
   const tree = await screen.findByRole("tree", { name: "Backlog de Meu app" });
@@ -88,8 +89,8 @@ test("a lateral mostra o backlog do projeto e abre o item escolhido no backlog",
   expect(within(tree).queryByText("Tokenizador")).toBeNull();
 
   fireEvent.click(within(tree).getByText("Índice invertido"));
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/projects/${project.id}/backlog`));
-  expect(router.state.location.search).toMatchObject({ item: "feature" });
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/board/${project.id}`));
+  expect(router.state.location.search).toMatchObject({ view: "plan", item: "feature" });
 });
 
 test("a lateral esconde o backlog com a opção desligada", async () => {
@@ -132,44 +133,29 @@ test("sem caminho quando a opção esconde", async () => {
   expect(screen.queryByRole("navigation", { name: "Item planejado" })).toBeNull();
 });
 
-test("o quadro alterna para o planejamento, com os itens nas colunas do estado e o nível escolhido", async () => {
-  renderApp("/board");
-  fireEvent.click(await screen.findByRole("radio", { name: "Planejamento" }));
-  const review = await screen.findByRole("region", { name: "Em revisão" });
-  expect(within(review).getByText("Ranking por relevância")).toBeTruthy();
-  const progress = screen.getByRole("region", { name: "Em andamento" });
-  expect(within(progress).getByText("Montar o índice")).toBeTruthy();
-  expect(within(progress).getByText("1 critério")).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: "Aceito" })).getByText("Tokenizador")).toBeTruthy();
-  // Os filtros de execução saem: não valem para itens planejados.
-  expect(screen.queryByRole("combobox", { name: "Agent" })).toBeNull();
-
-  fireEvent.click(screen.getByRole("radio", { name: "Features" }));
-  expect(await within(screen.getByRole("region", { name: "Em andamento" })).findByText("1/3 aceitos")).toBeTruthy();
-  expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ content: "planned", plannedKind: "feature" });
-});
-
 test("o cartão do quadro mostra a feature da execução", async () => {
-  renderApp("/board");
-  const card = await screen.findByRole("region", { name: "Rodando" });
+  renderApp("/board?view=executions");
+  const card = await screen.findByRole("rowgroup", { name: "Rodando" });
   expect(await within(card).findByText("Índice invertido")).toBeTruthy();
 });
 
-test("a paleta encontra itens planejados e abre o backlog no item", async () => {
+test("a paleta encontra itens planejados e abre o Plano no item", async () => {
   const router = renderApp("/");
   fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
   fireEvent.change(await screen.findByRole("combobox", { name: /comando/i }), { target: { value: "ranking" } });
   const option = await screen.findByRole("option", { name: /Ranking por relevância/ });
   fireEvent.click(option);
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/projects/${project.id}/backlog`));
-  expect(router.state.location.search).toMatchObject({ item: "review" });
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/board/${project.id}`));
+  expect(router.state.location.search).toMatchObject({ view: "plan", item: "review" });
 });
 
 test("a tela inicial lista o planejamento que espera revisão", async () => {
-  renderApp("/");
+  const router = renderApp("/");
   const block = await screen.findByRole("region", { name: "Planejamento esperando você" });
-  expect(await within(block).findByText("Ranking por relevância")).toBeTruthy();
+  const row = await within(block).findByText("Ranking por relevância");
   expect(within(block).queryByText("Montar o índice")).toBeNull();
+  fireEvent.click(row);
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ view: "work", item: "review" }));
 });
 
 test("a tela Uso soma o gasto por feature e troca o nível", async () => {

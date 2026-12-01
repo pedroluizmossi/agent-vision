@@ -35,6 +35,7 @@ cliente.
 | **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
+| **Painel da sprint no quadro** | Ligado, Desligado | Desligado | o board da fonte, só leitura, embaixo da visão Trabalho ([Quadro](../guias/app/quadro.md#painel-da-sprint)) |
 
 ## Aparência
 
@@ -102,6 +103,8 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
 | **Mensagens pendentes entre agents** | 1, 3, 7, 30 dias | 7 dias | até quantos dias atrás a visão geral procura mensagens entre agents que falharam ou não chegaram |
 | **Mostrar mensagens inferidas** | Ligado, Desligado | Ligado | na aba **Comunicação**, mensagens ligadas por texto e horário parecidos, sem a chave da CLI |
+| **Comentar no item ao encerrar** | Perguntar, Nunca | Perguntar | abre o comentário ao encerrar uma tarefa vinculada, se você ainda não comentou |
+| **Nome da tarefa pelo item vinculado** | Ligado, Desligado | Ligado | mostra o número e o título do item em vez do pedido |
 | **Item planejado na tela da tarefa** | Épico › feature › tarefa, Feature › tarefa, Esconder | Épico › feature › tarefa | o caminho do item planejado acima do título da execução ([Planejamento](../guias/app/planejamento.md)) |
 | **Feature nos cartões** | Ligado, Desligado | Ligado | os cartões do quadro e do Ao vivo mostram a feature da execução |
 | **Itens planejados na paleta** | Ligado, Desligado | Ligado | a paleta de comandos acha épicos, features e tarefas planejadas |
@@ -209,7 +212,7 @@ perderam (ver [`resync`](websocket.md#resync)).
 ## Outras preferências guardadas no navegador
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
-`av.layout.*` (tamanhos e janelas), `av.board`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
+`av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
 `av.projectHealth.period`, `av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace` e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

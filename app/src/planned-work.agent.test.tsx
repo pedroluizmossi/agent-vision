@@ -46,6 +46,15 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
+  const backlog = vi.spyOn(api, "plannedWork").mockResolvedValue([]);
+  vi.spyOn(api, "plannedWorkOverview").mockImplementation(async () => {
+    const items = await backlog(project.id);
+    return {
+      items,
+      executions: items.flatMap(({ id, execution_id }) => (execution_id ? [{ item_id: id, execution_id }] : [])),
+      links: [],
+    };
+  });
   vi.spyOn(api, "plannedWorkExternalLink").mockResolvedValue(null);
   vi.spyOn(api, "plannedWorkPolicies").mockResolvedValue([]);
 });
@@ -56,14 +65,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderApp(path = `/projects/${project.id}/backlog`) {
+const PLAN = `/board/${project.id}?view=plan`;
+const tree = async () => within(await screen.findByRole("region", { name: "Hierarquia do trabalho" }));
+const details = async (title: string) => within(await screen.findByRole("region", { name: title }));
+
+function renderApp(path = PLAN) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
 }
 
-test("Novo trabalho oferece criação sem executar agent e leva ao backlog do projeto escolhido", async () => {
+test("Novo trabalho oferece criação sem executar agent e leva ao Plano do projeto escolhido", async () => {
   const other = { ...project, id: "p2", path: "/home/dev/other", name: "Outro projeto" };
   vi.mocked(api.projects).mockResolvedValue([project, other]);
   const created = item({ id: "epic", title: "Melhorar busca", kind: "epic", project_id: other.id });
@@ -94,10 +107,11 @@ test("Novo trabalho oferece criação sem executar agent e leva ao backlog do pr
   ] });
   expect(filled.ok, filled.error?.message).toBe(true);
   fireEvent.click(dialog.getByRole("button", { name: "Salvar item de trabalho" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/projects/${other.id}/backlog`));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/board/${other.id}`));
+  expect(router.state.location.search).toMatchObject({ view: "plan", item: created.id });
   expect(create).toHaveBeenCalledWith(other.id, expect.objectContaining({ kind: "epic", title: created.title }));
   expect(delegate).not.toHaveBeenCalled();
-  expect(await screen.findByRole("treeitem", { name: /Melhorar busca/ })).toBeTruthy();
+  expect(await (await tree()).findByRole("button", { name: created.title })).toBeTruthy();
 });
 
 test("abre o backlog no projeto, cria tarefa na feature e permite movê-la sem alterar o tipo", async () => {
@@ -118,11 +132,11 @@ test("abre o backlog no projeto, cria tarefa na feature e permite movê-la sem a
   });
   renderApp(`/projects/${project.id}`);
   fireEvent.click(await screen.findByText("Backlog do projeto"));
-  const tree = await screen.findByRole("tree", { name: "Hierarquia do trabalho" });
-  const featureRow = within(tree).getByRole("treeitem", { name: /Busca do catálogo/ });
-  expect(within(tree).getByRole("treeitem", { name: /Experiência de busca/ }).contains(featureRow)).toBe(true);
+  const plan = await tree();
+  const featureRow = (await plan.findByRole("button", { name: feature.title })).closest("li")!;
+  expect(plan.getByRole("button", { name: epic.title }).closest("li")!.contains(featureRow)).toBe(true);
 
-  fireEvent.click(screen.getByRole("button", { name: "Novo item de trabalho" }));
+  fireEvent.click(plan.getByRole("button", { name: "Novo item de trabalho" }));
   const editor = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
   expect(editor.getByRole("button", { name: "Salvar item de trabalho" })).toHaveProperty("disabled", true);
   const fill = await agent.act({ steps: [
@@ -138,25 +152,24 @@ test("abre o backlog no projeto, cria tarefa na feature e permite movê-la sem a
   await waitFor(() => expect(create).toHaveBeenCalledWith(project.id, expect.objectContaining({
     kind: "task", parent_id: feature.id, title: "Implementar busca", criteria: ["Aceita acentos", "Mostra resultados"], review_required: true,
   })));
-  const created = await within(tree).findByRole("treeitem", { name: /Implementar busca/ });
-  expect(featureRow.contains(created)).toBe(true);
-  expect(created.getAttribute("aria-selected")).toBe("true");
+  const created = await within(featureRow).findByRole("button", { name: "Implementar busca" });
+  await waitFor(() => expect(created.getAttribute("aria-current")).toBe("true"));
 
-  fireEvent.click(screen.getByRole("button", { name: "Editar item de trabalho" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Editar item de trabalho" }));
   const editDialog = within(await screen.findByRole("dialog", { name: "Editar item de trabalho" }));
   const move = await agent.act({ steps: [{ ref: "Item pai", action: "setValue", args: ["Sem item pai"] }] });
   expect(move.ok, move.error?.message).toBe(true);
   fireEvent.click(editDialog.getByRole("button", { name: "Salvar item de trabalho" }));
   await waitFor(() => expect(edit).toHaveBeenCalledWith(project.id, "new", expect.objectContaining({ parent_id: null })));
   expect(edit.mock.calls[0]?.[2]).not.toHaveProperty("kind");
-  await waitFor(() => expect(featureRow.contains(within(tree).getByRole("treeitem", { name: /Implementar busca/ }))).toBe(false));
+  await waitFor(() => expect(featureRow.contains(plan.getByRole("button", { name: "Implementar busca" }))).toBe(false));
 });
 
 test("os insights acompanham título, critérios, dependências, tipo e filhos do rascunho", async () => {
   const pending = item({ id: "base", title: "Preparar catálogo", status: "in_review" });
   vi.spyOn(api, "plannedWork").mockResolvedValue([pending]);
   renderApp();
-  await screen.findByRole("treeitem", { name: /Preparar catálogo/ });
+  await (await tree()).findByRole("button", { name: pending.title });
   fireEvent.click(screen.getByRole("button", { name: "Novo item de trabalho" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
   const label = { name: "Insights do item" };
@@ -201,8 +214,8 @@ test("editar tarefa e feature mostra dependentes, andamento dos filhos e execuç
   }]);
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, costDisplay: "spent" }));
   renderApp();
-  const tree = within(await screen.findByRole("tree", { name: "Hierarquia do trabalho" }));
-  fireEvent.click(tree.getByText(index.title));
+  const plan = await tree();
+  fireEvent.click(await plan.findByText(index.title));
   fireEvent.click(await screen.findByRole("button", { name: "Editar item de trabalho" }));
   const edit = () => screen.findByRole("dialog", { name: "Editar item de trabalho" });
   const dialog = within(await edit());
@@ -220,8 +233,8 @@ test("editar tarefa e feature mostra dependentes, andamento dos filhos e execuç
 
   fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Editar item de trabalho" })).toBeNull());
-  fireEvent.click(tree.getByText(feature.title));
-  fireEvent.click(await screen.findByRole("button", { name: "Editar item de trabalho" }));
+  fireEvent.click(plan.getByText(feature.title));
+  fireEvent.click(await (await details(feature.title)).findByRole("button", { name: "Editar item de trabalho" }));
   const featureDialog = within(await edit());
   const featurePanel = within(featureDialog.getByRole("region", { name: "Insights do item" }));
   expect(featurePanel.getByText("Itens filhos: Em andamento (1) e Em revisão (1)")).toBeTruthy();
@@ -258,8 +271,7 @@ test.each([
     vi.mocked(api.tasks).mockImplementation(async (_limit, before) => (before ? [] : tasks));
     if (costDisplay) localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay }));
     renderApp();
-    const tree = within(await screen.findByRole("tree", { name: "Hierarquia do trabalho" }));
-    fireEvent.click(tree.getByText(feature.title));
+    fireEvent.click(await (await tree()).findByText(feature.title));
     fireEvent.click(await screen.findByRole("button", { name: "Editar item de trabalho" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Editar item de trabalho" }));
     const panel = within(dialog.getByRole("region", { name: "Insights do item" }));
@@ -450,39 +462,42 @@ test("a feature recebe tarefas do assistente, mas só salva as que passaram pelo
 test("separa fim da execução, revisão, integração e aceite que desbloqueia dependência", async () => {
   const delivery = item({ id: "delivery", title: "Entrega da busca", status: "in_review", review_required: true,
     integration_required: true, execution_id: technicalExecution.id, evidence: ["PR 42"] });
-  const followup = item({ id: "next", title: "Publicar catálogo", dependencies: [delivery.id] });
+  const followup = item({ id: "next", title: "Publicar catálogo", dependencies: [delivery.id], blocked: "dependencies" });
   let items = [delivery, followup];
   vi.spyOn(api, "plannedWork").mockImplementation(async () => items);
   const transition = vi.spyOn(api, "transitionPlannedWork").mockImplementation(async (_project, id, body) => {
     const status = { accept: "accepted", reopen: "open", request_changes: "in_progress" } as const;
     const updated = { ...items.find((candidate) => candidate.id === id)!, status: status[body.action] };
-    items = items.map((candidate) => candidate.id === id ? updated : candidate);
+    // O daemon libera a dependente quando a entrega é aceita.
+    const next = { ...followup, blocked: body.action === "accept" ? undefined : followup.blocked };
+    items = [updated, next];
     return updated;
   });
-  renderApp();
-  const tree = await screen.findByRole("tree", { name: "Hierarquia do trabalho" });
-  const details = within(await screen.findByRole("region", { name: delivery.title }));
-  const execution = await details.findByText("Abrir execução");
+  renderApp(`${PLAN}&item=${delivery.id}`);
+  const plan = await tree();
+  const opened = await details(delivery.title);
+  const execution = await opened.findByText("Abrir execução");
   expect(execution.closest("a")?.getAttribute("href")).toBe(`/tasks/${technicalExecution.id}`);
-  expect(details.getByText("Concluída")).toBeTruthy();
-  expect(details.getByText("Tarefa de trabalho · Em revisão")).toBeTruthy();
-  expect(details.getByText("PR 42")).toBeTruthy();
-  expect(details.getByRole("button", { name: "Aceitar item de trabalho" })).toHaveProperty("disabled", true);
+  expect(opened.getByText("Concluída")).toBeTruthy();
+  expect(opened.getByText("Tarefa de trabalho · Em revisão")).toBeTruthy();
+  expect(opened.getByText("PR 42")).toBeTruthy();
+  expect(opened.getByRole("button", { name: "Aceitar item de trabalho" })).toHaveProperty("disabled", true);
   expect(transition).not.toHaveBeenCalled();
 
-  fireEvent.click(within(tree).getByText(followup.title));
+  fireEvent.click(plan.getByText(followup.title));
   expect(await screen.findByText("Aguardando o aceite das dependências.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Delegar execução" })).toBeNull();
-  fireEvent.click(within(await screen.findByRole("region", { name: followup.title })).getByRole("button", { name: delivery.title }));
+  fireEvent.click((await details(followup.title)).getByRole("button", { name: delivery.title }));
   const pending = within(await screen.findByRole("region", { name: delivery.title }));
   fireEvent.click(pending.getByRole("checkbox", { name: "O trabalho foi integrado" }));
   fireEvent.click(pending.getByRole("button", { name: "Aceitar item de trabalho" }));
   await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, delivery.id, { action: "accept", integrated: true }));
   expect(await pending.findByText("Tarefa de trabalho · Aceito")).toBeTruthy();
 
-  fireEvent.click(within(tree).getByText(followup.title));
+  fireEvent.click(plan.getByText(followup.title));
   expect(await screen.findByRole("button", { name: "Delegar execução" })).toBeTruthy();
-  fireEvent.click(within(tree).getByText(delivery.title));
+  // Aceito, o item sai da árvore; a dependência no detalhe ainda leva a ele.
+  fireEvent.click((await details(followup.title)).getByRole("button", { name: delivery.title }));
   fireEvent.click(await screen.findByRole("button", { name: "Reabrir item de trabalho" }));
   await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, delivery.id, { action: "reopen" }));
   expect(await screen.findByText("A execução precisa declarar a entrega pronta antes do aceite.")).toBeTruthy();
@@ -499,10 +514,15 @@ test("pedir ajustes não aceita a entrega e nova delegação vincula apenas a ex
   });
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...technicalExecution, status: "queued" });
   localStorage.setItem("av.delegateDraft", JSON.stringify("Meu rascunho avulso"));
-  renderApp();
-  fireEvent.click(await screen.findByRole("button", { name: "Pedir ajustes" }));
+  const message = vi.spyOn(api, "sendMessage");
+  const prompt = vi.spyOn(api, "plannedWorkPrompt").mockResolvedValue({ prompt: work.title });
+  renderApp(`${PLAN}&item=${work.id}`);
+  fireEvent.click(await (await details(work.title)).findByRole("button", { name: "Pedir ajustes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Devolver sem mensagem" }));
   await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, work.id, { action: "request_changes" }));
   fireEvent.click(await screen.findByRole("button", { name: "Delegar nova execução" }));
+  expect(message).not.toHaveBeenCalled();
+  expect(prompt).toHaveBeenCalledWith(project.id, work.id, "pt");
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   expect(dialog.getByText(/A execução será atribuída ao item de trabalho/)).toBeTruthy();
   expect(dialog.getByRole("textbox", { name: "Instruções" })).toHaveProperty("value", work.title);
@@ -529,7 +549,7 @@ test("aceite em modo manual não publica e a escrita pontual exige confirmação
     vi.mocked(api.plannedWorkExternalLink).mockResolvedValue(updated);
     return updated;
   });
-  renderApp();
+  renderApp(`${PLAN}&item=${work.id}`);
   expect(await screen.findByText("Política: Manual")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Marcar como feita sem execução" }));
   fireEvent.click(await screen.findByRole("button", { name: "Marcar como feita" }));
@@ -556,21 +576,32 @@ test("tarefa sem execução oferece delegar; marcar como feita fora pede confirm
     current = { ...work, status: "accepted" };
     return current;
   });
-  renderApp();
-  const details = within(await screen.findByRole("region", { name: work.title }));
-  expect(await details.findByRole("button", { name: "Delegar execução" })).toBeTruthy();
-  expect(details.queryByRole("button", { name: "Aceitar item de trabalho" })).toBeNull();
+  renderApp(`${PLAN}&item=${work.id}`);
+  const opened = await details(work.title);
+  expect(await opened.findByRole("button", { name: "Delegar execução" })).toBeTruthy();
+  expect(opened.queryByRole("button", { name: "Aceitar item de trabalho" })).toBeNull();
 
-  fireEvent.click(details.getByRole("button", { name: "Marcar como feita sem execução" }));
+  fireEvent.click(opened.getByRole("button", { name: "Marcar como feita sem execução" }));
   const prompt = within(await screen.findByRole("alertdialog", { name: `Marcar “${work.title}” como feita?` }));
   expect(prompt.getByText(/feito fora do agent-vision/)).toBeTruthy();
   fireEvent.click(prompt.getByRole("button", { name: "Cancelar" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(transition).not.toHaveBeenCalled();
 
-  fireEvent.click(details.getByRole("button", { name: "Marcar como feita sem execução" }));
+  fireEvent.click(opened.getByRole("button", { name: "Marcar como feita sem execução" }));
   fireEvent.click(await screen.findByRole("button", { name: "Marcar como feita" }));
   await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, work.id, { action: "accept" }));
+});
+
+test("a descrição trazida da fonte aparece em Markdown; sem vínculo, sem carregar imagem", async () => {
+  const work = item({ id: "w", title: "Trazida", description: "## Passos\n\n- um\n\n![tela](https://suporte.example/i.png)" });
+  vi.spyOn(api, "plannedWork").mockResolvedValue([work]);
+  renderApp(`${PLAN}&item=${work.id}`);
+  const opened = await details(work.title);
+  expect(opened.getByRole("heading", { name: "Passos" })).toBeTruthy();
+  expect(opened.getByText("um").closest("ul")).toBeTruthy();
+  expect(opened.getByRole("group", { name: "tela" })).toBeTruthy();
+  expect(opened.queryByRole("img", { name: "tela" })).toBeNull();
 });
 
 test("executar feature abre o Delegar com o preset coordenador e as tarefas no prompt", async () => {
@@ -585,14 +616,14 @@ test("executar feature abre o Delegar com o preset coordenador e as tarefas no p
   });
   vi.mocked(api.presets).mockResolvedValue([{ ...preset("lead", "Líder"), builtin: "tech_lead" }, preset("coord", "Coordenador")]);
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...technicalExecution, status: "queued" });
-  renderApp();
-  const details = within(await screen.findByRole("region", { name: feature.title }));
-  expect(details.getByText(/Um agent coordenador delega cada tarefa/)).toBeTruthy();
-  expect(details.queryByRole("button", { name: "Marcar como feita sem execução" })).toBeNull();
-  fireEvent.click(await details.findByRole("button", { name: "Executar feature" }));
+  vi.spyOn(api, "plannedWorkPrompt").mockResolvedValue({ prompt: "Busca nova\n\nTarefas: duas" });
+  renderApp(`${PLAN}&item=${feature.id}`);
+  const opened = await details(feature.title);
+  expect(opened.getByText(/Um agent coordenador delega cada tarefa/)).toBeTruthy();
+  expect(opened.queryByRole("button", { name: "Marcar como feita sem execução" })).toBeNull();
+  fireEvent.click(await opened.findByRole("button", { name: "Executar feature" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  const instructions = dialog.getByRole("textbox", { name: "Instruções" }) as HTMLTextAreaElement;
-  expect(instructions.value).toContain("Tarefas:\n- [Aceito] Índice (first)\n- [Aberto] Tela de busca (second) · depende de: Índice");
+  expect(dialog.getByRole("textbox", { name: "Instruções" })).toHaveProperty("value", "Busca nova\n\nTarefas: duas");
   expect(await dialog.findByText(/Preset Líder: as instruções/)).toBeTruthy();
   // Com o preset já escolhido, a lista mostra todos para dar para trocar.
   fireEvent.focus(dialog.getByRole("combobox", { name: "Preset ou função" }));
@@ -624,4 +655,217 @@ test("salva por provedor os estados autorizados e mantém a política das outras
   await waitFor(() => expect(save).toHaveBeenCalledWith(project.id, [
     otherPolicy, { provider: "github", mode: "automatic", direction: "outbound", authority: "local", states: { accepted: "closed" } },
   ]));
+});
+
+test("o mapeamento de tipos da política é editável e vai só com as linhas preenchidas", async () => {
+  vi.mocked(api.projectIntegrations).mockResolvedValue([
+    { ...integrationInfoDefaults, provider: "azure_devops", label: "org/app", binary: "az", url: "", available: true },
+  ]);
+  vi.mocked(api.plannedWorkPolicies).mockResolvedValue([
+    { provider: "azure_devops", mode: "manual", direction: "both", authority: "local", states: {}, import: { Bug: "feature" } },
+  ]);
+  const save = vi.spyOn(api, "savePlannedWorkPolicies").mockImplementation(async (_project, policies) => policies);
+  renderApp("/board?view=plan");
+  fireEvent.click(await screen.findByRole("button", { name: "Políticas de sincronização" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Políticas de sincronização" }));
+  expect(await dialog.findByRole("combobox", { name: "Projeto" })).toBeTruthy();
+  expect(await dialog.findByRole("textbox", { name: "Tipo da fonte 1" })).toHaveProperty("value", "Bug");
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar tipo" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar tipo" }));
+  fireEvent.input(dialog.getByRole("textbox", { name: "Tipo da fonte 2" }), { target: { value: " User Story " } });
+  const level = await agent.act({ steps: [{ ref: "Nível 2", action: "setValue", args: ["Épico"] }] });
+  expect(level.ok, level.error?.message).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Remover o tipo Bug" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar política de sincronização" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(project.id, [expect.objectContaining({ import: { "User Story": "epic" } })]));
+});
+
+test("a rota antiga do backlog redireciona para o Plano com o item", async () => {
+  vi.mocked(api.plannedWork).mockResolvedValue([item({ id: "work", title: "Implementar busca" })]);
+  const router = renderApp(`/projects/${project.id}/backlog?item=work`);
+  await details("Implementar busca");
+  expect(router.state.location.pathname).toBe(`/board/${project.id}`);
+  expect(router.state.location.search).toMatchObject({ view: "plan", item: "work" });
+});
+
+test("o Plano mostra soltos, vínculo, dependência e progresso, e a busca mantém os ancestrais", async () => {
+  const epic = item({ id: "epic", title: "Plataforma segura", kind: "epic" });
+  const feature = item({ id: "feature", title: "Segurança", kind: "feature", parent_id: "epic" });
+  const done = item({ id: "done", title: "Trocar chaves", parent_id: "feature", status: "accepted" });
+  const base = item({ id: "base", title: "Corrigir IDOR", parent_id: "feature" });
+  const next = item({ id: "next", title: "Auditar acessos", parent_id: "feature", dependencies: ["base"], blocked: "dependencies" });
+  const loose = item({ id: "loose", title: "Polimento", kind: "feature", blocked: "no_pending_tasks" });
+  const alone = item({ id: "alone", title: "Revisar textos" });
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({
+    items: [alone, loose, epic, feature, done, base, next], executions: [],
+    links: [{ item_id: "base", provider: "azure_devops", item: "187791", url: "https://dev.azure.com/o/p/_workitems/edit/187791" }],
+  });
+  renderApp("/board?view=plan");
+  const plan = await tree();
+  await plan.findByRole("button", { name: feature.title });
+  expect(plan.getByRole("button", { name: "Abrir #187791 na fonte" })).toBeTruthy();
+  expect(plan.getByText("depende de: Corrigir IDOR")).toBeTruthy();
+  expect(plan.getAllByText("1/3 aceitas")).toHaveLength(2);
+  expect(plan.getAllByText(project.name).length).toBeGreaterThan(0);
+  expect(within(plan.getByRole("list", { name: "Features sem épico" })).getByRole("button", { name: loose.title })).toBeTruthy();
+  expect(within(plan.getByRole("list", { name: "Tarefas sem feature" })).getByRole("button", { name: alone.title })).toBeTruthy();
+  // Dependência pendente não oferece Delegar.
+  const row = (title: string) => within(plan.getByRole("button", { name: title }).closest("li")!);
+  expect(row(next.title).queryByRole("button", { name: "Delegar" })).toBeNull();
+  expect(row(base.title).getByRole("button", { name: "Delegar" })).toBeTruthy();
+  expect(row(loose.title).getByRole("button", { name: "Quebrar" })).toBeTruthy();
+
+  expect(plan.queryByRole("button", { name: done.title })).toBeNull();
+  fireEvent.click(plan.getByRole("checkbox", { name: "Mostrar aceitos" }));
+  expect(await plan.findByRole("button", { name: done.title })).toBeTruthy();
+
+  // Setas entre os títulos; a esquerda fecha o ramo e a preferência fica gravada.
+  const featureTitle = plan.getByRole("button", { name: feature.title });
+  featureTitle.focus();
+  fireEvent.keyDown(featureTitle, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(plan.getByRole("button", { name: done.title }));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(featureTitle);
+  fireEvent.keyDown(featureTitle, { key: "ArrowLeft" });
+  expect(plan.queryByRole("button", { name: base.title })).toBeNull();
+  expect(JSON.parse(localStorage.getItem("av.boardPlan")!)).toEqual({ collapsed: ["feature"], accepted: true });
+
+  fireEvent.input(screen.getByRole("textbox", { name: "Buscar tarefas" }), { target: { value: "idor" } });
+  expect(await plan.findByRole("button", { name: base.title })).toBeTruthy();
+  await waitFor(() => expect(plan.queryByRole("button", { name: alone.title })).toBeNull());
+  expect(plan.getByRole("button", { name: epic.title })).toBeTruthy();
+});
+
+test("+ tarefa cria só com o título, dentro da feature", async () => {
+  const feature = item({ id: "feature", title: "Busca", kind: "feature" });
+  let items = [feature];
+  vi.mocked(api.plannedWork).mockImplementation(async () => items);
+  const create = vi.spyOn(api, "createPlannedWork").mockImplementation(async (_project, fields) => {
+    const created = item({ id: "nova", title: fields.title, parent_id: "feature" });
+    items = [...items, created];
+    return created;
+  });
+  renderApp();
+  const plan = await tree();
+  fireEvent.click(await plan.findByRole("button", { name: "Adicionar tarefa em Busca" }));
+  const field = plan.getByRole("textbox", { name: "Título da nova tarefa em Busca" });
+  fireEvent.submit(field.closest("form")!);
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.input(field, { target: { value: " Criar índice " } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(create).toHaveBeenCalledWith(project.id, { kind: "task", title: "Criar índice", parent_id: "feature" }));
+  expect(await plan.findByRole("button", { name: "Criar índice" })).toBeTruthy();
+});
+
+test("Quebrar abre o editor da feature com o pedido pronto no assistente", async () => {
+  vi.mocked(api.plannedWork).mockResolvedValue([item({ id: "feature", title: "Busca", kind: "feature", blocked: "no_pending_tasks" })]);
+  renderApp();
+  fireEvent.click(await (await tree()).findByRole("button", { name: "Quebrar" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Editar item de trabalho" }));
+  expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Mensagem para o assistente de planejamento" }).value).toMatch(/^Quebre esta feature/);
+});
+
+test("a feature com coordenadora ativa não oferece Executar", async () => {
+  vi.mocked(api.task).mockResolvedValue({ ...technicalExecution, status: "running" });
+  const feature = item({ id: "feature", title: "Busca", kind: "feature", status: "in_progress", execution_id: technicalExecution.id, blocked: "active" });
+  vi.mocked(api.plannedWork).mockResolvedValue([feature, item({ id: "t", title: "Índice", parent_id: "feature" })]);
+  renderApp();
+  const plan = await tree();
+  expect(await plan.findByText("coordenadora")).toBeTruthy();
+  expect(plan.queryByRole("button", { name: /Executar/ })).toBeNull();
+});
+
+test("aceitar na linha vai direto; com integração ou filho pendente abre o detalhe", async () => {
+  const simple = item({ id: "simple", title: "Simples", status: "in_review", execution_id: technicalExecution.id });
+  const merge = item({ id: "merge", title: "Com integração", status: "in_review", integration_required: true });
+  const feature = item({ id: "feature", title: "Com filhos", kind: "feature", status: "in_review" });
+  vi.mocked(api.plannedWork).mockResolvedValue([simple, merge, feature, item({ id: "child", title: "Pendente", parent_id: "feature" })]);
+  const transition = vi.spyOn(api, "transitionPlannedWork").mockResolvedValue({ ...simple, status: "accepted" });
+  const router = renderApp();
+  const plan = await tree();
+  const accept = async (title: string) => fireEvent.click(
+    within((await plan.findByRole("button", { name: title })).parentElement!).getByRole("button", { name: "Aceitar" }));
+  await accept(merge.title);
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ item: "merge" }));
+  await accept(feature.title);
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ item: "feature" }));
+  expect(transition).not.toHaveBeenCalled();
+  await accept(simple.title);
+  await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, "simple", { action: "accept" }));
+});
+
+test("Pedir ajustes devolve e manda a mensagem; a falha depois da devolução fica clara e não repete a transição", async () => {
+  const work = item({ id: "work", title: "Implementar busca", status: "in_review", execution_id: technicalExecution.id });
+  let current = work;
+  vi.mocked(api.plannedWork).mockImplementation(async () => [current]);
+  const transition = vi.spyOn(api, "transitionPlannedWork").mockImplementation(async () => (current = { ...work, status: "in_progress" }));
+  const message = vi.spyOn(api, "sendMessage").mockRejectedValueOnce(new Error("worktree removida")).mockResolvedValue(technicalExecution);
+  renderApp();
+  const plan = await tree();
+  fireEvent.click(await plan.findByRole("button", { name: "Pedir ajustes" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Pedir ajustes" }));
+  const send = dialog.getByRole("button", { name: "Enviar" });
+  expect(send).toHaveProperty("disabled", true);
+  fireEvent.input(dialog.getByRole("textbox", { name: "O que ajustar" }), { target: { value: " Faltou o teste " } });
+  fireEvent.click(send);
+  const error = await dialog.findByRole("alert");
+  expect(error.textContent).toMatch(/voltou para Em andamento, mas a mensagem não foi enviada: worktree removida/);
+  await waitFor(() => expect(plan.queryByText("Esperando você")).toBeNull());
+  fireEvent.click(dialog.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Pedir ajustes" })).toBeNull());
+  expect(transition).toHaveBeenCalledTimes(1);
+  expect(transition).toHaveBeenCalledWith(project.id, "work", { action: "request_changes" });
+  expect(message).toHaveBeenLastCalledWith(technicalExecution.id, "Faltou o teste", {});
+});
+
+test("Responder manda a mensagem sem transição; sem execução, Pedir ajustes só devolve", async () => {
+  const waiting = item({ id: "waiting", title: "Usar IAM", status: "waiting", note: "Qual role vale?", execution_id: technicalExecution.id });
+  const feature = item({ id: "feature", title: "Polimento", kind: "feature", status: "in_review" });
+  vi.mocked(api.plannedWork).mockResolvedValue([waiting, feature]);
+  const transition = vi.spyOn(api, "transitionPlannedWork").mockResolvedValue({ ...feature, status: "in_progress" });
+  const message = vi.spyOn(api, "sendMessage").mockResolvedValue(technicalExecution);
+  renderApp();
+  const plan = await tree();
+  fireEvent.click(await plan.findByRole("button", { name: "Responder" }));
+  const reply = within(await screen.findByRole("dialog", { name: "Responder" }));
+  expect(reply.getByText("Qual role vale?")).toBeTruthy();
+  fireEvent.input(reply.getByRole("textbox", { name: "Sua resposta" }), { target: { value: "A de homologação" } });
+  fireEvent.click(reply.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(message).toHaveBeenCalledWith(technicalExecution.id, "A de homologação", {}));
+  expect(transition).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(plan.getByRole("button", { name: "Pedir ajustes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Devolver sem mensagem" }));
+  await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, "feature", { action: "request_changes" }));
+  expect(message).toHaveBeenCalledTimes(1);
+});
+
+test("o painel mostra as tentativas e os filhos, e o Esc fecha só com o foco nele", async () => {
+  const feature = item({ id: "feature", title: "Busca", kind: "feature", status: "in_progress", execution_id: technicalExecution.id });
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({
+    items: [feature, item({ id: "child", title: "Índice", parent_id: "feature" })],
+    executions: [{ item_id: "feature", execution_id: "antiga" }, { item_id: "feature", execution_id: technicalExecution.id }],
+    links: [],
+  });
+  vi.mocked(api.task).mockImplementation(async (id) => ({
+    ...technicalExecution, id, ...(id === "antiga" ? { agent: "codex", status: "failed", cost_usd: 0.42 } : {}),
+  }));
+  const router = renderApp(`${PLAN}&item=feature`);
+  const opened = await details(feature.title);
+  const links = await waitFor(() => {
+    const found = opened.getAllByRole("link", { name: "Abrir execução" });
+    expect(found).toHaveLength(2);
+    return found;
+  });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([`/tasks/${technicalExecution.id}`, "/tasks/antiga"]);
+  expect(opened.getByText(/US\$\s*0,42/)).toBeTruthy();
+  fireEvent.keyDown((await tree()).getByRole("button", { name: feature.title }), { key: "Escape" });
+  expect(router.state.location.search).toMatchObject({ item: "feature" });
+  fireEvent.click(opened.getByRole("button", { name: "Índice" }));
+  await details("Índice");
+  const close = screen.getByRole("button", { name: "Fechar detalhe" });
+  fireEvent.keyDown(close, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhe do item" })).toBeNull());
+  expect(router.state.location.search).not.toHaveProperty("item");
 });

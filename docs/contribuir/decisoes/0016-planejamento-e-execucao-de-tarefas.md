@@ -1,7 +1,8 @@
 # 0016. Itens de trabalho, execuções e conclusão explícita
 
 - **Estado:** aceita; emendada pela [0018](0018-feature-executada-por-um-coordenador.md) (feature e épico
-  recebem uma execução coordenadora, e o pai acompanha os filhos)
+  recebem uma execução coordenadora, e o pai acompanha os filhos) e pela
+  [0024](0024-quadro-plano-trabalho-e-execucoes.md) (o quadro, trazer um item da fonte e a origem da execução)
 - **Data:** 2026-11-29
 
 ## Contexto

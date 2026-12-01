@@ -1,7 +1,7 @@
 # 0018. Feature executada por um agent coordenador, e o pai acompanha os filhos
 
 - **Estado:** aceita e implementada (`crates/core/src/manager/work.rs`, `delegate` com `work_item` em
-  `crates/core/src/orchestration.rs`, `app/src/components/ProjectBacklog.tsx`); emenda a
+  `crates/core/src/orchestration.rs`, `app/src/components/board/plan/`); emenda a
   [0016](0016-planejamento-e-execucao-de-tarefas.md)
 - **Data:** 2026-11-29
 

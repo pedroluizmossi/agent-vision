@@ -112,7 +112,8 @@ test("o detalhe mostra pai, filhos, comentários e as tarefas, e delega com o it
     body: "Pagamento separado do endereço.",
     parent: { id: "10", title: "Checkout novo", kind: "Feature", state: "Active", url: "u" },
     children: [{ id: "401", title: "Ajustar a API", kind: "Task", state: "New", url: "u" }],
-    comments: [{ author: "Bia", created_at: "2026-11-20T10:00:00Z", body: "Faltou o total" }],
+    comments: [{ author: "Bia", created_at: "2026-11-20T10:00:00Z", body: "Faltou **o total**" }],
+    attachments: [{ name: "erro.txt", size: 2048, url: "https://dev.azure.com/acme/anexo" }],
   });
   vi.spyOn(api, "presets").mockResolvedValue([]);
   renderApp();
@@ -123,7 +124,12 @@ test("o detalhe mostra pai, filhos, comentários e as tarefas, e delega com o it
   expect(detail.getByText("Pagamento separado do endereço.")).toBeTruthy();
   expect(within(detail.getByRole("region", { name: "Pai" })).getByText("Checkout novo")).toBeTruthy();
   expect(within(detail.getByRole("region", { name: "Filhos" })).getByText("Ajustar a API")).toBeTruthy();
-  expect(within(detail.getByRole("region", { name: "Comentários recentes" })).getByText("Faltou o total")).toBeTruthy();
+  expect(within(detail.getByRole("region", { name: "Comentários recentes" })).getByText("o total").textContent).toBe("o total");
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  fireEvent.click(within(detail.getByRole("region", { name: "Anexos" })).getByRole("button", { name: /erro\.txt/ }));
+  expect(opened).toHaveBeenCalledWith("https://dev.azure.com/acme/anexo", "_blank", "noopener,noreferrer");
+  // Texto num elemento próprio: sem isso o botão fica com a largura de um só de ícone.
+  expect(detail.getByRole("button", { name: "Mudar o estado (agora: Active)" }).children).toHaveLength(2);
   expect(within(detail.getByRole("region", { name: "Tarefas deste item" })).getByRole("link", { name: "Checkout em duas etapas" })).toBeTruthy();
 
   fireEvent.click(detail.getByRole("button", { name: "Delegar" }));
@@ -132,7 +138,7 @@ test("o detalhe mostra pai, filhos, comentários e as tarefas, e delega com o it
   const prompt = dialog.getByRole("textbox", { name: /Instruções/ }) as HTMLTextAreaElement;
   expect(prompt.value).toContain("## Item pai\n\nFeature 10: Checkout novo (Active)");
   expect(prompt.value).toContain("- Task 401: Ajustar a API (New)");
-  expect(prompt.value).toContain("Faltou o total");
+  expect(prompt.value).toContain("Faltou **o total**");
 
   fireEvent.click(view.getByRole("button", { name: "Voltar para a lista" }));
   expect(await view.findByRole("region", { name: "Doing" })).toBeTruthy();
@@ -180,4 +186,111 @@ test("delegar outro item troca o texto do anterior, e reabrir o Delegar devolve 
   await waitFor(() => expect(field.value).toBe("apenas revisa o item abaixo."));
   await setPrompt(`${field.value}\n\nOrigem: ${story.url}`);
   expect(await reopened.findByText("As instruções citam #345, mas nenhum item está vinculado à tarefa.")).toBeTruthy();
+});
+
+const second = { id: "p2", name: "api", path: "/projetos/api", created_at: "2026-11-24T00:00:00Z" };
+const third = { id: "p3", name: "site", path: "/projetos/site", created_at: "2026-11-24T00:00:00Z" };
+
+async function delegateStory() {
+  vi.mocked(api.projects).mockResolvedValue([project, second, third]);
+  localStorage.setItem("av.workItems", JSON.stringify({ projectId: "p1" }));
+  vi.spyOn(api, "workItem").mockResolvedValue({ ...story, body: "Corpo do checkout." });
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  renderApp();
+  fireEvent.click(await (await panel()).findByRole("button", { name: "Delegar Checkout em duas etapas" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByRole("link", { name: /#345/ });
+  return dialog;
+}
+const changeProject = async (dialog: ReturnType<typeof within>, name: string) => {
+  fireEvent.click(dialog.getByRole("combobox", { name: "Projeto" }));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+  await waitFor(() => expect(dialog.getByRole("combobox", { name: "Projeto" }).textContent).toContain(name));
+};
+const CHECKING = "Conferindo se o novo projeto usa a mesma fonte…";
+const UNLINKED = "As instruções citam #345, mas nenhum item está vinculado à tarefa.";
+const submitButton = (dialog: ReturnType<typeof within>) => dialog.getByRole("button", { name: "Delegar" }) as HTMLButtonElement;
+const draft = () => JSON.parse(localStorage.getItem("av.delegateDraftItem") ?? "null");
+
+test("trocar para um projeto com o mesmo board mantém o vínculo, e o envio leva os dois", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(linked);
+  let answer!: (sources: IntegrationInfo[]) => void;
+  const pending = new Promise<IntegrationInfo[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? pending : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  expect(await dialog.findByText(CHECKING)).toBeTruthy();
+  expect(submitButton(dialog).disabled).toBe(true);
+
+  await act(async () => answer([board]));
+  await waitFor(() => expect(dialog.queryByText(CHECKING)).toBeNull());
+  expect(dialog.getByRole("link", { name: /#345/ })).toBeTruthy();
+  expect(dialog.queryByText(UNLINKED)).toBeNull();
+  await waitFor(() => expect(draft()?.projectId).toBe("p2"));
+  expect(submitButton(dialog).disabled).toBe(false);
+  fireEvent.click(submitButton(dialog));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ cwd: second.path, source: expect.objectContaining({ id: "345" }) }),
+  ));
+});
+
+test.each([
+  ["outro board", async () => [{ ...board, url: "https://dev.azure.com/acme/Outro/_boards" }]],
+  ["consulta que falha", async () => { throw new Error("sem resposta"); }],
+])("trocar de projeto desfaz o vínculo e avisa: %s", async (_name, answer: () => Promise<IntegrationInfo[]>) => {
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? answer() : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  expect(await dialog.findByText(UNLINKED)).toBeTruthy();
+  expect(dialog.queryByRole("link", { name: /#345/ })).toBeNull();
+  await waitFor(() => expect(draft()).toBeNull());
+  expect(submitButton(dialog).disabled).toBe(false);
+});
+
+test("trocar de novo durante a conferência desfaz o vínculo e descarta a resposta antiga", async () => {
+  let answer!: (sources: IntegrationInfo[]) => void;
+  const pending = new Promise<IntegrationInfo[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? pending : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  await dialog.findByText(CHECKING);
+  await changeProject(dialog, "site");
+  expect(await dialog.findByText(UNLINKED)).toBeTruthy();
+  await act(async () => answer([board]));
+  expect(dialog.getByText(UNLINKED)).toBeTruthy();
+  expect(dialog.queryByText(CHECKING)).toBeNull();
+  expect(draft()).toBeNull();
+});
+
+test("a resposta de uma conferência antiga não desfaz o vínculo refeito ao reabrir", async () => {
+  let answer!: (sources: IntegrationInfo[]) => void;
+  const pending = new Promise<IntegrationInfo[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.projectIntegrations).mockImplementation((id) => id === second.id ? pending : Promise.resolve([board]));
+  const dialog = await delegateStory();
+  await changeProject(dialog, "api");
+  await dialog.findByText(CHECKING);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click((await panel()).getByRole("button", { name: "Delegar Checkout em duas etapas" }));
+  const reopened = within(await screen.findByRole("dialog"));
+  expect(await reopened.findByRole("link", { name: /#345/ })).toBeTruthy();
+  await act(async () => answer([]));
+  expect(reopened.getByRole("link", { name: /#345/ })).toBeTruthy();
+  expect(reopened.queryByText(UNLINKED)).toBeNull();
+});
+
+test("o aviso vincula o item citado e acrescenta o link de board como referência", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(linked);
+  const dialog = await delegateStory();
+  fireEvent.click(dialog.getByRole("button", { name: "Desvincular item" }));
+  await setPrompt(`Compare com https://dev.azure.com/acme/Loja/_boards/board/t/T/Stories?workitem=346\n\nOrigem: ${story.url}`);
+  vi.mocked(api.workItem).mockImplementation(async (_p, _s, id) => (id === "345" ? story : other));
+  fireEvent.click(await dialog.findByRole("button", { name: "Vincular #345" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Adicionar #346 como referência" }));
+  expect(await dialog.findByRole("button", { name: "Tirar a referência 346" })).toBeTruthy();
+  await waitFor(() => expect(submitButton(dialog).disabled).toBe(false));
+  fireEvent.click(submitButton(dialog));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    source: expect.objectContaining({ id: "345" }), related: [expect.objectContaining({ id: "346" })],
+  })));
 });

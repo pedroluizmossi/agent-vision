@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree, type UsageRow } from "@/api";
+import { api, type AgentInfo, type PlannedWorkItem, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree, type UsageRow } from "@/api";
 import { projectOf } from "@/lib/projects";
 import { createAppRouter } from "@/router";
 import { taskDefaults, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -152,6 +152,7 @@ beforeEach(() => {
   });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [], executions: [], links: [] });
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "events").mockResolvedValue([]);
@@ -271,31 +272,36 @@ test("um agent reenvia uma falha pela tela inicial e só cancela com aprovação
   await waitFor(() => expect(cancelled).toHaveBeenCalledWith(running.id));
 });
 
-const board = () => within(screen.getByRole("group", { name: "Tarefas por estado" }));
-const column = (name: string) => within(board().getByRole("list", { name }));
+const column = (name: string) => within(screen.getByRole("rowgroup", { name }));
+const rows = (name: string) =>
+  [...(screen.queryByRole("rowgroup", { name })?.querySelectorAll<HTMLElement>("[data-task-row]") ?? [])];
+const rowOf = (title: string) => screen.getByRole("link", { name: title }).closest<HTMLElement>("[data-task-row]")!;
 const lastFilter = () => vi.mocked(api.tasks).mock.calls.at(-1)?.[2] ?? {};
 
-async function openBoard(path = "/board") {
+async function openBoard(path = "/board?view=executions") {
   const router = renderApp(path);
   await screen.findByRole("heading", { name: "Quadro" });
   await screen.findByText("conectado");
-  await waitFor(() => expect(column("Rodando").getAllByRole("listitem")).toHaveLength(1));
+  await waitFor(() => expect(rows("Rodando")).toHaveLength(1));
   return router;
 }
 
 test("o quadro separa Para revisar e pede cada coluna filtrada ao daemon", async () => {
   const router = await openBoard();
+  // Na ordem da tela, e só com os estados que têm execuções.
+  const groups = screen.getAllByRole("rowgroup").map((g) => g.getAttribute("aria-label")).filter(Boolean);
+  expect(groups).toEqual(["Rodando", "Para revisar", "Falhou", "Concluída"]);
   expect(column("Rodando").getByRole("link", { name: "migrador" })).toBeTruthy();
-  expect(column("Para revisar").getAllByRole("listitem")).toHaveLength(1);
+  expect(rows("Para revisar")).toHaveLength(1);
   expect(column("Para revisar").getByRole("link", { name: "isolada" })).toBeTruthy();
-  expect(column("Falhou").getAllByRole("listitem")).toHaveLength(2);
+  expect(rows("Falhou")).toHaveLength(2);
   expect(column("Falhou").getByText("Limite de uso atingido.")).toBeTruthy();
-  expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3);
+  expect(rows("Concluída")).toHaveLength(3);
   expect(column("Concluída").queryByRole("link", { name: "isolada" })).toBeNull();
-  expect(column("Na fila").queryAllByRole("listitem")).toHaveLength(0);
-  expect(column("Cancelada").queryAllByRole("listitem")).toHaveLength(0);
+  expect(rows("Na fila")).toHaveLength(0);
+  expect(rows("Cancelada")).toHaveLength(0);
   // As concluídas antigas ficam no daemon até pedir mais.
-  expect(within(screen.getByRole("region", { name: "Concluída" })).getByText("3 de 9")).toBeTruthy();
+  expect(column("Concluída").getByText("3 de 9")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Quadro" }).getAttribute("aria-current")).toBe("page");
 
   // Só as consultas do quadro; a barra lateral lista sem filtro.
@@ -309,10 +315,11 @@ test("o quadro separa Para revisar e pede cada coluna filtrada ao daemon", async
   // troca, então quem confirma é a rota.
   await agent.act({ steps: [{ ref: "Mostrar tarefas de", action: "setValue", args: ["p1"] }] });
   await waitFor(() => expect(router.state.location.pathname).toBe("/board/p1"));
-  await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(2));
+  await waitFor(() => expect(rows("Concluída")).toHaveLength(2));
   expect(lastFilter()).toMatchObject({ project: "p1" });
   expect(column("Concluída").queryByRole("link", { name: "avulsa" })).toBeNull();
-  expect(within(screen.getByRole("region", { name: "Concluída" })).getByText("2")).toBeTruthy();
+  expect(column("Concluída").getByText("2")).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Projeto" })).toBeNull();
 
   fireEvent.click(column("Concluída").getByRole("link", { name: "revisor" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${completed.id}`));
@@ -322,15 +329,15 @@ test("busca, agent e período vão para o daemon", async () => {
   await openBoard();
 
   fireEvent.input(screen.getByRole("textbox", { name: "Buscar tarefas" }), { target: { value: "REVISOR" } });
-  await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(1));
+  await waitFor(() => expect(rows("Concluída")).toHaveLength(1));
   expect(lastFilter()).toMatchObject({ q: "REVISOR" });
   fireEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
-  await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3));
+  await waitFor(() => expect(rows("Concluída")).toHaveLength(3));
 
   const byAgent = await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["codex"] }] });
   expect(byAgent.ok, byAgent.error?.message).toBe(true);
-  await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
-  expect(column("Para revisar").getAllByRole("listitem")).toHaveLength(1);
+  await waitFor(() => expect(rows("Rodando")).toHaveLength(0));
+  expect(rows("Para revisar")).toHaveLength(1);
   expect(lastFilter()).toMatchObject({ agent: "codex" });
 
   const period = await agent.act({ steps: [{ ref: "Período", action: "setValue", args: ["all"] }] });
@@ -339,7 +346,7 @@ test("busca, agent e período vão para o daemon", async () => {
   expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ agent: "codex", period: "all" });
 });
 
-test("o cartão mostra modelo, worktree, diff, turnos e a atividade de quem está rodando", async () => {
+test("a linha e os detalhes mostram modelo, worktree, diff, turnos e a atividade de quem está rodando", async () => {
   vi.mocked(api.recentEvents).mockImplementation((id) =>
     Promise.resolve(
       id === running.id
@@ -366,17 +373,25 @@ test("o cartão mostra modelo, worktree, diff, turnos e a atividade de quem est�
   );
   await live.findByText("Migração pronta.");
 
-  const review = within(column("Para revisar").getByRole("listitem"));
+  const review = within(rows("Para revisar")[0]!);
   expect(review.getByText("gpt-6 · high")).toBeTruthy();
-  expect(review.getByText("av/12345678")).toBeTruthy();
   expect(review.getByText("troquei o título")).toBeTruthy();
   expect(review.getByText("3 mensagens enviadas")).toBeTruthy();
   expect(await review.findByText("2 arquivos")).toBeTruthy();
   expect(review.getByText("+12")).toBeTruthy();
-  expect(within(column("Falhou").getAllByRole("listitem")[0]!).getByText("os testes quebraram")).toBeTruthy();
+  expect(within(rows("Falhou")[0]!).getByText("os testes quebraram")).toBeTruthy();
+
+  // O que a linha abrevia fica nos detalhes.
+  const toggle = review.getByRole("button", { name: "Detalhes de isolada" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  const details = within(column("Para revisar").getByRole("cell", { name: "Detalhes de isolada" }));
+  expect(details.getByText("av/12345678")).toBeTruthy();
+  expect(details.getByText("prompt de isolada")).toBeTruthy();
+  expect(details.getByText("projeto")).toBeTruthy();
 });
 
-test("o cartão de quem delegou mostra o custo e o progresso da árvore, e a sozinha só busca ao passar o mouse", async () => {
+test("a linha de quem delegou mostra o custo e o progresso da árvore, e a sozinha só busca ao passar o mouse", async () => {
   const planner = makeTask("planejador", "completed", { cost_usd: 0.4 });
   const sub = (id: string, status: Task["status"], cost_usd: number | null) =>
     makeTask(id, status, { root_id: planner.id, parent_id: planner.id, cost_usd });
@@ -388,19 +403,19 @@ test("o cartão de quem delegou mostra o custo e o progresso da árvore, e a soz
     .mockImplementation((id) => Promise.resolve(id === planner.id ? [planner, ...subtasks] : [alone]));
   await openBoard();
 
-  const card = () => column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!;
-  const line = await within(card()).findByRole("button", { name: /2\/3 subtarefas concluídas/ });
+  const row = () => rowOf("planejador");
+  const line = await within(row()).findByRole("button", { name: /2\/3 subtarefas concluídas/ });
   expect(line.textContent).toMatch(/Árvore US\$\s?0,7/);
-  const bar = within(card()).getByRole("progressbar", { name: "Subtarefas concluídas" });
+  const bar = within(row()).getByRole("progressbar", { name: "Subtarefas concluídas" });
   expect(bar.getAttribute("aria-valuenow")).toBe("2");
   expect(bar.getAttribute("aria-valuemax")).toBe("3");
   expect(
-    within(card()).getByText("Rodando 0 · Concluídas 2 · Falhas 1 · Canceladas 0", { ignore: false }),
+    within(row()).getByText("Rodando 0 · Concluídas 2 · Falhas 1 · Canceladas 0", { ignore: false }),
   ).toBeTruthy();
   // Subtarefas não mostram a linha, e a raiz sem subtarefas carregadas ainda não buscou nada.
   expect(tree.mock.calls.map(([id]) => id)).toEqual([planner.id]);
 
-  const lone = column("Concluída").getByRole("link", { name: "sozinha" }).closest<HTMLElement>("[data-task-card]")!;
+  const lone = rowOf("sozinha");
   fireEvent.pointerEnter(lone);
   await waitFor(() => expect(tree).toHaveBeenCalledWith(alone.id));
   expect(within(lone).queryByRole("progressbar")).toBeNull();
@@ -412,13 +427,13 @@ test("com a preferência desligada, o quadro não busca a árvore", async () => 
   tasks = [...initialTasks, planner, makeTask("parte-a", "completed", { root_id: planner.id, parent_id: planner.id })];
   const tree = vi.spyOn(api, "taskTree").mockResolvedValue([]);
   await openBoard();
-  const card = column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!;
-  fireEvent.pointerEnter(card);
-  expect(within(card).queryByRole("progressbar")).toBeNull();
+  const row = rowOf("planejador");
+  fireEvent.pointerEnter(row);
+  expect(within(row).queryByRole("progressbar")).toBeNull();
   expect(tree).not.toHaveBeenCalled();
 });
 
-test("por padrão as subtarefas ficam no cartão da mãe, com chips, contagem e lista que abre", async () => {
+test("por padrão as subtarefas ficam na linha da mãe, com chips, contagem e lista que abre", async () => {
   const planner = makeTask("planejador", "completed");
   const subA = makeTask("parte-a", "completed", { agent: "codex", root_id: planner.id, parent_id: planner.id });
   const subB = makeTask("parte-b", "running", { agent: "omp", root_id: planner.id, parent_id: planner.id });
@@ -430,23 +445,23 @@ test("por padrão as subtarefas ficam no cartão da mãe, com chips, contagem e 
   const filters = vi.mocked(api.tasks).mock.calls.map(([, , filter]) => filter);
   expect(filters.filter((f) => f?.status).every((f) => f?.roots === true)).toBe(true);
   expect(filters).toContainEqual({ roots: false });
-  expect(column("Rodando").queryByRole("link", { name: "parte-b" })).toBeNull();
+  expect(screen.queryByRole("rowgroup", { name: "Rodando" })?.textContent).not.toContain("parte-b");
   expect(column("Concluída").queryByRole("link", { name: "parte-a" })).toBeNull();
 
-  const card = () => column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!;
-  const toggle = await within(card()).findByRole("button", { name: "2 subtarefas (concluídas: 1)" });
+  const row = () => rowOf("planejador");
+  const toggle = await within(row()).findByRole("button", { name: "2 subtarefas (concluídas: 1)" });
   expect(toggle.textContent).toContain("Codex");
   expect(toggle.textContent).toContain("1/2 subtarefas concluídas");
-  expect(within(card()).queryByRole("list", { name: "Subtarefas" })).toBeNull();
+  expect(within(row()).queryByRole("list", { name: "Subtarefas" })).toBeNull();
 
   fireEvent.click(toggle);
-  const list = await within(card()).findByRole("list", { name: "Subtarefas" });
+  const list = await within(row()).findByRole("list", { name: "Subtarefas" });
   expect(within(list).getAllByRole("link").map((l) => l.textContent)).toEqual(["parte-a", "parte-b"]);
   fireEvent.click(within(list).getByRole("link", { name: "parte-b" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${subB.id}`));
 });
 
-test("com a preferência ligada, as subtarefas voltam a ser cartões próprios", async () => {
+test("com a preferência ligada, as subtarefas voltam a ser linhas próprias", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", boardSubtasks: true }));
   const planner = makeTask("planejador", "completed");
   const subA = makeTask("parte-a", "completed", { root_id: planner.id, parent_id: planner.id });
@@ -455,27 +470,27 @@ test("com a preferência ligada, as subtarefas voltam a ser cartões próprios",
   await openBoard();
   expect(await column("Concluída").findByRole("link", { name: "parte-a" })).toBeTruthy();
   expect(vi.mocked(api.tasks).mock.calls.some(([, , filter]) => filter?.roots !== undefined)).toBe(false);
-  expect(within(column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!)
+  expect(within(rowOf("planejador"))
     .queryByRole("button", { name: /subtarefas? \(concluídas/ })).toBeNull();
 });
 
-test("uma tarefa que termina muda de coluna pelo WebSocket", async () => {
+test("uma tarefa que termina muda de grupo pelo WebSocket", async () => {
   await openBoard();
   const done = { ...running, status: "completed" as const, finished_at: new Date().toISOString() };
   tasks = tasks.map((task) => (task.id === running.id ? done : task));
   act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: done }) }));
-  await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(rows("Rodando")).toHaveLength(0));
   await waitFor(() => expect(column("Concluída").getByRole("link", { name: "migrador" })).toBeTruthy());
 
-  // Mesclar tira o cartão de Para revisar.
+  // Mesclar tira a linha de Para revisar.
   const merged = { ...isolated, status: "completed" as const, worktree: { ...worktree, state: "merged" as const } };
   tasks = tasks.map((task) => (task.id === isolated.id ? merged : task));
   act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: merged }) }));
-  await waitFor(() => expect(column("Para revisar").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(rows("Para revisar")).toHaveLength(0));
   await waitFor(() => expect(column("Concluída").getByRole("link", { name: "isolada" })).toBeTruthy());
 });
 
-test("aguardando subtarefas e entrega retida têm coluna própria e só oferecem cancelar", async () => {
+test("aguardando subtarefas e entrega retida têm grupo próprio e só oferecem cancelar", async () => {
   tasks = [...initialTasks, makeTask("esperando", "waiting"), makeTask("retida", "blocked")];
   await openBoard();
   await waitFor(() => expect(column("Aguardando subtarefas").getByRole("link", { name: "esperando" })).toBeTruthy());
@@ -486,7 +501,7 @@ test("aguardando subtarefas e entrega retida têm coluna própria e só oferecem
   expect(screen.queryByRole("menuitem", { name: "Mesclar" })).toBeNull();
 });
 
-test("o menu do cartão reenvia, mescla com aprovação e cancela as ativas só com aprovação", async () => {
+test("o menu da linha reenvia, mescla com aprovação e cancela as ativas só com aprovação", async () => {
   await openBoard();
 
   for (const entry of visible()) {
@@ -527,10 +542,11 @@ test("o menu abre a revisão da worktree pelo quadro", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mudanças desta tarefa" })).toBeNull());
 });
 
-test("colunas recolhem e o quadro agrupa por projeto", async () => {
+test("grupos recolhem e a lista agrupa por projeto", async () => {
   await openBoard();
   fireEvent.click(screen.getByRole("button", { name: "Recolher Concluída" }));
-  await waitFor(() => expect(column("Concluída").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(rows("Concluída")).toHaveLength(0));
+  expect(column("Concluída").getByText("9")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Expandir Concluída" }).getAttribute("aria-expanded")).toBe("false");
   expect(JSON.parse(localStorage.getItem("av.board")!).collapsed).toEqual(["completed"]);
   fireEvent.click(screen.getByRole("button", { name: "Expandir Concluída" }));
@@ -540,21 +556,28 @@ test("colunas recolhem e o quadro agrupa por projeto", async () => {
   const lane = await screen.findByRole("button", { name: /^projeto/ });
   expect(lane.getAttribute("aria-expanded")).toBe("true");
   const loose = await screen.findByRole("button", { name: /Fora de projetos/ });
-  const boards = await screen.findAllByRole("group", { name: "Tarefas por estado" });
-  expect(boards).toHaveLength(2);
+  await waitFor(() => expect(screen.getAllByRole("table")).toHaveLength(2));
+  const boards = screen.getAllByRole("table");
   await waitFor(() => expect(within(boards[1]!).getByRole("link", { name: "avulsa" })).toBeTruthy());
   expect(within(boards[0]!).queryByRole("link", { name: "avulsa" })).toBeNull();
 
   fireEvent.click(loose);
-  await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(1));
+  await waitFor(() => expect(screen.getAllByRole("table")).toHaveLength(1));
   expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ groupBy: "project", closedLanes: ["none"] });
 });
 
-test("a preferência antiga de agrupar por projeto continua valendo", async () => {
-  localStorage.setItem("av.board", JSON.stringify({ period: "week", grouped: true }));
-  renderApp("/board");
+test("as preferências gravadas são validadas e os campos que morreram saem", async () => {
+  localStorage.setItem(
+    "av.board",
+    JSON.stringify({ period: "sempre", agent: "x", groupBy: "project", collapsed: ["failed", "y"], closedLanes: ["none", 3], items: true, content: "planned" }),
+  );
+  renderApp("/board?view=executions");
   await screen.findByRole("button", { name: /Fora de projetos/ });
-  await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(2));
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem("av.board")!)).toEqual({
+      period: "week", groupBy: "project", collapsed: ["failed"], closedLanes: ["none"],
+    }),
+  );
 });
 
 test("o quadro agrupa por etiqueta, repete a tarefa em cada etiqueta e junta as sem etiqueta", async () => {
@@ -566,7 +589,7 @@ test("o quadro agrupa por etiqueta, repete a tarefa em cada etiqueta e junta as 
   expect(grouped.ok, grouped.error?.message).toBe(true);
 
   await screen.findByRole("button", { name: /^Sem etiqueta/ });
-  const lanes = screen.getAllByRole("group", { name: "Tarefas por estado" });
+  const lanes = screen.getAllByRole("table");
   expect(lanes).toHaveLength(3);
   const [bug, ui, none] = lanes.map((lane) => within(lane));
   expect(screen.getByRole("button", { name: /^bug/ })).toBeTruthy();
@@ -575,20 +598,20 @@ test("o quadro agrupa por etiqueta, repete a tarefa em cada etiqueta e junta as 
   expect(bug!.getByRole("link", { name: "revisor" })).toBeTruthy();
   expect(bug!.queryByRole("link", { name: "migrador" })).toBeNull();
   expect(ui!.getByRole("link", { name: "testador" })).toBeTruthy();
-  expect(ui!.getAllByRole("listitem")).toHaveLength(1);
+  expect(ui!.getAllByRole("link")).toHaveLength(1);
   expect(none!.getByRole("link", { name: "migrador" })).toBeTruthy();
   expect(none!.queryByRole("link", { name: "testador" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ groupBy: "label" });
 
   fireEvent.click(screen.getByRole("button", { name: /^ui/ }));
-  await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("table")).toHaveLength(2));
   expect(JSON.parse(localStorage.getItem("av.board")!).closedLanes).toEqual(["label:ui"]);
 });
 
 const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
-const focusedCard = () => document.activeElement?.closest("[data-task-card]");
+const focusedCard = () => document.activeElement?.closest("[data-task-row]");
 
-test("o teclado anda pelos cartões, marca, limpa e abre a tarefa em foco", async () => {
+test("o teclado anda pelas linhas, marca, limpa e abre a tarefa em foco", async () => {
   const router = await openBoard();
   press("j");
   expect(document.activeElement).toBe(column("Rodando").getByRole("link", { name: "migrador" }));
@@ -597,17 +620,20 @@ test("o teclado anda pelos cartões, marca, limpa e abre a tarefa em foco", asyn
   press("l");
   expect(document.activeElement).toBe(column("Para revisar").getByRole("link", { name: "isolada" }));
   press("ArrowRight");
-  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
-  press("j");
-  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "refeita" }));
-  press("ArrowUp");
-  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
-  press("l");
-  // Falhou fica à direita de Concluída e mantém a linha.
   expect(document.activeElement).toBe(column("Falhou").getByRole("link", { name: "testador" }));
+  // Para baixo, a lista é uma só: do fim de um grupo passa ao próximo.
+  press("j");
+  press("j");
+  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
+  press("ArrowUp");
+  expect(document.activeElement).toBe(column("Falhou").getByRole("link", { name: "antiga" }));
   press("h");
+  expect(document.activeElement).toBe(column("Para revisar").getByRole("link", { name: "isolada" }));
+  press("l");
+  press("l");
+  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
 
-  // x liga o modo de seleção e marca o cartão em foco; de novo, desmarca.
+  // x liga o modo de seleção e marca a linha em foco; de novo, desmarca.
   press("x");
   expect(await screen.findByRole("checkbox", { name: "Selecionar revisor" })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "Selecionar revisor" }).getAttribute("aria-checked")).toBe("true");
@@ -639,7 +665,7 @@ test("a ajuda lista as teclas do quadro, que não valem com um diálogo aberto",
   press("?");
   const help = within(await screen.findByRole("dialog", { name: "Atalhos de teclado" }));
   expect(help.getByText("No quadro")).toBeTruthy();
-  expect(help.getByText("Próximo cartão da coluna")).toBeTruthy();
+  expect(help.getByText("Próxima execução da lista")).toBeTruthy();
   // Com o diálogo aberto, o quadro não reage.
   press("j");
   expect(document.querySelector("[data-cursor]")).toBeNull();
@@ -698,7 +724,7 @@ test("o modo de seleção reenvia várias tarefas com um só aviso e apaga só c
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(deleted).toHaveBeenCalledWith(retriedFailure.id));
   expect(success).toHaveBeenCalledWith("1 apagada");
-  // A apagada some do quadro e da seleção, sem que o app mova cartões por conta própria.
+  // A apagada some do quadro e da seleção, sem que o app mova linhas por conta própria.
   await waitFor(() => expect(bulkBar().getByText("1 selecionada")).toBeTruthy());
 
   fireEvent.keyDown(document, { key: "Escape" });
@@ -706,7 +732,7 @@ test("o modo de seleção reenvia várias tarefas com um só aviso e apaga só c
   expect(screen.queryByRole("checkbox", { name: "Selecionar migrador" })).toBeNull();
 });
 
-test("Shift+clique seleciona um intervalo da coluna e Concluir sai do modo", async () => {
+test("Shift+clique seleciona um intervalo do grupo e Concluir sai do modo", async () => {
   await openBoard();
   fireEvent.click(screen.getByRole("button", { name: "Selecionar" }));
   fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar revisor" }));
@@ -745,4 +771,72 @@ test("mensagem em lote continua a conversa das tarefas paradas que têm sessão"
   expect(send).toHaveBeenCalledWith(failed.id, "rode os testes");
   expect(send).toHaveBeenCalledWith(completed.id, "rode os testes");
   await waitFor(() => expect(success).toHaveBeenCalledWith("2 tarefas continuaram"));
+});
+
+test("a ação principal de cada estado fica à vista", async () => {
+  tasks = [...initialTasks, makeTask("cancelada", "cancelled"), makeTask("retida", "blocked")];
+  const router = await openBoard();
+  const cancelled = vi.spyOn(api, "cancel").mockResolvedValue();
+  const merged = vi.spyOn(api, "mergeWorktree").mockResolvedValue(isolated);
+  const retried = vi.spyOn(api, "retry").mockResolvedValue(makeTask("nova", "queued"));
+  const press = (title: string, name: string) => fireEvent.click(within(rowOf(title)).getByRole("button", { name }));
+  await waitFor(() => expect(rows("Cancelada")).toHaveLength(1));
+  press("migrador", "Cancelar migrador");
+  press("retida", "Cancelar retida");
+  await waitFor(() => expect(cancelled.mock.calls.map(([id]) => id)).toEqual([running.id, "retida"]));
+  press("isolada", "Mesclar isolada");
+  await waitFor(() => expect(merged).toHaveBeenCalledWith(isolated.id));
+  press("cancelada", "Reenviar cancelada");
+  press("testador", "Reenviar testador");
+  await waitFor(() => expect(retried.mock.calls.map(([id]) => id)).toEqual(["cancelada", failed.id]));
+
+  approve = false;
+  expect((await agent.act({ steps: [{ ref: "Cancelar migrador", action: "press" }] })).ok).toBe(false);
+  press("revisor", "Abrir revisor");
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${completed.id}`));
+  // A visão e o item são do Quadro e não vão para a tela da execução.
+  expect(router.state.location.search).not.toHaveProperty("view");
+});
+
+test("carregar mais pede a próxima página só daquele grupo", async () => {
+  const many = Array.from({ length: 35 }, (_, i) => makeTask(`feita-${String(i).padStart(2, "0")}`, "completed"));
+  tasks = [running, ...many];
+  vi.mocked(api.tasks).mockImplementation(async (limit = 50, before, filter = {}) => {
+    const all = tasks.filter((task) => matches(task, filter));
+    const start = before ? all.findIndex((task) => task.id === before) + 1 : 0;
+    return all.slice(start, start + limit);
+  });
+  await openBoard();
+  await waitFor(() => expect(rows("Concluída")).toHaveLength(30));
+  expect(screen.queryByRole("button", { name: "Carregar mais em Rodando" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Carregar mais em Concluída" }));
+  await waitFor(() => expect(rows("Concluída")).toHaveLength(35));
+  expect(vi.mocked(api.tasks)).toHaveBeenCalledWith(30, "feita-29", expect.objectContaining({ status: "completed" }));
+  expect(screen.queryByRole("button", { name: "Carregar mais em Concluída" })).toBeNull();
+});
+
+const plannedItem: PlannedWorkItem = {
+  id: "w1", project_id: "p1", parent_id: null, kind: "task", status: "in_progress", title: "Corrigir o IDOR",
+  description: "", acceptance_criteria: [], created_at: now, updated_at: now,
+} as unknown as PlannedWorkItem;
+
+test("a linha abre o item planejado no detalhe, com o número externo, e diz quando é avulsa", async () => {
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({
+    items: [plannedItem],
+    executions: [{ execution_id: running.id, item_id: "w1" }],
+    links: [{ item_id: "w1", provider: "azure_devops", item: "187791", url: "https://dev.azure.com/x/187791" }],
+  });
+  const router = await openBoard();
+  expect(await within(rowOf("revisor")).findByText("avulsa")).toBeTruthy();
+  const open = within(rowOf("migrador")).getByRole("button", { name: "Abrir o item #187791 Corrigir o IDOR" });
+  expect(within(rowOf("migrador")).queryByText("avulsa")).toBeNull();
+  fireEvent.click(open);
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ item: "w1" }));
+});
+
+test("sem o planejamento nas telas de execução, a coluna do item some", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", workOnCards: false }));
+  await openBoard();
+  expect(screen.queryByRole("columnheader", { name: "Item" })).toBeNull();
+  expect(within(rowOf("revisor")).queryByText("avulsa")).toBeNull();
 });

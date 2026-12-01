@@ -179,6 +179,7 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Contar subtarefas", true);
   await run(option("Falhas na Revisão", "Últimos 7 dias"));
   await check("Subtarefas como cartões no quadro", true);
+  await check("Painel da sprint no quadro", true);
   openTab("Lateral");
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
@@ -187,7 +188,7 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Manter itens aceitos na barra lateral", true);
   await check("Backlog na barra lateral", false);
   expect(saved()).toMatchObject({
-    titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, reviewFailures: "week", boardSubtasks: true,
+    titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, reviewFailures: "week", boardSubtasks: true, boardSprint: true,
     activityIndicator: "dot", sessionMaxAge: "30", sessionDetails: "state", showTaskSessions: true,
     sidebarBacklog: false, sidebarBacklogAccepted: true,
   });
@@ -197,6 +198,8 @@ test("preferências das tarefas são editáveis pelo agent e gravadas na hora", 
   await openSettings();
   openTab("Tarefas");
   await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
+  await run(option("Comentar no item ao encerrar", "Nunca"));
+  await check("Nome da tarefa pelo item vinculado", false);
   await check("Feature nos cartões", false);
   await check("Itens planejados na paleta", false);
   await check("Gasto por item planejado", false);
@@ -207,6 +210,7 @@ test("preferências das tarefas são editáveis pelo agent e gravadas na hora", 
   await run(option("Intervalo de atualização", "5 s"));
   await run(option("Avisar dos limites do plano", "90%"));
   expect(saved()).toMatchObject({
+    commentOnClose: "never", taskItemTitle: false,
     workTrail: "parent", workOnCards: false, workInPalette: false, workInUsage: false,
     taskTimeout: "120", stallMinutes: "30", liveSessionMinutes: "15", limitWarnPercent: "90",
     liveNarrationMode: "voice", liveNarrationInterval: "5",

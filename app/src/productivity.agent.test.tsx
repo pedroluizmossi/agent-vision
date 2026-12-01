@@ -92,8 +92,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("cartões parados do quadro mostram quanto a tarefa rodou", async () => {
-  renderApp("/board");
+test("execuções paradas do quadro mostram quanto a tarefa rodou", async () => {
+  renderApp("/board?view=executions");
   await waitFor(() => expect(screen.getAllByText(/^Rodou por 2\s?min 5\s?s$/)).toHaveLength(2));
   // Só as paradas ganham a duração; a que roda segue com o tempo correndo, sem "Rodou por".
   expect(screen.getAllByText(/^Rodou por /)).toHaveLength(2);

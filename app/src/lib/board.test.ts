@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Project, Task, TaskEvent } from "@/api";
-import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart, rootsWithSubtasks, toTaskFilter } from "@/lib/board";
+import { columnOf, columnQuery, currentActivity, groupByLabel, matchesBoard, moveCursor, periodStart, rootsWithSubtasks, toTaskFilter } from "@/lib/board";
 import { taskDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
@@ -51,23 +51,6 @@ test("a coluna e a consulta são o próprio estado", () => {
   expect(columnQuery("running")).toEqual({ status: "running" });
 });
 
-test("soltar só pede cancelar o que está ativo, reenviar o que parou e mesclar o que está em revisão", () => {
-  expect(dropAction("running", "cancelled")).toBe("cancel");
-  expect(dropAction("queued", "cancelled")).toBe("cancel");
-  expect(dropAction("failed", "queued")).toBe("retry");
-  expect(dropAction("review", "queued")).toBe("retry");
-  expect(dropAction("review", "completed")).toBe("merge");
-  expect(dropAction("waiting", "cancelled")).toBe("cancel");
-  expect(dropAction("blocked", "cancelled")).toBe("cancel");
-  expect(dropAction("waiting", "queued")).toBeNull();
-  expect(dropAction("waiting", "completed")).toBeNull();
-  expect(dropAction("blocked", "completed")).toBeNull();
-  expect(dropAction("running", "completed")).toBeNull();
-  expect(dropAction("completed", "review")).toBeNull();
-  expect(dropAction("review", "cancelled")).toBeNull();
-  expect(dropAction("running", "queued")).toBeNull();
-});
-
 test("o filtro do quadro segue o critério do daemon", () => {
   const projects = [project, nested];
   const now = Date.parse("2026-11-24T12:00:00Z");
@@ -116,19 +99,19 @@ test("agrupar por etiqueta repete a tarefa em cada etiqueta e junta as sem etiqu
   expect(groupByLabel(empty)).toEqual([]);
 });
 
-test("o cursor do quadro anda pelas colunas, pula as vazias e para nas bordas", () => {
-  const grid = [[], ["a", "b", "c"], [], ["d"], ["e", "f"]];
-  expect(moveCursor(grid, null, "down")).toBe("a");
-  expect(moveCursor(grid, "sumiu", "left")).toBe("a");
-  expect(moveCursor(grid, "a", "down")).toBe("b");
-  expect(moveCursor(grid, "c", "down")).toBe("c");
-  expect(moveCursor(grid, "a", "up")).toBe("a");
-  expect(moveCursor(grid, "c", "right")).toBe("d");
-  expect(moveCursor(grid, "d", "right")).toBe("e");
-  expect(moveCursor(grid, "f", "right")).toBe("f");
-  expect(moveCursor(grid, "f", "left")).toBe("d");
-  expect(moveCursor(grid, "a", "left")).toBe("a");
-  expect(moveCursor([[], []], null, "down")).toBeNull();
+test("o cursor anda pela lista inteira, passa de grupo, pula os vazios e para nas bordas", () => {
+  const sizes = [0, 3, 0, 1, 2];
+  const at = (group: number, row: number) => ({ group, row });
+  expect(moveCursor(sizes, null, "down")).toEqual(at(1, 0));
+  expect(moveCursor(sizes, at(1, 0), "down")).toEqual(at(1, 1));
+  expect(moveCursor(sizes, at(1, 2), "down")).toEqual(at(3, 0));
+  expect(moveCursor(sizes, at(3, 0), "up")).toEqual(at(1, 2));
+  expect(moveCursor(sizes, at(1, 0), "up")).toEqual(at(1, 0));
+  expect(moveCursor(sizes, at(4, 1), "down")).toEqual(at(4, 1));
+  expect(moveCursor(sizes, at(1, 2), "right")).toEqual(at(3, 0));
+  expect(moveCursor(sizes, at(4, 1), "left")).toEqual(at(3, 0));
+  expect(moveCursor(sizes, at(4, 1), "right")).toEqual(at(4, 1));
+  expect(moveCursor([0, 0], null, "down")).toBeNull();
 });
 
 test("rootsWithSubtasks acha as raízes pelas subtarefas carregadas", () => {

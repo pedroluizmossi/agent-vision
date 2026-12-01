@@ -79,6 +79,21 @@ A tela também mostra, quando for o caso: os **Critérios de aceite**, para quan
 agendada, de quem ela depende (**Começar depois de**), quantas tentativas automáticas ainda restam e
 por que ela ainda está **Na fila** (ver [Delegar tarefa](delegar.md#execução)).
 
+Nos detalhes, **Vincular item** liga a tarefa já criada a um item da fonte do projeto, e dá para trocar ou
+desvincular. Só a ligação muda: o texto do item não vai para o agent, nada é escrito na fonte e as subtarefas
+existentes ficam como estão. Numa execução de item planejado, a origem vem do item e não muda por aqui.
+
+**Encerrar** marca que você deu o assunto por encerrado, sem mudar o estado da tarefa. Encerrada, a tela troca o
+selo **Concluída** por **Encerrada** e só oferece **Reabrir** e o menu **Mais**; o campo de mensagem sai até
+reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando, **Encerrar quando terminar**
+vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o
+comentário do resultado para você revisar; nada é publicado sem confirmar. A pergunta não volta depois que você
+comenta, e **Configurações → Tarefas → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
+como ele vai sair: Markdown no GitHub, texto puro no Azure DevOps e nas fontes de plugins.
+
+A tarefa principal vinculada a um item aparece como **#número · título** (um nome dado por você vale mais;
+**Nome da tarefa pelo item vinculado** desliga). Os detalhes também listam os itens de referência.
+
 Os tokens de entrada (incluindo cache) e de saída são somados por tarefa e aparecem aqui; o custo e a
 regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md). **Por modelo** separa,
 para cada modelo que a tarefa usou (subagents incluídos), os tokens, os turnos, o que veio e foi gravado

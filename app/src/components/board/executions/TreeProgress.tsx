@@ -15,7 +15,7 @@ export function TreeProgress({ summary, hideDone = false }: { summary: TreeSumma
       <Tooltip>
         <TooltipTrigger
           render={<button type="button" />}
-          className="text-muted-fg relative z-1 flex min-w-0 cursor-default items-center gap-1.5 self-start text-xs tabular-nums"
+          className="text-muted-fg flex h-auto min-h-0 min-w-0 cursor-default items-center gap-1.5 self-start border-transparent bg-transparent p-0 text-xs font-normal tabular-nums shadow-none"
         >
           <NetworkIcon aria-hidden className="size-3 shrink-0" />
           {total && <span className="shrink-0">{t("board.tree.cost", { cost: total })}</span>}

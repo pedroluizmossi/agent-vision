@@ -1,5 +1,5 @@
 // Seção Backlog de um projeto na barra lateral: épicos, features e tarefas planejadas, com o
-// estado de cada item. Escolher um item abre o backlog do projeto com ele escolhido.
+// estado de cada item. Escolher um item abre o Plano do projeto com ele no detalhe.
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -74,7 +74,7 @@ export function SidebarBacklogTree({ projectId, nodes, label }: { projectId: str
       value={value}
       onValueChange={(id) => {
         if (typeof id !== "string") return;
-        void navigate({ to: "/projects/$projectId/backlog", params: { projectId }, search: (s) => ({ ...s, item: id }) });
+        void navigate({ to: "/board/$projectId", params: { projectId }, search: (s) => ({ ...s, view: "plan", item: id }) });
       }}
       expanded={expanded}
       onExpandedChange={setExpanded}

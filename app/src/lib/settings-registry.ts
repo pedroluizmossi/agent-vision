@@ -33,6 +33,7 @@ import {
   TASK_TIMEOUTS,
   THEMES,
   WORK_TRAILS,
+  COMMENT_ON_CLOSE,
   type UserSettings,
 } from "@/lib/user-settings";
 
@@ -145,6 +146,7 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
+  onOff("boardSprint", { section: "general", block: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
 
   choice("theme", THEMES, (v, t) => t(v === "system" ? "settings.system" : v === "light" ? "settings.light" : "settings.dark"), {
     section: "appearance", block: "theme", label: "settings.mode",
@@ -282,6 +284,10 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
     section: "tasks", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
   }),
+  choice("commentOnClose", COMMENT_ON_CLOSE, (v, t) => t(`settings.commentOnClose.${v}`), {
+    section: "tasks", block: "planning", label: "settings.commentOnClose", description: "settings.commentOnCloseDescription",
+  }),
+  onOff("taskItemTitle", { section: "tasks", block: "planning", label: "settings.taskItemTitle", description: "settings.taskItemTitleDescription" }),
   onOff("workOnCards", { section: "tasks", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
   onOff("workInPalette", { section: "tasks", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
   onOff("workInUsage", { section: "tasks", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),

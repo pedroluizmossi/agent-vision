@@ -111,6 +111,11 @@ pub struct TaskSpec {
     /// Issue ou work item de onde a tarefa saiu.
     #[serde(default)]
     pub source: Option<WorkItemRef>,
+    /// Outros itens de referência (até [`MAX_RELATED`]). Só `source` recebe o comentário e conta nas listas por
+    /// item; subtarefas e revisão não herdam estes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<WorkItemRef>>")]
+    pub related: Vec<WorkItemRef>,
     /// Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
     /// `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
     #[serde(default)]
@@ -524,6 +529,29 @@ fn default_true() -> bool {
     true
 }
 
+/// Quantos itens de referência uma tarefa guarda.
+pub const MAX_RELATED: usize = 10;
+
+/// Os itens de referência sem repetição e sem o de origem, até [`MAX_RELATED`].
+pub fn normalize_related(source: Option<&WorkItemRef>, items: Vec<WorkItemRef>) -> Result<Vec<WorkItemRef>, String> {
+    let mut out: Vec<WorkItemRef> = Vec::new();
+    for item in items {
+        if !source.into_iter().chain(&out).any(|other| other.same_item(&item)) {
+            out.push(item);
+        }
+    }
+    if out.len() > MAX_RELATED {
+        return Err(format!("uma tarefa guarda até {MAX_RELATED} itens de referência"));
+    }
+    Ok(out)
+}
+
+impl WorkItemRef {
+    pub fn same_item(&self, other: &WorkItemRef) -> bool {
+        self.provider == other.provider && self.id == other.id
+    }
+}
+
 /// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -716,6 +744,16 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<QueuedMessage>>")]
     pub queue: Vec<QueuedMessage>,
+    /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
+    /// Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
+    /// o limpa ([`Task::keeps_closed`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub closed_at: Option<DateTime<Utc>>,
+    /// Quando o usuário comentou no item de origem por aqui; trocar a origem limpa. Campo do usuário.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub commented_at: Option<DateTime<Utc>>,
     /// Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -733,6 +771,16 @@ pub struct TerminalOrigin {
 }
 
 impl Task {
+    /// Se `closed_at` continua valendo quando o estado vai de `before` a `after`: voltar a trabalhar reabre,
+    /// e o pedido feito durante o trabalho só vale se ele acabar em `completed`.
+    pub fn keeps_closed(before: TaskStatus, after: TaskStatus) -> bool {
+        if before.is_settled() {
+            after.is_settled()
+        } else {
+            !after.is_settled() || after == TaskStatus::Completed
+        }
+    }
+
     /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
     pub fn run_dir(&self) -> &str {
         self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)

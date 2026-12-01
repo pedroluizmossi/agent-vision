@@ -55,7 +55,7 @@ import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { cost, count, dateTime, duration, shortId, elapsed } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
-import { taskName } from "@/lib/task-name";
+import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useElementWidth } from "@/hooks/use-element-width";
@@ -64,7 +64,8 @@ import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
 import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { TaskWorkTrail } from "./WorkTrail";
-import { WorkItemLink } from "./WorkItems";
+import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
+import { TaskSource } from "./TaskSource";
 import { CopyButton } from "./CopyButton";
 import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
 import { useOpenInEditor } from "./OpenInEditor";
@@ -84,7 +85,7 @@ import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
 import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
-import { sourceCommentLabel, sourceItemLabel } from "@/lib/work-item-sources";
+import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { Composer } from "./Composer";
@@ -128,6 +129,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const modelName = useModelName(task.agent, task.model);
   const running = !isIdle(task.status);
   const settled = isSettled(task.status);
+  // Encerrada pelo usuário: a tela só deixa reabrir, até uma mensagem por fora (CLI, API) reabrir sozinha.
+  const archived = settled && task.closed_at != null;
   // Turno aberto no terminal (ADR 0019): a tarefa roda pela CLI interativa, e a conversa entra na fila.
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
@@ -199,15 +202,16 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <TaskWorkTrail task={task} />
             <div className="flex flex-wrap items-center gap-3">
               <h1 title={task.prompt} className="line-clamp-2 max-w-full min-w-0 text-xl font-semibold break-words">
-                {task.title ? taskName(task) : task.prompt}
+                {taskHeading(task)}
               </h1>
               <RenameTaskButton task={task} />
               <span className="inline-flex items-center gap-1.5">
-                <StatusBadge status={task.status} className="text-sm" />
+                {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
                 {task.status === "waiting" && progress && (
                   <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
                 )}
               </span>
+              <ClosedBadge task={task} />
               <PinButton task={task} />
               {task.chat && <ChatBadge task={task} />}
               <WaitReason task={task} className="text-sm" />
@@ -303,17 +307,18 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               )}
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               <ExportMenu task={task} />
+              <CloseTaskButton key={task.id} task={task} />
               {cancelButton}
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
-              {task.session_id && !worktreeClosed && (
+              {!archived && task.session_id && !worktreeClosed && (
                 <OpenTerminalButton
                   target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
                 />
               )}
-              {settled ? (
+              {archived ? null : settled ? (
                 <Button
                   onClick={() =>
                     retry
@@ -329,7 +334,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   <RotateCcwIcon /> {t("task.retry")}
                 </Button>
               ) : cancelButton}
-              <FollowUpButton task={task} />
+              {!archived && <FollowUpButton task={task} />}
+              <CloseTaskButton key={task.id} task={task} />
               <MoreActions task={task} compareWith={compareWith} subtasks={below.length} />
             </div>
           )}
@@ -386,7 +392,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         }
       />
 
-      <Composer
+      {archived ? <ClosedNotice /> : <Composer
         task={task}
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
         columnWidth={view === "conversation" && transcriptWidth > 0 ? transcriptWidth : undefined}
@@ -397,7 +403,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}
         onSend={chat.send}
-      />
+      />}
       </div>
 
       {detailsOpen && (
@@ -425,14 +431,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <Meta label={t("task.directory")} value={task.cwd} mono wide />
               {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
-              {task.source && (
-                <div className="col-span-2 min-w-0">
-                  <dt className="text-muted-fg text-xs">{sourceItemLabel(t, task.source.provider)}</dt>
-                  <dd className="mt-0.5 flex min-w-0">
-                    <WorkItemLink source={task.source} />
-                  </dd>
-                </div>
-              )}
+              <TaskSource key={task.id} task={task} />
               {worktree && (
                 <Meta
                   label={t("task.worktree")}

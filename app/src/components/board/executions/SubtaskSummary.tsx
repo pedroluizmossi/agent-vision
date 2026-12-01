@@ -8,12 +8,13 @@ import { AGENT_BRAND } from "@/lib/brands";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { StatusDot } from "@/components/StatusBadge";
+import { taskSearch } from "./list-view";
 
-/** Quantos chips de subtarefa o cartão mostra antes de resumir em "+N". */
+/** Quantos chips de subtarefa a linha mostra antes de resumir em "+N". */
 const SUBTASK_CHIPS = 6;
 
 /**
- * As subtarefas no cartão da mãe: um chip por subtarefa (agent e estado) e quantas concluíram;
+ * As subtarefas na linha da mãe: um chip por subtarefa (agent e estado) e quantas concluíram;
  * um clique abre a lista com o link de cada uma. Aberto ou fechado fica só na memória.
  */
 export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
@@ -22,10 +23,10 @@ export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
   const done = subtasks.filter((s) => succeeded(s.status)).length;
   const extra = subtasks.length - SUBTASK_CHIPS;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="relative z-1 flex flex-col gap-1">
+    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger
         aria-label={t("board.subtasks.toggle", { count: subtasks.length, done })}
-        className="text-muted-fg hover:text-fg h-auto min-w-0 flex-wrap justify-start gap-1 self-start border-transparent bg-transparent p-0 text-xs shadow-none"
+        className="text-muted-fg hover:text-fg h-auto min-h-0 min-w-0 flex-wrap justify-start gap-1 self-start border-transparent bg-transparent p-0 text-xs shadow-none"
       >
         {open ? <ChevronDownIcon aria-hidden className="size-3 shrink-0" /> : <ChevronRightIcon aria-hidden className="size-3 shrink-0" />}
         {subtasks.slice(0, SUBTASK_CHIPS).map((s) => (
@@ -52,7 +53,7 @@ export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
               <Link
                 to="/tasks/$taskId"
                 params={{ taskId: s.id }}
-                search={(q) => q}
+                search={taskSearch}
                 draggable={false}
                 className="min-w-0 flex-1 truncate no-underline hover:underline"
               >

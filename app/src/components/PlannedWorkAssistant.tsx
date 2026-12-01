@@ -25,13 +25,14 @@ interface Exchange {
   turn: number;
 }
 
-export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, apply }: {
+export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, apply, initialQuestion = "" }: {
   open: boolean;
   projectId: string;
   itemId?: string;
   items: PlannedWorkItem[];
   draft: WorkDraft;
   apply: (proposal: WorkProposal) => void;
+  initialQuestion?: string;
 }) {
   const { t } = useTranslation();
   const heading = useId();
@@ -41,7 +42,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
   const agents = (agentsQuery.data ?? []).filter((agent) => agent.available);
   const preferred = project?.defaults?.agent ?? settings.agent;
   const [selection, setSelection] = useState<{ agent: AgentKind; model?: string | null; effort?: string | null }>();
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(initialQuestion);
   const [taskId, setTaskId] = useState("");
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const log = useRef<HTMLDivElement>(null);

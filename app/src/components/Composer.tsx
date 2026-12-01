@@ -6,7 +6,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { api, isIdle, type Attachment, type Task } from "@/api";
 import { useProjects, useUnqueueMessage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
-import { projectOf } from "@/lib/usage";
+import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import {

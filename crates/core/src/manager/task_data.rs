@@ -9,7 +9,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::git;
-use crate::model::{BusMessage, ProjectScope, PruneReport, Task, TaskChanges, TaskEvent, TaskFilter, WorktreeState};
+use crate::model::{BusMessage, ProjectScope, PruneReport, Task, TaskChanges, TaskEvent, TaskFilter, TaskStatus, WorkItemRef, WorktreeState};
 use crate::store::StoreFilter;
 
 use super::{Manager, ManagerError, Result};
@@ -231,6 +231,110 @@ impl Manager {
             })?
             .ok_or(ManagerError::NotFound(id))?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
+    /// Vincula a tarefa a um item de origem, ou desvincula. Só muda a ligação: o texto do item não vai ao
+    /// agent e as subtarefas existentes ficam como estão. Numa execução planejada, a origem é a do item.
+    pub fn set_source(&self, id: Uuid, source: Option<WorkItemRef>) -> Result<Task> {
+        if self.inner.store.read_work(|conn| crate::store::work::execution_item_id(conn, id))?.is_some() {
+            return Err(ManagerError::Conflict("a origem desta execução vem do item de trabalho; mude o vínculo nele".into()));
+        }
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                if task.spec.source == source {
+                    return false;
+                }
+                let previous = std::mem::replace(&mut task.spec.source, source);
+                if let Some(now) = &task.spec.source {
+                    let before = task.spec.related.len();
+                    task.spec.related.retain(|item| !item.same_item(now));
+                    // A referência virou a origem: a origem anterior fica como referência.
+                    if task.spec.related.len() < before {
+                        task.spec.related.extend(previous.filter(|item| !item.same_item(now)));
+                    }
+                }
+                task.commented_at = None;
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        Ok(task)
+    }
+
+    /// Acrescenta (`add`) ou tira um item de referência. O de origem nunca entra na lista.
+    pub fn set_related(&self, id: Uuid, item: WorkItemRef, add: bool) -> Result<Task> {
+        let mut invalid = None;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                let mut items = task.spec.related.clone();
+                items.retain(|other| !other.same_item(&item));
+                if add {
+                    items.push(item);
+                }
+                match crate::model::normalize_related(task.spec.source.as_ref(), items) {
+                    Ok(items) if items != task.spec.related => task.spec.related = items,
+                    Ok(_) => return false,
+                    Err(e) => {
+                        invalid = Some(e);
+                        return false;
+                    }
+                }
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if let Some(e) = invalid {
+            return Err(ManagerError::Invalid(e));
+        }
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        Ok(task)
+    }
+
+    /// Registra que o comentário saiu em `source`; se a origem mudou no meio, não vale para a nova.
+    pub fn mark_commented(&self, id: Uuid, source: &WorkItemRef) -> Result<()> {
+        let saved = self.inner.store.update_task(id, |task| {
+            let same = task.spec.source.as_ref().is_some_and(|now| now.same_item(source));
+            if same {
+                task.commented_at = Some(Utc::now());
+            }
+            same
+        })?;
+        if let Some((task, true)) = saved {
+            self.publish(BusMessage::TaskUpdated(task));
+        }
+        Ok(())
+    }
+
+    /// Dá o assunto por encerrado, ou reabre. Com o trabalho em andamento, fica pedido para o fim dele.
+    /// Com a worktree aberta é preciso mesclar ou descartar antes.
+    pub fn set_closed(&self, id: Uuid, closed: bool) -> Result<Task> {
+        let mut in_review = false;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                in_review = closed && task.status == TaskStatus::Review;
+                if in_review || task.closed_at.is_some() == closed {
+                    return false;
+                }
+                task.closed_at = closed.then(Utc::now);
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if in_review {
+            return Err(ManagerError::Conflict("mescle ou descarte a worktree antes de concluir".into()));
+        }
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
         Ok(task)
     }
 

@@ -173,8 +173,8 @@ Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois m
   ajuda...) se encaixam em volta em painéis redimensionáveis, como numa IDE. A tela atual nunca muda de
   lugar na árvore; janelas podem flutuar ou ocupar a tela cheia.
 - **Barra lateral** com projetos, tarefas e sessões; o conteúdo principal ocupa o resto.
-- **Quadro** com uma coluna por estado da tarefa, com raias opcionais por projeto ou
-  etiqueta. A coluna de um cartão é decidida pelo daemon, não pelo app.
+- **Quadro** em três visões: Plano (árvore), Trabalho (colunas pelo estado do item, com a execução dentro
+  do cartão) e Execuções (lista por estado). A coluna ou o grupo é decidido pelo daemon, não pelo app.
 - **Espaçamento** na unidade de `0.25rem` (`--spacing`, `--ui-spacing`), que vira `0.2rem` na densidade
   compacta. Use a escala do Tailwind: `gap-2` é o padrão entre peças, `gap-1` dentro de uma linha
   compacta, `gap-3`/`gap-4` entre blocos. Preenchimento de bloco `p-3` ou `p-4`.
@@ -217,7 +217,7 @@ Peças próprias do app que devem ser reaproveitadas:
 | `StatusBadge` | `components/StatusBadge.tsx` | estado de uma tarefa |
 | `AgentChip`, `BrandDot` | `components/StatusBadge.tsx` | agent, provedor ou modelo |
 | `StallBadge`, `WaitReason` | `components/` | tarefa parada ou esperando algo |
-| `TaskCard` | `components/board/TaskCard.tsx` | cartão do quadro: título, agent, modelo, atividade atual, custo, etiquetas, subtarefas |
+| `ExecutionRow` | `components/board/executions/ExecutionRow.tsx` | linha da visão Execuções: título, agent, modelo, item planejado, o que faz agora, custo, etiquetas, subtarefas |
 | `LabelList` | `components/TaskLabels.tsx` | etiquetas |
 | `CopyButton`, `OpenInEditor`, `OpenTerminalButton` | `components/` | ações sobre ids, pastas e sessões |
 | `ChatView`, `Transcript` | `components/` | conversa de uma tarefa (igual no painel inferior e na ajuda) |
@@ -243,12 +243,12 @@ Regras gerais:
 
 ### Peças do app em detalhe
 
-- **`TaskCard`:** fundo `bg-bg` (o cartão fica sobre a coluna), `border-line` que vira `border-input` no
-  hover, `py-2.5 pr-2 pl-4`. Uma faixa de 4px à esquerda leva a cor da coluna (`bg-<estado>`, incluindo
-  `bg-review`). Título `text-sm font-medium` em até duas linhas, e o link cobre o cartão inteiro. Atividade
-  atual em `text-xs` com ícone (`WrenchIcon` ferramenta, `BrainIcon` pensando, `MessageSquareIcon` texto);
-  metadados em `text-xs tabular-nums`. Selecionado: `border-primary bg-primary/5`; foco do teclado: contorno
-  de 2px em `primary`. O menu `…` é fantasma, e "Cancelar" nele fica em `text-failed` e pede confirmação.
+- **`ExecutionRow`:** linha densa de uma tabela (`role="table"`), num grupo por estado; estado vazio some. Título
+  `text-sm font-medium` em uma linha com o `StatusDot`; atividade atual em `text-xs` com ícone (`WrenchIcon`
+  ferramenta, `BrainIcon` pensando, `MessageSquareIcon` texto); números em `tabular-nums`. As larguras ficam em
+  `CELL` (`list-view.ts`) e seguem a largura da lista (`@container`): o que some continua nos detalhes
+  expansíveis. Selecionada: `bg-primary/5`; foco do teclado: contorno de 2px em `primary`. A ação principal do
+  estado fica à vista e todas ficam no menu `…`, com "Cancelar" em `text-failed`.
 - **`LabelList`:** etiquetas neutras (sem cor própria): `border-line bg-muted text-muted-fg rounded-pill`,
   `text-xs leading-5`. Clicável (filtra o quadro) ganha `hover:border-primary hover:text-fg`.
 - **`StallBadge`:** `text-xs` em `text-failed` com ícone `size-3` e `role="status"`; só em tarefa rodando e
@@ -294,8 +294,8 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
   `lucide-chevron-*` giram sozinhas.
 - Lista que muda sozinha (o daemon reordena, move de coluna, tira e põe) usa `useFlip` (`lib/use-flip.ts`):
   `ref` no contêiner e `data-flip-id` em cada item; quem muda de lugar desliza da posição antiga até a nova.
-  Hoje: tarefas e sessões da lateral, as colunas do quadro (um contêiner só, para o cartão viajar entre
-  colunas), cartões e ajudantes do Ao vivo, listas da Home, tabela de tarefas e fila da conversa. Lista nova
+  Hoje: tarefas e sessões da lateral, a lista de execuções (um contêiner só, para a linha viajar entre
+  estados), cartões e ajudantes do Ao vivo, listas da Home, tabela de tarefas e fila da conversa. Lista nova
   que mude de ordem entra do mesmo jeito; em lista com `av-enter`, passe `{ enter: false }`.
 - A preferência **Reduzir animações** (`data-av-motion`: seguir o sistema, sempre, nunca) zera
   animações e transições no app inteiro, inclusive os efeitos do terminal. Toda animação nova usa CSS

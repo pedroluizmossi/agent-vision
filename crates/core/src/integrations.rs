@@ -43,6 +43,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::cache::TtlCache;
+use crate::html_markdown::{clip_markdown, html_to_markdown, html_to_markdown_within};
 
 /// Id da fonte de um item (`github`, `azure_devops` ou o id de uma fonte externa, como um plugin):
 /// texto no formato `[a-z][a-z0-9_-]{1,31}`.
@@ -411,7 +412,7 @@ pub struct WorkItem {
     /// Coluna do board (Azure Boards).
     #[serde(default)]
     pub column: Option<String>,
-    /// Descrição em texto. Só vem ao buscar um item; a lista não traz.
+    /// Descrição em Markdown. Só vem ao buscar um item; a lista não traz.
     pub body: Option<String>,
     /// Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
     #[serde(default)]
@@ -422,12 +423,15 @@ pub struct WorkItem {
     /// Os últimos comentários, do mais antigo ao mais novo. Só ao buscar um item.
     #[serde(default)]
     pub comments: Vec<WorkItemComment>,
+    /// Os arquivos anexados ao item. Só no Azure DevOps e só ao buscar um item.
+    #[serde(default)]
+    pub attachments: Vec<WorkItemAttachment>,
 }
 
 impl WorkItem {
-    /// O item como a lista mostra: sem descrição, parentes nem comentários.
+    /// O item como a lista mostra: sem descrição, parentes, comentários nem anexos.
     fn summary(self) -> Self {
-        WorkItem { body: None, parent: None, children: Vec::new(), comments: Vec::new(), ..self }
+        WorkItem { body: None, parent: None, children: Vec::new(), comments: Vec::new(), attachments: Vec::new(), ..self }
     }
 }
 
@@ -442,13 +446,30 @@ pub struct WorkItemRelative {
     pub url: String,
 }
 
-/// Comentário de uma issue ou work item, em texto.
+/// Comentário de uma issue ou work item, em Markdown.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkItemComment {
     pub author: Option<String>,
     pub created_at: Option<String>,
     pub body: String,
+}
+
+/// Arquivo anexado a um work item, para abrir no navegador.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkItemAttachment {
+    pub name: String,
+    /// Em bytes, quando a fonte diz.
+    pub size: Option<u64>,
+    pub url: String,
+}
+
+/// Imagem do corpo ou dos comentários de um item. O tipo sai dos bytes, nunca do que a fonte diz.
+#[derive(Debug, Clone)]
+pub struct ItemImage {
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
 }
 
 /// Um estado para o qual o item pode ir (`GET .../work-items/{item}/states`).
@@ -853,6 +874,19 @@ pub trait Integration: Send + Sync {
     fn states<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Vec<WorkItemState>>;
     /// Muda o estado do item para `state` (um `id` de [`Integration::states`]).
     fn set_state<'a>(&'a self, id: &'a str, state: &'a str) -> BoxFuture<'a, ()>;
+    /// Baixa a imagem `url`, que precisa do login da fonte e aparece em `text` (o corpo e os comentários do
+    /// item, em Markdown). Uma URL que não é da fonte ou não está no texto é recusada, nunca buscada.
+    fn image<'a>(&'a self, _url: &'a str, _text: &'a str) -> BoxFuture<'a, ItemImage> {
+        Box::pin(async { Err(IntegrationError::Invalid("esta fonte não fornece imagens".into())) })
+    }
+    /// O endereço é um anexo desta fonte, que só ela consegue baixar?
+    fn owns_image(&self, _url: &str) -> bool {
+        false
+    }
+    /// As colunas do board da fonte, na ordem dela; vazio quando a fonte não tem board.
+    fn columns(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Id das fontes embutidas: só dígitos, com `#` opcional na frente.
@@ -877,6 +911,22 @@ const STATE_CHARS: usize = 128;
 pub const LIST_LIMIT: usize = 50;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Por quanto tempo o texto de um item aberto serve para conferir as imagens dele.
+const TEXTS_TTL: Duration = Duration::from_secs(300);
+const TEXTS_LIMIT: usize = 32;
+const IMAGE_DOWNLOADS: usize = 3;
+const IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+/// Tamanho máximo do endereço de uma imagem pedida.
+const IMAGE_URL_CHARS: usize = 4096;
+const ATTACHMENTS_LIMIT: usize = 50;
+
+/// As colunas do board mudam pouco.
+const COLUMNS_TTL: Duration = Duration::from_secs(300);
+const COLUMNS_LIMIT: usize = 50;
+const COLUMN_CHARS: usize = 128;
+/// Teto da resposta da CLI ao ler as colunas.
+const COLUMNS_BYTES: usize = 1024 * 1024;
+
 fn for_source(source: Source, program: PathBuf) -> Box<dyn Integration> {
     match source {
         Source::Github { remote, assigned_to_me } => Box::new(GitHub { remote, assigned_to_me, program }),
@@ -889,6 +939,12 @@ pub struct Integrations {
     binaries: HashMap<Provider, PathBuf>,
     /// Chave: (fonte, recorte, busca).
     lists: TtlCache<(ProviderId, String, String), Vec<WorkItem>>,
+    /// Corpo e comentários dos itens abertos há pouco, para conferir as imagens pedidas. Chave: (fonte, recorte, item).
+    texts: TtlCache<(ProviderId, String, String), std::sync::Arc<str>>,
+    /// Um item pode ter dezenas de imagens, e cada uma abre uma CLI.
+    downloads: tokio::sync::Semaphore,
+    /// Colunas do board. Chave: (fonte, recorte).
+    columns: TtlCache<(ProviderId, String), Vec<String>>,
     /// Fontes de fora do core (os plugins), registradas pelo daemon.
     external: std::sync::RwLock<Option<std::sync::Arc<dyn ExternalSources>>>,
 }
@@ -909,7 +965,14 @@ fn integration_program(provider: Provider, override_path: Option<&Path>) -> Opti
 impl Integrations {
     /// `binaries` troca o executável de um serviço (testes). Sem ele vale `AV_GH_BIN`/`AV_AZ_BIN` ou o PATH.
     pub fn with_binaries(binaries: HashMap<Provider, PathBuf>) -> Self {
-        Self { binaries, lists: TtlCache::new(Duration::from_secs(60)), external: std::sync::RwLock::new(None) }
+        Self {
+            binaries,
+            lists: TtlCache::new(Duration::from_secs(60)),
+            texts: TtlCache::new(TEXTS_TTL),
+            downloads: tokio::sync::Semaphore::new(IMAGE_DOWNLOADS),
+            columns: TtlCache::new(COLUMNS_TTL),
+            external: std::sync::RwLock::new(None),
+        }
     }
 
     /// Registra quem fornece as fontes externas (o daemon, com os plugins). Substitui o anterior.
@@ -1159,8 +1222,72 @@ impl Integrations {
         settings: &IntegrationSettings,
         id: &str,
     ) -> Result<WorkItem> {
-        let (integration, id) = self.integration_for_item(project.into(), &provider.into(), settings, id).await?;
-        integration.get(&id).await
+        let provider = provider.into();
+        let (integration, id) = self.integration_for_item(project.into(), &provider, settings, id).await?;
+        let item = integration.get(&id).await?;
+        // O que a tela acabou de ler é o que vale para as imagens que ela vai pedir.
+        let key = (provider, integration.key(), id);
+        let text = async { Ok::<_, IntegrationError>(item_text(&item)) };
+        self.forget_old_texts();
+        let _ = self.texts.get(key, true, || text).await;
+        Ok(item)
+    }
+
+    /// Uma imagem do corpo ou dos comentários do item que precisa do login da fonte (até 10 MB; png, jpeg, gif
+    /// ou webp). Só serve o que está no item; imagem de outro lugar o daemon não busca.
+    pub async fn image(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+        id: &str,
+        url: &str,
+    ) -> Result<ItemImage> {
+        let provider = provider.into();
+        let (integration, id) = self.integration_for_item(project.into(), &provider, settings, id).await?;
+        if url.len() > IMAGE_URL_CHARS {
+            return Err(IntegrationError::Invalid("o endereço da imagem passa do limite".into()));
+        }
+        let key = (provider, integration.key(), id.clone());
+        self.forget_old_texts();
+        let text = self.texts.get(key, false, || async { integration.get(&id).await.map(|item| item_text(&item)) }).await?;
+        let _permit = self.downloads.acquire().await.map_err(|e| IntegrationError::Other(e.to_string()))?;
+        integration.image(url, &text).await
+    }
+
+    /// O texto do item (corpo e comentários), para o daemon conferir que uma imagem de fora está nele.
+    pub async fn item_text(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+        id: &str,
+    ) -> Result<std::sync::Arc<str>> {
+        let provider = provider.into();
+        let (integration, id) = self.integration_for_item(project.into(), &provider, settings, id).await?;
+        let key = (provider, integration.key(), id.clone());
+        self.forget_old_texts();
+        self.texts.get(key, false, || async { integration.get(&id).await.map(|item| item_text(&item)) }).await
+    }
+
+    /// O endereço é um anexo da fonte, que precisa do login dela ([`Integrations::image`])?
+    pub async fn owns_image(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+        id: &str,
+        url: &str,
+    ) -> Result<bool> {
+        Ok(self.integration_for_item(project.into(), &provider.into(), settings, id).await?.0.owns_image(url))
+    }
+
+    fn forget_old_texts(&self) {
+        let mut count = 0;
+        self.texts.retain(|_| {
+            count += 1;
+            count < TEXTS_LIMIT
+        });
     }
 
     /// Comenta `body` no item `id`, pela mesma fonte que o projeto usa para listar.
@@ -1189,6 +1316,19 @@ impl Integrations {
     ) -> Result<Vec<WorkItemState>> {
         let (integration, id) = self.integration_for_item(project.into(), &provider.into(), settings, id).await?;
         integration.states(&id).await
+    }
+
+    /// As colunas do board da fonte, guardadas por alguns minutos. Vazio: a fonte não tem board.
+    pub async fn columns(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+    ) -> Result<Vec<String>> {
+        let provider = provider.into();
+        let integration = self.integration(project.into(), &provider, settings).await?;
+        let key = (provider, integration.key());
+        self.columns.get(key, false, || integration.columns()).await
     }
 
     /// Muda o estado do item e descarta as listas guardadas da fonte (o item muda de coluna ou sai dela).
@@ -1237,6 +1377,98 @@ impl Integrations {
             }
         }
     }
+}
+
+/// Tudo o que o item mostra em Markdown.
+fn item_text(item: &WorkItem) -> std::sync::Arc<str> {
+    let body = item.body.as_deref().unwrap_or_default();
+    let parts: Vec<&str> = std::iter::once(body).chain(item.comments.iter().map(|c| c.body.as_str())).collect();
+    parts.join("\n\n").into()
+}
+
+/// O tipo da imagem pelos primeiros bytes. SVG e HTML ficam de fora: levam script.
+pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Pasta temporária só do usuário, apagada ao sair de escopo.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("av-image-{}", Uuid::new_v4()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Roda a CLI, que grava em `file`, e devolve os bytes. Passou de [`IMAGE_BYTES`] ou do prazo, o grupo do
+/// processo é encerrado na hora.
+async fn download(mut command: Command, file: PathBuf) -> Result<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
+
+    let failed = |e: std::io::Error| IntegrationError::Other(format!("falha ao baixar a imagem: {e}"));
+    let too_big = || IntegrationError::Invalid(format!("a imagem passa de {} MB", IMAGE_BYTES / 1024 / 1024));
+    command.stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command.spawn().map_err(failed)?;
+    let stderr = child.stderr.take();
+    let stderr = tokio::spawn(async move {
+        let mut out = Vec::new();
+        if let Some(stderr) = stderr {
+            let _ = stderr.take(64 * 1024).read_to_end(&mut out).await;
+        }
+        out
+    });
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let status = loop {
+        if let Ok(status) = tokio::time::timeout(Duration::from_millis(100), child.wait()).await {
+            break status.map_err(failed)?;
+        }
+        let big = tokio::fs::symlink_metadata(&file).await.is_ok_and(|m| m.len() > IMAGE_BYTES);
+        if big || tokio::time::Instant::now() > deadline {
+            crate::process::terminate(&mut child, Duration::from_secs(1)).await;
+            return Err(if big {
+                too_big()
+            } else {
+                IntegrationError::Cli(format!("o download da imagem não terminou em {}s", TIMEOUT.as_secs()))
+            });
+        }
+    };
+    if !status.success() {
+        return Err(cli_error(&Output { status, stdout: Vec::new(), stderr: stderr.await.unwrap_or_default() }));
+    }
+    let meta = match tokio::fs::symlink_metadata(&file).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(IntegrationError::Cli("a imagem veio vazia".into())),
+        meta => meta.map_err(failed)?,
+    };
+    if !meta.is_file() {
+        return Err(IntegrationError::Other("o download da imagem não é um arquivo".into()));
+    }
+    if meta.len() > IMAGE_BYTES {
+        return Err(too_big());
+    }
+    tokio::fs::read(&file).await.map_err(failed)
 }
 
 async fn detect_blocking(path: PathBuf) -> Result<Option<Remote>> {
@@ -1738,6 +1970,7 @@ fn parse_gh_issue(issue: &Value) -> Result<WorkItem> {
         parent: None,
         children: Vec::new(),
         comments: parse_gh_comments(issue),
+        attachments: Vec::new(),
     })
 }
 
@@ -1870,6 +2103,21 @@ impl AzureDevOps {
             &self.scope.organization, "-o", "json",
         ];
         Ok(parse_ado_comments(&json(&run(&self.program, &args).await?)?))
+    }
+
+    /// `GET {projeto}/{time}/_apis/work/<recurso>`: o `az boards` não tem comando para isso.
+    async fn work_api(&self, team: &str, resource: &str, board: Option<&str>) -> Result<Value> {
+        let project = format!("project={}", self.scope.project);
+        let team = format!("team={team}");
+        let board = board.map(|board| format!("board={board}"));
+        let mut args = vec!["devops", "invoke", "--area", "work", "--resource", resource, "--route-parameters", &project, &team];
+        args.extend(board.as_deref());
+        args.extend(["--api-version", "7.1-preview", "--org", &self.scope.organization, "-o", "json"]);
+        let bytes = run(&self.program, &args).await?;
+        if bytes.len() > COLUMNS_BYTES {
+            return Err(IntegrationError::Cli("a resposta do az sobre o board passa do limite".into()));
+        }
+        json(&bytes)
     }
 
     async fn team_areas(&self, team: &str) -> Result<TeamAreas> {
@@ -2033,6 +2281,80 @@ impl Integration for AzureDevOps {
             }
         })
     }
+
+    /// O anexo vem pelo `az`, com o login dele. O id e o projeto saem do texto do item, nunca da URL pedida.
+    fn owns_image(&self, url: &str) -> bool {
+        AzureAttachment::parse(&self.scope.organization, url).is_some()
+    }
+
+    fn image<'a>(&'a self, url: &'a str, text: &'a str) -> BoxFuture<'a, ItemImage> {
+        Box::pin(async move {
+            let scope = &self.scope;
+            let asked = AzureAttachment::parse(&scope.organization, url).ok_or_else(|| {
+                IntegrationError::Invalid("só imagens anexadas na organização configurada podem ser carregadas".into())
+            })?;
+            let found = attachments_in(&scope.organization, text)
+                .find(|a| a.id == asked.id)
+                .ok_or_else(|| IntegrationError::Invalid("a imagem não está neste item".into()))?;
+            let dir = TempDir::new().map_err(|e| IntegrationError::Other(format!("pasta temporária: {e}")))?;
+            let file = dir.0.join("imagem");
+            let project = format!("project={}", found.project.as_deref().unwrap_or(&scope.project));
+            let id = format!("id={}", found.id);
+            let out = file.to_string_lossy().into_owned();
+            let args = [
+                "devops", "invoke", "--area", "wit", "--resource", "attachments", "--route-parameters", &project, &id,
+                "--http-method", "GET", "--accept-media-type", "application/octet-stream", "--out-file", &out,
+                "--api-version", "7.1", "--org", &scope.organization, "-o", "none",
+            ];
+            let command = integration_command(&self.program, &args);
+            // Numa task própria: se o app desistir no meio, o `az` termina (ou é encerrado no teto) e a pasta some.
+            let bytes = tokio::spawn(async move {
+                let bytes = download(command, file).await;
+                drop(dir);
+                bytes
+            })
+            .await
+            .map_err(|e| IntegrationError::Other(e.to_string()))??;
+            let mime = image_mime(&bytes)
+                .ok_or_else(|| IntegrationError::Invalid("o anexo não é uma imagem png, jpeg, gif ou webp".into()))?;
+            Ok(ItemImage { mime, bytes })
+        })
+    }
+
+    /// O board tem o nome do nível do backlog, que muda com o processo (Stories, Backlog items...): o nível
+    /// sai da categoria (`backlogs`) e as colunas, do board dele. "Todos" usa o de requisitos.
+    fn columns(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let Some(team) = &self.scope.team else { return Ok(Vec::new()) };
+            let category = self.scope.backlog.category().unwrap_or("Microsoft.RequirementCategory");
+            let backlogs = self.work_api(team, "backlogs", None).await?;
+            let board = values(&backlogs).iter().find(|b| b["id"] == category).and_then(|b| column_name(&b["name"]));
+            // Nível que o processo ou o time não usa: não há board.
+            let Some(board) = board else { return Ok(Vec::new()) };
+            Ok(parse_ado_columns(&self.work_api(team, "columns", Some(&board)).await?))
+        })
+    }
+}
+
+fn values(value: &Value) -> &[Value] {
+    value["value"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// Nome de board ou coluna. Um nome fora do teto é descartado: cortado, não casaria com o dos itens.
+fn column_name(value: &Value) -> Option<String> {
+    let name = value.as_str()?;
+    (!name.trim().is_empty() && name.chars().count() <= COLUMN_CHARS && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
+}
+
+fn parse_ado_columns(value: &Value) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values(value)
+        .iter()
+        .filter_map(|column| column_name(&column["name"]))
+        .filter(|name| seen.insert(name.clone()))
+        .take(COLUMNS_LIMIT)
+        .collect()
 }
 
 /// Estados de um tipo de work item (`{"value": [{"name", "category"}]}`), na ordem do processo.
@@ -2085,7 +2407,9 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
     ]
     .into_iter()
     .filter_map(|(key, heading)| {
-        let body = html_to_text(&text(key)?);
+        let raw = text(key)?;
+        let markdown = item["multilineFieldsFormat"][key].as_str().is_some_and(|f| f.eq_ignore_ascii_case("markdown"));
+        let body = if markdown { clip_markdown(&raw) } else { html_to_markdown(&raw) };
         (!body.is_empty()).then(|| match heading {
             Some(h) => format!("## {h}\n\n{body}"),
             None => body,
@@ -2110,6 +2434,7 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
         parent: None,
         children: Vec::new(),
         comments: Vec::new(),
+        attachments: parse_ado_attachments(item, org),
     })
 }
 
@@ -2135,6 +2460,85 @@ fn parse_ado_relations(item: &Value) -> (Option<u64>, Vec<u64>) {
     (parent, children)
 }
 
+/// Um anexo do Azure DevOps reconhecido pelo endereço (`{org}/[projeto/]_apis/wit/attachments/{guid}`).
+#[derive(Debug, Clone, PartialEq)]
+struct AzureAttachment {
+    project: Option<String>,
+    /// O GUID conferido, em minúsculas.
+    id: String,
+}
+
+impl AzureAttachment {
+    /// `None` se o endereço não é um anexo da organização (nas duas formas do host dela).
+    fn parse(organization: &str, url: &str) -> Option<Self> {
+        let org = organization.trim_end_matches('/').strip_prefix("https://")?;
+        let org = org.strip_prefix("dev.azure.com/").or_else(|| org.strip_suffix(".visualstudio.com"))?;
+        let rest = url.strip_prefix("https://")?;
+        let (host, path) = rest.split_once('/')?;
+        let path = path.split(['?', '#']).next()?;
+        let mut parts: Vec<&str> = path.split('/').collect();
+        if host.eq_ignore_ascii_case("dev.azure.com") {
+            if !parts.first()?.eq_ignore_ascii_case(org) {
+                return None;
+            }
+            parts.remove(0);
+        } else if host.eq_ignore_ascii_case(&format!("{org}.visualstudio.com")) {
+            if parts.first()?.eq_ignore_ascii_case("DefaultCollection") {
+                parts.remove(0);
+            }
+        } else {
+            return None;
+        }
+        let (project, id) = match parts[..] {
+            ["_apis", "wit", "attachments", id] => (None, id),
+            [project, "_apis", "wit", "attachments", id] => (Some(decode(project)), id),
+            _ => return None,
+        };
+        // Só a forma com hífens: o `Uuid` também aceita outras, que não são o id de um anexo.
+        let id = (id.len() == 36).then(|| Uuid::try_parse(id).ok()).flatten()?.hyphenated().to_string();
+        let valid = |p: &String| {
+            !p.is_empty() && p.len() <= 128 && p != "." && p != ".." && !p.chars().any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        };
+        project.as_ref().is_none_or(valid).then_some(Self { project, id })
+    }
+}
+
+/// Os anexos da organização citados num texto em Markdown.
+fn attachments_in<'a>(organization: &'a str, text: &'a str) -> impl Iterator<Item = AzureAttachment> + 'a {
+    text.match_indices("https://").filter_map(move |(at, _)| {
+        let rest = &text[at..];
+        // O endereço acaba onde o Markdown ou o HTML o fecha; acima do teto não é um anexo.
+        let end = rest.bytes().take(IMAGE_URL_CHARS).position(|b| b.is_ascii_whitespace() || matches!(b, b')' | b'"' | b'\'' | b'<' | b'>'));
+        let end = end.unwrap_or(rest.floor_char_boundary(IMAGE_URL_CHARS));
+        AzureAttachment::parse(organization, &rest[..end])
+    })
+}
+
+/// Os arquivos anexados (`AttachedFile`), só os da organização, com o nome na URL para o navegador.
+fn parse_ado_attachments(item: &Value, org: &str) -> Vec<WorkItemAttachment> {
+    item["relations"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r["rel"].as_str() == Some("AttachedFile"))
+        .filter_map(|relation| {
+            let url = relation["url"].as_str()?;
+            AzureAttachment::parse(org, url)?;
+            let name: String =
+                relation["attributes"]["name"].as_str()?.chars().filter(|c| !c.is_control()).take(200).collect();
+            let name = name.trim().to_owned();
+            let base = url.split(['?', '#']).next()?;
+            (!name.is_empty()).then(|| WorkItemAttachment {
+                url: format!("{base}?fileName={}", encode_segment(&name)),
+                size: relation["attributes"]["resourceSize"].as_u64(),
+                name,
+            })
+        })
+        .take(ATTACHMENTS_LIMIT)
+        .collect()
+}
+
 /// Comentários da API de comentários (`az devops invoke`), que vêm do mais novo ao mais antigo.
 fn parse_ado_comments(value: &Value) -> Vec<WorkItemComment> {
     let mut comments: Vec<WorkItemComment> = value["comments"]
@@ -2147,7 +2551,10 @@ fn parse_ado_comments(value: &Value) -> Vec<WorkItemComment> {
             comment_of(
                 c["createdBy"]["displayName"].as_str().map(str::to_owned),
                 c["createdDate"].as_str().map(str::to_owned),
-                &html_to_text(c["text"].as_str()?),
+                &match (c["text"].as_str()?, c["format"].as_str()) {
+                    (text, Some(format)) if format.eq_ignore_ascii_case("markdown") => clip_markdown(text),
+                    (text, _) => html_to_markdown_within(text, COMMENT_CHARS),
+                },
             )
         })
         .take(COMMENT_LIMIT)
@@ -2158,82 +2565,6 @@ fn parse_ado_comments(value: &Value) -> Vec<WorkItemComment> {
 
 fn relative(item: WorkItem) -> WorkItemRelative {
     WorkItemRelative { id: item.id, title: item.title, kind: item.kind, state: item.state, url: item.url }
-}
-
-/// Texto legível de um campo HTML do Azure DevOps: quebras nos blocos, `- ` nos itens de lista,
-/// sem tags e com as entidades comuns decodificadas.
-pub fn html_to_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&rest[..start]);
-        let Some(end) = rest[start..].find('>') else {
-            out.push_str(&rest[start..]);
-            rest = "";
-            break;
-        };
-        let tag = rest[start + 1..start + end].trim().to_ascii_lowercase();
-        let name = tag.trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
-        match name {
-            "br" => out.push('\n'),
-            "li" if !tag.starts_with('/') => out.push_str("\n- "),
-            "p" | "div" | "ul" | "ol" | "tr" | "h1" | "h2" | "h3" | "h4" | "pre" | "blockquote" => out.push('\n'),
-            _ => {}
-        }
-        rest = &rest[start + end + 1..];
-    }
-    out.push_str(rest);
-    let decoded = decode_entities(&out);
-    // Uma linha em branco no máximo, sem espaços sobrando nas pontas.
-    let mut text = String::new();
-    let mut blank = 0;
-    for line in decoded.lines().map(str::trim_end) {
-        if line.trim().is_empty() {
-            blank += 1;
-            continue;
-        }
-        if !text.is_empty() {
-            text.push_str(if blank > 0 { "\n\n" } else { "\n" });
-        }
-        blank = 0;
-        text.push_str(line);
-    }
-    text.trim().to_owned()
-}
-
-fn decode_entities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find('&') {
-        out.push_str(&rest[..start]);
-        let tail = &rest[start..];
-        let entity = tail.find(';').filter(|&end| end <= 10).map(|end| &tail[1..end]);
-        let decoded = entity.and_then(|e| match e {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some(' '),
-            _ => e
-                .strip_prefix("#x")
-                .and_then(|h| u32::from_str_radix(h, 16).ok())
-                .or_else(|| e.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32),
-        });
-        match (entity, decoded) {
-            (Some(e), Some(c)) => {
-                out.push(c);
-                rest = &tail[e.len() + 2..];
-            }
-            _ => {
-                out.push('&');
-                rest = &tail[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 // ------------------------------------------------- conteúdo de uma fonte externa
@@ -2350,6 +2681,7 @@ pub mod untrusted {
                 .take(CHILDREN_LIMIT)
                 .collect(),
             comments,
+            attachments: Vec::new(),
         })
     }
 
@@ -2802,7 +3134,7 @@ exit 1
         assert_eq!(parsed.assignees, ["Ana Souza"]);
         assert_eq!(
             parsed.body.as_deref(),
-            Some("O total dobra & some.\n\n- um\n- dois\n\n## Passos para reproduzir\n\nAbrir o carrinho\nPagar")
+            Some("O total **dobra** & some.\n\n- um\n- dois\n\n## Passos para reproduzir\n\nAbrir o carrinho  \nPagar")
         );
         let legacy = json!({"id": 1, "fields": {"System.Title": "x", "System.AssignedTo": "Ana <ana@acme.com>"}});
         assert_eq!(parse_ado_item(&legacy, "https://dev.azure.com/acme", "P").unwrap().assignees, ["Ana"]);
@@ -2836,7 +3168,7 @@ exit 1
         }));
         assert_eq!(
             comments.iter().map(|c| (c.author.as_deref(), c.body.as_str())).collect::<Vec<_>>(),
-            vec![(Some("Ana"), "Faltou o <total>"), (Some("Bia"), "Pronto para QA")]
+            vec![(Some("Ana"), "Faltou o \\<total\\>"), (Some("Bia"), "Pronto para **QA**")]
         );
         assert!(parse_ado_comments(&Value::Null).is_empty());
     }
@@ -2904,6 +3236,18 @@ exit 1
         assert!(wiql.contains("[System.BoardColumn]"));
         assert!(!wiql.contains("@Today"));
         assert!(parse_team_areas(&json!({"values": []})).is_err());
+    }
+
+    #[test]
+    fn colunas_do_board_na_ordem_e_com_tetos() {
+        let columns = parse_ado_columns(&json!({"value": [
+            {"name": "New"}, {"name": "Em teste"}, {"name": "New"}, {"name": " "}, {"name": 3}, {"name": "a\nb"},
+            {"name": "x".repeat(COLUMN_CHARS + 1)}, {"name": "Closed"}
+        ]}));
+        assert_eq!(columns, ["New", "Em teste", "Closed"]);
+        let many: Vec<Value> = (0..COLUMNS_LIMIT + 5).map(|n| json!({"name": n.to_string()})).collect();
+        assert_eq!(parse_ado_columns(&json!({"value": many})).len(), COLUMNS_LIMIT);
+        assert!(parse_ado_columns(&Value::Null).is_empty());
     }
 
     #[test]
@@ -3022,9 +3366,148 @@ exit 1
     }
 
     #[test]
-    fn html_vira_texto() {
-        assert_eq!(html_to_text("a&nbsp;b &lt;tag&gt; &#233; &#x41; &foo"), "a b <tag> é A &foo");
-        assert_eq!(html_to_text("<p>um</p><p></p><p>dois</p>"), "um\n\ndois");
-        assert_eq!(html_to_text("sem tags"), "sem tags");
+    fn campo_e_comentario_em_markdown_nao_sao_convertidos() {
+        let item = json!({
+            "id": 1,
+            "multilineFieldsFormat": {"System.Description": "markdown", "Microsoft.VSTS.TCM.ReproSteps": "html"},
+            "fields": {"System.Title": "x", "System.Description": "# Olá\n\n- a < b", "Microsoft.VSTS.TCM.ReproSteps": "<p># a</p>"}
+        });
+        assert_eq!(
+            parse_ado_item(&item, "https://dev.azure.com/acme", "P").unwrap().body.as_deref(),
+            Some("# Olá\n\n- a < b\n\n## Passos para reproduzir\n\n\\# a")
+        );
+        let comments = parse_ado_comments(&json!({"comments": [{"text": "**ok** <b>", "format": "markdown"}, {"text": "<b>ok</b>", "format": "html"}]}));
+        assert_eq!(comments.iter().map(|c| c.body.as_str()).collect::<Vec<_>>(), ["**ok**", "**ok** <b>"]);
+    }
+
+    const GUID: &str = "1ab2c3d4-0000-4000-8000-00000000000f";
+
+    #[test]
+    fn anexo_so_da_organizacao_e_com_guid() {
+        let org = "https://dev.azure.com/acme";
+        let found = |project: Option<&str>| Some(AzureAttachment { project: project.map(str::to_owned), id: GUID.into() });
+        for (url, expected) in [
+            (format!("https://dev.azure.com/acme/_apis/wit/attachments/{GUID}?fileName=a.png"), found(None)),
+            (format!("https://dev.azure.com/ACME/Meu%20Projeto/_apis/wit/attachments/{}", GUID.to_uppercase()), found(Some("Meu Projeto"))),
+            (format!("https://acme.visualstudio.com/DefaultCollection/P/_apis/wit/attachments/{GUID}#x"), found(Some("P"))),
+            (format!("https://dev.azure.com/outra/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://dev.azure.com.evil.example/acme/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://dev.azure.com@evil.example/acme/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://evil.example/dev.azure.com/acme/_apis/wit/attachments/{GUID}"), None),
+            (format!("http://dev.azure.com/acme/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://dev.azure.com/acme/../outra/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://dev.azure.com/acme/%2e%2e/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://dev.azure.com/acme/a%2Fb/_apis/wit/attachments/{GUID}"), None),
+            (format!("https://dev.azure.com/acme/_apis/wit/attachments/{GUID}/x"), None),
+            ("https://dev.azure.com/acme/_apis/wit/attachments/1".into(), None),
+            ("https://dev.azure.com/acme/_apis/wit/attachments/{1ab2c3d4000040008000-00000000f}".into(), None),
+        ] {
+            assert_eq!(AzureAttachment::parse(org, &url), expected, "{url}");
+        }
+        let text = format!("![a](https://dev.azure.com/acme/P/_apis/wit/attachments/{GUID}?fileName=é.png) https://x");
+        assert_eq!(attachments_in(org, &text).collect::<Vec<_>>(), [found(Some("P")).unwrap()]);
+    }
+
+    #[test]
+    fn le_os_arquivos_anexados() {
+        let file = |url: &str, name: &str| json!({"rel": "AttachedFile", "url": url, "attributes": {"name": name, "resourceSize": 2048}});
+        let ok = format!("https://dev.azure.com/acme/P/_apis/wit/attachments/{GUID}");
+        let item = json!({"id": 1, "fields": {}, "relations": [
+            file(&ok, "log de erro.txt"), file("https://evil.example/x", "x"), file(&ok, " "),
+            {"rel": "Hyperlink", "url": "https://e.example"}
+        ]});
+        assert_eq!(
+            parse_ado_item(&item, "https://dev.azure.com/acme", "P").unwrap().attachments,
+            [WorkItemAttachment { name: "log de erro.txt".into(), size: Some(2048), url: format!("{ok}?fileName=log%20de%20erro.txt") }]
+        );
+    }
+
+    #[test]
+    fn tipo_da_imagem_pelos_bytes() {
+        assert_eq!(image_mime(b"\x89PNG\r\n\x1a\n..."), Some("image/png"));
+        assert_eq!(image_mime(b"\xff\xd8\xff\xe0"), Some("image/jpeg"));
+        assert_eq!(image_mime(b"GIF89a"), Some("image/gif"));
+        assert_eq!(image_mime(b"RIFF....WEBPVP8 "), Some("image/webp"));
+        for bytes in [&b""[..], b"<svg xmlns='x'>", b"<html>", b"RIFF....WAVE", b"\x89PNG"] {
+            assert_eq!(image_mime(bytes), None);
+        }
+    }
+
+    /// `az` de mentira: um item com a imagem no corpo e o download do anexo feito por `download` (com `$out`).
+    #[cfg(unix)]
+    fn azure_for_test(download: &str) -> (PathBuf, Integrations, IntegrationSettings) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("av-az-image-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let az = dir.join("az");
+        let body = format!(r#"<p><img src=\"https://dev.azure.com/acme/Loja%20Nova/_apis/wit/attachments/{GUID}?fileName=a.png\"></p>"#);
+        let script = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "$0.log"
+case "$*" in
+  *"--resource attachments"*)
+    while [ "$1" != "--out-file" ]; do shift; done; out="$2"; {download} ;;
+  *"--resource comments"*) echo '{{"comments":[]}}' ;;
+  *) echo '{{"id":7,"fields":{{"System.Title":"x","System.Description":"{body}"}}}}' ;;
+esac
+"#
+        );
+        std::fs::write(&az, script).unwrap();
+        std::fs::set_permissions(&az, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let azure_devops = AzureSettings { organization: "https://dev.azure.com/acme".into(), project: "Loja".into(), ..AzureSettings::default() };
+        let settings = IntegrationSettings { azure_devops, ..IntegrationSettings::default() };
+        (dir, Integrations::with_binaries(HashMap::from([(Provider::AzureDevops, az)])), settings)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn imagem_do_item_pelo_az() {
+        let (dir, integrations, settings) = azure_for_test(r#"printf '\211PNG\r\n\032\nresto' > "$out""#);
+        let get = async |url: String| integrations.image(dir.clone(), Provider::AzureDevops, &settings, "7", &url).await;
+        let url = format!("https://dev.azure.com/acme/Loja%20Nova/_apis/wit/attachments/{GUID}?fileName=a.png");
+        let image = get(url.clone()).await.unwrap();
+        assert_eq!((image.mime, image.bytes.as_slice()), ("image/png", &b"\x89PNG\r\n\x1a\nresto"[..]));
+        get(url).await.unwrap();
+        // Fora do item, de outra organização ou sem GUID: nem chama o az.
+        let other = GUID.replace("1ab2", "9ab2");
+        for url in [
+            format!("https://dev.azure.com/acme/_apis/wit/attachments/{other}"),
+            format!("https://dev.azure.com/outra/_apis/wit/attachments/{GUID}"),
+            "https://e.example/a.png".into(),
+            "a".repeat(IMAGE_URL_CHARS + 1),
+        ] {
+            assert!(matches!(get(url).await, Err(IntegrationError::Invalid(_))));
+        }
+        let log = std::fs::read_to_string(dir.join("az.log")).unwrap();
+        let downloads: Vec<&str> = log.lines().filter(|l| l.contains("--resource attachments")).collect();
+        assert_eq!(downloads.len(), 2, "{log}");
+        assert!(downloads[0].contains(&format!("--route-parameters project=Loja Nova id={GUID} --http-method GET")), "{log}");
+        // O texto do item foi lido uma vez só, e a pasta temporária sumiu.
+        assert_eq!(log.lines().filter(|l| l.contains("work-item show")).count(), 1, "{log}");
+        let out = downloads[0].split("--out-file ").nth(1).unwrap().split(' ').next().unwrap();
+        assert!(!Path::new(out).parent().unwrap().exists(), "{out}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn imagem_recusada_pelo_tipo_tamanho_ou_falha_do_az() {
+        for (script, message) in [
+            (r#"echo '<svg onload="x">' > "$out""#, "não é uma imagem"),
+            (r#"head -c 11000000 /dev/zero > "$out""#, "passa de 10 MB"),
+            (r#"head -c 11000000 /dev/zero > "$out"; sleep 20"#, "passa de 10 MB"),
+            (r#"echo 'ERROR: sem acesso' >&2; exit 1"#, "sem acesso"),
+            (":", "veio vazia"),
+            (r#"ln -s /etc/hostname "$out""#, "não é um arquivo"),
+        ] {
+            let (dir, integrations, settings) = azure_for_test(script);
+            let url = format!("https://dev.azure.com/acme/_apis/wit/attachments/{GUID}");
+            let start = std::time::Instant::now();
+            let error = integrations.image(dir.clone(), Provider::AzureDevops, &settings, "7", &url).await.unwrap_err();
+            assert!(error.to_string().contains(message), "{script}: {error}");
+            assert!(start.elapsed() < Duration::from_secs(15));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 }

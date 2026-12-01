@@ -266,6 +266,15 @@ export function useUsage(days: number, source: UsageSource = "tasks") {
   });
 }
 
+/** Saúde do projeto; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
+export function useProjectHealth(projectId: string, days: number, cost: "equivalent" | "spent") {
+  return useQuery({
+    queryKey: ["usage", "health", projectId, days, cost],
+    queryFn: () => api.projectHealth(projectId, days, cost),
+    placeholderData: (previous) => previous,
+  });
+}
+
 /** Projeção do uso; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
 export function useUsageForecast(params: UsageForecastParams | null) {
   return useQuery({
@@ -296,14 +305,16 @@ export function useProjectGit(projectId: string | undefined, live = true) {
 }
 
 /** Fontes de itens do projeto: GitHub pelo remote, Azure DevOps pela configuração ou pelo remote. */
-export function useProjectIntegrations(projectId: string | undefined) {
-  return useQuery({
-    queryKey: keys.integrations(projectId ?? ""),
-    queryFn: () => api.projectIntegrations(projectId!),
-    enabled: !!projectId,
+export const projectIntegrationsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: keys.integrations(projectId),
+    queryFn: () => api.projectIntegrations(projectId),
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+export function useProjectIntegrations(projectId: string | undefined) {
+  return useQuery({ ...projectIntegrationsQuery(projectId ?? ""), enabled: !!projectId });
 }
 
 /** Filtros que trocam os da configuração só na consulta (janela Work Items). */
@@ -504,6 +515,8 @@ function upsertTask(qc: QueryClient, task: Task) {
   }
   if (task.source) syncSourceTasks(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
+  // O estado da execução muda o que o item planejado aceita (`blocked`).
+  if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
   // Um turno que terminou provavelmente mexeu nos arquivos.
   if (isIdle(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
@@ -954,6 +967,33 @@ export function useContinueSession() {
     mutationFn: ({ agent, sessionId, prompt, autonomy, chat }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean }) =>
       api.continueSession(agent, sessionId, { prompt, autonomy, chat }),
     onSuccess: (task) => addTask(qc, task),
+  });
+}
+
+/** Vincula a tarefa a um item de origem (`null`: desvincula). Os selos dos itens contam as tarefas pela origem. */
+export function useSetTaskSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item }: { id: string; item: { provider: IntegrationProvider; id: string } | null }) =>
+      item ? api.setTaskSource(id, item.provider, item.id) : api.clearTaskSource(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useTaskRelated() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item, add }: { id: string; item: { provider: IntegrationProvider; id: string }; add: boolean }) =>
+      (add ? api.addTaskRelated : api.removeTaskRelated)(id, item.provider, item.id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useCloseTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, closed }: { id: string; closed: boolean }) => api.closeTask(id, closed),
+    onSuccess: (task) => upsertTask(qc, task),
   });
 }
 

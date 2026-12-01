@@ -421,6 +421,7 @@ mod tests {
             autonomy: Default::default(),
             isolated: true,
             source: None,
+            related: Vec::new(),
             preset_id: None,
             instructions: None,
             delegates_to: None,

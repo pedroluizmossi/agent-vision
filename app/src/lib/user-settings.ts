@@ -46,6 +46,10 @@ export const LIVE_CARD_LINES = ["12", "24", "40"] as const;
 /** Quanto do caminho épico › feature › tarefa aparece junto de uma execução. */
 export const WORK_TRAILS = ["full", "parent", "off"] as const;
 export type WorkTrail = (typeof WORK_TRAILS)[number];
+
+/** Comentar no item vinculado ao encerrar a tarefa. */
+export const COMMENT_ON_CLOSE = ["ask", "never"] as const;
+export type CommentOnClose = (typeof COMMENT_ON_CLOSE)[number];
 export type LiveCardLines = (typeof LIVE_CARD_LINES)[number];
 export const NARRATION_MODES = ["off", "text", "voice"] as const;
 export type NarrationMode = (typeof NARRATION_MODES)[number];
@@ -193,6 +197,8 @@ export type UserSettings = {
   boardTreeCost: boolean;
   /** Subtarefas viram cartões próprios no quadro; desligado, ficam resumidas no cartão da mãe. */
   boardSubtasks: boolean;
+  /** Painel da sprint (o board da fonte) embaixo da visão Trabalho do quadro. */
+  boardSprint: boolean;
   /** Contagens do topo e da lateral somam as subtarefas; desligado, só as tarefas principais. */
   countSubtasks: boolean;
   /** Tarefas que falharam na janela Revisão: nenhuma, as de hoje ou as da última semana. */
@@ -205,6 +211,9 @@ export type UserSettings = {
   sidebarBacklogAccepted: boolean;
   /** Caminho do item planejado no topo da tela de uma execução. */
   workTrail: WorkTrail;
+  commentOnClose: CommentOnClose;
+  /** Tarefa vinculada a um item aparece com o número e o título dele. */
+  taskItemTitle: boolean;
   /** Nome da feature (ou da tarefa planejada) nos cartões do quadro e do mural Ao vivo. */
   workOnCards: boolean;
   /** Épicos, features e tarefas planejadas na busca da paleta de comandos. */
@@ -293,12 +302,15 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sidebarJobs: false,
   boardTreeCost: true,
   boardSubtasks: false,
+  boardSprint: false,
   countSubtasks: false,
   reviewFailures: "day",
   showTaskSessions: false,
   sidebarBacklog: true,
   sidebarBacklogAccepted: false,
   workTrail: "full",
+  commentOnClose: "ask",
+  taskItemTitle: true,
   workOnCards: true,
   workInPalette: true,
   workInUsage: true,
@@ -416,12 +428,15 @@ export function loadUserSettings(): UserSettings {
     sidebarJobs: bool(values.sidebarJobs, d.sidebarJobs),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
+    boardSprint: bool(values.boardSprint, d.boardSprint),
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
     reviewFailures: oneOf(REVIEW_FAILURES, values.reviewFailures, d.reviewFailures),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     sidebarBacklog: bool(values.sidebarBacklog, d.sidebarBacklog),
     sidebarBacklogAccepted: bool(values.sidebarBacklogAccepted, d.sidebarBacklogAccepted),
     workTrail: oneOf(WORK_TRAILS, values.workTrail, d.workTrail),
+    commentOnClose: oneOf(COMMENT_ON_CLOSE, values.commentOnClose, d.commentOnClose),
+    taskItemTitle: bool(values.taskItemTitle, d.taskItemTitle),
     workOnCards: bool(values.workOnCards, d.workOnCards),
     workInPalette: bool(values.workInPalette, d.workInPalette),
     workInUsage: bool(values.workInUsage, d.workInUsage),

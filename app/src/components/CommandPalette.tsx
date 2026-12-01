@@ -116,7 +116,7 @@ export function CommandPalette() {
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
     else if (kind === "work") {
       const [projectId, item] = id.split("/");
-      if (projectId && item) void navigate({ to: "/projects/$projectId/backlog", params: { projectId }, search: (s) => ({ ...s, item }) });
+      if (projectId && item) void navigate({ to: "/board/$projectId", params: { projectId }, search: (s) => ({ ...s, view: "plan", item }) });
     }
     else if (kind === "template") {
       const template = templates.find((tpl) => tpl.id === id);

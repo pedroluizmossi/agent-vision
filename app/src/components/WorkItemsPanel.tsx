@@ -29,6 +29,7 @@ import {
   ClipboardListIcon,
   ExternalLinkIcon,
   MinusIcon,
+  PaperclipIcon,
   RefreshCwIcon,
   SendIcon,
   UserIcon,
@@ -38,20 +39,21 @@ import { useProjectWorkItems } from "@/hooks/use-project-work-items";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
 import { useProjects, useRefreshWorkItems, useSetWorkItemState, useWorkItemStates, workItemQuery } from "@/lib/daemon";
-import { dateTime } from "@/lib/format";
+import { bytes, dateTime } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { toolWindows } from "@/lib/tool-windows";
 import { closesItem, itemNumber, sourceBrand, sourceName } from "@/lib/work-item-sources";
 import {
   groupWorkItems,
+  orderColumns,
   onWorkItemSelected,
   peekPendingWorkItem,
   useWorkItemsView,
   type SourceTasksSummary,
 } from "@/lib/work-items";
-import { Markdown } from "./Content";
 import { StatusBadge } from "./StatusBadge";
 import { ProviderIcon, SourceTasksBadge, delegateWorkItem, useDebounced, workItemNumber } from "./WorkItems";
+import { WorkItemMarkdown } from "./WorkItemMarkdown";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -79,10 +81,10 @@ export function WorkItemsPanel() {
 
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
-  const { sources, source, provider, filters, ready, items, list, summaries } = useProjectWorkItems(projectId, view, q);
+  const { sources, source, provider, filters, ready, items, list, summaries, columns } = useProjectWorkItems(projectId, view, q);
   const refresh = useRefreshWorkItems();
 
-  // O board ao lado do quadro abre um item aqui; fechada, a janela lê a escolha ao montar (só olha no
+  // A Entrada e o painel da sprint do quadro abrem um item aqui; fechada, a janela lê a escolha ao montar (só olha no
   // render, que pode ser refeito; consome no efeito).
   const [selected, setSelected] = useState<string | null>(() => peekPendingWorkItem()?.id ?? null);
   useEffect(() => onWorkItemSelected((selection) => setSelected(selection.id)), []);
@@ -241,7 +243,7 @@ export function WorkItemsPanel() {
               <p className="text-muted-fg p-4 text-sm">{t("workItems.empty")}</p>
             ) : (
               <nav aria-label={t("workItems.list")} className="py-1">
-                {groupWorkItems(list).map((group) => (
+                {orderColumns(groupWorkItems(list), columns).filter((group) => group.items.length > 0).map((group) => (
                   <section key={group.name} aria-label={group.name || t("workItems.noColumn")} className="py-1">
                     <h3 className="text-muted-fg flex items-center gap-2 px-3 py-1 text-xs font-medium tracking-wide uppercase">
                       <span className="truncate">{group.name || t("workItems.noColumn")}</span>
@@ -317,6 +319,7 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
   const { t } = useTranslation();
   const item = useQuery(workItemQuery(projectId, provider, id));
   const data = item.data;
+  const images = { projectId, provider, id };
   return (
     <article aria-label={data ? `${workItemNumber(data)} ${data.title}` : undefined} className="flex flex-col gap-4 p-3">
       <div className="flex items-center gap-1">
@@ -365,7 +368,7 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
           )}
 
           {data.body?.trim() ? (
-            <Markdown text={data.body} className="min-w-0 break-words" />
+            <WorkItemMarkdown text={data.body} source={images} />
           ) : (
             <p className="text-muted-fg text-sm">{t("workItems.noDescription")}</p>
           )}
@@ -403,6 +406,27 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
             )}
           </Section>
 
+          {data.attachments.length > 0 && (
+            <Section title={t("workItems.attachments")} count={data.attachments.length}>
+              <ul className="flex flex-col">
+                {data.attachments.map((file) => (
+                  <li key={file.url}>
+                    <button
+                      type="button"
+                      title={t("workItems.openInBrowser")}
+                      onClick={() => open(file.url, t("workItems.openError"))}
+                      className="hover:bg-muted/60 flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-start text-sm"
+                    >
+                      <PaperclipIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                      {file.size !== null && <span className="text-muted-fg shrink-0 text-xs tabular-nums">{bytes(file.size)}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
           {data.comments.length > 0 && (
             <Section title={t("workItems.comments")} count={data.comments.length}>
               <ol className="flex flex-col gap-3">
@@ -411,7 +435,7 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
                     <span className="text-muted-fg text-xs">
                       {[comment.author, comment.created_at && dateTime(comment.created_at)].filter(Boolean).join(" · ")}
                     </span>
-                    <p className="text-sm break-words whitespace-pre-wrap">{comment.body}</p>
+                    <WorkItemMarkdown text={comment.body} source={images} />
                   </li>
                 ))}
               </ol>
@@ -455,7 +479,8 @@ function StateMenu({ projectId, provider, item }: { projectId: string; provider:
           aria-label={t("workItems.state.change", { state: item.state ?? "" })}
           className="h-auto px-2.5 py-1 text-sm"
         >
-          {change.isPending ? t("workItems.state.changing") : t("workItems.state.button")}
+          {/* Num `span`: o `web.css` trata `aria-label` com um único elemento filho como botão só de ícone. */}
+          <span>{change.isPending ? t("workItems.state.changing") : t("workItems.state.button")}</span>
           <ChevronDownIcon aria-hidden className="size-3.5" />
         </MenuTrigger>
         <MenuContent>
