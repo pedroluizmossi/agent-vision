@@ -35,13 +35,14 @@ import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, se
 import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
-import { basename, count, duration, elapsed, relative } from "@/lib/format";
+import { basename, count, elapsed } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { sessionKey, useActiveSessions, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
 import { backgroundCount, countPhases, liveSessions, modelLabel, recentSessions, sessionCard, sessionSubagents, sortSessions, type LivePhase } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
+import { Ago, TaskDuration } from "./LiveTime";
 import { JobItem } from "./JobItem";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
@@ -623,7 +624,6 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
-  const now = useNow();
   const flip = useFlip<HTMLDivElement>({ enter: false });
   const expanded = useSidebarState((s) => s.subtasks);
   // De todas as carregadas, não só das filtradas: em Ativas, as filhas que acabaram saem da lista e contam.
@@ -660,10 +660,10 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
           >
             {page.visible.flatMap(({ task, subtasks }) => {
               const open = !!expanded[task.id];
-              const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} now={now} />];
+              const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} />];
               if (subtasks.length > 0) {
                 items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
-                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} now={now} nested />));
+                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} nested />));
               }
               return items;
             })}
@@ -719,7 +719,7 @@ function NestedToggle({ value, name, total, text, open, mark }: {
   );
 }
 
-function TaskOption({ task: t, progress, now, nested = false }: { task: Task; progress?: ChildProgress; now: number; nested?: boolean }) {
+function TaskOption({ task: t, progress, nested = false }: { task: Task; progress?: ChildProgress; nested?: boolean }) {
   const { t: translate } = useTranslation();
   return (
     <ListboxItem
@@ -765,7 +765,7 @@ function TaskOption({ task: t, progress, now, nested = false }: { task: Task; pr
         )}{" "}
         {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
         <span className="ml-auto shrink-0 tabular-nums">
-          {isSettled(t.status) ? relative(t.created_at, now) : duration(t, now)}
+          {isSettled(t.status) ? <Ago iso={t.created_at} /> : <TaskDuration task={t} />}
         </span>
       </span>
     </ListboxItem>
@@ -859,12 +859,11 @@ function useModelNames(agents: ReadonlySet<AgentKind>): ModelNames {
   return (agent, id) => modelLabel(id, agent === "codex" ? codex : agent === "omp" ? omp : undefined);
 }
 
-function SessionCardBody({ session, live, stats, models, now }: {
+function SessionCardBody({ session, live, stats, models }: {
   session: LocalSession;
   live: ActiveSession | undefined;
   stats: SessionStats | undefined;
   models: ModelNames;
-  now: number;
 }) {
   const { t } = useTranslation();
   const { sessionDetails } = useUserSettings();
@@ -905,7 +904,7 @@ function SessionCardBody({ session, live, stats, models, now }: {
         <span className="ml-auto inline-flex shrink-0 items-center gap-2">
           {card.phase === "background" && <span className="text-running" aria-hidden>{t("sidebar.sessionBackground", { count: backgroundCount(live) })}</span>}
           {card.phase === "waiting" && <span className="text-primary" aria-hidden>{t("sidebar.sessionWaiting")}</span>}
-          <time dateTime={date}>{relative(date, now)}</time>
+          <time dateTime={date}><Ago iso={date} /></time>
         </span>
       </span>{" "}
       {card.action && <span className="text-muted-fg truncate text-xs" title={card.action}>{card.action}</span>}
@@ -915,7 +914,7 @@ function SessionCardBody({ session, live, stats, models, now }: {
 }
 
 /** Um subagent aninhado na sessão que o criou; abre a conversa dele. */
-function SubagentOption({ agent, child, models, now }: { agent: AgentKind; child: ActiveChild; models: ModelNames; now: number }) {
+function SubagentOption({ agent, child, models }: { agent: AgentKind; child: ActiveChild; models: ModelNames }) {
   const { t } = useTranslation();
   const title = child.title || t("sidebar.untitledSession");
   const last = child.recent?.at(-1)?.text.trim();
@@ -930,7 +929,7 @@ function SubagentOption({ agent, child, models, now }: { agent: AgentKind; child
       {last && <span className="text-muted-fg truncate text-xs" title={last}>{last}</span>}{" "}
       <span className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
         {child.model && <span className="min-w-0 truncate" title={child.model}>{models(agent, child.model)}</span>}{" "}
-        <time className="ml-auto shrink-0" dateTime={child.last_event_at}>{relative(child.last_event_at, now)}</time>
+        <time className="ml-auto shrink-0" dateTime={child.last_event_at}><Ago iso={child.last_event_at} /></time>
       </span>
     </ListboxItem>
   );
@@ -959,7 +958,8 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   const flip = useFlip<HTMLDivElement>();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
-  const now = useNow();
+  // Só para a idade máxima, em dias; os horários das linhas têm relógio próprio.
+  const now = useNow(60_000);
   const { sessionMaxAge, sessionDetails } = useUserSettings();
   const maxAge = Number(sessionMaxAge);
   const keep = params.agent && params.sessionId ? { agent: params.agent, id: params.sessionId } : undefined;
@@ -1031,7 +1031,6 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                         live={live.get(sessionKey(session.agent, session.id))}
                         stats={stats?.get(sessionKey(session.agent, session.id))}
                         models={models}
-                        now={now}
                       />
                     </ListboxItem>,
                   ];
@@ -1046,7 +1045,7 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                         open={open}
                       />,
                     );
-                    if (open) items.push(...children.map((child) => <SubagentOption key={child.id} agent={session.agent} child={child} models={models} now={now} />));
+                    if (open) items.push(...children.map((child) => <SubagentOption key={child.id} agent={session.agent} child={child} models={models} />));
                   }
                   return items;
                 })}
