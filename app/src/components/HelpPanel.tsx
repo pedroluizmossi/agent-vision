@@ -259,7 +259,6 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
                 base={assistant?.preset ?? { autonomy: "read_only", model: null, effort: null }}
                 options={options}
                 setOptions={setOptions}
-                showAutonomy={false}
                 onOpen={() => setWantAssistant(true)}
               />
               <SendButton disabled={!canSend} label={submit.isPending ? t("help.sending") : t("help.send")} />

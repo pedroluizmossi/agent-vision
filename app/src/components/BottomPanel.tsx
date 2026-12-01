@@ -10,12 +10,10 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SquareTerminalIcon,
-  TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
@@ -23,11 +21,12 @@ import { AGENT_LABEL, api, isIdle, type AgentKind, type Autonomy, type Task } fr
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
-import { useAgents, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
+import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { projectOf } from "@/lib/projects";
 import type { TurnOptions } from "@/lib/task-chat";
@@ -35,7 +34,6 @@ import { taskName } from "@/lib/task-name";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
-const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
 /** O nome do chat (ou a primeira linha do pedido), curto, para o nome da aba e a lista de chats. */
@@ -311,6 +309,7 @@ function NewChat({ tabId }: { tabId: string }) {
   const folders = useFolders();
   const agents = (useAgents().data ?? []).filter((agent) => agent.available);
   const submit = useSubmitTask();
+  const prefetchModels = usePrefetchModels();
   const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
   const [chosen, setChosen] = usePersistentState<string | null>("av.chatFolder", null);
   // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
@@ -355,7 +354,7 @@ function NewChat({ tabId }: { tabId: string }) {
   return (
     <form
       aria-label={t("panel.newChat")}
-      className="mx-auto flex h-full w-full max-w-4xl flex-col justify-end gap-3 overflow-y-auto p-4"
+      className="mx-auto flex h-full w-full max-w-4xl flex-col gap-2 overflow-y-auto p-4"
       onSubmit={(e) => {
         e.preventDefault();
         void send();
@@ -363,6 +362,7 @@ function NewChat({ tabId }: { tabId: string }) {
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
+      <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>
       <MessageBox
         draft={draft}
         label={t("panel.chatPrompt")}
@@ -380,7 +380,11 @@ function NewChat({ tabId }: { tabId: string }) {
               base={{ autonomy, model: null, effort: null }}
               options={options}
               setOptions={setOptions}
-              showAutonomy={false}
+              others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
+              onAgentChange={(next, turn) => {
+                setAgent(next);
+                setOptions(turn);
+              }}
             />
             <SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />
           </>
@@ -402,64 +406,29 @@ function NewChat({ tabId }: { tabId: string }) {
           className={MESSAGE_FIELD}
         />
       </MessageBox>
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
+      <ComposerLine>
+        <LineSelect
+          label={t("delegate.agent")}
           value={agentOk ? agent : null}
-          onValueChange={(value) => {
-            if (typeof value !== "string") return;
+          items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
+          placeholder={t("delegate.agent")}
+          onChange={(value) => {
             setAgent(value as AgentKind);
+            prefetchModels(value as AgentKind);
             // Modelo e esforço são do catálogo de cada CLI.
             setOptions({});
           }}
-          items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
-          placeholder={t("delegate.agent")}
-        >
-          <SelectTrigger aria-label={t("delegate.agent")} className="h-8 min-w-0 justify-between text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {agents.map((a) => (
-              <SelectItem key={a.kind} value={a.kind}>{AGENT_LABEL[a.kind]}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
+        />
+        <LineSelect
+          label={t("panel.folder")}
+          title={folder?.path}
           value={folder?.path ?? null}
-          onValueChange={(value) => typeof value === "string" && setChosen(value)}
           items={folders.map((f) => ({ value: f.path, label: f.label }))}
           placeholder={t("delegate.chooseProject")}
-        >
-          <SelectTrigger aria-label={t("panel.folder")} className="h-8 max-w-64 min-w-0 justify-between text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {folders.map((f) => (
-              <SelectItem key={f.key} value={f.path}>{f.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={autonomy}
-          onValueChange={(value) => typeof value === "string" && setAutonomy(value as Autonomy)}
-          items={AUTONOMIES.map((a) => ({ value: a, label: t(`delegate.autonomy.${a}`) }))}
-        >
-          <SelectTrigger aria-label={t("delegate.autonomy")} className="h-8 min-w-0 justify-between text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {AUTONOMIES.map((a) => (
-              <SelectItem key={a} value={a}>{t(`delegate.autonomy.${a}`)}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {autonomy === "full" && (
-        <p role="note" className="text-cancelled flex items-center gap-1.5 text-xs">
-          <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-          {t("delegate.autonomyHint.full")}
-        </p>
-      )}
-      <p className="text-muted-fg text-xs">{t("panel.chatHint")}</p>
+          onChange={setChosen}
+        />
+        <LineAutonomy value={autonomy} onChange={setAutonomy} />
+      </ComposerLine>
     </form>
   );
 }

@@ -462,15 +462,27 @@ export function useModelName(kind: AgentKind, id: string | null | undefined) {
   return id ? data?.find((m) => m.id === id)?.name : undefined;
 }
 
-export function useModels(kind: AgentKind, enabled: boolean) {
-  return useQuery({
+const modelsQuery = (kind: AgentKind) =>
+  queryOptions({
     queryKey: ["models", kind],
-    queryFn: ({ signal }) => api.models(kind, signal),
-    enabled,
+    // Sem `signal`: com ele, o menu que fecha (ou o StrictMode, que remonta) no meio da carga a cancela, e o
+    // trabalho da CLI se perde.
+    queryFn: () => api.models(kind),
     // O daemon guarda o catálogo por 10 minutos; aqui basta não repetir a consulta à toa.
     staleTime: 5 * 60_000,
+    // Buscar de novo abre a CLI (até uns 2 s): o catálogo velho fica e aparece na hora enquanto o novo vem.
+    gcTime: Infinity,
     retry: false,
   });
+
+export function useModels(kind: AgentKind, enabled: boolean) {
+  return useQuery({ ...modelsQuery(kind), enabled });
+}
+
+/** Adianta o catálogo de modelos de uma CLI; não faz nada se ele já estiver em dia. */
+export function usePrefetchModels() {
+  const qc = useQueryClient();
+  return (kind: AgentKind) => void qc.prefetchQuery(modelsQuery(kind));
 }
 
 function upsertTask(qc: QueryClient, task: Task) {

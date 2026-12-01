@@ -49,10 +49,16 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
 - **@** (ou o botão **Arquivo**) cita um arquivo do projeto, como no Delegar: escolha na lista e o campo
   ganha `@caminho`.
 - **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
-  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo**, e os submenus, o **esforço** e
-  a **autonomia** da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
+  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**
+  da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
   modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
-  destacado. Numa subtarefa, a autonomia não passa da de quem a delegou.
+  destacado.
+- Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
+  a CLI informa o tamanho da janela. Com o agent parado, a autonomia é um menu que vale da próxima mensagem em
+  diante; a **total** aparece em destaque, com o aviso. Numa subtarefa, ela não passa da de quem a delegou. O
+  modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
+- O que um subagente faz aparece dentro do bloco que o abriu. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
+  tamanho que tinha, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
 - Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.
