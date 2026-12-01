@@ -3,17 +3,22 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { ActivityIcon, MinusIcon } from "lucide-react";
-import { AGENT_LABEL, type Task } from "@/api";
+import { ActivityIcon, AtSignIcon, MinusIcon } from "lucide-react";
+import { toast } from "@ui-sdk/react/toast";
+import { AGENT_LABEL, type Task, type WorkItemMention } from "@/api";
 import type { BoardFilter } from "@/lib/board";
 import { cx } from "@/lib/cx";
 import { useBoardColumn } from "@/lib/daemon";
-import { basename } from "@/lib/format";
+import { basename, relative } from "@/lib/format";
+import { openExternal } from "@/lib/links";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { SERVICE_DOT, hasProcess, useServices } from "@/lib/services";
 import { taskName } from "@/lib/task-name";
 import { terminalsQuery } from "@/lib/terminals";
 import { toolWindows } from "@/lib/tool-windows";
+import { selectWorkItem } from "@/lib/work-items";
+import { unseenMention, useWorkWatch } from "@/lib/work-watch";
+import { useNow } from "@/hooks/use-now";
 import { JobItem } from "./JobItem";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
@@ -36,7 +41,10 @@ export function ActivityPanel() {
   const terminals = (useQuery(terminalsQuery).data ?? []).filter((terminal) => terminal.exit_code === null);
   const active = jobs.filter(isRunning);
   const recent = jobs.filter((job) => !isRunning(job)).slice(0, RECENT);
-  const empty = jobs.length + running.length + queued.length + services.length + terminals.length === 0;
+  const watch = useWorkWatch().data;
+  const mentions = watch?.mentions ?? [];
+  const now = useNow(60_000);
+  const empty = jobs.length + running.length + queued.length + services.length + terminals.length + mentions.length === 0;
 
   return (
     <section aria-label={t("activity.title")} className="bg-bg flex h-full min-h-0 flex-col">
@@ -85,6 +93,12 @@ export function ActivityPanel() {
             </li>
           ))}
         </Group>
+        <Group id="activity-mentions" title={t("activity.mentions")} count={mentions.length} hidden={mentions.length === 0}>
+          {mentions.map((mention) => (
+            <MentionRow key={`${mention.provider}:${mention.id}`} mention={mention} now={now}
+              fresh={unseenMention(watch, mention.provider, mention.id)} />
+          ))}
+        </Group>
         <Group id="activity-recent" title={t("activity.recent")} count={recent.length} hidden={recent.length === 0}>
           {recent.map((job) => <JobItem key={job.id} job={job} />)}
         </Group>
@@ -115,6 +129,41 @@ function TaskRow({ task }: { task: Task }) {
           <span>{AGENT_LABEL[task.agent]}</span>
         </span>
       </Link>
+    </li>
+  );
+}
+
+/** Uma menção: abre o item na janela Work Items, ou no navegador quando nenhum projeto vê o board. */
+function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: number; fresh: boolean }) {
+  const { t } = useTranslation();
+  const projectId = mention.projects[0];
+  const open = () => {
+    if (projectId) {
+      selectWorkItem({ projectId, provider: mention.provider, id: mention.id });
+      toolWindows.show("workItems", { focus: true });
+    } else {
+      openExternal(mention.url).catch((e: Error) => toast.error(t("workItems.openError"), { description: e.message }));
+    }
+  };
+  return (
+    <li>
+      <button type="button" onClick={open} className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
+        <span className="flex min-w-0 items-center gap-2 text-sm">
+          <AtSignIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+          {fresh && (
+            <span data-fresh className="bg-primary size-2 shrink-0 rounded-pill">
+              <span className="sr-only">{t("workWatch.fresh")}</span>
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate">
+            <span className="text-muted-fg tabular-nums">#{mention.id}</span> {mention.title}
+          </span>
+        </span>
+        <span className="text-muted-fg flex gap-2 text-xs">
+          {mention.state && <span>{mention.state}</span>}
+          {mention.updated_at && <span>{relative(mention.updated_at, now)}</span>}
+        </span>
+      </button>
     </li>
   );
 }

@@ -126,9 +126,11 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/projects/{id}/work-item-columns", "work_items:read"),
     ("GET", "/api/projects/{id}/work-items/{item}", "work_items:read"),
     ("GET", "/api/projects/{id}/work-items/{item}/states", "work_items:read"),
+    ("GET", "/api/work-watch", "work_items:read"),
     // work_items:write
     ("POST", "/api/tasks/{id}/source/comment", "work_items:write"),
     ("POST", "/api/projects/{id}/work-items/{item}/state", "work_items:write"),
+    ("POST", "/api/work-watch/seen", "work_items:write"),
     // stats:read
     ("GET", "/api/stats/usage", "stats:read"),
     ("GET", "/api/stats/usage/forecast", "stats:read"),

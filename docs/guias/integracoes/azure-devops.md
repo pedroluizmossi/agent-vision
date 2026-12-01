@@ -69,6 +69,28 @@ Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai
 - **Outros anexos** aparecem em **Anexos**, com nome e tamanho, e abrem no navegador (com o seu login do Azure
   DevOps).
 
+## Vigia do board
+
+O daemon relê de tempos em tempos a lista de cada board, com o seu login do `az` (padrão: a cada 5 min,
+`AV_WORK_WATCH_SECS`). Projetos que usam o mesmo board dividem a leitura. A mesma vigia vale para os repositórios
+do GitHub, pelo `gh`; fontes de plugin ficam de fora. Comparando com a leitura anterior, ela avisa:
+
+- item que entrou na lista (novo no board ou atribuído a você) ou que saiu dela (fechado, reatribuído, movido de
+  área ou apagado);
+- comentário novo, pelo número de comentários (um comentário editado não conta);
+- mudança de estado, coluna, responsável, prazo ou bloqueio. Uma edição em outro campo, de uma regra do processo
+  ou de um bot, não avisa;
+- menção a você nos últimos 30 dias (`@RecentMentions`). As menções aparecem também na janela **Atividade**.
+
+O que você muda pelo app (estado, comentário do resultado) não volta como aviso; o que você faz direto no Azure
+DevOps avisa como qualquer outra mudança. O cartão ganha um ponto de novo, a janela **Work items** mostra quantos
+itens mudaram e quando foi a última leitura, e sai uma notificação, que pode ser desligada em Configurações →
+Notificações. Abrir o item lê ele de novo na hora e apaga o ponto.
+
+Tudo fica só na memória do daemon. Depois de reiniciar, a primeira leitura serve só de referência e não avisa nada.
+Se o Azure DevOps falhar, vale o último resultado, com o erro à vista, e o daemon espera mais a cada falha seguida
+(até uma hora).
+
 ## Comentar e mudar o estado
 
 A janela **Work items** pede também pai, prioridade, bloqueio (`Blocked`), prazo, iteração, criador e a data em

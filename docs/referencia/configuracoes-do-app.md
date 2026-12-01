@@ -131,6 +131,7 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 | **É cancelada** | marcado ou não | desmarcado | |
 | **Fica pronta para revisar** | marcado ou não | marcado | worktree aguardando merge |
 | **Avisar também de subtarefas delegadas por outros agents** | marcado ou não | desmarcado | |
+| **Avisar quando um work item mudar** | Ligado, Desligado | Ligado | o que a [vigia do board](../guias/integracoes/azure-devops.md#vigia-do-board) viu: comentário, estado, coluna, responsável, prazo, bloqueio, item que entrou ou saiu e menções |
 | **Onde avisar** | Sistema + app, Só no app, Só do sistema | Sistema + app | sistema + app usa a notificação do sistema com a janela fora de foco e um aviso no app em outra tela |
 | **Tocar um som curto** | marcado ou não | desmarcado | |
 | **Avisar quando uma tarefa passar de (US$)** | valor | vazio (desligado) | um aviso, uma vez, enquanto a tarefa roda |

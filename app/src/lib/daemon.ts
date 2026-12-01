@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import i18next from "i18next";
 import {
   QueryClient,
   infiniteQueryOptions,
@@ -10,7 +11,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { notifyCostAlert, notifyTaskFinished } from "@/lib/notify";
+import { notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
 import {
   ApiError,
   api,
@@ -41,6 +42,7 @@ import { invalidateSessions } from "@/lib/session-sync";
 import { JOURNAL_KEY } from "@/lib/journal";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGINS_KEY } from "@/lib/plugins";
+import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
@@ -334,7 +336,9 @@ export function useWorkItems(
     queryKey: keys.workItems(projectId, provider, q, filters),
     queryFn: ({ signal }) => api.workItems(projectId, provider, q, signal, filters),
     enabled,
-    staleTime: 60_000,
+    // A vigia do daemon avisa o que mudou (`lib/work-watch.ts`); a lista antiga fica na tela enquanto relê.
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
     retry: false,
     placeholderData: (previous) => previous,
   });
@@ -381,7 +385,9 @@ export const workItemQuery = (projectId: string, provider: IntegrationProvider, 
   queryOptions({
     queryKey: keys.workItem(projectId, provider, id),
     queryFn: () => api.workItem(projectId, provider, id),
-    staleTime: 60_000,
+    // Abrir o item lê ele de novo na fonte; o que estava guardado fica na tela até chegar.
+    staleTime: 0,
+    gcTime: 30 * 60_000,
     retry: false,
   });
 
@@ -824,6 +830,10 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
+        else if (bus.kind === "work_watch_changed") {
+          applyWorkWatch(qc, bus.data.changes);
+          notifyWorkItemChanges(bus.data.changes, (change) => changeText(change, i18next.t));
+        }
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs, recover);
         // Até onde o log foi gravado antes de o daemon passar a enviar os eventos deste cliente.
         else if (bus.kind === "watching") {

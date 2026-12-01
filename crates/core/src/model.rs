@@ -1275,6 +1275,10 @@ pub enum BusMessage {
     /// Um job começou, andou, recebeu pedido de cancelamento ou terminou (decisão 0017). O daemon só
     /// repassa a quem tem o escopo do job.
     JobChanged(crate::jobs::Job),
+    /// A vigia dos work items leu as fontes ou o usuário viu um item (`GET /api/work-watch`). `changes` traz
+    /// só o que mudou agora; o cliente relê o estado da vigia e as listas dos projetos citados. O daemon só
+    /// repassa a quem lê work items.
+    WorkWatchChanged { changes: Vec<crate::work_watch::WorkItemChange> },
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.

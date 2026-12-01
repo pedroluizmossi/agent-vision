@@ -938,6 +938,11 @@ pub trait Integration: Send + Sync {
     fn columns(&self) -> BoxFuture<'_, Vec<String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
+    /// Itens em que o usuário foi mencionado há pouco, mais recentes primeiro (a vigia, `work_watch`).
+    /// Vazio quando a fonte não sabe dizer.
+    fn mentions(&self) -> BoxFuture<'_, Vec<WorkItem>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Id das fontes embutidas: só dígitos, com `#` opcional na frente.
@@ -1380,6 +1385,27 @@ impl Integrations {
         let integration = self.integration(project.into(), &provider, settings).await?;
         let key = (provider, integration.key());
         self.columns.get(key, false, || integration.columns()).await
+    }
+
+    /// Identifica o recorte que a lista padrão do projeto consulta. Projetos com a mesma chave veem o mesmo
+    /// board, e a vigia (`work_watch`) consulta uma vez só por eles.
+    pub async fn board_key(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+    ) -> Result<String> {
+        Ok(self.integration(project.into(), &provider.into(), settings).await?.key())
+    }
+
+    /// Itens em que o usuário foi mencionado há pouco ([`Integration::mentions`]), sem guardar.
+    pub async fn mentions(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+    ) -> Result<Vec<WorkItem>> {
+        self.integration(project.into(), &provider.into(), settings).await?.mentions().await
     }
 
     /// Muda o estado do item e descarta as listas guardadas da fonte (o item muda de coluna ou sai dela).
@@ -2410,6 +2436,18 @@ impl Integration for AzureDevOps {
 
     /// O board tem o nome do nível do backlog, que muda com o processo (Stories, Backlog items...): o nível
     /// sai da categoria (`backlogs`) e as colunas, do board dele. "Todos" usa o de requisitos.
+    /// `@RecentMentions`: os itens que citaram o usuário nos últimos 30 dias, em qualquer projeto da organização.
+    fn mentions(&self) -> BoxFuture<'_, Vec<WorkItem>> {
+        Box::pin(async move {
+            let wiql = "SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.ChangedDate], \
+                [System.TeamProject] FROM workitems WHERE [System.Id] IN (@RecentMentions) ORDER BY [System.ChangedDate] DESC";
+            let scope = &self.scope;
+            let mut items = parse_ado_list(&self.query(wiql).await?, &scope.organization, &scope.project)?;
+            items.truncate(LIST_LIMIT);
+            Ok(items)
+        })
+    }
+
     fn columns(&self) -> BoxFuture<'_, Vec<String>> {
         Box::pin(async move {
             let Some(team) = &self.scope.team else { return Ok(Vec::new()) };

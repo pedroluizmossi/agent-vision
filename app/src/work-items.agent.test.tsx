@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { act } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type IntegrationInfo, type Task, type WorkItem } from "@/api";
+import { api, type IntegrationInfo, type Task, type WorkItem, type WorkWatchStatus } from "@/api";
 import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskDefaults, workItemDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -70,6 +70,7 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([board]);
   vi.spyOn(api, "workItems").mockResolvedValue([story, other]);
+  vi.spyOn(api, "workWatch").mockResolvedValue({ interval_secs: 300, boards: [], changes: [], mentions: [] });
 });
 
 afterEach(() => {
@@ -499,4 +500,59 @@ test("sem resposta do daemon, o item não finge que nunca foi executado", async 
   const section = within(await view.findByRole("region", { name: "Tarefas deste item" }));
   expect(await section.findByRole("alert")).toBeTruthy();
   expect(section.queryByText("Nenhuma tarefa saiu deste item ainda.")).toBeNull();
+});
+
+test("o item que mudou ganha o ponto de novo, a janela conta e abrir o item apaga o ponto", async () => {
+  const watch: WorkWatchStatus = {
+    interval_secs: 300,
+    boards: [{ provider: "azure_devops", label: "acme/Loja/Time", projects: ["p1"], checked_at: "2026-12-01T10:00:00Z", error: "TF400733: limite" }],
+    changes: [{
+      provider: "azure_devops", id: "345", title: story.title, url: story.url, kind: "state", from: "New", to: "Active",
+      at: "2026-12-01T10:00:00Z", projects: ["p1"], seen: false,
+    }],
+    mentions: [],
+  };
+  vi.spyOn(api, "workWatch").mockResolvedValue(watch);
+  const seen = vi.spyOn(api, "markWorkItemSeen").mockResolvedValue(undefined);
+  vi.spyOn(api, "workItem").mockResolvedValue(story);
+  renderApp();
+  const view = await panel();
+  const row = await view.findByRole("button", { name: /^Mudou\s*User Story 345/ });
+  expect(view.getByRole("button", { name: /^User Story 346/ })).toBeTruthy();
+  expect(view.getByText("1 mudou")).toBeTruthy();
+  expect(view.getByText(/^Atualizado/)).toBeTruthy();
+  expect(view.getByText("A última leitura em segundo plano falhou: TF400733: limite")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /^Work items: 1 mudou/ })).toBeTruthy();
+
+  fireEvent.click(row);
+  await view.findByRole("article", { name: "User Story 345 Checkout em duas etapas" });
+  await waitFor(() => expect(seen).toHaveBeenCalledWith("azure_devops", "345"));
+  expect(view.queryByText("1 mudou")).toBeNull();
+});
+
+test("as menções aparecem na janela Atividade e abrem o item nos Work items", async () => {
+  localStorage.setItem(
+    "av.layout.windows",
+    JSON.stringify({ v: 1, windows: {}, visible: { left: "projects", right: "activity", bottom: null }, floating: [] }),
+  );
+  vi.spyOn(api, "workWatch").mockResolvedValue({
+    interval_secs: 300,
+    boards: [],
+    changes: [{
+      provider: "azure_devops", id: "346", title: other.title, url: other.url, kind: "mentioned", from: null, to: null,
+      at: "2026-12-01T10:00:00Z", projects: ["p1"], seen: false,
+    }],
+    mentions: [{
+      provider: "azure_devops", id: "346", title: other.title, url: other.url, kind: "User Story", state: "New",
+      updated_at: "2026-12-01T09:00:00Z", projects: ["p1"],
+    }],
+  });
+  vi.spyOn(api, "workItem").mockResolvedValue(other);
+  vi.spyOn(api, "markWorkItemSeen").mockResolvedValue(undefined);
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
+  renderApp();
+  const activity = within(await screen.findByRole("region", { name: "Atividade" }));
+  const mentions = within(await activity.findByRole("region", { name: /Menções/ }));
+  fireEvent.click(mentions.getByRole("button", { name: /Mudou\s*#346 Cupom de desconto/ }));
+  expect(await (await panel()).findByRole("article", { name: "User Story 346 Cupom de desconto" })).toBeTruthy();
 });

@@ -117,6 +117,12 @@ impl Manager {
         self.publish(BusMessage::PluginsChanged);
     }
 
+    /// Avisa que a vigia dos work items leu as fontes ou que um item foi visto (o daemon chama,
+    /// `work_watch.rs`). `changes` é só o que mudou agora.
+    pub fn notify_work_watch(&self, changes: Vec<crate::work_watch::WorkItemChange>) {
+        self.publish(BusMessage::WorkWatchChanged { changes });
+    }
+
     fn store_service(&self, service: ServiceConfig) -> Result<ServiceConfig> {
         if !self.inner.store.save_service(&service)? {
             return Err(ManagerError::Conflict(format!(

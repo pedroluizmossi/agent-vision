@@ -212,7 +212,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -2468,9 +2468,44 @@ export type WorkItemAttachment = { name: string,
 size: number | null, url: string, };
 
 /**
+ * Uma mudança vista pela vigia.
+ */
+export type WorkItemChange = { provider: IntegrationProvider, id: string, title: string, url: string, kind: WorkItemChangeKind, 
+/**
+ * Valor anterior (estado, coluna, responsáveis, prazo, `"true"`/`"false"` no bloqueio).
+ */
+from: string | null, 
+/**
+ * Valor novo; em `commented`, quantos comentários chegaram.
+ */
+to: string | null, 
+/**
+ * Quando a vigia viu.
+ */
+at: string, 
+/**
+ * Projetos cadastrados que veem o board.
+ */
+projects: Array<string>, 
+/**
+ * O usuário já abriu o item depois da mudança.
+ */
+seen: boolean, };
+
+/**
+ * O que mudou num item entre duas leituras.
+ */
+export type WorkItemChangeKind = "added" | "removed" | "commented" | "state" | "column" | "assignee" | "due" | "blocked" | "mentioned";
+
+/**
  * Comentário de uma issue ou work item, em Markdown.
  */
 export type WorkItemComment = { author: string | null, created_at: string | null, body: string, };
+
+/**
+ * Item em que o usuário foi mencionado.
+ */
+export type WorkItemMention = { provider: IntegrationProvider, id: string, title: string, url: string, kind: string | null, state: string | null, updated_at: string | null, projects: Array<string>, };
 
 /**
  * Pull request vinculado a um work item.
@@ -2504,6 +2539,40 @@ id: string, label: string,
  * É o estado atual do item.
  */
 current: boolean, };
+
+/**
+ * Um board vigiado: a fonte, os projetos que o usam e a última leitura.
+ */
+export type WorkWatchBoard = { provider: IntegrationProvider, 
+/**
+ * O recorte como as configurações mostram (organização/projeto, repositório).
+ */
+label: string, projects: Array<string>, 
+/**
+ * Última leitura que deu certo.
+ */
+checked_at: string | null, 
+/**
+ * Erro da última tentativa; o resultado anterior continua valendo.
+ */
+error: string | null, };
+
+/**
+ * O estado da vigia (`GET /api/work-watch`).
+ */
+export type WorkWatchStatus = { 
+/**
+ * Intervalo entre as leituras, em segundos; 0 quando a vigia está desligada.
+ */
+interval_secs: number, boards: Array<WorkWatchBoard>, 
+/**
+ * Mudanças recentes, da mais nova à mais antiga.
+ */
+changes: Array<WorkItemChange>, 
+/**
+ * Menções dos últimos dias, da mais recente à mais antiga.
+ */
+mentions: Array<WorkItemMention>, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

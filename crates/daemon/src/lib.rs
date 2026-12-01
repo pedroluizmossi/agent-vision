@@ -28,6 +28,7 @@ pub mod token;
 mod tool_sources;
 mod usage;
 mod webhook;
+mod work_watch;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -87,6 +88,8 @@ pub struct Config {
     pub credential_ttl_secs: u64,
     /// Ociosidade até encerrar o processo de uma conexão stdio (`AV_STDIO_IDLE_SECS`, padrão 600).
     pub stdio_idle_secs: u64,
+    /// Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
+    pub work_watch_secs: u64,
     /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
     /// sempre).
     pub journal_speech_days: u32,
@@ -154,6 +157,7 @@ impl Config {
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|secs| *secs > 0)
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
+            work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
             journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -183,6 +187,7 @@ impl Config {
             api_shutdown: true,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
+            work_watch_secs: 0,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
@@ -255,6 +260,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
+    let work_watch = work_watch::spawn(state.clone());
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -273,6 +279,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         }
         work_sync.abort();
         let _ = work_sync.await;
+        if let Some(work_watch) = work_watch {
+            work_watch.abort();
+            let _ = work_watch.await;
+        }
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
         let _ = cleaned.send(());
     };
@@ -400,6 +410,8 @@ struct AppState {
     /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
     api_stop: Option<std::sync::Arc<tokio::sync::Notify>>,
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// Vigia dos work items (`work_watch.rs`).
+    work_watch: std::sync::Arc<work_watch::WorkWatch>,
 }
 
 struct SystemStatic {
@@ -507,6 +519,7 @@ pub(crate) fn router_parts(
         plugin_hosts: plugin_hosts.clone(),
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
+        work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -539,6 +552,7 @@ pub(crate) fn router_parts(
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
         .merge(routes::work::routes())
+        .merge(work_watch::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))

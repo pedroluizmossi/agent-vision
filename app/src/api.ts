@@ -166,6 +166,8 @@ export type { StopReason };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };
+import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
+export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
@@ -435,6 +437,8 @@ export interface SystemInfo {
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
   session_watch_secs?: number;
+  /** Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`), em segundos; 0 = desligada. */
+  work_watch_secs?: number;
   /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
   live_narration?: { base_url: string | null; model: string };
   /** Modelo de resumo do diário e retenção das falas (`AV_JOURNAL_SPEECH_DAYS`; 0 guarda para sempre). */
@@ -1522,6 +1526,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ provider, state }),
     }),
+  /** Estado da vigia dos work items: boards, mudanças recentes e menções. */
+  workWatch: () => request<WorkWatchStatus>("/work-watch"),
+  /** Marca como vistas as mudanças do item, para todos os clientes. */
+  markWorkItemSeen: (provider: IntegrationProvider, id: string) =>
+    request<void>("/work-watch/seen", { method: "POST", body: JSON.stringify({ provider, id }) }),
   integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),
   saveIntegrationSettings: (settings: IntegrationSettings) =>
     request<IntegrationSettings>("/integrations", { method: "POST", body: JSON.stringify(settings) }),

@@ -2,7 +2,7 @@ import i18next from "i18next";
 import { costText, taskCost, taskParts } from "@/lib/cost";
 import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, type Job, type Task } from "@/api";
+import { AGENT_LABEL, type Job, type Task, type WorkItemChange } from "@/api";
 import { money } from "@/lib/format";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
@@ -195,4 +195,38 @@ export function notifyJobFinished(job: Job, label: string) {
   const title = i18next.t(job.status === "done" ? "notify.jobDone" : "notify.jobFailed", { job: label });
   const body = [job.subject, job.status === "failed" ? job.error : undefined].filter(Boolean).join(" · ");
   deliver(delivery, title, body);
+}
+
+/** Quantas mudanças viram um aviso cada; acima disso, um aviso só com a contagem. */
+const WORK_ITEM_NOTICES = 3;
+
+/**
+ * Decide como avisar das mudanças que a vigia viu nos work items. Pura, como `planNotification`; sem
+ * mudança ou com o aviso desligado, nada.
+ */
+export function planWorkItemNotification(changes: readonly WorkItemChange[], settings: UserSettings, focused: boolean): Delivery | null {
+  if (changes.length === 0 || !settings.notifications || !settings.notifyWorkItems) return null;
+  const channel = settings.notifyChannel;
+  return {
+    event: "cost",
+    system: channel === "system" || (channel === "both" && !focused),
+    toast: channel === "app" || (channel === "both" && focused),
+    sound: settings.notifySound,
+  };
+}
+
+/** Avisa o que mudou nos work items; `describe` dá a linha de cada mudança (`lib/work-watch.ts`). */
+export function notifyWorkItemChanges(changes: readonly WorkItemChange[], describe: (change: WorkItemChange) => string) {
+  if (dndUntil()) return;
+  const delivery = planWorkItemNotification(changes, loadUserSettings(), document.hasFocus());
+  if (!delivery) return;
+  if (changes.length > WORK_ITEM_NOTICES) {
+    const items = new Set(changes.map((c) => `${c.provider}:${c.id}`)).size;
+    const body = changes.slice(0, WORK_ITEM_NOTICES).map((c) => `#${c.id} ${describe(c)}`).join("\n");
+    deliver(delivery, i18next.t("notify.workItems", { count: items }), body);
+    return;
+  }
+  for (const change of changes) {
+    deliver(delivery, `#${change.id} ${change.title}`.slice(0, 120), describe(change));
+  }
 }

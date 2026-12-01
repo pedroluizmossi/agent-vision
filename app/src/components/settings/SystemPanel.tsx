@@ -128,6 +128,13 @@ export function SystemPanel({ active }: { active: boolean }) {
                   : t("settings.system.off")}
               </Row>
             )}
+            {info.work_watch_secs != null && (
+              <Row label={t("settings.system.workWatch")}>
+                {info.work_watch_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.work_watch_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
             {info.service_stop_secs != null && (
               <Row label={t("settings.system.serviceStop")}>
                 {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}

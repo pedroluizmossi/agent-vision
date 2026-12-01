@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@ui-sdk/react/toast";
 import { ClipboardListIcon, MinusIcon, RefreshCwIcon } from "lucide-react";
 import { useElementWidth } from "@/hooks/use-element-width";
+import { useNow } from "@/hooks/use-now";
 import { useProjectWorkItems } from "@/hooks/use-project-work-items";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
@@ -19,6 +20,8 @@ import { toolWindows } from "@/lib/tool-windows";
 import { NO_FILTERS, type ListFilters } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
 import { onWorkItemSelected, peekPendingWorkItem, useWorkItemsView } from "@/lib/work-items";
+import { relative } from "@/lib/format";
+import { boardCheck, unseenItems, useWorkWatch } from "@/lib/work-watch";
 import { useDebounced } from "./WorkItems";
 import { WorkItemDetail } from "./work-items/WorkItemDetail";
 import { WorkItemFilters } from "./work-items/WorkItemFilters";
@@ -49,6 +52,10 @@ export function WorkItemsPanel() {
   const q = useDebounced(query.trim(), 300);
   const { sources, source, provider, filters, ready, items, list, summaries, tasksFailed, columns } = useProjectWorkItems(projectId, view, q);
   const refresh = useRefreshWorkItems();
+  const now = useNow(30_000);
+  const watch = useWorkWatch().data;
+  const check = boardCheck(watch, provider, projectId);
+  const fresh = unseenItems(watch, provider, projectId).size;
 
   // A Entrada e o painel da sprint do quadro abrem um item aqui; fechada, a janela lê a escolha ao montar (só olha no
   // render, que pode ser refeito; consome no efeito).
@@ -174,7 +181,18 @@ export function WorkItemsPanel() {
                     </p>
                   ) : (
                     <>
-                      {items.isError ? (
+                      {items.data && (
+                        <p role="status" className="text-muted-fg flex flex-wrap gap-x-2 px-3 pt-2 text-xs">
+                          <span>{t("workWatch.updated", { when: relative(new Date(items.dataUpdatedAt).toISOString(), now) })}</span>
+                          {fresh > 0 && <span className="text-primary">{t("workWatch.freshCount", { count: fresh })}</span>}
+                          {items.isError ? (
+                            <span className="text-failed">{t("workWatch.stale", { error: items.error.message })}</span>
+                          ) : check?.error && (
+                            <span className="text-failed">{t("workWatch.watchError", { error: check.error })}</span>
+                          )}
+                        </p>
+                      )}
+                      {items.isError && !items.data ? (
                         <p role="alert" className="text-failed p-4 text-sm">{items.error.message}</p>
                       ) : items.isPending ? (
                         <p role="status" className="text-muted-fg p-4 text-sm">{t("workItems.searching")}</p>
