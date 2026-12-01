@@ -49,7 +49,10 @@ async fn bind_link(s: &AppState, project: Uuid, id: Uuid, body: Bind) -> Result<
 }
 
 #[derive(Deserialize)]
-pub(super) struct Import { provider: ProviderId, item: String, #[serde(default)] kind: Option<WorkKind>, #[serde(default)] parent_id: Option<Uuid> }
+pub(super) struct Import { provider: ProviderId, item: String, #[serde(default)] kind: Option<WorkKind>, #[serde(default)] parent_id: Option<Uuid>,
+    /// Execução que já saiu do item e passa a responder por ele; só como tarefa.
+    #[serde(default)]
+    adopt: Option<Uuid> }
 
 /// Traz um item da fonte: lê lá e cria o item já vinculado aqui. Não escreve na fonte.
 pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body): Json<Import>) -> Response {
@@ -68,7 +71,13 @@ pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>,
             Some(kind) => kind,
             None => import_kind(remote.kind.as_deref(), m.work_policies(project)?.iter().find(|p| p.provider == remote.provider)),
         };
-        m.import_work_item(project, kind, body.parent_id, &remote, state)
+        match body.adopt {
+            Some(execution) if kind == WorkKind::Task => {
+                m.import_work_item_with_execution(project, body.parent_id, &remote, state, execution)
+            }
+            Some(_) => Err(ManagerError::Invalid("uma execução só responde por uma tarefa".into())),
+            None => m.import_work_item(project, kind, body.parent_id, &remote, state),
+        }
     }).await;
     match imported {
         Ok(item) => Json(item).into_response(),

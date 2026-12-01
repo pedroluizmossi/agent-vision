@@ -1,5 +1,7 @@
 // Regras puras da visão Trabalho: em que coluna e faixa cada item fica e o que um arrasto pede ao daemon.
-import type { IntegrationProvider, PlannedWorkItem, PlannedWorkStatus, Project, ListedWorkItem } from "@/api";
+import { succeeded, type IntegrationProvider, type PlannedWorkItem, type PlannedWorkStatus, type Project, type ListedWorkItem, type Task } from "@/api";
+import { projectOf } from "@/lib/projects";
+import type { SourceTasksSummary } from "@/lib/work-items";
 import { itemNumber } from "@/lib/work-item-sources";
 import { canExecute, linkKey, type WorkIndex } from "@/lib/planned-work";
 
@@ -128,27 +130,75 @@ export interface InboxEntry {
   provider: IntegrationProvider;
   /** Projetos em que o item pode entrar; o primeiro é o de onde a lista veio. */
   projectIds: string[];
+  /** As colunas do board da fonte, na ordem dela; vazio quando ela não as informa. */
+  columns?: readonly string[];
 }
 
 export interface InboxSourceList {
   projectIds: string[];
   provider: IntegrationProvider;
   items: readonly ListedWorkItem[];
+  columns?: readonly string[];
   /** A lista já veio filtrada pela fonte: a busca local não a corta de novo. */
   searched?: boolean;
+}
+
+export const entryKey = (projectId: string, provider: IntegrationProvider, item: Pick<ListedWorkItem, "id" | "url">) =>
+  `${INBOX}:${item.url || `${projectId}:${provider}:${item.id}`}`;
+
+/** Um grupo da Entrada: a coluna (ou o estado) na fonte; `null` junta o que está fora do board dela. */
+export interface InboxGroup {
+  id: string;
+  name: string | null;
+  entries: InboxEntry[];
+}
+
+export function inboxGroups(entries: readonly InboxEntry[]): InboxGroup[] {
+  const groups = new Map<string, InboxGroup>();
+  const order: string[] = [];
+  for (const entry of entries) {
+    for (const column of entry.columns ?? []) if (!order.includes(column)) order.push(column);
+    const { column, state } = entry.item;
+    const off = !!entry.columns?.length && !(column && entry.columns.includes(column));
+    const name = off ? null : column ?? state ?? "";
+    const id = `${INBOX}/${name ?? "\0off"}`;
+    const group = groups.get(id);
+    if (group) group.entries.push(entry);
+    else groups.set(id, { id, name, entries: [entry] });
+  }
+  const rank = ({ name }: InboxGroup) => (name === null ? Infinity : order.includes(name) ? order.indexOf(name) : order.length);
+  return [...groups.values()].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+}
+
+/** Com que chave se lembra o projeto em que os itens de um board entram: os projetos que o usam. */
+export const bringScope = (entry: InboxEntry) => [...entry.projectIds].sort().join(" ");
+
+/** As execuções que podem passar a responder pelo item, da mais recente à mais antiga. Quem confere é o daemon. */
+export function adoptable(
+  entry: InboxEntry,
+  summary: SourceTasksSummary | undefined,
+  index: Pick<WorkIndex, "byExecution">,
+  projects: Project[],
+): { task: Task; projectId: string }[] {
+  return (summary?.tasks ?? []).flatMap((task) => {
+    const project = projectOf(task.cwd, projects);
+    return project && succeeded(task.status) && !task.parent_id && !index.byExecution.has(task.id) && entry.projectIds.includes(project.id)
+      ? [{ task, projectId: project.id }]
+      : [];
+  });
 }
 
 /** Junta as listas das fontes: sem os já vinculados e com a mesma url uma vez só, guardando os projetos. */
 export function inboxEntries(lists: readonly InboxSourceList[], linked: Pick<WorkIndex, "linkedUrls" | "linkedIds">, q?: string): InboxEntry[] {
   const entries = new Map<string, InboxEntry>();
-  for (const { projectIds, provider, items, searched } of lists) {
+  for (const { projectIds, provider, items, searched, columns } of lists) {
     for (const item of items) {
       if (item.url ? linked.linkedUrls.has(item.url) : projectIds.some((id) => linked.linkedIds.has(linkKey(id, provider, item.id)))) continue;
       if (!searched && !matches([item.title, itemNumber(provider, item.id, item.kind), ...item.labels], q)) continue;
-      const key = `${INBOX}:${item.url || `${projectIds[0]}:${provider}:${item.id}`}`;
+      const key = entryKey(projectIds[0]!, provider, item);
       const seen = entries.get(key);
       if (seen) seen.projectIds = [...new Set([...seen.projectIds, ...projectIds])];
-      else entries.set(key, { key, item, provider, projectIds: [...projectIds] });
+      else entries.set(key, { key, item, provider, projectIds: [...projectIds], ...(columns?.length && { columns }) });
     }
   }
   return [...entries.values()];

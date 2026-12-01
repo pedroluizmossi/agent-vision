@@ -27,7 +27,8 @@ As colunas são o estado do item, que é do daemon:
 Só tarefas viram cartões; uma feature ou um épico aparece quando espera você. O cartão mostra o vínculo
 externo, a feature e o projeto, a dependência que falta, a nota de quem espera e a execução atual: agent,
 estado, tempo, o que está fazendo agora e custo. As outras execuções do item viram **+ N tentativas**.
-A linha do alto resume quantos itens esperam você, estão em andamento e estão na Entrada. A busca vale
+A linha do alto resume quantos itens esperam você, estão em andamento e estão na Entrada. Cada
+número leva à coluna. A busca vale
 para título, descrição, feature e número externo.
 
 ### Arrastar no Trabalho
@@ -47,19 +48,31 @@ Nenhum outro destino aceita o cartão.
 - Lê as fontes do projeto, ou de todos. Os filtros **Atribuídos a mim** e **Sprint atual** são os mesmos
   da janela **Work items**.
 - Esconde o que já está vinculado a um item planejado, em qualquer projeto. O mesmo item vindo de dois
-  projetos aparece uma vez, e trazer pergunta o projeto.
-- **Trazer como…** cria o item planejado já vinculado. O nível sugerido vem do tipo na fonte e da política
-  do projeto; uma feature ou um épico trazido abre no Plano. Trazer não escreve nada na fonte.
+  projetos aparece uma vez.
+- Agrupa pela coluna da fonte (ou pelo estado), em grupos que recolhem; o que não é de nenhuma coluna do board
+  fica em **Fora do board**. O cartão é o da janela [Work items](../integracoes/github.md#janela-work-items).
+- **Não executados** esconde o que já teve tarefa, e **Tipo** filtra o que veio da fonte.
+- O botão de trazer cria o item planejado já vinculado. O nível sugerido vem do tipo na fonte e da política do
+  projeto; uma feature ou um épico trazido abre no Plano. A seta ao lado traz os outros níveis, **Trazer e
+  delegar** e o projeto. Trazer não escreve nada na fonte.
+- Com o mesmo board em vários projetos, a primeira vez pergunta o projeto, e as seguintes usam o mesmo.
+- **Ligar execução existente** aparece quando uma tarefa que terminou bem já saiu do item e não responde por
+  outro: ele entra **Em revisão** com ela, sem rodar de novo, e quem aceita é você. O custo que ela já teve
+  não passa a contar no item.
 - **Buscar na fonte ou nº**, no alto da coluna, consulta o Azure DevOps, o GitHub e as fontes de plugin pelo
   título (a partir de duas letras) ou pelo número. Ela procura em todos os itens abertos da fonte, fora de
   **Atribuídos a mim**, da **Sprint atual** e dos 50 listados; pelo número, também acha um item fechado. O
   que já foi trazido aparece como link para o item. A busca do alto do quadro faz o mesmo, junto com as colunas.
 - Clicar no título abre o item na janela **Work items**.
-- Uma fonte com erro ou sem a CLI vira uma linha e não derruba as outras. Cada fonte lista até 50 itens, e
+- Uma fonte com erro ou sem a CLI não derruba as outras: o aviso no alto da coluna abre a lista. Cada fonte lista até 50 itens, e
   a coluna avisa quando cortou.
 
 A configuração das fontes está em [Azure DevOps](../integracoes/azure-devops.md) e
 [GitHub](../integracoes/github.md).
+
+### Espaço
+
+A Entrada é redimensionável. Uma coluna vazia fica estreita e cresce quando pode receber o cartão arrastado.
 
 ### Faixas
 

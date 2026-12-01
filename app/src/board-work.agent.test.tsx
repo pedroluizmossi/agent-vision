@@ -108,7 +108,11 @@ test("as tarefas ficam pelo estado, com a execução ao vivo dentro do cartão e
   const attention = await column("Esperando você");
   expect(attention.getByText("Escolha o gateway")).toBeTruthy();
   expect(attention.getByRole("link", { name: "Solta" })).toBeTruthy();
-  expect(await screen.findByText("2 esperando você · 1 em andamento · 2 na entrada")).toBeTruthy();
+  const summary = within(await screen.findByRole("navigation", { name: "Resumo do quadro" }));
+  expect(await summary.findByRole("button", { name: "2 na entrada" })).toBeTruthy();
+  fireEvent.click(summary.getByRole("button", { name: "2 esperando você" }));
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Esperando você");
+  expect(summary.getByRole("button", { name: "1 em andamento" })).toBeTruthy();
   // Feature em andamento não vira cartão.
   expect(document.querySelector('[data-work-card="f1"]')).toBeNull();
 
@@ -144,7 +148,8 @@ test("a busca da Entrada vai à fonte, fora dos filtros e dos 50 listados, e mos
   fireEvent.input(search, { target: { value: "nada" } });
   expect(await inbox.findByText("Nenhum item aberto encontrado.")).toBeTruthy();
   fireEvent.input(search, { target: { value: "quebra" } });
-  expect(await inbox.findByText(/az fora do ar/)).toBeTruthy();
+  fireEvent.click(await inbox.findByRole("button", { name: "1 fonte com problema" }));
+  expect(await screen.findByText(/az fora do ar/)).toBeTruthy();
 });
 
 test("a busca do alto também consulta a fonte", async () => {
@@ -183,7 +188,7 @@ test("a Entrada esconde o que já está vinculado e traz como tarefa ou feature"
   const inbox = await column("Entrada");
   expect(await inbox.findByText("Pagar com Pix")).toBeTruthy();
   expect(inbox.queryByText("Frete")).toBeNull();
-  expect(inbox.getByText("Priorizado")).toBeTruthy();
+  expect(inbox.getByRole("button", { name: /^Priorizado/ })).toBeTruthy();
 
   fireEvent.click(inbox.getByRole("button", { name: "Trazer como tarefa" }));
   await waitFor(() => expect(bring).toHaveBeenCalledWith("p1", { provider: "azure_devops", item: "347", kind: "task" }));
@@ -201,8 +206,14 @@ test("com o mesmo board em dois projetos, o item aparece uma vez e pergunta o pr
   const inbox = await column("Entrada");
   expect(await inbox.findAllByText("Pagar com Pix")).toHaveLength(1);
   fireEvent.click(inbox.getByRole("button", { name: "Trazer como tarefa" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "api" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Trazer para qual projeto?" }));
+  fireEvent.click(dialog.getByRole("button", { name: "api" }));
   await waitFor(() => expect(bring).toHaveBeenCalledWith("p2", { provider: "azure_devops", item: "347", kind: "task" }));
+  // Da próxima vez vai direto para o mesmo projeto, e o menu deixa trocar.
+  fireEvent.click(await inbox.findByRole("button", { name: "Trazer como feature" }));
+  await waitFor(() => expect(bring).toHaveBeenLastCalledWith("p2", { provider: "azure_devops", item: "346", kind: "feature" }));
+  // O nome dos projetos não se repete nos cartões: o item é de todos.
+  expect(inbox.queryByText("loja, api")).toBeNull();
 });
 
 test("uma fonte com erro vira uma linha e não derruba a outra; 50 itens avisam do corte", async () => {
@@ -216,10 +227,12 @@ test("uma fonte com erro vira uma linha e não derruba a outra; 50 itens avisam 
   });
   renderApp();
   const inbox = await column("Entrada");
-  expect(await inbox.findByText("Azure DevOps · acme/Loja/Time: login expirado")).toBeTruthy();
   expect(await inbox.findByText("Issue 50")).toBeTruthy();
+  fireEvent.click(inbox.getByRole("button", { name: "2 fontes com problema" }));
+  const problems = within(await screen.findByRole("dialog", { name: "2 fontes com problema" }));
+  expect(problems.getByText("Azure DevOps · acme/Loja/Time: login expirado")).toBeTruthy();
   expect(inbox.getByText("GitHub · acme/loja: mostrando os 50 primeiros.")).toBeTruthy();
-  expect(inbox.getByText(/Instale e faça login no `gh`/)).toBeTruthy();
+  expect(problems.getByText(/Instale e faça login no `gh`/)).toBeTruthy();
 
   fireEvent.click(inbox.getByRole("button", { name: "Atualizar a Entrada" }));
   await waitFor(() => expect(api.workItems).toHaveBeenCalledWith("p1", "github", "", undefined, { mine: true, refresh: true }));
@@ -294,4 +307,77 @@ test("só os arrastos que o daemon atende são aceitos", () => {
   expect(drop(entry!, "f1", "open")).toBeNull();
   expect(drop({ ...entry!, projectIds: ["p1"] }, "f1", "open")).toBe("import");
   expect(drop({ ...entry!, projectIds: ["p1"] }, "f2", "open")).toBeNull();
+});
+
+/** A tarefa que já saiu do item 347, antes de ele estar no plano. */
+const done = (patch: Partial<Task> = {}): Task => ({
+  ...taskDefaults, id: "feita", agent: "claude_code", prompt: "x", cwd: loja.path, autonomy: "edit", status: "completed",
+  created_at: "2026-11-27T10:00:00Z", turns: 8, related: [],
+  source: { provider: "azure_devops", id: "347", title: "Erro no total", url: "https://dev.azure.com/acme/Loja/_workitems/edit/347" },
+  ...patch,
+} as Task);
+const withRuns = (...runs: Task[]) => {
+  const tasks = vi.mocked(api.tasks).getMockImplementation();
+  vi.mocked(api.tasks).mockImplementation(async (limit, before, filter = {}) => (filter.source ? runs : (await tasks?.(limit, before, filter)) ?? []));
+};
+
+test("a Entrada diz o que já foi executado, filtra e liga a execução que já existe", async () => {
+  withRuns(done());
+  const bring = vi.spyOn(api, "importPlannedWork").mockResolvedValue(planned("novo", "Erro no total", { status: "in_review", execution_id: "feita" }));
+  const success = vi.spyOn(toast, "success");
+  renderApp();
+  const inbox = await column("Entrada");
+  expect(await inbox.findByText("1 tarefa · Concluída")).toBeTruthy();
+  fireEvent.click(inbox.getByRole("button", { name: "Não executados" }));
+  await waitFor(() => expect(inbox.queryByRole("link", { name: "Erro no total" })).toBeNull());
+  expect(inbox.getByText("1 item escondido pelos filtros.")).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("av.boardWork")!)).toMatchObject({ onlyNew: true });
+  fireEvent.click(inbox.getByRole("button", { name: "Limpar filtros" }));
+
+  fireEvent.click(await inbox.findByRole("button", { name: "Ligar execução existente" }));
+  await waitFor(() => expect(bring).toHaveBeenCalledWith("p1", { provider: "azure_devops", item: "347", kind: "task", adopt: "feita" }));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("“Erro no total” trazida, esperando a sua revisão"));
+});
+
+test("execução que não serve não é oferecida: rodando, com falha, subtarefa ou já de outro item", async () => {
+  withRuns(done({ id: "a", status: "running" }), done({ id: "b", status: "failed" }), done({ id: "c", parent_id: "a" }), done({ id: "exec-1" }), done({ id: "d", cwd: "/fora" }));
+  renderApp();
+  const inbox = await column("Entrada");
+  await inbox.findByText(/tarefas · Rodando/);
+  expect(inbox.queryByRole("button", { name: "Ligar execução existente" })).toBeNull();
+  expect(inbox.getByRole("button", { name: "Trazer como tarefa" })).toBeTruthy();
+});
+
+test("trazer e delegar cria o item e abre o Delegar com ele", async () => {
+  const bring = vi.spyOn(api, "importPlannedWork").mockResolvedValue(planned("novo", "Pagar com Pix"));
+  vi.spyOn(api, "plannedWorkPrompt").mockResolvedValue({ prompt: "Faça o Pix." });
+  renderApp();
+  const inbox = await column("Entrada");
+  await inbox.findByRole("link", { name: "Pagar com Pix" });
+  fireEvent.click(inbox.getByRole("button", { name: "Outras formas de trazer: Pagar com Pix" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Trazer e delegar" }));
+  await waitFor(() => expect(bring).toHaveBeenCalledWith("p1", { provider: "azure_devops", item: "346", kind: "task" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await waitFor(() => expect((dialog.getByRole("textbox", { name: /Instruções/ }) as HTMLTextAreaElement).value).toContain("Faça o Pix."));
+});
+
+test("a Entrada agrupa pela coluna da fonte, recolhe e junta o que está fora do board", async () => {
+  renderApp();
+  const inbox = await column("Entrada");
+  const group = await inbox.findByRole("button", { name: /^Fora do board/ });
+  await waitFor(() => expect(group.getAttribute("aria-expanded")).toBe("true"));
+  fireEvent.click(group);
+  await waitFor(() => expect(inbox.queryByRole("link", { name: "Erro no total" })).toBeNull());
+  expect(inbox.getByRole("link", { name: "Pagar com Pix" })).toBeTruthy();
+});
+
+test("sem nada a fazer no plano, Aberto explica o que fazer e cria tarefa", async () => {
+  // O que já foi aceito não é trabalho a fazer.
+  const accepted = planned("ok", "Entregue", { status: "accepted", accepted_at: new Date().toISOString() });
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [accepted], executions: [], links: [] });
+  renderApp();
+  const open = await column("Aberto");
+  expect(await open.findByText(/Nada a fazer no plano/)).toBeTruthy();
+  fireEvent.click(open.getByRole("button", { name: "Novo item de trabalho" }));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
 });

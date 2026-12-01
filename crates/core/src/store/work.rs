@@ -149,6 +149,12 @@ pub(crate) fn bind(conn: &Transaction<'_>, item: &WorkItem, task: &Task) -> anyh
     save(conn, item)
 }
 
+/// Liga ao item uma execução que já existe, sem tocar na tarefa.
+pub(crate) fn adopt(conn: &Transaction<'_>, item: &WorkItem, execution: Uuid) -> anyhow::Result<()> {
+    conn.execute("INSERT INTO work_executions VALUES (?1,?2)", params![execution.to_string(), item.id.to_string()])?;
+    Ok(())
+}
+
 pub(crate) fn declare(conn: &Connection, item: &WorkItem, task: &Task, evidence: &[String]) -> anyhow::Result<()> {
     conn.execute(
         "INSERT INTO work_declarations VALUES (?1,?2,?3,?4)

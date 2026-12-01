@@ -84,6 +84,22 @@ fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
         status: WorkStatus::Open, execution_id: None, note: None, evidence: vec![], accepted_at: None, revision: 1, blocked: None }
 }
 
+/// O item planejado e o vínculo de um item da fonte, ainda não gravados.
+fn imported(project: Uuid, kind: WorkKind, parent: Option<Uuid>, remote: &crate::integrations::WorkItem,
+    remote_state: Option<String>) -> (WorkItem, ExternalWork) {
+    let item = new_item(project, kind, WorkFields {
+        title: clip(&remote.title, MAX_TITLE),
+        description: clip(remote.body.as_deref().unwrap_or_default(), MAX_DESCRIPTION),
+        parent_id: parent,
+        ..WorkFields::default()
+    });
+    let link = ExternalWork {
+        provider: remote.provider.clone(), item: remote.id.clone(), url: remote.url.clone(),
+        remote_state, synced_at: None, error: None, local_status: item.status,
+    };
+    (item, link)
+}
+
 fn save_tree(tx: &Transaction<'_>, root: &WorkItem, children: Vec<WorkChild>) -> Result<()> {
     validate(&db::list(tx, root.project_id)?, root)?;
     db::save(tx, root)?;
@@ -324,20 +340,42 @@ impl Manager {
     /// na fonte, e critérios não são inventados: o corpo inteiro vira a descrição.
     pub fn import_work_item(&self, project: Uuid, kind: WorkKind, parent: Option<Uuid>, remote: &crate::integrations::WorkItem, remote_state: Option<String>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        let item = new_item(project, kind, WorkFields {
-            title: clip(&remote.title, MAX_TITLE),
-            description: clip(remote.body.as_deref().unwrap_or_default(), MAX_DESCRIPTION),
-            parent_id: parent,
-            ..WorkFields::default()
-        });
-        let link = ExternalWork {
-            provider: remote.provider.clone(), item: remote.id.clone(), url: remote.url.clone(),
-            remote_state, synced_at: None, error: None, local_status: item.status,
-        };
+        let (item, link) = imported(project, kind, parent, remote, remote_state);
         self.inner.store.write_work(|tx| {
             refuse_linked(tx, project, item.id, &link)?;
             save_tree(tx, &item, Vec::new())?;
             reopen_ancestors(tx, &item)?;
+            db::save_external(tx, item.id, &link)?;
+            Ok(shown(tx, item)?)
+        })
+    }
+
+    /// Traz um item da fonte já com a execução que saiu dele antes de ele estar no plano. O item nasce **em revisão**:
+    /// quem aceita é o usuário, porque a execução não viu critérios nem declarou a entrega. Só uma tarefa principal que
+    /// acabou bem, deste item, neste projeto e que não responde por outro item.
+    pub fn import_work_item_with_execution(&self, project: Uuid, parent: Option<Uuid>, remote: &crate::integrations::WorkItem,
+        remote_state: Option<String>, execution: Uuid) -> Result<WorkItem> {
+        let _claim = self.inner.claims.lock(execution);
+        let task = self.get_task(execution)?;
+        let refuse = |why: &str| Err(conflict(why));
+        if task.parent_id.is_some() || task.spec.chat { return refuse("só uma tarefa principal pode responder pelo item"); }
+        if !task.status.succeeded() { return refuse("a execução não terminou bem"); }
+        if !task.spec.source.as_ref().is_some_and(|source| crate::integrations::same_remote(source, remote)) {
+            return refuse("a execução não saiu deste item");
+        }
+        if self.project_for(&task.spec.cwd)?.map(|p| p.id) != Some(project) { return refuse("a execução é de outro projeto"); }
+        self.check_work_project(project)?;
+        let (mut item, mut link) = imported(project, WorkKind::Task, parent, remote, remote_state);
+        item.execution_id = Some(execution);
+        item.status = WorkStatus::InReview;
+        link.local_status = item.status;
+        self.inner.store.write_work(|tx| {
+            refuse_linked(tx, project, item.id, &link)?;
+            if db::execution_item_id(tx, execution)?.is_some() { return refuse("a execução já responde por outro item"); }
+            save_tree(tx, &item, Vec::new())?;
+            db::adopt(tx, &item, execution)?;
+            reopen_ancestors(tx, &item)?;
+            start_ancestors(tx, &item)?;
             db::save_external(tx, item.id, &link)?;
             Ok(shown(tx, item)?)
         })
@@ -832,6 +870,71 @@ mod tests {
         mgr.remove_project(other.id).unwrap();
         assert!(mgr.work_overview().unwrap().links.is_empty());
         mgr.set_work_external(project, item.id, Some(link)).unwrap();
+    }
+
+    #[test]
+    fn trazer_com_a_execucao_nasce_em_revisao_e_recusa_a_que_nao_serve() {
+        let (mgr, _dir, item, task) = running();
+        let project = item.project_id;
+        let source = |number: u32| remote(number);
+        let make = |number: u32, status: TaskStatus| {
+            let mut t = task.clone();
+            t.id = Uuid::new_v4();
+            t.status = status;
+            t.spec.source = Some(crate::model::WorkItemRef {
+                provider: source(number).provider, id: number.to_string(), title: "x".into(), url: source(number).url,
+            });
+            mgr.inner.store.save_task(&t).unwrap();
+            t
+        };
+        let adopt = |number: u32, id: Uuid| mgr.import_work_item_with_execution(project, None, &remote(number), Some("open".into()), id);
+        let before = mgr.work_items(project).unwrap().len();
+        let refused = |number, id| assert!(matches!(adopt(number, id), Err(ManagerError::Conflict(_))));
+        for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked, TaskStatus::Failed, TaskStatus::Cancelled] {
+            refused(5, make(5, status).id);
+        }
+        // De outro item, com o mesmo número em outro repositório, subtarefa, chat ou sem origem.
+        refused(5, make(6, TaskStatus::Completed).id);
+        let mut elsewhere = make(5, TaskStatus::Completed);
+        elsewhere.id = Uuid::new_v4();
+        elsewhere.spec.source.as_mut().unwrap().url = "https://github.com/o/outro/issues/5".into();
+        let mut child = make(5, TaskStatus::Completed);
+        child.id = Uuid::new_v4();
+        child.parent_id = Some(task.id);
+        let mut chat = make(5, TaskStatus::Completed);
+        chat.id = Uuid::new_v4();
+        chat.spec.chat = true;
+        let mut outside = make(5, TaskStatus::Completed);
+        outside.id = Uuid::new_v4();
+        outside.spec.cwd = "/".into();
+        for bad in [&elsewhere, &child, &chat, &outside] {
+            mgr.inner.store.save_task(bad).unwrap();
+            refused(5, bad.id);
+        }
+        // A que já responde por um item.
+        let mut taken = make(5, TaskStatus::Completed);
+        taken.id = task.id;
+        mgr.inner.store.save_task(&taken).unwrap();
+        refused(5, task.id);
+        assert!(matches!(adopt(5, Uuid::new_v4()), Err(ManagerError::NotFound(_))));
+        assert_eq!(mgr.work_items(project).unwrap().len(), before, "nada gravado nas recusas");
+
+        let done = make(5, TaskStatus::Completed);
+        let brought = adopt(5, done.id).unwrap();
+        assert_eq!((brought.status, brought.execution_id, brought.kind), (WorkStatus::InReview, Some(done.id), WorkKind::Task));
+        assert!(brought.accepted_at.is_none() && brought.evidence.is_empty());
+        assert_eq!(mgr.work_for_execution(done.id).unwrap(), Some(brought.id));
+        assert_eq!(mgr.work_external(project, brought.id).unwrap().unwrap().local_status, WorkStatus::InReview);
+        // A mesma execução e o mesmo externo não entram de novo.
+        refused(5, done.id);
+        // Daí em diante é um item comum: pedir ajustes devolve à execução, e aceitar o encerra.
+        let back = mgr.transition_work_item(project, brought.id, WorkAction::RequestChanges, false).unwrap();
+        assert_eq!(back.status, WorkStatus::InProgress);
+        mgr.ensure_work_resumable(done.id).unwrap();
+
+        let review = make(7, TaskStatus::Review);
+        let second = adopt(7, review.id).unwrap();
+        assert_eq!(mgr.transition_work_item(project, second.id, WorkAction::Accept, false).unwrap().status, WorkStatus::Accepted);
     }
 
     #[test]

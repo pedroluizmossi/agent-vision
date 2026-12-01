@@ -1483,7 +1483,7 @@ export const api = {
   /** Cria o item já vinculado ao externo, numa operação só; 409 se o externo já está vinculado a outro item. */
   importPlannedWork: (
     projectId: string,
-    body: { provider: IntegrationProvider; item: string; kind: PlannedWorkKind; parent_id?: string | null },
+    body: { provider: IntegrationProvider; item: string; kind: PlannedWorkKind; parent_id?: string | null; adopt?: string },
   ) => request<PlannedWorkItem>(`/projects/${projectId}/work/import`, { method: "POST", body: JSON.stringify(body) }),
   /** Colunas do board da fonte, na ordem dela; vazio quando a fonte não informa. */
   workItemColumns: (projectId: string, provider: IntegrationProvider) =>

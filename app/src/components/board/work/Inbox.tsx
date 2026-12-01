@@ -2,31 +2,70 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { CalendarRangeIcon, RefreshCwIcon, SearchIcon, UserIcon, XIcon } from "lucide-react";
-import type { PlannedWorkKind, Project } from "@/api";
+import { ChevronDownIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import type { Project } from "@/api";
+import { WorkItemAge, WorkItemMeta } from "@/components/work-items/WorkItemMeta";
+import { FilterMenu, chip, off, on } from "@/components/work-items/WorkItemFilters";
+import { WorkItemKind } from "@/components/work-items/WorkItemKind";
+import { workItemNumber } from "@/components/WorkItems";
+import { useNow } from "@/hooks/use-now";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
+import { count } from "@/lib/format";
+import type { WorkIndex } from "@/lib/planned-work";
+import { useUserSettings } from "@/lib/settings-context";
 import { toolWindows } from "@/lib/tool-windows";
+import { commonPrefix, parseTags, shortTitle } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
-import { selectWorkItem, useWorkItemsView } from "@/lib/work-items";
+import { selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { BoardCard, BoardList } from "../board-parts";
+import { BringMenu, type BringRequest } from "./BringMenu";
 import { ColumnTitle } from "./ColumnTitle";
-import { INBOX, type InboxEntry } from "./model";
-import type { Bring, Inbox as InboxData, InboxNotice } from "./use-inbox";
+import { INBOX, adoptable, bringScope, type InboxEntry, type InboxGroup } from "./model";
+import type { Inbox as InboxData, InboxNotice } from "./use-inbox";
 import { CARD, ExternalNumber } from "./WorkCard";
-import { workItemNumber } from "@/components/WorkItems";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none";
-const pressable = cx(ghost, "data-pressed:bg-muted data-pressed:text-fg");
 
-export function Inbox({ inbox, keys, bring, projects, folded, search, onSearch, onItem, onToggle }: {
+/** O que todo cartão da Entrada precisa, também o que passa por uma coluna ao ser arrastado. */
+export interface InboxCards {
+  index: WorkIndex;
+  projects: Project[];
+  runs: ReadonlyMap<string, SourceTasksSummary>;
+  busy: ReadonlySet<string>;
+  /** Projeto lembrado por board. */
+  targets: Record<string, string>;
+  /** O prefixo que os títulos da lista repetem. */
+  common: string | null;
+  onBring: BringRequest;
+  onTarget: (entry: InboxEntry, projectId: string) => void;
+}
+
+/** O projeto em que o item entra sem perguntar: o único ou o lembrado para aquele board. */
+export function bringTarget(entry: InboxEntry, targets: Record<string, string>): string | null {
+  const saved = targets[bringScope(entry)];
+  return entry.projectIds.length === 1 ? entry.projectIds[0]! : saved && entry.projectIds.includes(saved) ? saved : null;
+}
+
+export const inboxPrefix = (entries: readonly InboxEntry[]) => commonPrefix(entries.map((entry) => entry.item.title));
+
+export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds, onKinds, onlyNew, onOnlyNew, hidden, cards, folded, search, onSearch, onItem, onToggle }: {
   inbox: InboxData;
   /** As chaves na ordem do quadro, que muda enquanto um cartão é arrastado. */
   keys: readonly string[];
-  bring: Bring;
-  projects: Project[];
+  groups: readonly InboxGroup[];
+  collapsed: readonly string[];
+  onGroup: (id: string) => void;
+  kinds: string[];
+  allKinds: string[];
+  onKinds: (kinds: string[]) => void;
+  onlyNew: boolean;
+  onOnlyNew: (on: boolean) => void;
+  /** Quantos itens os filtros daqui escondem. */
+  hidden: number;
+  cards: InboxCards;
   folded: boolean;
   search: string;
   onSearch: (text: string) => void;
@@ -36,22 +75,67 @@ export function Inbox({ inbox, keys, bring, projects, folded, search, onSearch, 
   const { t } = useTranslation();
   const [view, update] = useWorkItemsView();
   const name = t("boardWork.column.inbox");
+  const groupOf = new Map(groups.flatMap((group) => group.entries.map((entry) => [entry.key, group] as const)));
   const byKey = new Map(inbox.entries.map((entry) => [entry.key, entry]));
   const quiet = inbox.entries.length === 0;
+  const limits = inbox.notices.filter((notice) => notice.type === "limit");
+  const problems = inbox.notices.filter((notice) => notice.type !== "limit");
+  const failing = problems.length + inbox.failures.length;
+  const groupName = (group: InboxGroup) => group.name === null ? t("workItems.offBoard") : group.name || t("workItems.noColumn");
+  const card = (key: string) => {
+    const entry = byKey.get(key);
+    const group = groupOf.get(key);
+    return entry && <InboxCard key={key} entry={entry} place={group?.name == null ? entry.item.column ?? entry.item.state : null} {...cards} />;
+  };
+  // Grupo recolhido não tem cartão na lista do quadro, só o cabeçalho.
+  const shownKeys = new Set(keys);
+  const body = groups.length > 1
+    ? groups.flatMap((group) => {
+        const open = !!inbox.term || !collapsed.includes(group.id);
+        return [
+          <Button
+            key={group.id}
+            aria-expanded={open}
+            disabled={!!inbox.term}
+            onClick={() => onGroup(group.id)}
+            className="text-muted-fg hover:text-fg h-7 w-full shrink-0 justify-start gap-1.5 border-transparent bg-transparent px-1 text-xs font-medium shadow-none"
+          >
+            <ChevronDownIcon aria-hidden className={cx("size-3.5 shrink-0 transition-transform motion-reduce:transition-none", !open && "-rotate-90")} />
+            <span className="truncate">{groupName(group)}</span>
+            <span className="tabular-nums">{count(group.entries.length)}</span>
+          </Button>,
+          ...group.entries.filter((entry) => shownKeys.has(entry.key)).map((entry) => card(entry.key)),
+        ];
+      })
+    : keys.map(card);
   return (
     <section
       aria-label={name}
-      className={cx("border-line flex min-h-0 shrink-0 flex-col rounded-xl border border-dashed", folded ? "w-11" : "w-64")}
+      data-board-section={INBOX}
+      tabIndex={-1}
+      className={cx("border-line flex min-h-0 shrink-0 flex-col rounded-xl border border-dashed outline-none", folded ? "w-11" : "h-full w-full min-w-0")}
     >
       <ColumnTitle column={INBOX} total={inbox.entries.length} folded={folded} onToggle={onToggle}>
         <span className="flex items-center">
-          <Toggle pressed={view.mine} onPressedChange={(mine) => update({ mine })} aria-label={t("workItems.mine")} title={t("workItems.mine")} className={pressable}>
-            <UserIcon aria-hidden className="size-3.5" />
-          </Toggle>
-          {inbox.sprint && (
-            <Toggle pressed={view.sprint} onPressedChange={(sprint) => update({ sprint })} aria-label={t("workItems.sprint")} title={t("workItems.sprint")} className={pressable}>
-              <CalendarRangeIcon aria-hidden className="size-3.5" />
-            </Toggle>
+          {failing > 0 && (
+            <Popover>
+              <PopoverTrigger aria-label={t("boardWork.problems", { count: failing })} title={t("boardWork.problems", { count: failing })} className={cx(ghost, "text-cancelled gap-1 text-xs")}>
+                <TriangleAlertIcon aria-hidden className="size-3.5" />
+                <span className="tabular-nums">{count(failing)}</span>
+              </PopoverTrigger>
+              <PopoverContent className="flex max-h-80 max-w-96 flex-col gap-2 overflow-y-auto text-sm">
+                <PopoverTitle className="text-sm font-semibold">{t("boardWork.problems", { count: failing })}</PopoverTitle>
+                <ul className="flex flex-col gap-2">
+                  {problems.map((notice) => <li key={notice.key} className="break-words"><Notice notice={notice} /></li>)}
+                  {inbox.failures.map(({ project, message }) => (
+                    <li key={project.id} className="break-words">{t("boardWork.sourceError", { source: project.name, message })}</li>
+                  ))}
+                </ul>
+                <Button className="h-auto self-start px-2 py-1 text-xs" onClick={() => runCommand("settings", { tab: "integrations" })}>
+                  {t("workItems.openSettings")}
+                </Button>
+              </PopoverContent>
+            </Popover>
           )}
           <Button aria-label={t("boardWork.refresh")} title={t("boardWork.refresh")} disabled={inbox.refreshing} onClick={() => void inbox.refresh()} className={ghost}>
             <RefreshCwIcon aria-hidden className={cx("size-3.5", inbox.refreshing && "animate-spin motion-reduce:animate-none")} />
@@ -59,28 +143,36 @@ export function Inbox({ inbox, keys, bring, projects, folded, search, onSearch, 
         </span>
       </ColumnTitle>
       {!folded && !inbox.empty && (
-        <InputGroup role="search" className="mx-2 mb-1 h-8">
-          <SearchIcon aria-hidden className="text-muted-fg size-3.5" />
-          <Input
-            value={search}
-            onValueChange={onSearch}
-            aria-label={t("boardWork.search")}
-            placeholder={t("boardWork.searchPlaceholder")}
-            className="min-w-0 flex-1 text-xs"
-          />
-          {search && (
-            <InputClear aria-label={t("board.clearSearch")}>
-              <XIcon aria-hidden />
-            </InputClear>
-          )}
-        </InputGroup>
+        <div className="flex flex-col gap-1.5 px-2 pb-1">
+          <InputGroup role="search" className="h-8">
+            <SearchIcon aria-hidden className="text-muted-fg size-3.5" />
+            <Input
+              value={search}
+              onValueChange={onSearch}
+              aria-label={t("boardWork.search")}
+              placeholder={t("boardWork.searchPlaceholder")}
+              className="min-w-0 flex-1 text-xs"
+            />
+            {search && (
+              <InputClear aria-label={t("board.clearSearch")}>
+                <XIcon aria-hidden />
+              </InputClear>
+            )}
+          </InputGroup>
+          <div className="flex flex-wrap gap-1">
+            <Toggle pressed={view.mine} onPressedChange={(mine) => update({ mine })} className={cx(chip, view.mine ? on : off)}>{t("workItems.mine")}</Toggle>
+            {inbox.sprint && (
+              <Toggle pressed={view.sprint} onPressedChange={(sprint) => update({ sprint })} className={cx(chip, view.sprint ? on : off)}>{t("workItems.sprint")}</Toggle>
+            )}
+            <Toggle pressed={onlyNew} onPressedChange={onOnlyNew} title={t("boardWork.onlyNewHint")} className={cx(chip, onlyNew ? on : off)}>{t("boardWork.onlyNew")}</Toggle>
+            {allKinds.length > 1 && <FilterMenu label={t("workItems.filterKind")} options={allKinds} value={kinds} onChange={onKinds} />}
+          </div>
+        </div>
       )}
       {!folded && (
         <div className="text-muted-fg flex flex-col gap-1 px-3 text-xs empty:hidden">
-          {inbox.notices.map((notice) => <Notice key={notice.key} notice={notice} />)}
-          {inbox.failures.map(({ project, message }) => (
-            <p key={project.id} className="line-clamp-2" title={message}>{t("boardWork.sourceError", { source: project.name, message })}</p>
-          ))}
+          {limits.map((notice) => <Notice key={notice.key} notice={notice} />)}
+          {inbox.runsFailed && <p role="alert" className="text-failed">{t("workItems.tasksError")}</p>}
           {inbox.empty && (
             <>
               <p>{t("boardWork.noSource")}</p>
@@ -99,13 +191,24 @@ export function Inbox({ inbox, keys, bring, projects, folded, search, onSearch, 
           {!inbox.empty && quiet && !inbox.searching && (
             <p role="status">{t(inbox.loading ? "workItems.searching" : !inbox.term ? "boardWork.inboxEmpty" : inbox.brought.length ? "boardWork.searchNoOther" : "workItems.empty")}</p>
           )}
+          {hidden > 0 && (
+            <p className="flex flex-wrap items-center gap-x-2">
+              {t("boardWork.hidden", { count: hidden })}
+              <Button
+                className="text-fg h-auto border-transparent bg-transparent p-0 text-xs underline-offset-2 shadow-none hover:underline"
+                onClick={() => {
+                  onKinds([]);
+                  onOnlyNew(false);
+                }}
+              >
+                {t("workItems.clearFilters")}
+              </Button>
+            </p>
+          )}
         </div>
       )}
-      <BoardList value={INBOX} aria-label={name} className="m-1 flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain rounded-lg p-1">
-        {!folded && keys.map((key) => {
-          const entry = byKey.get(key);
-          return entry && <InboxCard key={key} entry={entry} bring={bring} projects={projects} />;
-        })}
+      <BoardList value={INBOX} aria-label={name} className="m-1 flex min-h-16 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain rounded-lg p-1">
+        {!folded && body}
       </BoardList>
     </section>
   );
@@ -115,78 +218,69 @@ function Notice({ notice }: { notice: InboxNotice }) {
   const { t } = useTranslation();
   const { info } = notice;
   const source = `${sourceName(t, info.provider, info)} · ${info.label}`;
-  if (notice.type === "error") {
-    return <p className="line-clamp-2" title={notice.message}>{t("boardWork.sourceError", { source, message: notice.message })}</p>;
-  }
+  if (notice.type === "error") return <p>{t("boardWork.sourceError", { source, message: notice.message })}</p>;
   return <p>{notice.type === "missing" ? t("workItems.missingCli", { binary: info.binary, repo: info.label }) : t("boardWork.limit", { source })}</p>;
 }
 
-export function InboxCard({ entry, bring, projects }: { entry: InboxEntry; bring: Bring; projects: Project[] }) {
-  const { t } = useTranslation();
+export function InboxCard({ entry, place, index, projects, runs, busy, targets, common, onBring, onTarget }: InboxCards & {
+  entry: InboxEntry;
+  /** A coluna ou o estado, quando o grupo não o diz. */
+  place: string | null;
+}) {
+  const now = useNow(60_000);
+  const settings = useUserSettings();
+  const [view] = useWorkItemsView();
   const { item } = entry;
-  const place = item.column ?? item.state;
-  // Um item de vários projetos segue a política do primeiro deles, de onde a lista veio.
-  const kind = item.plan_kind ?? "task";
   const open = () => {
     selectWorkItem({ projectId: entry.projectIds[0]!, provider: entry.provider, id: item.id });
     toolWindows.show("workItems", { focus: true });
   };
-  const names = projects.filter((project) => entry.projectIds.includes(project.id));
-  const busy = bring.busy.has(entry.key);
-  const take = (as: PlannedWorkKind, label: string) => (
-    <BringButton
-      label={label}
-      hint={t("boardWork.bringTitle", { action: label, title: item.title })}
-      candidates={names}
-      busy={busy}
-      onPick={(projectId) => void bring.bring(entry, as, projectId)}
-    />
-  );
+  const short = (title: string) => (settings.workItemShortTitles ? shortTitle(title, common) : { title, context: [] });
+  const { title, context } = short(item.title);
+  const own = projects.filter((project) => entry.projectIds.includes(project.id));
+  const summary = runs.get(entry.key);
   return (
     <BoardCard value={entry.key} data-flip-id={entry.key} data-brand={sourceBrand(entry.provider)} className={CARD}>
-      <p className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
-        <ExternalNumber provider={entry.provider} id={item.id} url={item.url} label={workItemNumber(item)} />
-        {place && <span className="ms-auto min-w-0 truncate" title={place}>{place}</span>}
-      </p>
-      <a
-        href="#"
-        draggable={false}
-        onClick={(e) => {
-          e.preventDefault();
-          open();
-        }}
-        title={t("itemsBoard.openItem")}
-        className="line-clamp-3 text-sm leading-snug font-medium no-underline after:absolute after:inset-0"
-      >
-        {item.title}
-      </a>
-      {projects.length > 1 && <p className="text-muted-fg truncate text-xs">{names.map((project) => project.name).join(", ")}</p>}
-      <div className="relative z-1 flex cursor-default flex-wrap gap-1 self-start">
-        {take(kind, t(`boardWork.bring.${kind}`))}
-        {kind !== "task" && take("task", t("boardWork.bring.orTask"))}
+      <span className="flex min-w-0 items-start gap-2">
+        <WorkItemKind kind={item.kind} className="pt-0.5" />
+        <a
+          href="#"
+          draggable={false}
+          onClick={(e) => {
+            e.preventDefault();
+            open();
+          }}
+          title={item.title}
+          className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium break-words no-underline after:absolute after:inset-0"
+        >
+          {title}
+        </a>
+      </span>
+      <WorkItemMeta
+        item={item}
+        number={<ExternalNumber provider={entry.provider} id={item.id} url={item.url} label={workItemNumber(item)} />}
+        context={context}
+        parent={item.parent && short(item.parent.title).title}
+        place={place}
+        showAssignees={!view.mine}
+        blockedTags={parseTags(settings.workItemBlockedTags)}
+        now={now}
+        summary={summary}
+        side={<WorkItemAge item={item} now={now} />}
+      />
+      {/* O projeto só diz algo quando o item não é de todos os que o quadro mostra. */}
+      {own.length < projects.length && <p className="text-muted-fg truncate text-xs">{own.map((project) => project.name).join(", ")}</p>}
+      <div className="relative z-1 cursor-default self-start">
+        <BringMenu
+          entry={entry}
+          projects={own}
+          target={bringTarget(entry, targets)}
+          executions={adoptable(entry, summary, index, projects)}
+          busy={busy.has(entry.key)}
+          onBring={onBring}
+          onTarget={(projectId) => onTarget(entry, projectId)}
+        />
       </div>
     </BoardCard>
-  );
-}
-
-function BringButton({ label, hint, candidates, busy, onPick }: {
-  label: string;
-  hint: string;
-  candidates: Project[];
-  busy: boolean;
-  onPick: (projectId: string) => void;
-}) {
-  const { t } = useTranslation();
-  const className = "h-auto px-2 py-0.5 text-xs";
-  if (candidates.length === 1) {
-    return <Button disabled={busy} title={hint} className={className} onClick={() => onPick(candidates[0]!.id)}>{label}</Button>;
-  }
-  return (
-    <Menu onAction={(value) => typeof value === "string" && onPick(value)}>
-      <MenuTrigger disabled={busy} title={hint} className={className}>{label}</MenuTrigger>
-      <MenuContent aria-label={t("boardWork.chooseProject")} className="min-w-40">
-        {candidates.map((project) => <MenuItem key={project.id} value={project.id}>{project.name}</MenuItem>)}
-      </MenuContent>
-    </Menu>
   );
 }

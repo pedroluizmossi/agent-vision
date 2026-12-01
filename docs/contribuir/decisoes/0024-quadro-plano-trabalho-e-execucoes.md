@@ -41,6 +41,9 @@ atômica.**
 - **Um externo fica em um item só**, entre todos os projetos cadastrados. O endereço o identifica; sem endereço
   (fonte de plugin sem página), valem o provedor e o id no mesmo projeto. Vincular à mão segue a mesma regra.
 - Nada é escrito na fonte fora da política de sincronização da 0016, que continua manual por padrão.
+- Trazer pode **ligar a execução que já saiu do item** (`adopt`): quem delegou direto da fonte não precisa executar de
+  novo. O item nasce em revisão, nunca aceito, porque a execução não viu critérios nem declarou a entrega. O uso já
+  gravado dela não é reatribuído ao item.
 - Só o token mestre traz, como as outras rotas do plano.
 
 ### Execução de item vinculado

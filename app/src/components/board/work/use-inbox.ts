@@ -3,12 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type IntegrationInfo, type PlannedWorkKind, type Project, type ListedWorkItem } from "@/api";
-import { keys, useRefreshWorkItems, type WorkItemFilters } from "@/lib/daemon";
+import { api, type IntegrationInfo, type PlannedWorkItem, type PlannedWorkKind, type Project, type ListedWorkItem } from "@/api";
+import { keys, sourceTasksQuery, useRefreshWorkItems, type WorkItemFilters } from "@/lib/daemon";
 import { invalidatePlannedWork, type WorkIndex } from "@/lib/planned-work";
 import { isBuiltinProvider } from "@/lib/work-item-sources";
-import { useWorkItemsView } from "@/lib/work-items";
-import { broughtItems, inboxEntries, sourceQuery, type InboxEntry } from "./model";
+import { summarizeSourceTasks, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
+import { broughtItems, entryKey, inboxEntries, sourceQuery, type InboxEntry } from "./model";
 
 /** A partir daqui a lista do daemon foi cortada. */
 const LIST_LIMIT = 50;
@@ -73,9 +73,28 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
       };
     }),
   });
-  const listed = available.map(({ info, projectIds }, i) => ({ projectIds, provider: info.provider, items: lists[i]?.data ?? [] }));
+  const columns = useQueries({
+    queries: available.map(({ info, projectIds }) => ({
+      queryKey: ["work-item-columns", projectIds[0]!, info.provider],
+      queryFn: () => api.workItemColumns(projectIds[0]!, info.provider),
+      staleTime: 5 * 60_000,
+      retry: false,
+    })),
+  });
+  // O que já foi executado de cada item, para não trazer e executar de novo sem saber.
+  const ids = available.map((_, i) => [...new Set([...(lists[i]?.data ?? []), ...(found[i]?.data ?? [])].map((item) => item.id))].slice(0, 200));
+  const tasks = useQueries({ queries: available.map(({ info, projectIds }, i) => sourceTasksQuery(projectIds[0]!, info, ids[i]!)) });
+  const runs = new Map<string, SourceTasksSummary>();
+  available.forEach(({ info, projectIds }, i) => {
+    const summaries = summarizeSourceTasks(tasks[i]?.data ?? [], info);
+    for (const item of [...(lists[i]?.data ?? []), ...(found[i]?.data ?? [])]) {
+      const summary = summaries.get(item.id);
+      if (summary) runs.set(entryKey(projectIds[0]!, info.provider, item), summary);
+    }
+  });
+  const listed = available.map(({ info, projectIds }, i) => ({ projectIds, provider: info.provider, items: lists[i]?.data ?? [], columns: columns[i]?.data }));
   const searched = term
-    ? available.map(({ info, projectIds }, i) => ({ projectIds, provider: info.provider, items: found[i]?.data ?? [], searched: true }))
+    ? available.map(({ info, projectIds }, i) => ({ projectIds, provider: info.provider, items: found[i]?.data ?? [], columns: columns[i]?.data, searched: true }))
     : [];
   const entries = inboxEntries([...searched, ...listed], index, q);
   const notices: InboxNotice[] = sources.flatMap((source): InboxNotice[] => {
@@ -92,6 +111,9 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
   const [refreshing, setRefreshing] = useState(false);
   return {
     entries,
+    /** Execuções por cartão (`InboxEntry.key`). */
+    runs,
+    runsFailed: tasks.some((query) => query.isError),
     /** A fonte está sendo consultada pela busca em uso. */
     searching: found.some((query) => query.isFetching),
     /** A busca em uso foi à fonte. */
@@ -118,19 +140,28 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
 
 export type Inbox = ReturnType<typeof useInbox>;
 
+export interface BringOptions {
+  parentId?: string;
+  /** Execução que passa a responder pelo item. */
+  adopt?: string;
+  /** Abre o Delegar com o item trazido. */
+  delegate?: boolean;
+}
+
 /** Traz um item da Entrada para o planejamento de um projeto, já vinculado. */
-export function useBring() {
+export function useBring(onDelegate: (item: PlannedWorkItem) => void) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const bring = async (entry: InboxEntry, kind: PlannedWorkKind, projectId: string, parentId?: string) => {
+  const bring = async (entry: InboxEntry, kind: PlannedWorkKind, projectId: string, { parentId, adopt, delegate }: BringOptions = {}) => {
     setBusy((old) => new Set(old).add(entry.key));
     try {
       const item = await api.importPlannedWork(projectId, {
-        provider: entry.provider, item: entry.item.id, kind, ...(parentId && { parent_id: parentId }),
+        provider: entry.provider, item: entry.item.id, kind, ...(parentId && { parent_id: parentId }), ...(adopt && { adopt }),
       });
-      toast.success(t(`boardWork.brought.${kind}`, { title: item.title }));
+      toast.success(adopt ? t("boardWork.adopted", { title: item.title }) : t(`boardWork.brought.${kind}`, { title: item.title }));
+      if (delegate) onDelegate(item);
       if (kind !== "task") {
         void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, view: "plan", item: item.id }) } as Parameters<typeof navigate>[0]);
       }
