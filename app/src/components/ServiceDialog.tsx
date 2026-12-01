@@ -376,10 +376,14 @@ export function ServiceDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="modal-lg h-[min(49rem,calc(100dvh-2rem))] max-w-[48rem] gap-0 overflow-clip p-0">
+      <DialogContent className={cx(
+        "modal-lg h-[min(49rem,calc(100dvh-2rem))] max-w-[48rem] gap-0 overflow-clip p-0",
+        // A IA fica numa coluna grudada à direita do formulário; em tela estreita, embaixo dele.
+        draft.projectId && "grid grid-rows-[minmax(0,1fr)_auto] lg:w-[min(72rem,calc(100vw-2rem))] lg:max-w-[72rem] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1",
+      )}>
         <form
           noValidate
-          className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
+          className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -472,9 +476,6 @@ export function ServiceDialog({
                 selected={picked ? suggestionKey(picked) : null}
                 onPick={applySuggestion}
               />
-            )}
-            {draft.projectId && (
-              <ServiceAssistant key={draft.projectId} projectId={draft.projectId} current={currentInput} onApply={applyAssist} />
             )}
 
             <fieldset className={cx(section, "flex flex-col gap-2")}>
@@ -652,6 +653,11 @@ export function ServiceDialog({
             </Button>
           </footer>
         </form>
+        {draft.projectId && (
+          <aside className="border-line bg-muted/30 max-h-[40dvh] min-h-0 overflow-y-auto overscroll-y-contain border-t p-4 lg:max-h-none lg:border-s lg:border-t-0">
+            <ServiceAssistant key={draft.projectId} projectId={draft.projectId} current={currentInput} onApply={applyAssist} />
+          </aside>
+        )}
       </DialogContent>
     </Dialog>
   );

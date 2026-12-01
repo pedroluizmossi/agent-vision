@@ -58,7 +58,7 @@ export function ServiceAssistant({ projectId, current, onApply }: {
   };
 
   return (
-    <section aria-label={t("services.assist.title")} className="border-line flex min-w-0 flex-col gap-3 rounded-lg border p-3">
+    <section aria-label={t("services.assist.title")} className="flex min-w-0 flex-col gap-3">
       <header className="flex flex-col gap-0.5">
         <h3 className="flex items-center gap-1.5 text-sm font-medium">
           <SparklesIcon aria-hidden className="text-primary size-4" /> {t("services.assist.title")}

@@ -256,7 +256,7 @@ O cabeçalho e os botões de salvar e cancelar ficam à vista ao rolar.
   houver). A primeira já vem aplicada, com a indicação de onde veio; escolher outra repreenche só o que
   você não editou, e trocar de projeto recarrega as sugestões. Sem sugestão, o nome do projeto vem como
   nome.
-- **Configurar com IA** pede a um agent que proponha o serviço (veja [abaixo](#configurar-com-ia)).
+- **Configurar com IA**, numa coluna à direita do formulário (embaixo dele em tela estreita), pede a um agent que proponha o serviço (veja [abaixo](#configurar-com-ia)).
 - Nada é salvo nem executado sem o **Salvar**. O aviso de campo obrigatório só aparece depois de tentar
   salvar e diz qual falta.
 - Nas variáveis, os valores ficam mascarados (o olho de cada linha mostra).
