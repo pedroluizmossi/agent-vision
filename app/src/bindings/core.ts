@@ -444,6 +444,11 @@ env?: { [key in string]: string },
  */
 cwd?: string | null, };
 
+/**
+ * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
+ */
+export type ContextUse = { used: number, window?: number, };
+
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
@@ -532,7 +537,19 @@ attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<Delivery
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
  */
-id: string | null, name: string, input: unknown, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+id: string | null, name: string, input: unknown, 
+/**
+ * Chamada que abriu o subagente dono desta; `None` no próprio agent.
+ */
+parent?: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+/**
+ * Quantos caracteres a saída tinha, quando foi cortada.
+ */
+full_chars?: number, 
+/**
+ * Como em `ToolCall`.
+ */
+parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -540,7 +557,15 @@ tokens?: TokenUsage | null,
 /**
  * Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
  */
-model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "partial", thinking: boolean, text: string, };
+model?: string | null, 
+/**
+ * Por que o turno parou, quando não foi por ter acabado.
+ */
+stop?: StopReason, 
+/**
+ * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
+ */
+by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, };
 
 /**
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
@@ -989,6 +1014,11 @@ cached: number | null,
 cache_write: number | null, };
 
 /**
+ * Uso de um turno num modelo.
+ */
+export type ModelTurn = { model: string, tokens: TokenUsage, cost_usd: number | null, };
+
+/**
  * Uso de uma tarefa num modelo (`Task::usage_by_model`).
  */
 export type ModelUsage = { 
@@ -1421,6 +1451,11 @@ prepare?: ServicePrepare | null, };
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
 
 /**
+ * Até onde o acumulado da sessão já foi contado. `None` numa medida: não se sabe (a sessão andou por fora).
+ */
+export type SessionMeter = { session: string, cost_usd: number | null, tokens: TokenUsage | null, };
+
+/**
  * Estado informado pelo hook da sessão local.
  */
 export type SessionPhase = "waiting" | "running" | "background" | "ended";
@@ -1581,6 +1616,11 @@ library: Array<string>, };
 export type StatuslineState = "none" | "other" | "installed";
 
 /**
+ * Por que um turno parou antes de acabar.
+ */
+export type StopReason = "budget" | "max_turns" | "aborted" | "error";
+
+/**
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
@@ -1642,7 +1682,7 @@ tokens?: TokenUsage | null,
  * Tokens e custo informado pela CLI por modelo, somados dos turnos. Guardam o que entrou no
  * cálculo de `cost_usd`/`api_equivalent_usd` (ver [`crate::cost`]). Vazio nas tarefas antigas.
  */
-usage_by_model?: Array<ModelUsage>, 
+usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter, 
 /**
  * Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
  */
@@ -1878,7 +1918,19 @@ attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<Delivery
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
  */
-id: string | null, name: string, input: unknown, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+id: string | null, name: string, input: unknown, 
+/**
+ * Chamada que abriu o subagente dono desta; `None` no próprio agent.
+ */
+parent?: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+/**
+ * Quantos caracteres a saída tinha, quando foi cortada.
+ */
+full_chars?: number, 
+/**
+ * Como em `ToolCall`.
+ */
+parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -1886,7 +1938,15 @@ tokens?: TokenUsage | null,
 /**
  * Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
  */
-model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "partial", thinking: boolean, text: string, });
+model?: string | null, 
+/**
+ * Por que o turno parou, quando não foi por ter acabado.
+ */
+stop?: StopReason, 
+/**
+ * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
+ */
+by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, });
 
 /**
  * Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).

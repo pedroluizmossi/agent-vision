@@ -693,7 +693,8 @@ async fn send_message_resumes_the_session() {
         r#"read prompt
 echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
 echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}]}}"
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":0.25}""#,
+case "$*" in *--resume*) total=0.75 ;; *) total=0.25 ;; esac
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":$total}""#,
     );
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
@@ -705,9 +706,11 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.summary.as_deref(), Some("ok: e agora?"));
-    assert_eq!(done.cost_usd, Some(0.5));
+    // `total_cost_usd` acumula na sessão: o segundo turno custou a diferença.
+    assert_eq!(done.cost_usd, Some(0.75));
 
     let events = mgr.events(task.id, None).unwrap();
+    assert!(events.iter().any(|e| matches!(e.kind, EventKind::Result { cost_usd: Some(c), .. } if c == 0.5)));
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
     assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![] });
@@ -3569,7 +3572,8 @@ async fn tarefa_soma_tokens_e_custo_informado_por_modelo_a_cada_turno() {
     let bin = fake_claude(
         r#"cat >/dev/null
 echo '{"type":"system","subtype":"init","session_id":"sess-modelo","model":"claude-opus-5-5"}'
-echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.25,"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}'"#,
+case "$*" in *--resume*) total=0.5 ;; *) total=0.25 ;; esac
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"total_cost_usd\":$total,\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":90,\"output_tokens\":5}}""#,
     );
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
@@ -4714,4 +4718,35 @@ async fn panorama_do_planejamento_liga_a_execucao_ao_item() {
     assert_eq!(overview.items.iter().map(|i| i.id).collect::<Vec<_>>(), [feature.id, item.id]);
     assert_eq!(overview.executions.len(), 1, "a execução avulsa não tem item");
     assert_eq!((overview.executions[0].execution_id, overview.executions[0].item_id), (execucao.id, item.id));
+}
+
+/// Codex falso: cada turno informa o total da sessão, como a CLI real.
+#[tokio::test]
+async fn tokens_acumulados_do_codex_contam_uma_vez_e_o_contexto_vem_da_sessao() {
+    let dir = tempfile::tempdir().unwrap();
+    let codex = dir.path().join("codex");
+    std::fs::write(&codex, r#"#!/bin/sh
+cat >/dev/null
+case "$*" in *resume*) total=150 ;; *) total=100 ;; esac
+echo '{"type":"thread.started","thread_id":"thread-acumula"}'
+echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_input_tokens\":0,\"output_tokens\":10}}"
+"#).unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = dir.path().join("home");
+    let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
+    std::fs::create_dir_all(&day).unwrap();
+    let file = day.join("rollout-2026-11-24T00-00-00-thread-acumula.jsonl");
+    let count = |total: u64| format!(r#"{{"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{total},"cached_input_tokens":0,"output_tokens":10}},"last_token_usage":{{"total_tokens":42}},"model_context_window":258400}}}}}}"#);
+    std::fs::write(&file, count(100)).unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
+    mgr.set_codex_home(home);
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, ..spec() }).unwrap();
+    let first = wait_terminal(&mgr, task.id).await;
+    assert_eq!(first.tokens.unwrap().input, 100);
+    let context = first.context.expect("contexto lido da sessão");
+    assert_eq!((context.used, context.window), (42, Some(258_400)));
+    mgr.send_message(task.id, "e agora?".into()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
+    assert_eq!(done.usage_by_model.iter().map(|u| u.tokens.input).sum::<u64>(), 150);
 }

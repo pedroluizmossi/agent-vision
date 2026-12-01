@@ -181,7 +181,7 @@ sequenceDiagram
 
 ### Os adapters: `build_invocation` e `parse_line`
 
-Toda a diferença entre as CLIs fica em `crates/core/src/adapters.rs`, em duas funções por CLI:
+Toda a diferença entre as CLIs fica em `crates/core/src/adapters/`, em duas funções por CLI:
 
 - **`build_invocation(spec, programa, turno)`** monta o processo (`Invocation`: programa, argumentos,
   stdin e variáveis de ambiente) a partir da `TaskSpec` e do `Turn` (o prompt do turno, a sessão a

@@ -1049,20 +1049,9 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
 /// Quanto do fim da sessão do Codex é lido para achar os limites mais recentes.
 const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
-/// O que a sessão do Codex guarda e o `codex exec --json` não manda no stream.
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct CodexTurn {
-    /// Últimos limites de uso, se a conta for de um plano por assinatura.
-    pub limits: Option<Vec<crate::model::UsageLimit>>,
-    /// Plano da assinatura (`plus`, `pro`); `None` com chave de API.
-    pub plan: Option<String>,
-    /// Modelo do último turno.
-    pub model: Option<String>,
-}
-
 /// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Só procura nas pastas dos
 /// dias `days` (`AAAA/MM/DD`) e só lê o fim do arquivo.
-pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<CodexTurn> {
+pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<crate::adapters::TurnExtras> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
@@ -1079,12 +1068,13 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
     let mut tail = Vec::new();
     file.read_to_end(&mut tail).ok()?;
     let text = String::from_utf8_lossy(&tail);
-    let mut turn = CodexTurn::default();
+    let mut turn = crate::adapters::TurnExtras::default();
     let mut limits_seen = false;
     for line in text.lines().rev() {
         let wants_limits = !limits_seen && line.contains("\"rate_limits\"");
         let wants_model = turn.model.is_none() && line.contains("\"turn_context\"");
-        if !wants_limits && !wants_model {
+        let wants_usage = turn.session_tokens.is_none() && line.contains("\"total_token_usage\"");
+        if !wants_limits && !wants_model && !wants_usage {
             continue;
         }
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
@@ -1098,7 +1088,13 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
         if wants_model && row["type"] == "turn_context" {
             turn.model = payload["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
         }
-        if limits_seen && turn.model.is_some() {
+        let info = &payload["info"];
+        if wants_usage && let Some(total) = crate::adapters::codex_tokens(&info["total_token_usage"]) {
+            turn.session_tokens = Some(total);
+            turn.context = info["last_token_usage"]["total_tokens"].as_u64()
+                .map(|used| crate::model::ContextUse { used, window: info["model_context_window"].as_u64() });
+        }
+        if limits_seen && turn.model.is_some() && turn.session_tokens.is_some() {
             break;
         }
     }

@@ -395,3 +395,53 @@ fn mesclar_depois_nao_muda_o_resultado_da_execucao() {
         }
     }
 }
+
+#[test]
+fn recalculo_do_acumulado_so_muda_o_que_os_eventos_provam() {
+    use crate::model::{EventKind, TaskEvent};
+    let store = Store::in_memory().unwrap();
+    let tokens = TokenUsage { input: 1_000_000, output: 0, cached: 1_000_000, cache_write: 0 };
+    let add = |terminal: bool, totals: [f64; 2]| {
+        let mut t = task(Utc::now(), TaskStatus::Completed);
+        t.session_id = Some(format!("s-{}", t.id));
+        let mut events = vec![EventKind::SessionStarted { session_id: t.session_id.clone().unwrap(), model: None }];
+        for (i, total) in totals.into_iter().enumerate() {
+            if terminal && i == 1 { events.push(EventKind::Terminal { open: true }); }
+            events.push(EventKind::Result { text: None, is_error: false, cost_usd: Some(total), duration_ms: None, tokens: Some(tokens),
+                model: None, stop: None, by_model: Vec::new(), cumulative: Default::default() });
+            let mut u = turn(Utc::now(), Some(total));
+            u.model = Some("claude-opus-5-5".into());
+            u.tokens = Some(tokens);
+            t.turns = i as u32 + 1;
+            t.cost_usd = Some(t.cost_usd.unwrap_or(0.0) + total);
+            store.save_task_with_turn(&mut t, 0, &[u]).unwrap();
+        }
+        let events: Vec<_> = events.into_iter().enumerate().map(|(i, kind)| TaskEvent { task_id: t.id, seq: i as u64 + 1, ts: Utc::now(), kind }).collect();
+        store.append_events(&events).unwrap();
+        t.id
+    };
+    // Um milhão de tokens do cache custa US$ 0,20 no modelo: é a diferença, não o total.
+    let proven = add(false, [5.0, 5.2]);
+    let terminal = add(true, [5.0, 5.2]);
+    let per_turn = add(false, [0.2, 0.2]);
+    let before = store.events(proven, None).unwrap();
+    let run = || {
+        let conn = store.conn();
+        conn.execute("DELETE FROM settings WHERE key = 'usage_cumulative_v1'", []).unwrap();
+        cumulative::repair(&conn).unwrap();
+    };
+    run();
+    let get = |id| store.get_task(id).unwrap().unwrap();
+    assert!((get(proven).cost_usd.unwrap() - 5.2).abs() < 1e-9);
+    assert_eq!(get(proven).meter.unwrap().cost_usd, Some(5.2));
+    assert_eq!((get(terminal).cost_usd, get(terminal).cost_estimated), (Some(10.2), true));
+    assert_eq!(get(per_turn).cost_usd, Some(0.4));
+    let spent: f64 = store.usage_history(&HistoryFilter::default()).unwrap().observations.iter()
+        .filter(|o| o.task_id == Some(proven)).filter_map(|o| o.money.spent_reported_usd).sum();
+    assert!((spent - 5.2).abs() < 1e-9);
+    let after = store.events(proven, None).unwrap();
+    assert_eq!(before.iter().map(|e| e.ts).collect::<Vec<_>>(), after.iter().map(|e| e.ts).collect::<Vec<_>>());
+    // De novo não muda: as diferenças já não parecem acumuladas.
+    run();
+    assert!((get(proven).cost_usd.unwrap() - 5.2).abs() < 1e-9);
+}

@@ -253,3 +253,6 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
   quando o daemon sobe.
+
+`usage_before_cumulative` guarda a tarefa, a observação e os eventos como eram antes de o uso acumulado da sessão
+ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não a lê.

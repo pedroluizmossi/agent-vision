@@ -14,7 +14,7 @@ Cada CLI informa uma coisa diferente:
 
 | CLI | Tokens | Custo |
 | --- | ------ | ----- |
-| Claude Code | no `result` de cada turno (entrada, cache lido, cache gravado, saída) | informado no `result` (`total_cost_usd`) |
+| Claude Code | no `result` de cada turno (entrada, cache lido, cache gravado, saída) | informado no `result`, só o do turno e com os subagentes (`model_usage_since_last_result`); sem ele, a diferença do `total_cost_usd`, que acumula na sessão |
 | Oh My Pi | no fim de cada mensagem | informado por mensagem, sempre a **preço de lista** (ele calcula mesmo com login por assinatura) |
 | Codex | no `turn.completed` (entrada, entrada em cache, saída) | não informa: o daemon estima pelos tokens e pelo preço do modelo |
 

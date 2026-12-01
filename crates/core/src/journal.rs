@@ -480,8 +480,8 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
                 builder.push(at, EvidenceKind::Subtask, format!("entrega de subtarefas: {}", list.join(", ")));
             }
             EventKind::Message { text } => builder.message(at, text),
-            EventKind::ToolCall { id, name, input } => builder.tool_call(at, id.as_deref(), name, input),
-            EventKind::ToolResult { id, output, is_error } => builder.tool_result(at, id.as_deref(), output, *is_error),
+            EventKind::ToolCall { id, name, input, .. } => builder.tool_call(at, id.as_deref(), name, input),
+            EventKind::ToolResult { id, output, is_error, .. } => builder.tool_result(at, id.as_deref(), output, *is_error),
             EventKind::Error { message } => builder.push(at, EvidenceKind::Error, clip(message, MAX_ERROR)),
             EventKind::Result { text, is_error, cost_usd, duration_ms, .. } => {
                 if let Some(text) = text.as_deref().filter(|text| !text.trim().is_empty()) {
@@ -892,15 +892,15 @@ mod tests {
         let events = vec![
             event(1, EventKind::UserMessage { text: "Corrija o login".into(), attachments: vec![] }),
             event(2, EventKind::Message { text: "Vou olhar o código.".into() }),
-            event(3, EventKind::ToolCall { id: Some("a".into()), name: "Read".into(), input: json!({ "file_path": "src/login.rs" }) }),
-            event(4, EventKind::ToolResult { id: Some("a".into()), output: "fn login() {}".into(), is_error: false }),
-            event(5, EventKind::ToolCall { id: Some("b".into()), name: "Edit".into(), input: json!({ "file_path": "src/login.rs" }) }),
-            event(6, EventKind::ToolCall { id: Some("c".into()), name: "Bash".into(), input: json!({ "command": "cargo test -p login" }) }),
-            event(7, EventKind::ToolResult { id: Some("c".into()), output: "test result: ok. 3 passed".into(), is_error: false }),
-            event(8, EventKind::ToolCall { id: Some("d".into()), name: "Bash".into(), input: json!({ "command": "ls /nada" }) }),
-            event(9, EventKind::ToolResult { id: Some("d".into()), output: "ls: /nada: No such file".into(), is_error: true }),
+            event(3, EventKind::ToolCall { id: Some("a".into()), name: "Read".into(), input: json!({ "file_path": "src/login.rs" }), parent: None }),
+            event(4, EventKind::ToolResult { id: Some("a".into()), output: "fn login() {}".into(), is_error: false, full_chars: None, parent: None }),
+            event(5, EventKind::ToolCall { id: Some("b".into()), name: "Edit".into(), input: json!({ "file_path": "src/login.rs" }), parent: None }),
+            event(6, EventKind::ToolCall { id: Some("c".into()), name: "Bash".into(), input: json!({ "command": "cargo test -p login" }), parent: None }),
+            event(7, EventKind::ToolResult { id: Some("c".into()), output: "test result: ok. 3 passed".into(), is_error: false, full_chars: None, parent: None }),
+            event(8, EventKind::ToolCall { id: Some("d".into()), name: "Bash".into(), input: json!({ "command": "ls /nada" }), parent: None }),
+            event(9, EventKind::ToolResult { id: Some("d".into()), output: "ls: /nada: No such file".into(), is_error: true, full_chars: None, parent: None }),
             event(10, EventKind::Message { text: "Corrigi o login e os testes passam.".into() }),
-            event(11, EventKind::Result { text: None, is_error: false, cost_usd: Some(0.5), duration_ms: Some(30_000), tokens: None, model: None }),
+            event(11, EventKind::Result { text: None, is_error: false, cost_usd: Some(0.5), duration_ms: Some(30_000), tokens: None, model: None, stop: None, by_model: Vec::new(), cumulative: Default::default() }),
         ];
         let task = task();
         let evidence = task_evidence(&TaskContext { task: &task, events: &events, subtasks: &[], diff_files: &["src/novo.rs".into()], speeches: &[] }, 0);

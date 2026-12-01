@@ -1,0 +1,597 @@
+use super::*;
+use crate::model::{Autonomy, Cumulative, LimitStatus, StopReason};
+use super::claude::claude_tokens;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
+        let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()),
+            token: "segredo".into(), delegate: true };
+        for agent in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp] {
+            let (args, env) = interactive_tools(agent, &o);
+            assert!(!args.is_empty(), "{agent:?}");
+            assert!(args.iter().all(|a| !a.contains("segredo")), "token no argv de {agent:?}");
+            assert!(env.contains(&(MCP_TOKEN_ENV.to_owned(), "segredo".to_owned())), "{agent:?}");
+        }
+        let (claude, _) = interactive_tools(AgentKind::ClaudeCode, &o);
+        assert!(claude.iter().any(|a| a.contains("/mcp/abc")));
+        assert!(!claude.iter().any(|a| a == "--strict-mcp-config" || a == "-p"), "o terminal mantém os MCP do usuário");
+    }
+
+    pub(super) fn spec(agent: AgentKind) -> TaskSpec {
+        TaskSpec {
+            agent,
+            prompt: "--faça algo".into(),
+            cwd: "/tmp".into(),
+            role: Some("revisor".into()),
+            model: None,
+            effort: None,
+            autonomy: Autonomy::Edit,
+            isolated: false,
+            source: None,
+            related: Vec::new(),
+            preset_id: None,
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
+            after: None,
+            start_at: None,
+            repeat_daily: false,
+            auto_retry: 0,
+            review_with: None,
+            review_of: None,
+            criteria: Vec::new(),
+            timeout_secs: None,
+            chat: false,
+            code_index: false,
+            ai_memory: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
+            connections: None,
+            skills: None,
+            account: None,
+        }
+    }
+
+    #[test]
+    fn effort_vai_para_a_flag_de_cada_cli() {
+        let turn = |s: &TaskSpec| Turn::first(s);
+        let mut s = spec(AgentKind::ClaudeCode);
+        s.effort = Some("high".into());
+        let args = build_invocation(&s, "claude".into(), &turn(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--effort", "high"]));
+
+        s.agent = AgentKind::Codex;
+        let args = build_invocation(&s, "codex".into(), &turn(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-c", "model_reasoning_effort=\"high\""]));
+
+        s.agent = AgentKind::Omp;
+        let args = build_invocation(&s, "omp".into(), &turn(&s)).args;
+        assert!(args.contains(&"--thinking=high".to_string()));
+    }
+
+    #[test]
+    fn orquestracao_chega_a_cada_cli_do_jeito_dela() {
+        let orchestration = Orchestration {
+            url: "http://127.0.0.1:7317/mcp/abc".into(),
+            omp_extension: Some("/tmp/av.ts".into()),
+            token: "token-da-tarefa".into(),
+            delegate: true,
+        };
+        let token_env = [(MCP_TOKEN_ENV.to_string(), "token-da-tarefa".to_string())];
+        let no_token_in_argv = |args: &[String]| !args.iter().any(|a| a.contains("token-da-tarefa"));
+        let turn = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
+
+        let s = spec(AgentKind::ClaudeCode);
+        let inv = build_invocation(&s, "claude".into(), &turn(&s));
+        assert_eq!(inv.env, token_env);
+        assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
+        let args = inv.args;
+        let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
+        let config: Value = serde_json::from_str(config).unwrap();
+        assert_eq!(config["mcpServers"]["agent_vision"]["url"], orchestration.url);
+        assert_eq!(config["mcpServers"]["agent_vision"]["headers"]["Authorization"], "Bearer ${AV_MCP_TOKEN}");
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
+
+        // Só leitura com MCP (code-index): `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..spec(AgentKind::ClaudeCode) };
+        let args = build_invocation(&read_only, "claude".into(), &turn(&read_only)).args;
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]));
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision,Read,Grep,Glob"]));
+        assert!(!args.contains(&"plan".to_string()));
+        assert!(args.contains(&"--strict-mcp-config".to_string()));
+        let without_mcp = build_invocation(&read_only, "claude".into(), &Turn::first(&read_only)).args;
+        assert!(without_mcp.windows(2).any(|w| w == ["--permission-mode", "plan"]));
+
+        let s = spec(AgentKind::Codex);
+        let inv = build_invocation(&s, "codex".into(), &turn(&s));
+        assert_eq!(inv.env, token_env);
+        assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
+        let args = inv.args;
+        assert!(args.contains(&"mcp_servers.agent_vision.url=\"http://127.0.0.1:7317/mcp/abc\"".to_string()));
+        assert!(args.contains(&"mcp_servers.agent_vision.bearer_token_env_var=\"AV_MCP_TOKEN\"".to_string()));
+        assert_eq!(args.last().map(String::as_str), Some("-"));
+
+        let s = spec(AgentKind::Omp);
+        let inv = build_invocation(&s, "omp".into(), &turn(&s));
+        assert!(inv.args.contains(&"--extension=/tmp/av.ts".to_string()));
+        assert_eq!(
+            inv.env,
+            [
+                ("AV_MCP_URL".to_string(), orchestration.url.clone()),
+                ("AV_MCP_DELEGATE".to_string(), "1".to_string()),
+                token_env[0].clone()
+            ]
+        );
+        assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
+
+        // Sem orquestração nada disso aparece.
+        let inv = build_invocation(&s, "omp".into(), &Turn::first(&s));
+        assert!(inv.env.is_empty() && !inv.args.iter().any(|a| a.contains("extension=")));
+    }
+
+    #[test]
+    fn effort_invalido_e_ignorado() {
+        let mut s = spec(AgentKind::Codex);
+        s.effort = Some("high\"\nsandbox_mode=\"danger".into());
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(!args.iter().any(|a| a.contains("reasoning")));
+    }
+
+    #[test]
+    fn claude_invocation_uses_stdin_and_stream_json() {
+        let s = spec(AgentKind::ClaudeCode);
+        let inv = build_invocation(&s, "claude".into(), &Turn::first(&s));
+        assert_eq!(inv.stdin, "--faça algo");
+        assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
+        assert!(inv.args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
+        assert!(inv.args.contains(&"--append-system-prompt".to_string()));
+    }
+
+    #[test]
+    fn code_mode_do_claude_segue_a_sessao_e_mantem_o_so_leitura() {
+        let s = spec(AgentKind::ClaudeCode);
+        let settings = |turn: &Turn| build_invocation(&s, "claude".into(), turn).args.windows(2)
+            .find(|w| w[0] == "--settings").map(|w| w[1].clone());
+        let off = Turn::first(&s);
+        assert_eq!(settings(&off).as_deref(), Some(r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}}"#));
+        let on = Turn { code_mode: true, resume: Some("s1".into()), ..Turn::first(&s) };
+        assert_eq!(settings(&on).as_deref(), Some(r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#));
+
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
+        let args = build_invocation(&read_only, "claude".into(), &on).args;
+        assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+    }
+
+    #[test]
+    fn codex_invocation_reads_prompt_from_stdin() {
+        let s = spec(AgentKind::Codex);
+        let inv = build_invocation(&s, "codex".into(), &Turn::first(&s));
+        assert_eq!(inv.args.last().unwrap(), "-");
+        assert!(inv.args.windows(2).any(|w| w == ["-s", "workspace-write"]));
+        assert!(inv.stdin.contains("revisor") && inv.stdin.ends_with("--faça algo"));
+    }
+
+    #[test]
+    fn resume_continues_the_session() {
+        let turn = Turn {
+            prompt: "e agora?".into(),
+            resume: Some("sess-9".into()),
+            orchestration: None,
+            budget_usd: None,
+            attachments: vec![],
+            deliveries: Vec::new(),
+            code_mode: false,
+        };
+        let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
+        assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
+        assert_eq!(claude.stdin, "e agora?");
+
+        let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &turn);
+        assert_eq!(&codex.args[..2], ["exec", "resume"]);
+        assert!(!codex.args.contains(&"-C".to_string()));
+        assert!(codex.args.contains(&r#"sandbox_mode="workspace-write""#.to_string()));
+        assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
+        // O papel só é anunciado no primeiro turno.
+        assert_eq!(codex.stdin, "e agora?");
+
+        let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
+        assert!(omp.args.iter().any(|arg| arg == "--resume=sess-9"));
+        assert!(omp.args.iter().any(|arg| arg == "--approval-mode=write"));
+        assert_eq!(omp.stdin, "e agora?");
+    }
+
+    #[test]
+    fn omp_read_only_does_not_dispatch_slash_commands_or_enable_writes() {
+        let mut s = spec(AgentKind::Omp);
+        s.autonomy = Autonomy::ReadOnly;
+        s.prompt = "/move /tmp\ncontinue".into();
+        let inv = build_invocation(&s, "omp".into(), &Turn::first(&s));
+        assert!(inv.args.iter().any(|arg| arg == "--approval-mode=always-ask"));
+        assert!(inv.args.iter().any(|arg| arg == "--tools=read,grep,glob"));
+        assert!(inv.args.iter().any(|arg| arg == "--no-extensions"));
+        assert!(!inv.stdin.trim_start().starts_with('/'));
+        assert!(inv.stdin.ends_with(&s.prompt));
+    }
+
+    #[test]
+    fn omp_reports_tool_activity_and_cost_once_even_if_loop_pauses() {
+        let mut state = ParseState::default();
+        let lines = [
+            r#"{"type":"session","id":"omp-1"}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Análise"},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"README.md"}}],"usage":{"input":100,"output":20,"cacheRead":50,"cacheWrite":10,"totalTokens":180,"cost":{"total":0.125}}}}"#,
+            r#"{"type":"tool_execution_start","toolCallId":"call-1","toolName":"read","args":{"path":"README.md"}}"#,
+            r#"{"type":"tool_execution_end","toolCallId":"call-1","toolName":"read","result":{"content":[{"type":"text","text":"olá"}]},"isError":false}"#,
+            r#"{"type":"agent_end","isTerminal":false,"messages":[]}"#,
+            r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Feito"}}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","model":"gpt-6.2-sol","content":[{"type":"text","text":"Feito"}],"usage":{"input":30,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":35,"cost":{"total":0.25}}}}"#,
+            r#"{"type":"agent_end","isTerminal":true,"messages":[{"role":"assistant","stopReason":"stop"}]}"#,
+        ];
+        let events: Vec<_> = lines.into_iter().flat_map(|line| parse_line(AgentKind::Omp, line, &mut state)).collect();
+        assert_eq!(events, vec![
+            EventKind::SessionStarted { session_id: "omp-1".into(), model: None },
+            EventKind::Context { used: Some(180), window: None },
+            EventKind::Thinking { text: "Análise".into() },
+            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None },
+            EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None },
+            EventKind::Partial { thinking: false, text: "Feito".into() },
+            EventKind::Context { used: Some(35), window: None },
+            EventKind::Message { text: "Feito".into() },
+            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50, cache_write: 10 }), model: Some("gpt-6.2-sol".into()), stop: None, by_model: Vec::new(), cumulative: Default::default() },
+        ]);
+        let error = parse_line(
+            AgentKind::Omp,
+            r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"falha do provedor"}]}"#,
+            &mut ParseState::default(),
+        );
+        assert!(matches!(&error[..], [EventKind::Result { is_error: true, text: Some(text), .. }] if text == "falha do provedor"));
+    }
+
+    #[test]
+    fn parses_claude_stream() {
+        let mut st = ParseState::default();
+        let lines = [
+            r#"{"type":"system","subtype":"init","session_id":"s1","model":"opus"}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Olá"},{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":[{"type":"text","text":"a.txt"}],"is_error":false}]}}"#,
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Pronto","total_cost_usd":0.01,"duration_ms":1200}"#,
+        ];
+        let events: Vec<_> = lines
+            .iter()
+            .flat_map(|l| parse_line(AgentKind::ClaudeCode, l, &mut st))
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()) },
+                EventKind::Message { text: "Olá".into() },
+                EventKind::ToolCall {
+                    id: Some("tu1".into()),
+                    name: "Bash".into(),
+                    input: json!({"command":"ls"}), parent: None },
+                EventKind::ToolResult {
+                    id: Some("tu1".into()),
+                    output: "a.txt".into(),
+                    is_error: false, full_chars: None, parent: None },
+                EventKind::Result {
+                    text: Some("Pronto".into()),
+                    is_error: false,
+                    cost_usd: Some(0.01),
+                    duration_ms: Some(1200),
+                    tokens: None,
+                    model: None, stop: None, by_model: Vec::new(), cumulative: Cumulative { cost: true, tokens: false } },
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_informa_limites_do_plano() {
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795584600,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.01,"resetsAt":1795584600,"status":"allowed"},"seven_day":{"utilization":0.92,"resetsAt":1796112000,"status":"allowed_warning"}}},"uuid":"u","session_id":"s"}"#;
+        let events = parse_line(AgentKind::ClaudeCode, line, &mut ParseState::default());
+        let [EventKind::RateLimit { limits }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(limits.len(), 2);
+        assert_eq!(limits[0].window, "five_hour");
+        assert_eq!(limits[0].used_percent, Some(1.0));
+        assert_eq!(limits[0].resets_at.unwrap().timestamp(), 1795584600);
+        assert_eq!(limits[1].window, "weekly");
+        assert_eq!(limits[1].status, LimitStatus::Warning);
+
+        // Versões sem `unifiedWindows`: só a janela que bloqueou.
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}"#;
+        let events = parse_line(AgentKind::ClaudeCode, line, &mut ParseState::default());
+        let [EventKind::RateLimit { limits }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(limits[0].status, LimitStatus::Rejected);
+        assert_eq!(limits[0].used_percent, None);
+    }
+
+    #[test]
+    fn parses_codex_stream() {
+        let mut st = ParseState::default();
+        let lines = [
+            r#"{"type":"thread.started","thread_id":"t1"}"#,
+            r#"{"type":"item.started","item":{"id":"1","type":"command_execution","command":"ls","status":"in_progress"}}"#,
+            r#"{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"ls","aggregated_output":"a.txt\n","exit_code":0,"status":"completed"}}"#,
+            r#"{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"Feito"}}"#,
+            r#"{"type":"turn.completed","usage":{"input_tokens":10}}"#,
+            "texto solto",
+        ];
+        let events: Vec<_> = lines
+            .iter()
+            .flat_map(|l| parse_line(AgentKind::Codex, l, &mut st))
+            .collect();
+        assert_eq!(events.len(), 6);
+        assert!(
+            matches!(&events[1], EventKind::ToolCall { id: Some(i), name, .. } if name == "shell" && i == "1")
+        );
+        assert!(
+            matches!(&events[2], EventKind::ToolResult { id: Some(i), is_error: false, .. } if i == "1")
+        );
+        assert!(
+            matches!(&events[4], EventKind::Result { text: Some(t), is_error: false, .. } if t == "Feito")
+        );
+        assert!(matches!(&events[5], EventKind::Raw { .. }));
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+    use super::tests::spec;
+
+    #[test]
+    fn tokens_vem_do_usage_do_claude_e_do_codex() {
+        let claude = serde_json::json!({"input_tokens": 10, "cache_read_input_tokens": 90, "cache_creation_input_tokens": 5, "output_tokens": 7});
+        assert_eq!(claude_tokens(&claude), Some(crate::model::TokenUsage { input: 105, output: 7, cached: 90, cache_write: 5 }));
+        assert_eq!(claude_tokens(&serde_json::Value::Null), None);
+        let codex = serde_json::json!({"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 30});
+        assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30, cached: 150, cache_write: 0 }));
+    }
+
+    fn unknown_after(agent: AgentKind, lines: &[&str]) -> (u64, Vec<(String, u64)>) {
+        let mut state = ParseState::default();
+        for line in lines {
+            parse_line(agent, line, &mut state);
+        }
+        let mut list: Vec<_> = state.tally.unknown.into_iter().collect();
+        list.sort();
+        (state.tally.lines, list)
+    }
+
+    #[test]
+    fn stream_do_claude_conta_tipos_desconhecidos_e_ignora_o_ruido() {
+        let (lines, unknown) = unknown_after(
+            AgentKind::ClaudeCode,
+            &[
+                r#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5","tools":[]}"#,
+                r#"{"type":"system","subtype":"hook_response","hook_name":"SessionStart:startup","exit_code":0,"session_id":"s1"}"#,
+                r#"{"type":"system","subtype":"compact_boundary","session_id":"s1"}"#,
+                r#"{"type":"stream_event","event":{"type":"content_block_delta"},"session_id":"s1"}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"oi"}]},"session_id":"s1"}"#,
+                r#"{"type":"tool_progress","tool_use_id":"tu1","session_id":"s1"}"#,
+                r#"{"type":"keep_alive","session_id":"s1"}"#,
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.1,"session_id":"s1"}"#,
+                "texto solto",
+            ],
+        );
+        assert_eq!(lines, 8);
+        assert_eq!(unknown, [("tool_progress".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn stream_do_codex_nomeia_itens_desconhecidos_pelo_tipo_do_item() {
+        let (lines, unknown) = unknown_after(
+            AgentKind::Codex,
+            &[
+                r#"{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}"#,
+                r#"{"type":"turn.started"}"#,
+                r#"{"type":"item.started","item":{"id":"item_0","type":"agent_message","text":""}}"#,
+                r#"{"type":"item.updated","item":{"id":"item_1","type":"todo_list","items":[{"text":"ler","completed":true}]}}"#,
+                r#"{"type":"item.completed","item":{"id":"item_1","type":"todo_list","items":[]}}"#,
+                r#"{"type":"item.completed","item":{"id":"item_2","type":"image_view","path":"a.png"}}"#,
+                r#"{"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"output_tokens":122}}"#,
+                r#"{"type":"turn.rate_limits","primary":{"used_percent":12.0}}"#,
+            ],
+        );
+        assert_eq!(lines, 8);
+        assert_eq!(unknown, [("item.completed/image_view".to_owned(), 1), ("turn.rate_limits".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn stream_do_omp_trata_fim_de_mensagem_do_usuario_e_laco_intermediario_como_conhecidos() {
+        let (lines, unknown) = unknown_after(
+            AgentKind::Omp,
+            &[
+                r#"{"type":"session","version":3,"id":"omp-1","timestamp":"2026-11-24T10:00:00Z","cwd":"/tmp"}"#,
+                r#"{"type":"agent_start"}"#,
+                r#"{"type":"turn_start"}"#,
+                r#"{"type":"message_start","message":{"role":"user","content":[]}}"#,
+                r#"{"type":"message_end","message":{"role":"user","content":[]}}"#,
+                r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"Fe"}}"#,
+                r#"{"type":"agent_end","isTerminal":false,"messages":[]}"#,
+                r#"{"type":"queue_update","steering":[],"followUp":[]}"#,
+            ],
+        );
+        assert_eq!(lines, 8);
+        assert_eq!(unknown, [("queue_update".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn anexos_vao_para_cada_cli_do_jeito_dela() {
+        let turn = Turn {
+            prompt: "o que tem na tela?".into(),
+            resume: Some("sess-9".into()),
+            orchestration: None,
+            budget_usd: None,
+            attachments: vec![
+                Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() },
+                Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
+            ],
+            deliveries: Vec::new(),
+            code_mode: false,
+        };
+        // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
+        let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
+        assert_eq!(claude.args.iter().filter(|a| *a == "--add-dir").count(), 1);
+        assert!(claude.args.windows(2).any(|w| w == ["--add-dir", "/dados/attachments/t"]));
+        assert!(claude.stdin.starts_with("o que tem na tela?") && claude.stdin.contains("- /dados/attachments/t/b.jpg"));
+        // Codex: `--image=` num argumento só, antes da sessão e do `-`.
+        let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &turn);
+        assert!(codex.args.contains(&"--image=/dados/attachments/t/a.png,/dados/attachments/t/b.jpg".to_string()));
+        assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
+        assert_eq!(codex.stdin, "o que tem na tela?");
+        // Texto junto com imagem: no Codex o texto vai pelo caminho no prompt, a imagem por `--image`.
+        let mut mixed = turn.clone();
+        mixed.attachments.push(Attachment { name: "c.log".into(), path: "/dados/attachments/t/c.log".into(), mime: "text/plain; charset=utf-8".into() });
+        let codex_mixed = build_invocation(&spec(AgentKind::Codex), "codex".into(), &mixed);
+        assert!(!codex_mixed.args.iter().any(|a| a.contains("c.log")));
+        assert!(codex_mixed.stdin.contains("- /dados/attachments/t/c.log") && !codex_mixed.stdin.contains("a.png"));
+        // Oh My Pi: os caminhos no prompt, lidos pela ferramenta `read`.
+        let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
+        assert!(omp.stdin.contains("- /dados/attachments/t/a.png"));
+    }
+
+    #[test]
+    fn claude_pede_e_le_os_pedacos_da_resposta() {
+        let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &Turn::first(&spec(AgentKind::ClaudeCode)));
+        assert!(inv.args.contains(&"--include-partial-messages".to_string()));
+        let mut state = ParseState::default();
+        let mut parse = |line: &str| parse_line(AgentKind::ClaudeCode, line, &mut state);
+        parse(r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}"#);
+        assert_eq!(
+            parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Olá"}},"parent_tool_use_id":null}"#),
+            [EventKind::Partial { thinking: false, text: "Olá".into() }]
+        );
+        // O texto sai acumulado: quem perdeu um pedaço não fica com a resposta furada.
+        assert_eq!(
+            parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":", mundo"}},"parent_tool_use_id":null}"#),
+            [EventKind::Partial { thinking: false, text: "Olá, mundo".into() }]
+        );
+        // Bloco novo recomeça; pedaço de subagente e de argumento de ferramenta não entram.
+        parse(r#"{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"thinking"}},"parent_tool_use_id":null}"#);
+        assert_eq!(
+            parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"Hmm"}},"parent_tool_use_id":null}"#),
+            [EventKind::Partial { thinking: true, text: "Hmm".into() }]
+        );
+        assert!(parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}},"parent_tool_use_id":"toolu_1"}"#).is_empty());
+        assert!(parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{"}},"parent_tool_use_id":null}"#).is_empty());
+        assert!(state.tally.unknown.is_empty());
+    }
+
+    #[test]
+    fn omp_le_os_pedacos_da_resposta() {
+        let mut state = ParseState::default();
+        let mut parse = |line: &str| parse_line(AgentKind::Omp, line, &mut state);
+        parse(r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_start"}}"#);
+        parse(r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"Fe"}}"#);
+        assert_eq!(
+            parse(r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"ito"}}"#),
+            [EventKind::Partial { thinking: false, text: "Feito".into() }]
+        );
+        assert!(state.tally.unknown.is_empty());
+    }
+}
+
+/// Streams reais das CLIs (Claude Code 2.1.333, Codex 0.172.0, Oh My Pi 19.3.0), sem caminhos, ids nem conta.
+mod captured {
+    use super::*;
+
+    fn events(agent: AgentKind, jsonl: &str) -> Vec<EventKind> {
+        let mut state = ParseState::default();
+        jsonl.lines().flat_map(|line| parse_line(agent, line, &mut state)).collect()
+    }
+
+    fn result(events: &[EventKind]) -> &EventKind {
+        events.iter().rfind(|e| matches!(e, EventKind::Result { .. })).expect("um resultado")
+    }
+
+    fn context(events: &[EventKind]) -> (Option<u64>, Option<u64>) {
+        events.iter().fold((None, None), |(u, w), e| match e {
+            EventKind::Context { used, window } => (used.or(u), window.or(w)),
+            _ => (u, w),
+        })
+    }
+
+    #[test]
+    fn claude_mede_so_o_turno_com_os_subagentes_e_o_contexto() {
+        let events = events(AgentKind::ClaudeCode, include_str!("fixtures/claude1.jsonl"));
+        let EventKind::Result { tokens, cost_usd, cumulative, model, by_model, stop, .. } = result(&events) else { unreachable!() };
+        assert_eq!(*tokens, Some(TokenUsage { input: 125_011, output: 1336, cached: 93_567, cache_write: 31_432 }));
+        assert!((cost_usd.unwrap() - 0.006873745).abs() < 1e-9);
+        assert_eq!((*cumulative, by_model.len(), *stop), (Cumulative::default(), 1, None));
+        assert_eq!(model.as_deref(), Some("claude-haiku-5-5"));
+        // O que a compactação seguinte informou como `pre_tokens`.
+        assert_eq!(context(&events), (Some(29_709), Some(1_000_000)));
+        let compact = super::captured::events(AgentKind::ClaudeCode, include_str!("fixtures/claude_compact.jsonl"));
+        assert_eq!(context(&compact).0, Some(4364));
+        // Retomada: o custo é o do turno, não o acumulado (0,00826).
+        let EventKind::Result { cost_usd, .. } = result(&compact) else { unreachable!() };
+        assert!((cost_usd.unwrap() - 0.001382545).abs() < 1e-9);
+    }
+
+    #[test]
+    fn claude_separa_o_que_e_do_subagente() {
+        let events = events(AgentKind::ClaudeCode, include_str!("fixtures/claude1.jsonl"));
+        let agent = events.iter().find_map(|e| match e {
+            EventKind::ToolCall { id, name, parent: None, .. } if name == "Agent" => id.clone(),
+            _ => None,
+        }).expect("a chamada que abriu o subagente");
+        let inner: Vec<_> = events.iter().filter(|e| match e {
+            EventKind::ToolCall { parent, .. } | EventKind::ToolResult { parent, .. } => parent.as_deref() == Some(&agent),
+            _ => false,
+        }).collect();
+        assert!(matches!(inner[..], [EventKind::ToolCall { name, .. }, EventKind::ToolResult { .. }] if name == "Read"), "{inner:?}");
+        let said: Vec<_> = events.iter().filter_map(|e| match e { EventKind::Message { text } => Some(text.as_str()), _ => None }).collect();
+        assert_eq!(said, ["FIM"]);
+    }
+
+    #[test]
+    fn claude_diz_por_que_parou_e_o_modelo_que_respondeu() {
+        for (jsonl, stop, why) in [
+            (include_str!("fixtures/claude_budget.jsonl"), StopReason::Budget, "Reached maximum budget ($0.0001)"),
+            (include_str!("fixtures/claude_turns.jsonl"), StopReason::MaxTurns, "Reached maximum number of turns (1)"),
+        ] {
+            let events = events(AgentKind::ClaudeCode, jsonl);
+            // O `init` disse Haiku.
+            assert!(events.iter().any(|e| matches!(e, EventKind::SessionStarted { model: Some(m), .. } if m == "claude-haiku-5-5")));
+            let EventKind::Result { text, is_error: true, stop: got, model, tokens, .. } = result(&events) else { panic!() };
+            assert_eq!((text.as_deref(), *got, model.as_deref()), (Some(why), Some(stop), Some("claude-sonnet-5-5")));
+            assert!(tokens.unwrap().output > 0, "o `usage` do teto vem zerado");
+        }
+    }
+
+    #[test]
+    fn claude_sem_uso_por_turno_marca_o_custo_como_acumulado() {
+        let line = r#"{"type":"result","subtype":"success","result":"ok","total_cost_usd":0.5,"usage":{"input_tokens":1,"output_tokens":2}}"#;
+        let events = events(AgentKind::ClaudeCode, line);
+        assert!(matches!(result(&events), EventKind::Result { cumulative: Cumulative { cost: true, tokens: false }, cost_usd: Some(c), .. } if *c == 0.5));
+    }
+
+    #[test]
+    fn codex_marca_os_tokens_como_acumulados_e_mostra_o_patch_que_falhou() {
+        let events = events(AgentKind::Codex, include_str!("fixtures/codex1.jsonl"));
+        assert!(matches!(result(&events), EventKind::Result { cumulative: Cumulative { cost: false, tokens: true }, .. }));
+        let failed = of(AgentKind::Codex).parse_stderr("ERROR codex_core: error=apply_patch verification failed: Failed to find expected lines".into());
+        assert!(matches!(failed, EventKind::Error { message } if message.starts_with("apply_patch verification failed")));
+        assert!(matches!(of(AgentKind::Codex).parse_stderr("aviso".into()), EventKind::Stderr { .. }));
+    }
+
+    #[test]
+    fn omp_informa_o_contexto_e_soma_so_o_turno() {
+        let events = events(AgentKind::Omp, include_str!("fixtures/omp1.jsonl"));
+        assert_eq!(context(&events), (Some(53_748), None), "o tamanho da janela não vem no stream");
+        assert!(matches!(result(&events), EventKind::Result { cumulative: Cumulative { cost: false, tokens: false }, .. }));
+    }
+
+    #[test]
+    fn saida_cortada_diz_o_tamanho_que_tinha() {
+        let limit = tool_output_chars();
+        assert_eq!(truncate("curta"), ("curta".into(), None));
+        let (kept, full) = truncate(&"é".repeat(limit + 5));
+        assert!(kept.starts_with('é') && full == Some(limit as u64 + 5));
+    }
+}

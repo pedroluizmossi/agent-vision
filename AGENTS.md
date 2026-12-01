@@ -40,7 +40,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
   seguem à mão no `app/src/api.ts`.
-- `adapters.rs`: por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
+- `adapters/`: um arquivo por CLI, atrás do trait `Adapter` (regras no `//!` de `mod.rs`): o que é particular de um
+  provider fica nele, e `Runner`, banco e app não perguntam qual é. Medida acumulada na sessão sai marcada em
+  `Result.cumulative` e o `Runner` desconta pela `Task.meter`. Por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
   CLI em `EventKind`), com testes de linhas JSONL reais no fim do arquivo.
 - `manager/`: o `Manager`, um `impl Manager` por assunto; as regras das tarefas estão no `//!` de
   `manager/mod.rs`. Invariantes:
@@ -198,7 +200,7 @@ sobe `av daemon --exit-on-eof` pelo `wsl.exe`, segurando a entrada padrão. `lin
 Passa por todas as camadas; passo a passo em `docs/contribuir/adicionar-agent.md`:
 
 1. `AgentKind` em `crates/core/src/model.rs` (`as_str`, `label`, `binary`) e a variável `AV_<NOME>_BIN`.
-2. `build_invocation` e `parse_line` em `adapters.rs`, com testes de parsing. Entregue as ferramentas de
+2. Um `Adapter` em `adapters/`, listado em `adapters::of`, com testes sobre um stream real em `fixtures/`. Entregue as ferramentas de
    orquestração (`Turn.orchestration`) sem pedir aprovação, com o token só por `AV_MCP_TOKEN`.
 3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`.
 4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.

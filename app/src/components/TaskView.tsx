@@ -126,7 +126,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const view: TaskViewMode = VIEW_MODES.includes(storedView) ? storedView : "conversation";
   // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
-  const modelName = useModelName(task.agent, task.model);
+  // O que respondeu vale mais que o pedido: a CLI pode trocar de modelo.
+  const model = task.model_used ?? task.model;
+  const modelName = useModelName(task.agent, model);
   const running = !isIdle(task.status);
   const settled = isSettled(task.status);
   // Encerrada pelo usuário: a tela só deixa reabrir, até uma mensagem por fora (CLI, API) reabrir sozinha.
@@ -442,9 +444,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <Meta
                 label={t("task.model")}
                 value={modelName
-                  ? (modelName !== task.model ? `${modelName} (${task.model})` : modelName)
-                  : task.model || t("task.defaultModel")}
-                brand={modelBrand(task.agent, task.model)}
+                  ? (modelName !== model ? `${modelName} (${model})` : modelName)
+                  : model || t("task.defaultModel")}
+                brand={modelBrand(task.agent, model)}
                 wide
               />
               <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />

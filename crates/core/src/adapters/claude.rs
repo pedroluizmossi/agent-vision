@@ -1,0 +1,287 @@
+//! Claude Code.
+
+use super::*;
+use crate::model::{Autonomy, LimitStatus, ModelTurn, StopReason, Cumulative};
+
+pub(super) struct ClaudeCode;
+
+impl Adapter for ClaudeCode {
+    fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+        claude_invocation(spec, program, turn)
+    }
+
+    fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
+        parse_claude(v, state)
+    }
+
+    fn ignored(&self) -> &'static [&'static str] {
+        CLAUDE_IGNORED
+    }
+
+    fn interactive_tools(&self, o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
+        let token = (MCP_TOKEN_ENV.to_owned(), o.token.clone());
+        {
+            let config = json!({ "mcpServers": { MCP_SERVER: {
+                "type": "http",
+                "url": o.url,
+                "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
+            } } });
+            (vec!["--mcp-config".into(), config.to_string(), "--allowedTools".into(), format!("mcp__{MCP_SERVER}")], vec![token])
+        }
+    }
+
+    fn stream_name(&self, v: &Value) -> String {
+        let kind = crate::formats::type_name(&v["type"]);
+        if v["type"] == "system" { format!("{kind}/{}", crate::formats::type_name(&v["subtype"])) } else { kind }
+    }
+
+    /// A pasta padrão vai sem a variável, senão a CLI perde o `~/.claude.json` (servidores MCP do usuário).
+    fn account_env(&self, home: &Path) -> Vec<(&'static str, Option<PathBuf>)> {
+        vec![("CLAUDE_CONFIG_DIR", crate::sessions::claude_config_env(home).map(Into::into))]
+    }
+}
+
+/// Tipos da saída `stream-json` do Claude Code que não viram evento.
+const CLAUDE_IGNORED: &[&str] = &[
+    // Mensagens de sistema além do `init` (hooks, status, compactação, nova tentativa da API):
+    // informativas, sem resultado nem uso.
+    "system/*",
+    // Sinal de vida do `-p` enquanto espera comandos em segundo plano (2.1.333): sem conteúdo.
+    "keep_alive",
+];
+
+
+fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    // `--include-partial-messages`: os pedaços da resposta enquanto ela é gerada (`stream_event`),
+    // que o app mostra ao vivo; a resposta completa continua vindo em `assistant`.
+    let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+        .map(String::from)
+        .to_vec();
+    if let Some(session) = &turn.resume {
+        args.extend(["--resume".into(), session.clone()]);
+    }
+    // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
+    args.extend(["--settings".into(), code_mode_settings(turn.code_mode)]);
+    for dir in turn.attachment_dirs() {
+        args.extend(["--add-dir".into(), dir]);
+    }
+    // Só lê e recebe o MCP do daemon (code-index): o modo `plan` bloqueia as ferramentas MCP, então
+    // vai `dontAsk` (nega o que não foi liberado) com só as ferramentas de leitura.
+    let read_only_mcp = spec.autonomy == Autonomy::ReadOnly && turn.orchestration.is_some();
+    match spec.autonomy {
+        Autonomy::ReadOnly if read_only_mcp => args.extend(
+            ["--permission-mode", "dontAsk", "--tools", READ_TOOLS].map(String::from),
+        ),
+        // No Code Mode, o script alcança as ferramentas por dentro: `--tools` tira as de escrita e o shell
+        // (conferido com a CLI real), sem depender do que o modo `plan` barra ali.
+        Autonomy::ReadOnly if turn.code_mode => args.extend(
+            ["--permission-mode", "dontAsk", "--tools", READ_TOOLS, "--allowedTools", READ_TOOLS, "--strict-mcp-config"].map(String::from),
+        ),
+        Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
+        Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
+        Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
+    }
+    if let Some(model) = non_empty(&spec.model) {
+        args.extend(["--model".into(), model.to_string()]);
+    }
+    if let Some(effort) = effort(spec) {
+        args.extend(["--effort".into(), effort.to_string()]);
+    }
+    if let Some(persona) = persona(spec) {
+        args.extend(["--append-system-prompt".into(), persona]);
+    }
+    if let Some(budget) = turn.budget_usd {
+        args.extend(["--max-budget-usd".into(), format!("{budget:.4}")]);
+    }
+    if let Some(o) = &turn.orchestration {
+        // O Claude Code expande `${VAR}` nos cabeçalhos do `--mcp-config` (conferido com a CLI real):
+        // o argv leva só o nome da variável, e o token fica no ambiente do processo.
+        let config = json!({ "mcpServers": { MCP_SERVER: {
+            "type": "http",
+            "url": o.url,
+            "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
+        } } });
+        // Sem terminal ninguém aprova a chamada; as ferramentas do servidor já saem liberadas.
+        args.extend([
+            "--mcp-config".into(),
+            config.to_string(),
+            "--allowedTools".into(),
+            if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") },
+        ]);
+        // Um `code-index` nas configurações do usuário teria as mesmas ferramentas com outro prefixo;
+        // o agent escolheria esse, negado aqui. Só o servidor do daemon fica visível.
+        if read_only_mcp {
+            args.push("--strict-mcp-config".into());
+        }
+    }
+    Invocation {
+        program,
+        args,
+        stdin: turn.prompt_with_paths(false),
+        env: token_env(turn),
+    }
+}
+
+
+/// `None` quando a linha não é de um tipo que o parser lê.
+fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
+    let mut out = Vec::new();
+    // Chamada do `Agent`/`Task` que abriu o subagente dono da linha; `None` no próprio agent.
+    let parent = str_field(&v["parent_tool_use_id"]);
+    match v["type"].as_str() {
+        Some("system") if v["subtype"] == "compact_boundary" => {
+            out.push(EventKind::Context { used: v["compact_metadata"]["post_tokens"].as_u64(), window: None });
+        }
+        Some("system") if v["subtype"] == "init" => {
+            if let Some(id) = v["session_id"].as_str() {
+                out.push(EventKind::SessionStarted {
+                    session_id: id.to_string(),
+                    model: v["model"].as_str().map(String::from),
+                });
+            }
+        }
+        Some("assistant") => {
+            if parent.is_none() && let Some(model) = str_field(&v["message"]["model"]).filter(|m| !m.starts_with('<')) {
+                state.model = Some(model);
+            }
+            for block in v["message"]["content"].as_array().into_iter().flatten() {
+                match block["type"].as_str() {
+                    // A fala do subagente chega ao pai como resultado da chamada que o abriu.
+                    Some("text") | Some("thinking") if parent.is_some() => {}
+                    Some("text") => push_text(&mut out, block["text"].as_str(), false),
+                    Some("thinking") => push_text(&mut out, block["thinking"].as_str(), true),
+                    Some("tool_use") => out.push(EventKind::ToolCall {
+                        id: str_field(&block["id"]),
+                        name: block["name"].as_str().unwrap_or("tool").to_string(),
+                        input: block["input"].clone(),
+                        parent: parent.clone(),
+                    }),
+                    _ => {}
+                }
+            }
+        }
+        Some("user") => {
+            for block in v["message"]["content"].as_array().into_iter().flatten() {
+                if block["type"] == "tool_result" {
+                    out.push(tool_result(str_field(&block["tool_use_id"]), &content_to_string(&block["content"]),
+                        block["is_error"].as_bool().unwrap_or(false), parent.clone()));
+                }
+            }
+        }
+        Some("result") => {
+            let by_model = turn_usage(v);
+            let tokens = by_model.iter().map(|m| m.tokens).reduce(|a, b| a + b);
+            let model = state.model.clone();
+            if let Some(window) = model.as_deref().and_then(|m| context_window(v, m)) {
+                out.push(EventKind::Context { used: None, window: Some(window) });
+            }
+            // Um turno que parou por teto ou erro vem sem `result`: o motivo está em `errors`.
+            let errors: Vec<&str> = v["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let text = v["result"].as_str().map(String::from).or_else(|| (!errors.is_empty()).then(|| errors.join("\n")));
+            let subtype = v["subtype"].as_str().unwrap_or("success");
+            let is_error = v["is_error"].as_bool().unwrap_or(false) || subtype != "success";
+            out.push(EventKind::Result {
+                text,
+                is_error,
+                duration_ms: v["duration_ms"].as_u64(),
+                stop: match subtype {
+                    "error_max_budget_usd" => Some(StopReason::Budget),
+                    "error_max_turns" => Some(StopReason::MaxTurns),
+                    _ => is_error.then_some(StopReason::Error),
+                },
+                // Sem o uso só deste turno, vale `total_cost_usd`, que acumula na sessão; `usage` é do turno.
+                cumulative: Cumulative { cost: by_model.is_empty(), tokens: false },
+                cost_usd: if by_model.is_empty() { v["total_cost_usd"].as_f64() } else { by_model.iter().filter_map(|m| m.cost_usd).reduce(|a, b| a + b) },
+                tokens: tokens.or_else(|| claude_tokens(&v["usage"])),
+                by_model,
+                model,
+            });
+        }
+        Some("rate_limit_event") => {
+            let limits = claude_limits(&v["rate_limit_info"]);
+            if !limits.is_empty() {
+                out.push(EventKind::RateLimit { limits });
+            }
+        }
+        // Pedaços da resposta (`--include-partial-messages`). Os de subagentes (`parent_tool_use_id`)
+        // ficam de fora: a conversa mostra só a resposta da própria tarefa.
+        Some("stream_event") => {
+            if parent.is_none() {
+                let event = &v["event"];
+                match event["type"].as_str() {
+                    // O uso da chamada que acabou de fechar é o contexto da conversa agora.
+                    Some("message_delta") => {
+                        if let Some(t) = claude_tokens(&event["usage"]) {
+                            out.push(EventKind::Context { used: Some(t.input + t.output), window: None });
+                        }
+                    }
+                    Some("content_block_start") | Some("message_start") => state.partial = None,
+                    Some("content_block_delta") => {
+                        let delta = &event["delta"];
+                        match delta["type"].as_str() {
+                            Some("text_delta") => out.extend(state.push_partial(false, delta["text"].as_str())),
+                            Some("thinking_delta") => out.extend(state.push_partial(true, delta["thinking"].as_str())),
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+
+/// `usage` do Claude Code: a entrada soma o que foi lido e gravado no cache.
+pub(super) fn claude_tokens(usage: &serde_json::Value) -> Option<TokenUsage> {
+    let input = usage["input_tokens"].as_u64()?;
+    Some(TokenUsage {
+        input: input
+            + usage["cache_creation_input_tokens"].as_u64().unwrap_or(0)
+            + usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
+        output: usage["output_tokens"].as_u64().unwrap_or(0),
+        cached: usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
+        cache_write: usage["cache_creation_input_tokens"].as_u64().unwrap_or(0),
+    })
+}
+
+/// `rate_limit_info` do Claude: as janelas de `unifiedWindows` ou, sem elas, só a janela principal.
+pub(crate) fn claude_limits(info: &Value) -> Vec<UsageLimit> {
+    let limit = |window: &str, v: &Value| UsageLimit {
+        window: limit_window(window),
+        used_percent: v["utilization"].as_f64().map(|u| (u * 100.0).clamp(0.0, 100.0)),
+        resets_at: v["resetsAt"].as_i64().and_then(|s| chrono::DateTime::from_timestamp(s, 0)),
+        status: match v["status"].as_str() {
+            Some("rejected") => LimitStatus::Rejected,
+            Some(s) if s.contains("warning") => LimitStatus::Warning,
+            _ => LimitStatus::Allowed,
+        },
+    };
+    match info["unifiedWindows"].as_object() {
+        Some(windows) if !windows.is_empty() => windows.iter().map(|(name, v)| limit(name, v)).collect(),
+        _ => match info["rateLimitType"].as_str() {
+            Some(name) => vec![limit(name, info)],
+            None => Vec::new(),
+        },
+    }
+}
+
+
+/// O uso só deste turno, por modelo e com o dos subagentes (`model_usage_since_last_result`).
+fn turn_usage(v: &Value) -> Vec<ModelTurn> {
+    v["model_usage_since_last_result"].as_object().into_iter().flatten().map(|(model, u)| {
+        let n = |key: &str| u[key].as_u64().unwrap_or(0);
+        let (cached, cache_write) = (n("cacheReadInputTokens"), n("cacheCreationInputTokens"));
+        ModelTurn {
+            model: model.clone(),
+            tokens: TokenUsage { input: n("inputTokens") + cached + cache_write, output: n("outputTokens"), cached, cache_write },
+            cost_usd: u["costUSD"].as_f64(),
+        }
+    }).collect()
+}
+
+fn context_window(v: &Value, model: &str) -> Option<u64> {
+    ["modelUsage", "model_usage_since_last_result"].iter().find_map(|key| v[*key][model]["contextWindow"].as_u64())
+}

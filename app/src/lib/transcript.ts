@@ -1,10 +1,12 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
-import type { Attachment, DeliveryItem, EventKind, Task, TaskEvent, TaskPartial } from "@/api";
+import type { Attachment, DeliveryItem, EventKind, StopReason, Task, TaskEvent, TaskPartial } from "@/api";
 
 export interface TurnOutcome {
   isError: boolean;
   costUsd: number | null;
   durationMs: number | null;
+  /** Por que parou antes de acabar, quando a CLI disse. */
+  stop?: StopReason;
 }
 
 export type TechnicalLine = { seq: number; ts: string } & (
@@ -31,6 +33,10 @@ export interface TranscriptMetadata {
   section?: "terminal" | "app";
   /** As entregas de subtarefas que abriram este turno (o daemon, não o usuário). */
   deliveries?: DeliveryItem[];
+  /** Chamadas feitas por subagentes: a chamada → a que abriu o subagente. */
+  parents?: Record<string, string>;
+  /** Tamanho original das saídas cortadas, pela chamada. */
+  fullChars?: Record<string, number>;
   /** Resposta parcial do agent, mostrada no fim da mensagem até a completa chegar. */
   streaming?: { thinking: boolean; text: string };
 }
@@ -142,7 +148,9 @@ export function createTranscript() {
           input: e.input,
           state: "input-complete",
         };
-        ensureAssistant(e).message.parts.push(part);
+        const { message } = ensureAssistant(e);
+        message.parts.push(part);
+        if (e.parent) message.metadata = { ...message.metadata, parents: { ...message.metadata?.parents, [part.id]: e.parent } };
         if (!e.id && e.name !== "file_change" && e.name !== "web_search") pendingWithoutId.push(part);
         break;
       }
@@ -155,11 +163,13 @@ export function createTranscript() {
           state: e.is_error ? "error" : "complete",
           ...(e.is_error ? { error: e.output } : {}),
         };
-        ensureAssistant(e).message.parts.push(part);
+        const { message } = ensureAssistant(e);
+        message.parts.push(part);
+        if (e.full_chars) message.metadata = { ...message.metadata, fullChars: { ...message.metadata?.fullChars, [toolCallId]: e.full_chars } };
         break;
       }
       case "result":
-        ensureAssistant(e).meta.outcome = { isError: e.is_error, costUsd: e.cost_usd, durationMs: e.duration_ms };
+        ensureAssistant(e).meta.outcome = { isError: e.is_error, costUsd: e.cost_usd, durationMs: e.duration_ms, ...(e.stop && { stop: e.stop }) };
         break;
       case "error": {
         const { meta } = ensureAssistant(e);
@@ -182,6 +192,7 @@ export function createTranscript() {
         break;
       case "status":
       case "rate_limit":
+      case "context":
       case "partial":
         break;
     }

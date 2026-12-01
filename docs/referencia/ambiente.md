@@ -65,6 +65,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | -------- | ------ | --------- | -------------- |
 | `AV_CREDENTIAL_TTL_SECS` | `300` | Por quantos segundos o daemon guarda em memória o valor de uma credencial vinda de comando ([Conexões](../guias/conexoes.md#credencial)); um 401/403 do servidor descarta antes. `0` roda o comando a cada uso (`credential_ttl_secs` de `GET /api/system`). | sim |
 | `AV_STDIO_IDLE_SECS` | `600` | Segundos sem uso até o daemon encerrar o processo de uma conexão stdio; o próximo uso abre outro. `0` vale o padrão (`stdio_idle_secs` de `GET /api/system`). | sim |
+| `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta; o que passa é cortado e a conversa mostra o tamanho original. Valores maiores aumentam o banco. |
 
 ### Serviços
 

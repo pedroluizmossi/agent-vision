@@ -129,19 +129,10 @@ impl Manager {
         }
     }
 
-    /// Limites, plano e modelo da sessão `thread_id` do Codex. Procura nas pastas de hoje e de ontem
-    /// e, numa sessão retomada, nas do dia em que ela começou (`started`), onde o Codex continua gravando.
-    pub(super) fn codex_turn(&self, thread_id: &str, started: chrono::DateTime<Utc>) -> Option<crate::sessions::CodexTurn> {
-        let home = self.inner.codex_home.get()?;
-        let now = chrono::Local::now();
-        let started = started.with_timezone(&chrono::Local);
-        let mut days: Vec<String> = Vec::new();
-        for d in [now, now - chrono::Duration::days(1), started, started - chrono::Duration::days(1)] {
-            let day = d.format("%Y/%m/%d").to_string();
-            if !days.contains(&day) {
-                days.push(day);
-            }
-        }
-        crate::sessions::codex_turn(home, thread_id, &days)
+    /// Onde a CLI grava a sessão da tarefa; `None` sem sessão.
+    pub(super) fn session_probe(&self, task: &crate::Task) -> Option<crate::adapters::SessionProbe> {
+        Some(crate::adapters::SessionProbe {
+            session: task.session_id.clone()?, started: task.created_at, codex_home: self.inner.codex_home.get().cloned(),
+        })
     }
 }

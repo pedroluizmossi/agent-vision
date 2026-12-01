@@ -161,6 +161,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
+import type { StopReason } from "@/bindings/core";
+export type { StopReason };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };
@@ -467,6 +469,8 @@ export interface SystemInfo {
   credential_ttl_secs?: number;
   /** Ociosidade até encerrar o processo de uma conexão stdio, em segundos (`AV_STDIO_IDLE_SECS`). */
   stdio_idle_secs?: number;
+  /** Caracteres guardados de cada saída de ferramenta (`AV_TOOL_OUTPUT_CHARS`). */
+  tool_output_chars?: number;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
   skills_dir?: string;
 }

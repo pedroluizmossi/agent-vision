@@ -199,7 +199,7 @@ subiu (ver [Ambiente](ambiente.md)).
 - **Formato dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das tarefas
   e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes. Os
   tipos que não trazem uso (títulos, anexos, estado da interface) ficam numa lista de ignorados com o
-  motivo de cada um (`session_stats.rs` e `adapters.rs`) e não entram na conta. Um tipo novo aqui
+  motivo de cada um (`session_stats.rs` e `adapters/`) e não entram na conta. Um tipo novo aqui
   costuma ser mudança de formato da CLI, e o uso dela pode estar subcontado.
 - **Ferramentas das integrações** (`GET /api/system/tools`): o daemon roda de verdade o `gh` e o `az` e
   mostra se estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e

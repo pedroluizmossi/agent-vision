@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, ParseState, Turn};
 use crate::process::{CappedLines, Line};
-use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason};
+use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason};
 
 use super::Manager;
 use crate::store::deliveries::TurnStart;
@@ -32,6 +32,8 @@ struct Runner {
     batching: bool,
     /// Parcelas observadas no turno, na ordem em que a CLI informou o consumo.
     turn_usage: Vec<crate::store::TurnUsage>,
+    /// Modelo que a CLI disse usar nesta invocação.
+    turn_model: Option<String>,
     turn_attribution: Option<crate::store::UsageAttribution>,
     /// Resposta parcial ainda não publicada: num lote só sai a última (os pedaços se acumulam).
     partial: Option<crate::model::TaskPartial>,
@@ -115,6 +117,7 @@ impl Manager {
             pending: Vec::new(),
             batching: false,
             turn_usage: Vec::new(),
+            turn_model: None,
             turn_attribution: None,
             partial: None,
             ticket,
@@ -382,25 +385,19 @@ impl Runner {
         let mut measurements = std::mem::take(&mut self.turn_usage);
         let mut plan = None;
         let mut session_model = None;
-        if agent == AgentKind::Codex && !self.mgr.stopping() {
-            let info = match self.task.session_id.clone() {
-                Some(thread) => {
-                    let mgr = self.mgr.clone();
-                    let started = self.task.created_at;
-                    tokio::task::spawn_blocking(move || mgr.codex_turn(&thread, started)).await.ok().flatten()
-                }
-                None => None,
+        if !self.mgr.stopping() && let Some(probe) = self.mgr.session_probe(&self.task) {
+            let extras = tokio::task::spawn_blocking(move || adapters::of(agent).after_turn(&probe)).await.ok().flatten().unwrap_or_default();
+            if let Some(limits) = extras.limits {
+                self.mgr.record_limits(agent, None, limits, extras.plan.clone());
             }
-            .unwrap_or_default();
-            if let Some(limits) = info.limits {
-                self.mgr.record_limits(agent, None, limits, info.plan.clone());
-            }
-            if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
-                self.task.model_used = Some(model.clone());
+            let model = extras.model.filter(|m| !m.trim().is_empty());
+            if model.is_some() || extras.context.is_some() {
+                self.task.model_used = model.clone().or(self.task.model_used.take());
+                self.task.context = extras.context.or(self.task.context);
                 self.save();
             }
-            plan = info.plan;
-            session_model = info.model;
+            plan = extras.plan;
+            session_model = model;
         }
         if measurements.is_empty() { return; }
         let finished = Utc::now();
@@ -503,15 +500,26 @@ impl Runner {
             // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
-        // A conta do Claude Code da tarefa: a CLI lê login e histórico da pasta dela. A pasta padrão vai
-        // sem a variável, senão a CLI perde o `~/.claude.json` (servidores MCP do usuário).
-        if spec.agent == AgentKind::ClaudeCode
-            && let Some(home) = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a))
+        // A conta da tarefa: a CLI lê login e histórico da pasta dela.
+        if let Some(home) = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a)) {
+            for (name, value) in adapters::of(spec.agent).account_env(&home) {
+                match value {
+                    Some(value) => cmd.env(name, value),
+                    None => cmd.env_remove(name),
+                };
+            }
+        }
+        // Sessão retomada sem marca: pergunta à CLI o que ela já acumulava, antes de abrir.
+        if self.turn.resume.is_some()
+            && self.task.meter.as_ref().is_none_or(|m| Some(&m.session) != self.task.session_id.as_ref() || m.tokens.is_none())
+            && let Some(probe) = self.mgr.session_probe(&self.task)
         {
-            match crate::sessions::claude_config_env(&home) {
-                Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
-                None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
-            };
+            let (agent, session) = (spec.agent, probe.session.clone());
+            let tokens = tokio::task::spawn_blocking(move || adapters::of(agent).session_tokens(&probe)).await.ok().flatten();
+            if tokens.is_some() {
+                let cost_usd = self.task.meter.take().filter(|m| m.session == session).and_then(|m| m.cost_usd);
+                self.task.meter = Some(crate::model::SessionMeter { session, cost_usd, tokens });
+            }
         }
         #[cfg(unix)]
         cmd.process_group(0);
@@ -611,7 +619,7 @@ impl Runner {
                         while let Some(line) = next.take() {
                             match line {
                                 Line::Text(line) if line.trim().is_empty() => {}
-                                Line::Text(line) => self.emit(EventKind::Stderr { line }),
+                                Line::Text(line) => self.emit(adapters::of(agent).parse_stderr(line)),
                                 Line::TooLong(bytes) => self.emit(too_long(bytes)),
                             }
                             taken += 1;
@@ -654,7 +662,36 @@ impl Runner {
         })
     }
 
-    fn emit(&mut self, kind: EventKind) {
+    /// Troca o que a CLI informou como total da sessão pelo valor deste turno.
+    fn settle(&mut self, kind: &mut EventKind) {
+        let EventKind::Result { cost_usd, tokens, cumulative, .. } = kind else { return };
+        let cumulative = std::mem::take(cumulative);
+        if !cumulative.cost && !cumulative.tokens {
+            // Medido por turno: a marca do acumulado ficou para trás.
+            if cost_usd.is_some() && let Some(meter) = &mut self.task.meter { meter.cost_usd = None; }
+            return;
+        }
+        let Some(session) = self.task.session_id.clone() else { return };
+        let mut meter = self.task.meter.take().filter(|m| m.session == session).unwrap_or_else(|| {
+            // Sessão aberta por este turno começa do zero; uma retomada sem marca, não se sabe de onde.
+            let fresh = self.turn.resume.is_none();
+            crate::model::SessionMeter { session, cost_usd: fresh.then_some(0.0), tokens: fresh.then(Default::default) }
+        });
+        if cumulative.cost { *cost_usd = cost_usd.and_then(|total| meter.cost_of_turn(total)); }
+        if cumulative.tokens { *tokens = tokens.and_then(|total| meter.tokens_of_turn(total)); }
+        self.task.meter = Some(meter);
+    }
+
+    fn emit(&mut self, mut kind: EventKind) {
+        if let EventKind::Context { used, window } = kind {
+            let old = self.task.context;
+            if let Some(used) = used.or(old.map(|c| c.used)) {
+                self.task.context = Some(crate::model::ContextUse { used, window: window.or(old.and_then(|c| c.window)) });
+            }
+            if self.task.context != old { self.save(); }
+            return;
+        }
+        self.settle(&mut kind);
         if let EventKind::RateLimit { limits } = kind {
             self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None);
             return;
@@ -674,7 +711,7 @@ impl Runner {
         }
         let mut changed = false;
         let at = Utc::now();
-        let mut measurement = None;
+        let mut measured = Vec::new();
         let mut new_session = false;
         match &kind {
             EventKind::SessionStarted { session_id, model } => {
@@ -682,30 +719,39 @@ impl Runner {
                 self.task.session_id = Some(session_id.clone());
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
+                    self.turn_model = Some(model.clone());
                 }
                 changed = true;
             }
-            EventKind::Result { text, cost_usd, tokens, model, duration_ms, .. } => {
+            EventKind::Result { text, cost_usd, tokens, model, duration_ms, by_model, .. } => {
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
                 }
                 if tokens.is_some() || cost_usd.is_some() {
                     let agent = self.task.spec.agent;
-                    let model = model.clone().filter(|m| !m.trim().is_empty())
-                        .or_else(|| (agent != AgentKind::Codex).then(|| self.task.model_used.clone()).flatten());
+                    let model = model.clone().filter(|m| !m.trim().is_empty()).or_else(|| self.turn_model.clone());
                     let attribution = *self.turn_attribution.get_or_insert_with(|| {
                         off_runtime(|| self.mgr.inner.store.work_attribution(self.task.id, self.task.root_id)).unwrap_or_else(|e| {
                             tracing::error!(task = %self.task.id, "falha ao ler atribuição do trabalho: {e:#}");
                             Default::default()
                         })
                     });
-                    let money = crate::store::UsageMoney::observed(crate::cost::UsageInput {
-                        agent, model: model.as_deref().unwrap_or_default(), tokens: &tokens.unwrap_or_default(),
-                        reported_usd: *cost_usd, subscription: self.mgr.subscription(agent, None), price: None,
-                    });
-                    let active_seconds = duration_ms.map(|ms| ms as f64 / 1000.0);
-                    measurement = Some(crate::store::TurnUsage { at, first_at: self.task.started_at, last_at: at, active_seconds,
-                        model, provider: None, plan: None, tokens: *tokens, money, attribution, partial: true });
+                    let subscription = self.mgr.subscription(agent, None);
+                    let parts = if by_model.is_empty() {
+                        vec![(model, *tokens, *cost_usd)]
+                    } else {
+                        by_model.iter().map(|m| (Some(m.model.clone()), Some(m.tokens), m.cost_usd)).collect()
+                    };
+                    for (i, (model, tokens, reported_usd)) in parts.into_iter().enumerate() {
+                        let money = crate::store::UsageMoney::observed(crate::cost::UsageInput {
+                            agent, model: model.as_deref().unwrap_or_default(), tokens: &tokens.unwrap_or_default(),
+                            reported_usd, subscription, price: None,
+                        });
+                        // A duração é do turno: fica numa parcela só.
+                        let active_seconds = duration_ms.filter(|_| i == 0).map(|ms| ms as f64 / 1000.0);
+                        measured.push(crate::store::TurnUsage { at, first_at: self.task.started_at, last_at: at, active_seconds,
+                            model, provider: None, plan: None, tokens, money, attribution, partial: true });
+                    }
                 }
                 if let Some(t) = text {
                     self.task.summary = Some(t.clone());
@@ -727,9 +773,9 @@ impl Runner {
             ts: at,
             kind,
         });
-        if let Some(usage) = measurement {
-            self.save_usage(self.turn_usage.len(), std::slice::from_ref(&usage));
-            self.turn_usage.push(usage);
+        if !measured.is_empty() {
+            self.save_usage(self.turn_usage.len(), &measured);
+            self.turn_usage.extend(measured);
         } else if new_session {
             self.flush_events();
             if let Err(e) = off_runtime(|| self.mgr.inner.store.save_new_task_session(&mut self.task)) {

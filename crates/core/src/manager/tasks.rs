@@ -698,6 +698,8 @@ impl Manager {
             root_id: parent.map(Task::root),
             tokens: None,
             usage_by_model: Vec::new(),
+            context: None,
+            meter: None,
             interrupted: false,
             failure: None,
             waiting: None,

@@ -177,6 +177,11 @@ export function SystemPanel({ active }: { active: boolean }) {
                 {t("settings.system.sessionScanEvery", { count: info.stdio_idle_secs })}
               </Row>
             )}
+            {info.tool_output_chars != null && (
+              <Row label={t("settings.system.toolOutput")}>
+                {t("settings.system.toolOutputValue", { count: info.tool_output_chars })}
+              </Row>
+            )}
             {info.jdk_dirs != null && (
               <Row label={t("settings.system.jdkDirs")}>
                 {info.jdk_dirs.length > 0 ? (
