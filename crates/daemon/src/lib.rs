@@ -2466,13 +2466,14 @@ JSON
         let project = dir.path().join("loja");
         std::fs::create_dir_all(&project).unwrap();
         let bin = dir.path().join("claude");
-        // Grava os argumentos, a pasta e o pedido; responde com o rascunho como a CLI faria.
+        // Grava os argumentos, a pasta e o pedido; responde com o rascunho como a CLI faria. Com `printf`: o `echo`
+        // do dash (o `sh` do Ubuntu) trocaria o `\n` do JSON por uma quebra de linha.
         let draft = format!("```json\n{}\n```", json!({
             "name": "Loja", "command": "./mvnw spring-boot:run", "cwd": "", "env": { "JAVA_HOME": "/opt/jdk8" }, "notes": ["Usa o JDK 8."]
         }));
         let result = json!({ "type": "result", "subtype": "success", "is_error": false, "result": draft, "total_cost_usd": 0.02 });
         std::fs::write(&bin, format!(
-            "#!/bin/sh\nprintf '%s' \"$*\" > '{0}/args'\npwd > '{0}/cwd'\nprintf '%s' \"$AV_TASK\" > '{0}/env'\ncat > '{0}/prompt'\necho '{1}'\n",
+            "#!/bin/sh\nprintf '%s' \"$*\" > '{0}/args'\npwd > '{0}/cwd'\nprintf '%s' \"$AV_TASK\" > '{0}/env'\ncat > '{0}/prompt'\nprintf '%s\\n' '{1}'\n",
             dir.path().display(), result.to_string().replace('\'', "'\\''")))
         .unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
