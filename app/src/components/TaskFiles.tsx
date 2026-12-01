@@ -15,7 +15,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resiza
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileListing, type TaskReview } from "@/api";
-import { useElementWidth } from "@/hooks/use-element-width";
+import { useElementAtLeast } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple, runCommand } from "@/lib/commands";
@@ -58,8 +58,7 @@ const PANEL = "grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(
  */
 export function FilesSplit({ open, main, files }: { open: boolean; main: ReactNode; files: ReactNode }) {
   const { t } = useTranslation();
-  const [ref, width] = useElementWidth<HTMLDivElement>(SIDE_BY_SIDE);
-  const wide = width >= SIDE_BY_SIDE;
+  const [ref, wide] = useElementAtLeast<HTMLDivElement>(SIDE_BY_SIDE, true);
   return (
     <div ref={ref} className={cx(PANEL, "h-full")}>
       {open ? (
@@ -249,8 +248,8 @@ const EDITOR_SIDE_BY_SIDE = 760;
 export function EditorSplit({ files, children }: { files: FilesContext; children: ReactNode }) {
   const { t } = useTranslation();
   const { editorSplit } = useUserSettings();
-  const [ref, width] = useElementWidth<HTMLDivElement>(EDITOR_SIDE_BY_SIDE);
-  const side = editorSplit === "horizontal" && width >= EDITOR_SIDE_BY_SIDE;
+  const [ref, fits] = useElementAtLeast<HTMLDivElement>(EDITOR_SIDE_BY_SIDE, true);
+  const side = editorSplit === "horizontal" && fits;
   if (files.workspace.files.length === 0) return children;
   const editor = (
     <ResizablePanel id="editor" defaultSize={side ? 55 : 60} minSize={side ? "320px" : 15} className={PANEL}>

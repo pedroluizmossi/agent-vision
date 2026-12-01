@@ -10,7 +10,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { ClipboardListIcon, MinusIcon, RefreshCwIcon } from "lucide-react";
-import { useElementWidth } from "@/hooks/use-element-width";
+import { useElementAtLeast } from "@/hooks/use-element-width";
 import { useNow } from "@/hooks/use-now";
 import { useProjectWorkItems } from "@/hooks/use-project-work-items";
 import { runCommand } from "@/lib/commands";
@@ -62,8 +62,7 @@ export function WorkItemsPanel() {
   const [selected, setSelected] = useState<string | null>(() => peekPendingWorkItem()?.id ?? null);
   useEffect(() => onWorkItemSelected((selection) => setSelected(selection.id)), []);
   // Com espaço, a lista fica ao lado do item aberto; sem ele (ou sem medida), o item toma o lugar dela.
-  const [body, width] = useElementWidth<HTMLDivElement>(0);
-  const wide = width >= SPLIT_WIDTH;
+  const [body, wide] = useElementAtLeast<HTMLDivElement>(SPLIT_WIDTH, false);
   const showDetail = selected !== null && projectId !== null && source?.available === true;
   const beside = wide && showDetail;
   // Ao fechar o detalhe, o foco volta para o item de onde ele saiu.
