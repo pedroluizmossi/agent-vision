@@ -32,6 +32,17 @@ export const workItemDefaults = {
   children: [],
   comments: [],
   attachments: [],
+  priority: null,
+  blocked: false,
+  blocked_reason: null,
+  state_changed_at: null,
+  due_at: null,
+  comment_count: null,
+  sprint: null,
+  created_by: null,
+  created_at: null,
+  related: [],
+  pulls: [],
 } satisfies Partial<WorkItem>;
 
 /** Campos de `IntegrationInfo` que a maioria dos testes não usa. */

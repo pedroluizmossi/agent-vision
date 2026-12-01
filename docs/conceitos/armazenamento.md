@@ -225,7 +225,7 @@ chaves com o prefixo `av.`:
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
 | `lib/task-workspace.tsx` | `av.workspace` | Abas do editor, rascunhos de arquivo e mensagem não enviada, por tarefa ou projeto. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
-| `lib/work-items.ts` | `av.workItems` | Projeto, fonte e filtros da janela Work Items. |
+| `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |
 
 Essas chaves valem só naquele navegador ou naquela instalação do app.

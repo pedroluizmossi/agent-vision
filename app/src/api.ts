@@ -389,6 +389,10 @@ export interface TaskFilter {
   /** Só as que saíram destes itens; vale junto com `source_ids` (até 200). */
   source?: IntegrationProvider;
   source_ids?: string[];
+  /** Endereço da fonte: só os itens que moram ali (organização ou repositório), em qualquer projeto. */
+  source_home?: string;
+  /** Também as tarefas que só citam o item como referência. */
+  source_related?: boolean;
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {

@@ -226,6 +226,10 @@ export type UserSettings = {
   embeddedDaemonHint: boolean;
   /** Mostra índices de benchmark do Artificial Analysis no seletor de modelos e na tela Uso. */
   showModelBenchmarks: boolean;
+  /** Tira do título dos work items os `[colchetes]` e códigos do começo, que viram contexto. */
+  workItemShortTitles: boolean;
+  /** Tags que marcam um work item como bloqueado, separadas por vírgula. */
+  workItemBlockedTags: string;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -317,6 +321,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   warnDuplicatePrompt: true,
   embeddedDaemonHint: true,
   showModelBenchmarks: true,
+  workItemShortTitles: true,
+  workItemBlockedTags: "blocked, bloqueado, bloqueada, impedido, impedida",
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -443,6 +449,8 @@ export function loadUserSettings(): UserSettings {
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
+    workItemShortTitles: bool(values.workItemShortTitles, d.workItemShortTitles),
+    workItemBlockedTags: typeof values.workItemBlockedTags === "string" ? values.workItemBlockedTags : d.workItemBlockedTags,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),

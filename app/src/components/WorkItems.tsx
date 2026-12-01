@@ -43,6 +43,7 @@ export function delegateWorkItem(projectId: string, item: WorkItem) {
 /** Quantas tarefas saíram do item, com a cor do estado (rodando, se alguma está ativa). */
 export function SourceTasksBadge({ summary }: { summary: SourceTasksSummary }) {
   const { t } = useTranslation();
+  if (!summary.status) return null;
   const label = t("workItems.tasks", { count: summary.count, status: t(`task.status.${summary.status}`) });
   return (
     <span role="img" aria-label={label} title={label} className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">

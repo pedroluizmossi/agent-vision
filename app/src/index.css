@@ -46,6 +46,16 @@
   --brand-omp: light-dark(oklch(0.55 0.2 350), oklch(0.76 0.14 350));
   --brand-other: var(--ui-muted-foreground);
   --brand: var(--brand-other);
+  /* Tipo do work item (ícone): as cores que o Azure Boards usa em cada um. */
+  --kind-story: light-dark(oklch(0.53 0.17 245), oklch(0.74 0.13 240));
+  --kind-bug: light-dark(oklch(0.55 0.2 25), oklch(0.7 0.18 25));
+  --kind-epic: light-dark(oklch(0.58 0.17 50), oklch(0.76 0.16 55));
+  --kind-feature: light-dark(oklch(0.5 0.2 310), oklch(0.74 0.15 310));
+  --kind-task: light-dark(oklch(0.56 0.12 90), oklch(0.85 0.15 95));
+  --kind-test: light-dark(oklch(0.52 0.1 185), oklch(0.77 0.11 185));
+  --kind-impediment: light-dark(oklch(0.52 0.2 355), oklch(0.73 0.16 355));
+  --kind-other: var(--ui-muted-foreground);
+  --kind: var(--kind-other);
   /* Matizes longe das cores de estado (running 250, completed 155, failed 25), para um projeto
      no gráfico não parecer um estado. */
   --series-1: light-dark(oklch(0.55 0.15 290), oklch(0.74 0.12 290));
@@ -861,6 +871,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-brand: var(--brand);
+  --color-kind: var(--kind);
 
   /* As classes rounded-* do Tailwind seguem a configuração de cantos (--ui-radius), nas
      mesmas proporções do web.css. rounded-pill é o equivalente de rounded-full: pílula ou
@@ -893,6 +904,13 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
 [data-brand="opencode"] { --brand: var(--brand-opencode); }
 [data-brand="omp"] { --brand: var(--brand-omp); }
 [data-brand="other"] { --brand: var(--brand-other); }
+[data-kind="story"] { --kind: var(--kind-story); }
+[data-kind="bug"] { --kind: var(--kind-bug); }
+[data-kind="epic"] { --kind: var(--kind-epic); }
+[data-kind="feature"] { --kind: var(--kind-feature); }
+[data-kind="task"] { --kind: var(--kind-task); }
+[data-kind="test"] { --kind: var(--kind-test); }
+[data-kind="impediment"] { --kind: var(--kind-impediment); }
 
 @layer base {
   html,

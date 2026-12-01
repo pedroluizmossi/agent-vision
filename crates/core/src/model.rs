@@ -1863,6 +1863,11 @@ pub struct TaskFilter {
 pub struct SourceFilter {
     pub provider: crate::integrations::ProviderId,
     pub ids: Vec<String>,
+    /// Só os itens que moram no mesmo lugar que este endereço ([`crate::integrations::item_home`]): em outro
+    /// repositório, o mesmo número é outro item.
+    pub home: Option<String>,
+    /// Também as tarefas que só citam o item como referência (`related`).
+    pub related: bool,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).

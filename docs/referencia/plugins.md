@@ -303,8 +303,9 @@ plugin sobe sob demanda e cada pedido tem **30 s** (contando a subida). Todo ped
 
 Um item tem os campos de `WorkItem` da [API](api-rest.md#integrações-github-azure-devops-e-fontes-de-plugins):
 `id` e `title` (obrigatórios), `kind`, `state`, `column` (agrupa a lista, como a coluna do board), `url`,
-`labels`, `assignees`, `updated_at`, `body`, `parent` e `children` (`{id, title, kind, state, url}`) e
-`comments` (`{author, created_at, body}`, do mais antigo ao mais novo). O resto é ignorado. Para responder
+`labels`, `assignees`, `updated_at`, `body`, `parent`, `children` e `related` (`{id, title, kind, state, url}`),
+`priority`, `blocked`, `blocked_reason`, `state_changed_at`, `due_at`, `comment_count`, `sprint`, `created_by`,
+`created_at` e `comments` (`{author, created_at, body}`, do mais antigo ao mais novo). O resto é ignorado. Para responder
 com erro (estado recusado, item que o serviço não aceita), use um erro JSON-RPC: a mensagem chega ao
 usuário (502 na API).
 
@@ -315,10 +316,10 @@ usuário (502 na API).
   erro 502.
 - O provedor é sempre o id do plugin, não importa o que vier.
 - Textos sem caracteres de controle e com tetos: `title` 300 caracteres, `body` 20.000 (corta com `…`),
-  `kind`/`state`/`column`/rótulos/pessoas 100, até 20 `labels` e 20 `assignees`, até 50 `children`, os 10
+  `kind`/`state`/`column`/rótulos/pessoas 100, até 20 `labels` e 20 `assignees`, até 50 `children` e 50 `related`, `blocked_reason` 200, os 10
   últimos `comments` com até 4.000 caracteres cada, até 50 `states`.
 - `url` só `https://` (até 2.048 caracteres, sem espaço); outro esquema vira vazio.
-- Datas em RFC 3339 (`updated_at`, `created_at`); o que não for vira `null`.
+- Datas em RFC 3339 (`updated_at`, `created_at`, `state_changed_at`, `due_at`); o que não for vira `null`.
 - A lista passa de 50 itens: o resto é descartado, com aviso.
 - Resposta sem `items`/`states` em lista, ou `result` fora do formato: erro 502 e aviso no log.
 

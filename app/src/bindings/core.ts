@@ -2414,7 +2414,7 @@ column: string | null,
  */
 body: string | null, 
 /**
- * Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
+ * Item pai (Feature, Epic). Só no Azure DevOps.
  */
 parent: WorkItemRelative | null, 
 /**
@@ -2428,7 +2428,35 @@ comments: Array<WorkItemComment>,
 /**
  * Os arquivos anexados ao item. Só no Azure DevOps e só ao buscar um item.
  */
-attachments: Array<WorkItemAttachment>, };
+attachments: Array<WorkItemAttachment>, 
+/**
+ * 1 é a mais alta.
+ */
+priority: number | null, 
+/**
+ * Marcado como bloqueado no campo próprio da fonte (as tags são com quem mostra).
+ */
+blocked: boolean, 
+/**
+ * Por que está bloqueado. Só ao buscar um item.
+ */
+blocked_reason: string | null, 
+/**
+ * Quando entrou no estado atual. `updated_at` muda com qualquer edição.
+ */
+state_changed_at: string | null, due_at: string | null, comment_count: number | null, 
+/**
+ * Iteração, sem o nome do projeto na frente.
+ */
+sprint: string | null, created_by: string | null, created_at: string | null, 
+/**
+ * Itens relacionados, sem hierarquia. Só ao buscar um item.
+ */
+related: Array<WorkItemRelative>, 
+/**
+ * Pull requests vinculados. Só ao buscar um item.
+ */
+pulls: Array<WorkItemPull>, };
 
 /**
  * Arquivo anexado a um work item, para abrir no navegador.
@@ -2443,6 +2471,16 @@ size: number | null, url: string, };
  * Comentário de uma issue ou work item, em Markdown.
  */
 export type WorkItemComment = { author: string | null, created_at: string | null, body: string, };
+
+/**
+ * Pull request vinculado a um work item.
+ */
+export type WorkItemPull = { number: number, 
+/**
+ * Vazio quando a fonte não diz de que repositório ele é: o Azure DevOps guarda, nos do GitHub, um id
+ * interno que a API dele não traduz.
+ */
+url: string | null, };
 
 /**
  * Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).

@@ -333,6 +333,13 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+  onOff("workItemShortTitles", {
+    section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
+  }),
+  {
+    id: "workItemBlockedTags", kind: "custom", keys: ["workItemBlockedTags"], layout: "inline",
+    section: "integrations", block: "workItems", label: "settings.workItemBlockedTags", description: "settings.workItemBlockedTagsDescription",
+  },
   onOff("showModelBenchmarks", {
     section: "integrations", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
   }),

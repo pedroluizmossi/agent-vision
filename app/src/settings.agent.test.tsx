@@ -228,11 +228,14 @@ test("preferências da tela da tarefa, de integrações e de atalhos são editá
   await check("Mostrar mensagens inferidas", false);
   openTab("Integrações");
   await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
+  await check("Encurtar os títulos dos work items", false);
+  await run({ ref: "Tags que indicam bloqueio", action: "setValue", args: ["parado"] });
   openTab("Atalhos");
   await check("Atalhos de teclado", false);
   expect(saved()).toMatchObject({
     openFiles: false, editorSplit: "vertical", warnDuplicatePrompt: false, embeddedDaemonHint: false,
     commsPendingDays: "30", commsShowInferred: false, showModelBenchmarks: false, keyboardShortcuts: false,
+    workItemShortTitles: false, workItemBlockedTags: "parado",
   });
 });
 

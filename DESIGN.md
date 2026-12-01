@@ -103,6 +103,8 @@ Não use essas cores para outra coisa. Um gráfico de projetos usa as séries (`
 
 ### Marcas dos agents e provedores
 
+O ícone do tipo de um work item (`WorkItemKind`) usa `data-kind` + `text-kind`, com as cores em `--kind-<tipo>`.
+
 `app/src/lib/brands.ts` mapeia agent, provedor ou modelo para uma marca, e `--brand-<marca>` dá a cor.
 Aplique com `data-brand` + `text-brand` / `bg-brand` / `border-brand`, ou use `AgentChip` (pílula com
 borda `border-brand/40` e fundo `bg-brand/10`) e `BrandDot`. Marcas monocromáticas (xAI, OpenCode)

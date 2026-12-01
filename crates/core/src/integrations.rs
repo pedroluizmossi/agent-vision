@@ -414,7 +414,7 @@ pub struct WorkItem {
     pub column: Option<String>,
     /// Descrição em Markdown. Só vem ao buscar um item; a lista não traz.
     pub body: Option<String>,
-    /// Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
+    /// Item pai (Feature, Epic). Só no Azure DevOps.
     #[serde(default)]
     pub parent: Option<WorkItemRelative>,
     /// Itens filhos (as Tasks de uma User Story). Só no Azure DevOps e só ao buscar um item.
@@ -426,13 +426,61 @@ pub struct WorkItem {
     /// Os arquivos anexados ao item. Só no Azure DevOps e só ao buscar um item.
     #[serde(default)]
     pub attachments: Vec<WorkItemAttachment>,
+    /// 1 é a mais alta.
+    #[serde(default)]
+    pub priority: Option<u32>,
+    /// Marcado como bloqueado no campo próprio da fonte (as tags são com quem mostra).
+    #[serde(default)]
+    pub blocked: bool,
+    /// Por que está bloqueado. Só ao buscar um item.
+    #[serde(default)]
+    pub blocked_reason: Option<String>,
+    /// Quando entrou no estado atual. `updated_at` muda com qualquer edição.
+    #[serde(default)]
+    pub state_changed_at: Option<String>,
+    #[serde(default)]
+    pub due_at: Option<String>,
+    #[serde(default)]
+    pub comment_count: Option<u32>,
+    /// Iteração, sem o nome do projeto na frente.
+    #[serde(default)]
+    pub sprint: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    /// Itens relacionados, sem hierarquia. Só ao buscar um item.
+    #[serde(default)]
+    pub related: Vec<WorkItemRelative>,
+    /// Pull requests vinculados. Só ao buscar um item.
+    #[serde(default)]
+    pub pulls: Vec<WorkItemPull>,
 }
 
 impl WorkItem {
-    /// O item como a lista mostra: sem descrição, parentes, comentários nem anexos.
+    /// O item como a lista mostra: sem descrição, filhos, relacionados, comentários nem anexos.
     fn summary(self) -> Self {
-        WorkItem { body: None, parent: None, children: Vec::new(), comments: Vec::new(), attachments: Vec::new(), ..self }
+        WorkItem {
+            body: None,
+            children: Vec::new(),
+            comments: Vec::new(),
+            attachments: Vec::new(),
+            blocked_reason: None,
+            related: Vec::new(),
+            pulls: Vec::new(),
+            ..self
+        }
     }
+}
+
+/// Pull request vinculado a um work item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkItemPull {
+    pub number: u64,
+    /// Vazio quando a fonte não diz de que repositório ele é: o Azure DevOps guarda, nos do GitHub, um id
+    /// interno que a API dele não traduz.
+    pub url: Option<String>,
 }
 
 /// Pai ou filho de um work item, com o que basta para mostrar e abrir.
@@ -523,6 +571,9 @@ const COMMENT_LIMIT: usize = 10;
 const COMMENT_CHARS: usize = 4000;
 /// Quantos filhos o item traz.
 const CHILDREN_LIMIT: usize = 50;
+const RELATED_LIMIT: usize = 30;
+const PULLS_LIMIT: usize = 20;
+const REASON_CHARS: usize = 200;
 
 fn comment_of(author: Option<String>, created_at: Option<String>, body: &str) -> Option<WorkItemComment> {
     let body = body.trim();
@@ -1971,6 +2022,17 @@ fn parse_gh_issue(issue: &Value) -> Result<WorkItem> {
         children: Vec::new(),
         comments: parse_gh_comments(issue),
         attachments: Vec::new(),
+        priority: None,
+        blocked: false,
+        blocked_reason: None,
+        state_changed_at: None,
+        due_at: None,
+        comment_count: None,
+        sprint: None,
+        created_by: None,
+        created_at: None,
+        related: Vec::new(),
+        pulls: Vec::new(),
     })
 }
 
@@ -1999,6 +2061,12 @@ struct AzureDevOps {
 /// Estados que contam como encerrados nos processos padrão (Agile, Scrum, CMMI, Basic).
 const ADO_CLOSED: &str = "'Closed', 'Done', 'Removed', 'Resolved', 'Completed', 'Cut'";
 
+/// O que o cartão mostra além do básico. Nem toda organização tem todos os campos (`Blocked` é do CMMI), e a
+/// consulta que pede um que não existe falha inteira: [`AzureDevOps::list`] a refaz sem eles.
+const ADO_EXTRA: &str = ", [System.Parent], [System.CommentCount], [System.IterationPath], [System.CreatedBy], \
+    [System.CreatedDate], [Microsoft.VSTS.Common.Priority], [Microsoft.VSTS.Common.StateChangeDate], \
+    [Microsoft.VSTS.Scheduling.DueDate], [Microsoft.VSTS.CMMI.Blocked]";
+
 /// Áreas de um time (`az boards area team list`): o campo do time e os valores dele.
 #[derive(Debug, Clone, PartialEq)]
 struct TeamAreas {
@@ -2025,12 +2093,13 @@ fn parse_team_areas(value: &Value) -> Result<TeamAreas> {
 
 impl AzureDevOps {
     /// A consulta do board: projeto, áreas do time, nível do backlog e filtros.
-    fn wiql(&self, query: Option<&str>, areas: Option<&TeamAreas>) -> String {
+    fn wiql(&self, query: Option<&str>, areas: Option<&TeamAreas>, extra: bool) -> String {
         let scope = &self.scope;
         let mut wiql = format!(
             "SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.AssignedTo], \
-             [System.ChangedDate], [System.Tags], [System.BoardColumn] FROM workitems \
+             [System.ChangedDate], [System.Tags], [System.BoardColumn]{} FROM workitems \
              WHERE [System.TeamProject] = '{}' AND [System.State] NOT IN ({ADO_CLOSED})",
+            if extra { ADO_EXTRA } else { "" },
             quote(&scope.project)
         );
         match areas {
@@ -2071,6 +2140,13 @@ impl AzureDevOps {
         wiql
     }
 
+    async fn query(&self, wiql: &str) -> Result<Value> {
+        let scope = &self.scope;
+        let args =
+            ["boards", "query", "--org", &scope.organization, "--project", &scope.project, "--wiql", wiql, "-o", "json"];
+        json(&run(&self.program, &args).await?)
+    }
+
     /// Título, tipo e estado dos itens `ids` numa consulta só.
     async fn relatives(&self, ids: impl Iterator<Item = u64>) -> Result<Vec<WorkItemRelative>> {
         let ids: Vec<String> = ids.map(|id| id.to_string()).collect();
@@ -2083,11 +2159,7 @@ impl AzureDevOps {
              FROM workitems WHERE [System.Id] IN ({})",
             ids.join(", ")
         );
-        let args = [
-            "boards", "query", "--org", &scope.organization, "--project", &scope.project, "--wiql", &wiql, "-o",
-            "json",
-        ];
-        let items = parse_ado_list(&json(&run(&self.program, &args).await?)?, &scope.organization, &scope.project)?;
+        let items = parse_ado_list(&self.query(&wiql).await?, &scope.organization, &scope.project)?;
         Ok(items.into_iter().map(relative).collect())
     }
 
@@ -2154,14 +2226,27 @@ impl Integration for AzureDevOps {
                 Some(team) => Some(self.team_areas(team).await?),
                 None => None,
             };
-            let wiql = self.wiql(query, areas.as_ref());
-            let args = [
-                "boards", "query", "--org", &scope.organization, "--project", &scope.project, "--wiql", &wiql, "-o",
-                "json",
-            ];
-            let mut items =
-                parse_ado_list(&json(&run(&self.program, &args).await?)?, &scope.organization, &scope.project)?;
+            let found = match self.query(&self.wiql(query, areas.as_ref(), true)).await {
+                // TF51005: a consulta cita um campo que a organização não tem.
+                Err(IntegrationError::Cli(m)) if m.contains("TF51005") => {
+                    self.query(&self.wiql(query, areas.as_ref(), false)).await
+                }
+                result => result,
+            }?;
+            let mut items = parse_ado_list(&found, &scope.organization, &scope.project)?;
             items.truncate(LIST_LIMIT);
+            // A lista traz só o id do pai; sem o título, o item vem sem ele.
+            let parents = parse_ado_parents(&found);
+            let ids: HashSet<u64> = items.iter().filter_map(|item| parents.get(&item.id).copied()).collect();
+            match self.relatives(ids.into_iter()).await {
+                Ok(list) => {
+                    for item in &mut items {
+                        let parent = parents.get(&item.id).map(u64::to_string);
+                        item.parent = list.iter().find(|r| Some(&r.id) == parent.as_ref()).cloned();
+                    }
+                }
+                Err(e) => tracing::warn!("pais dos work items: {e}"),
+            }
             Ok(items)
         })
     }
@@ -2178,23 +2263,25 @@ impl Integration for AzureDevOps {
                     let value = json(&result?)?;
                     let mut item = parse_ado_item(&value, &scope.organization, &scope.project)?;
                     let project = value["fields"]["System.TeamProject"].as_str().unwrap_or(&scope.project).to_owned();
-                    let (parent, children) = parse_ado_relations(&value);
+                    let AdoRelations { parent, children, related, pulls } = parse_ado_relations(&value, &scope.organization);
+                    item.pulls = pulls;
                     // Parentes e comentários completam o item; se falharem, o item vem sem eles.
                     let (relatives, comments) =
-                        tokio::join!(self.relatives(parent.iter().chain(&children).copied()), self.comments(&project, id));
-                    let mut relatives = relatives.unwrap_or_else(|e| {
+                        tokio::join!(self.relatives(parent.iter().chain(&children).chain(&related).copied()), self.comments(&project, id));
+                    let relatives = relatives.unwrap_or_else(|e| {
                         tracing::warn!("parentes do work item {id}: {e}");
                         Vec::new()
                     });
                     if let Some(parent) = parent {
                         let index = relatives.iter().position(|r| r.id == parent.to_string());
-                        item.parent = index.map(|i| relatives.remove(i));
+                        item.parent = index.map(|i| relatives[i].clone());
                     }
                     // Na ordem das relações.
-                    item.children = children
-                        .iter()
-                        .filter_map(|child| relatives.iter().find(|r| r.id == child.to_string()).cloned())
-                        .collect();
+                    let pick = |ids: &[u64]| -> Vec<WorkItemRelative> {
+                        ids.iter().filter_map(|id| relatives.iter().find(|r| r.id == id.to_string()).cloned()).collect()
+                    };
+                    item.children = pick(&children);
+                    item.related = pick(&related);
                     item.comments = comments.unwrap_or_else(|e| {
                         tracing::warn!("comentários do work item {id}: {e}");
                         Vec::new()
@@ -2394,11 +2481,17 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
         .or_else(|| fields["System.Id"].as_u64())
         .ok_or_else(|| IntegrationError::Other("work item sem id".into()))?;
     let text = |key: &str| fields[key].as_str().map(str::to_owned).filter(|s| !s.trim().is_empty());
-    // `AssignedTo` é um objeto de identidade nas APIs novas e `Nome <email>` nas antigas.
-    let assigned = match &fields["System.AssignedTo"] {
+    // Uma pessoa é um objeto de identidade nas APIs novas e `Nome <email>` nas antigas.
+    let person = |key: &str| match &fields[key] {
         Value::Object(o) => o.get("displayName").and_then(Value::as_str).map(str::to_owned),
         Value::String(s) => Some(s.split(" <").next().unwrap_or(s).to_owned()),
         _ => None,
+    };
+    let number = |key: &str| fields[key].as_f64().filter(|n| *n >= 0.0 && *n <= f64::from(u32::MAX)).map(|n| n as u32);
+    let blocked = match &fields["Microsoft.VSTS.CMMI.Blocked"] {
+        Value::Bool(b) => *b,
+        Value::String(s) => s.eq_ignore_ascii_case("yes"),
+        _ => false,
     };
     let sections: Vec<String> = [
         ("System.Description", None),
@@ -2427,7 +2520,7 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
         labels: text("System.Tags")
             .map(|tags| tags.split(';').map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect())
             .unwrap_or_default(),
-        assignees: assigned.into_iter().collect(),
+        assignees: person("System.AssignedTo").into_iter().collect(),
         updated_at: text("System.ChangedDate"),
         column: text("System.BoardColumn"),
         body: (!sections.is_empty()).then(|| sections.join("\n\n")),
@@ -2435,29 +2528,102 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
         children: Vec::new(),
         comments: Vec::new(),
         attachments: parse_ado_attachments(item, org),
+        priority: number("Microsoft.VSTS.Common.Priority"),
+        blocked,
+        // O campo continua preenchido depois de desbloquear.
+        blocked_reason: blocked.then(|| ado_blocked_reason(fields)).flatten(),
+        state_changed_at: text("Microsoft.VSTS.Common.StateChangeDate"),
+        due_at: text("Microsoft.VSTS.Scheduling.DueDate"),
+        comment_count: number("System.CommentCount"),
+        sprint: text("System.IterationPath").and_then(|path| path.split_once('\\').map(|(_, rest)| rest.replace('\\', " / "))),
+        created_by: person("System.CreatedBy"),
+        created_at: text("System.CreatedDate"),
+        related: Vec::new(),
+        pulls: Vec::new(),
     })
 }
 
-/// Ids do pai e dos filhos pelas relações do item (`az boards work-item show`, que expande tudo).
-fn parse_ado_relations(item: &Value) -> (Option<u64>, Vec<u64>) {
-    let mut parent = None;
-    let mut children = Vec::new();
+/// O motivo do bloqueio não é um campo padrão: cada processo cria o seu, reconhecido pelo nome ("motivo do
+/// impedimento", "blocked reason").
+fn ado_blocked_reason(fields: &Value) -> Option<String> {
+    fields.as_object()?.iter().find_map(|(key, value)| {
+        let name: String = key.strip_prefix("Custom.")?.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
+        let reason = name.contains("motivo") || name.contains("reason");
+        let about = ["imped", "bloque", "block"].iter().any(|word| name.contains(word));
+        let raw = value.as_str().filter(|_| reason && about)?;
+        let plain = if raw.contains('<') { html_to_markdown_within(raw, REASON_CHARS) } else { raw.to_owned() };
+        let line: String = plain.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(REASON_CHARS).collect();
+        (!line.is_empty()).then_some(line)
+    })
+}
+
+/// Id do pai por id do item, numa resposta de consulta.
+fn parse_ado_parents(list: &Value) -> HashMap<String, u64> {
+    let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|item| {
+            let id = item["id"].as_u64().or_else(|| item["fields"]["System.Id"].as_u64())?;
+            Some((id.to_string(), item["fields"]["System.Parent"].as_u64()?))
+        })
+        .collect()
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct AdoRelations {
+    parent: Option<u64>,
+    children: Vec<u64>,
+    related: Vec<u64>,
+    pulls: Vec<WorkItemPull>,
+}
+
+/// `vstfs:///Git/PullRequestId/<projeto>%2F<repo>%2F<n>` (Azure Repos) ou `vstfs:///GitHub/PullRequest/<id>%2f<n>`.
+fn parse_ado_pull(url: &str, org: &str) -> Option<WorkItemPull> {
+    let rest = url.strip_prefix("vstfs:///")?;
+    if let Some(rest) = rest.strip_prefix("GitHub/PullRequest/") {
+        let rest = decode(rest);
+        return Some(WorkItemPull { number: rest.rsplit_once('/')?.1.parse().ok()?, url: None });
+    }
+    let rest = decode(rest.strip_prefix("Git/PullRequestId/")?);
+    let [project, repo, number] = rest.split('/').collect::<Vec<_>>()[..] else { return None };
+    let number: u64 = number.parse().ok()?;
+    // Só GUIDs entram no endereço: o vínculo é texto que veio da fonte.
+    let guid = |text: &str| Uuid::try_parse(text).ok().map(|id| id.hyphenated().to_string());
+    let url = format!("{}/{}/_git/{}/pullrequest/{number}", org.trim_end_matches('/'), guid(project)?, guid(repo)?);
+    Some(WorkItemPull { number, url: Some(url) })
+}
+
+/// O que as relações do item dizem (`az boards work-item show`, que expande tudo).
+fn parse_ado_relations(item: &Value, org: &str) -> AdoRelations {
+    let mut out = AdoRelations::default();
     for relation in item["relations"].as_array().map(Vec::as_slice).unwrap_or_default() {
-        // `https://dev.azure.com/org/<guid>/_apis/wit/workItems/123`
-        let Some(id) = relation["url"]
-            .as_str()
-            .and_then(|url| url.rsplit_once("/workItems/"))
-            .and_then(|(_, id)| id.parse::<u64>().ok())
-        else {
+        let Some(url) = relation["url"].as_str() else { continue };
+        let rel = relation["rel"].as_str().unwrap_or_default();
+        if rel == "ArtifactLink" {
+            if let Some(pull) = parse_ado_pull(url, org)
+                && out.pulls.len() < PULLS_LIMIT
+                && !out.pulls.contains(&pull)
+            {
+                out.pulls.push(pull);
+            }
             continue;
-        };
-        match relation["rel"].as_str() {
-            Some("System.LinkTypes.Hierarchy-Reverse") => parent = Some(id),
-            Some("System.LinkTypes.Hierarchy-Forward") if children.len() < CHILDREN_LIMIT => children.push(id),
+        }
+        // `https://dev.azure.com/org/<guid>/_apis/wit/workItems/123`
+        let Some(id) = url.rsplit_once("/workItems/").and_then(|(_, id)| id.parse::<u64>().ok()) else { continue };
+        match rel {
+            "System.LinkTypes.Hierarchy-Reverse" => out.parent = Some(id),
+            "System.LinkTypes.Hierarchy-Forward" if out.children.len() < CHILDREN_LIMIT => out.children.push(id),
+            // Relacionado, predecessor e sucessor.
+            rel if (rel == "System.LinkTypes.Related" || rel.starts_with("System.LinkTypes.Dependency"))
+                && out.related.len() < RELATED_LIMIT
+                && !out.related.contains(&id) =>
+            {
+                out.related.push(id)
+            }
             _ => {}
         }
     }
-    (parent, children)
+    out
 }
 
 /// Um anexo do Azure DevOps reconhecido pelo endereço (`{org}/[projeto/]_apis/wit/attachments/{guid}`).
@@ -2642,6 +2808,11 @@ pub mod untrusted {
         })
     }
 
+    fn relatives(value: &Value) -> Vec<WorkItemRelative> {
+        let list = value.as_array().map(Vec::as_slice).unwrap_or_default();
+        list.iter().filter_map(relative).take(CHILDREN_LIMIT).collect()
+    }
+
     /// Um item no formato de [`WorkItem`], só com os campos conhecidos e dentro dos tetos. `provider` é o da
     /// fonte, nunca o que veio no JSON. Erro (com o motivo) quando falta `id` ou `title`, ou o `id` está
     /// fora do formato de [`text_item_id`].
@@ -2672,20 +2843,24 @@ pub mod untrusted {
             column: line(&value["column"], SHORT_CHARS),
             body: text(&value["body"], BODY_CHARS),
             parent: relative(&value["parent"]),
-            children: value["children"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(relative)
-                .take(CHILDREN_LIMIT)
-                .collect(),
+            children: relatives(&value["children"]),
             comments,
             attachments: Vec::new(),
+            priority: value["priority"].as_u64().and_then(|n| u32::try_from(n).ok()),
+            blocked: value["blocked"].as_bool().unwrap_or(false),
+            blocked_reason: line(&value["blocked_reason"], REASON_CHARS),
+            state_changed_at: date(&value["state_changed_at"]),
+            due_at: date(&value["due_at"]),
+            comment_count: value["comment_count"].as_u64().and_then(|n| u32::try_from(n).ok()),
+            sprint: line(&value["sprint"], SHORT_CHARS),
+            created_by: line(&value["created_by"], SHORT_CHARS),
+            created_at: date(&value["created_at"]),
+            related: relatives(&value["related"]),
+            pulls: Vec::new(),
         })
     }
 
-    /// A lista: até [`LIST_LIMIT`] itens, como a lista mostra (sem descrição, parentes nem comentários).
+    /// A lista: até [`LIST_LIMIT`] itens, como a lista mostra (sem descrição, filhos nem comentários).
     /// Devolve também os avisos (item descartado, lista cortada) para o log de quem mandou.
     pub fn items(provider: &ProviderId, value: &Value) -> std::result::Result<(Vec<WorkItem>, Vec<String>), String> {
         let list = value.as_array().ok_or("`items` não é uma lista")?;
@@ -2720,6 +2895,39 @@ pub mod untrusted {
             .take(STATES)
             .collect())
     }
+}
+
+/// Onde moram os itens de uma fonte embutida, a partir de um endereço dela (o board, o repositório ou um item):
+/// os começos de endereço, em minúsculas e com `/` no fim. No Azure DevOps é a organização, que numera os itens,
+/// nas duas formas do host; no GitHub, o repositório. `None` para o que não dá para reconhecer (fonte de plugin).
+pub fn item_home(provider: &ProviderId, url: &str) -> Option<Vec<String>> {
+    let (host, path) = url.trim().to_lowercase().strip_prefix("https://")?.split_once('/').map(|(h, p)| (h.to_owned(), p.to_owned()))?;
+    let path = path.split(['?', '#']).next().unwrap_or_default().to_owned();
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    if *provider == Provider::AzureDevops.id() {
+        let org = match host.strip_suffix(".visualstudio.com") {
+            Some(org) => org.to_owned(),
+            None if host == "dev.azure.com" => parts.next()?.to_owned(),
+            None => return None,
+        };
+        return Some(vec![format!("https://dev.azure.com/{org}/"), format!("https://{org}.visualstudio.com/")]);
+    }
+    if *provider == Provider::Github.id() {
+        return Some(vec![format!("https://{host}/{}/{}/", parts.next()?, parts.next()?)]);
+    }
+    None
+}
+
+/// A referência guardada numa tarefa é este item: o mesmo provedor e id, e o mesmo lugar quando os dois endereços o
+/// dizem (em outro repositório, o mesmo número é outro item).
+pub fn same_remote(reference: &crate::model::WorkItemRef, item: &WorkItem) -> bool {
+    reference.provider == item.provider
+        && reference.id == item.id
+        && match (item_home(&reference.provider, &reference.url), item_home(&item.provider, &item.url)) {
+            (Some(a), Some(b)) => a == b,
+            // Fonte de plugin: sem lugar conhecido, vale o endereço.
+            _ => reference.url == item.url,
+        }
 }
 
 /// Decodifica `%XX` de um trecho de URL.
@@ -3097,6 +3305,21 @@ exit 1
     }
 
     #[test]
+    fn lugar_dos_itens_pelo_endereco() {
+        let home = |provider: &str, url: &str| item_home(&provider.parse().unwrap(), url);
+        let acme = Some(vec!["https://dev.azure.com/acme/".to_owned(), "https://acme.visualstudio.com/".to_owned()]);
+        assert_eq!(home("azure_devops", "https://dev.azure.com/Acme/Meu%20Projeto/_boards/board/t/T"), acme);
+        assert_eq!(home("azure_devops", "https://acme.visualstudio.com/P/_workitems/edit/1"), acme);
+        assert_eq!(home("github", "https://github.com/Dono/App/issues/12?x=1").unwrap(), ["https://github.com/dono/app/"]);
+        for (provider, url) in [
+            ("azure_devops", "https://dev.azure.com/"), ("azure_devops", "https://outro.com/acme/x"), ("github", "https://github.com/dono"),
+            ("github", "http://github.com/dono/app"), ("jira", "https://empresa.atlassian.net/browse/A-1"), ("github", ""),
+        ] {
+            assert_eq!(home(provider, url), None, "{url}");
+        }
+    }
+
+    #[test]
     fn le_issues_do_gh() {
         let list = json!([{
             "number": 12, "title": "Login quebra", "url": "https://github.com/dono/app/issues/12",
@@ -3154,8 +3377,9 @@ exit 1
                 {"rel": "System.LinkTypes.Hierarchy-Forward", "url": "https://dev.azure.com/acme/abc/_apis/wit/workItems/402"}
             ]
         });
-        assert_eq!(parse_ado_relations(&item), (Some(10), vec![401, 402]));
-        assert_eq!(parse_ado_relations(&json!({"id": 1})), (None, vec![]));
+        let relations = parse_ado_relations(&item, "https://dev.azure.com/acme");
+        assert_eq!((relations.parent, &relations.children[..], &relations.related[..]), (Some(10), &[401, 402][..], &[7][..]));
+        assert_eq!(parse_ado_relations(&json!({"id": 1}), ""), AdoRelations::default());
 
         // A API devolve do mais novo ao mais antigo; o item guarda na ordem de leitura.
         let comments = parse_ado_comments(&json!({
@@ -3171,6 +3395,82 @@ exit 1
             vec![(Some("Ana"), "Faltou o \\<total\\>"), (Some("Bia"), "Pronto para **QA**")]
         );
         assert!(parse_ado_comments(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn pull_request_do_azure_repos_abre_e_o_do_github_so_tem_numero() {
+        let org = "https://dev.azure.com/acme/";
+        let (project, repo) = ("11111111-2222-4333-8444-555555555555", "66666666-7777-4888-9999-aaaaaaaaaaaa");
+        let link = |url: String| json!({"rel": "ArtifactLink", "url": url});
+        let github = format!("vstfs:///GitHub/PullRequest/{repo}%2f14");
+        let item = json!({"relations": [
+            link(format!("vstfs:///Git/PullRequestId/{project}%2F{repo}%2F52")),
+            link(github.clone()), link(github),
+            link(format!("vstfs:///GitHub/Commit/{repo}%2f04f3c2a4")),
+            link(format!("vstfs:///Git/PullRequestId/..%2F{repo}%2F52")),
+            link("vstfs:///Git/PullRequestId/x".into()),
+        ]});
+        assert_eq!(parse_ado_relations(&item, org).pulls, [
+            WorkItemPull { number: 52, url: Some(format!("https://dev.azure.com/acme/{project}/_git/{repo}/pullrequest/52")) },
+            WorkItemPull { number: 14, url: None },
+        ]);
+    }
+
+    #[test]
+    fn le_prioridade_bloqueio_prazo_e_iteracao() {
+        let parse = |fields: Value| parse_ado_item(&json!({"id": 1, "fields": fields}), "o", "p").unwrap();
+        let item = parse(json!({
+            "Microsoft.VSTS.Common.Priority": 1, "Microsoft.VSTS.CMMI.Blocked": "Yes",
+            "Microsoft.VSTS.Common.StateChangeDate": "2026-09-18T12:05:49.97Z",
+            "Microsoft.VSTS.Scheduling.DueDate": "2026-09-30T03:00:00Z", "System.CommentCount": 9,
+            "System.IterationPath": "Projeto\\Time\\SP0", "System.CreatedBy": {"displayName": "Ana"},
+            "System.CreatedDate": "2026-08-21T15:39:53.113Z", "Custom.MotivoImpedimento": "Aguardando  outra equipe"
+        }));
+        assert_eq!((item.priority, item.blocked, item.comment_count), (Some(1), true, Some(9)));
+        assert_eq!(item.blocked_reason.as_deref(), Some("Aguardando outra equipe"));
+        assert_eq!(item.sprint.as_deref(), Some("Time / SP0"));
+        assert_eq!((item.created_by.as_deref(), item.due_at.as_deref()), (Some("Ana"), Some("2026-09-30T03:00:00Z")));
+        assert!(item.state_changed_at.is_some() && item.created_at.is_some());
+        // Desbloqueado, o motivo antigo não vale; na raiz do projeto não há iteração.
+        let free = parse(json!({"Custom.MotivoImpedimento": "antigo", "System.IterationPath": "Projeto"}));
+        assert_eq!((free.blocked, free.blocked_reason, free.sprint, free.priority), (false, None, None, None));
+        // A lista mantém o que o cartão mostra.
+        let summary = item.summary();
+        assert_eq!((summary.priority, summary.blocked, summary.blocked_reason), (Some(1), true, None));
+        // Um item gravado antes dos campos novos continua abrindo.
+        let old = json!({"provider": "github", "id": "1", "title": "x", "kind": null, "state": null, "url": "", "labels": [],
+            "assignees": [], "updated_at": null, "body": null});
+        assert!(!serde_json::from_value::<WorkItem>(old).unwrap().blocked);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_lista_traz_o_pai_e_refaz_a_consulta_sem_os_campos_que_a_organizacao_nao_tem() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("av-ado-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("az");
+        let fake = |refuse: bool| {
+            let first = if refuse {
+                r#"echo 'TF51005: The query references a field that does not exist.' >&2; exit 1"#
+            } else {
+                r#"echo '[{"id":1,"fields":{"System.Title":"a","System.Parent":9}},{"id":2,"fields":{"System.Title":"b"}}]'"#
+            };
+            let script = format!(
+                "#!/bin/sh\ncase \"$*\" in\n*CMMI.Blocked*) {first} ;;\n*'IN (9)'*) echo '[{{\"id\":9,\"fields\":{{\"System.Title\":\"Pai\"}}}}]' ;;\n*) echo '[{{\"id\":3,\"fields\":{{\"System.Title\":\"basico\"}}}}]' ;;\nesac\n"
+            );
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let ado = AzureDevOps { scope: scope(None), program: program.clone() };
+        fake(false);
+        let items = ado.list(None).await.unwrap();
+        let parents: Vec<_> = items.iter().map(|i| i.parent.as_ref().map(|p| p.title.as_str())).collect();
+        assert_eq!(parents, [Some("Pai"), None]);
+        fake(true);
+        let items = ado.list(None).await.unwrap();
+        assert_eq!((items.len(), items[0].title.as_str()), (1, "basico"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -3203,7 +3503,8 @@ exit 1
     #[test]
     fn wiql_escapa_aspas_e_sem_time_olha_os_ultimos_meses() {
         let ado = AzureDevOps { scope: scope(None), program: PathBuf::new() };
-        let wiql = ado.wiql(Some("it's"), None);
+        let wiql = ado.wiql(Some("it's"), None, false);
+        assert!(!wiql.contains("CMMI.Blocked") && ado.wiql(None, None, true).contains("[Microsoft.VSTS.CMMI.Blocked] FROM"));
         assert!(wiql.contains("[System.TeamProject] = 'P''1'"));
         assert!(wiql.contains("CONTAINS 'it''s'"));
         assert!(wiql.contains("@Today - 180"));
@@ -3226,7 +3527,7 @@ exit 1
             ]
         }))
         .unwrap();
-        let wiql = ado.wiql(None, Some(&areas));
+        let wiql = ado.wiql(None, Some(&areas), true);
         assert!(wiql.contains(
             "([System.AreaPath] UNDER 'Projeto Exemplo\\EQUIPE' OR [System.AreaPath] = 'Projeto Exemplo\\Outra')"
         ));

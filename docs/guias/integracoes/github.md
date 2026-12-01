@@ -64,12 +64,26 @@ mostra os itens do projeto escolhido (o da tela de projeto aberta, se houver) ag
 board, ou pelo estado nas issues.
 
 - Os botões **Atribuídos a mim** e **Sprint atual** (só com time do Azure DevOps configurado) trocam os
-  filtros da configuração só na janela. A escolha fica em `av.workItems`.
-- Cada item mostra um selo com quantas tarefas saíram dele e o estado (rodando, se alguma está ativa;
-  senão o da mais recente), atualizado ao vivo.
-- Clicar abre o detalhe: descrição, pai e filhos (clicáveis), comentários recentes e as tarefas do item.
-- **Delegar** abre o Delegar com o projeto e o item já escolhidos. O botão também aparece ao passar o
-  mouse na lista.
+  filtros da configuração só na janela. **Tipo** e **Tag** filtram o que já veio da fonte.
+- **Agrupar por** coluna, tipo ou execução (esperando você, rodando, sem tarefa, falhou ou foi cancelada,
+  concluída). Na coluna, o que não é de nenhuma do board fica em **Fora do board**. Os grupos recolhem, e
+  durante uma busca todos abrem. As escolhas ficam em `av.workItems`, menos tipo e tag.
+- O item mostra o tipo, a prioridade, o pai, o prazo, os comentários, o bloqueio, há quanto tempo está no estado
+  atual (ou, sem esse dado, há quanto tempo mudou), as tags e, sem **Atribuídos a mim**, o responsável. Os
+  `[colchetes]` e códigos do começo do título vão para a linha de baixo, e o prefixo que a maioria repete
+  some; o título inteiro fica no tooltip e no detalhe. Isso e as tags que indicam bloqueio se ajustam em
+  **Configurações → Integrações**.
+- `↑` e `↓` andam pelos itens, e `Enter` abre. Com a janela larga, o item abre ao lado da lista, que
+  encolhe com a busca e os filtros; ali as ações de cada item aparecem no mouse ou no foco.
+- Cada item diz quantas tarefas saíram dele e o estado (rodando, se alguma está ativa; senão o da mais recente),
+  atualizado ao vivo. Contam as de **qualquer projeto** cuja fonte é a mesma organização do Azure DevOps ou o mesmo
+  repositório do GitHub; as subtarefas não entram no número. Quem só citou o item como referência aparece à parte.
+  Uma fonte de plugin conta só as do projeto.
+- O detalhe lista as tarefas com agent, projeto, turnos, duração (do último turno), custo, branch e resumo, e o total de todas.
+- Clicar abre o detalhe: descrição, pai e filhos (clicáveis), relacionados, pull requests, comentários
+  recentes e as tarefas do item.
+- **Delegar** abre o Delegar com o projeto e o item já escolhidos. O botão também está em cada item
+  da lista, e o menu ao lado abre no navegador e muda o estado.
 - O botão de atualizar consulta a CLI de novo, sem a cópia de um minuto do daemon.
 
 ## Comentar o resultado
@@ -83,7 +97,7 @@ seu login:
 
 ## Mudar o estado do item
 
-No detalhe de um item da janela **Work items**, o botão do estado lista os estados para os quais o item
+No detalhe de um item da janela **Work items** (ou no menu dele na lista), o botão do estado lista os estados para os quais o item
 pode ir (o atual vem marcado). Escolher um muda o item na origem, com o seu login; levar o item a um estado
 que o fecha (`closed` no GitHub; Closed, Done, Removed, Resolved e afins nas outras fontes) pede
 confirmação antes. Um erro da origem aparece na hora, e a lista é relida depois.

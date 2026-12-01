@@ -45,13 +45,24 @@ pub struct StoreFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
-    /// Só as tarefas que saíram destes itens: provedor (`github`, `azure_devops`) e ids.
-    pub source: Option<(String, Vec<String>)>,
+    /// Só as tarefas que saíram destes itens.
+    pub source: Option<StoreSource>,
     /// Só tarefas com todos estes pares em `meta`. As chaves já passaram por
     /// [`crate::model::validate_meta_key`]: entram no caminho JSON, e o valor vai como parâmetro.
     pub meta: Vec<(String, String)>,
     /// Só a tarefa enviada com este `client_ref` (a mesma expressão do índice `tasks_client_ref`).
     pub client_ref: Option<String>,
+}
+
+/// [`crate::model::SourceFilter`] com o lugar já traduzido em começos de endereço.
+#[derive(Debug, Clone, Default)]
+pub struct StoreSource {
+    /// Provedor (`github`, `azure_devops`...).
+    pub provider: String,
+    pub ids: Vec<String>,
+    /// Começos de endereço aceitos, em minúsculas; vazio aceita qualquer um.
+    pub homes: Vec<String>,
+    pub related: bool,
 }
 
 impl StoreFilter {
@@ -108,13 +119,37 @@ impl StoreFilter {
             None => {}
         }
         // A mesma expressão do índice `tasks_source`.
-        if let Some((provider, ids)) = &self.source {
+        if let Some(StoreSource { provider, ids, homes, related }) = &self.source {
             let marks = vec!["?"; ids.len()].join(", ");
-            sql.push_str(&format!(
-                " AND json_extract(data, '$.source.id') IN ({marks}) AND json_extract(data, '$.source.provider') = ?"
-            ));
-            args.extend(ids.iter().map(|id| Value::from(id.clone())));
-            args.push(provider.clone().into());
+            let mut item = |id: &str, kind: &str, url: &str| {
+                args.extend(ids.iter().map(|id| Value::from(id.clone())));
+                args.push(provider.clone().into());
+                let home = homes.iter().map(|home| {
+                    args.push(home.clone().into());
+                    args.push(home.clone().into());
+                    format!("substr(lower({url}), 1, length(?)) = ?")
+                });
+                let home: Vec<String> = home.collect();
+                let home = if home.is_empty() { String::new() } else { format!(" AND ({})", home.join(" OR ")) };
+                format!("({id} IN ({marks}) AND {kind} = ?{home})")
+            };
+            let source = item(
+                "json_extract(data, '$.source.id')",
+                "json_extract(data, '$.source.provider')",
+                "json_extract(data, '$.source.url')",
+            );
+            if *related {
+                let cited = item(
+                    "json_extract(r.value, '$.id')", "json_extract(r.value, '$.provider')", "json_extract(r.value, '$.url')",
+                );
+                // A contagem é a expressão do índice `tasks_related`: só as tarefas com referências são abertas.
+                sql.push_str(&format!(
+                    " AND ({source} OR (json_array_length(data, '$.related') > 0 \
+                     AND EXISTS (SELECT 1 FROM json_each(data, '$.related') r WHERE {cited})))"
+                ));
+            } else {
+                sql.push_str(&format!(" AND {source}"));
+            }
         }
         for (key, value) in &self.meta {
             // A chave entra no caminho JSON: só passa a que segue a regra (`[a-z0-9._-]`, sem aspas);
@@ -548,6 +583,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
+             CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
                  WHERE json_extract(data, '$.client_ref') IS NOT NULL;
@@ -3212,7 +3248,9 @@ mod tests {
         }
         let ids = |provider: &str, items: &[&str]| {
             let filter = StoreFilter {
-                source: Some((provider.into(), items.iter().map(|i| i.to_string()).collect())),
+                source: Some(StoreSource {
+                    provider: provider.into(), ids: items.iter().map(|i| i.to_string()).collect(), ..Default::default()
+                }),
                 ..StoreFilter::default()
             };
             store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
@@ -3220,6 +3258,40 @@ mod tests {
         assert_eq!(ids("azure_devops", &["345", "346"]), vec![b.id, a.id]);
         assert_eq!(ids("github", &["345"]), vec![c.id]);
         assert!(ids("azure_devops", &["999"]).is_empty());
+    }
+
+    #[test]
+    fn itens_de_origem_por_lugar_e_por_referencia() {
+        use crate::integrations::{Provider, item_home};
+        let store = Store::in_memory().unwrap();
+        let link = |url: &str| crate::model::WorkItemRef {
+            provider: Provider::Github.id(), id: "12".into(), title: "t".into(), url: url.into(),
+        };
+        let here = "https://github.com/Dono/app/issues/12";
+        let elsewhere = "https://github.com/dono/app-2/issues/12";
+        let mut tasks = Vec::new();
+        for (n, (source, related)) in
+            [(Some(here), None), (Some(elsewhere), None), (None, Some(here)), (None, Some(elsewhere)), (None, None)].into_iter().enumerate()
+        {
+            let mut t = task(&format!("2026-11-24T1{n}:00:00Z"), "codex", None, "completed", 0.0);
+            t.spec.source = source.map(link);
+            t.spec.related = related.map(link).into_iter().collect();
+            store.save_task(&t).unwrap();
+            tasks.push(t.id);
+        }
+        let found = |home: bool, related: bool| {
+            let homes = if home { item_home(&Provider::Github.id(), "https://github.com/dono/app").unwrap() } else { Vec::new() };
+            let source = StoreSource { provider: "github".into(), ids: vec!["12".into()], homes, related };
+            let filter = StoreFilter { source: Some(source), ..StoreFilter::default() };
+            let mut ids: Vec<_> = store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect();
+            ids.reverse();
+            ids
+        };
+        // `app` não pega `app-2`, e maiúsculas no endereço não contam.
+        assert_eq!(found(true, false), [tasks[0]]);
+        assert_eq!(found(true, true), [tasks[0], tasks[2]]);
+        assert_eq!(found(false, false), [tasks[0], tasks[1]]);
+        assert_eq!(found(false, true), [tasks[0], tasks[1], tasks[2], tasks[3]]);
     }
 
     #[test]

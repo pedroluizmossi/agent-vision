@@ -152,6 +152,8 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | --- | --- | --- | --- |
 | **Mostrar só repositórios que precisam de atenção** | Ligado, Desligado | Ligado | filtra o bloco **Repositórios** da visão geral; erros continuam visíveis |
 | **Intervalo de atualização do GitHub** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
+| **Encurtar os títulos dos work items** | Ligado, Desligado | Ligado | ver [Janela Work items](../guias/integracoes/github.md#janela-work-items) |
+| **Tags que indicam bloqueio** | texto, separado por vírgula | `blocked, bloqueado, bloqueada, impedido, impedida` | destaca o item na janela Work items; vale também a tag que começa com uma delas (`bloqueado-externo`) |
 | GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 

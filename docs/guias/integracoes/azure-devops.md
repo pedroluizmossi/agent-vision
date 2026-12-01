@@ -71,5 +71,11 @@ Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai
 
 ## Comentar e mudar o estado
 
+A janela **Work items** pede também pai, prioridade, bloqueio (`Blocked`), prazo, iteração, criador e a data em
+que o item entrou no estado. Se a organização não tiver algum desses campos, a consulta é refeita só com o básico.
+O motivo do bloqueio é um campo criado por cada processo: vale o `Custom.*` com "motivo" ou "reason" e
+"imped", "bloque" ou "block" no nome. Pull requests do Azure Repos abrem direto; nos do GitHub, o Azure DevOps
+não informa o repositório, e o botão abre o item.
+
 O comentário do resultado é publicado com `az boards work-item update --discussion`, e a mudança de
 estado usa os estados do tipo do item ([Mudar o estado do item](github.md#mudar-o-estado-do-item)).

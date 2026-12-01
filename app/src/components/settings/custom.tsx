@@ -268,6 +268,14 @@ function ForecastBudget({ settings, update, disabled, label, description }: Cust
   );
 }
 
+function WorkItemBlockedTags({ settings, update, label, description, disabled }: CustomProps) {
+  return (
+    <InlineField label={label} description={description} disabled={disabled}>
+      <Input value={settings.workItemBlockedTags} onValueChange={(workItemBlockedTags) => update({ workItemBlockedTags })} />
+    </InlineField>
+  );
+}
+
 function NotifyTest({ settings, label, description }: CustomProps) {
   const { t } = useTranslation();
   return (
@@ -297,6 +305,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   notifyEvents: NotifyEvents,
   costAlert: CostAlert,
   forecastBudget: ForecastBudget,
+  workItemBlockedTags: WorkItemBlockedTags,
   notifyTest: NotifyTest,
   keymap: Keymap,
 };

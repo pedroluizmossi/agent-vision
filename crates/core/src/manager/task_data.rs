@@ -106,7 +106,19 @@ impl Manager {
                 .flatten(),
             chat: filter.chat,
             roots: filter.roots,
-            source: filter.source.as_ref().map(|s| (s.provider.as_str().to_owned(), s.ids.clone())),
+            source: filter
+                .source
+                .as_ref()
+                .map(|s| {
+                    let homes = match &s.home {
+                        None => Vec::new(),
+                        Some(url) => crate::integrations::item_home(&s.provider, url)
+                            .ok_or_else(|| ManagerError::Invalid(format!("endereço que a fonte não reconhece: {url}")))?,
+                    };
+                    let (provider, ids) = (s.provider.as_str().to_owned(), s.ids.clone());
+                    Ok::<_, ManagerError>(crate::store::StoreSource { provider, ids, homes, related: s.related })
+                })
+                .transpose()?,
             meta: Vec::new(),
             client_ref: None,
         })

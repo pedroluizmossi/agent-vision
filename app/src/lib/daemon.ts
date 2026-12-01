@@ -35,6 +35,8 @@ import {
   type UsageForecastParams,
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
+import { itemHome } from "@/lib/work-item-sources";
+import { itemRefs, type ItemSource } from "@/lib/work-items";
 import { invalidateSessions } from "@/lib/session-sync";
 import { JOURNAL_KEY } from "@/lib/journal";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
@@ -356,17 +358,23 @@ export function useRefreshWorkItems() {
 }
 
 /**
- * Tarefas que saíram dos itens `ids` deste projeto. O WebSocket mantém as que já estão aqui (ver
+ * Tarefas que saíram dos itens `ids` ou os citam, em qualquer projeto: vários usam o mesmo board, e a tarefa
+ * costuma rodar noutro. Uma fonte de plugin não tem endereço que diga isso e fica no projeto. O WebSocket mantém as que já estão aqui (ver
  * `upsertTask`); uma tarefa nova de um item faz a consulta rodar de novo.
  */
-export function useSourceTasks(projectId: string, provider: IntegrationProvider, ids: readonly string[]) {
-  return useQuery({
+export const sourceTasksQuery = (projectId: string, source: ItemSource | undefined, ids: readonly string[]) => {
+  const provider = source?.provider ?? "";
+  const scope = source && itemHome(provider, source.url) ? { source_home: source.url } : { project: projectId };
+  return queryOptions({
     queryKey: keys.sourceTasks(projectId, provider, ids),
-    queryFn: () => api.tasks(500, undefined, { project: projectId, source: provider, source_ids: [...ids] }),
-    enabled: ids.length > 0,
+    queryFn: () => api.tasks(500, undefined, { ...scope, source: provider, source_ids: [...ids], source_related: true }),
+    enabled: source !== undefined && ids.length > 0,
     staleTime: 60_000,
-    placeholderData: (previous) => previous,
   });
+};
+
+export function useSourceTasks(projectId: string, source: ItemSource | undefined, ids: readonly string[]) {
+  return useQuery({ ...sourceTasksQuery(projectId, source, ids), placeholderData: (previous) => previous });
 }
 
 export const workItemQuery = (projectId: string, provider: IntegrationProvider, id: string) =>
@@ -525,7 +533,7 @@ function upsertTask(qc: QueryClient, task: Task) {
   if (task.parent_id) {
     qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
   }
-  if (task.source) syncSourceTasks(qc, task);
+  if (task.source || task.related?.length) syncSourceTasks(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
   // O estado da execução muda o que o item planejado aceita (`blocked`).
   if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
@@ -548,11 +556,11 @@ function costChanged(before: Task | null | undefined, task: Task): boolean {
   return before.cost_usd !== task.cost_usd || before.api_equivalent_usd !== task.api_equivalent_usd;
 }
 
-/** Troca a tarefa nas listas por item de origem; se ela é nova num item listado, a lista relê. */
+/** Troca a tarefa nas listas por item (de origem ou citado); se ela é nova num item listado, a lista relê. */
 function syncSourceTasks(qc: QueryClient, task: Task) {
   for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
     const [, , provider, ids] = key as ReturnType<typeof keys.sourceTasks>;
-    if (provider !== task.source!.provider || !ids.includes(task.source!.id)) continue;
+    if (!itemRefs(task).some((ref) => ref.provider === provider && ids.includes(ref.id))) continue;
     if (tasks?.some((t) => t.id === task.id)) {
       qc.setQueryData<Task[]>(key, tasks.map((t) => (t.id === task.id ? task : t)));
     } else {

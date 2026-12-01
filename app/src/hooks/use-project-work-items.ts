@@ -15,8 +15,8 @@ export function useProjectWorkItems(projectId: string | null, view: WorkItemsVie
   const items = useWorkItems(projectId ?? "", provider, q, ready, filters);
   const list = useMemo(() => items.data ?? [], [items.data]);
   const ids = useMemo(() => list.map((item) => item.id), [list]);
-  const tasks = useSourceTasks(projectId ?? "", provider, ids);
-  const summaries = useMemo(() => summarizeSourceTasks(tasks.data ?? []), [tasks.data]);
+  const tasks = useSourceTasks(projectId ?? "", source, ids);
+  const summaries = useMemo(() => summarizeSourceTasks(tasks.data ?? [], source), [tasks.data, source]);
   const columns = useQuery({
     queryKey: ["work-item-columns", projectId, provider],
     queryFn: () => api.workItemColumns(projectId!, provider),
@@ -24,5 +24,5 @@ export function useProjectWorkItems(projectId: string | null, view: WorkItemsVie
     staleTime: 5 * 60_000,
     retry: false,
   });
-  return { sources, source, provider, filters, ready, items, list, summaries, columns: columns.data };
+  return { sources, source, provider, filters, ready, items, list, summaries, tasksFailed: tasks.isError, columns: columns.data };
 }

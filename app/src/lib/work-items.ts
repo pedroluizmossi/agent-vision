@@ -3,7 +3,7 @@
 // com o daemon.
 import { useSyncExternalStore } from "react";
 import { isSettled, type IntegrationInfo, type IntegrationProvider, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
-import { PROVIDER_ID, parseItemLink, type ItemLink } from "./work-item-sources";
+import { PROVIDER_ID, itemHome, parseItemLink, type ItemLink } from "./work-item-sources";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
@@ -56,36 +56,60 @@ export function orderColumns(groups: readonly WorkItemGroup[], order: readonly s
     .map(({ group }) => group);
 }
 
-/** O que as tarefas de um item dizem, para o selo da lista. */
+/** A fonte cujos itens se contam: o endereço diz onde eles moram. */
+export type ItemSource = Pick<IntegrationInfo, "provider" | "url">;
+
+export const itemRefs = (task: Pick<Task, "source" | "related">): WorkItemRef[] =>
+  [...(task.source ? [task.source] : []), ...(task.related ?? [])];
+
+/** O que as tarefas de um item dizem, para a lista e o detalhe. */
 export interface SourceTasksSummary {
+  /** As que saíram do item, sem as subtarefas delas; zero quando ele só foi citado. */
   count: number;
   /** As que ainda não acabaram. */
   active: number;
-  /** Estado que o selo mostra: rodando se alguma está ativa, senão o da mais recente. */
-  status: TaskStatus;
+  /** Estado que resume: rodando se alguma está ativa, senão o da mais recente; nulo sem tarefa. */
+  status: TaskStatus | null;
   /** Da mais recente à mais antiga. */
   tasks: Task[];
+  /** Subtarefas delas: herdam a origem, e contá-las junto inflaria o número. */
+  subtasks: Task[];
+  /** As que só citam o item como referência. */
+  mentions: Task[];
 }
 
-/** Tarefas por id do item de origem. `tasks` vem do daemon já filtrado pelo provedor e pelo projeto. */
-export function summarizeSourceTasks(tasks: readonly Task[]): Map<string, SourceTasksSummary> {
-  const byItem = new Map<string, Task[]>();
-  for (const task of tasks) {
-    const id = task.source?.id;
-    if (!id) continue;
-    const list = byItem.get(id);
-    if (list) list.push(task);
-    else byItem.set(id, [task]);
+/**
+ * Tarefas por id do item. O daemon já filtrou, mas uma tarefa que cita um item daqui pode ter saído de outro lugar, com
+ * um número que coincide: só contam as referências da mesma fonte.
+ */
+export function summarizeSourceTasks(tasks: readonly Task[], source?: ItemSource): Map<string, SourceTasksSummary> {
+  const home = source ? itemHome(source.provider, source.url) : null;
+  const here = (ref: WorkItemRef) =>
+    !source || (ref.provider === source.provider && (!home || itemHome(ref.provider, ref.url) === home));
+  const known = new Set(tasks.map((task) => task.id));
+  const byItem = new Map<string, { tasks: Task[]; subtasks: Task[]; mentions: Task[] }>();
+  const entry = (id: string) => {
+    const found = byItem.get(id) ?? { tasks: [], subtasks: [], mentions: [] };
+    byItem.set(id, found);
+    return found;
+  };
+  for (const task of [...tasks].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+    if (task.source && here(task.source)) {
+      const own = entry(task.source.id);
+      (task.parent_id && known.has(task.parent_id) ? own.subtasks : own.tasks).push(task);
+    }
+    for (const ref of task.related ?? []) {
+      if (here(ref) && ref.id !== task.source?.id && !task.parent_id) entry(ref.id).mentions.push(task);
+    }
   }
   const out = new Map<string, SourceTasksSummary>();
-  for (const [id, list] of byItem) {
-    const sorted = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const active = sorted.filter((t) => !isSettled(t.status));
+  for (const [id, found] of byItem) {
+    const active = found.tasks.filter((t) => !isSettled(t.status));
     out.set(id, {
-      count: sorted.length,
+      ...found,
+      count: found.tasks.length,
       active: active.length,
-      status: active.some((t) => t.status === "running") ? "running" : (active[0] ?? sorted[0]!).status,
-      tasks: sorted,
+      status: active.some((t) => t.status === "running") ? "running" : (active[0] ?? found.tasks[0])?.status ?? null,
     });
   }
   return out;
@@ -226,10 +250,16 @@ export interface WorkItemsView {
   mine: boolean;
   /** Só a sprint atual do time (Azure DevOps com time configurado). */
   sprint: boolean;
+  grouping: WorkItemsGrouping;
+  /** Grupos recolhidos na lista, pelo id. */
+  collapsed: string[];
 }
 
+/** Por que a lista agrupa: coluna do board, tipo do item ou andamento das tarefas dele. */
+export type WorkItemsGrouping = "column" | "kind" | "run";
+
 export const WORK_ITEMS_KEY = "av.workItems";
-export const DEFAULT_WORK_ITEMS_VIEW: WorkItemsView = { projectId: null, provider: null, mine: true, sprint: true };
+export const DEFAULT_WORK_ITEMS_VIEW: WorkItemsView = { projectId: null, provider: null, mine: true, sprint: true, grouping: "column", collapsed: [] };
 
 /** Confere o que veio do armazenamento; campos estranhos voltam ao padrão. */
 export function readWorkItemsView(raw: unknown): WorkItemsView {
@@ -240,6 +270,8 @@ export function readWorkItemsView(raw: unknown): WorkItemsView {
     provider: typeof value.provider === "string" && PROVIDER_ID.test(value.provider) ? value.provider : null,
     mine: typeof value.mine === "boolean" ? value.mine : DEFAULT_WORK_ITEMS_VIEW.mine,
     sprint: typeof value.sprint === "boolean" ? value.sprint : DEFAULT_WORK_ITEMS_VIEW.sprint,
+    grouping: value.grouping === "kind" || value.grouping === "run" ? value.grouping : "column",
+    collapsed: Array.isArray(value.collapsed) ? value.collapsed.filter((id): id is string => typeof id === "string") : [],
   };
 }
 
