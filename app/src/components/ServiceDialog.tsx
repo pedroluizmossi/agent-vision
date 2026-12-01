@@ -654,9 +654,8 @@ export function ServiceDialog({
           </footer>
         </form>
         {draft.projectId && (
-          <aside className="border-line bg-muted/30 max-h-[40dvh] min-h-0 overflow-y-auto overscroll-y-contain border-t p-4 lg:max-h-none lg:border-s lg:border-t-0">
-            <ServiceAssistant key={draft.projectId} projectId={draft.projectId} current={currentInput} onApply={applyAssist} />
-          </aside>
+          <ServiceAssistant key={draft.projectId} projectId={draft.projectId} current={currentInput} onApply={applyAssist}
+            className="border-line bg-muted/30 max-h-[45dvh] border-t lg:max-h-none lg:border-s lg:border-t-0" />
         )}
       </DialogContent>
     </Dialog>
