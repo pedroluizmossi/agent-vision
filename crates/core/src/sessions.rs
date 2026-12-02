@@ -148,18 +148,25 @@ pub struct LocalSessionEvent {
     pub kind: ConversationKind,
 }
 
+/// Leitor da conversa de um trecho novo do índice, quando há quem ouça o feed local; o indexador passa
+/// a ele as linhas que já leu ([`crate::session_stats::parse_lines_with`]) e entrega a
+/// [`emit_local_events`] o que ele montou.
+pub(crate) fn local_events_parser<'a>(
+    sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
+    session: &'a IndexableSession,
+) -> Option<ConversationParser<'a>> {
+    if sender.receiver_count() == 0 || session.cwd.is_none() {
+        return None;
+    }
+    Some(ConversationParser::new(session.agent, &session.id, is_child_file(session.agent, &session.path)))
+}
+
 pub(crate) fn emit_local_events(
     sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
     session: &IndexableSession,
     root: Option<&str>,
-    chunk: &str,
+    events: Vec<ConversationEvent>,
 ) {
-    if sender.receiver_count() == 0 || session.cwd.is_none() {
-        return;
-    }
-    let child = session.agent == Agent::ClaudeCode
-        && session.path.parent().and_then(Path::file_name).is_some_and(|name| name == "subagents");
-    let Ok(events) = parse_conversation(io::Cursor::new(chunk), session.agent, &session.id, child) else { return };
     let reference = crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: root.map(str::to_owned) };
     for event in events {
         let Some(at) = event.ts.as_deref().and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok()) else { continue };
@@ -198,6 +205,16 @@ fn records(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
         .filter_map(|line| serde_json::from_str(&line).ok()))
 }
 
+/// A pasta `cwd` é um dos `projects` ou fica dentro de um deles, por componente (`/a/bc` não fica
+/// dentro de `/a/b`; a barra no fim não conta). A regra única de "sessão dentro de um projeto
+/// cadastrado": quem tem sessão sem `cwd` decide o que fazer com ela.
+pub fn inside_projects(cwd: &str, projects: &[String]) -> bool {
+    let cwd = cwd.trim_end_matches('/');
+    projects.iter().map(|p| p.trim_end_matches('/')).filter(|p| !p.is_empty()).any(|root| {
+        cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 /// Projetos cadastrados no daemon. Só sessões cujo `cwd` está dentro de um deles são lidas.
 struct Roots(Vec<String>);
 
@@ -210,10 +227,7 @@ impl Roots {
     }
 
     fn contains(&self, cwd: &str) -> bool {
-        let cwd = cwd.trim_end_matches('/');
-        self.0.iter().any(|root| {
-            cwd == root || cwd.strip_prefix(root.as_str()).is_some_and(|rest| rest.starts_with('/'))
-        })
+        inside_projects(cwd, &self.0)
     }
 
     /// O Claude Code guarda cada diretório em `projects/<caminho com não alfanuméricos trocados por ->`.
@@ -493,10 +507,13 @@ fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, roots: &Roots)
     (list, paths)
 }
 
+/// Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele.
+fn is_child_file(agent: Agent, path: &Path) -> bool {
+    agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents")
+}
+
 fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
-    // Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele.
-    let child = agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents");
-    parse_conversation(BufReader::new(File::open(path)?), agent, id, child)
+    parse_conversation(BufReader::new(File::open(path)?), agent, id, is_child_file(agent, path))
 }
 
 /// Conversa de uma sessão já indexada, pelo arquivo que o índice guardou (sessões filhas, que a lista
@@ -522,12 +539,11 @@ pub fn recent_lines(
     cwd: Option<&str>,
     projects: &[String],
 ) -> Vec<crate::session_stats::ActiveLine> {
-    if !cwd.is_some_and(|cwd| Roots::new(projects.to_vec()).contains(cwd)) {
+    if !cwd.is_some_and(|cwd| inside_projects(cwd, projects)) {
         return Vec::new();
     }
     let Ok(tail) = read_tail(path, ACTIVE_TAIL_BYTES) else { return Vec::new() };
-    let child = agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents");
-    let Ok(events) = parse_conversation(io::Cursor::new(tail), agent, id, child) else { return Vec::new() };
+    let Ok(events) = parse_conversation(io::Cursor::new(tail), agent, id, is_child_file(agent, path)) else { return Vec::new() };
     let mut lines: Vec<_> = events.into_iter().filter_map(active_line).collect();
     lines.drain(..lines.len().saturating_sub(ACTIVE_LINES));
     lines
@@ -536,7 +552,7 @@ pub fn recent_lines(
 /// Horário da primeira linha com `timestamp` no começo do arquivo (até 16 KiB), para sessões que o
 /// índice ainda não tem uso. Fora dos projetos cadastrados devolve `None`.
 pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> Option<chrono::DateTime<chrono::Utc>> {
-    if !cwd.is_some_and(|cwd| Roots::new(projects.to_vec()).contains(cwd)) {
+    if !cwd.is_some_and(|cwd| inside_projects(cwd, projects)) {
         return None;
     }
     let mut head = Vec::new();
@@ -705,14 +721,38 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
 }
 
 pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
-    let mut events = Vec::new();
-    let mut deliveries = crate::comms::DeliveryReader::default();
+    let mut parser = ConversationParser::new(agent, id, child);
     for line in reader.lines() {
-        let Ok(row) = serde_json::from_str::<Value>(&line?) else {
-            continue;
-        };
+        if let Ok(row) = serde_json::from_str::<Value>(&line?) {
+            parser.push(&row);
+        }
+    }
+    Ok(parser.finish())
+}
+
+/// Monta a conversa linha a linha, a partir das linhas do log já lidas como JSON (o indexador lê cada
+/// linha uma vez só e repassa para cá).
+pub(crate) struct ConversationParser<'a> {
+    agent: Agent,
+    id: &'a str,
+    child: bool,
+    deliveries: crate::comms::DeliveryReader,
+    events: Vec<ConversationEvent>,
+}
+
+impl<'a> ConversationParser<'a> {
+    pub(crate) fn new(agent: Agent, id: &'a str, child: bool) -> Self {
+        Self { agent, id, child, deliveries: crate::comms::DeliveryReader::default(), events: Vec::new() }
+    }
+
+    pub(crate) fn finish(self) -> Vec<ConversationEvent> {
+        self.events
+    }
+
+    pub(crate) fn push(&mut self, row: &Value) {
+        let (agent, id, child) = (self.agent, self.id, self.child);
         let ts = row["timestamp"].as_str();
-        let delivery = deliveries.is_delivery(agent, &row);
+        let delivery = self.deliveries.is_delivery(agent, row);
         let timestamp = |kind| ConversationEvent {
             ts: ts.map(str::to_owned),
             delivery: delivery && matches!(kind, ConversationKind::UserMessage { .. }),
@@ -723,15 +763,15 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                 // `isMeta` de outro agent (outra sessão, o pai do subagente) é mensagem; as demais são internas.
                 let from_agent = matches!(row["origin"]["kind"].as_str(), Some("peer" | "coordinator"));
                 if (!child && (row["sessionId"] != id || row["isSidechain"] == true)) || (row["isMeta"] == true && !from_agent) {
-                    continue;
+                    return;
                 }
                 let role = row["type"].as_str();
                 let content = &row["message"]["content"];
                 if !matches!(role, Some("user" | "assistant")) {
-                    continue;
+                    return;
                 }
                 if let Some(text) = content.as_str().and_then(|text| message_text(text, role == Some("user"))) {
-                    events.push(timestamp(text));
+                    self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
                     for part in parts {
@@ -739,11 +779,11 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                             Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
                             Some("tool_use") => tool_call(part, "id", "input"),
-                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error").map(|kind| with_virtual_output(kind, &row)),
+                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error").map(|kind| with_virtual_output(kind, row)),
                             _ => None,
                         };
                         if let Some(kind) = kind {
-                            events.push(timestamp(kind));
+                            self.events.push(timestamp(kind));
                         }
                     }
                 }
@@ -755,7 +795,7 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                     Some("message") => {
                         let user = payload["role"] == "user";
                         if !user && payload["role"] != "assistant" {
-                            continue;
+                            return;
                         }
                         if let Some(parts) = payload["content"].as_array() {
                             for part in parts {
@@ -766,11 +806,11 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                                     continue;
                                 }
                                 if let Some(kind) = message_text(text, user) {
-                                    events.push(timestamp(kind));
+                                    self.events.push(timestamp(kind));
                                 }
                             }
                         }
-                        continue;
+                        return;
                     }
                     Some("function_call") => tool_call(payload, "call_id", "arguments"),
                     Some("custom_tool_call") => tool_call(payload, "call_id", "input"),
@@ -778,12 +818,12 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                     _ => None,
                 };
                 if let Some(kind) = kind {
-                    events.push(timestamp(kind));
+                    self.events.push(timestamp(kind));
                 }
             }
             Agent::Omp if row["type"] == "custom_message" => {
-                if let Some(kind) = omp_custom_message(&row) {
-                    events.push(timestamp(kind));
+                if let Some(kind) = omp_custom_message(row) {
+                    self.events.push(timestamp(kind));
                 }
             }
             Agent::Omp if row["type"] == "message" => {
@@ -791,16 +831,16 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                 let role = message["role"].as_str();
                 if role == Some("toolResult") {
                     if let Some(kind) = tool_result(message, "toolCallId", "content", "isError") {
-                        events.push(timestamp(kind));
+                        self.events.push(timestamp(kind));
                     }
-                    continue;
+                    return;
                 }
                 let user = role == Some("user");
                 if !user && role != Some("assistant") {
-                    continue;
+                    return;
                 }
                 if let Some(kind) = message["content"].as_str().and_then(|text| message_text(text, user)) {
-                    events.push(timestamp(kind));
+                    self.events.push(timestamp(kind));
                 }
                 for part in message["content"].as_array().into_iter().flatten() {
                     let kind = match part["type"].as_str() {
@@ -812,14 +852,13 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
                         _ => None,
                     };
                     if let Some(kind) = kind {
-                        events.push(timestamp(kind));
+                        self.events.push(timestamp(kind));
                     }
                 }
             }
             _ => {}
         }
     }
-    Ok(events)
 }
 
 fn message_text(text: &str, user: bool) -> Option<ConversationKind> {
@@ -1046,6 +1085,12 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
     Ok(found.iter().all(|f| *f).then_some(snippets))
 }
 
+/// Nome do arquivo da sessão `id` do Codex: `rollout-<data>-<id>.jsonl`.
+fn codex_rollout(id: &str) -> impl Fn(&str) -> bool {
+    let suffix = format!("-{id}.jsonl");
+    move |name| name.starts_with("rollout-") && name.ends_with(&suffix)
+}
+
 /// Quanto do fim da sessão do Codex é lido para achar os limites mais recentes.
 const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
@@ -1055,18 +1100,13 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
-    let suffix = format!("-{thread_id}.jsonl");
+    let is_rollout = codex_rollout(thread_id);
     let path = days.iter().find_map(|day| {
         fs::read_dir(codex_home.join("sessions").join(day)).ok()?.flatten().map(|e| e.path()).find(|p| {
-            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&suffix))
+            p.file_name().and_then(|n| n.to_str()).is_some_and(&is_rollout)
         })
     })?;
-    let mut file = File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
-    let start = len.saturating_sub(LIMITS_TAIL_BYTES);
-    io::Seek::seek(&mut file, io::SeekFrom::Start(start)).ok()?;
-    let mut tail = Vec::new();
-    file.read_to_end(&mut tail).ok()?;
+    let tail = read_tail(&path, LIMITS_TAIL_BYTES).ok()?;
     let text = String::from_utf8_lossy(&tail);
     let mut turn = crate::adapters::TurnExtras::default();
     let mut limits_seen = false;
@@ -1194,10 +1234,7 @@ pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&
             };
             homes.into_iter().find_map(|home| find(&home.join("projects"), 1, &|n| n == wanted))
         }
-        Agent::Codex => {
-            let suffix = format!("-{id}.jsonl");
-            find(&homes.codex.join("sessions"), 3, &|n| n.starts_with("rollout-") && n.ends_with(&suffix))
-        }
+        Agent::Codex => find(&homes.codex.join("sessions"), 3, &codex_rollout(id)),
         Agent::Omp => {
             let suffix = format!("_{id}.jsonl");
             find(&homes.omp.join("sessions"), 1, &|n| n.ends_with(&suffix))
