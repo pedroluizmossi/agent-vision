@@ -30,12 +30,8 @@ pub(crate) async fn github_status(State(s): State<AppState>, Query(q): Query<Git
 
 /// O projeto (id, pasta e nome), ou a resposta de erro pronta.
 fn project_ref(s: &AppState, id: Uuid) -> ApiResult<ProjectRef> {
-    let projects = s.manager.projects()?;
-    projects
-        .into_iter()
-        .find(|p| p.id == id)
-        .map(|p| ProjectRef { id: Some(p.id), path: PathBuf::from(p.path), name: p.name })
-        .ok_or_else(|| error(StatusCode::NOT_FOUND, &format!("projeto não encontrado: {id}")).into())
+    let p = s.manager.project(id)?;
+    Ok(ProjectRef { id: Some(p.id), path: PathBuf::from(p.path), name: p.name })
 }
 
 /// Projeto e configuração atual.

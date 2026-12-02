@@ -97,7 +97,7 @@ pub(super) async fn sync(State(s): State<AppState>, Path((project, id)): ItemPat
 
 async fn context(s: &AppState, id: Uuid) -> Result<(ProjectRef, av_core::integrations::IntegrationSettings)> {
     blocking(&s.manager, move |m| {
-        let project = m.projects()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::ProjectNotFound(id))?;
+        let project = m.project(id)?;
         Ok((ProjectRef { id: Some(id), path: project.path.into(), name: project.name }, m.integration_settings()?))
     }).await
 }

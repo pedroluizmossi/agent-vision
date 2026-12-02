@@ -856,7 +856,7 @@ async fn overview_project(s: &AppState, request: &OverviewRequest) -> Result<Pro
     if request.to - request.from > chrono::Duration::days(366) {
         return Err(invalid("O período do panorama vai até um ano."));
     }
-    s.manager.projects()?.into_iter().find(|p| p.id == request.project_id).ok_or(ManagerError::ProjectNotFound(request.project_id))
+    s.manager.project(request.project_id)
 }
 
 async fn estimate_overview(s: &AppState, settings: &SummarySettings, request: &OverviewRequest) -> Result<OverviewEstimate, ManagerError> {
@@ -1084,11 +1084,8 @@ async fn list(State(s): State<AppState>, Query(q): Query<ListQuery>) -> Response
         (None, _) => None,
     };
     let project = match q.project.filter(|_| q.level != Some(JournalLevel::Overview)) {
-        Some(id) => match s.manager.projects() {
-            Ok(projects) => match projects.into_iter().find(|p| p.id == id) {
-                Some(project) => Some(project.path),
-                None => return crate::routes::manager_error(ManagerError::ProjectNotFound(id)),
-            },
+        Some(id) => match s.manager.project(id) {
+            Ok(project) => Some(project.path),
             Err(e) => return crate::routes::manager_error(e),
         },
         None => None,
@@ -1251,7 +1248,7 @@ async fn subject_of(s: &AppState, target: &JournalTarget) -> Option<String> {
         }
         JournalTarget::Session { session_id, .. } => Some(session_id.clone()),
         JournalTarget::Project { project_id, .. } => {
-            s.manager.projects().ok()?.into_iter().find(|p| p.id == *project_id).map(|p| p.name)
+            s.manager.project(*project_id).ok().map(|p| p.name)
         }
     }
 }

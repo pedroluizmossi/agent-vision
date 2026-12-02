@@ -934,12 +934,7 @@ pub(crate) struct ProjectQuery {
 }
 
 fn project_path(s: &AppState, id: Uuid) -> Result<PathBuf, Box<Response>> {
-    let projects = s.manager.projects().map_err(|e| Box::new(manager_error(e)))?;
-    projects
-        .into_iter()
-        .find(|p| p.id == id)
-        .map(|p| PathBuf::from(p.path))
-        .ok_or_else(|| Box::new(error(StatusCode::NOT_FOUND, &format!("projeto não encontrado: {id}"))))
+    s.manager.project(id).map(|p| PathBuf::from(p.path)).map_err(|e| Box::new(manager_error(e)))
 }
 
 fn distance(path: &Path, commit: &str) -> Option<CommitDistance> {

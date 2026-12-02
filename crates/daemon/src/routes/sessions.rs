@@ -9,6 +9,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use av_core::sessions::inside_projects;
+
 use super::{ApiResult, blocking, error, off_runtime, project_paths, respond};
 use crate::AppState;
 
@@ -71,16 +73,6 @@ async fn session_stats(
         return Err(error(StatusCode::NOT_FOUND, "sessão ainda não indexada").into());
     }
     Ok(Json(list.remove(0)).into_response())
-}
-
-/// Pasta dentro de um dos projetos cadastrados (a mesma regra da leitura das sessões locais).
-fn inside_projects(cwd: &str, projects: &[String]) -> bool {
-    let cwd = cwd.trim_end_matches('/');
-    projects
-        .iter()
-        .map(|p| p.trim_end_matches('/'))
-        .filter(|p| !p.is_empty())
-        .any(|root| cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/')))
 }
 
 /// Sessão do índice cuja pasta (ou a da sessão mãe, se a filha não tiver) está num projeto

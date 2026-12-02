@@ -65,10 +65,7 @@ pub(crate) async fn open_task(State(s): State<AppState>, Path(id): Path<Uuid>) -
 }
 
 pub(crate) async fn open_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    Ok(match s.manager.projects()?.into_iter().find(|p| p.id == id) {
-        Some(project) => open(&s.system.editor, PathBuf::from(project.path)),
-        None => error(StatusCode::NOT_FOUND, &format!("projeto não encontrado: {id}")),
-    })
+    Ok(open(&s.system.editor, PathBuf::from(s.manager.project(id)?.path)))
 }
 
 #[cfg(test)]
