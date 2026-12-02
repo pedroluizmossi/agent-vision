@@ -41,7 +41,7 @@ export function InlineField({ label, description, disabled, children }: {
   );
 }
 
-// Indigo é nome próprio, igual nos dois idiomas.
+// `null`: nome próprio, igual nos dois idiomas (o id com maiúscula).
 const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   graphite: "settings.graphite",
   indigo: null,
@@ -54,6 +54,7 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   orchid: "settings.orchid",
   clay: "settings.clay",
   anime: "settings.anime",
+  pixel: null,
   glass: "settings.glass",
   glass3d: "settings.glass3d",
   contrast: "settings.highContrast",
@@ -96,7 +97,7 @@ function Preset({ settings, update, label }: CustomProps) {
               <Radio value={preset}>
                 <RadioIndicator />
               </Radio>
-              {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : "Indigo"}
+              {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)}
             </span>
           </label>
         ))}

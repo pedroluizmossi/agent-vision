@@ -9,6 +9,7 @@
     var fields = {
       "data-av-theme": "theme",
       "data-av-preset": "preset",
+      "data-av-theme-font": "themeFont",
       "data-av-accent": "accent",
       "data-av-accent-blocks": "accentBlocks",
       "data-av-font-size": "fontSize",

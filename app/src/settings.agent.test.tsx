@@ -432,6 +432,30 @@ test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reab
   expect(document.documentElement.getAttribute("data-av-theme")).toBe("dark");
 });
 
+test("o tema Pixel traz a própria fonte, que pode ser desligada e só vale nele", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  const root = document.documentElement;
+  const font = (name: string) => within(dialog.getByRole("radiogroup", { name: "Fonte dos títulos" })).getByRole("radio", { name });
+
+  // Nos outros temas não há fonte a escolher.
+  expect(font("Do app").getAttribute("aria-disabled") ?? font("Do app").getAttribute("disabled")).not.toBeNull();
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tema" })).getByRole("radio", { name: "Pixel" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("pixel"));
+  expect(root.getAttribute("data-av-theme-font")).toBe("theme");
+  fireEvent.click(font("Do app"));
+  await waitFor(() => expect(root.getAttribute("data-av-theme-font")).toBe("plain"));
+  expect(loadUserSettings()).toMatchObject({ preset: "pixel", themeFont: "plain" });
+
+  app.unmount();
+  localStorage.setItem("av.settings", JSON.stringify({ preset: "pixel", themeFont: "gótica" }));
+  expect(loadUserSettings()).toMatchObject({ preset: "pixel", themeFont: "theme" });
+});
+
 test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

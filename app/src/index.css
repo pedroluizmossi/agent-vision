@@ -4,6 +4,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "streamdown/styles.css";
+@import "./styles/pixel.css";
 
 @source "../node_modules/streamdown/dist/*.js";
 

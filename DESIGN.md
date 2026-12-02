@@ -3,7 +3,7 @@ name: agent-vision
 description: Painel de trabalho denso e calmo para acompanhar agents de IA ao vivo.
 source: app/src/index.css
 # Valores do tema padrão (Grafite) convertidos para hex, claro / escuro. A fonte da verdade são os
-# tokens oklch() com light-dark() em app/src/index.css; os outros 13 temas trocam estes valores.
+# tokens oklch() com light-dark() em app/src/index.css; os outros 14 temas trocam estes valores.
 colors:
   background: { light: "#f5f6f8", dark: "#0b0c0e" }
   surface: { light: "#ffffff", dark: "#141518" }
@@ -61,7 +61,7 @@ mesmo tempo, o que cada um está fazendo, quanto custa e o que mudou no código.
   falhou, concluída) ou a marca de um agent. O resto fica neutro para isso aparecer.
 - **Ferramenta de trabalho, não vitrine.** Parece uma IDE: janelas de ferramentas em volta da tela
   atual, atalhos para tudo, terminal e editor dentro do app. Nada de heróis, ilustrações ou gradientes
-  decorativos (os temas Vidro e Anime são a exceção escolhida pelo usuário, e ficam no tema).
+  decorativos (os temas Vidro, Anime e Pixel são a exceção escolhida pelo usuário, e ficam no tema).
 - **Do usuário.** Tema, modo, destaque, cantos, densidade, fonte e movimento são configuráveis. Um
   componente nunca fixa uma dessas escolhas.
 
@@ -69,7 +69,7 @@ mesmo tempo, o que cada um está fazendo, quanto custa e o que mudou no código.
 
 Todas as cores são variáveis CSS em `app/src/index.css`, em `oklch()` dentro de `light-dark()`: o mesmo
 token serve aos dois modos. O Tailwind recebe os tokens pelo `@theme inline`. **Use sempre a classe do
-token, nunca uma cor fixa** (`#hex`, `text-blue-500`, `bg-white`): ela quebra os 14 temas e o alto
+token, nunca uma cor fixa** (`#hex`, `text-blue-500`, `bg-white`): ela quebra os 15 temas e o alto
 contraste.
 
 ### Neutros (mudam com o tema)
@@ -131,6 +131,11 @@ atributos de aparência) são postos por `app/public/appearance.js` antes da pri
 - **Vidro** e **Vidro 3D**: papel de parede em gradiente, superfícies translúcidas com desfoque; o 3D
   acrescenta relevo nos botões, campos rebaixados e cartões que sobem no hover.
 - **Anime**: rosa e índigo, retícula de mangá no cabeçalho e sombra sólida deslocada.
+- **Pixel** (`styles/pixel.css`): console pastel no claro, fliperama no escuro. Contorno de 2px com canto em
+  degrau, botões em relevo que afundam e fonte pixelada (Jersey 10) em títulos e botões, pelo token
+  `--av-font-display`; a preferência **Fonte dos títulos** a desliga. O desenho é todo em `box-shadow`, para não
+  mudar o layout. É o único tema com estados e marcas próprios: todo texto passa de 4,5:1 em todo fundo, e
+  `pixel-theme.test.ts` confere.
 - **Alto contraste**: preto e branco puros, bordas fortes, sem superfície.
 
 Um tema novo define todos os neutros (`--ui-background`, `--ui-foreground`, `--ui-muted`,

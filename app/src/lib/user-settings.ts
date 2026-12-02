@@ -3,7 +3,9 @@ import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "contrast"] as const;
+/** Fonte de títulos e botões nos temas que trazem uma (hoje o Pixel): a do tema ou a do app. */
+export const THEME_FONTS = ["theme", "plain"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
 export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
@@ -86,6 +88,7 @@ function isPresetChoice(value: unknown): value is string {
 }
 
 export type Preset = (typeof PRESETS)[number];
+export type ThemeFont = (typeof THEME_FONTS)[number];
 export type Accent = (typeof ACCENTS)[number];
 export type AccentBlocks = (typeof ACCENT_BLOCKS)[number];
 export type FontSize = (typeof FONT_SIZES)[number];
@@ -108,6 +111,7 @@ export type DefaultAutonomy = Autonomy;
 export type UserSettings = {
   theme: Theme;
   preset: Preset;
+  themeFont: ThemeFont;
   accent: Accent;
   /** Quanto da cor de destaque o fundo e a borda dos blocos levam. */
   accentBlocks: AccentBlocks;
@@ -250,6 +254,7 @@ const KEY = "av.settings";
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
   preset: "graphite",
+  themeFont: "theme",
   accent: "preset",
   accentBlocks: "off",
   fontSize: "md",
@@ -368,6 +373,7 @@ export function loadUserSettings(): UserSettings {
       : d.language,
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
+    themeFont: oneOf(THEME_FONTS, values.themeFont, d.themeFont),
     accent: oneOf(ACCENTS, values.accent, d.accent),
     // `true` é o formato antigo (liga/desliga), que equivalia ao nível médio.
     accentBlocks: values.accentBlocks === true ? "medium" : oneOf(ACCENT_BLOCKS, values.accentBlocks, d.accentBlocks),
@@ -481,6 +487,7 @@ export function saveUserSettings(settings: UserSettings) {
 export const APPEARANCE = {
   "data-av-theme": "theme",
   "data-av-preset": "preset",
+  "data-av-theme-font": "themeFont",
   "data-av-accent": "accent",
   "data-av-accent-blocks": "accentBlocks",
   "data-av-font-size": "fontSize",

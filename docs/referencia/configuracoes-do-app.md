@@ -42,9 +42,10 @@ cliente.
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
-| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Tingir os blocos** | Desligado, Suave, Médio, Forte | Desligado | quanto da cor de destaque o fundo e a borda dos blocos levam |
+| **Fonte dos títulos** | Do tema, Do app | Do tema | só no tema Pixel: a fonte pixelada em títulos e botões, ou a do app em tudo |
 | **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
@@ -61,6 +62,10 @@ cliente.
 
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
 painéis.
+
+O tema **Pixel** tem cara de videogame antigo: tons pastel no claro e de fliperama no escuro, contorno grosso,
+botões em relevo e fonte pixelada em títulos e botões. O texto corrido, o código e o terminal mantêm as fontes do
+app.
 
 ## Lateral
 

@@ -32,6 +32,7 @@ import {
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
   THEMES,
+  THEME_FONTS,
   WORK_TRAILS,
   COMMENT_ON_CLOSE,
   type UserSettings,
@@ -155,6 +156,10 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "accent", kind: "custom", keys: ["accent"], layout: "stacked", section: "appearance", block: "theme", label: "settings.accent" },
   choice("accentBlocks", ACCENT_BLOCKS, (v, t) => t(`settings.accentBlocks.${v}`), {
     section: "appearance", block: "theme", label: "settings.accentBlocks",
+  }),
+  choice("themeFont", THEME_FONTS, (v, t) => t(`settings.themeFont.${v}`), {
+    section: "appearance", block: "theme", label: "settings.themeFont", description: "settings.themeFontDescription",
+    disabledWhen: (s) => s.preset !== "pixel",
   }),
   choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
     section: "appearance", block: "text", label: "settings.fontSize",
