@@ -29,6 +29,7 @@ pub mod manager;
 pub mod model;
 pub mod orchestration;
 pub mod process;
+pub mod service_assist;
 pub mod service_profiles;
 pub mod session_stats;
 pub mod secret;
@@ -39,6 +40,7 @@ pub mod presets;
 pub mod store;
 pub mod template_vars;
 pub mod work;
+pub mod work_watch;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
 pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TerminalTurn};

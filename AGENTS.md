@@ -144,6 +144,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `journal.rs` (ADR 0014): modelo de resumo e rotas `/api/journal*`, só do token mestre. **Resumo e panorama
   só rodam por pedido, depois da estimativa**; a chave salva fica em arquivo próprio, e projeto com
   `local_summaries` recusa API fora do loopback. As falas são gravadas pelo `live_narration.rs`.
+- `work_watch.rs` (+ `av_core::work_watch`, que compara): a vigia dos work items. Relê cada board das fontes
+  embutidas de tempos em tempos (`AV_WORK_WATCH_SECS`) e avisa pelo barramento; **tudo só em memória**.
+- `service_assist.rs` (+ `av_core::service_assist`, pedido e conferência): o "Configurar com IA" do diálogo de
+  serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**.
+  `agent_cli.rs` roda essa pergunta única (também a do diário).
 - `webhook.rs`, `code_index.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
   O core continua sem rede: HTTP de saída fica no daemon.
 

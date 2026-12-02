@@ -17,7 +17,7 @@ import { useStateMenu } from "./WorkItemState";
 const action = "text-muted-fg hover:text-fg h-auto shrink-0 border-transparent bg-transparent px-1 py-1 shadow-none";
 
 /** Um item da lista. `place` é a coluna ou o estado, quando o grupo não o diz. */
-export function WorkItemRow({ projectId, provider, item, short, parent, place, showAssignees, blockedTags, now, summary, selected, compact, delegating, onOpen, onDelegate }: {
+export function WorkItemRow({ projectId, provider, item, short, parent, place, showAssignees, blockedTags, now, summary, selected, compact, delegating, fresh = false, onOpen, onDelegate }: {
   projectId: string;
   provider: IntegrationProvider;
   item: WorkItem;
@@ -33,6 +33,8 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   /** Coluna estreita: a idade vai para a segunda linha, e as ações só aparecem no mouse ou no foco. */
   compact: boolean;
   delegating: boolean;
+  /** Mudou desde que o usuário abriu o item pela última vez (a vigia, `lib/work-watch.ts`). */
+  fresh?: boolean;
   onOpen: () => void;
   onDelegate: () => void;
 }) {
@@ -54,6 +56,11 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
         <WorkItemKind kind={item.kind} className="pt-0.5" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="line-clamp-2 text-sm font-medium break-words">
+            {fresh && (
+              <span data-fresh className="bg-primary me-1.5 inline-block size-2 rounded-pill align-middle">
+                <span className="sr-only">{t("workWatch.fresh")}</span>
+              </span>
+            )}
             <span className="sr-only">{workItemNumber(item)}</span>{" "}
             {short.title}
           </span>

@@ -65,3 +65,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0022](0022-entrega-de-subtarefas.md) | O resultado de uma subtarefa é entregue a quem a invocou | 2026-11-29 |
 | [0023](0023-fila-de-subtarefas.md) | Subtarefas acima do limite esperam na fila | 2026-11-30 |
 | [0024](0024-quadro-plano-trabalho-e-execucoes.md) | O quadro tem Plano, Trabalho e Execuções | 2026-11-30 |
+| [0025](0025-workspaces-agrupam-projetos.md) | Workspaces agrupam projetos, e a tarefa pertence à pasta de origem | 2026-12-01 |

@@ -29,10 +29,11 @@ import { Input } from "@ui-sdk/react/input";
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from "@ui-sdk/react/password-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import type { Project, Service, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
+import type { Project, Service, ServiceDraft, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
 import { cx } from "@/lib/cx";
 import { looksLikeEnvList, parseEnvList } from "@/lib/env-paste";
 import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateService } from "@/lib/services";
+import { ServiceAssistant } from "./ServiceAssistant";
 
 interface EnvRow {
   key: number;
@@ -294,6 +295,18 @@ export function ServiceDialog({
     if (hasAdvanced(next)) setAdvancedOpen(true);
   };
   const applySuggestion = (s: ServiceSuggestion) => apply(draftOf(s, draft.projectId), s);
+  // O rascunho da IA foi pedido e aplicado de propósito: troca tudo, inclusive o que o usuário editou.
+  const applyAssist = ({ input }: ServiceDraft) => {
+    const next = draftOf(input, draft.projectId);
+    setDraft(next);
+    setEdited(new Set());
+    setPicked(null);
+    if (hasAdvanced(next)) setAdvancedOpen(true);
+  };
+  const currentInput = (() => {
+    const input = serviceInput(draft);
+    return typeof input === "string" ? null : input;
+  })();
   const changeProject = (projectId: string) => {
     if (projectId === draft.projectId) return;
     const next = draftOf(null, projectId);
@@ -363,10 +376,14 @@ export function ServiceDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="modal-lg h-[min(49rem,calc(100dvh-2rem))] max-w-[48rem] gap-0 overflow-clip p-0">
+      <DialogContent className={cx(
+        "modal-lg h-[min(49rem,calc(100dvh-2rem))] max-w-[48rem] gap-0 overflow-clip p-0",
+        // A IA fica numa coluna grudada à direita do formulário; em tela estreita, embaixo dele.
+        draft.projectId && "grid grid-rows-[minmax(0,1fr)_auto] lg:w-[min(72rem,calc(100vw-2rem))] lg:max-w-[72rem] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1",
+      )}>
         <form
           noValidate
-          className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
+          className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -636,6 +653,10 @@ export function ServiceDialog({
             </Button>
           </footer>
         </form>
+        {draft.projectId && (
+          <ServiceAssistant key={draft.projectId} projectId={draft.projectId} current={currentInput} onApply={applyAssist}
+            className="border-line bg-muted/30 max-h-[45dvh] border-t lg:max-h-none lg:border-s lg:border-t-0" />
+        )}
       </DialogContent>
     </Dialog>
   );

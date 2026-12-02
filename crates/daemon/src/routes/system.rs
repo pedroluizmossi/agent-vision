@@ -110,6 +110,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
+        "work_watch_secs": s.work_watch.status().interval_secs,
         "live_narration": s.narrator.system_settings(&s.manager).await,
         "journal": s.summarizer.system_settings(&s.manager).await,
         "benchmarks": s.benchmarks.system_info(&s.manager).await,

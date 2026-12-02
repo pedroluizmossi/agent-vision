@@ -166,6 +166,8 @@ export type UserSettings = {
   notifySubtasks: boolean;
   /** Fim de um job em segundo plano (resumo, panorama, benchmarks...), concluído ou com falha. */
   notifyJobs: boolean;
+  /** Mudanças que a vigia do daemon viu nos work items (comentário, estado, menção...). */
+  notifyWorkItems: boolean;
   notifyChannel: NotifyChannel;
   notifySound: boolean;
   /** Avisa quando uma tarefa rodando passa deste custo, em dólares. `null`: desligado. */
@@ -289,6 +291,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifyReview: true,
   notifySubtasks: false,
   notifyJobs: true,
+  notifyWorkItems: true,
   notifyChannel: "both",
   notifySound: false,
   costAlertUsd: null,
@@ -411,6 +414,7 @@ export function loadUserSettings(): UserSettings {
     notifyReview: bool(values.notifyReview, d.notifyReview),
     notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
     notifyJobs: bool(values.notifyJobs, d.notifyJobs),
+    notifyWorkItems: bool(values.notifyWorkItems, d.notifyWorkItems),
     notifyChannel: oneOf(NOTIFY_CHANNELS, values.notifyChannel, d.notifyChannel),
     notifySound: bool(values.notifySound, d.notifySound),
     costAlertUsd:

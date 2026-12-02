@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
@@ -25,6 +25,7 @@ import { workItemQuery } from "@/lib/daemon";
 import { bytes, count, dateTime, localDay } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { itemNumber } from "@/lib/work-item-sources";
+import { unseenItems, useMarkWorkItemSeen, useWorkWatch } from "@/lib/work-watch";
 import type { ItemSource } from "@/lib/work-items";
 import { WorkItemMarkdown } from "../WorkItemMarkdown";
 import { ProviderIcon, delegateWorkItem, workItemNumber } from "../WorkItems";
@@ -51,6 +52,13 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
   const { t } = useTranslation();
   const item = useQuery(workItemQuery(projectId, provider, id));
   const data = item.data;
+  // Abrir o item apaga o ponto de novo dele.
+  const watch = useWorkWatch();
+  const unseen = unseenItems(watch.data, provider).has(id);
+  const { mutate: markSeen } = useMarkWorkItemSeen();
+  useEffect(() => {
+    if (unseen) markSeen({ provider, id });
+  }, [unseen, provider, id, markSeen]);
   const runs = useItemRuns(projectId, source, id);
   const { summary } = runs;
   const images = { projectId, provider, id };
@@ -71,13 +79,16 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
           </Button>
         </div>
       )}
-      {item.isError ? (
+      {item.isError && !data ? (
         <p role="alert" className="text-failed text-sm">{item.error.message}</p>
       ) : !data ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workItems.loading")}</p>
       ) : (
         <>
           <header className={cx("flex flex-col gap-2", beside && "pe-10")}>
+            {item.isError && (
+              <p role="alert" className="text-failed text-xs">{t("workWatch.staleItem", { error: item.error.message })}</p>
+            )}
             <span className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               <ProviderIcon provider={data.provider} className="size-3.5" />
               <WorkItemKind kind={data.kind} />

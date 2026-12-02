@@ -27,7 +27,8 @@
 //!   usuário revisa o comando inteiro no diálogo antes de salvar. O comando de uma sugestão é sempre
 //!   montado pelo perfil a partir de formas conhecidas (`./mvnw spring-boot:run`...); texto lido de
 //!   arquivo só entra depois de passar por um conjunto de caracteres restrito, e nunca como comando.
-//!   Campos com tamanho limitado ([`MAX_NAME`], [`MAX_COMMAND`]).
+//!   Campos com tamanho limitado ([`MAX_NAME`], [`MAX_COMMAND`]). O rascunho do "Configurar com IA" é outra
+//!   fonte, com as próprias regras (`crate::service_assist`): esta regra vale para os perfis.
 //! - **Saúde só local:** [`local_health_url`] aceita `http(s)://` com host `localhost`, `127.0.0.1` ou
 //!   `[::1]`, sem usuário nem senha. O core valida ao salvar; o daemon valida de novo antes de cada
 //!   consulta (e é ele quem faz a requisição: o core não tem rede).

@@ -12,6 +12,7 @@ import { workItemQuery } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { commonPrefix, filterList, groupList, parseTags, shortTitle, type ListFilters, type ListGroup } from "@/lib/work-item-list";
 import type { SourceTasksSummary, WorkItemsView } from "@/lib/work-items";
+import { unseenItems, useWorkWatch } from "@/lib/work-watch";
 import { delegateWorkItem } from "../WorkItems";
 import { WorkItemRow } from "./WorkItemRow";
 
@@ -45,6 +46,7 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
   const nav = useRef<HTMLElement>(null);
   const [delegating, setDelegating] = useState<string | null>(null);
   const blocked = parseTags(settings.workItemBlockedTags);
+  const fresh = unseenItems(useWorkWatch().data, provider, projectId);
   // Da lista inteira, para o título não mudar de tamanho ao filtrar.
   const common = commonPrefix(items.map((item) => item.title));
   const shown = filterList(items, filters);
@@ -136,6 +138,7 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
                     selected={selected === item.id}
                     compact={compact}
                     delegating={delegating === item.id}
+                    fresh={fresh.has(item.id)}
                     onOpen={() => onOpen(item.id)}
                     onDelegate={() => void delegate(item.id)}
                   />

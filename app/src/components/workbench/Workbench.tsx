@@ -8,6 +8,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/lib/cx";
 import { useTaskCounts } from "@/lib/daemon";
 import { layoutStorage } from "@/lib/layout";
+import { unseenCount, useWorkWatch } from "@/lib/work-watch";
 import {
   TOOL_WINDOWS,
   isVisible,
@@ -95,11 +96,15 @@ function Frame({ id, floating = false, maximized = false, children }: {
   );
 }
 
-/** Quantas tarefas esperam uma decisão, no botão da Revisão; 0 nos outros. */
+/** Quantas tarefas esperam uma decisão, no botão da Revisão; quantos itens mudaram, no dos Work items; 0 nos outros. */
 function usePending(id: string) {
   const counts = useTaskCounts().data;
+  const watch = useWorkWatch(id === "workItems").data;
+  if (id === "workItems") return unseenCount(watch);
   return id === "review" ? (counts?.review ?? 0) + (counts?.blocked ?? 0) : 0;
 }
+
+const PENDING_LABEL: Record<string, string> = { review: "reviewQueue.pending", workItems: "workWatch.freshCount" };
 
 function StripeButton({ id, layout }: { id: string; layout: Layout }) {
   const { t } = useTranslation();
@@ -107,7 +112,7 @@ function StripeButton({ id, layout }: { id: string; layout: Layout }) {
   const keys = useActionKeysLabel(ui?.action ?? "");
   const pending = usePending(id);
   if (!ui) return null;
-  const label = pending > 0 ? `${t(ui.label)}: ${t("reviewQueue.pending", { count: pending })}` : t(ui.label);
+  const label = pending > 0 ? `${t(ui.label)}: ${t(PENDING_LABEL[id] ?? "reviewQueue.pending", { count: pending })}` : t(ui.label);
   const visible = isVisible(layout, id);
   return (
     <Button

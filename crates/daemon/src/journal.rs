@@ -33,7 +33,7 @@ use av_core::journal::{
 };
 use av_core::jobs::{JobHandle, JobSpec};
 use av_core::model::{AgentKind, Project};
-use av_core::{EventKind, Manager, ManagerError};
+use av_core::{Manager, ManagerError};
 use axum::Json;
 use axum::extract::{Path as AxPath, Query, State};
 use axum::http::StatusCode;
@@ -508,71 +508,14 @@ impl Summarizer {
         }
     }
 
-    /// Roda a CLI pelo adapter dela: só leitura, sem orquestração, numa pasta de dados vazia.
+    /// Roda a CLI pelo adapter dela ([`crate::agent_cli`]): só leitura, sem orquestração, numa pasta de dados vazia.
     #[allow(clippy::too_many_arguments)]
     async fn run_cli(&self, manager: &Manager, agent: AgentKind, model: Option<&str>, effort: Option<&str>, system: &str, user: &str, timeout: Duration) -> anyhow::Result<Reply> {
-        let program = manager.resolve_binary(agent).ok_or_else(|| anyhow::anyhow!("`{}` não foi encontrado no PATH do daemon", agent.binary()))?;
         let dir = manager.journal_cli_dir();
         std::fs::create_dir_all(&dir)?;
         let prompt = format!("{system}\n\n{user}");
-        let spec: av_core::TaskSpec = serde_json::from_value(json!({
-            "agent": agent, "prompt": prompt, "cwd": dir.display().to_string(), "autonomy": "read_only", "model": model,
-            "effort": effort,
-        }))?;
-        let invocation = av_core::adapters::build_invocation(&spec, program, &av_core::adapters::Turn::first(&spec));
-        let mut command = tokio::process::Command::new(&invocation.program);
-        command
-            .args(&invocation.args)
-            .envs(invocation.env.iter().cloned())
-            .env(av_core::adapters::TASK_ENV, "1")
-            .current_dir(&dir)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        #[cfg(unix)]
-        command.process_group(0);
-        let mut child = command.spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            use tokio::io::AsyncWriteExt;
-            stdin.write_all(invocation.stdin.as_bytes()).await?;
-        }
-        let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("sem saída da CLI"))?;
-        let read = async {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(stdout).lines();
-            let mut state = av_core::adapters::ParseState::default();
-            let (mut text, mut last_message, mut cost_usd, mut tokens, mut error) = (None, None, None, None::<av_core::TokenUsage>, None);
-            while let Some(line) = lines.next_line().await? {
-                for event in av_core::adapters::parse_line(agent, &line, &mut state) {
-                    match event {
-                        EventKind::Message { text } => last_message = Some(text),
-                        EventKind::Result { text: result, is_error, cost_usd: cost, tokens: used, .. } => {
-                            if is_error {
-                                error = result.clone().or(Some("a CLI terminou com erro".into()));
-                            }
-                            text = result.or(text);
-                            cost_usd = cost.or(cost_usd);
-                            tokens = used.or(tokens);
-                        }
-                        EventKind::Error { message } => error = Some(message),
-                        _ => {}
-                    }
-                }
-            }
-            anyhow::Ok((text.or(last_message), cost_usd, tokens, error))
-        };
-        let outcome = tokio::time::timeout(timeout, read).await;
-        if outcome.is_err() {
-            av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
-            anyhow::bail!("a CLI do resumo passou de {}s", timeout.as_secs());
-        }
-        let (text, cost_usd, tokens, error) = outcome.expect("checado acima")?;
-        let _ = child.wait().await;
-        if let Some(error) = error.filter(|_| text.is_none()) {
-            anyhow::bail!("a CLI do resumo falhou: {}", journal::clip(&error, 300));
-        }
-        let text = text.filter(|t| !t.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("a CLI do resumo não respondeu"))?;
+        let ask = crate::agent_cli::Ask { agent, model, effort, cwd: &dir, prompt: &prompt, timeout, what: "a CLI do resumo" };
+        let crate::agent_cli::CliReply { text, cost_usd, tokens } = crate::agent_cli::ask(manager, ask, || false).await?;
         // Custo que a CLI informou; sem ele, o do preço do modelo escolhido, se conhecido.
         let spend = match cost_usd {
             Some(cost) => Spend { cost_usd: Some(cost), estimated: false, tokens_in: tokens.map(|t| t.input), tokens_out: tokens.map(|t| t.output) },

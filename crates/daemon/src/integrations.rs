@@ -288,8 +288,11 @@ pub(crate) async fn set_work_item_state(
         Ok(context) => context,
         Err(response) => return *response,
     };
-    match s.integrations.set_state(project, body.provider, &settings, &item, &body.state).await {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
+    match s.integrations.set_state(project, body.provider.clone(), &settings, &item, &body.state).await {
+        Ok(()) => {
+            s.work_watch.note_state(&body.provider, &item, body.state.trim());
+            Json(json!({ "ok": true })).into_response()
+        }
         Err(e) => integration_error(e),
     }
 }
@@ -384,6 +387,7 @@ pub(crate) async fn comment_on_source(
     };
     match s.integrations.comment(project, source.provider.clone(), &settings, &source.id, &body.body).await {
         Ok(()) => {
+            s.work_watch.note_comment(&source.provider, &source.id);
             // O comentário já saiu: falhar ao registrar não pode virar um erro que convide a publicar de novo.
             let item = source.clone();
             if let Err(e) = blocking(&s.manager, move |m| m.mark_commented(id, &item)).await {

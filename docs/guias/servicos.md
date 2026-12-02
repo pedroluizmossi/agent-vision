@@ -256,6 +256,7 @@ O cabeçalho e os botões de salvar e cancelar ficam à vista ao rolar.
   houver). A primeira já vem aplicada, com a indicação de onde veio; escolher outra repreenche só o que
   você não editou, e trocar de projeto recarrega as sugestões. Sem sugestão, o nome do projeto vem como
   nome.
+- **Configurar com IA**, numa coluna à direita do formulário (embaixo dele em tela estreita), pede a um agent que proponha o serviço (veja [abaixo](#configurar-com-ia)).
 - Nada é salvo nem executado sem o **Salvar**. O aviso de campo obrigatório só aparece depois de tentar
   salvar e diz qual falta.
 - Nas variáveis, os valores ficam mascarados (o olho de cada linha mostra).
@@ -264,6 +265,24 @@ O cabeçalho e os botões de salvar e cancelar ficam à vista ao rolar.
   nome repetido substitui. Numa linha só, o `;` só separa antes de um nome em MAIÚSCULAS seguido de `=`
   (uma URL JDBC como `jdbc:sqlserver://h:1433;databaseName=x` fica inteira); com quebras de linha, só elas
   separam. Colar uma lista no nome de uma variável faz o mesmo.
+
+### Configurar com IA
+
+Quando as sugestões não bastam (um JDK que não foi achado, um projeto sem perfil, um comando que não sobe), o
+diálogo pede a um agent que leia o projeto e proponha o serviço. Escolha o agent, o modelo e o esforço como no
+Delegar e clique em **Pedir à IA**.
+
+- O pedido vira um [job](app/atividade.md) do daemon, não uma tarefa: não entra no quadro nem no histórico e
+  aparece na janela **Atividade**, onde dá para cancelar. Custa do plano ou dos créditos da API, e o custo aparece
+  quando a CLI informa.
+- O agent roda **só leitura**, na pasta do projeto e sem as ferramentas do agent-vision. Ele recebe o que o
+  formulário já tem, as sugestões dos perfis com os avisos e os JDKs instalados na máquina (a pasta de cada um,
+  para pôr no `JAVA_HOME`).
+- A proposta aparece com o comando inteiro, as variáveis e os motivos. **Preencher o formulário** troca todos os
+  campos, inclusive o que você editou; depois disso, você revisa e salva como sempre.
+- O comando foi escrito a partir dos arquivos do projeto, que podem ter sido mexidos por agents ou por
+  terceiros. Revise o comando antes de salvar. O daemon recusa o que um serviço salvo também recusaria (pasta
+  fora do projeto, nome de variável inválido, saúde fora do host local).
 
 ### Log
 

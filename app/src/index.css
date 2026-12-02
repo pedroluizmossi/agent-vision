@@ -7,6 +7,13 @@
 
 @source "../node_modules/streamdown/dist/*.js";
 
+/* O `Resizable` muda esta variável a cada passo do arraste e só o próprio painel a lê. Herdada, recalcularia o
+   estilo de tudo o que está dentro do painel. */
+@property --resizable-panel-size {
+  syntax: "*";
+  inherits: false;
+}
+
 :root {
   --ui-font-sans: "Geist Variable", system-ui, sans-serif;
   --ui-font-mono: "Geist Mono Variable", ui-monospace, monospace;

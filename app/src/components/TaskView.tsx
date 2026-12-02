@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -46,13 +46,12 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
-import { childProgress, deliveryReasonKey, openDeliveries, treeMs } from "@/lib/task-tree";
-import { useNow } from "@/hooks/use-now";
+import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
-import { cost, count, dateTime, duration, shortId, elapsed } from "@/lib/format";
+import { cost, count, dateTime, shortId } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
@@ -62,6 +61,7 @@ import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
+import { TaskDuration, TreeDuration } from "./LiveTime";
 import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
@@ -101,7 +101,6 @@ const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms"
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
-  const now = useNow();
   const navigate = useNavigate();
   const chat = useTaskChat(task, events);
   const cancel = useCancelTask();
@@ -146,7 +145,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
-  const treeDuration = treeMs([task, ...below], now);
+  const branch = [task, ...below];
   const costMode = useCostDisplay();
   const treeCost = below.reduce((sum, other) => sum + (taskCost(other, costMode) ?? 0), taskCost(task, costMode) ?? 0);
   const shownCost = costText(taskParts(task), costMode);
@@ -450,8 +449,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 wide
               />
               <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
-              <Meta label={t("task.duration")} value={duration(task, now)} />
-              {below.length > 0 && treeDuration != null && <Meta label={t("task.treeDuration")} value={elapsed(treeDuration)} />}
+              <Meta label={t("task.duration")} value={<TaskDuration task={task} />} />
+              {below.length > 0 && branch.some((other) => other.started_at) && <Meta label={t("task.treeDuration")} value={<TreeDuration tasks={branch} />} />}
               {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText! : shownCost} />}
               {/* Com gasto e equivalente em API juntos no custo, mostra as duas partes. */}
               {split && <Meta label={t("task.spent")} value={spentText!} />}
@@ -651,7 +650,7 @@ function Meta({
   brand,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   mono?: boolean;
   wide?: boolean;
   brand?: Brand;
@@ -659,7 +658,7 @@ function Meta({
   return (
     <div className={cx("min-w-0", wide && "col-span-2 sm:max-w-md")}>
       <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className={cx("mt-0.5 truncate tabular-nums", mono && "font-mono text-xs leading-5")} title={value}>
+      <dd className={cx("mt-0.5 truncate tabular-nums", mono && "font-mono text-xs leading-5")} title={typeof value === "string" ? value : undefined}>
         {brand && <BrandDot brand={brand} className="mr-1.5 align-middle" />}
         {value}
       </dd>

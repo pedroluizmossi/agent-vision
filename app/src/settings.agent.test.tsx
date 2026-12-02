@@ -579,6 +579,9 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   const subtasks = "Avisar também de subtarefas delegadas por outros agents";
   const jobs = "Avisar quando um job em segundo plano terminar";
   expect(toggle(jobs).getAttribute("aria-checked")).toBe("true");
+  const workItems = "Avisar quando um work item mudar";
+  expect(toggle(workItems).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toggle(workItems));
   expect(box("Termina").getAttribute("aria-checked")).toBe("true");
   expect(box("É cancelada").getAttribute("aria-checked")).toBe("false");
   expect(toggle(subtasks).getAttribute("aria-checked")).toBe("false");
@@ -605,6 +608,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
     notifyReview: true,
     notifySubtasks: true,
     notifyJobs: false,
+    notifyWorkItems: false,
     notifyChannel: "app",
     notifySound: true,
     costAlertUsd: 2.5,
@@ -616,6 +620,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   expect(box("Termina").hasAttribute("data-disabled")).toBe(true);
   expect(toggle(subtasks).hasAttribute("data-disabled")).toBe(true);
   expect(toggle(jobs).hasAttribute("data-disabled")).toBe(true);
+  expect(toggle(workItems).hasAttribute("data-disabled")).toBe(true);
 });
 
 test("contagem no título da janela segue a preferência", async () => {

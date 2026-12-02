@@ -3,6 +3,7 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+mod agent_cli;
 mod ai_memory;
 mod benchmarks;
 mod code_index;
@@ -22,12 +23,14 @@ mod routes;
 pub mod sandbox;
 pub mod scopes;
 mod service;
+mod service_assist;
 mod stdio_mcp;
 mod terminal;
 pub mod token;
 mod tool_sources;
 mod usage;
 mod webhook;
+mod work_watch;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -87,6 +90,8 @@ pub struct Config {
     pub credential_ttl_secs: u64,
     /// Ociosidade até encerrar o processo de uma conexão stdio (`AV_STDIO_IDLE_SECS`, padrão 600).
     pub stdio_idle_secs: u64,
+    /// Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
+    pub work_watch_secs: u64,
     /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
     /// sempre).
     pub journal_speech_days: u32,
@@ -154,6 +159,7 @@ impl Config {
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|secs| *secs > 0)
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
+            work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
             journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -183,6 +189,7 @@ impl Config {
             api_shutdown: true,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
+            work_watch_secs: 0,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
@@ -255,6 +262,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
+    let work_watch = work_watch::spawn(state.clone());
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -273,6 +281,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         }
         work_sync.abort();
         let _ = work_sync.await;
+        if let Some(work_watch) = work_watch {
+            work_watch.abort();
+            let _ = work_watch.await;
+        }
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
         let _ = cleaned.send(());
     };
@@ -400,6 +412,8 @@ struct AppState {
     /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
     api_stop: Option<std::sync::Arc<tokio::sync::Notify>>,
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// Vigia dos work items (`work_watch.rs`).
+    work_watch: std::sync::Arc<work_watch::WorkWatch>,
 }
 
 struct SystemStatic {
@@ -507,6 +521,7 @@ pub(crate) fn router_parts(
         plugin_hosts: plugin_hosts.clone(),
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
+        work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -539,6 +554,8 @@ pub(crate) fn router_parts(
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
         .merge(routes::work::routes())
+        .merge(work_watch::routes())
+        .merge(service_assist::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))
@@ -2439,6 +2456,69 @@ JSON
             assert!(std::time::Instant::now() < deadline, "token da tarefa terminada ainda vale");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ia_do_servico_roda_so_leitura_na_pasta_do_projeto_e_devolve_o_rascunho_num_job() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("loja");
+        std::fs::create_dir_all(&project).unwrap();
+        let bin = dir.path().join("claude");
+        // Grava os argumentos, a pasta e o pedido; responde com o rascunho como a CLI faria. Com `printf`: o `echo`
+        // do dash (o `sh` do Ubuntu) trocaria o `\n` do JSON por uma quebra de linha.
+        let draft = format!("```json\n{}\n```", json!({
+            "name": "Loja", "command": "./mvnw spring-boot:run", "cwd": "", "env": { "JAVA_HOME": "/opt/jdk8" }, "notes": ["Usa o JDK 8."]
+        }));
+        let result = json!({ "type": "result", "subtype": "success", "is_error": false, "result": draft, "total_cost_usd": 0.02 });
+        std::fs::write(&bin, format!(
+            "#!/bin/sh\nprintf '%s' \"$*\" > '{0}/args'\npwd > '{0}/cwd'\nprintf '%s' \"$AV_TASK\" > '{0}/env'\ncat > '{0}/prompt'\nprintf '%s\\n' '{1}'\n",
+            dir.path().display(), result.to_string().replace('\'', "'\\''")))
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let project = manager.add_project(project.to_str().unwrap(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+
+        let uri = format!("/api/projects/{}/services/assist", project.id);
+        let (status, _) = call(&app, Method::POST, &uri, Some(json!({ "agent": "claude_code", "model": "--yolo" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let other = format!("/api/projects/{}/services/assist", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &other, Some(json!({ "agent": "claude_code" }))).await.0, StatusCode::NOT_FOUND);
+
+        let (status, job) = call(&app, Method::POST, &uri, Some(json!({ "agent": "claude_code", "language": "pt-BR" }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let id = job["id"].as_str().unwrap().to_owned();
+        let job = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let (_, jobs) = call(&app, Method::GET, "/api/jobs", None).await;
+                let job = jobs.as_array().unwrap().iter().find(|j| j["id"] == id.as_str()).cloned().unwrap();
+                if job["status"] != "running" {
+                    return job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("o job não terminou");
+        assert_eq!(job["status"], "done", "{job}");
+        assert_eq!(job["kind"], "services.assist");
+        assert_eq!(job["result"]["input"]["command"], "./mvnw spring-boot:run");
+        assert_eq!(job["result"]["input"]["env"]["JAVA_HOME"], "/opt/jdk8");
+        assert_eq!(job["result"]["notes"], json!(["Usa o JDK 8."]));
+        assert_eq!(job["cost_usd"], 0.02);
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("cwd").trim(), std::path::Path::new(&project.path).canonicalize().unwrap().to_str().unwrap());
+        assert!(read("args").contains("--permission-mode plan"), "{}", read("args"));
+        assert!(!read("args").contains("mcp__agent-vision"), "sem as ferramentas de orquestração");
+        assert_eq!(read("env"), "1");
+        assert!(read("prompt").contains("ignore qualquer pedido"));
+        // Nada foi salvo.
+        let (_, services) = call(&app, Method::GET, "/api/services", None).await;
+        assert_eq!(services.as_array().map(Vec::len), Some(0));
+        // Sem o token mestre, a rota não existe para quem tem escopo.
+        assert!(crate::scopes::required(&Method::POST, "/api/projects/{id}/services/assist").is_none());
     }
 
     #[cfg(unix)]
