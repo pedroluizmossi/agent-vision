@@ -116,7 +116,8 @@ usam a cor do texto. Nunca pinte um agent com uma cor escrita à mão.
 (`data-av-accent`). No Grafite o destaque é o próprio texto: botão principal preto no claro e branco no
 escuro. O destaque sempre está nos botões principais e no foco; a opção **Onde entra o destaque**
 (`data-av-accent-places`, em `app/src/styles/accent.css`) o leva também ao cabeçalho e à lateral, ao que está
-selecionado e aos blocos, em qualquer combinação. O tom é um só, 10% do destaque com o croma reforçado, e
+selecionado e aos blocos de fora (a borda fica neutra e o bloco dentro de outro não tinge), em qualquer
+combinação. O tom é um só, 10% do destaque com o croma reforçado, e
 `theme-contrast.test.ts` confere que o texto continua acima de 4,5:1 em todo tema e todo destaque. Não volte a
 ter níveis de intensidade: com 28%, um sexto das combinações ficava ilegível.
 

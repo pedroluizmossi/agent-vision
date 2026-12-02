@@ -88,6 +88,25 @@
   100% { transform: none; }
 }
 
+/* O escolhido do segmentado fica na placa amarela, e o texto dele (a contagem ao lado do nome também) na cor da
+   placa. A placa já é a marca da seleção no Metrô: fica na camada utilities, com o seletor mais longo, para vencer
+   o tom da opção "Seleção" (`accent.css`), que deixaria o texto escuro sobre um fundo escuro. */
+@layer utilities {
+  :root[data-av-preset="metro"] [data-slot="segmented-control"] {
+    & [data-slot="segmented-control-indicator"] {
+      border-color: transparent;
+      background: var(--av-mt-sign);
+    }
+
+    & [data-slot="segmented-control-item"][data-checked] {
+      &,
+      & * {
+        color: var(--av-mt-sign-foreground);
+      }
+    }
+  }
+}
+
 @layer components {
   :root[data-av-preset="metro"] {
     /* Placa: título pesado e apertado. */
@@ -104,20 +123,6 @@
       background-size: 100% 3px;
       background-position: bottom;
       background-repeat: no-repeat;
-    }
-
-    /* O escolhido fica na placa amarela. */
-    & [data-slot="segmented-control-indicator"] {
-      border-color: transparent;
-      background: var(--av-mt-sign);
-    }
-
-    /* Tudo o que é texto dentro da placa (a contagem ao lado do nome também) usa a cor da placa. */
-    & [data-slot="segmented-control-item"][data-checked] {
-      &,
-      & * {
-        color: var(--av-mt-sign-foreground);
-      }
     }
 
     & [data-slot="tabs-tab"][data-selected] {
