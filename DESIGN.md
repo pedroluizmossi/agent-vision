@@ -61,7 +61,7 @@ mesmo tempo, o que cada um está fazendo, quanto custa e o que mudou no código.
   falhou, concluída) ou a marca de um agent. O resto fica neutro para isso aparecer.
 - **Ferramenta de trabalho, não vitrine.** Parece uma IDE: janelas de ferramentas em volta da tela
   atual, atalhos para tudo, terminal e editor dentro do app. Nada de heróis, ilustrações ou gradientes
-  decorativos (os temas Vidro, Anime e Pixel são a exceção escolhida pelo usuário, e ficam no tema).
+  decorativos (os temas Vidro, Anime, Pixel, Estúdio e Metrô são a exceção escolhida pelo usuário, e ficam no tema).
 - **Do usuário.** Tema, modo, destaque, cantos, densidade, fonte e movimento são configuráveis. Um
   componente nunca fixa uma dessas escolhas.
 
@@ -69,7 +69,7 @@ mesmo tempo, o que cada um está fazendo, quanto custa e o que mudou no código.
 
 Todas as cores são variáveis CSS em `app/src/index.css`, em `oklch()` dentro de `light-dark()`: o mesmo
 token serve aos dois modos. O Tailwind recebe os tokens pelo `@theme inline`. **Use sempre a classe do
-token, nunca uma cor fixa** (`#hex`, `text-blue-500`, `bg-white`): ela quebra os 15 temas e o alto
+token, nunca uma cor fixa** (`#hex`, `text-blue-500`, `bg-white`): ela quebra os 17 temas e o alto
 contraste.
 
 ### Neutros (mudam com o tema)
@@ -114,8 +114,19 @@ usam a cor do texto. Nunca pinte um agent com uma cor escrita à mão.
 
 `--ui-primary` vem do tema (`--av-preset-primary`) ou da **Cor de destaque** escolhida
 (`data-av-accent`). No Grafite o destaque é o próprio texto: botão principal preto no claro e branco no
-escuro. A opção **Tingir os blocos** (`data-av-accent-blocks`) mistura o destaque no fundo e na borda dos
-blocos, mantendo a luminosidade (e o contraste) do tema.
+escuro. O destaque sempre está nos botões principais e no foco; a opção **Onde entra o destaque**
+(`data-av-accent-places`, em `app/src/styles/accent.css`) o leva também ao cabeçalho e à lateral, ao que está
+selecionado e aos blocos, em qualquer combinação. O tom é um só, 10% do destaque com o croma reforçado, e
+`theme-contrast.test.ts` confere que o texto continua acima de 4,5:1 em todo tema e todo destaque. Não volte a
+ter níveis de intensidade: com 28%, um sexto das combinações ficava ilegível.
+
+### Forma das peças
+
+A forma (como botões, campos e blocos são desenhados) é separada da paleta: a opção **Forma das peças**
+(`data-av-shape`, em `app/src/styles/shapes.css`) escolhe Plana, Relevo ou Pixel em qualquer tema, ou deixa a do
+tema. Toda forma é feita de `box-shadow`, para não mudar a altura de nada. As cores vêm do tema que as traz
+(`--av-px-*` no Pixel, `--av-st-*` no Estúdio) e, nos outros, saem da paleta; o teste de contraste confere o
+texto sobre as faces em todo tema. Forma nova entra ali, com as cores tiradas da paleta, e no teste.
 
 ### Temas
 
@@ -132,10 +143,22 @@ atributos de aparência) são postos por `app/public/appearance.js` antes da pri
   acrescenta relevo nos botões, campos rebaixados e cartões que sobem no hover.
 - **Anime**: rosa e índigo, retícula de mangá no cabeçalho e sombra sólida deslocada.
 - **Pixel** (`styles/pixel.css`): console pastel no claro, fliperama no escuro. Contorno de 2px com canto em
-  degrau, botões em relevo que afundam e fonte pixelada (Jersey 10) em títulos e botões, pelo token
-  `--av-font-display`; a preferência **Fonte dos títulos** a desliga. O desenho é todo em `box-shadow`, para não
-  mudar o layout. É o único tema com estados e marcas próprios: todo texto passa de 4,5:1 em todo fundo, e
-  `pixel-theme.test.ts` confere.
+  degrau, botões em relevo que afundam e fonte pixelada (Jersey 10) em títulos e botões. A forma é a "Pixel" de
+  `shapes.css`.
+- **Estúdio** (`styles/studio.css`): rack de áudio, alumínio escovado no claro e metal grafite no escuro.
+  Teclas em relevo que acendem uma faixa quando ligadas (a forma "Relevo"), parafusos nos painéis grandes, estados como LEDs com
+  brilho, medidores em segmentos e números grandes num mostrador de 7 segmentos (DSEG7, só nos algarismos).
+  Títulos de seção em caixa alta com a Barlow Semi Condensed.
+- **Metrô** (`styles/metro.css`): sinalização de transporte, azulejo no claro e túnel no escuro. Títulos e
+  botões na Overpass, faixa com as cores das linhas embaixo do cabeçalho, amarelo de sinalização no que está
+  escolhido, selo redondo de linha no lugar da pasta do projeto e o nome do estado que vira como palheta
+  quando muda.
+- Pixel, Estúdio e Metrô têm estados e marcas próprios: todo texto passa de 4,5:1 em todo fundo, e
+  `theme-contrast.test.ts` confere. A fonte de cada um vem pelos tokens da tipografia (abaixo).
+- **Ganchos de tema**: atributos que os componentes põem para um tema desenhar diferente, sem efeito nos
+  outros. `data-av-figure` (número grande), `data-av-led` (bolinha de cor de um número), `data-status`
+  (`StatusDot`), `data-av-project-mark` com `--av-line` e `data-initial` (`ProjectIcon`) e a classe
+  `av-status-flip` (nome do estado que acabou de mudar, no `StatusBadge`).
 - **Alto contraste**: preto e branco puros, bordas fortes, sem superfície.
 
 Um tema novo define todos os neutros (`--ui-background`, `--ui-foreground`, `--ui-muted`,
@@ -165,6 +188,13 @@ Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois m
 ## Tipografia
 
 - **Geist** para a interface, **Geist Mono** para código, ids, caminhos, comandos e números alinhados.
+- **Títulos e botões** usam `--av-font-display`, e os **números grandes** (`data-av-figure`), `--av-font-figure`.
+  Tudo fica em `app/src/styles/fonts.css`: as fontes que o app traz (Jersey 10, Barlow Semi Condensed, Overpass
+  e o mostrador DSEG7, todas OFL), onde os tokens valem e as preferências **Fonte dos títulos** e **Fonte dos
+  números**, que vencem o tema. Um tema diz a fonte dele em `--av-theme-display` e `--av-theme-figure`. Fonte
+  nova entra ali com as métricas de linha da Geist (`ascent-override`...), para trocar de fonte não mudar a
+  altura de nada, e na lista `TITLE_FONTS`/`FIGURE_FONTS` (`lib/user-settings.ts`). O texto corrido, o código e
+  o terminal não mudam de fonte.
 - Base de 13px (`--ui-font-size` do ui-sdk). A preferência **Tamanho da fonte** escala o `rem` inteiro
   (87,5% ou 112,5%), então use as classes do Tailwind e não `px` fixo.
 - Escala em uso, da mais comum para a mais rara:

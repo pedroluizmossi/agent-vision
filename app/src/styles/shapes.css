@@ -1,0 +1,224 @@
+/* Forma das peças (`data-av-shape`; `SHAPES` em `lib/user-settings.ts`): como botões, campos e blocos são
+   desenhados, separado da paleta do tema. Tudo em `box-shadow`, que não ocupa espaço: trocar de forma não muda a
+   altura de nada.
+
+   - "theme" (ou atributo ausente, antes do app montar): a forma do tema. O Pixel usa a forma "Pixel", o Estúdio
+     a "Relevo", o Vidro 3D a dele (no `index.css`) e os outros a sombra suave de sempre.
+   - "flat": sem sombra nos blocos e sem relevo nenhum.
+   - "relief": teclas em relevo que afundam no clique e acendem uma faixa quando ligadas, campos rebaixados.
+   - "pixel": contorno de 2px com canto em degrau, blocos com base marcada, botões em relevo.
+
+   As cores vêm do tema que as traz (`--av-px-*` do Pixel, `--av-st-*` do Estúdio); em qualquer outro tema, saem
+   da paleta dele (texto, fundo, muted, borda). `lib/theme-contrast.test.ts` confere o texto sobre as faces.
+
+   Seletores: `:not([data-av-shape]:not([data-av-shape="theme"]))` é "a forma está em Do tema, ou ainda não foi
+   posta". As regras ficam na camada components: os botões fantasma (`border-transparent bg-transparent
+   shadow-none`) e qualquer `bg-*` ou `shadow-*` de um componente continuam valendo. */
+
+/* Plana. `:root:root` dobra a especificidade para vencer a sombra dos blocos que cada tema define, e que vem
+   depois deste arquivo no index.css. */
+:root:root[data-av-shape="flat"] {
+  --av-card-shadow: none;
+  --av-surface-sheen: none;
+}
+
+/* Pixel. */
+:root:is([data-av-shape="pixel"], [data-av-preset="pixel"]:not([data-av-shape]:not([data-av-shape="theme"]))) {
+  --av-sh-ink: var(--av-px-ink, color-mix(in oklch, var(--ui-foreground) 70%, var(--ui-background)));
+  --av-sh-depth: var(--av-px-depth, color-mix(in oklch, var(--ui-foreground) 18%, var(--ui-background)));
+  --av-sh-face: var(--av-px-button, var(--ui-muted));
+  --av-sh-face-hover: var(--av-px-button-hover, color-mix(in oklch, var(--ui-muted), var(--ui-foreground) 6%));
+  --av-sh-shine: var(--av-px-shine, light-dark(oklch(1 0 0 / 0.85), oklch(1 0 0 / 0.16)));
+  --av-sh-shade: var(--av-px-shade, light-dark(oklch(0.25 0.02 265 / 0.2), oklch(0 0 0 / 0.38)));
+
+  /* O contorno são quatro cópias da caixa deslocadas 2px: os cantos ficam vazios e viram o degrau. */
+  --av-sh-outline:
+    0 -2px 0 var(--av-sh-ink), 0 2px 0 var(--av-sh-ink), -2px 0 0 var(--av-sh-ink), 2px 0 0 var(--av-sh-ink);
+  --av-sh-raised: var(--av-sh-outline), inset 0 2px 0 var(--av-sh-shine), inset 0 -3px 0 var(--av-sh-shade);
+  --av-sh-pressed: var(--av-sh-outline), inset 0 3px 0 var(--av-sh-shade);
+  --av-sh-sunken: inset 0 2px 0 var(--av-sh-shade);
+  --av-card-shadow: var(--av-sh-outline), 0 5px 0 var(--av-sh-depth);
+  --av-surface-sheen: none;
+  --ui-shadow: var(--av-sh-outline), 4px 6px 0 var(--av-sh-shade);
+}
+
+/* Relevo. A face da tecla fica um tom acima do bloco: mais branca no claro, mais clara no escuro. */
+:root:is([data-av-shape="relief"], [data-av-preset="studio"]:not([data-av-shape]:not([data-av-shape="theme"]))) {
+  --av-sh-face: var(--av-st-key, color-mix(in oklch, var(--av-surface, var(--ui-background)) 93%, light-dark(white, var(--ui-foreground))));
+  --av-sh-face-hover: var(--av-st-key-hover, color-mix(in oklch, var(--av-surface, var(--ui-background)) 86%, light-dark(white, var(--ui-foreground))));
+  --av-sh-edge: var(--av-st-edge, color-mix(in oklch, var(--ui-border) 55%, light-dark(oklch(0.45 0.01 265), black)));
+  --av-sh-shine: var(--av-st-shine, light-dark(oklch(1 0 0 / 0.9), oklch(1 0 0 / 0.1)));
+  --av-sh-shade: var(--av-st-shade, light-dark(oklch(0.2 0.01 250 / 0.2), oklch(0 0 0 / 0.5)));
+
+  --av-sh-raised: 0 0 0 1px var(--av-sh-edge), inset 0 1px 0 var(--av-sh-shine), 0 2px 0 var(--av-sh-edge);
+  --av-sh-pressed: 0 0 0 1px var(--av-sh-edge), inset 0 2px 3px var(--av-sh-shade);
+  --av-sh-sunken: inset 0 1px 2px var(--av-sh-shade);
+  --av-card-shadow: inset 0 1px 0 var(--av-sh-shine), 0 1px 0 var(--av-sh-edge), 0 2px 6px -2px var(--av-sh-shade);
+  --av-surface-sheen: none;
+  --ui-shadow: 0 0 0 1px var(--av-sh-edge), 0 12px 32px -8px var(--av-sh-shade);
+}
+
+@layer components {
+  /* O que as duas formas com relevo têm em comum: botões e gatilhos saltados, que afundam no clique; campos
+     rebaixados; o que flutua com a sombra da forma. */
+  :root:is(
+      [data-av-shape="pixel"],
+      [data-av-shape="relief"],
+      :is([data-av-preset="pixel"], [data-av-preset="studio"]):not([data-av-shape]:not([data-av-shape="theme"]))
+    ) {
+    & :is(
+        [data-slot="button"],
+        [data-slot="toggle"],
+        [data-slot="dialog-trigger"],
+        [data-slot="dialog-close"],
+        [data-slot="alert-dialog-trigger"],
+        [data-slot="alert-dialog-close"],
+        [data-slot="drawer-trigger"],
+        [data-slot="drawer-close"],
+        [data-slot="popover-trigger"],
+        [data-slot="popover-close"],
+        [data-slot="tooltip-trigger"],
+        [data-slot="menu-trigger"],
+        [data-slot="select-trigger"],
+        [data-slot="date-picker-trigger"],
+        [data-slot="file-input-trigger"]
+      ):not([data-slot$="-content"] [data-slot="menu-trigger"]) {
+      box-shadow: var(--av-sh-raised);
+
+      /* Quem faz a borda é a sombra; a de 1px fica só para o estado inválido. */
+      &:not([data-variant="solid"], [data-invalid]) {
+        border-color: transparent;
+      }
+
+      &:not([data-variant="solid"], [data-variant="destructive"]) {
+        background-color: var(--av-sh-face);
+
+        &:hover:not([data-disabled], :disabled) {
+          background-color: var(--av-sh-face-hover);
+        }
+      }
+
+      &:is([aria-pressed="true"], [data-pressed], [data-open], [data-popup-open]) {
+        box-shadow: var(--av-sh-pressed);
+      }
+
+      &:active:not(:disabled, [data-disabled], [data-pending]) {
+        box-shadow: var(--av-sh-pressed);
+        scale: none;
+      }
+    }
+
+    /* O item de submenu é uma linha do menu, sem relevo. */
+    & [data-slot="menu-content"] [data-slot="menu-trigger"] {
+      box-shadow: none;
+    }
+
+    & :is(
+        [data-slot="input"],
+        [data-slot="textarea"],
+        [data-slot="input-group"],
+        [data-slot="combobox-input"],
+        [data-slot="autocomplete-input"],
+        [data-slot="checkbox"],
+        [data-slot="switch"],
+        [data-slot="segmented-control"],
+        [data-slot="progress-track"],
+        [data-slot="meter-track"]
+      ) {
+      box-shadow: var(--av-sh-sunken);
+    }
+
+    /* Dentro do grupo, quem afunda é o grupo. */
+    & [data-slot="input-group"] :is([data-slot="input"], [data-slot="textarea"]) {
+      box-shadow: none;
+    }
+
+    & :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="drawer-content"]) {
+      box-shadow: var(--ui-shadow);
+    }
+  }
+
+  :root:is([data-av-shape="pixel"], [data-av-preset="pixel"]:not([data-av-shape]:not([data-av-shape="theme"]))) {
+    & :is(
+        [data-slot="button"],
+        [data-slot="toggle"],
+        [data-slot="dialog-trigger"],
+        [data-slot="dialog-close"],
+        [data-slot="alert-dialog-trigger"],
+        [data-slot="alert-dialog-close"],
+        [data-slot="drawer-trigger"],
+        [data-slot="drawer-close"],
+        [data-slot="popover-trigger"],
+        [data-slot="popover-close"],
+        [data-slot="tooltip-trigger"],
+        [data-slot="menu-trigger"],
+        [data-slot="select-trigger"],
+        [data-slot="date-picker-trigger"],
+        [data-slot="file-input-trigger"]
+      ) {
+      transition: var(--av-control-transition), translate 0.06s steps(2);
+
+      &:active:not(:disabled, [data-disabled], [data-pending]) {
+        translate: 0 2px;
+      }
+    }
+
+    /* Traço reto, sem suavização: os ícones do lucide ficam serrilhados como pixel. */
+    & svg.lucide {
+      stroke-linecap: square;
+      stroke-linejoin: miter;
+      shape-rendering: crispEdges;
+    }
+
+    /* A coluna do quadro é a bandeja dos cartões: rebaixada, e sem contorno, que a rolagem cortaria. */
+    & .border.border-line[class~="group/col"] {
+      box-shadow: var(--av-sh-sunken);
+    }
+
+    & [data-slot="switch-thumb"] {
+      box-shadow: inset 0 -2px 0 var(--av-sh-shade);
+    }
+  }
+
+  :root:is([data-av-shape="relief"], [data-av-preset="studio"]:not([data-av-shape]:not([data-av-shape="theme"]))) {
+    & :is(
+        [data-slot="button"],
+        [data-slot="toggle"],
+        [data-slot="dialog-trigger"],
+        [data-slot="dialog-close"],
+        [data-slot="alert-dialog-trigger"],
+        [data-slot="alert-dialog-close"],
+        [data-slot="drawer-trigger"],
+        [data-slot="drawer-close"],
+        [data-slot="popover-trigger"],
+        [data-slot="popover-close"],
+        [data-slot="tooltip-trigger"],
+        [data-slot="menu-trigger"],
+        [data-slot="select-trigger"],
+        [data-slot="date-picker-trigger"],
+        [data-slot="file-input-trigger"]
+      ):not([data-slot$="-content"] [data-slot="menu-trigger"]) {
+      transition: var(--av-control-transition), translate 0.08s ease-out;
+
+      /* Ligada ou aberta, a tecla acende uma faixa na cor do destaque. */
+      &:is([aria-pressed="true"], [data-pressed], [data-open], [data-popup-open]) {
+        box-shadow: var(--av-sh-pressed), inset 0 -2px 0 var(--ui-primary);
+      }
+
+      &:active:not(:disabled, [data-disabled], [data-pending]) {
+        translate: 0 1px;
+      }
+    }
+
+    /* O pino da chave: metal com brilho em cima. */
+    & [data-slot="switch-thumb"] {
+      background-image: linear-gradient(var(--av-sh-face-hover), var(--av-sh-face));
+      box-shadow: 0 0 0 1px var(--av-sh-edge), inset 0 1px 0 var(--av-sh-shine);
+    }
+
+    & [data-slot="segmented-control-indicator"] {
+      background: var(--av-sh-face);
+      box-shadow: var(--av-sh-raised);
+    }
+  }
+}

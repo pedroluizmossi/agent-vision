@@ -9,9 +9,11 @@
     var fields = {
       "data-av-theme": "theme",
       "data-av-preset": "preset",
-      "data-av-theme-font": "themeFont",
+      "data-av-title-font": "titleFont",
+      "data-av-figure-font": "figureFont",
       "data-av-accent": "accent",
-      "data-av-accent-blocks": "accentBlocks",
+      "data-av-accent-places": "accentPlaces",
+      "data-av-shape": "shape",
       "data-av-font-size": "fontSize",
       "data-av-density": "density",
       "data-av-radius": "radius",
@@ -21,6 +23,8 @@
     };
     for (var name in fields) {
       var value = saved[fields[name]];
+      // Lista vira palavras separadas por espaço, como em `applyAppearance`.
+      if (Array.isArray(value)) value = value.join(" ");
       if (typeof value === "string") document.documentElement.setAttribute(name, value);
     }
   } catch {

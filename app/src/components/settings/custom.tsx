@@ -13,7 +13,7 @@ import { TerminalEffectsField } from "@/components/TerminalEffectsField";
 import { usePresets } from "@/lib/daemon";
 import { notifyTest } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
-import { ACCENTS, DEFAULT_COORDINATOR, PRESETS, isOneOf, type UserSettings } from "@/lib/user-settings";
+import { ACCENTS, ACCENT_PLACES, DEFAULT_COORDINATOR, FIGURE_FONTS, PRESETS, TITLE_FONTS, isOneOf, type UserSettings } from "@/lib/user-settings";
 
 export type CustomProps = {
   settings: UserSettings;
@@ -55,6 +55,8 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   clay: "settings.clay",
   anime: "settings.anime",
   pixel: null,
+  studio: "settings.studio",
+  metro: "settings.metro",
   glass: "settings.glass",
   glass3d: "settings.glass3d",
   contrast: "settings.highContrast",
@@ -128,6 +130,95 @@ function Accent({ settings, update, label }: CustomProps) {
       </RadioGroup>
     </Field>
   );
+}
+
+/** Lugares onde o destaque entra: cada um liga sozinho, e a ordem salva é sempre a de `ACCENT_PLACES`. */
+function AccentPlaces({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const toggle = (place: (typeof ACCENT_PLACES)[number], on: boolean) => {
+    const chosen = new Set(settings.accentPlaces);
+    if (on) chosen.add(place);
+    else chosen.delete(place);
+    update({ accentPlaces: ACCENT_PLACES.filter((p) => chosen.has(p)) });
+  };
+  return (
+    <FieldSet>
+      <FieldLegend>{label}</FieldLegend>
+      {description && <FieldDescription>{description}</FieldDescription>}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {ACCENT_PLACES.map((place) => (
+          <label key={place} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
+            <Checkbox checked={settings.accentPlaces.includes(place)} onCheckedChange={(on) => toggle(place, on === true)}>
+              <CheckboxIndicator>
+                <CheckIcon aria-hidden />
+              </CheckboxIndicator>
+            </Checkbox>
+            {t(`settings.accentPlaces.${place}`)}
+          </label>
+        ))}
+      </div>
+    </FieldSet>
+  );
+}
+
+/** Nome de cada fonte: nome próprio, igual nos dois idiomas, menos as que não são uma fonte só. */
+const FONT_LABEL: Record<(typeof FIGURE_FONTS)[number], string | null> = {
+  theme: null,
+  geist: "Geist",
+  "geist-mono": "Geist Mono",
+  jersey: "Jersey 10",
+  barlow: "Barlow Semi Condensed",
+  overpass: "Overpass",
+  dseg: null,
+};
+
+/**
+ * Escolha de fonte com uma amostra de cada uma, escrita nela (`data-av-font-sample`, em `styles/fonts.css`). A
+ * amostra é decorativa: o nome da fonte é o que nomeia a opção.
+ */
+function FontChoice<K extends "titleFont" | "figureFont">({ settings, update, label, description, setting, fonts, sample }: CustomProps & {
+  setting: K;
+  fonts: readonly UserSettings[K][];
+  sample: string;
+}) {
+  const role = setting === "titleFont" ? "title" : "figure";
+  const { t } = useTranslation();
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      {description && <FieldDescription>{description}</FieldDescription>}
+      <RadioGroup
+        value={settings[setting]}
+        onValueChange={(v) => isOneOf(fonts, v) && update({ [setting]: v } as Partial<UserSettings>)}
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+      >
+        {fonts.map((font) => (
+          <label
+            key={font}
+            className="border-line flex flex-col gap-1 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+          >
+            <span aria-hidden="true" data-av-font-sample={font} data-av-font-role={role} className="text-muted-fg truncate text-lg leading-7">
+              {sample}
+            </span>
+            <span className="flex min-w-0 items-center gap-2">
+              <Radio value={font}>
+                <RadioIndicator />
+              </Radio>
+              <span className="truncate">{FONT_LABEL[font] ?? t(font === "dseg" ? "settings.font.dseg" : "settings.font.theme")}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </Field>
+  );
+}
+
+function TitleFont(props: CustomProps) {
+  return <FontChoice {...props} setting="titleFont" fonts={TITLE_FONTS} sample="Aa Visão" />;
+}
+
+function FigureFont(props: CustomProps) {
+  return <FontChoice {...props} setting="figureFont" fonts={FIGURE_FONTS} sample="US$ 70,10" />;
 }
 
 function TerminalEffects({ settings, update }: CustomProps) {
@@ -300,6 +391,9 @@ function Keymap({ settings, update }: CustomProps) {
 export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
   preset: Preset,
   accent: Accent,
+  accentPlaces: AccentPlaces,
+  titleFont: TitleFont,
+  figureFont: FigureFont,
   terminalEffects: TerminalEffects,
   defaultModels: DefaultModels,
   coordinatorPreset: CoordinatorPreset,

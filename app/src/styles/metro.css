@@ -1,0 +1,165 @@
+/* Tema Metrô: sinalização de transporte. Parede de azulejo branco com placas no claro, túnel com placas pretas
+   iluminadas no escuro. Letra de sinalização pesada nos títulos, faixa com as cores das linhas no cabeçalho,
+   selo redondo de linha em cada projeto, amarelo de sinalização no que está escolhido e o nome do estado que
+   vira como a palheta de um painel de partidas.
+
+   - Cor: os tokens do tema, mais os estados e as marcas, ajustados para passarem de 4,5:1 em todo fundo
+     (`lib/theme-contrast.test.ts` confere). O amarelo só aparece com texto escuro por cima.
+   - A fonte (Overpass, também nos números) e onde vale ficam em `fonts.css`.
+   - Os ganchos vêm dos componentes: `data-av-project-mark` com `--av-line` e `data-initial` (ProjectIcon),
+     `av-status-flip` (StatusBadge, só numa mudança) e `data-av-figure` (número grande). */
+
+:root[data-av-preset="metro"],
+[data-av-preview="metro"] {
+  --ui-background: light-dark(oklch(0.972 0.003 250), oklch(0.165 0.006 260));
+  --ui-foreground: light-dark(oklch(0.17 0.01 260), oklch(0.97 0.003 260));
+  --ui-muted: light-dark(oklch(0.94 0.004 250), oklch(0.255 0.008 260));
+  --ui-muted-foreground: light-dark(oklch(0.42 0.012 260), oklch(0.78 0.008 260));
+  --ui-border: light-dark(oklch(0.86 0.006 250), oklch(0.34 0.01 260));
+  --ui-input: light-dark(oklch(0.55 0.012 260), oklch(0.58 0.012 260));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.205 0.007 260));
+  /* Azul de placa no claro, amarelo de sinalização no escuro. */
+  --av-preset-primary: light-dark(oklch(0.45 0.15 258), oklch(0.87 0.16 95));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.03 95));
+  --av-preset-ring: light-dark(oklch(0.45 0.15 258), oklch(0.87 0.16 95));
+
+  /* O amarelo do que está escolhido, com o texto que vai sobre ele. */
+  --av-mt-sign: oklch(0.87 0.16 95);
+  --av-mt-sign-foreground: oklch(0.2 0.03 95);
+  /* As cores das linhas, só de enfeite (a faixa do cabeçalho): nunca carregam significado. */
+  --av-mt-lines: linear-gradient(
+    90deg,
+    oklch(0.55 0.17 255) 0 20%,
+    oklch(0.6 0.15 150) 20% 40%,
+    oklch(0.6 0.2 25) 40% 60%,
+    oklch(0.87 0.16 95) 60% 80%,
+    oklch(0.55 0.17 305) 80% 100%
+  );
+
+  --av-card-shadow: 0 1px 0 light-dark(oklch(0.17 0.01 260 / 0.08), oklch(0 0 0 / 0.4));
+
+  /* Azulejo no claro; no escuro, só o rejunte bem apagado. */
+  --av-mt-backdrop:
+    linear-gradient(light-dark(oklch(0.92 0.004 250), oklch(0.2 0.006 260 / 0.7)) 0 1px, transparent 1px) 0 0 / 32px 16px,
+    linear-gradient(90deg, light-dark(oklch(0.92 0.004 250), oklch(0.2 0.006 260 / 0.7)) 0 1px, transparent 1px) 0 0 / 32px 16px;
+}
+
+:root[data-av-preset="metro"] {
+  --av-theme-display: "AV Overpass", var(--ui-font-sans);
+  --av-theme-figure: "AV Overpass", var(--ui-font-sans);
+
+  --running: light-dark(oklch(0.48 0.17 250), oklch(0.75 0.14 250));
+  --completed: light-dark(oklch(0.46 0.12 155), oklch(0.78 0.16 155));
+  --failed: light-dark(oklch(0.5 0.2 25), oklch(0.74 0.16 22));
+  --cancelled: light-dark(oklch(0.48 0.12 65), oklch(0.83 0.14 85));
+  --waiting: light-dark(oklch(0.47 0.08 225), oklch(0.78 0.1 225));
+  --blocked: light-dark(oklch(0.49 0.2 320), oklch(0.77 0.15 320));
+  --queued: light-dark(oklch(0.48 0.012 260), oklch(0.73 0.012 260));
+  --preparing: light-dark(oklch(0.48 0.2 300), oklch(0.77 0.13 300));
+
+  --brand-anthropic: light-dark(oklch(0.49 0.13 40), oklch(0.75 0.13 42));
+  --brand-openai: light-dark(oklch(0.47 0.13 228), oklch(0.77 0.12 225));
+  --brand-google: light-dark(oklch(0.49 0.19 260), oklch(0.75 0.13 258));
+  --brand-mistral: light-dark(oklch(0.49 0.15 47), oklch(0.77 0.16 55));
+  --brand-deepseek: light-dark(oklch(0.48 0.22 268), oklch(0.75 0.14 270));
+  --brand-meta: light-dark(oklch(0.48 0.2 255), oklch(0.75 0.14 252));
+  --brand-openrouter: light-dark(oklch(0.48 0.2 280), oklch(0.76 0.13 282));
+  --brand-groq: light-dark(oklch(0.49 0.18 30), oklch(0.75 0.15 30));
+  --brand-cerebras: light-dark(oklch(0.49 0.16 38), oklch(0.76 0.15 42));
+  --brand-github: light-dark(oklch(0.47 0.24 300), oklch(0.76 0.15 300));
+  --brand-amazon: light-dark(oklch(0.49 0.12 65), oklch(0.81 0.15 72));
+  --brand-azure: light-dark(oklch(0.47 0.16 250), oklch(0.76 0.13 245));
+  --brand-omp: light-dark(oklch(0.49 0.2 350), oklch(0.77 0.14 350));
+
+  scrollbar-color: var(--ui-input) transparent;
+}
+
+:root[data-av-preset="metro"] body,
+[data-av-preview="metro"] {
+  background: var(--av-mt-backdrop), var(--ui-background);
+}
+
+/* A palheta: o nome novo cai de cima, passa um pouco e assenta, como num painel de partidas. A preferência
+   "Reduzir animações" corta a duração (regra em `index.css`). */
+@keyframes av-flap {
+  0% { transform: perspective(12em) rotateX(-90deg); opacity: 0.3; }
+  55% { transform: perspective(12em) rotateX(18deg); opacity: 1; }
+  80% { transform: perspective(12em) rotateX(-8deg); }
+  100% { transform: none; }
+}
+
+@layer components {
+  :root[data-av-preset="metro"] {
+    /* Placa: título pesado e apertado. */
+    & :is(h1, h2, h3, [data-slot="dialog-title"], [data-slot="alert-dialog-title"]):not([data-streamdown]),
+    & .app-header .tracking-tight,
+    & [data-av-figure] {
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    /* A faixa das linhas embaixo do cabeçalho. */
+    & .app-header {
+      background-image: var(--av-mt-lines);
+      background-size: 100% 3px;
+      background-position: bottom;
+      background-repeat: no-repeat;
+    }
+
+    /* O escolhido fica na placa amarela. */
+    & [data-slot="segmented-control-indicator"] {
+      border-color: transparent;
+      background: var(--av-mt-sign);
+    }
+
+    /* Tudo o que é texto dentro da placa (a contagem ao lado do nome também) usa a cor da placa. */
+    & [data-slot="segmented-control-item"][data-checked] {
+      &,
+      & * {
+        color: var(--av-mt-sign-foreground);
+      }
+    }
+
+    & [data-slot="tabs-tab"][data-selected] {
+      border-color: light-dark(var(--ui-foreground), var(--av-mt-sign));
+    }
+
+    & :is([data-slot="toggle"], [data-slot="button"]):is([aria-pressed="true"], [data-pressed]):not([data-variant="solid"]) {
+      border-color: transparent;
+      background-color: var(--av-mt-sign);
+      color: var(--av-mt-sign-foreground);
+    }
+
+    /* O selo da linha no lugar da pasta: círculo na cor do projeto, com a inicial. */
+    & [data-av-project-mark] {
+      & > svg {
+        visibility: hidden;
+      }
+
+      &::before {
+        content: attr(data-initial);
+        position: absolute;
+        inset: -1px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--av-line);
+        color: var(--av-on-chat);
+        font-family: var(--av-font-display);
+        font-size: 0.65em;
+        font-weight: 800;
+        line-height: 1;
+      }
+    }
+
+    & .av-status-flip {
+      display: inline-block;
+      transform-origin: 50% 0;
+      animation: av-flap 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+    }
+  }
+
+  [data-av-preview="metro"] > :first-child {
+    box-shadow: inset 0 -3px 0 oklch(0.87 0.16 95);
+  }
+}

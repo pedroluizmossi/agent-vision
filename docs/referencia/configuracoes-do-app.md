@@ -42,10 +42,12 @@ cliente.
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
-| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
-| **Tingir os blocos** | Desligado, Suave, Médio, Forte | Desligado | quanto da cor de destaque o fundo e a borda dos blocos levam |
-| **Fonte dos títulos** | Do tema, Do app | Do tema | só no tema Pixel: a fonte pixelada em títulos e botões, ou a do app em tudo |
+| **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo e na borda dos blocos. O tom é sempre leve, para o texto continuar legível |
+| **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio e no Vidro 3D, e a sombra leve nos outros |
+| **Fonte dos títulos** | Do tema, Geist, Geist Mono, Jersey 10, Barlow Semi Condensed, Overpass | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
+| **Fonte dos números** | as mesmas, mais 7 segmentos | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
 | **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
@@ -66,6 +68,14 @@ painéis.
 O tema **Pixel** tem cara de videogame antigo: tons pastel no claro e de fliperama no escuro, contorno grosso,
 botões em relevo e fonte pixelada em títulos e botões. O texto corrido, o código e o terminal mantêm as fontes do
 app.
+
+O tema **Estúdio** imita um rack de áudio: metal escovado, teclas em relevo, parafusos nos painéis, estados
+acesos como LEDs, medidores dos limites em segmentos e números grandes num mostrador de 7 segmentos.
+
+O tema **Metrô** segue a sinalização de transporte: letra de placa nos títulos, faixa com as cores das linhas
+no cabeçalho, amarelo no que está escolhido e um selo redondo com a inicial de cada projeto. Quando uma
+tarefa muda de estado, o nome do estado vira como a palheta de um painel de partidas (a preferência
+**Reduzir animações** desliga).
 
 ## Lateral
 

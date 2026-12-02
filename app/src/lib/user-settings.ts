@@ -3,11 +3,21 @@ import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "contrast"] as const;
-/** Fonte de títulos e botões nos temas que trazem uma (hoje o Pixel): a do tema ou a do app. */
-export const THEME_FONTS = ["theme", "plain"] as const;
+export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "contrast"] as const;
+/**
+ * Fontes que o app traz (`styles/fonts.css`), para títulos e botões e para os números grandes. "theme" é a do
+ * tema: a Geist, menos no Pixel, no Estúdio e no Metrô. O mostrador de 7 segmentos só serve aos números.
+ */
+export const TITLE_FONTS = ["theme", "geist", "geist-mono", "jersey", "barlow", "overpass"] as const;
+export const FIGURE_FONTS = [...TITLE_FONTS, "dseg"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
-export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
+/**
+ * Onde a cor de destaque entra, além dos botões principais e do foco, onde ela sempre está
+ * (`styles/accent.css`): cabeçalho e lateral, o que está selecionado e o fundo dos blocos.
+ */
+export const ACCENT_PLACES = ["chrome", "selection", "blocks"] as const;
+/** Forma das peças (`styles/shapes.css`): a do tema, plana, em relevo ou com contorno de pixel. */
+export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
@@ -88,9 +98,11 @@ function isPresetChoice(value: unknown): value is string {
 }
 
 export type Preset = (typeof PRESETS)[number];
-export type ThemeFont = (typeof THEME_FONTS)[number];
+export type TitleFont = (typeof TITLE_FONTS)[number];
+export type FigureFont = (typeof FIGURE_FONTS)[number];
 export type Accent = (typeof ACCENTS)[number];
-export type AccentBlocks = (typeof ACCENT_BLOCKS)[number];
+export type AccentPlace = (typeof ACCENT_PLACES)[number];
+export type Shape = (typeof SHAPES)[number];
 export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
@@ -111,10 +123,11 @@ export type DefaultAutonomy = Autonomy;
 export type UserSettings = {
   theme: Theme;
   preset: Preset;
-  themeFont: ThemeFont;
+  titleFont: TitleFont;
+  figureFont: FigureFont;
   accent: Accent;
-  /** Quanto da cor de destaque o fundo e a borda dos blocos levam. */
-  accentBlocks: AccentBlocks;
+  accentPlaces: readonly AccentPlace[];
+  shape: Shape;
   fontSize: FontSize;
   density: Density;
   radius: Radius;
@@ -254,9 +267,11 @@ const KEY = "av.settings";
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
   preset: "graphite",
-  themeFont: "theme",
+  titleFont: "theme",
+  figureFont: "theme",
   accent: "preset",
-  accentBlocks: "off",
+  accentPlaces: [],
+  shape: "theme",
   fontSize: "md",
   density: "comfortable",
   radius: "none",
@@ -373,10 +388,13 @@ export function loadUserSettings(): UserSettings {
       : d.language,
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
-    themeFont: oneOf(THEME_FONTS, values.themeFont, d.themeFont),
+    titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
+    figureFont: oneOf(FIGURE_FONTS, values.figureFont, d.figureFont),
     accent: oneOf(ACCENTS, values.accent, d.accent),
-    // `true` é o formato antigo (liga/desliga), que equivalia ao nível médio.
-    accentBlocks: values.accentBlocks === true ? "medium" : oneOf(ACCENT_BLOCKS, values.accentBlocks, d.accentBlocks),
+    accentPlaces: Array.isArray(values.accentPlaces)
+      ? ACCENT_PLACES.filter((place) => (values.accentPlaces as unknown[]).includes(place))
+      : d.accentPlaces,
+    shape: oneOf(SHAPES, values.shape, d.shape),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
     density: oneOf(DENSITIES, values.density, d.density),
     radius: oneOf(RADII, values.radius, d.radius),
@@ -487,9 +505,11 @@ export function saveUserSettings(settings: UserSettings) {
 export const APPEARANCE = {
   "data-av-theme": "theme",
   "data-av-preset": "preset",
-  "data-av-theme-font": "themeFont",
+  "data-av-title-font": "titleFont",
+  "data-av-figure-font": "figureFont",
   "data-av-accent": "accent",
-  "data-av-accent-blocks": "accentBlocks",
+  "data-av-accent-places": "accentPlaces",
+  "data-av-shape": "shape",
   "data-av-font-size": "fontSize",
   "data-av-density": "density",
   "data-av-radius": "radius",
@@ -499,6 +519,10 @@ export const APPEARANCE = {
 } as const satisfies Record<`data-av-${string}`, keyof UserSettings>;
 
 export function applyAppearance(root: HTMLElement, settings: UserSettings) {
-  for (const [name, key] of Object.entries(APPEARANCE)) root.setAttribute(name, settings[key]);
+  for (const [name, key] of Object.entries(APPEARANCE)) {
+    // Lista vira palavras separadas por espaço, para o CSS achar cada uma com `~=`.
+    const value: string | readonly string[] = settings[key];
+    root.setAttribute(name, typeof value === "string" ? value : value.join(" "));
+  }
   return () => Object.keys(APPEARANCE).forEach((name) => root.removeAttribute(name));
 }

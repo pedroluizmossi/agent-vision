@@ -17,11 +17,13 @@ afterEach(() => {
 test("o script de abertura põe os mesmos atributos que o app", () => {
   const settings = {
     ...DEFAULT_SETTINGS,
-    theme: "dark", preset: PRESETS[3], themeFont: "plain", accent: ACCENTS[4], accentBlocks: "medium", fontSize: "lg", density: "compact",
+    theme: "dark", preset: PRESETS[3], titleFont: "overpass", figureFont: "dseg", accent: ACCENTS[4], accentPlaces: ["chrome", "blocks"], shape: "relief", fontSize: "lg", density: "compact",
     radius: "md", reduceMotion: "always", codeFontSize: "15", textAnimation: "blur",
   } as const;
   const undo = applyAppearance(root, settings);
   const applied = attributes();
+  // Lista vira palavras separadas por espaço, para o CSS achar cada uma com `~=`.
+  expect(applied["data-av-accent-places"]).toBe("chrome blocks");
   undo();
   expect(attributes()).toEqual({});
 

@@ -366,7 +366,7 @@ function Stat({ label, value, detail, change, days }: {
   return (
     <div className="border-line flex min-w-0 flex-col rounded-lg border px-4 py-3">
       <dt className="text-muted-fg truncate text-xs">{label}</dt>
-      <dd className="truncate text-lg font-semibold tabular-nums">{value}</dd>
+      <dd data-av-figure className="truncate text-lg font-semibold tabular-nums">{value}</dd>
       {detail && <dd className="text-muted-fg truncate text-xs tabular-nums">{detail}</dd>}
       {change && <dd className="text-muted-fg text-xs tabular-nums">{t("usage.vsPrevious", { change, count: days })}</dd>}
     </div>

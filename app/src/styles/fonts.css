@@ -1,0 +1,121 @@
+/* As fontes que o app traz e onde valem. Tudo passa por dois tokens:
+
+   - `--av-font-display`: títulos da interface e botões. Os do Markdown são texto de leitura e ficam na Geist.
+   - `--av-font-figure`: os números grandes (`data-av-figure`).
+
+   Um tema diz a fonte dele em `--av-theme-display` e `--av-theme-figure`, no próprio arquivo; as preferências **Fonte dos títulos** e
+   **Fonte dos números** (`data-av-title-font`, `data-av-figure-font`) vêm por último e vencem o tema. O texto
+   corrido, o código e o terminal nunca mudam.
+
+   Cada arquivo de fonte só baixa quando algo na tela usa a família. As famílias que não são a Geist imitam as
+   métricas de linha dela (`ascent-override`...), para trocar de fonte não mudar altura de nada; as que têm um
+   peso só levam a faixa inteira de pesos, para o navegador não inventar um negrito. */
+
+/* Jersey 10 (OFL), a letra pixelada do tema Pixel. É miúda para o tamanho nominal: o `size-adjust` a iguala à
+   Geist. */
+@font-face {
+  font-family: "AV Jersey";
+  src: url("@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 138%;
+  ascent-override: 72%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+20AC;
+}
+
+/* Barlow Semi Condensed (OFL), a letra estreita da serigrafia do Estúdio. */
+@font-face {
+  font-family: "AV Barlow";
+  src: url("@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-600-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 101%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+20AC;
+}
+
+/* Overpass (OFL), a letra de placa do Metrô; variável, então os pesos são de verdade. */
+@font-face {
+  font-family: "AV Overpass";
+  src: url("@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 101%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* DSEG7 Classic (OFL), o mostrador de 7 segmentos do Estúdio. Só nos algarismos e na pontuação dos números:
+   letras e símbolos ("US$", "min") caem na fonte ao lado, como a legenda impressa junto ao mostrador. O caminho
+   é a partir da raiz do app: sem "@" na frente, o @import do index.css o leria como relativo. */
+@font-face {
+  font-family: "AV Segment";
+  src: url("/node_modules/dseg/fonts/DSEG7-Classic/DSEG7Classic-Bold.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 82%;
+  unicode-range: U+0020, U+002C-002E, U+0030-003A;
+}
+
+/* O tema diz a fonte dele em `--av-theme-display` e `--av-theme-figure`; sem eles, a Geist. */
+:root {
+  --av-font-display: var(--av-theme-display, var(--ui-font-sans));
+  --av-font-figure: var(--av-theme-figure, var(--ui-font-sans));
+}
+
+/* As preferências: depois dos temas no index.css, vencem o token do tema com a mesma especificidade. */
+:root[data-av-title-font="geist"] { --av-font-display: var(--ui-font-sans); }
+:root[data-av-title-font="geist-mono"] { --av-font-display: var(--ui-font-mono); }
+:root[data-av-title-font="jersey"] { --av-font-display: "AV Jersey", var(--ui-font-sans); }
+:root[data-av-title-font="barlow"] { --av-font-display: "AV Barlow", var(--ui-font-sans); }
+:root[data-av-title-font="overpass"] { --av-font-display: "AV Overpass", var(--ui-font-sans); }
+
+:root[data-av-figure-font="geist"] { --av-font-figure: var(--ui-font-sans); }
+:root[data-av-figure-font="geist-mono"] { --av-font-figure: var(--ui-font-mono); }
+:root[data-av-figure-font="jersey"] { --av-font-figure: "AV Jersey", var(--ui-font-sans); }
+:root[data-av-figure-font="barlow"] { --av-font-figure: "AV Barlow", var(--ui-font-sans); }
+:root[data-av-figure-font="overpass"] { --av-font-figure: "AV Overpass", var(--ui-font-sans); }
+:root[data-av-figure-font="dseg"] { --av-font-figure: "AV Segment", var(--ui-font-sans); }
+
+/* Amostra de cada fonte na escolha das Configurações; a "do tema" mostra a do tema atual, mesmo com outra
+   escolhida. */
+[data-av-font-sample="theme"][data-av-font-role="title"] { font-family: var(--av-theme-display, var(--ui-font-sans)); }
+[data-av-font-sample="theme"][data-av-font-role="figure"] { font-family: var(--av-theme-figure, var(--ui-font-sans)); }
+[data-av-font-sample="geist"] { font-family: var(--ui-font-sans); }
+[data-av-font-sample="geist-mono"] { font-family: var(--ui-font-mono); }
+[data-av-font-sample="jersey"] { font-family: "AV Jersey", var(--ui-font-sans); }
+[data-av-font-sample="barlow"] { font-family: "AV Barlow", var(--ui-font-sans); }
+[data-av-font-sample="overpass"] { font-family: "AV Overpass", var(--ui-font-sans); }
+[data-av-font-sample="dseg"] { font-family: "AV Segment", var(--ui-font-sans); }
+
+/* Onde os tokens valem. Só quando algum deles sai da Geist (um tema com fonte própria ou uma escolha do
+   usuário): no resto, os elementos continuam herdando a fonte de onde estão, como a mono de um bloco de código. */
+@layer components {
+  :root:is([data-av-preset="pixel"], [data-av-preset="studio"], [data-av-preset="metro"], [data-av-title-font]:not([data-av-title-font="theme"])) {
+    & :is(h1, h2, h3, [data-slot="dialog-title"], [data-slot="alert-dialog-title"]):not([data-streamdown]),
+    & :is(
+        [data-slot="button"],
+        [data-slot="dialog-trigger"],
+        [data-slot="dialog-close"],
+        [data-slot="alert-dialog-trigger"],
+        [data-slot="alert-dialog-close"],
+        [data-slot="popover-trigger"],
+        [data-slot="menu-trigger"],
+        [data-slot="toggle"],
+        [data-slot="tabs-tab"],
+        [data-slot="segmented-control-item"],
+        [data-slot="toast-title"]
+      ),
+    & .app-header .tracking-tight {
+      font-family: var(--av-font-display);
+    }
+  }
+
+  :root:is([data-av-preset="studio"], [data-av-preset="metro"], [data-av-figure-font]:not([data-av-figure-font="theme"])) [data-av-figure] {
+    font-family: var(--av-font-figure);
+  }
+}

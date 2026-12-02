@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { FolderIcon, FolderOpenIcon, GitBranchIcon, ListTreeIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
+import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useGithubStatus } from "@/lib/github-status";
@@ -27,6 +27,7 @@ import { ProjectCommits } from "./ProjectCommits";
 import { ProjectOverview } from "./ProjectOverview";
 import { ProjectHealth } from "./ProjectHealth";
 import { ProjectCodeIndex } from "./ProjectCodeIndex";
+import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
 
@@ -69,7 +70,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <FolderIcon aria-hidden className="text-muted-fg size-5" /> {project.name}
+            <ProjectIcon name={project.name} className="size-5" /> {project.name}
           </h1>
           <p className="text-muted-fg truncate font-mono text-xs">{project.path}</p>
           {project.paused && <p role="status" className="text-queued mt-1 text-sm">{t("pause.banner")}</p>}
@@ -197,7 +198,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="border-line rounded-lg border px-4 py-3">
       <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      <dd data-av-figure className="text-lg font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }

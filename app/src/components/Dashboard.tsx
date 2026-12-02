@@ -691,10 +691,10 @@ function Stat({ dot, label, value, detail }: { dot?: string; label: string; valu
   return (
     <div className="border-line rounded-xl border p-4">
       <dt className="text-muted-fg flex items-center gap-2 text-xs font-medium">
-        {dot && <span aria-hidden className={cx("size-2 rounded-pill", dot)} />}
+        {dot && <span aria-hidden data-av-led className={cx("size-2 rounded-pill", dot)} />}
         {label}
       </dt>
-      <dd className="mt-1.5 text-2xl font-semibold tabular-nums">{value}</dd>
+      <dd data-av-figure className="mt-1.5 text-2xl font-semibold tabular-nums">{value}</dd>
       <dd className="text-muted-fg mt-0.5 text-xs">{detail}</dd>
     </div>
   );

@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { timeoutLabel } from "@/lib/timeout";
 import {
-  ACCENT_BLOCKS,
+  SHAPES,
   ACTIVITY_INDICATORS,
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
@@ -32,7 +32,6 @@ import {
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
   THEMES,
-  THEME_FONTS,
   WORK_TRAILS,
   COMMENT_ON_CLOSE,
   type UserSettings,
@@ -154,13 +153,21 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   { id: "preset", kind: "custom", keys: ["preset"], layout: "stacked", section: "appearance", block: "theme", label: "settings.theme" },
   { id: "accent", kind: "custom", keys: ["accent"], layout: "stacked", section: "appearance", block: "theme", label: "settings.accent" },
-  choice("accentBlocks", ACCENT_BLOCKS, (v, t) => t(`settings.accentBlocks.${v}`), {
-    section: "appearance", block: "theme", label: "settings.accentBlocks",
+  {
+    id: "accentPlaces", kind: "custom", keys: ["accentPlaces"], layout: "stacked",
+    section: "appearance", block: "theme", label: "settings.accentPlaces", description: "settings.accentPlacesDescription",
+  },
+  choice("shape", SHAPES, (v, t) => t(`settings.shape.${v}`), {
+    section: "appearance", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),
-  choice("themeFont", THEME_FONTS, (v, t) => t(`settings.themeFont.${v}`), {
-    section: "appearance", block: "theme", label: "settings.themeFont", description: "settings.themeFontDescription",
-    disabledWhen: (s) => s.preset !== "pixel",
-  }),
+  {
+    id: "titleFont", kind: "custom", keys: ["titleFont"], layout: "stacked",
+    section: "appearance", block: "theme", label: "settings.titleFont", description: "settings.titleFontDescription",
+  },
+  {
+    id: "figureFont", kind: "custom", keys: ["figureFont"], layout: "stacked",
+    section: "appearance", block: "theme", label: "settings.figureFont", description: "settings.figureFontDescription",
+  },
   choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
     section: "appearance", block: "text", label: "settings.fontSize",
   }),
