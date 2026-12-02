@@ -1,6 +1,7 @@
 import { projectOf } from "@/lib/projects";
+import type { CSSProperties } from "react";
 import { AGENT_LABEL, type Project, type UsageRow } from "@/api";
-import { AGENT_BRAND, providerBrand, type Brand } from "@/lib/brands";
+import { AGENT_BRAND, brandColor, providerBrand, type Brand } from "@/lib/brands";
 import { projectColor } from "@/lib/project-color";
 import { rowCost, type CostDisplay } from "@/lib/cost";
 
@@ -23,10 +24,20 @@ export const MAX_SERIES = 5;
 export const OTHER = "\u0000other";
 export const NO_PROJECT = "\u0000none";
 /** Prefixo da chave do modelo padrão de uma CLI (`isDefaultModel`); o resto da chave é o agent. */
-export const DEFAULT_MODEL = "\u0000default";
+const DEFAULT_MODEL = "\u0000default";
 
 export function isDefaultModel(key: string): boolean {
   return key.startsWith(DEFAULT_MODEL);
+}
+
+/** Grupo que não é um item de verdade ("outros", sem projeto, modelo padrão): mostrado apagado. */
+export function isSyntheticKey(key: string): boolean {
+  return key.startsWith("\u0000");
+}
+
+/** Estilo que dá a cor de uma série a um elemento pintado com `bg-series`. */
+export function seriesStyle(color: string): CSSProperties {
+  return { "--series": color } as CSSProperties;
 }
 
 export interface UsageTotals {
@@ -49,7 +60,7 @@ export interface UsageGroupRow extends UsageTotals {
   label: string;
   /** 1 a 5 para os maiores grupos, 6 para os que caem em "outros". */
   series: number;
-  /** Cor da série, uma cor CSS (ver `seriesColor`). */
+  /** Cor da série, uma cor CSS (ver `seriesColorer`). */
   color: string;
 }
 
@@ -66,17 +77,10 @@ export interface UsageSummary {
   days: UsageDay[];
   /** Legenda: as séries que aparecem no gráfico, na ordem. */
   legend: { series: number; key: string; label: string; color: string }[];
-  /** Cor de cada série (índice 0 = série 1). */
-  colors: string[];
 }
 
 /** Cor de "outros" e do que não tem dono (sem projeto, modelo de marca desconhecida). */
 export const NEUTRAL_COLOR = "var(--ui-muted-foreground)";
-/**
- * Variação de luminosidade dos grupos de uma mesma marca, na ordem em que aparecem: o primeiro na cor da marca, os
- * outros mais claros e mais escuros. Com cinco modelos Claude, todos ficam laranja e ainda se distinguem.
- */
-const BRAND_SHADES = [0, 0.12, -0.12, 0.22, -0.2];
 
 /** Marca de quem gerou a linha: no agrupamento por modelo, a do modelo, se der para saber; senão, a do agent. */
 function rowBrand(row: UsageRow, group: UsageGroup): Brand {
@@ -92,23 +96,18 @@ function rowBrand(row: UsageRow, group: UsageGroup): Brand {
  * agent e no modelo, a cor da marca (a mesma dos chips), em tons diferentes para grupos da mesma marca; no
  * projeto, a cor do projeto (`lib/project-color.ts`), longe das cores de estado.
  */
-function seriesColors(groups: UsageGroupRow[], group: UsageGroup, brands: Map<string, Set<Brand>>) {
+function seriesColorer(group: UsageGroup, brands: Map<string, Set<Brand>>) {
   const shown = new Map<Brand, number>();
-  for (const g of groups) {
-    if (g.series > MAX_SERIES) g.color = NEUTRAL_COLOR;
-    else if (group === "project") g.color = g.key === NO_PROJECT ? NEUTRAL_COLOR : projectColor(g.label);
-    else {
-      const set = brands.get(g.key)!;
-      const brand = set.size === 1 ? [...set][0]! : "other";
-      if (brand === "other") g.color = NEUTRAL_COLOR;
-      else {
-        const n = shown.get(brand) ?? 0;
-        shown.set(brand, n + 1);
-        const shade = BRAND_SHADES[n % BRAND_SHADES.length]!;
-        g.color = shade === 0 ? `var(--brand-${brand})` : `oklch(from var(--brand-${brand}) clamp(0.3, calc(l + ${shade}), 0.95) c h)`;
-      }
-    }
-  }
+  return (g: UsageGroupRow): string => {
+    if (g.series > MAX_SERIES) return NEUTRAL_COLOR;
+    if (group === "project") return g.key === NO_PROJECT ? NEUTRAL_COLOR : projectColor(g.label);
+    const set = brands.get(g.key);
+    const brand = set?.size === 1 ? [...set][0]! : "other";
+    if (brand === "other") return NEUTRAL_COLOR;
+    const n = shown.get(brand) ?? 0;
+    shown.set(brand, n + 1);
+    return brandColor(brand, n);
+  };
 }
 
 export function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]): [string, string] {
@@ -214,15 +213,18 @@ export function summarizeUsage(
   const brands = new Map<string, Set<Brand>>();
   for (const row of rows) {
     const [key, label] = groupKey(row, group, projects);
-    const entry = byGroup.get(key) ?? { key, label, ...emptyTotals(), series: 0, color: NEUTRAL_COLOR };
+    const entry = byGroup.get(key) ?? { key, label, ...emptyTotals(), series: 0, color: "" };
     addRow(entry, row);
     byGroup.set(key, entry);
     addRow(totals, row);
     if (group !== "project") brands.set(key, (brands.get(key) ?? new Set()).add(rowBrand(row, group)));
   }
   const groups = [...byGroup.values()].sort((a, b) => value(b) - value(a) || b.tasks - a.tasks || a.label.localeCompare(b.label));
-  groups.forEach((g, i) => (g.series = i < MAX_SERIES ? i + 1 : MAX_SERIES + 1));
-  seriesColors(groups, group, brands);
+  const colorOf = seriesColorer(group, brands);
+  for (const [i, g] of groups.entries()) {
+    g.series = i < MAX_SERIES ? i + 1 : MAX_SERIES + 1;
+    g.color = colorOf(g);
+  }
   const seriesOf = new Map(groups.map((g) => [g.key, g.series]));
 
   const days = periodDays(period, today).map<UsageDay>((day) => ({ day, total: 0, parts: Array(MAX_SERIES + 1).fill(0) }));
@@ -238,8 +240,7 @@ export function summarizeUsage(
 
   const legend = groups.slice(0, MAX_SERIES).map((g) => ({ series: g.series, key: g.key, label: g.label, color: g.color }));
   if (groups.length > MAX_SERIES) legend.push({ series: MAX_SERIES + 1, key: OTHER, label: "", color: NEUTRAL_COLOR });
-  const colors = Array.from({ length: MAX_SERIES + 1 }, (_, i) => groups.find((g) => g.series === i + 1)?.color ?? NEUTRAL_COLOR);
-  return { totals, groups, days, legend, colors };
+  return { totals, groups, days, legend };
 }
 
 export function emptyTotals(): UsageTotals {

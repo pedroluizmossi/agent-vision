@@ -95,7 +95,6 @@ test("a cor de cada série vem de quem ela é, não da posição no ranking", ()
     ["claude_code", "var(--brand-anthropic)"],
     ["codex", "var(--brand-openai)"],
   ]);
-  expect(agents.colors.slice(0, 2)).toEqual(["var(--brand-anthropic)", "var(--brand-openai)"]);
 
   // Modelo: a marca do provedor, em tons diferentes para modelos da mesma marca. Sem nome de modelo, vale a do
   // agent, se todas as linhas forem de um só.

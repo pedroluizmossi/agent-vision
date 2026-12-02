@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
@@ -10,7 +10,7 @@ import { openExternal } from "@/lib/links";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_PROJECT as TABLE_NO_PROJECT } from "@/lib/task-table";
 import {
-  NO_PROJECT, OTHER, isDefaultModel, shownTotal, shownTotalApprox, totalValue,
+  NO_PROJECT, OTHER, isDefaultModel, isSyntheticKey, seriesStyle, shownTotal, shownTotalApprox, totalValue,
   type UsageGroup, type UsageGroupRow, type UsageMetric, type UsagePeriod, type UsageTotals,
 } from "@/lib/usage";
 import { useCostDisplay } from "@/lib/cost";
@@ -142,12 +142,12 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
                 className={cx("border-line hover:bg-muted/40 border-b transition-[opacity,background-color]", focus != null && focus !== g.series && "opacity-50")}>
                 <td className="max-w-64 py-2">
                   <span className="flex items-center gap-2">
-                    <span aria-hidden style={{ "--series": g.color } as CSSProperties} className="bg-series size-2.5 shrink-0 rounded-pill" />
+                    <span aria-hidden style={seriesStyle(g.color)} className="bg-series size-2.5 shrink-0 rounded-pill" />
                     {search ? (
                       <Link to="/tasks" search={search} title={t("usage.openTasks", { name })}
-                        className={cx("truncate hover:underline", g.key.startsWith("\u0000") && "text-muted-fg")}>{name}</Link>
+                        className={cx("truncate hover:underline", isSyntheticKey(g.key) && "text-muted-fg")}>{name}</Link>
                     ) : (
-                      <span className={cx("truncate", g.key.startsWith("\u0000") && "text-muted-fg")}>{name}</span>
+                      <span className={cx("truncate", isSyntheticKey(g.key) && "text-muted-fg")}>{name}</span>
                     )}
                   </span>
                 </td>
@@ -176,7 +176,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
                 <td className="w-36 py-2 pl-4">
                   <span className="flex items-center gap-2">
                     <span aria-hidden className="bg-muted h-1.5 flex-1 overflow-hidden rounded-pill">
-                      <span className="av-bar bg-series block h-full" style={{ "--series": g.color, width: `${share * 100}%` } as CSSProperties} />
+                      <span className="av-bar bg-series block h-full" style={{ ...seriesStyle(g.color), width: `${share * 100}%` }} />
                     </span>
                     <span className="text-muted-fg w-9 text-right text-xs tabular-nums">{Math.round(share * 100)}%</span>
                   </span>

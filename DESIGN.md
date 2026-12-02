@@ -99,7 +99,7 @@ Classes `text-<estado>` e `bg-<estado>`. O `StatusBadge` é o jeito padrão de m
 (`animate-pulse motion-reduce:animate-none`).
 
 Não use essas cores para outra coisa. Num gráfico, a cor de uma série vem de quem ela é, nunca da posição no
-ranking (`seriesColors` em `lib/usage.ts`, posta em `--series` e pintada com `bg-series`): um agent ou modelo usa a
+ranking (`seriesColorer` em `lib/usage.ts`, posta em `--series` por `seriesStyle` e pintada com `bg-series`): um agent ou modelo usa a
 cor da marca (tons diferentes para modelos da mesma marca), um projeto usa a cor dele (`lib/project-color.ts`,
 sempre longe dos matizes de estado, a mesma do selo do tema Metrô) e "outros" fica neutro.
 

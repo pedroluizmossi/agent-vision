@@ -53,6 +53,18 @@ const PROVIDER_PATTERNS: [RegExp, Brand][] = [
   [/opencode/, "opencode"],
 ];
 
+/**
+ * Variação de luminosidade dos itens de uma mesma marca, na ordem em que aparecem: o primeiro na cor da marca, os
+ * outros mais claros e mais escuros. Com cinco modelos Claude, todos ficam laranja e ainda se distinguem.
+ */
+const BRAND_SHADES = [0, 0.12, -0.12, 0.22, -0.2];
+
+/** Cor CSS da marca no tom `n` (`BRAND_SHADES`): o 0 é a própria `--brand-<marca>`. */
+export function brandColor(brand: Brand, n = 0): string {
+  const shade = BRAND_SHADES[n % BRAND_SHADES.length]!;
+  return shade === 0 ? `var(--brand-${brand})` : `oklch(from var(--brand-${brand}) clamp(0.3, calc(l + ${shade}), 0.95) c h)`;
+}
+
 /** Marca de um provedor (`anthropic`, `openai-codex`, `google-vertex`...). */
 export function providerBrand(provider: string | null | undefined): Brand {
   const name = provider?.toLowerCase() ?? "";

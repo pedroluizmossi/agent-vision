@@ -950,7 +950,7 @@ pre code {
   box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.35);
 }
 
-/* Séries de gráficos: `--series` (posto no elemento, ver `seriesColors` em `lib/usage.ts`) é a cor, `bg-series` pinta. */
+/* Séries de gráficos: `--series` (posto no elemento, ver `seriesStyle` em `lib/usage.ts`) é a cor, `bg-series` pinta. */
 @utility bg-series { background-color: var(--series); }
 
 /* Larguras dos modais (DialogContent/AlertDialogContent), ver "Modais" no DESIGN.md. O ui-sdk já dá a

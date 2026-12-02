@@ -1,6 +1,6 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { axisTicks, type UsageDay, type UsageMetric, type UsageSummary } from "@/lib/usage";
+import { axisTicks, seriesStyle, type UsageDay, type UsageMetric, type UsageSummary } from "@/lib/usage";
 import { formatMetric } from "@/lib/usage-format";
 import { cx } from "@/lib/cx";
 
@@ -30,13 +30,14 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
   const text = (value: number) => formatMetric(value, metric, t);
   const ticks = new Set(axisTicks(summary.days.map((d) => d.day)));
   const showCap = metric === "cost" && cap != null && cap > 0 && cap <= max;
+  // A legenda vem na ordem das séries: a série `n` é `legend[n - 1]`.
   const nameOf = (series: number) => {
-    const entry = summary.legend.find((e) => e.series === series);
+    const entry = summary.legend[series - 1];
     return entry ? label(entry.key, entry.label) : "";
   };
   // Dia sem nada visível não ganha dica: o balão de um dia vazio só repetiria "0".
   const hovered = hover == null || totals[hover] === 0 ? null : summary.days[hover];
-  const paint = (series: number) => ({ "--series": summary.colors[series - 1] }) as CSSProperties;
+  const paint = (series: number) => seriesStyle(summary.legend[series - 1]?.color ?? "");
   const anyData = summary.days.some((d) => d.total > 0);
 
   return (
