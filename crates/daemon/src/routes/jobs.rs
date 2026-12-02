@@ -8,14 +8,14 @@
 //! - Cancelar é só do token mestre (sem linha em `scopes.rs`).
 
 use av_core::jobs::Job;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use uuid::Uuid;
 
-use super::{manager_error, respond};
+use super::{ApiResult, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -36,22 +36,16 @@ pub(crate) fn accepted(job: Job) -> Response {
     (StatusCode::ACCEPTED, Json(job)).into_response()
 }
 
-fn caller_of(caller: Option<Extension<Caller>>) -> Caller {
-    caller.map_or(Caller::Master, |Extension(c)| c)
-}
-
-async fn list(State(s): State<AppState>, caller: Option<Extension<Caller>>) -> Json<Vec<Job>> {
-    let caller = caller_of(caller);
+async fn list(State(s): State<AppState>, caller: Caller) -> Json<Vec<Job>> {
     Json(s.manager.jobs().into_iter().filter(|job| visible(&caller, job)).collect())
 }
 
-async fn detail(State(s): State<AppState>, caller: Option<Extension<Caller>>, Path(id): Path<Uuid>) -> Response {
-    let caller = caller_of(caller);
-    match s.manager.job(id) {
-        Ok(job) if visible(&caller, &job) => Json(job).into_response(),
-        Ok(_) => manager_error(av_core::ManagerError::JobNotFound(id)),
-        Err(e) => manager_error(e),
+async fn detail(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult<Json<Job>> {
+    let job = s.manager.job(id)?;
+    if !visible(&caller, &job) {
+        return Err(av_core::ManagerError::JobNotFound(id).into());
     }
+    Ok(Json(job))
 }
 
 async fn cancel(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

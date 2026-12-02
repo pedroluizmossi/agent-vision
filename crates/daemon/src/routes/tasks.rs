@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use av_core::{ManagerError, ProjectScope, SourceFilter, SubmitOptions, TaskFilter, TaskSpec};
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -12,9 +12,9 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{BaseQuery, blocking, error, manager_error, respond};
+use super::{ApiResult, BaseQuery, blocking, download, error, respond};
 use crate::AppState;
-use crate::scopes::Caller;
+use crate::scopes::{Caller, forbidden};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -182,23 +182,17 @@ async fn list_tasks(
     Query(q): Query<ListQuery>,
     Query(filter): Query<FilterQuery>,
     Query(pairs): Query<Vec<(String, String)>>,
-) -> Response {
-    let filter = match filter.parse() {
-        Ok(f) => f,
-        Err(e) => return manager_error(e),
-    };
-    let AutomationFilters { meta, client_ref } = match automation_filters(pairs) {
-        Ok(found) => found,
-        Err(e) => return manager_error(e),
-    };
+) -> ApiResult {
+    let filter = filter.parse()?;
+    let AutomationFilters { meta, client_ref } = automation_filters(pairs)?;
     let limit = q.limit.unwrap_or(200).min(1000);
     if meta.is_empty() && client_ref.is_none() {
-        return respond(blocking(&s.manager, move |m| m.list_tasks(limit, q.before, &filter)).await);
+        return Ok(respond(blocking(&s.manager, move |m| m.list_tasks(limit, q.before, &filter)).await));
     }
-    respond(
+    Ok(respond(
         blocking(&s.manager, move |m| m.list_tasks_with_meta(limit, q.before, &filter, &meta, client_ref.as_deref()))
             .await,
-    )
+    ))
 }
 
 #[derive(Deserialize)]
@@ -206,18 +200,15 @@ struct PrefixQuery {
     prefix: String,
 }
 
-async fn resolve_task_prefix(State(s): State<AppState>, Query(q): Query<PrefixQuery>) -> Response {
+async fn resolve_task_prefix(State(s): State<AppState>, Query(q): Query<PrefixQuery>) -> ApiResult {
     let prefix = q.prefix;
     let lookup = prefix.clone();
-    let (id, count) = match blocking(&s.manager, move |m| m.task_prefix_matches(&lookup)).await {
-        Ok(matches) => matches,
-        Err(err) => return manager_error(err),
-    };
-    match (id, count) {
+    let (id, count) = blocking(&s.manager, move |m| m.task_prefix_matches(&lookup)).await?;
+    Ok(match (id, count) {
         (Some(id), 1) => Json(id).into_response(),
         (_, 0) => error(StatusCode::NOT_FOUND, &format!("nenhuma tarefa com id começando por `{prefix}`")),
         _ => error(StatusCode::CONFLICT, &format!("prefixo `{prefix}` é ambíguo ({count} tarefas)")),
-    }
+    })
 }
 
 #[derive(Deserialize)]
@@ -228,37 +219,22 @@ struct CsvQuery {
 }
 
 /// As tarefas do filtro (mais recentes primeiro, até 5000) em CSV, como anexo.
-async fn export_tasks_csv(State(s): State<AppState>, Query(q): Query<CsvQuery>, Query(filter): Query<FilterQuery>) -> Response {
-    let filter = match filter.parse() {
-        Ok(f) => f,
-        Err(e) => return manager_error(e),
-    };
+async fn export_tasks_csv(State(s): State<AppState>, Query(q): Query<CsvQuery>, Query(filter): Query<FilterQuery>) -> ApiResult {
+    let filter = filter.parse()?;
     let sep = match q.sep.as_deref() {
         None | Some(",") => ',',
         Some(";") => ';',
-        Some(other) => return error(StatusCode::BAD_REQUEST, &format!("separador inválido: {other}")),
+        Some(other) => return Err(error(StatusCode::BAD_REQUEST, &format!("separador inválido: {other}")).into()),
     };
     let limit = q.limit.unwrap_or(5000).min(5000);
-    let tasks = match blocking(&s.manager, move |m| m.list_tasks(limit, None, &filter)).await {
-        Ok(tasks) => tasks,
-        Err(e) => return manager_error(e),
-    };
+    let tasks = blocking(&s.manager, move |m| m.list_tasks(limit, None, &filter)).await?;
     let body = format!("\u{feff}{}", av_core::export::tasks_csv(&tasks, sep));
-    (
-        [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"agent-vision-tarefas.csv\"".to_owned()),
-        ],
-        body,
-    )
-        .into_response()
+    Ok(download("text/csv; charset=utf-8", "agent-vision-tarefas.csv", body))
 }
 
-async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) -> Response {
-    match q.parse() {
-        Ok(filter) => respond(blocking(&s.manager, move |m| m.task_counts(&filter)).await),
-        Err(e) => manager_error(e),
-    }
+async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) -> ApiResult {
+    let filter = q.parse()?;
+    Ok(respond(blocking(&s.manager, move |m| m.task_counts(&filter)).await))
 }
 
 #[derive(Deserialize)]
@@ -269,10 +245,7 @@ struct SearchQuery {
 }
 
 async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Response {
-    match blocking(&s.manager, move |m| m.search(&q.q, q.limit.unwrap_or(50), q.project)).await {
-        Ok(results) => Json(results).into_response(),
-        Err(e) => manager_error(e),
-    }
+    respond(blocking(&s.manager, move |m| m.search(&q.q, q.limit.unwrap_or(50), q.project)).await)
 }
 
 #[derive(Deserialize, Default)]
@@ -280,11 +253,9 @@ struct CancelAllBody {
     project: Option<Uuid>,
 }
 
-async fn cancel_all(State(s): State<AppState>, Json(body): Json<CancelAllBody>) -> Response {
-    match s.manager.cancel_all(body.project) {
-        Ok(cancelled) => Json(json!({ "cancelled": cancelled })).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn cancel_all(State(s): State<AppState>, Json(body): Json<CancelAllBody>) -> ApiResult<Json<serde_json::Value>> {
+    let cancelled = s.manager.cancel_all(body.project)?;
+    Ok(Json(json!({ "cancelled": cancelled })))
 }
 
 async fn worktrees(State(s): State<AppState>) -> Response {
@@ -306,10 +277,7 @@ struct PruneBody {
 
 async fn prune_tasks(State(s): State<AppState>, Json(body): Json<PruneBody>) -> Response {
     // Apaga muita coisa e compacta o banco: fora das threads do runtime.
-    match blocking(&s.manager, move |m| m.prune(body.days, body.include_review, body.dry_run)).await {
-        Ok(report) => Json(report).into_response(),
-        Err(e) => manager_error(e),
-    }
+    respond(blocking(&s.manager, move |m| m.prune(body.days, body.include_review, body.dry_run)).await)
 }
 
 #[derive(Deserialize)]
@@ -337,13 +305,11 @@ async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respon
     respond(s.manager.promote_chat(id))
 }
 
-async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
-    if let Some(title) = body.title
-        && let Err(e) = s.manager.rename_task(id, Some(title))
-    {
-        return manager_error(e);
+async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> ApiResult {
+    if let Some(title) = body.title {
+        s.manager.rename_task(id, Some(title))?;
     }
-    respond(s.manager.annotate(id, body.pinned, body.notes, body.labels))
+    Ok(respond(s.manager.annotate(id, body.pinned, body.notes, body.labels)))
 }
 
 #[derive(Deserialize)]
@@ -367,18 +333,14 @@ async fn wait_tasks(State(s): State<AppState>, Json(body): Json<WaitBody>) -> Re
     respond(s.manager.wait_tasks(&body.ids, timeout).await)
 }
 
-async fn start_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.start_now(id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn start_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    s.manager.start_now(id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.delete_task(id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    s.manager.delete_task(id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn task_file_base(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<BaseQuery>) -> Response {
@@ -476,10 +438,6 @@ fn inside_project(s: &AppState, cwd: &str) -> bool {
     })
 }
 
-fn forbidden(message: &str) -> Response {
-    (StatusCode::FORBIDDEN, Json(json!({ "error": message, "code": "forbidden" }))).into_response()
-}
-
 /// Para as rotas que continuam uma tarefa existente (`/retry`, `/messages`): o teto do plugin vale para
 /// a tarefa como ela está. Tarefa que não existe segue para o handler, que responde 404.
 fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
@@ -491,11 +449,17 @@ fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Res
 }
 
 fn forbidden_meta(key: &str) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(json!({ "error": format!("sem permissão para gravar a chave de meta \"{key}\""), "code": "forbidden" })),
-    )
-        .into_response()
+    forbidden(&format!("sem permissão para gravar a chave de meta \"{key}\""))
+}
+
+/// Um campo opcional do corpo de `POST /api/tasks`, fora do `TaskSpec`: ausente ou `null` vira `None`;
+/// fora do formato, `422` com o nome do campo.
+fn body_field<T: serde::de::DeserializeOwned>(value: Option<serde_json::Value>, name: &str) -> ApiResult<Option<T>> {
+    value
+        .filter(|v| !v.is_null())
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{name} inválido: {e}")).into())
 }
 
 /// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial), `client_ref` (envio
@@ -503,62 +467,43 @@ fn forbidden_meta(key: &str) -> Response {
 /// 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
 async fn create_task(
     State(s): State<AppState>,
-    caller: Option<Extension<Caller>>,
+    caller: Caller,
     Json(mut body): Json<serde_json::Value>,
-) -> Response {
-    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+) -> ApiResult {
     let (meta, client_ref, attachments, work_id) = match body.as_object_mut() {
         Some(object) => (object.remove("meta"), object.remove("client_ref"), object.remove("attachments"), object.remove("work_id")),
         None => (None, None, None, None),
     };
-    let attachments: Vec<String> =
-        match attachments.filter(|a| !a.is_null()).map(serde_json::from_value).transpose() {
-            Ok(list) => list.unwrap_or_default(),
-            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("attachments inválido: {e}")),
-        };
+    let attachments: Vec<String> = body_field(attachments, "attachments")?.unwrap_or_default();
     // Anexo é arquivo gravado pelo daemon: só o token mestre os guarda, e só ele os usa.
     if !attachments.is_empty() && !matches!(caller, Caller::Master) {
-        return forbidden("só o token mestre anexa imagens");
+        return Err(forbidden("só o token mestre anexa imagens").into());
     }
-    let meta: BTreeMap<String, String> = match meta.filter(|m| !m.is_null()).map(serde_json::from_value).transpose() {
-        Ok(meta) => meta.unwrap_or_default(),
-        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("meta inválido: {e}")),
-    };
-    let client_ref: Option<String> =
-        match client_ref.filter(|c| !c.is_null()).map(serde_json::from_value).transpose() {
-            Ok(client_ref) => client_ref,
-            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("client_ref inválido: {e}")),
-        };
-    let work_id: Option<Uuid> = match work_id.filter(|id| !id.is_null()).map(serde_json::from_value).transpose() {
-        Ok(id) => id,
-        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("work_id inválido: {e}")),
-    };
+    let mut meta: BTreeMap<String, String> = body_field(meta, "meta")?.unwrap_or_default();
+    let client_ref: Option<String> = body_field(client_ref, "client_ref")?;
+    let work_id: Option<Uuid> = body_field(work_id, "work_id")?;
     if work_id.is_some() && !caller.is_master() {
-        return forbidden("só o token mestre atribui uma execução a um item");
+        return Err(forbidden("só o token mestre atribui uma execução a um item").into());
     }
-    let spec: TaskSpec = match serde_json::from_value(body) {
-        Ok(spec) => spec,
-        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("corpo inválido: {e}")),
-    };
+    let spec: TaskSpec = serde_json::from_value(body)
+        .map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, &format!("corpo inválido: {e}")))?;
     if let Some(denied) = check_meta_keys(&s, &caller, meta.keys()) {
-        return denied;
+        return Err(denied.into());
     }
     if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
-        return denied;
+        return Err(denied.into());
     }
     // Sem lista, a tarefa recebe as camadas que o usuário configurou; com lista, só o mestre.
     if let Some(denied) = super::tools_need_master(&caller, spec.connections.is_some() || spec.skills.is_some()) {
-        return denied;
+        return Err(denied.into());
     }
-    let mut meta = meta;
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments, work_id, terminal: None, invoked: false }) {
-        Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
-        Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    let options = SubmitOptions { meta, client_ref, attachments, work_id, terminal: None, invoked: false };
+    let (task, created) = s.manager.submit_with(spec, options)?;
+    let status = if created { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(task)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -574,21 +519,20 @@ struct MetaBody {
 /// `PUT /api/tasks/{id}/meta`: grava `set` e apaga `unset` numa operação só; devolve a tarefa.
 async fn set_meta(
     State(s): State<AppState>,
-    caller: Option<Extension<Caller>>,
+    caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<MetaBody>,
-) -> Response {
-    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+) -> ApiResult {
     if let Some(key) = body.unset.iter().find(|key| body.set.contains_key(*key)) {
-        return manager_error(ManagerError::Invalid(format!("a chave de meta \"{key}\" está em set e em unset")));
+        return Err(ManagerError::Invalid(format!("a chave de meta \"{key}\" está em set e em unset")).into());
     }
     if let Some(denied) = check_meta_keys(&s, &caller, body.set.keys().chain(&body.unset)) {
-        return denied;
+        return Err(denied.into());
     }
     let mut changes: BTreeMap<String, Option<String>> = body.set.into_iter().map(|(k, v)| (k, Some(v))).collect();
     changes.extend(body.unset.into_iter().map(|k| (k, None)));
     let namespace = caller.meta_namespace().map(str::to_owned);
-    respond(blocking(&s.manager, move |m| m.set_meta(id, changes, namespace.as_deref())).await)
+    Ok(respond(blocking(&s.manager, move |m| m.set_meta(id, changes, namespace.as_deref())).await))
 }
 
 async fn get_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -620,26 +564,21 @@ fn yes() -> bool {
 }
 
 /// A conversa em Markdown, como anexo `tarefa-<id curto>.md`.
-async fn export_task(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ExportQuery>) -> Response {
-    let task = match s.manager.get_task(id) {
-        Ok(task) => task,
-        Err(e) => return manager_error(e),
-    };
-    let events = match s.manager.events(id, None) {
-        Ok(events) => events,
-        Err(e) => return manager_error(e),
-    };
+async fn export_task(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ExportQuery>) -> ApiResult {
+    // Lê todos os eventos e monta o Markdown: fora das threads do runtime.
     let options = av_core::export::ExportOptions { tools: q.tools, thinking: q.thinking };
-    let body = av_core::export::task_markdown(&task, &events, options);
-    let name = format!("attachment; filename=\"tarefa-{}.md\"", &id.simple().to_string()[..8]);
-    (
-        [
-            (axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8".to_owned()),
-            (axum::http::header::CONTENT_DISPOSITION, name),
-        ],
-        body,
-    )
-        .into_response()
+    let body = blocking(&s.manager, move |m| {
+        let task = m.get_task(id)?;
+        let events = m.events(id, None)?;
+        Ok(av_core::export::task_markdown(&task, &events, options))
+    })
+    .await?;
+    Ok(download("text/markdown; charset=utf-8", &format!("tarefa-{}.md", short_id(id)), body))
+}
+
+/// Os 8 primeiros caracteres do id, para nomes de arquivo.
+fn short_id(id: Uuid) -> String {
+    id.simple().to_string()[..8].to_owned()
 }
 
 async fn task_events(
@@ -653,11 +592,9 @@ async fn task_events(
     }
 }
 
-async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.cancel(id) {
-        Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    s.manager.cancel(id)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 async fn task_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -668,16 +605,13 @@ async fn retry_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Re
     respond(blocking(&s.manager, move |m| m.retry_deliveries(id)).await)
 }
 
-async fn retry_task(State(s): State<AppState>, caller: Option<Extension<Caller>>, Path(id): Path<Uuid>) -> Response {
-    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+async fn retry_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
     if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
-        return denied;
+        return Err(denied.into());
     }
     let extra = origin_meta(&caller).into_iter().collect();
-    match s.manager.retry_with(id, extra) {
-        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    let task = s.manager.retry_with(id, extra)?;
+    Ok((StatusCode::CREATED, Json(task)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -700,38 +634,31 @@ struct MessageBody {
 
 async fn send_message(
     State(s): State<AppState>,
-    caller: Option<Extension<Caller>>,
+    caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<MessageBody>,
-) -> Response {
-    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+) -> ApiResult {
     if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
-        return denied;
+        return Err(denied.into());
     }
     // A autonomia nova também respeita o teto do plugin.
     if let Some(autonomy) = body.autonomy
         && let Ok(task) = s.manager.get_task(id)
         && let Some(denied) = plugin_task_limits(&s, &caller, autonomy, &task.spec.cwd)
     {
-        return denied;
+        return Err(denied.into());
     }
     if body.queue && (body.autonomy.is_some() || body.model.is_some() || body.effort.is_some()) {
-        return error(StatusCode::BAD_REQUEST, "autonomia, modelo e esforço valem só no envio imediato, não na fila");
+        return Err(error(StatusCode::BAD_REQUEST, "autonomia, modelo e esforço valem só no envio imediato, não na fila").into());
     }
-    let attachments = match s.manager.resolve_attachments(id, &body.attachments) {
-        Ok(list) => list,
-        Err(e) => return manager_error(e),
-    };
-    let sent = if body.queue {
-        s.manager.queue_message(id, body.text, attachments)
+    let attachments = s.manager.resolve_attachments(id, &body.attachments)?;
+    let task = if body.queue {
+        s.manager.queue_message(id, body.text, attachments)?
     } else {
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
-        s.manager.send_message_with(id, body.text, options)
+        s.manager.send_message_with(id, body.text, options)?
     };
-    match sent {
-        Ok(task) => (StatusCode::ACCEPTED, Json(task)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    Ok((StatusCode::ACCEPTED, Json(task)).into_response())
 }
 
 /// Tira uma mensagem da fila da tarefa sem enviá-la.
@@ -753,16 +680,19 @@ async fn upload_attachment(
     Query(q): Query<AttachmentQuery>,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
-) -> Response {
-    let mime = headers
+) -> ApiResult {
+    let mime = content_type(&headers);
+    let attachment = blocking(&s.manager, move |m| m.save_attachment(id, q.name.as_deref(), &mime, &body)).await?;
+    Ok((StatusCode::CREATED, Json(attachment)).into_response())
+}
+
+/// O tipo do corpo (`Content-Type` sem parâmetros, em minúsculas); vazio sem o cabeçalho.
+fn content_type(headers: &axum::http::HeaderMap) -> String {
+    headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
-        .unwrap_or_default();
-    match blocking(&s.manager, move |m| m.save_attachment(id, q.name.as_deref(), &mime, &body)).await {
-        Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
-        Err(e) => manager_error(e),
-    }
+        .unwrap_or_default()
 }
 
 /// Guarda um arquivo para a primeira mensagem de uma tarefa ainda não enviada: o `POST /api/tasks`
@@ -772,39 +702,30 @@ async fn upload_pending_attachment(
     Query(q): Query<AttachmentQuery>,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
-) -> Response {
-    let mime = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
-        .unwrap_or_default();
-    match blocking(&s.manager, move |m| m.save_pending_attachment(q.name.as_deref(), &mime, &body)).await {
-        Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
-        Err(e) => manager_error(e),
-    }
+) -> ApiResult {
+    let mime = content_type(&headers);
+    let attachment = blocking(&s.manager, move |m| m.save_pending_attachment(q.name.as_deref(), &mime, &body)).await?;
+    Ok((StatusCode::CREATED, Json(attachment)).into_response())
 }
 
 /// Um anexo de mensagem da tarefa, pelo nome que o daemon gerou.
-async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid, String)>) -> Response {
-    let read = blocking(&s.manager, move |m| {
+async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid, String)>) -> ApiResult {
+    let (bytes, mime) = blocking(&s.manager, move |m| {
         let (path, mime) = m.attachment_file(id, &name)?;
         let bytes = std::fs::read(path).map_err(|e| ManagerError::Internal(e.into()))?;
         Ok((bytes, mime))
     })
-    .await;
-    match read {
-        // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script.
-        Ok((bytes, mime)) => (
-            [
-                (header::CONTENT_TYPE, mime),
-                (header::CACHE_CONTROL, "private, max-age=86400"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            bytes,
-        )
-            .into_response(),
-        Err(e) => manager_error(e),
-    }
+    .await?;
+    // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script.
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, max-age=86400"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -812,21 +733,9 @@ async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
 }
 
 /// O diff da worktree como anexo `tarefa-<id curto>.patch`, para `git apply`.
-async fn task_patch(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.task_patch(id).await {
-        Ok(body) => (
-            [
-                (axum::http::header::CONTENT_TYPE, "text/x-diff; charset=utf-8".to_owned()),
-                (
-                    axum::http::header::CONTENT_DISPOSITION,
-                    format!("attachment; filename=\"tarefa-{}.patch\"", &id.simple().to_string()[..8]),
-                ),
-            ],
-            body,
-        )
-            .into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn task_patch(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    let body = s.manager.task_patch(id).await?;
+    Ok(download("text/x-diff; charset=utf-8", &format!("tarefa-{}.patch", short_id(id)), body))
 }
 
 async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

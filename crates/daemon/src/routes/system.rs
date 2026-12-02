@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{error, manager_error, respond};
+use super::{ApiResult, error, off_runtime, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -34,7 +34,7 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
         return Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }));
     }
     let manager = s.manager.clone();
-    let health = tokio::task::spawn_blocking(move || manager.health()).await.ok();
+    let health = off_runtime(move || manager.health()).await.ok();
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
@@ -67,12 +67,9 @@ async fn shutdown(State(s): State<AppState>) -> Response {
 
 /// Memória e CPU do daemon e dos serviços com processo. Mede na hora (com cache curto), fora das
 /// threads do runtime; os grupos vêm só do estado dos serviços.
-async fn usage(State(s): State<AppState>) -> Response {
+async fn usage(State(s): State<AppState>) -> ApiResult {
     let (usage, processes) = (s.usage.clone(), s.services.processes());
-    match tokio::task::spawn_blocking(move || usage.report(processes)).await {
-        Ok(report) => Json(report).into_response(),
-        Err(e) => super::error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, &format!("falha ao medir: {e}")),
-    }
+    Ok(Json(off_runtime(move || usage.report(processes)).await?).into_response())
 }
 
 /// Confere as ferramentas externas de verdade: `gh` e `az` (versão e login) e o editor.
@@ -165,11 +162,9 @@ async fn agent_version(
     State(s): State<AppState>,
     Path(kind): Path<AgentKind>,
     Query(q): Query<VersionQuery>,
-) -> Response {
-    match s.manager.agent_version(kind, q.refresh).await {
-        Ok(version) => Json(json!({ "version": version })).into_response(),
-        Err(e) => manager_error(e),
-    }
+) -> ApiResult<Json<serde_json::Value>> {
+    let version = s.manager.agent_version(kind, q.refresh).await?;
+    Ok(Json(json!({ "version": version })))
 }
 
 async fn agent_models(

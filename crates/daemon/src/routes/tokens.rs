@@ -21,7 +21,7 @@ use serde_json::json;
 use sha2::Digest;
 use uuid::Uuid;
 
-use super::{error, manager_error, respond};
+use super::{ApiResult, error, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -112,44 +112,40 @@ struct CreateBody {
     scopes: Vec<String>,
 }
 
-async fn create(State(s): State<AppState>, Json(body): Json<CreateBody>) -> Response {
+async fn create(State(s): State<AppState>, Json(body): Json<CreateBody>) -> ApiResult {
     if let Some(unknown) = body.scopes.iter().find(|scope| !crate::scopes::is_known(scope)) {
         let known: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
-        return error(
+        return Err(error(
             StatusCode::BAD_REQUEST,
             &format!("escopo desconhecido: {unknown} (conhecidos: {})", known.join(", ")),
-        );
+        )
+        .into());
     }
     let token = format!("{PREFIX}{}", av_core::secret::random_token());
-    match s.manager.create_api_token(&body.name, body.scopes, &hash(&token)) {
-        Ok(created) => (
-            StatusCode::CREATED,
-            Json(json!({
-                "id": created.id,
-                "name": created.name,
-                "scopes": created.scopes,
-                "created_at": created.created_at,
-                "token": token,
-            })),
-        )
-            .into_response(),
-        Err(e) => manager_error(e),
-    }
+    let created = s.manager.create_api_token(&body.name, body.scopes, &hash(&token))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": created.id,
+            "name": created.name,
+            "scopes": created.scopes,
+            "created_at": created.created_at,
+            "token": token,
+        })),
+    )
+        .into_response())
 }
 
-async fn revoke(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.revoke_api_token(id) {
-        Ok(true) => {
-            s.api_token_uses.forget(id);
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(false) => (
+async fn revoke(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    if !s.manager.revoke_api_token(id)? {
+        return Ok((
             StatusCode::NOT_FOUND,
             Json(json!({ "error": format!("token não encontrado: {id}"), "code": "token_not_found" })),
         )
-            .into_response(),
-        Err(e) => manager_error(e),
+            .into_response());
     }
+    s.api_token_uses.forget(id);
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[cfg(test)]

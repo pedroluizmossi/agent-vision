@@ -1,8 +1,9 @@
 //! Handlers HTTP do daemon, separados por assunto. Cada submódulo expõe `routes()`, que o
 //! [`crate::router`] junta antes de aplicar as camadas de segurança e o estado.
 
+use av_core::integrations::IntegrationError;
 use av_core::{Manager, ManagerError};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::Json;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -52,6 +53,58 @@ pub(crate) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(move || f(&manager))
         .await
         .unwrap_or_else(|e| Err(ManagerError::Internal(anyhow::anyhow!("consulta interrompida: {e}"))))
+}
+
+/// Roda um trabalho síncrono (disco, processo, SQLite fora do `Manager`) no pool de bloqueio. A tarefa
+/// interrompida (pânico) vira `500` aqui, num lugar só.
+pub(crate) async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, &format!("consulta interrompida: {e}")).into())
+}
+
+/// Erro de um handler, já como a resposta que vai ao cliente: deixa os handlers usarem `?`. Cada `From`
+/// usa o mapeamento de sempre ([`manager_error`], [`crate::integrations::integration_error`]...), então
+/// status, corpo e `code` são os mesmos de antes.
+pub(crate) struct ApiError(Box<Response>);
+
+/// O resultado de um handler que usa `?`.
+pub(crate) type ApiResult<T = Response> = Result<T, ApiError>;
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        *self.0
+    }
+}
+
+impl From<Response> for ApiError {
+    fn from(response: Response) -> Self {
+        Self(Box::new(response))
+    }
+}
+
+impl From<ManagerError> for ApiError {
+    fn from(e: ManagerError) -> Self {
+        manager_error(e).into()
+    }
+}
+
+impl From<IntegrationError> for ApiError {
+    fn from(e: IntegrationError) -> Self {
+        crate::integrations::integration_error(e).into()
+    }
+}
+
+/// Um arquivo para baixar: o corpo com o tipo e o nome sugerido (`Content-Disposition: attachment`).
+pub(crate) fn download(mime: &str, filename: &str, body: impl IntoResponse) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_owned()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 pub(crate) fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
