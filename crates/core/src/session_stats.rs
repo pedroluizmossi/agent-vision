@@ -1019,8 +1019,8 @@ mod tests {
         let tokens: u64 = stats.iter().map(|r| r.tokens.input).sum();
         assert_eq!(tokens, 120);
         assert!(stats.iter().any(|r| r.model == "claude-haiku-5-5"));
-        let usage = store.session_usage("2026-11-24T00:00:00Z".parse().unwrap(), 0).unwrap();
-        let sessions: u64 = usage.iter().map(|r| r.sessions).sum();
+        let usage = store.durable_usage(&crate::store::HistoryFilter { source: crate::store::HistorySource::Sessions, from: Some("2026-11-24T00:00:00Z".parse().unwrap()), ..Default::default() }).unwrap();
+        let sessions: u64 = usage.iter().map(|r| r.tasks).sum();
         assert_eq!(sessions, 2, "aaaa conta uma vez em cada modelo e bbbb não tem uso: {usage:?}");
         let active = store.recent_session_files(0).unwrap();
         assert!(active.iter().all(|s| s.id != "a1b2"));

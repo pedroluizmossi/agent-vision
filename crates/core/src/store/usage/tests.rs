@@ -445,3 +445,47 @@ fn recalculo_do_acumulado_so_muda_o_que_os_eventos_provam() {
     run();
     assert!((get(proven).cost_usd.unwrap() - 5.2).abs() < 1e-9);
 }
+
+#[test]
+fn historico_uso_agrupa_por_dia_local_agent_e_modelo() {
+    let store = Store::in_memory().unwrap();
+    // 02:30 UTC é 23:30 do dia anterior em UTC-3.
+    let late = date("2026-11-24T02:30:00Z");
+    let early = date("2026-11-24T01:00:00Z");
+    store.save_task_with_turn(&mut task(late, TaskStatus::Completed), 0, &[turn(late, Some(1.0))]).unwrap();
+    store.save_task_with_turn(&mut task(early, TaskStatus::Failed), 0, &[turn(early, Some(0.5))]).unwrap();
+    let afternoon = date("2026-11-24T15:00:00Z");
+    let mut other = turn(afternoon, Some(0.25));
+    other.model = None;
+    store.save_task_with_turn(&mut task(afternoon, TaskStatus::Completed), 0, &[other]).unwrap();
+    let old = date("2026-10-01T15:00:00Z");
+    store.save_task_with_turn(&mut task(old, TaskStatus::Completed), 0, &[turn(old, Some(9.0))]).unwrap();
+
+    let filter = |tz| HistoryFilter {
+        source: HistorySource::Tasks, from: Some(date("2026-11-20T00:00:00Z")), tz_offset: Some(tz), ..Default::default()
+    };
+    let rows = store.durable_usage(&filter(-180)).unwrap();
+    let [first, second] = &rows[..] else { panic!("{rows:?}") };
+    assert_eq!((first.day.as_str(), first.agent, first.model.as_deref()), ("2026-11-23", Some(AgentKind::ClaudeCode), Some("modelo")));
+    assert_eq!((first.tasks, first.failed), (2, 1));
+    assert!((first.cost_usd - 1.5).abs() < 1e-9);
+    assert_eq!((second.day.as_str(), second.model.as_deref()), ("2026-11-24", None));
+
+    let utc = store.durable_usage(&filter(0)).unwrap();
+    assert!(utc.iter().all(|r| r.day == "2026-11-24"), "{utc:?}");
+}
+
+#[test]
+fn historico_uso_separa_o_custo_estimado() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2026-11-24T15:00:00Z");
+    let mut estimated = turn(at, None);
+    estimated.money = UsageMoney { spent_estimated_usd: Some(0.4), ..Default::default() };
+    store.save_task_with_turn(&mut task(at, TaskStatus::Completed), 0, &[estimated]).unwrap();
+    let later = at + Duration::hours(1);
+    store.save_task_with_turn(&mut task(later, TaskStatus::Completed), 0, &[turn(later, Some(0.1))]).unwrap();
+    let rows = store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, ..Default::default() }).unwrap();
+    let [row] = &rows[..] else { panic!("{rows:?}") };
+    assert!((row.cost_usd - 0.5).abs() < 1e-9);
+    assert!((row.estimated_usd - 0.4).abs() < 1e-9);
+}

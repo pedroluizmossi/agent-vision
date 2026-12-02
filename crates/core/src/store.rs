@@ -198,11 +198,7 @@ const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(jso
 /// Índice FTS5 de tarefas (seq 0: prompt, função e resultado) e eventos, mantido por triggers.
 /// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
 fn init_search(conn: &Connection) -> anyhow::Result<()> {
-    let exists: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'search')",
-        [],
-        |r| r.get(0),
-    )?;
+    let exists = has_table(conn, "search")?;
     conn.execute_batch(&format!(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
              task_id UNINDEXED, seq UNINDEXED, kind UNINDEXED, text,
@@ -694,11 +690,7 @@ impl Store {
         usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
         // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).
-        let had_tools: bool = conn.query_row(
-            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'session_tools'",
-            [],
-            |r| r.get(0),
-        )?;
+        let had_tools = has_table(&conn, "session_tools")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS session_tools (
                  agent TEXT NOT NULL,
@@ -715,27 +707,13 @@ impl Store {
         }
         // Comunicação entre agents (`comms.rs`) e o pai das sessões filhas (subagentes). Num banco
         // de antes, apaga o índice para o indexador reler as sessões e achar o que já tinham.
-        let had_comms: bool = conn.query_row(
-            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'comms_events'",
-            [],
-            |r| r.get(0),
-        )?;
-        let has_parent: bool = conn.query_row(
-            "SELECT COUNT(*) > 0 FROM pragma_table_info('session_files') WHERE name = 'parent'",
-            [],
-            |r| r.get(0),
-        )?;
-        if !has_parent {
+        let had_comms = has_table(&conn, "comms_events")?;
+        if !has_column(&conn, "session_files", "parent")? {
             conn.execute_batch("ALTER TABLE session_files ADD COLUMN parent TEXT;")?;
         }
         // A raiz das sessões filhas (netos do Oh My Pi: o pai é o filho). Num banco de antes, preenche
         // subindo pelo `parent`, sem reindexar; o `UNION` para em ciclos.
-        let has_root: bool = conn.query_row(
-            "SELECT COUNT(*) > 0 FROM pragma_table_info('session_files') WHERE name = 'root'",
-            [],
-            |r| r.get(0),
-        )?;
-        if !has_root {
+        if !has_column(&conn, "session_files", "root")? {
             conn.execute_batch(
                 "ALTER TABLE session_files ADD COLUMN root TEXT;
                  WITH RECURSIVE up(agent, id, anc) AS (
@@ -899,15 +877,7 @@ impl Store {
     }
 
     pub fn get_task(&self, id: Uuid) -> anyhow::Result<Option<Task>> {
-        let data: Option<String> = self
-            .read()
-            .query_row(
-                "SELECT data FROM tasks WHERE id = ?1",
-                [id.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+        json_row(&self.read(), "SELECT data FROM tasks WHERE id = ?1", [id.to_string()])
     }
 
     /// Conta os IDs que começam pelo prefixo, com a mesma visibilidade da lista padrão.
@@ -931,10 +901,7 @@ impl Store {
         let mut sql = String::from("SELECT data FROM tasks WHERE created_at >= ?");
         let mut args: Vec<Value> = vec![since.to_rfc3339().into()];
         StoreFilter { chat: Some(false), ..Default::default() }.push_where(&mut sql, &mut args, true);
-        let conn = self.read();
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(params_from_iter(args), |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(&self.read(), &sql, params_from_iter(args))
     }
 
     /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
@@ -955,9 +922,7 @@ impl Store {
         filter.push_where(&mut sql, &mut args, true);
         sql.push_str(" ORDER BY created_at DESC, id DESC LIMIT ?");
         args.push((limit as i64).into());
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(params_from_iter(args), |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(&conn, &sql, params_from_iter(args))
     }
 
     /// Contagem por status do que o filtro deixa passar; o `status` do filtro é ignorado.
@@ -967,7 +932,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT json_extract(t.data, '$.agent'), json_extract(e.data, '$.name'), COUNT(*), COUNT(DISTINCT e.task_id)
              FROM events e JOIN tasks t ON t.id = e.task_id
-             WHERE json_extract(e.data, '$.type') = 'tool_call' AND julianday(t.created_at) >= julianday(?1)
+             WHERE json_extract(e.data, '$.type') = 'tool_call' AND t.created_at >= ?1
              GROUP BY 1, 2
              ORDER BY 3 DESC, 2
              LIMIT ?2",
@@ -978,7 +943,7 @@ impl Store {
         let mut out = Vec::new();
         for row in rows {
             let (agent, tool, calls, tasks) = row?;
-            let (Ok(agent), Some(tool)) = (serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)), tool) else {
+            let (Some(agent), Some(tool)) = (agent_of(&agent), tool) else {
                 continue;
             };
             out.push(ToolUsage { agent, tool, calls: calls as u64, tasks: tasks as u64 });
@@ -1016,7 +981,7 @@ impl Store {
             "SELECT json_extract(data, '$.preset_id'), COUNT(*), SUM(status = 'failed'), TOTAL(json_extract(data, '$.cost_usd')),
                     TOTAL(json_extract(data, '$.api_equivalent_usd'))
              FROM tasks
-             WHERE json_extract(data, '$.preset_id') IS NOT NULL AND julianday(created_at) >= julianday(?1)
+             WHERE json_extract(data, '$.preset_id') IS NOT NULL AND created_at >= ?1
              GROUP BY 1 ORDER BY 4 DESC",
         )?;
         let rows = stmt.query_map(params![since.to_rfc3339()], |r| {
@@ -1042,13 +1007,12 @@ impl Store {
         if commits.is_empty() {
             return Ok(Vec::new());
         }
-        let conn = self.read();
         let marks = vec!["?"; commits.len()].join(",");
-        let mut stmt = conn.prepare(&format!(
-            "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.commit') IN ({marks})"
-        ))?;
-        let rows = stmt.query_map(params_from_iter(commits.iter()), |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(
+            &self.read(),
+            &format!("SELECT data FROM tasks WHERE json_extract(data, '$.worktree.commit') IN ({marks})"),
+            params_from_iter(commits.iter()),
+        )
     }
 
     /// Consumo (gasto mais equivalente em API) das tarefas criadas a partir de `since`, para os tetos diários.
@@ -1057,9 +1021,9 @@ impl Store {
         Ok(self.read().query_row(
             &format!(
                 "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd'))
-                         FROM tasks WHERE julianday(created_at) >= julianday(?1))
+                         FROM tasks WHERE created_at >= ?1)
                       + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
-                         WHERE {JOURNAL_SPEND} AND julianday(created_at) >= julianday(?1))"
+                         WHERE {JOURNAL_SPEND} AND created_at >= ?1)"
             ),
             [since.to_rfc3339()],
             |r| r.get(0),
@@ -1073,10 +1037,10 @@ impl Store {
         Ok(self.read().query_row(
             &format!(
                 "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks
-                         WHERE julianday(created_at) >= julianday(?1)
+                         WHERE created_at >= ?1
                            AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/'))
                       + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
-                         WHERE {JOURNAL_SPEND} AND julianday(created_at) >= julianday(?1)
+                         WHERE {JOURNAL_SPEND} AND created_at >= ?1
                            AND (project = ?2 OR substr(project, 1, length(?2) + 1) = ?2 || '/'))"
             ),
             rusqlite::params![since.to_rfc3339(), root],
@@ -1136,87 +1100,6 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Uso por dia (no fuso `tz_offset_minutes` em relação ao UTC), agent, modelo e pasta, das
-    /// tarefas criadas a partir de `since`.
-    pub fn usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<UsageRow>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT date(created_at, ?1) AS day,
-                    json_extract(data, '$.agent') AS agent,
-                    -- O modelo que a CLI usou; nas tarefas antigas, o do início da sessão (Claude) e,
-                    -- sem nenhum dos dois, o escolhido no envio (vazio = padrão da CLI).
-                    COALESCE(
-                        NULLIF(json_extract(data, '$.model_used'), ''),
-                        (SELECT json_extract(e.data, '$.model') FROM events e
-                         WHERE e.task_id = tasks.id AND json_extract(e.data, '$.type') = 'session_started'
-                           AND json_extract(e.data, '$.model') IS NOT NULL
-                         ORDER BY e.seq DESC LIMIT 1),
-                        json_extract(data, '$.model')
-                    ) AS model,
-                    json_extract(data, '$.cwd') AS cwd,
-                    COUNT(*),
-                    SUM(status = 'failed'),
-                    SUM(status = 'cancelled'),
-                    TOTAL(json_extract(data, '$.cost_usd')),
-                    TOTAL(MAX(0, (julianday(json_extract(data, '$.finished_at'))
-                                - julianday(json_extract(data, '$.started_at'))) * 86400)),
-                    TOTAL(json_extract(data, '$.tokens.input')),
-                    TOTAL(json_extract(data, '$.tokens.output')),
-                    TOTAL(json_extract(data, '$.api_equivalent_usd')),
-                    TOTAL(CASE WHEN json_extract(data, '$.cost_estimated') THEN json_extract(data, '$.cost_usd') END)
-             FROM tasks
-             WHERE julianday(created_at) >= julianday(?2)
-             GROUP BY day, agent, model, cwd
-             ORDER BY day, agent, model, cwd",
-        )?;
-        let modifier = format!("{tz_offset_minutes:+} minutes");
-        let rows = stmt.query_map(params![modifier, since.to_rfc3339()], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, i64>(5)?,
-                r.get::<_, i64>(6)?,
-                r.get::<_, f64>(7)?,
-                r.get::<_, f64>(8)?,
-                r.get::<_, f64>(9)?,
-                r.get::<_, f64>(10)?,
-                r.get::<_, f64>(11)?,
-                r.get::<_, f64>(12)?,
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd) = row?;
-            // Agent desconhecido (banco de uma versão mais nova): fica de fora.
-            let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
-                continue;
-            };
-            out.push(UsageRow {
-                day,
-                agent: Some(agent),
-                model: model.filter(|m| !m.is_empty()),
-                cwd,
-                tasks: tasks as u64,
-                failed: failed as u64,
-                cancelled: cancelled as u64,
-                cost_usd,
-                duration_s,
-                tokens_in: tokens_in as u64,
-                tokens_out: tokens_out as u64,
-                api_equivalent_usd,
-                estimated_usd,
-                source: crate::model::UsageSource::Task,
-                unpriced_tokens: 0,
-                provider: None,
-                project: None,
-            });
-        }
-        Ok(out)
-    }
-
     /// Uso do diário por dia (no fuso pedido), provedor, modelo e projeto, das entradas criadas a partir de
     /// `since`. Os trechos ficam de fora: o custo deles já está no resumo.
     pub fn journal_usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<UsageRow>> {
@@ -1234,7 +1117,7 @@ impl Store {
                     TOTAL(CASE WHEN json_extract(data, '$.cost_usd') IS NULL
                                THEN COALESCE(json_extract(data, '$.tokens_in'), 0) + COALESCE(json_extract(data, '$.tokens_out'), 0) END)
              FROM journal
-             WHERE {JOURNAL_SPEND} AND julianday(created_at) >= julianday(?2)
+             WHERE {JOURNAL_SPEND} AND created_at >= ?2
              GROUP BY day, provider, model, cwd
              ORDER BY day, provider, model, cwd"
         ))?;
@@ -1257,8 +1140,7 @@ impl Store {
         for row in rows {
             let (day, provider, model, cwd, entries, cost_usd, tokens_in, tokens_out, estimated_usd, unpriced) = row?;
             // `cli:<agent>`: a linha é do agent daquela CLI.
-            let agent = provider.as_deref().and_then(|p| p.strip_prefix("cli:"))
-                .and_then(|a| serde_json::from_value::<AgentKind>(serde_json::Value::String(a.into())).ok());
+            let agent = provider.as_deref().and_then(|p| p.strip_prefix("cli:")).and_then(agent_of);
             out.push(UsageRow {
                 day,
                 agent,
@@ -1287,7 +1169,7 @@ impl Store {
         let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT CAST(strftime('%w', created_at, ?1) AS INTEGER), CAST(strftime('%H', created_at, ?1) AS INTEGER), COUNT(*)
-             FROM tasks WHERE julianday(created_at) >= julianday(?2)
+             FROM tasks WHERE created_at >= ?2
              GROUP BY 1, 2 ORDER BY 1, 2",
         )?;
         let modifier = format!("{tz_offset_minutes:+} minutes");
@@ -1313,16 +1195,15 @@ impl Store {
 
     /// As tarefas criadas a partir de `since` que mais custaram (gasto ou equivalente em API).
     pub fn costliest_tasks(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<Task>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
+        json_rows(
+            &self.read(),
             "SELECT data FROM tasks
-             WHERE julianday(created_at) >= julianday(?1)
+             WHERE created_at >= ?1
                AND COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) > 0
              ORDER BY COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) DESC
              LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+            params![since.to_rfc3339(), limit as i64],
+        )
     }
 
     pub fn task_counts(&self, filter: &StoreFilter) -> anyhow::Result<TaskCounts> {
@@ -1370,17 +1251,18 @@ impl Store {
     /// Tarefas do usuário (sem pai) encerradas antes de `before`. As que aguardam revisão só
     /// entram com `include_review`.
     pub fn prune_candidates(&self, before: DateTime<Utc>, include_review: bool) -> anyhow::Result<Vec<Task>> {
-        let conn = self.read();
         let review = if include_review { ", 'review'" } else { "" };
-        let mut stmt = conn.prepare(&format!(
-            "SELECT data FROM tasks
-             WHERE status IN ('completed', 'failed', 'cancelled'{review})
-               AND json_extract(data, '$.parent_id') IS NULL
-               AND julianday(ifnull(json_extract(data, '$.finished_at'), created_at)) < julianday(?1)
-             ORDER BY created_at"
-        ))?;
-        let rows = stmt.query_map([before.to_rfc3339()], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(
+            &self.read(),
+            &format!(
+                "SELECT data FROM tasks
+                 WHERE status IN ('completed', 'failed', 'cancelled'{review})
+                   AND json_extract(data, '$.parent_id') IS NULL
+                   AND julianday(ifnull(json_extract(data, '$.finished_at'), created_at)) < julianday(?1)
+                 ORDER BY created_at"
+            ),
+            [before.to_rfc3339()],
+        )
     }
 
     /// Apaga a tarefa e seus eventos. Retorna `false` se ela não existia.
@@ -1399,27 +1281,16 @@ impl Store {
         Ok(previous.is_some())
     }
 
-    /// A tarefa enviada com este `client_ref`, se houver.
     /// As tarefas delegadas pelos terminais do projeto, da mais antiga à mais nova.
     pub fn terminal_tasks(&self, project: &str) -> anyhow::Result<Vec<Task>> {
-        let conn = self.read();
         // A mesma expressão do índice `tasks_terminal`.
-        let mut stmt = conn.prepare("SELECT data FROM tasks WHERE json_extract(data, '$.terminal.project') = ?1 ORDER BY rowid")?;
-        let rows = stmt.query_map([project], |r| r.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE json_extract(data, '$.terminal.project') = ?1 ORDER BY rowid", [project])
     }
 
+    /// A tarefa enviada com este `client_ref`, se houver.
     pub fn task_by_client_ref(&self, client_ref: &str) -> anyhow::Result<Option<Task>> {
         // A mesma expressão do índice `tasks_client_ref`.
-        let data: Option<String> = self
-            .read()
-            .query_row(
-                "SELECT data FROM tasks WHERE json_extract(data, '$.client_ref') = ?1",
-                [client_ref],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+        json_row(&self.read(), "SELECT data FROM tasks WHERE json_extract(data, '$.client_ref') = ?1", [client_ref])
     }
 
     /// Até `limit` mudanças do feed com `seq` maior que `after`, em ordem, e o menor `seq` que
@@ -1675,11 +1546,7 @@ impl Store {
     }
 
     pub fn journal_entry(&self, id: Uuid) -> anyhow::Result<Option<crate::journal::JournalEntry>> {
-        let data: Option<String> = self
-            .read()
-            .query_row("SELECT data FROM journal WHERE id = ?1", [id.to_string()], |r| r.get(0))
-            .optional()?;
-        Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
+        json_row(&self.read(), "SELECT data FROM journal WHERE id = ?1", [id.to_string()])
     }
 
     pub fn delete_journal(&self, id: Uuid) -> anyhow::Result<bool> {
@@ -1748,10 +1615,7 @@ impl Store {
     }
 
     pub fn list_projects(&self) -> anyhow::Result<Vec<Project>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare("SELECT data FROM projects ORDER BY path")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(&self.read(), "SELECT data FROM projects ORDER BY path", [])
     }
 
     /// Apaga o projeto e os serviços dele. Retorna `false` se o projeto não existia.
@@ -1766,25 +1630,20 @@ impl Store {
 
     /// Serviços de um projeto (ou de todos, com `None`), por nome.
     pub fn list_services(&self, project_id: Option<Uuid>) -> anyhow::Result<Vec<ServiceConfig>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
+        json_rows(
+            &self.read(),
             "SELECT data FROM services WHERE ?1 IS NULL OR project_id = ?1 ORDER BY name COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map([project_id.map(|id| id.to_string())], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+            [project_id.map(|id| id.to_string())],
+        )
     }
 
     pub fn get_service(&self, id: Uuid) -> anyhow::Result<Option<ServiceConfig>> {
-        let conn = self.read();
-        let data: Option<String> = conn
-            .query_row("SELECT data FROM services WHERE id = ?1", [id.to_string()], |r| r.get(0))
-            .optional()?;
-        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+        json_row(&self.read(), "SELECT data FROM services WHERE id = ?1", [id.to_string()])
     }
 
     /// Grava o serviço. Retorna `false` se outro serviço do projeto já usa o nome.
     pub fn save_service(&self, service: &ServiceConfig) -> anyhow::Result<bool> {
-        let saved = self.conn().execute(
+        inserted_unless_taken(self.conn().execute(
             "INSERT INTO services (id, project_id, name, data) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id, name = excluded.name, data = excluded.data",
             params![
@@ -1793,14 +1652,7 @@ impl Store {
                 service.input.name,
                 serde_json::to_string(service)?
             ],
-        );
-        match saved {
-            Ok(_) => Ok(true),
-            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-                Ok(false)
-            }
-            Err(e) => Err(e.into()),
-        }
+        ))
     }
 
     pub fn delete_service(&self, id: Uuid) -> anyhow::Result<bool> {
@@ -1808,26 +1660,16 @@ impl Store {
     }
 
     pub fn list_presets(&self) -> anyhow::Result<Vec<Preset>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare("SELECT data FROM presets ORDER BY name COLLATE NOCASE")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(&self.read(), "SELECT data FROM presets ORDER BY name COLLATE NOCASE", [])
     }
 
     /// Grava o preset. Retorna `false` se outro preset já usa o nome.
     pub fn save_preset(&self, preset: &Preset) -> anyhow::Result<bool> {
-        let saved = self.conn().execute(
+        inserted_unless_taken(self.conn().execute(
             "INSERT INTO presets (id, name, data) VALUES (?1, ?2, ?3)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, data = excluded.data",
             params![preset.id.to_string(), preset.name, serde_json::to_string(preset)?],
-        );
-        match saved {
-            Ok(_) => Ok(true),
-            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-                Ok(false)
-            }
-            Err(e) => Err(e.into()),
-        }
+        ))
     }
 
     pub fn delete_preset(&self, id: Uuid) -> anyhow::Result<bool> {
@@ -1835,26 +1677,16 @@ impl Store {
     }
 
     pub fn list_templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare("SELECT data FROM templates ORDER BY name COLLATE NOCASE")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(&self.read(), "SELECT data FROM templates ORDER BY name COLLATE NOCASE", [])
     }
 
     /// Grava o modelo. Retorna `false` se outro modelo já usa o nome.
     pub fn save_template(&self, template: &TaskTemplate) -> anyhow::Result<bool> {
-        let saved = self.conn().execute(
+        inserted_unless_taken(self.conn().execute(
             "INSERT INTO templates (id, name, data) VALUES (?1, ?2, ?3)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, data = excluded.data",
             params![template.id.to_string(), template.input.name, serde_json::to_string(template)?],
-        );
-        match saved {
-            Ok(_) => Ok(true),
-            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-                Ok(false)
-            }
-            Err(e) => Err(e.into()),
-        }
+        ))
     }
 
     pub fn delete_template(&self, id: Uuid) -> anyhow::Result<bool> {
@@ -1872,30 +1704,25 @@ impl Store {
 
     /// A raiz e todas as tarefas delegadas a partir dela, das mais antigas para as mais novas.
     pub fn tree(&self, root: Uuid) -> anyhow::Result<Vec<Task>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
+        json_rows(
+            &self.read(),
             "SELECT data FROM tasks WHERE id = ?1 OR json_extract(data, '$.root_id') = ?1
              ORDER BY created_at, id",
-        )?;
-        let rows = stmt.query_map([root.to_string()], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+            [root.to_string()],
+        )
     }
 
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare("SELECT data FROM tasks WHERE status = ?1")?;
-        let rows = stmt.query_map([status.as_str()], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
     }
 
     /// Tarefas cuja worktree ainda existe, das mais antigas às mais novas.
     pub fn tasks_with_open_worktree(&self) -> anyhow::Result<Vec<Task>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
+        json_rows(
+            &self.read(),
             "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.state') = 'active' ORDER BY created_at",
-        )?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+            [],
+        )
     }
 
     /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
@@ -2011,26 +1838,32 @@ impl Store {
 
     /// Os últimos `n` eventos, em ordem.
     pub fn tail_events(&self, task_id: Uuid, n: usize) -> anyhow::Result<Vec<TaskEvent>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
+        json_rows(
+            &self.read(),
             "SELECT data FROM (SELECT seq, data FROM events WHERE task_id = ?1 ORDER BY seq DESC LIMIT ?2)
              ORDER BY seq",
-        )?;
-        let rows = stmt.query_map(params![task_id.to_string(), n as i64], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+            params![task_id.to_string(), n as i64],
+        )
     }
 
     /// Eventos com `seq > after`, em ordem.
     pub fn events(&self, task_id: Uuid, after: Option<u64>) -> anyhow::Result<Vec<TaskEvent>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT data FROM events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq",
-        )?;
         let after = after.map(|a| a as i64).unwrap_or(-1);
-        let rows = stmt.query_map(params![task_id.to_string(), after], |r| {
-            r.get::<_, String>(0)
-        })?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        json_rows(
+            &self.read(),
+            "SELECT data FROM events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq",
+            params![task_id.to_string(), after],
+        )
+    }
+
+    /// O último evento da tarefa com esta tag `type` do [`crate::model::EventKind`] (`terminal`,
+    /// `session_started`...), sem ler os outros.
+    pub fn last_event_of_type(&self, task_id: Uuid, kind: &str) -> anyhow::Result<Option<TaskEvent>> {
+        json_row(
+            &self.read(),
+            "SELECT data FROM events WHERE task_id = ?1 AND json_extract(data, '$.type') = ?2 ORDER BY seq DESC LIMIT 1",
+            params![task_id.to_string(), kind],
+        )
     }
 }
 
@@ -2075,22 +1908,6 @@ pub struct HotSessionFile {
     pub root: Option<String>,
 }
 
-/// Uso das sessões agregado por dia, agent, modelo e pasta (ainda sem preço).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SessionUsageRow {
-    pub day: String,
-    pub agent: AgentKind,
-    pub model: String,
-    pub cwd: String,
-    pub sessions: u64,
-    pub tokens: crate::model::TokenUsage,
-    /// Custo gravado pela CLI, quando `has_cost`.
-    pub cost: f64,
-    pub has_cost: bool,
-    pub plan: Option<String>,
-    pub duration_s: f64,
-}
-
 /// Uso de uma sessão num modelo (ainda sem preço).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionStatRow {
@@ -2108,8 +1925,55 @@ pub struct SessionStatRow {
     pub last_at: Option<DateTime<Utc>>,
 }
 
+/// O agent pelo nome serializado exato (o mesmo critério do serde, sem os apelidos do `FromStr`).
+/// Desconhecido (banco de uma versão mais nova) fica `None`.
 fn agent_of(text: &str) -> Option<AgentKind> {
-    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
+    AgentKind::ALL.into_iter().find(|agent| agent.as_str() == text)
+}
+
+/// Cada linha da consulta, com a primeira coluna (o JSON da tabela) lida pelo serde.
+fn json_rows<T: serde::de::DeserializeOwned>(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> anyhow::Result<Vec<T>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params, |r| r.get::<_, String>(0))?;
+    rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+}
+
+/// A primeira coluna (o JSON da tabela) da linha da consulta, se houver.
+fn json_row<T: serde::de::DeserializeOwned>(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> anyhow::Result<Option<T>> {
+    let data: Option<String> = conn.query_row(sql, params, |r| r.get(0)).optional()?;
+    Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+}
+
+/// `true` se gravou; `false` se uma restrição (nome repetido) recusou a linha.
+fn inserted_unless_taken(result: rusqlite::Result<usize>) -> anyhow::Result<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Apaga o uso, as ferramentas e a comunicação indexados de uma sessão (a linha de `session_files` fica).
+fn forget_session(conn: &Connection, agent: AgentKind, id: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
+    conn.execute("DELETE FROM session_tools WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
+    conn.execute("DELETE FROM comms_events WHERE agent = ?1 AND session = ?2", params![agent.as_str(), id])?;
+    Ok(())
+}
+
+/// A tabela existe no banco.
+fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)", [table], |r| r.get(0))
+}
+
+/// A tabela tem a coluna.
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)", [table, column], |r| r.get(0))
+}
+
+/// A chave existe em `settings` (marcas de migração feita).
+fn has_setting(conn: &Connection, key: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)", [key], |r| r.get(0))
 }
 
 fn utc(text: Option<String>) -> Option<DateTime<Utc>> {
@@ -2181,9 +2045,7 @@ impl Store {
         }
         usage::refresh_session_relation(&tx, agent, id, file)?;
         if reset || file.skipped {
-            tx.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
-            tx.execute("DELETE FROM session_tools WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
-            tx.execute("DELETE FROM comms_events WHERE agent = ?1 AND session = ?2", params![agent.as_str(), id])?;
+            forget_session(&tx, agent, id)?;
         }
         if !file.skipped && !comms.is_empty() {
             let next: i64 = tx.query_row(
@@ -2292,9 +2154,7 @@ impl Store {
                 .collect()
         };
         for id in &stale {
-            tx.execute("DELETE FROM session_usage WHERE agent = 'claude_code' AND id = ?1", params![id])?;
-            tx.execute("DELETE FROM session_tools WHERE agent = 'claude_code' AND id = ?1", params![id])?;
-            tx.execute("DELETE FROM comms_events WHERE agent = 'claude_code' AND session = ?1", params![id])?;
+            forget_session(&tx, AgentKind::ClaudeCode, id)?;
             tx.execute("DELETE FROM session_files WHERE agent = 'claude_code' AND id = ?1", params![id])?;
         }
         tx.commit()?;
@@ -2335,54 +2195,6 @@ impl Store {
             owners.insert(session, task);
         }
         Ok(owners)
-    }
-
-    /// Uso das sessões a partir de `since`, por dia (no fuso pedido), agent, modelo, pasta e plano.
-    pub fn session_usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<SessionUsageRow>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT date(u.hour || ':00:00', ?1) AS day, u.agent, u.model, COALESCE(f.cwd, ''),
-                    COUNT(DISTINCT COALESCE(f.root, f.parent, u.id)), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
-                    TOTAL(u.cost), u.has_cost, json_extract(f.state, '$.plan') AS plan,
-                    TOTAL(CASE WHEN f.parent IS NULL THEN MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400) ELSE 0 END)
-             FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
-             WHERE f.skipped = 0 AND u.hour >= ?2
-             GROUP BY day, u.agent, u.model, f.cwd, u.has_cost, plan
-             ORDER BY day",
-        )?;
-        let modifier = format!("{tz_offset_minutes:+} minutes");
-        let rows = stmt.query_map(params![modifier, since.format("%Y-%m-%dT%H").to_string()], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, i64>(4)?,
-                [r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?],
-                r.get::<_, f64>(9)?,
-                r.get::<_, bool>(10)?,
-                r.get::<_, Option<String>>(11)?,
-                r.get::<_, f64>(12)?,
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (day, agent, model, cwd, sessions, [input, output, cached, cache_write], cost, has_cost, plan, duration_s) = row?;
-            let Some(agent) = agent_of(&agent) else { continue };
-            out.push(SessionUsageRow {
-                day,
-                agent,
-                model,
-                cwd,
-                sessions: sessions as u64,
-                tokens: crate::model::TokenUsage { input: input as u64, output: output as u64, cached: cached as u64, cache_write: cache_write as u64 },
-                cost,
-                has_cost,
-                plan,
-                duration_s,
-            });
-        }
-        Ok(out)
     }
 
     /// Uso de cada sessão por modelo; `only` restringe a uma sessão. Na lista, o uso das filhas (e
@@ -2908,43 +2720,6 @@ mod tests {
     }
 
     #[test]
-    fn uso_agrupa_por_dia_local_agent_e_modelo() {
-        let store = Store::in_memory().unwrap();
-        // 02:30 UTC é 23:30 do dia anterior em UTC-3.
-        store.save_task(&task("2026-11-24T02:30:00Z", "claude_code", Some("opus"), "completed", 1.0)).unwrap();
-        store.save_task(&task("2026-11-24T01:00:00Z", "claude_code", Some("opus"), "failed", 0.5)).unwrap();
-        store.save_task(&task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.25)).unwrap();
-        store.save_task(&task("2026-10-01T15:00:00Z", "codex", None, "completed", 9.0)).unwrap();
-
-        let since: DateTime<Utc> = "2026-11-20T00:00:00Z".parse().unwrap();
-        let rows = store.usage(since, -180).unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].day, "2026-11-23");
-        assert_eq!(rows[0].agent, Some(AgentKind::ClaudeCode));
-        assert_eq!(rows[0].model.as_deref(), Some("opus"));
-        assert_eq!((rows[0].tasks, rows[0].failed), (2, 1));
-        assert!((rows[0].cost_usd - 1.5).abs() < 1e-9);
-        assert!((rows[0].duration_s - 60.0).abs() < 0.01);
-        assert_eq!(rows[1].day, "2026-11-24");
-        assert_eq!(rows[1].model, None);
-
-        let utc = store.usage(since, 0).unwrap();
-        assert_eq!(utc[0].day, "2026-11-24");
-    }
-
-    #[test]
-    fn uso_separa_o_custo_estimado() {
-        let store = Store::in_memory().unwrap();
-        let mut estimated = task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.4);
-        estimated.cost_estimated = true;
-        store.save_task(&estimated).unwrap();
-        store.save_task(&task("2026-11-24T16:00:00Z", "codex", None, "completed", 0.1)).unwrap();
-        let rows = store.usage("2026-11-20T00:00:00Z".parse().unwrap(), 0).unwrap();
-        assert!((rows[0].cost_usd - 0.5).abs() < 1e-9);
-        assert!((rows[0].estimated_usd - 0.4).abs() < 1e-9);
-    }
-
-    #[test]
     fn atividade_por_hora_usa_o_fuso_e_o_dia_da_semana() {
         let store = Store::in_memory().unwrap();
         // 2026-11-24 é terça; 02:30 UTC é segunda 23:30 em UTC-3.
@@ -2979,6 +2754,44 @@ mod tests {
         value["seq"] = serde_json::json!(seq);
         value["ts"] = serde_json::json!("2026-11-24T00:00:00Z");
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn ultimo_evento_do_tipo_le_so_o_mais_recente() {
+        let store = Store::in_memory().unwrap();
+        let t = task("2026-11-24T10:00:00Z", "claude_code", None, "running", 0.0);
+        store.save_task(&t).unwrap();
+        assert!(store.last_event_of_type(t.id, "terminal").unwrap().is_none());
+        store.append_event(&event(&t, 1, serde_json::json!({"type": "terminal", "open": true}))).unwrap();
+        store.append_event(&event(&t, 2, serde_json::json!({"type": "terminal", "open": false}))).unwrap();
+        store.append_event(&event(&t, 3, serde_json::json!({"type": "message", "text": "depois"}))).unwrap();
+        let last = store.last_event_of_type(t.id, "terminal").unwrap().unwrap();
+        assert_eq!((last.seq, last.kind), (2, crate::model::EventKind::Terminal { open: false }));
+    }
+
+    #[test]
+    fn agent_do_banco_so_pelo_nome_serializado() {
+        for agent in AgentKind::ALL {
+            assert_eq!(agent_of(serde_json::to_value(agent).unwrap().as_str().unwrap()), Some(agent));
+        }
+        // Os apelidos do `FromStr` não valem no banco, como no serde.
+        assert_eq!((agent_of("claude"), agent_of("Codex"), agent_of("gemini")), (None, None, None));
+    }
+
+    #[test]
+    fn periodo_das_tarefas_usa_o_indice_de_criacao() {
+        let store = Store::in_memory().unwrap();
+        // O texto gravado e o parâmetro têm o mesmo formato, então a ordem do texto é a do tempo.
+        let t = task("2026-11-24T10:00:00.5Z", "codex", None, "completed", 1.0);
+        store.save_task(&t).unwrap();
+        for (since, hits) in [("2026-11-24T10:00:00Z", 1), ("2026-11-24T10:00:00.5Z", 1), ("2026-11-24T10:00:00.501Z", 0)] {
+            assert_eq!(store.costliest_tasks(since.parse().unwrap(), 5).unwrap().len(), hits, "{since}");
+        }
+        let plan: String = store
+            .read()
+            .query_row("EXPLAIN QUERY PLAN SELECT data FROM tasks WHERE created_at >= ?1", ["x"], |r| r.get(3))
+            .unwrap();
+        assert!(plan.contains("tasks_created"), "{plan}");
     }
 
     #[test]
@@ -3176,25 +2989,6 @@ mod tests {
             .unwrap();
         let events = crate::comms::CommsSource::session_events(&store, AgentKind::ClaudeCode, "lider").unwrap();
         assert_eq!(events.len(), 2);
-    }
-
-    #[test]
-    fn uso_por_modelo_prefere_o_modelo_que_a_cli_usou() {
-        let store = Store::in_memory().unwrap();
-        let mut used = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
-        used.model_used = Some("gpt-6.2-sol".into());
-        store.save_task(&used).unwrap();
-        // Tarefa antiga, sem `model_used`: o modelo vem do início da sessão.
-        let old = task("2026-11-24T11:00:00Z", "claude_code", None, "completed", 0.0);
-        store.save_task(&old).unwrap();
-        store
-            .append_events(&[event(&old, 1, serde_json::json!({"type": "session_started", "session_id": "s", "model": "claude-opus-5-5"}))])
-            .unwrap();
-        let chosen = task("2026-11-24T12:00:00Z", "codex", Some("gpt-5"), "completed", 0.0);
-        store.save_task(&chosen).unwrap();
-        let mut models: Vec<_> = store.usage("2026-11-20T00:00:00Z".parse().unwrap(), 0).unwrap().into_iter().map(|r| r.model).collect();
-        models.sort();
-        assert_eq!(models, vec![Some("claude-opus-5-5".into()), Some("gpt-5".into()), Some("gpt-6.2-sol".into())]);
     }
 
     #[test]

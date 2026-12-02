@@ -517,7 +517,7 @@ impl Manager {
         {
             // Terminal aberto quando o daemon caiu: ninguém pediu um turno automático. Não vira falha nem é
             // retomado sozinho; a conversa só volta ao app.
-            let marker = store.events(task.id, None)?.into_iter().rev().find_map(|e| match e.kind {
+            let marker = store.last_event_of_type(task.id, "terminal")?.and_then(|e| match e.kind {
                 crate::model::EventKind::Terminal { open } => Some(open),
                 _ => None,
             });

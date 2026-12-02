@@ -983,8 +983,8 @@ mod tests {
         assert_eq!(input(&store.session_stat_rows(Some((AGENT, "f-1"))).unwrap()), 60);
         assert_eq!(input(&store.session_stat_rows(Some((AGENT, "n-1"))).unwrap()), 40);
         // Contagens da tela de Uso: uma sessão só.
-        let usage = store.session_usage("2026-11-23T00:00:00Z".parse().unwrap(), 0).unwrap();
-        assert!(usage.iter().all(|r| r.sessions == 1), "{usage:?}");
+        let usage = store.durable_usage(&crate::store::HistoryFilter { source: crate::store::HistorySource::Sessions, from: Some("2026-11-23T00:00:00Z".parse().unwrap()), ..Default::default() }).unwrap();
+        assert!(usage.iter().all(|r| r.tasks == 1), "{usage:?}");
         let tools = store.session_tool_usage("2026-11-23T00:00:00Z".parse().unwrap(), 10).unwrap();
         assert_eq!((tools[0].calls, tools[0].tasks), (3, 1));
         // Pai e filho diretos, usados pela aba Comunicação, não mudam.

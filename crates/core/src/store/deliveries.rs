@@ -11,7 +11,7 @@ use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
-use super::{Store, UNSETTLED, keep_user_fields, upsert_task, utc};
+use super::{Store, UNSETTLED, has_column, keep_user_fields, upsert_task, utc};
 use crate::model::{Delivery, DeliveryReason, DeliveryState, EventKind, Task, TaskEvent, TaskStatus};
 
 /// Abertas com a CLI do pai fechada. `sending` só existe com um turno aberto.
@@ -49,12 +49,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     )?;
     // Bancos dos primeiros builds com a tabela.
     for (name, kind) in [("cancelled_by_user", "INTEGER NOT NULL DEFAULT 0"), ("reason_code", "TEXT")] {
-        let has: bool = conn.query_row(
-            "SELECT COUNT(*) > 0 FROM pragma_table_info('task_deliveries') WHERE name = ?1",
-            [name],
-            |r| r.get(0),
-        )?;
-        if !has {
+        if !has_column(conn, "task_deliveries", name)? {
             conn.execute_batch(&format!("ALTER TABLE task_deliveries ADD COLUMN {name} {kind};"))?;
         }
     }
