@@ -1,0 +1,144 @@
+/* Tema Estúdio: painel de sintetizador e rack de áudio. Alumínio escovado no claro, metal grafite no escuro;
+   teclas de borracha em relevo que acendem quando ligadas, parafusos nos cantos dos painéis, estados como LEDs,
+   medidores em segmentos (VU) e números grandes num mostrador de 7 segmentos.
+
+   - Cor: os tokens do tema, mais os estados e as marcas, ajustados para passarem de 4,5:1 em todo fundo
+     (`lib/theme-contrast.test.ts` confere).
+   - Forma: as teclas e os campos são a forma "Relevo" de `shapes.css`, a do tema quando a preferência **Forma
+     das peças** fica em "Do tema"; aqui ficam as cores que ela usa (`--av-st-*`). Parafusos, LEDs, medidores e o
+     metal do cabeçalho são do tema e ficam em qualquer forma. Tudo em `box-shadow`, `background-image`,
+     `filter` e `mask`, que não mudam layout.
+   - As fontes (Barlow nos títulos, 7 segmentos nos números) e onde valem ficam em `fonts.css`.
+   - Os ganchos vêm dos componentes: `data-status` (StatusDot), `data-av-led` (bolinha do cartão de número) e
+     `data-av-figure` (número grande). */
+
+:root[data-av-preset="studio"],
+[data-av-preview="studio"] {
+  --ui-background: light-dark(oklch(0.915 0.004 250), oklch(0.185 0.004 250));
+  --ui-foreground: light-dark(oklch(0.2 0.006 250), oklch(0.95 0.004 250));
+  --ui-muted: light-dark(oklch(0.885 0.005 250), oklch(0.255 0.005 250));
+  --ui-muted-foreground: light-dark(oklch(0.39 0.01 250), oklch(0.77 0.008 250));
+  --ui-border: light-dark(oklch(0.79 0.006 250), oklch(0.33 0.006 250));
+  --ui-input: light-dark(oklch(0.53 0.01 250), oklch(0.56 0.01 250));
+  --av-surface: light-dark(oklch(0.955 0.003 250), oklch(0.225 0.005 250));
+  /* Laranja de equipamento no claro, âmbar de LED no escuro. */
+  --av-preset-primary: light-dark(oklch(0.5 0.16 42), oklch(0.8 0.15 65));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.03 60));
+  --av-preset-ring: var(--av-preset-primary);
+
+  /* Face, borda de baixo, brilho e sombra das teclas (as cores da forma "Relevo"); cor dos parafusos e dos
+     números do mostrador. */
+  --av-st-key: light-dark(oklch(0.97 0.002 250), oklch(0.3 0.005 250));
+  --av-st-key-hover: light-dark(oklch(0.99 0.001 250), oklch(0.335 0.006 250));
+  --av-st-edge: light-dark(oklch(0.66 0.008 250), oklch(0.12 0.004 250));
+  --av-st-shine: light-dark(oklch(1 0 0 / 0.9), oklch(1 0 0 / 0.1));
+  --av-st-shade: light-dark(oklch(0.2 0.01 250 / 0.2), oklch(0 0 0 / 0.5));
+  --av-st-screw: light-dark(oklch(0.78 0.006 250), oklch(0.4 0.006 250));
+  --av-st-display: light-dark(oklch(0.2 0.006 250), oklch(0.82 0.15 70));
+
+  /* Metal escovado: riscos horizontais finos sobre um degradê leve. */
+  --av-st-backdrop:
+    repeating-linear-gradient(180deg, light-dark(oklch(1 0 0 / 0.35), oklch(1 0 0 / 0.025)) 0 1px, transparent 1px 3px),
+    linear-gradient(light-dark(oklch(0.94 0.003 250), oklch(0.21 0.005 250)), light-dark(oklch(0.9 0.005 250), oklch(0.17 0.004 250)));
+  /* Um parafuso em cada canto do painel. */
+  --av-st-screws:
+    radial-gradient(circle at 8px 8px, var(--av-st-screw) 0 2px, var(--av-st-edge) 2.2px 2.7px, transparent 3px),
+    radial-gradient(circle at calc(100% - 8px) 8px, var(--av-st-screw) 0 2px, var(--av-st-edge) 2.2px 2.7px, transparent 3px),
+    radial-gradient(circle at 8px calc(100% - 8px), var(--av-st-screw) 0 2px, var(--av-st-edge) 2.2px 2.7px, transparent 3px),
+    radial-gradient(circle at calc(100% - 8px) calc(100% - 8px), var(--av-st-screw) 0 2px, var(--av-st-edge) 2.2px 2.7px, transparent 3px);
+}
+
+:root[data-av-preset="studio"] {
+  --av-theme-display: "AV Barlow", var(--ui-font-sans);
+  --av-theme-figure: "AV Segment", var(--ui-font-sans);
+
+  --running: light-dark(oklch(0.47 0.17 250), oklch(0.75 0.14 250));
+  --completed: light-dark(oklch(0.45 0.12 155), oklch(0.78 0.16 150));
+  --failed: light-dark(oklch(0.49 0.2 25), oklch(0.75 0.16 25));
+  --cancelled: light-dark(oklch(0.46 0.11 65), oklch(0.83 0.14 85));
+  --waiting: light-dark(oklch(0.46 0.08 225), oklch(0.78 0.1 225));
+  --blocked: light-dark(oklch(0.47 0.2 320), oklch(0.77 0.15 320));
+  --queued: light-dark(oklch(0.46 0.012 260), oklch(0.74 0.012 260));
+  --preparing: light-dark(oklch(0.46 0.2 300), oklch(0.77 0.13 300));
+
+  --brand-anthropic: light-dark(oklch(0.48 0.13 40), oklch(0.75 0.13 42));
+  --brand-openai: light-dark(oklch(0.46 0.13 228), oklch(0.77 0.12 225));
+  --brand-google: light-dark(oklch(0.48 0.19 260), oklch(0.76 0.12 258));
+  --brand-mistral: light-dark(oklch(0.48 0.15 47), oklch(0.77 0.16 55));
+  --brand-deepseek: light-dark(oklch(0.47 0.22 268), oklch(0.76 0.13 270));
+  --brand-meta: light-dark(oklch(0.47 0.2 255), oklch(0.76 0.13 252));
+  --brand-openrouter: light-dark(oklch(0.47 0.2 280), oklch(0.76 0.12 282));
+  --brand-groq: light-dark(oklch(0.48 0.18 30), oklch(0.75 0.15 30));
+  --brand-cerebras: light-dark(oklch(0.48 0.16 38), oklch(0.76 0.15 42));
+  --brand-github: light-dark(oklch(0.46 0.24 300), oklch(0.76 0.14 300));
+  --brand-amazon: light-dark(oklch(0.48 0.12 65), oklch(0.81 0.15 72));
+  --brand-azure: light-dark(oklch(0.46 0.16 250), oklch(0.76 0.12 245));
+  --brand-omp: light-dark(oklch(0.48 0.2 350), oklch(0.77 0.14 350));
+
+  scrollbar-color: var(--ui-input) transparent;
+}
+
+:root[data-av-preset="studio"] body,
+[data-av-preview="studio"] {
+  background: var(--av-st-backdrop), var(--ui-background);
+}
+
+@layer components {
+  :root[data-av-preset="studio"] {
+    /* Títulos de seção como a serigrafia do painel: caixa alta e espaçada. */
+    & :is(h2, h3):not([data-streamdown]) {
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    & [data-av-figure] {
+      color: var(--av-st-display);
+      letter-spacing: 0.04em;
+    }
+
+    & .app-header {
+      background-image:
+        repeating-linear-gradient(180deg, light-dark(oklch(1 0 0 / 0.4), oklch(1 0 0 / 0.03)) 0 1px, transparent 1px 3px),
+        linear-gradient(light-dark(oklch(0.965 0.003 250), oklch(0.26 0.005 250)), light-dark(oklch(0.91 0.004 250), oklch(0.205 0.004 250)));
+      box-shadow: inset 0 -1px 0 var(--av-st-shine);
+    }
+
+    /* Painéis grandes ganham os parafusos, por cima do fundo de superfície. */
+    & :where(.border.border-line.rounded-xl:not(.border-dashed)) {
+      background-image: var(--av-st-screws);
+    }
+
+    /* Estados como LEDs: acesos, com brilho na cor do estado. */
+    & span[data-status][aria-hidden] {
+      filter: drop-shadow(0 0 3px currentColor);
+    }
+
+    & [data-av-led] {
+      position: relative;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -2px;
+        border-radius: inherit;
+        background: inherit;
+        filter: blur(3px);
+        opacity: 0.7;
+      }
+    }
+
+    /* Medidores em segmentos, como um VU: a máscara recorta o trilho e o que está aceso dentro dele. */
+    & :is([data-slot="meter-track"], [data-slot="progress-track"]) {
+      mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
+    }
+
+    & :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="drawer-content"]) {
+      background-image: var(--av-st-screws);
+    }
+  }
+
+  [data-av-preview="studio"] > :first-child {
+    background-image: var(--av-st-screws);
+    box-shadow: inset 0 1px 0 var(--av-st-shine), 0 1px 0 var(--av-st-edge);
+  }
+}

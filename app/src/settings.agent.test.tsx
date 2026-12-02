@@ -400,10 +400,17 @@ test("a aparência vale e é gravada na hora, e continua ao fechar", async () =>
   }
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Anime" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("anime"));
-  expect(root.getAttribute("data-av-accent-blocks")).toBe("off");
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tint blocks" })).getByRole("radio", { name: "Strong" }));
-  await waitFor(() => expect(root.getAttribute("data-av-accent-blocks")).toBe("strong"));
-  expect(loadUserSettings()).toMatchObject({ preset: "anime", accentBlocks: "strong" });
+  // O destaque entra onde o usuário marca, em qualquer combinação; a forma é independente do tema.
+  expect(root.getAttribute("data-av-accent-places")).toBe("");
+  fireEvent.click(dialog.getByRole("checkbox", { name: "Blocks" }));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "Header and sidebar" }));
+  await waitFor(() => expect(root.getAttribute("data-av-accent-places")).toBe("chrome blocks"));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "Blocks" }));
+  await waitFor(() => expect(root.getAttribute("data-av-accent-places")).toBe("chrome"));
+  expect(root.getAttribute("data-av-shape")).toBe("theme");
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Shape" })).getByRole("radio", { name: "Pixel" }));
+  await waitFor(() => expect(root.getAttribute("data-av-shape")).toBe("pixel"));
+  expect(loadUserSettings()).toMatchObject({ preset: "anime", accentPlaces: ["chrome"], shape: "pixel" });
   fireEvent.click(dialog.getByRole("button", { name: "Close settings" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
   expect(root.getAttribute("data-av-preset")).toBe("anime");
@@ -430,6 +437,41 @@ test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reab
   await screen.findByRole("button", { name: "Configurações" });
   expect(document.documentElement.getAttribute("data-av-preset")).toBe("anime");
   expect(document.documentElement.getAttribute("data-av-theme")).toBe("dark");
+});
+
+test("as fontes que o app traz podem ser escolhidas para títulos e números, em qualquer tema", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  const root = document.documentElement;
+  const option = (group: string, name: string) => within(dialog.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+
+  // Começa na fonte do tema, e a escolha vale no Grafite, que não tem fonte própria.
+  expect(root.getAttribute("data-av-title-font")).toBe("theme");
+  expect(root.getAttribute("data-av-figure-font")).toBe("theme");
+  fireEvent.click(option("Fonte dos títulos", "Overpass"));
+  await waitFor(() => expect(root.getAttribute("data-av-title-font")).toBe("overpass"));
+  // O mostrador de 7 segmentos só aparece para os números.
+  expect(within(dialog.getByRole("radiogroup", { name: "Fonte dos títulos" })).queryByRole("radio", { name: "7 segmentos" })).toBeNull();
+  fireEvent.click(option("Fonte dos números", "7 segmentos"));
+  await waitFor(() => expect(root.getAttribute("data-av-figure-font")).toBe("dseg"));
+  expect(loadUserSettings()).toMatchObject({ preset: "graphite", titleFont: "overpass", figureFont: "dseg" });
+
+  // Trocar de tema não desfaz a escolha; "Do tema" volta à fonte que o tema traz.
+  fireEvent.click(option("Tema", "Pixel"));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("pixel"));
+  expect(root.getAttribute("data-av-title-font")).toBe("overpass");
+  fireEvent.click(option("Fonte dos títulos", "Do tema"));
+  await waitFor(() => expect(root.getAttribute("data-av-title-font")).toBe("theme"));
+
+  app.unmount();
+  localStorage.setItem("av.settings", JSON.stringify({ titleFont: "gótica", figureFont: "dseg" }));
+  expect(loadUserSettings()).toMatchObject({ titleFont: "theme", figureFont: "dseg" });
+  localStorage.setItem("av.settings", JSON.stringify({ titleFont: "dseg" }));
+  expect(loadUserSettings()).toMatchObject({ titleFont: "theme" });
 });
 
 test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {

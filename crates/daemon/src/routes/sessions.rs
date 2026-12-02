@@ -9,7 +9,9 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{blocking, error, manager_error, project_paths, respond};
+use av_core::sessions::inside_projects;
+
+use super::{ApiResult, blocking, error, off_runtime, project_paths, respond};
 use crate::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -30,22 +32,16 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
 }
 
-async fn list_sessions(State(s): State<AppState>) -> Response {
-    let projects = match project_paths(&s) {
-        Ok(projects) => projects,
-        Err(err) => return manager_error(err),
-    };
-    let (reader, manager) = (s.sessions.clone(), s.manager.clone());
-    let read = move || -> Result<_, ManagerError> {
+async fn list_sessions(State(s): State<AppState>) -> ApiResult {
+    let projects = project_paths(&s)?;
+    let reader = s.sessions.clone();
+    let list = blocking(&s.manager, move |manager| {
         let mut list = reader.list(projects);
         list.set_task_ids(&manager.session_task_ids()?);
         Ok(list)
-    };
-    match tokio::task::spawn_blocking(read).await {
-        Ok(Ok(list)) => Json(list).into_response(),
-        Ok(Err(err)) => manager_error(err),
-        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
-    }
+    })
+    .await?;
+    Ok(Json(list).into_response())
 }
 
 #[derive(Deserialize)]
@@ -55,17 +51,12 @@ struct SessionSearchQuery {
 }
 
 /// Busca de texto nas sessões locais das CLIs (títulos e mensagens), só nos projetos cadastrados.
-async fn search_sessions(State(s): State<AppState>, Query(q): Query<SessionSearchQuery>) -> Response {
-    let projects = match project_paths(&s) {
-        Ok(projects) => projects,
-        Err(err) => return manager_error(err),
-    };
+async fn search_sessions(State(s): State<AppState>, Query(q): Query<SessionSearchQuery>) -> ApiResult {
+    let projects = project_paths(&s)?;
     let reader = s.sessions.clone();
     let limit = q.limit.unwrap_or(30).min(200);
-    match tokio::task::spawn_blocking(move || reader.search(projects, &q.q, limit)).await {
-        Ok(hits) => Json(hits).into_response(),
-        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
-    }
+    let hits = off_runtime(move || reader.search(projects, &q.q, limit)).await?;
+    Ok(Json(hits).into_response())
 }
 
 /// Estatísticas das sessões locais já indexadas.
@@ -76,22 +67,12 @@ async fn sessions_stats(State(s): State<AppState>) -> Response {
 async fn session_stats(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
-) -> Response {
-    match s.manager.session_stats(Some((agent, &id))).await {
-        Ok(mut list) if !list.is_empty() => Json(list.remove(0)).into_response(),
-        Ok(_) => error(StatusCode::NOT_FOUND, "sessão ainda não indexada"),
-        Err(e) => manager_error(e),
+) -> ApiResult {
+    let mut list = s.manager.session_stats(Some((agent, &id))).await?;
+    if list.is_empty() {
+        return Err(error(StatusCode::NOT_FOUND, "sessão ainda não indexada").into());
     }
-}
-
-/// Pasta dentro de um dos projetos cadastrados (a mesma regra da leitura das sessões locais).
-fn inside_projects(cwd: &str, projects: &[String]) -> bool {
-    let cwd = cwd.trim_end_matches('/');
-    projects
-        .iter()
-        .map(|p| p.trim_end_matches('/'))
-        .filter(|p| !p.is_empty())
-        .any(|root| cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/')))
+    Ok(Json(list.remove(0)).into_response())
 }
 
 /// Sessão do índice cuja pasta (ou a da sessão mãe, se a filha não tiver) está num projeto
@@ -117,30 +98,26 @@ fn indexed_in_projects(
 async fn session_info(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
-) -> Response {
-    let projects = match project_paths(&s) {
-        Ok(projects) => projects,
-        Err(err) => return manager_error(err),
-    };
+) -> ApiResult {
+    let projects = project_paths(&s)?;
     let found = blocking(&s.manager, {
         let id = id.clone();
         move |m| indexed_in_projects(m, agent, &id, &projects)
     })
-    .await;
-    match found {
-        Ok(Some(found)) => Json(serde_json::json!({
-            "id": id,
-            "agent": agent,
-            "title": found.title,
-            "cwd": found.cwd,
-            "updated_at_ms": found.mtime * 1000,
-            "archived": false,
-            "parent": found.parent,
-        }))
-        .into_response(),
-        Ok(None) => error(StatusCode::NOT_FOUND, "sessão ainda não indexada"),
-        Err(e) => manager_error(e),
-    }
+    .await?;
+    let Some(found) = found else {
+        return Err(error(StatusCode::NOT_FOUND, "sessão ainda não indexada").into());
+    };
+    Ok(Json(serde_json::json!({
+        "id": id,
+        "agent": agent,
+        "title": found.title,
+        "cwd": found.cwd,
+        "updated_at_ms": found.mtime * 1000,
+        "archived": false,
+        "parent": found.parent,
+    }))
+    .into_response())
 }
 
 /// Quem criou a sessão, os subagentes dela e as mensagens trocadas com outras sessões.
@@ -185,11 +162,9 @@ async fn comms_pending(State(s): State<AppState>, Query(q): Query<PendingQuery>)
 }
 
 /// Recebe apenas sinais locais. A rota exige o token mestre pela ausência na tabela de escopos.
-async fn session_hook(State(s): State<AppState>, Json(signal): Json<av_core::cli_hooks::SessionSignal>) -> Response {
-    match blocking(&s.manager, move |m| m.observe_session_hook(signal)).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn session_hook(State(s): State<AppState>, Json(signal): Json<av_core::cli_hooks::SessionSignal>) -> ApiResult<StatusCode> {
+    blocking(&s.manager, move |m| m.observe_session_hook(signal)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -215,11 +190,8 @@ async fn scan_sessions(State(s): State<AppState>) -> Response {
 async fn session_conversation(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
-) -> Response {
-    let projects = match project_paths(&s) {
-        Ok(projects) => projects,
-        Err(err) => return manager_error(err),
-    };
+) -> ApiResult {
+    let projects = project_paths(&s)?;
     let reader = s.sessions.clone();
     let manager = s.manager.clone();
     // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
@@ -230,12 +202,11 @@ async fn session_conversation(
             None => Ok(None),
         },
     };
-    match tokio::task::spawn_blocking(read).await {
-        Ok(Ok(Some(events))) => Json(events).into_response(),
-        Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local"),
-        Ok(Err(err)) => error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")),
-        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
-    }
+    Ok(match off_runtime(read).await? {
+        Ok(Some(events)) => Json(events).into_response(),
+        Ok(None) => error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local"),
+        Err(err) => error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")),
+    })
 }
 
 #[derive(Deserialize)]
@@ -257,22 +228,16 @@ struct ContinueBody {
 /// Continua uma sessão local da CLI como tarefa (ou chat do painel) do daemon, na pasta da sessão.
 async fn continue_session(
     State(s): State<AppState>,
-    caller: Option<axum::extract::Extension<crate::scopes::Caller>>,
+    caller: crate::scopes::Caller,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
     Json(body): Json<ContinueBody>,
-) -> Response {
-    let caller = caller.map_or(crate::scopes::Caller::Master, |axum::extract::Extension(c)| c);
-    let projects = match project_paths(&s) {
-        Ok(projects) => projects,
-        Err(err) => return manager_error(err),
-    };
+) -> ApiResult {
+    let projects = project_paths(&s)?;
     let reader = s.sessions.clone();
     let session = id.clone();
     // A sessão continua na pasta e na conta (Claude Code) em que nasceu.
-    let (cwd, account) = match tokio::task::spawn_blocking(move || reader.session_place(projects, agent, &session)).await {
-        Ok(Some(place)) => place,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "sessão não encontrada nos projetos cadastrados"),
-        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    let Some((cwd, account)) = off_runtime(move || reader.session_place(projects, agent, &session)).await? else {
+        return Err(error(StatusCode::NOT_FOUND, "sessão não encontrada nos projetos cadastrados").into());
     };
     let spec = TaskSpec {
         agent,
@@ -307,13 +272,11 @@ async fn continue_session(
         account,
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
-        return denied;
+        return Err(denied.into());
     }
     let options = av_core::SubmitOptions { meta: super::tasks::origin_meta(&caller).into_iter().collect(), ..Default::default() };
-    match s.manager.continue_session_with(spec, id, options) {
-        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    let task = s.manager.continue_session_with(spec, id, options)?;
+    Ok((StatusCode::CREATED, Json(task)).into_response())
 }
 
 #[cfg(test)]

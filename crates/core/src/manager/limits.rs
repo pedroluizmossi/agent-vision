@@ -105,14 +105,15 @@ impl Manager {
     /// `settings`), o catálogo do Oh My Pi, as tabelas embutidas da OpenAI e da Anthropic e, por fim, o
     /// cache local de benchmarks (Artificial Analysis).
     pub async fn model_price(&self, agent: AgentKind, model: &str) -> Option<crate::model::ModelPrice> {
-        let custom: HashMap<String, crate::model::ModelPrice> = self.load_setting(MODEL_PRICES_KEY).unwrap_or_default();
+        let custom: HashMap<String, crate::model::ModelPrice> =
+            crate::store::off_runtime(|| self.load_setting(MODEL_PRICES_KEY)).unwrap_or_default();
         if let Some(price) = custom.get(model) {
             return Some(*price);
         }
         let omp = self.models(AgentKind::Omp, false).await.ok();
         let benchmark_price = || -> Option<crate::model::ModelPrice> {
             let cache: Option<crate::benchmarks::BenchmarkCache> =
-                self.load_setting(crate::benchmarks::CACHE_KEY).ok().flatten();
+                crate::store::off_runtime(|| self.load_setting(crate::benchmarks::CACHE_KEY)).ok().flatten();
             crate::benchmarks::BenchmarkIndex::new(cache?.models).find(model, None).and_then(|b| b.price)
         };
         match agent {

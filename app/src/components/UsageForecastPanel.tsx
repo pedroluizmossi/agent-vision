@@ -63,7 +63,7 @@ function Projection({ forecast, budget, dayLabel }: { forecast: UsageForecast; b
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span className="text-lg font-semibold tabular-nums">{value(total.p50)}</span>
+        <span data-av-figure className="text-lg font-semibold tabular-nums">{value(total.p50)}</span>
         <span className="text-muted-fg text-xs">{t("usage.forecast.median", { day: dayLabel(lastDay) })}</span>
       </div>
       <p className="text-muted-fg -mt-1 text-xs tabular-nums">

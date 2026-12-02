@@ -202,11 +202,10 @@ impl Benchmarks {
             anyhow::ensure!(status.is_success(), "o Artificial Analysis respondeu HTTP {status}");
             catalog.quota = quota.or(catalog.quota);
 
-            let mut body = Vec::new();
-            while let Some(chunk) = response.chunk().await? {
-                body.extend_from_slice(&chunk);
-                anyhow::ensure!(body.len() <= MAX_PAGE_BYTES, "a resposta da API passou de {} MB", MAX_PAGE_BYTES >> 20);
-            }
+            let body = crate::mcp_client::read_body(&mut response, MAX_PAGE_BYTES).await.map_err(|e| match e {
+                crate::mcp_client::BodyError::TooLarge => anyhow::anyhow!("a resposta da API passou de {} MB", MAX_PAGE_BYTES >> 20),
+                e => e.into(),
+            })?;
 
             let payload: Value = serde_json::from_slice(&body)
                 .map_err(|e| anyhow::anyhow!("resposta JSON inválida do Artificial Analysis: {e}"))?;

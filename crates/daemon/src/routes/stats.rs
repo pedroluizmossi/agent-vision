@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{blocking, error, manager_error, respond};
+use super::{ApiResult, blocking, download, error, respond};
 use crate::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -148,19 +148,13 @@ async fn usage_history(State(s): State<AppState>, Query(q): Query<HistoryFilter>
     respond(blocking(&s.manager, move |m| m.usage_history(&q)).await)
 }
 
-async fn usage_export(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> Response {
+async fn usage_export(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> ApiResult {
     let sep = q.sep.unwrap_or(',');
     if !matches!(sep, ',' | ';') || q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
-        return error(StatusCode::BAD_REQUEST, "período ou separador de CSV inválido");
+        return Err(error(StatusCode::BAD_REQUEST, "período ou separador de CSV inválido").into());
     }
-    match blocking(&s.manager, move |m| m.usage_export(&q, sep)).await {
-        Ok(csv) => ([
-            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"uso.csv\""),
-            (axum::http::header::CACHE_CONTROL, "no-store"),
-        ], csv).into_response(),
-        Err(e) => manager_error(e),
-    }
+    let csv = blocking(&s.manager, move |m| m.usage_export(&q, sep)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], download("text/csv; charset=utf-8", "uso.csv", csv)).into_response())
 }
 
 async fn usage_purge(State(s): State<AppState>, Json(purge): Json<UsagePurge>) -> Response {

@@ -19,8 +19,8 @@ pub mod registry;
 pub mod rpc;
 pub mod work_items;
 
-pub use manifest::{Manifest, Permissions, SettingsSchema};
-pub use registry::{Approval, LogLine, PluginError, PluginInfo, PluginStatus, Registry, Runtime, RuntimeState};
+pub use manifest::Permissions;
+pub use registry::{LogLine, PluginError, PluginInfo, Registry};
 
 /// O escopo existe na API: a lista é a de [`crate::scopes`], a mesma dos tokens com escopo.
 pub fn is_known_scope(scope: &str) -> bool {

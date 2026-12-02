@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    clip, content_state, handback_message, infer_pairs, push_capped, session, status, text, CommsEvent, CommsSource, CommsView,
+    attribute, clip, content_state, handback_message, infer_pairs, push_capped, session, status, text, CommsEvent, CommsSource, CommsView,
     Confidence, LinkKind, NodeRef, StoredEvent,
 };
 use crate::model::AgentKind;
@@ -90,19 +90,12 @@ fn content_text(content: &Value) -> Option<String> {
     }
 }
 
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let key = format!("{name}=\"");
-    let start = tag.find(&key)? + key.len();
-    let end = tag[start..].find('"')?;
-    Some(&tag[start..start + end]).filter(|v| !v.is_empty()).map(str::to_owned)
-}
-
 /// Mensagem `<irc from="…" agent="…">texto</irc>`: o nome de quem mandou e o texto.
 fn irc(content: &str) -> Option<(Option<String>, Option<String>)> {
     let start = content.find("<irc from=")?;
     let (tag, body) = content[start..].split_once('>')?;
     let body = body.rsplit_once("</irc>").map_or(body, |(b, _)| b).trim();
-    let from = attr(tag, "agent").or_else(|| attr(tag, "from"));
+    let from = attribute(tag, "agent").or_else(|| attribute(tag, "from"));
     Some((from, Some(body).filter(|b| !b.is_empty()).map(clip)))
 }
 
@@ -983,8 +976,8 @@ mod tests {
         assert_eq!(input(&store.session_stat_rows(Some((AGENT, "f-1"))).unwrap()), 60);
         assert_eq!(input(&store.session_stat_rows(Some((AGENT, "n-1"))).unwrap()), 40);
         // Contagens da tela de Uso: uma sessão só.
-        let usage = store.session_usage("2026-11-23T00:00:00Z".parse().unwrap(), 0).unwrap();
-        assert!(usage.iter().all(|r| r.sessions == 1), "{usage:?}");
+        let usage = store.durable_usage(&crate::store::HistoryFilter { source: crate::store::HistorySource::Sessions, from: Some("2026-11-23T00:00:00Z".parse().unwrap()), ..Default::default() }).unwrap();
+        assert!(usage.iter().all(|r| r.tasks == 1), "{usage:?}");
         let tools = store.session_tool_usage("2026-11-23T00:00:00Z".parse().unwrap(), 10).unwrap();
         assert_eq!((tools[0].calls, tools[0].tasks), (3, 1));
         // Pai e filho diretos, usados pela aba Comunicação, não mudam.

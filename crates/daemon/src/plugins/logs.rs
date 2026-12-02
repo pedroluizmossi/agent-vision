@@ -6,6 +6,9 @@
 //! o arquivo vira `<id>.log.1` (o anterior é apagado) e um novo começa. Banco em memória (testes): só a
 //! memória.
 //!
+//! O arquivo fica aberto entre as linhas, com o tamanho contado na memória: só ao bater o teto ele é
+//! fechado, girado e aberto de novo. Uma falha de escrita fecha o arquivo, e a próxima linha o reabre.
+//!
 //! O texto vem do plugin (stderr, o método `log`) e não é confiável: cada linha é cortada em
 //! [`MAX_LINE_CHARS`] caracteres e perde os caracteres de controle.
 
@@ -27,7 +30,45 @@ pub const MAX_LINE_CHARS: usize = 2000;
 
 pub struct PluginLog {
     lines: Mutex<VecDeque<LogLine>>,
-    file: Option<PathBuf>,
+    file: Option<Mutex<LogFile>>,
+}
+
+/// O arquivo de log aberto e o tamanho dele.
+struct LogFile {
+    path: PathBuf,
+    open: Option<(std::fs::File, u64)>,
+}
+
+impl LogFile {
+    fn write(&mut self, entry: &LogLine) {
+        if self.open.is_none() {
+            self.open = open_file(&self.path);
+        }
+        // Bateu o teto (nesta execução ou numa anterior): gira e começa outro.
+        if self.open.as_ref().is_some_and(|(_, size)| *size >= FILE_MAX_BYTES) {
+            self.open = None;
+            let _ = std::fs::rename(&self.path, self.path.with_extension("log.1"));
+            self.open = open_file(&self.path);
+        }
+        let Some((file, size)) = &mut self.open else { return };
+        let level = entry.level.as_deref().map(|l| format!(" {l}")).unwrap_or_default();
+        let line = format!("{} [{}]{level} {}\n", entry.at.to_rfc3339(), entry.stream, entry.line);
+        match file.write_all(line.as_bytes()) {
+            Ok(()) => *size += line.len() as u64,
+            Err(_) => self.open = None,
+        }
+    }
+}
+
+/// Abre (ou cria, com modo 0600) o arquivo para acrescentar; devolve com o tamanho atual.
+fn open_file(path: &Path) -> Option<(std::fs::File, u64)> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    Some((file, size))
 }
 
 impl PluginLog {
@@ -39,7 +80,7 @@ impl PluginLog {
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
             builder.create(dir).ok()?;
-            Some(dir.join(format!("{id}.log")))
+            Some(Mutex::new(LogFile { path: dir.join(format!("{id}.log")), open: None }))
         });
         Self { lines: Mutex::new(VecDeque::new()), file }
     }
@@ -49,8 +90,8 @@ impl PluginLog {
         let line = clean(text);
         let level = level.map(clean_level);
         let entry = LogLine { at: Utc::now(), stream: stream.to_owned(), level, line };
-        if let Some(path) = &self.file {
-            write_file(path, &entry);
+        if let Some(file) = &self.file {
+            file.lock().unwrap().write(&entry);
         }
         let mut lines = self.lines.lock().unwrap();
         if lines.len() == MEMORY_LINES {
@@ -83,20 +124,6 @@ fn clean_level(level: &str) -> String {
     match level {
         "debug" | "info" | "warn" | "error" => level.to_owned(),
         _ => "info".to_owned(),
-    }
-}
-
-fn write_file(path: &Path, entry: &LogLine) {
-    if std::fs::metadata(path).is_ok_and(|m| m.len() >= FILE_MAX_BYTES) {
-        let _ = std::fs::rename(path, path.with_extension("log.1"));
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    if let Ok(mut file) = options.open(path) {
-        let level = entry.level.as_deref().map(|l| format!(" {l}")).unwrap_or_default();
-        let _ = writeln!(file, "{} [{}]{level} {}", entry.at.to_rfc3339(), entry.stream, entry.line);
     }
 }
 

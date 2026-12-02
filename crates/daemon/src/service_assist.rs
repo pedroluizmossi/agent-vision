@@ -61,11 +61,10 @@ fn choice(value: Option<String>, what: &str) -> Result<Option<String>, ManagerEr
 }
 
 async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AssistBody>) -> Response {
-    let project = match blocking(&s.manager, move |m| m.projects()).await {
-        Ok(projects) => projects.into_iter().find(|p| p.id == id),
+    let project = match blocking(&s.manager, move |m| m.project(id)).await {
+        Ok(project) => project,
         Err(e) => return manager_error(e),
     };
-    let Some(project) = project else { return manager_error(ManagerError::ProjectNotFound(id)) };
     let (model, effort) = match (choice(body.model, "modelo"), choice(body.effort, "esforço")) {
         (Ok(model), Ok(effort)) => (model, effort),
         (Err(e), _) | (_, Err(e)) => return manager_error(e),
@@ -108,15 +107,7 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
             what: "a IA do serviço",
         };
         let reply = crate::agent_cli::ask(&manager, ask, || job.is_cancelled()).await.map_err(ManagerError::Internal)?;
-        let cost = match (reply.cost_usd, model.as_deref(), reply.tokens) {
-            (Some(cost), _, _) => Some(cost),
-            (None, Some(model), Some(tokens)) => manager
-                .model_price(agent, model)
-                .await
-                .map(|price| price.cost(&tokens)),
-            _ => None,
-        };
-        job.cost(cost);
+        job.cost(reply.cost_usd);
         let draft = service_assist::parse_reply(&reply.text).map_err(ManagerError::Invalid)?;
         Ok(Some(json!(draft)))
     }))

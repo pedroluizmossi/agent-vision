@@ -1,6 +1,5 @@
 //! Projetos: cadastro, git, commits, pausa e índice de arquivos.
 
-use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -11,7 +10,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::services::{lifecycle, service_error};
-use super::{BaseQuery, blocking, manager_error, respond};
+use super::{ApiResult, BaseQuery, blocking, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -53,11 +52,10 @@ struct ProjectUpdate {
 
 async fn update_project(
     State(s): State<AppState>,
-    caller: Option<Extension<Caller>>,
+    caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<ProjectUpdate>,
 ) -> Response {
-    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
     let tools = body.connections.is_some() || body.skills.is_some();
     if let Some(denied) = super::tools_need_master(&caller, tools || body.local_summaries.is_some()) {
         return denied;
@@ -72,11 +70,9 @@ async fn update_project(
     }
 }
 
-async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {
-    match s.manager.add_project(&body.path, body.name) {
-        Ok(project) => (StatusCode::CREATED, Json(project)).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> ApiResult {
+    let project = s.manager.add_project(&body.path, body.name)?;
+    Ok((StatusCode::CREATED, Json(project)).into_response())
 }
 
 /// Subpastas do host para escolher o caminho de um projeto novo no navegador. Sem linha em `scopes.rs`:
@@ -92,26 +88,23 @@ async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) ->
 
 async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     lifecycle(s, true, move |s| async move {
-        let configs = match blocking(&s.manager, move |m| m.services(Some(id))).await {
-            Ok(configs) => configs,
-            Err(e) => return manager_error(e),
-        };
-        let stopped = futures_util::future::join_all(
-            configs.iter().map(|config| s.services.stop_for_delete(config.id)),
-        )
-        .await;
-        if let Some(e) = stopped.into_iter().find_map(Result::err) {
-            return service_error(e);
-        }
-        match blocking(&s.manager, move |m| m.remove_project(id)).await {
-            Ok(()) => {
-                for config in configs {
-                    s.services.forget(config.id);
-                }
-                StatusCode::NO_CONTENT.into_response()
+        let deleted: ApiResult = async {
+            let configs = blocking(&s.manager, move |m| m.services(Some(id))).await?;
+            let stopped = futures_util::future::join_all(
+                configs.iter().map(|config| s.services.stop_for_delete(config.id)),
+            )
+            .await;
+            if let Some(e) = stopped.into_iter().find_map(Result::err) {
+                return Err(service_error(e).into());
             }
-            Err(e) => manager_error(e),
+            blocking(&s.manager, move |m| m.remove_project(id)).await?;
+            for config in configs {
+                s.services.forget(config.id);
+            }
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
+        .await;
+        deleted.into_response()
     })
     .await
 }
@@ -128,11 +121,9 @@ async fn project_file_base(
     respond(s.manager.project_file_base(id, q.path).await)
 }
 
-async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.project_file_index(id).await {
-        Ok((files, truncated)) => Json(json!({ "files": files, "truncated": truncated })).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let (files, truncated) = s.manager.project_file_index(id).await?;
+    Ok(Json(json!({ "files": files, "truncated": truncated })))
 }
 
 #[derive(Deserialize)]

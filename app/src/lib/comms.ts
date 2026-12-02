@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef } from "@/api";
+import { hueColor, nameHash } from "@/lib/project-color";
 
 /** Prefixo das consultas de comunicação; quem muda tarefas ou reindexa sessões invalida por ele. */
 export const COMMS_KEY = "comms";
@@ -162,10 +163,7 @@ export function participantNames(messages: AgentMessage[]): Map<string, string> 
  * acompanhar o tema claro ou escuro.
  */
 export function participantColor(key: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
-  const hue = Math.round(((hash >>> 0) * 137.508) % 360);
-  return `oklch(0.68 0.15 ${hue})`;
+  return hueColor(Math.round((nameHash(key) * 137.508) % 360));
 }
 
 /** Iniciais para o avatar: duas letras ou dígitos do nome (`team-lead` → `TL`, `delta` → `DE`). */

@@ -14,7 +14,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCostDisplay } from "@/lib/cost";
 import { useScanSessions } from "@/lib/sessions";
 import {
-  DEFAULT_MODEL,
+  isDefaultModel,
   NO_PROJECT,
   OTHER,
   USAGE_FETCH_DAYS,
@@ -118,7 +118,10 @@ export function UsageView() {
     };
   }, [all, projects, prefs.group, prefs.metric, prefs.period, costMode]);
   const label = (key: string, text: string) =>
-    key === OTHER ? t("usage.other") : key === NO_PROJECT ? t("usage.noProject") : key === DEFAULT_MODEL ? t("usage.defaultModel") : text;
+    key === OTHER ? t("usage.other")
+      : key === NO_PROJECT ? t("usage.noProject")
+      : isDefaultModel(key) ? (text ? t("usage.defaultModelOf", { agent: text }) : t("usage.defaultModel"))
+      : text;
   const metricText = (value: number) => formatMetric(value, prefs.metric, t);
   const { totals } = summary;
   const unpriced = useMemo(() => unpricedModels(current), [current]);
@@ -366,7 +369,7 @@ function Stat({ label, value, detail, change, days }: {
   return (
     <div className="border-line flex min-w-0 flex-col rounded-lg border px-4 py-3">
       <dt className="text-muted-fg truncate text-xs">{label}</dt>
-      <dd className="truncate text-lg font-semibold tabular-nums">{value}</dd>
+      <dd data-av-figure className="truncate text-lg font-semibold tabular-nums">{value}</dd>
       {detail && <dd className="text-muted-fg truncate text-xs tabular-nums">{detail}</dd>}
       {change && <dd className="text-muted-fg text-xs tabular-nums">{t("usage.vsPrevious", { change, count: days })}</dd>}
     </div>

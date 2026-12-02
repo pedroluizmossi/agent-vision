@@ -769,14 +769,8 @@ impl Summary {
 
     /// Lê a resposta do modelo: o JSON puro, num bloco de código ou no meio do texto.
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        let text = text.trim();
-        if let Ok(summary) = serde_json::from_str(text) {
-            return Ok(summary);
-        }
-        let start = text.find('{').ok_or_else(|| anyhow::anyhow!("a resposta do modelo não tem JSON"))?;
-        let end = text.rfind('}').ok_or_else(|| anyhow::anyhow!("a resposta do modelo não tem JSON"))?;
-        anyhow::ensure!(end > start, "a resposta do modelo não tem JSON");
-        serde_json::from_str(&text[start..=end]).map_err(|e| anyhow::anyhow!("a resposta do modelo não segue o esquema do resumo ({e})"))
+        let value = crate::service_assist::reply_json(text).ok_or_else(|| anyhow::anyhow!("a resposta do modelo não tem JSON"))?;
+        serde_json::from_value(value).map_err(|e| anyhow::anyhow!("a resposta do modelo não segue o esquema do resumo ({e})"))
     }
 
     /// Resposta do modelo é conteúdo de fora: textos limpos e encurtados, e só fontes que estavam na

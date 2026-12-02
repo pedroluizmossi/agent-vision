@@ -12,7 +12,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::routes::{error, manager_error};
+use crate::routes::{ApiResult, error};
 
 pub const DEFAULT_EDITOR: &str = "code";
 
@@ -55,27 +55,17 @@ fn open(command: &[String], dir: PathBuf) -> Response {
     }
 }
 
-pub(crate) async fn open_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.get_task(id) {
-        Ok(task) => {
-            let dir = match &task.worktree {
-                Some(wt) if wt.state == av_core::WorktreeState::Active => PathBuf::from(&wt.path),
-                _ => PathBuf::from(&task.spec.cwd),
-            };
-            open(&s.system.editor, dir)
-        }
-        Err(e) => manager_error(e),
-    }
+pub(crate) async fn open_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    let task = s.manager.get_task(id)?;
+    let dir = match &task.worktree {
+        Some(wt) if wt.state == av_core::WorktreeState::Active => PathBuf::from(&wt.path),
+        _ => PathBuf::from(&task.spec.cwd),
+    };
+    Ok(open(&s.system.editor, dir))
 }
 
-pub(crate) async fn open_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.projects() {
-        Ok(projects) => match projects.into_iter().find(|p| p.id == id) {
-            Some(project) => open(&s.system.editor, PathBuf::from(project.path)),
-            None => error(StatusCode::NOT_FOUND, &format!("projeto não encontrado: {id}")),
-        },
-        Err(e) => manager_error(e),
-    }
+pub(crate) async fn open_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    Ok(open(&s.system.editor, PathBuf::from(s.manager.project(id)?.path)))
 }
 
 #[cfg(test)]

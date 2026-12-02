@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use av_core::{BusMessage, Manager};
-use axum::extract::{Extension, State};
+use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::Router;
@@ -21,8 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/ws", get(ws_upgrade))
 }
 
-async fn ws_upgrade(State(s): State<AppState>, caller: Option<Extension<Caller>>, ws: WebSocketUpgrade) -> Response {
-    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+async fn ws_upgrade(State(s): State<AppState>, caller: Caller, ws: WebSocketUpgrade) -> Response {
     ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s.manager, caller))
 }
 
@@ -31,7 +30,7 @@ async fn ws_upgrade(State(s): State<AppState>, caller: Option<Extension<Caller>>
 async fn resync_message(manager: &Manager, missed: u64) -> String {
     manager.note_bus_lag(missed);
     let mgr = manager.clone();
-    let seqs = tokio::task::spawn_blocking(move || mgr.active_seqs()).await.unwrap_or_default();
+    let seqs = super::off_runtime(move || mgr.active_seqs()).await.unwrap_or_default();
     json!({ "kind": "resync", "data": { "seqs": seqs } }).to_string()
 }
 
@@ -68,7 +67,7 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
 async fn watching_message(manager: &Manager, added: Vec<Uuid>) -> String {
     let mgr = manager.clone();
     let seqs: HashMap<Uuid, u64> =
-        tokio::task::spawn_blocking(move || mgr.last_seqs(&added)).await.unwrap_or_default();
+        super::off_runtime(move || mgr.last_seqs(&added)).await.unwrap_or_default();
     json!({ "kind": "watching", "data": { "seqs": seqs } }).to_string()
 }
 

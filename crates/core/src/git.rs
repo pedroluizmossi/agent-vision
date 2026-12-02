@@ -308,37 +308,48 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
     })
 }
 
-/// Diff entre o commit de partida e o estado atual da worktree (com arquivos novos e mudanças
-/// sem commit). Depois do merge, compara com o commit mesclado.
-pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
-    let base = Oid::from_str(&wt.base)?;
-    let source = Repository::open(&wt.repo)?;
-    let target_branch = source
-        .head()
-        .ok()
-        .filter(|h| h.is_branch())
-        .and_then(|h| h.shorthand().ok().map(str::to_owned));
+/// Opções de diff que trazem os arquivos novos (com o conteúdo) e as pastas novas inteiras.
+fn untracked_options() -> DiffOptions {
+    let mut options = DiffOptions::new();
+    options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
+    options
+}
 
+/// Branch em que o HEAD de `repo` está; `None` com o HEAD solto ou sem commits.
+fn branch_name(repo: &Repository) -> Option<String> {
+    repo.head().ok().filter(|h| h.is_branch()).and_then(|h| h.shorthand().ok().map(str::to_owned))
+}
+
+/// Diff da tarefa conforme o estado da worktree, entregue a `use_diff`: ativa, do commit de partida
+/// até a pasta (com arquivos novos e mudanças sem commit); mesclada, até o commit mesclado, no
+/// repositório de origem (`source`, aberto aqui se não vier).
+fn task_diff<T>(
+    wt: &TaskWorktree,
+    source: Option<&Repository>,
+    use_diff: impl FnOnce(git2::Diff<'_>) -> Result<T, GitError>,
+) -> Result<T, GitError> {
+    let base = Oid::from_str(&wt.base)?;
     match wt.state {
         WorktreeState::Active => {
             let repo = Repository::open(&wt.path)?;
             let tree = repo.find_commit(base)?.tree()?;
-            let mut options = DiffOptions::new();
-            options
-                .include_untracked(true)
-                .recurse_untracked_dirs(true)
-                .show_untracked_content(true);
-            let diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?;
-            summarize(diff, target_branch)
+            use_diff(repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut untracked_options()))?)
         }
         WorktreeState::Merged => {
             let commit = wt.commit.as_deref().ok_or_else(|| {
                 GitError::Invalid("a tarefa foi mesclada sem registrar o commit".into())
             })?;
+            let opened;
+            let source = match source {
+                Some(source) => source,
+                None => {
+                    opened = Repository::open(&wt.repo)?;
+                    &opened
+                }
+            };
             let old = source.find_commit(base)?.tree()?;
             let new = source.find_commit(Oid::from_str(commit)?)?.tree()?;
-            let diff = source.diff_tree_to_tree(Some(&old), Some(&new), None)?;
-            summarize(diff, target_branch)
+            use_diff(source.diff_tree_to_tree(Some(&old), Some(&new), None)?)
         }
         WorktreeState::Discarded => Err(GitError::Invalid(
             "as mudanças desta tarefa foram descartadas".into(),
@@ -346,12 +357,19 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     }
 }
 
+/// Diff entre o commit de partida e o estado atual da worktree (com arquivos novos e mudanças
+/// sem commit). Depois do merge, compara com o commit mesclado.
+pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
+    let source = Repository::open(&wt.repo)?;
+    let target_branch = branch_name(&source);
+    task_diff(wt, Some(&source), |diff| summarize(diff, target_branch))
+}
+
 /// O diff inteiro da tarefa em formato unificado (`git apply`), sem cortes: para baixar ou aplicar
 /// noutro lugar. Arquivos binários aparecem só com o cabeçalho.
 pub fn patch(wt: &TaskWorktree) -> Result<String, GitError> {
-    let base = Oid::from_str(&wt.base)?;
     let mut out = String::new();
-    let mut print = |diff: git2::Diff<'_>| -> Result<(), GitError> {
+    task_diff(wt, None, |diff| {
         diff.print(git2::DiffFormat::Patch, |_, _, line| {
             if matches!(line.origin(), '+' | '-' | ' ') {
                 out.push(line.origin());
@@ -360,28 +378,7 @@ pub fn patch(wt: &TaskWorktree) -> Result<String, GitError> {
             true
         })?;
         Ok(())
-    };
-    match wt.state {
-        WorktreeState::Active => {
-            let repo = Repository::open(&wt.path)?;
-            let tree = repo.find_commit(base)?.tree()?;
-            let mut options = DiffOptions::new();
-            options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
-            print(repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?)?;
-        }
-        WorktreeState::Merged => {
-            let commit = wt.commit.as_deref().ok_or_else(|| {
-                GitError::Invalid("a tarefa foi mesclada sem registrar o commit".into())
-            })?;
-            let source = Repository::open(&wt.repo)?;
-            let old = source.find_commit(base)?.tree()?;
-            let new = source.find_commit(Oid::from_str(commit)?)?.tree()?;
-            print(source.diff_tree_to_tree(Some(&old), Some(&new), None)?)?;
-        }
-        WorktreeState::Discarded => {
-            return Err(GitError::Invalid("as mudanças desta tarefa foram descartadas".into()));
-        }
-    }
+    })?;
     Ok(out)
 }
 
@@ -401,18 +398,10 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
         .strip_prefix(workdir.canonicalize()?)
         .map(|rel| rel.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let target_branch = repo
-        .head()
-        .ok()
-        .filter(|h| h.is_branch())
-        .and_then(|h| h.shorthand().ok().map(str::to_owned));
+    let target_branch = branch_name(&repo);
     // Repositório sem commits: tudo aparece como novo.
     let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
-    let mut options = DiffOptions::new();
-    options
-        .include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .show_untracked_content(true);
+    let mut options = untracked_options();
     if !prefix.is_empty() {
         options.pathspec(format!("{prefix}/")).disable_pathspec_match(true);
     }

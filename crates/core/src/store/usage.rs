@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::cost::{UsageInput, usage_cost};
 use crate::model::{AgentKind, ModelPrice, Task, TaskStatus, TokenUsage, UsageRow, UsageSource};
 
-use super::{Store, agent_of, utc};
+use super::{Store, agent_of, has_column, has_setting, utc};
 
 mod csv;
 mod cumulative;
@@ -335,10 +335,10 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              PRIMARY KEY (agent, id, at)
          );"
     )?;
-    if !conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('usage_session_cursors') WHERE name = 'floor')", [], |r| r.get::<_, bool>(0))? {
+    if !has_column(conn, "usage_session_cursors", "floor")? {
         conn.execute("ALTER TABLE usage_session_cursors ADD COLUMN floor INTEGER", [])?;
     }
-    if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'usage_history_v1')", [], |r| r.get::<_, bool>(0))? {
+    if has_setting(conn, "usage_history_v1")? {
         date_legacy_tasks(conn)?;
         return cumulative::repair(conn);
     }
@@ -533,7 +533,7 @@ fn legacy_period(row: &mut UsageObservation) {
 
 /// Bancos migrados antes de [`legacy_period`] guardaram o total legado sem data, fora da série.
 fn date_legacy_tasks(conn: &Connection) -> anyhow::Result<()> {
-    if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'usage_history_legacy_at')", [], |r| r.get::<_, bool>(0))? {
+    if has_setting(conn, "usage_history_legacy_at")? {
         return Ok(());
     }
     let tx = conn.unchecked_transaction()?;
@@ -669,9 +669,8 @@ fn save_cursor(conn: &Connection, agent: AgentKind, id: &str, cursor: &SessionCu
 
 fn migrate_sessions(conn: &Connection) -> anyhow::Result<()> {
     let pricing = SessionPricing::from_store(conn)?;
-    let has_column = |name| conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('session_files') WHERE name = ?1)", [name], |r| r.get::<_, bool>(0));
-    let parent = if has_column("parent")? { "f.parent" } else { "NULL" };
-    let root = if has_column("root")? { "f.root" } else { "NULL" };
+    let parent = if has_column(conn, "session_files", "parent")? { "f.parent" } else { "NULL" };
+    let root = if has_column(conn, "session_files", "root")? { "f.root" } else { "NULL" };
     let mut stmt = conn.prepare(&format!(
         "SELECT f.agent, f.id, f.cwd, f.offset, {parent}, {root}, json_extract(f.state,'$.plan'),
                 u.hour, u.model, u.input, u.output, u.cached, u.cache_write, u.cost, u.has_cost, u.first_at, u.last_at

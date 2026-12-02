@@ -25,6 +25,24 @@ const ATTEMPT_FILTER: &str = ":source <> 'sessions' AND (:project IS NULL OR a.p
     AND (:result IS NULL OR a.result = :result) AND (:model IS NULL OR EXISTS (
         SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id AND b.model = :model))";
 
+/// Uma página das observações, das mais novas; a mesma na consulta e no CSV.
+fn observations_page() -> String {
+    format!(
+        "SELECT json_set(o.data,'$.result',(SELECT result FROM usage_attempts WHERE o.source = 'tasks' AND task_id = o.subject))
+         FROM usage_observations o WHERE {FILTER}
+         ORDER BY o.at DESC, o.source, o.agent, o.subject, o.unit, o.part LIMIT :take OFFSET :skip"
+    )
+}
+
+/// Uma página das tentativas, das mais novas; a mesma na consulta e no CSV.
+fn attempts_page() -> String {
+    format!(
+        "SELECT a.data FROM usage_attempts a WHERE {ATTEMPT_FILTER}
+         AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
+         ORDER BY a.at DESC, a.task_id LIMIT :take OFFSET :skip"
+    )
+}
+
 struct HistorySql<'a> {
     source: &'static str,
     from: Option<i64>,
@@ -179,16 +197,8 @@ impl Store {
         let sql = HistorySql::new(filter);
         let limit = filter.limit.unwrap_or(200).clamp(1, 1000);
         let offset = filter.offset.unwrap_or_default();
-        let (observations, more_observations) = page(&tx, &format!(
-            "SELECT json_set(o.data,'$.result',(SELECT result FROM usage_attempts WHERE o.source = 'tasks' AND task_id = o.subject))
-             FROM usage_observations o WHERE {FILTER}
-             ORDER BY o.at DESC, o.source, o.agent, o.subject, o.unit, o.part LIMIT :take OFFSET :skip"
-        ), &sql, limit, offset)?;
-        let (attempts, more_attempts) = page(&tx, &format!(
-            "SELECT a.data FROM usage_attempts a WHERE {ATTEMPT_FILTER}
-             AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
-             ORDER BY a.at DESC, a.task_id LIMIT :take OFFSET :skip"
-        ), &sql, limit, offset)?;
+        let (observations, more_observations) = page(&tx, &observations_page(), &sql, limit, offset)?;
+        let (attempts, more_attempts) = page(&tx, &attempts_page(), &sql, limit, offset)?;
         let coverage = history_coverage(&tx, filter, &sql)?;
         let deliveries = history_deliveries(&tx, &sql)?;
         let work = history_work(&tx, &sql)?;
@@ -274,22 +284,14 @@ impl Store {
         args.extend([(":take", &limit as &dyn rusqlite::ToSql), (":skip", &offset as &dyn rusqlite::ToSql)]);
         let mut csv = super::csv::Csv::new(filter.tz_offset.unwrap_or_default(), sep);
         {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT json_set(o.data,'$.result',(SELECT result FROM usage_attempts WHERE o.source = 'tasks' AND task_id = o.subject))
-                 FROM usage_observations o WHERE {FILTER}
-                 ORDER BY o.at DESC, o.source, o.agent, o.subject, o.unit, o.part LIMIT :take OFFSET :skip"
-            ))?;
+            let mut stmt = tx.prepare(&observations_page())?;
             let mut rows = stmt.query(args.as_slice())?;
             while let Some(row) = rows.next()? {
                 csv.observation(&serde_json::from_str(&row.get::<_, String>(0)?)?);
             }
         }
         {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT a.data FROM usage_attempts a WHERE {ATTEMPT_FILTER}
-                 AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
-                 ORDER BY a.at DESC, a.task_id LIMIT :take OFFSET :skip"
-            ))?;
+            let mut stmt = tx.prepare(&attempts_page())?;
             let mut rows = stmt.query(args.as_slice())?;
             while let Some(row) = rows.next()? {
                 csv.attempt(&serde_json::from_str(&row.get::<_, String>(0)?)?);

@@ -713,7 +713,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 account: None,
             };
             // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
-            if let Ok(tasks) = client.tasks(1000).await
+            if let Ok(tasks) = client.tasks(1000, true, None).await
                 && let Some(busy) = mode::busy_folder(&spec, &tasks, chrono::Utc::now())
             {
                 let id = busy.id.simple().to_string();
@@ -883,12 +883,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
         }
         Command::Ps { all, limit, label, csv, sep } => {
-            let fetch = if all { limit } else { 1000 };
-            let tasks = match &label {
-                Some(label) => client.tasks_labeled(fetch, label).await?,
-                None => client.tasks(fetch).await?,
-            };
-            let tasks: Vec<_> = tasks
+            // O filtro do cliente repete o do daemon: um daemon antigo ignora `active`.
+            let tasks: Vec<_> = client
+                .tasks(limit, !all, label.as_deref())
+                .await?
                 .into_iter()
                 .filter(|t| all || !t.status.is_settled())
                 .take(limit)

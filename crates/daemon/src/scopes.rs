@@ -166,7 +166,8 @@ pub fn is_public(method: &Method, pattern: &str) -> bool {
 }
 
 /// Quem chama a API. O `guard` resolve a partir da credencial e põe nas extensões do pedido; os
-/// handlers leem com `Extension<Caller>` quando a regra depende de quem chama (namespace do `meta`).
+/// handlers o recebem como argumento (`caller: Caller`) quando a regra depende de quem chama (namespace
+/// do `meta`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Caller {
     /// Token mestre (app, CLI `av`): tudo.
@@ -210,6 +211,17 @@ impl Caller {
             Caller::Plugin { id, .. } => Some(id),
             _ => None,
         }
+    }
+}
+
+/// Handlers recebem quem chama como argumento (`caller: Caller`). O `guard` sempre põe a extensão antes
+/// de uma rota com credencial; se faltar, o pedido é recusado (`401`), nunca tratado como do mestre.
+/// A única rota sem credencial (`GET /api/health`) continua lendo `Option<Extension<Caller>>`.
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Caller {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts.extensions.get::<Caller>().cloned().ok_or_else(crate::unauthorized)
     }
 }
 

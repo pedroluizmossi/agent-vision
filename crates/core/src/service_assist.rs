@@ -116,8 +116,9 @@ fn one_line(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(120).collect()
 }
 
-/// O objeto JSON da resposta: o bloco ```json, a resposta inteira ou o trecho entre a primeira `{` e a última `}`.
-fn reply_json(text: &str) -> Option<Value> {
+/// O objeto JSON da resposta de um modelo: o bloco ```json, a resposta inteira ou o trecho entre a primeira `{` e a
+/// última `}`. O resumo do diário (`journal::Summary::parse`) lê do mesmo jeito.
+pub(crate) fn reply_json(text: &str) -> Option<Value> {
     let fenced = text.split("```").enumerate().filter(|(i, _)| i % 2 == 1).filter_map(|(_, block)| {
         let body = block.strip_prefix("json").unwrap_or(block);
         serde_json::from_str::<Value>(body.trim()).ok()

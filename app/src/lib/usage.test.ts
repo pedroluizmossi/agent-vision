@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, UsageRow } from "@/api";
 import {
-  NO_PROJECT, OTHER, axisTicks, change, dailyTotals, metricValue, periodDays, rowsInPeriod, sumUsage, summarizeUsage,
+  NO_PROJECT, OTHER, axisTicks, isDefaultModel, change, dailyTotals, metricValue, periodDays, rowsInPeriod, sumUsage, summarizeUsage,
 } from "@/lib/usage";
 import { projectOf } from "@/lib/projects";
 import { usageRowDefaults } from "@/test/fixtures";
@@ -81,4 +81,45 @@ test("a partir do sexto grupo tudo vira outros", () => {
   expect(s.groups.map((g) => g.series)).toEqual([1, 2, 3, 4, 5, 6, 6]);
   expect(s.legend.at(-1)?.key).toBe(OTHER);
   expect(s.days[0].parts[5]).toBe(5 + 4);
+});
+
+test("a cor de cada série vem de quem ela é, não da posição no ranking", () => {
+  const today = new Date(2026, 10, 24);
+  const day = "2026-11-24";
+  // Agent: a cor da marca, a mesma dos chips.
+  const agents = summarizeUsage([
+    row(day, "/x", 1, { agent: "codex", model: "gpt-6" }),
+    row(day, "/x", 9, { agent: "claude_code" }),
+  ], [], "agent", "cost", 1, today);
+  expect(agents.legend.map((e) => [e.key, e.color])).toEqual([
+    ["claude_code", "var(--brand-anthropic)"],
+    ["codex", "var(--brand-openai)"],
+  ]);
+
+  // Modelo: a marca do provedor, em tons diferentes para modelos da mesma marca. Sem nome de modelo, vale a do
+  // agent, se todas as linhas forem de um só.
+  const models = summarizeUsage([
+    row(day, "/x", 9, { model: "claude-opus-5-5" }),
+    row(day, "/x", 5, { model: "claude-haiku-5-5" }),
+    row(day, "/x", 3, { agent: "codex", model: "gpt-6" }),
+    row(day, "/x", 2, { model: null }),
+    row(day, "/x", 1, { agent: "codex", model: "modelo-sem-marca" }),
+  ], [], "model", "cost", 1, today);
+  const color = Object.fromEntries(models.groups.map((g) => [g.label || g.key, g.color]));
+  expect(color["claude-opus-5-5"]).toBe("var(--brand-anthropic)");
+  expect(color["claude-haiku-5-5"]).toMatch(/^oklch\(from var\(--brand-anthropic\) /);
+  expect(color["gpt-6"]).toBe("var(--brand-openai)");
+  // O modelo padrão é um grupo por agent, com a marca dele.
+  const standard = models.groups.find((g) => isDefaultModel(g.key));
+  expect(standard?.label).toBe("Claude Code");
+  expect(standard?.color).toMatch(/--brand-anthropic/);
+  // Modelo de nome desconhecido fica com a marca do agent; é o segundo da OpenAI, então ganha outro tom.
+  expect(color["modelo-sem-marca"]).toMatch(/^oklch\(from var\(--brand-openai\) /);
+
+  // Projeto: a cor do projeto, igual em qualquer período; sem projeto e "outros" ficam neutros.
+  const week = summarizeUsage([row(day, "/p/app", 1), row(day, "/fora", 5)], projects, "project", "cost", 1, today);
+  const month = summarizeUsage([row(day, "/p/app", 9), row(day, "/p/app/lib", 5)], projects, "project", "cost", 1, today);
+  expect(week.groups.find((g) => g.key === "a")?.color).toBe(month.groups.find((g) => g.key === "a")?.color);
+  expect(week.groups.find((g) => g.key === "a")?.series).not.toBe(month.groups.find((g) => g.key === "a")?.series);
+  expect(week.groups.find((g) => g.key === NO_PROJECT)?.color).toBe("var(--ui-muted-foreground)");
 });

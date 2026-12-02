@@ -42,11 +42,7 @@ pub(super) fn project_of<'a>(projects: &'a [Project], cwd: &str) -> Option<&'a P
 impl Manager {
     /// Arquivos do projeto para referenciar no prompt (`@arquivo`): caminhos relativos à pasta.
     pub async fn project_file_index(&self, id: Uuid) -> Result<(Vec<String>, bool)> {
-        let project = self
-            .projects()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let project = self.project(id)?;
         let path = PathBuf::from(project.path);
         tokio::task::spawn_blocking(move || git::file_index(&path))
             .await
@@ -57,11 +53,7 @@ impl Manager {
     /// Commits recentes do projeto, cada um com a tarefa que o gerou (merge de worktree), se houver.
     /// `None` fora de um repositório git.
     pub async fn project_commits(&self, id: Uuid, limit: usize) -> Result<Option<Vec<crate::model::ProjectCommit>>> {
-        let project = self
-            .projects()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let project = self.project(id)?;
         let path = PathBuf::from(project.path);
         let commits = tokio::task::spawn_blocking(move || git::recent_commits(&path, limit))
             .await
@@ -78,6 +70,11 @@ impl Manager {
                 })
                 .collect(),
         ))
+    }
+
+    /// Um projeto cadastrado, pelo id.
+    pub fn project(&self, id: Uuid) -> Result<Project> {
+        self.projects()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::ProjectNotFound(id))
     }
 
     /// O projeto mais específico que contém a pasta.
@@ -326,11 +323,7 @@ impl Manager {
         instructions: Option<String>,
         defaults: Option<crate::model::ProjectDefaults>,
     ) -> Result<Project> {
-        let mut project = self
-            .projects()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let mut project = self.project(id)?;
         if let Some(name) = name.map(|n| n.trim().to_owned()) {
             if name.is_empty() {
                 return Err(ManagerError::Invalid("o nome do projeto não pode ser vazio".into()));
@@ -365,11 +358,7 @@ impl Manager {
 
     /// Pausa ou retoma o projeto. Pausado, as tarefas novas do usuário esperam na fila.
     pub fn set_project_paused(&self, id: Uuid, paused: bool) -> Result<Project> {
-        let mut project = self
-            .projects()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let mut project = self.project(id)?;
         project.paused = paused;
         self.inner.store.update_project(&project)?;
         self.publish(BusMessage::ProjectsChanged);
@@ -382,16 +371,7 @@ impl Manager {
 
     /// O projeto da tarefa (o mais específico) está pausado. Subtarefas não param: o pai as espera.
     pub(super) fn paused_for(&self, task: &Task) -> bool {
-        task.parent_id.is_none()
-            && self.projects().ok().and_then(|all| {
-                all.into_iter()
-                    .filter(|p| {
-                        let root = p.path.trim_end_matches('/');
-                        task.spec.cwd == root || task.spec.cwd.starts_with(&format!("{root}/"))
-                    })
-                    .max_by_key(|p| p.path.len())
-            })
-            .is_some_and(|p| p.paused)
+        task.parent_id.is_none() && self.project_for(&task.spec.cwd).ok().flatten().is_some_and(|p| p.paused)
     }
 
     /// Cadastra um diretório existente. O nome padrão é o da pasta.
@@ -444,14 +424,9 @@ impl Manager {
         Ok(())
     }
 
-    /// Estado do git do projeto; `None` se a pasta não estiver num repositório.
     /// Pasta de um projeto cadastrado.
     pub fn project_path(&self, id: Uuid) -> Result<PathBuf> {
-        self.projects()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .map(|p| PathBuf::from(p.path))
-            .ok_or(ManagerError::ProjectNotFound(id))
+        Ok(PathBuf::from(self.project(id)?.path))
     }
 
     /// O que mudou na pasta do projeto desde o HEAD; `None` fora de um repositório git.
@@ -466,6 +441,7 @@ impl Manager {
         blocking(move || git::base_text(&dir, None, &path)).await
     }
 
+    /// Estado do git do projeto; `None` se a pasta não estiver num repositório.
     pub async fn project_git(&self, id: Uuid) -> Result<Option<crate::GitInfo>> {
         let manager = self.clone();
         let path = tokio::task::spawn_blocking(move || manager.project_path(id))

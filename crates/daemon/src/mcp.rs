@@ -32,8 +32,11 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use av_core::connections::Connection;
+
 use crate::AppState;
 use crate::ai_memory::AiMemorySource;
+use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
 use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
 
@@ -54,13 +57,34 @@ impl Assembled {
     }
 }
 
-/// As fontes das conexões `names` (na ordem) e o que ficou de fora: desligada ou que não existe mais.
-async fn connection_sources(s: &AppState, names: &[String], read_only: bool, out: &mut Assembled) {
-    if names.is_empty() {
-        return;
-    }
-    let manager = s.manager.clone();
-    let all = tokio::task::spawn_blocking(move || manager.connections()).await.ok().and_then(Result::ok).unwrap_or_default();
+/// O cadastro das conexões, lido só quando a tarefa ou sessão pede alguma.
+fn read_connections(manager: &Manager, names: &[String]) -> Result<Vec<Connection>, av_core::ManagerError> {
+    if names.is_empty() { Ok(Vec::new()) } else { manager.connections() }
+}
+
+/// As fontes das conexões `names` (na ordem) e o que ficou de fora: desligada, que não existe mais ou,
+/// se o cadastro não pôde ser lido, o erro da leitura (e não um "não existe" que não é verdade).
+fn connection_sources(
+    s: &AppState,
+    names: &[String],
+    all: &Result<Vec<Connection>, av_core::ManagerError>,
+    read_only: bool,
+    out: &mut Assembled,
+) {
+    let all = match all {
+        Ok(all) => all,
+        Err(e) => {
+            tracing::warn!("conexões não lidas: {e}");
+            for name in names {
+                out.skipped.push(Skipped {
+                    source: format!("mcp:{name}"),
+                    tool: None,
+                    reason: format!("não foi possível ler as conexões: {e}"),
+                });
+            }
+            return;
+        }
+    };
     for name in names {
         let skip = |reason: &str| Skipped { source: format!("mcp:{name}"), tool: None, reason: reason.to_owned() };
         match all.iter().find(|c| &c.name == name) {
@@ -81,24 +105,51 @@ fn skills_source(s: &AppState, names: &[String], out: &mut Assembled) {
     }
 }
 
+/// O que as fontes de uma tarefa precisam ler do banco, lido de uma vez fora do runtime.
+struct TaskRead {
+    task: av_core::Task,
+    work_scope: Option<(Uuid, bool)>,
+    coordinates: Option<av_core::work::WorkItem>,
+    delegate: bool,
+    /// `None`: o preset não liga o code-index; `Some(None)`: liga, mas a integração não está configurada.
+    code_index: Option<Option<crate::code_index::Target>>,
+    connections: Result<Vec<Connection>, av_core::ManagerError>,
+}
+
+/// Lê a tarefa e o que as fontes dela pedem. Só a falta da tarefa é erro; o resto que falhar fica de fora.
+fn read_task(manager: &Manager, code_index: &crate::code_index::CodeIndex, id: Uuid) -> Result<TaskRead, av_core::ManagerError> {
+    let task = manager.get_task(id)?;
+    let names = if Manager::uses_connections(&task) { task.spec.connections.as_deref().unwrap_or_default() } else { &[] };
+    Ok(TaskRead {
+        work_scope: manager.work_tools_scope(&task).ok().flatten(),
+        coordinates: manager.work_coordinated(task.id).ok().flatten(),
+        delegate: manager.can_delegate(&task),
+        code_index: Manager::uses_code_index(&task).then(|| code_index.tools_target(manager)),
+        connections: read_connections(manager, names),
+        task,
+    })
+}
+
 /// As fontes de ferramentas da tarefa do caminho, na ordem de prioridade dos nomes. Tarefa que não
 /// existe fica com as ferramentas de orquestração, que respondem "tarefa não encontrada" na chamada.
 pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> Assembled {
-    let manager = s.manager.clone();
-    let found = tokio::task::spawn_blocking(move || {
-        let task = manager.get_task(id).ok()?;
-        let work_scope = manager.work_tools_scope(&task).ok().flatten();
-        let coordinates = manager.work_coordinated(task.id).ok().flatten();
-        Some((task, work_scope, coordinates))
-    }).await.ok().flatten();
-    let orchestration = || Box::new(Orchestration { manager: s.manager.clone(), task: id }) as Box<dyn ToolSource>;
-    let Some((task, work_scope, coordinates)) = found else {
-        return Assembled { sources: vec![orchestration()], delegate: true, skipped: Vec::new() };
-    };
-    let delegate = s.manager.can_delegate(&task);
+    let (manager, code_index) = (s.manager.clone(), s.code_index.clone());
+    match off_runtime(move || read_task(&manager, &code_index, id)).await {
+        Ok(Ok(read)) => assemble(s, id, read, token),
+        _ => Assembled {
+            sources: vec![Box::new(Orchestration { manager: s.manager.clone(), task: id })],
+            delegate: true,
+            skipped: Vec::new(),
+        },
+    }
+}
+
+/// Monta as fontes a partir do que [`read_task`] leu.
+fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
+    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
-        out.sources.push(orchestration());
+        out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
     }
     if let Some((project, assigned)) = work_scope {
         out.sources.push(Box::new(crate::routes::work::WorkTools {
@@ -109,15 +160,14 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
     if Manager::uses_review(&task) {
         out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id }));
     }
-    if Manager::uses_code_index(&task) {
-        match s.code_index.tools_target(&s.manager) {
-            Some(target) => out.sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target })),
-            None => out.skipped.push(Skipped {
-                source: "code_index".into(),
-                tool: None,
-                reason: "o code-index não está configurado".into(),
-            }),
-        }
+    match code_index {
+        Some(Some(target)) => out.sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target })),
+        Some(None) => out.skipped.push(Skipped {
+            source: "code_index".into(),
+            tool: None,
+            reason: "o code-index não está configurado".into(),
+        }),
+        None => {}
     }
     if Manager::uses_ai_memory(&task) {
         out.sources.push(Box::new(AiMemorySource {
@@ -137,7 +187,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
     }
     if Manager::uses_connections(&task) {
         let read_only = task.spec.autonomy == av_core::Autonomy::ReadOnly;
-        connection_sources(s, task.spec.connections.as_deref().unwrap_or_default(), read_only, &mut out).await;
+        connection_sources(s, task.spec.connections.as_deref().unwrap_or_default(), &connections, read_only, &mut out);
     }
     if Manager::uses_skills(&task) {
         skills_source(s, task.spec.skills.as_deref().unwrap_or_default(), &mut out);
@@ -157,23 +207,24 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
     let cwd = query.cwd.clone().filter(|c| c.starts_with('/'));
     let (session, client) = (query.session.clone(), query.client.clone().unwrap_or_default());
     let manager = s.manager.clone();
-    let dir = cwd.clone();
-    let caller = tokio::task::spawn_blocking(move || match (session, dir) {
-        (Some(session), Some(dir)) => manager.terminal_caller(&session, &client, &dir),
-        _ => Ok(None),
-    });
-    let caller = caller.await.ok().and_then(Result::ok).flatten();
-    let manager = s.manager.clone();
-    let resolved = tokio::task::spawn_blocking(move || manager.terminal_tools(cwd.as_deref())).await;
-    let (connections, skills, project) = match resolved {
-        Ok(Ok(found)) => found,
-        _ => (Vec::new(), Vec::new(), None),
-    };
+    // Uma ida ao pool só: quem chama, as conexões e skills da pasta e o cadastro das conexões.
+    let read = off_runtime(move || {
+        let caller = match (session, cwd.as_deref()) {
+            (Some(session), Some(dir)) => manager.terminal_caller(&session, &client, dir).ok().flatten(),
+            _ => None,
+        };
+        let (connections, skills, project) = manager.terminal_tools(cwd.as_deref()).unwrap_or_default();
+        let all = read_connections(&manager, &connections);
+        (caller, connections, skills, project, all)
+    })
+    .await;
+    let (caller, connections, skills, project, all) =
+        read.unwrap_or_else(|_| (None, Vec::new(), Vec::new(), None, Ok(Vec::new())));
     let mut out = Assembled { sources: Vec::new(), delegate: caller.is_some(), skipped: Vec::new() };
     if let Some(caller) = caller {
         out.sources.push(Box::new(TerminalOrchestration { manager: s.manager.clone(), caller }));
     }
-    connection_sources(s, &connections, false, &mut out).await;
+    connection_sources(s, &connections, &all, false, &mut out);
     skills_source(s, &skills, &mut out);
     (out, project)
 }
@@ -196,17 +247,33 @@ fn record(s: &AppState, toolbox: &Toolbox, name: &str, task: Option<Uuid>, start
     tokio::task::spawn_blocking(move || manager.record_tool_call(&call));
 }
 
+/// O id e o método de uma mensagem JSON-RPC que pede resposta. `None` para notificações e respostas do
+/// cliente, que não têm o que responder (`202`).
+fn envelope(message: &Value) -> Option<(Value, &str)> {
+    let id = message.get("id").filter(|id| !id.is_null()).cloned()?;
+    Some((id, message["method"].as_str()?))
+}
+
+/// Atende `initialize`, `tools/list` e `tools/call` com o catálogo e guarda o uso de cada chamada
+/// (`task`: a tarefa, ou `None` para o terminal).
+async fn serve(s: &AppState, method: &str, params: &Value, toolbox: &Toolbox, delegate: bool, task: Option<Uuid>) -> Result<Value, (i64, String)> {
+    let started = std::time::Instant::now();
+    let result = handle(method, params, toolbox, delegate).await;
+    if method == "tools/call"
+        && let (Ok(value), Some(name)) = (&result, params["name"].as_str())
+    {
+        record(s, toolbox, name, task, started, value);
+    }
+    result
+}
+
 pub(crate) async fn post(
     State(s): State<AppState>,
     Path(task): Path<Uuid>,
     headers: axum::http::HeaderMap,
     Json(message): Json<Value>,
 ) -> Response {
-    // Notificações e respostas do cliente não têm o que responder.
-    let Some(id) = message.get("id").filter(|id| !id.is_null()).cloned() else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let Some(method) = message["method"].as_str() else {
+    let Some((id, method)) = envelope(&message) else {
         return StatusCode::ACCEPTED.into_response();
     };
     let params = &message["params"];
@@ -215,14 +282,7 @@ pub(crate) async fn post(
         "initialize" | "tools/list" | "tools/call" => {
             let token = crate::bearer(&headers).map(str::to_owned);
             let (toolbox, delegate) = sources(&s, task, token).await.toolbox().await;
-            let started = std::time::Instant::now();
-            let result = handle(method, params, &toolbox, delegate).await;
-            if method == "tools/call"
-                && let (Ok(value), Some(name)) = (&result, params["name"].as_str())
-            {
-                record(&s, &toolbox, name, Some(task), started, value);
-            }
-            result
+            serve(&s, method, params, &toolbox, delegate, Some(task)).await
         }
         other => Err((-32601, format!("método não suportado: {other}"))),
     };
@@ -260,7 +320,7 @@ async fn handle(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool)
             }
             Ok(text_result(format!("ferramenta desconhecida: {name}"), true))
         }
-        _ => unreachable!("métodos filtrados em `post`"),
+        _ => unreachable!("métodos filtrados em `post` e `hub`"),
     }
 }
 
@@ -278,10 +338,7 @@ pub(crate) struct HubQuery {
 
 /// `POST /api/hub/mcp`: o MCP das sessões do terminal, que o `av mcp` repassa (token mestre).
 pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>, Json(message): Json<Value>) -> Response {
-    let Some(id) = message.get("id").filter(|id| !id.is_null()).cloned() else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let Some(method) = message["method"].as_str() else {
+    let Some((id, method)) = envelope(&message) else {
         return StatusCode::ACCEPTED.into_response();
     };
     let params = &message["params"];
@@ -304,26 +361,20 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
         }
         "tools/list" | "tools/call" => {
             let (toolbox, _) = terminal_sources(&s, &query).await.0.toolbox().await;
-            let started = std::time::Instant::now();
-            let result = handle(method, params, &toolbox, true).await;
-            if method == "tools/call"
-                && let (Ok(value), Some(name)) = (&result, params["name"].as_str())
-            {
-                record(&s, &toolbox, name, None, started, value);
-            }
-            result
+            serve(&s, method, params, &toolbox, true, None).await
         }
-        "prompts/list" | "prompts/get" => hub_prompts(&s, cwd, method, params).await,
+        "prompts/list" | "prompts/get" => hub_prompts(&s, cwd, params).await,
         other => Err((-32601, format!("método não suportado: {other}"))),
     };
     reply(id, result)
 }
 
-/// As skills do terminal como prompts MCP (no Claude Code, comandos de barra).
-async fn hub_prompts(s: &AppState, cwd: Option<String>, method: &str, params: &Value) -> Result<Value, (i64, String)> {
+/// As skills do terminal como prompts MCP (no Claude Code, comandos de barra). A resposta é JSON-RPC:
+/// a falha vira erro `-32603`, não um status HTTP, por isso não passa por `off_runtime`.
+async fn hub_prompts(s: &AppState, cwd: Option<String>, params: &Value) -> Result<Value, (i64, String)> {
     let manager = s.manager.clone();
     let wanted = params["name"].as_str().map(str::to_owned);
-    let outcome = tokio::task::spawn_blocking(move || -> Result<Value, (i64, String)> {
+    tokio::task::spawn_blocking(move || -> Result<Value, (i64, String)> {
         let internal = |e: av_core::ManagerError| (-32603, e.to_string());
         let (_, names, _) = manager.terminal_tools(cwd.as_deref()).map_err(internal)?;
         let skills: Vec<_> = manager.skills().map_err(internal)?.into_iter().filter(|s| names.contains(&s.name)).collect();
@@ -350,9 +401,7 @@ async fn hub_prompts(s: &AppState, cwd: Option<String>, method: &str, params: &V
         }
     })
     .await
-    .map_err(|e| (-32603, e.to_string()))?;
-    let _ = method;
-    outcome
+    .map_err(|e| (-32603, e.to_string()))?
 }
 
 /// O que uma tarefa ou sessão recebe: ferramentas (com a fonte) e o que ficou de fora.
@@ -369,14 +418,13 @@ fn describe(toolbox: &Toolbox) -> Value {
     json!({ "tools": tools, "skipped": toolbox.skipped })
 }
 
-/// `GET /api/tasks/{id}/tools`: as ferramentas que a tarefa recebe agora e o que ficou de fora.
-pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>) -> Response {
-    let manager = s.manager.clone();
-    if let Err(e) = tokio::task::spawn_blocking(move || manager.get_task(task)).await.unwrap_or_else(|e| Err(av_core::ManagerError::Internal(e.into()))) {
-        return crate::routes::manager_error(e);
-    }
-    let (toolbox, _) = sources(&s, task, None).await.toolbox().await;
-    Json(describe(&toolbox)).into_response()
+/// `GET /api/tasks/{id}/tools`: as ferramentas que a tarefa recebe agora e o que ficou de fora. A tarefa
+/// é lida uma vez só: a que não existe responde 404.
+pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let code_index = s.code_index.clone();
+    let read = blocking(&s.manager, move |m| read_task(m, &code_index, task)).await?;
+    let (toolbox, _) = assemble(&s, task, read, None).toolbox().await;
+    Ok(Json(describe(&toolbox)))
 }
 
 /// `GET /api/hub/status?cwd=`: o que uma sessão do terminal naquela pasta recebe.
@@ -385,7 +433,7 @@ pub(crate) async fn hub_status(State(s): State<AppState>, Query(mut query): Quer
     query.session.get_or_insert_with(|| "consulta".into());
     let (assembled, project) = terminal_sources(&s, &query).await;
     let manager = s.manager.clone();
-    let delegation = tokio::task::spawn_blocking(move || manager.terminal_delegation()).await.ok().and_then(Result::ok).unwrap_or_default();
+    let delegation = off_runtime(move || manager.terminal_delegation()).await.ok().and_then(Result::ok).unwrap_or_default();
     let (toolbox, _) = assembled.toolbox().await;
     let mut out = describe(&toolbox);
     out["project"] = project.map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name, "path": p.path, "delegation": delegation.get(&p.id) }));

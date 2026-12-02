@@ -39,16 +39,15 @@ use axum::extract::{Path as AxPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
-use reqwest::{Client, Url};
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::credentials::Credentials;
 use crate::live_narration::{
-    KeyInfo, KeyStore, MAX_KEY_CHARS, MAX_MODELS_BYTES, ModelOption, NarrationCredential, StoredKey, endpoint,
-    is_loopback, parse_models,
+    ApiClient, KeyInfo, KeyStore, MAX_KEY_CHARS, ModelOption, NarrationCredential, StoredKey, endpoint, is_loopback,
+    read_json,
 };
 
 const SETTINGS_KEY: &str = "journal_summary";
@@ -66,7 +65,6 @@ const PROMPT_OVERHEAD_TOKENS: u64 = 900;
 pub(crate) const DEFAULT_SPEECH_DAYS: u32 = 30;
 /// Máximo de origens sem resumo que o panorama resume antes (`missing: summarize`).
 const MAX_OVERVIEW_SUMMARIES: usize = 30;
-const MAX_RESPONSE_BYTES: usize = 4 << 20;
 
 fn default_max_tokens() -> u32 {
     12_000
@@ -331,9 +329,7 @@ const OVERVIEW_RULES: &str = concat!(
 );
 
 pub(crate) struct Summarizer {
-    local: Client,
-    remote: Client,
-    credentials: Credentials,
+    api: ApiClient,
     keys: KeyStore,
     /// A chave salva do narrador, usada quando o resumo não tem a dele para o mesmo host.
     narrator_keys: std::sync::Arc<KeyStore>,
@@ -356,15 +352,8 @@ impl Drop for Running<'_> {
 
 impl Summarizer {
     pub(crate) fn new(credential_ttl: Duration, db: &Path, speech_days: u32, narrator_keys: std::sync::Arc<KeyStore>) -> Self {
-        let builder = || {
-            Client::builder()
-                .user_agent(concat!("agent-vision/", env!("CARGO_PKG_VERSION")))
-                .redirect(reqwest::redirect::Policy::none())
-        };
         Self {
-            local: builder().no_proxy().build().expect("cliente HTTP local do resumo"),
-            remote: builder().https_only(true).build().expect("cliente HTTP externo do resumo"),
-            credentials: Credentials::new(credential_ttl),
+            api: ApiClient::new(credential_ttl),
             keys: KeyStore::new(db, KEY_FILE),
             narrator_keys,
             running: Mutex::new(HashSet::new()),
@@ -399,7 +388,7 @@ impl Summarizer {
     async fn key(&self, credential: Option<&NarrationCredential>, url: &Url) -> anyhow::Result<Option<String>> {
         let Some(credential) = credential else { return Ok(None) };
         match credential.source() {
-            Some(source) => self.credentials.get(&source).await.map(Some).map_err(|e| anyhow::anyhow!("credencial do resumo: {e}")),
+            Some(source) => self.api.credential(&source, "do resumo").await.map(Some),
             None => {
                 let host = url.host_str().unwrap_or_default();
                 let own = self.keys.load()?;
@@ -415,14 +404,6 @@ impl Summarizer {
                     None => anyhow::bail!("nenhuma chave salva para {host}, nem no resumo nem no narrador"),
                 }
             }
-        }
-    }
-
-    fn forget(&self, credential: Option<&NarrationCredential>, status: StatusCode) {
-        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-            && let Some(source) = credential.and_then(NarrationCredential::source)
-        {
-            self.credentials.invalidate(&source);
         }
     }
 
@@ -447,19 +428,11 @@ impl Summarizer {
                 } else if local {
                     body["chat_template_kwargs"] = json!({ "enable_thinking": false });
                 }
-                let target = format!("{base_url}/chat/completions");
-                let mut request = if local {
-                    self.local.post(target)
-                } else {
-                    self.remote.post(target).header("x-opencode-session", Uuid::new_v4().to_string())
-                };
-                if let Some(key) = self.key(credential.as_ref(), &url).await? {
-                    request = request.bearer_auth(key);
-                }
+                let key = self.key(credential.as_ref(), &url).await?;
+                let request = self.api.request(reqwest::Method::POST, base_url, &url, "chat/completions", Uuid::new_v4(), key);
                 let response = request.timeout(timeout).json(&body).send().await?;
-                self.forget(credential.as_ref(), response.status());
-                anyhow::ensure!(response.status().is_success(), "a API do resumo respondeu {}", response.status());
-                let value = read_json(response).await?;
+                self.api.check_status(credential.as_ref(), response.status(), "a API do resumo")?;
+                let value: Value = read_json(response).await?;
                 let choice = &value["choices"][0];
                 anyhow::ensure!(choice.is_object(), "resposta da API sem texto");
                 // Modelo que pensa e esgota o teto no raciocínio devolve `content` nulo ou vazio.
@@ -486,16 +459,15 @@ impl Summarizer {
                 if let Some(effort) = &settings.effort {
                     body["output_config"] = json!({ "effort": effort });
                 }
-                let response = self.remote.post(format!("{ANTHROPIC_URL}/messages"))
+                let response = self.api.remote.post(format!("{ANTHROPIC_URL}/messages"))
                     .header("x-api-key", key)
                     .header("anthropic-version", ANTHROPIC_VERSION)
                     .timeout(timeout)
                     .json(&body)
                     .send()
                     .await?;
-                self.forget(credential.as_ref(), response.status());
-                anyhow::ensure!(response.status().is_success(), "a API da Anthropic respondeu {}", response.status());
-                let value = read_json(response).await?;
+                self.api.check_status(credential.as_ref(), response.status(), "a API da Anthropic")?;
+                let value: Value = read_json(response).await?;
                 let text: String = value["content"].as_array().into_iter().flatten()
                     .filter_map(|block| block["text"].as_str())
                     .collect();
@@ -515,29 +487,10 @@ impl Summarizer {
         std::fs::create_dir_all(&dir)?;
         let prompt = format!("{system}\n\n{user}");
         let ask = crate::agent_cli::Ask { agent, model, effort, cwd: &dir, prompt: &prompt, timeout, what: "a CLI do resumo" };
-        let crate::agent_cli::CliReply { text, cost_usd, tokens } = crate::agent_cli::ask(manager, ask, || false).await?;
-        // Custo que a CLI informou; sem ele, o do preço do modelo escolhido, se conhecido.
-        let spend = match cost_usd {
-            Some(cost) => Spend { cost_usd: Some(cost), estimated: false, tokens_in: tokens.map(|t| t.input), tokens_out: tokens.map(|t| t.output) },
-            None => {
-                let price = match model {
-                    Some(model) => manager.model_price(agent, model).await,
-                    None => None,
-                };
-                Spend::priced(price, tokens.map(|t| t.input), tokens.map(|t| t.output))
-            }
-        };
+        let crate::agent_cli::CliReply { text, cost_usd, cost_estimated, tokens } = crate::agent_cli::ask(manager, ask, || false).await?;
+        let spend = Spend { cost_usd, estimated: cost_estimated, tokens_in: tokens.map(|t| t.input), tokens_out: tokens.map(|t| t.output) };
         Ok(Reply { text, spend, truncated: false, reasoning_tokens: None })
     }
-}
-
-async fn read_json(mut response: reqwest::Response) -> anyhow::Result<Value> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        body.extend_from_slice(&chunk);
-        anyhow::ensure!(body.len() <= MAX_RESPONSE_BYTES, "a resposta da API passou de {} MB", MAX_RESPONSE_BYTES >> 20);
-    }
-    serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("a resposta da API não é JSON"))
 }
 
 fn add(total: &mut Option<f64>, value: Option<f64>) {
@@ -903,7 +856,7 @@ async fn overview_project(s: &AppState, request: &OverviewRequest) -> Result<Pro
     if request.to - request.from > chrono::Duration::days(366) {
         return Err(invalid("O período do panorama vai até um ano."));
     }
-    s.manager.projects()?.into_iter().find(|p| p.id == request.project_id).ok_or(ManagerError::ProjectNotFound(request.project_id))
+    s.manager.project(request.project_id)
 }
 
 async fn estimate_overview(s: &AppState, settings: &SummarySettings, request: &OverviewRequest) -> Result<OverviewEstimate, ManagerError> {
@@ -1131,11 +1084,8 @@ async fn list(State(s): State<AppState>, Query(q): Query<ListQuery>) -> Response
         (None, _) => None,
     };
     let project = match q.project.filter(|_| q.level != Some(JournalLevel::Overview)) {
-        Some(id) => match s.manager.projects() {
-            Ok(projects) => match projects.into_iter().find(|p| p.id == id) {
-                Some(project) => Some(project.path),
-                None => return crate::routes::manager_error(ManagerError::ProjectNotFound(id)),
-            },
+        Some(id) => match s.manager.project(id) {
+            Ok(project) => Some(project.path),
             Err(e) => return crate::routes::manager_error(e),
         },
         None => None,
@@ -1234,20 +1184,8 @@ async fn list_models(State(s): State<AppState>, Json(query): Json<ModelsQuery>) 
     };
     let result: anyhow::Result<Vec<ModelOption>> = async {
         let url = endpoint(base_url).ok_or_else(|| anyhow::anyhow!("endereço inválido"))?;
-        let target = format!("{base_url}/models");
-        let mut request = if is_loopback(&url) { s.summarizer.local.get(target) } else { s.summarizer.remote.get(target) };
-        if let Some(key) = s.summarizer.key(credential.as_ref(), &url).await? {
-            request = request.bearer_auth(key);
-        }
-        let mut response = request.timeout(Duration::from_secs(30)).send().await?;
-        s.summarizer.forget(credential.as_ref(), response.status());
-        anyhow::ensure!(response.status().is_success(), "a API respondeu {}", response.status());
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            body.extend_from_slice(&chunk);
-            anyhow::ensure!(body.len() <= MAX_MODELS_BYTES, "a lista de modelos passou de {} MB", MAX_MODELS_BYTES >> 20);
-        }
-        parse_models(&body)
+        let key = s.summarizer.key(credential.as_ref(), &url).await?;
+        s.summarizer.api.models(base_url, credential.as_ref(), key, Duration::from_secs(30), "a API").await
     }.await;
     match result {
         Ok(models) => Json(json!({ "models": models })).into_response(),
@@ -1310,7 +1248,7 @@ async fn subject_of(s: &AppState, target: &JournalTarget) -> Option<String> {
         }
         JournalTarget::Session { session_id, .. } => Some(session_id.clone()),
         JournalTarget::Project { project_id, .. } => {
-            s.manager.projects().ok()?.into_iter().find(|p| p.id == *project_id).map(|p| p.name)
+            s.manager.project(*project_id).ok().map(|p| p.name)
         }
     }
 }

@@ -20,7 +20,7 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTri
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
@@ -46,6 +46,7 @@ import { Ago, TaskDuration } from "./LiveTime";
 import { JobItem } from "./JobItem";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
+import { ProjectIcon } from "./ProjectIcon";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 import { LabelList } from "./TaskLabels";
 
@@ -398,7 +399,7 @@ function ProjectGroup({
         <MenuContextTrigger className="group/header flex items-center gap-1 pr-1">
           <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
             <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
-            <FolderIcon aria-hidden className={cx("size-4 shrink-0", project ? "text-muted-fg" : "text-muted-fg/50")} />
+            <ProjectIcon name={name} dim={!project} className="size-4" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{name}</span>
               {project ? <GitSummary project={project} live={open} /> : (

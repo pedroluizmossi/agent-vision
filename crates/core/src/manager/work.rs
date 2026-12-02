@@ -281,8 +281,7 @@ fn children_accepted(conn: &Connection, item: &WorkItem, changed: Option<&WorkIt
 
 impl Manager {
     fn check_work_project(&self, project: Uuid) -> Result<()> {
-        if !self.projects()?.into_iter().any(|p| p.id == project) { return Err(ManagerError::ProjectNotFound(project)); }
-        Ok(())
+        self.project(project).map(drop)
     }
 
     pub fn work_items(&self, project: Uuid) -> Result<Vec<WorkItem>> {

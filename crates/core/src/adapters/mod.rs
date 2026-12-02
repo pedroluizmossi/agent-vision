@@ -80,8 +80,8 @@ pub fn code_mode_settings(on: bool) -> String {
 }
 
 /// Variáveis que levam o token da tarefa à CLI.
-fn token_env(turn: &Turn) -> Vec<(String, String)> {
-    turn.orchestration.iter().map(|o| (MCP_TOKEN_ENV.to_owned(), o.token.clone())).collect()
+fn token_env(o: &Orchestration) -> (String, String) {
+    (MCP_TOKEN_ENV.to_owned(), o.token.clone())
 }
 
 /// Um turno da conversa: a instrução e, a partir do segundo, a sessão a retomar.

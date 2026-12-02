@@ -6,7 +6,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{blocking, manager_error, respond};
+use super::{blocking, respond};
 use crate::AppState;
 
 type ItemPath = Path<(Uuid, Uuid)>;
@@ -55,16 +55,10 @@ pub(super) struct Import { provider: ProviderId, item: String, #[serde(default)]
     adopt: Option<Uuid> }
 
 /// Traz um item da fonte: lê lá e cria o item já vinculado aqui. Não escreve na fonte.
-pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body): Json<Import>) -> Response {
+pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body): Json<Import>) -> super::ApiResult {
     let _guard = s.work_sync.lock().await;
-    let (project_ref, settings) = match context(&s, project).await {
-        Ok(context) => context,
-        Err(e) => return manager_error(e),
-    };
-    let remote = match s.integrations.get(project_ref.clone(), body.provider.clone(), &settings, &body.item).await {
-        Ok(remote) => remote,
-        Err(e) => return crate::integrations::integration_error(e),
-    };
+    let (project_ref, settings) = context(&s, project).await?;
+    let remote = s.integrations.get(project_ref.clone(), body.provider.clone(), &settings, &body.item).await?;
     let state = current_state(&s, project_ref, body.provider, &settings, &remote.id).await;
     let imported = blocking(&s.manager, move |m| {
         let kind = match body.kind {
@@ -78,11 +72,8 @@ pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>,
             Some(_) => Err(ManagerError::Invalid("uma execução só responde por uma tarefa".into())),
             None => m.import_work_item(project, kind, body.parent_id, &remote, state),
         }
-    }).await;
-    match imported {
-        Ok(item) => Json(item).into_response(),
-        Err(e) => manager_error(e),
-    }
+    }).await?;
+    Ok(Json(imported).into_response())
 }
 
 /// O estado atual na fonte; sem ele, a primeira sincronização o lê.
@@ -106,7 +97,7 @@ pub(super) async fn sync(State(s): State<AppState>, Path((project, id)): ItemPat
 
 async fn context(s: &AppState, id: Uuid) -> Result<(ProjectRef, av_core::integrations::IntegrationSettings)> {
     blocking(&s.manager, move |m| {
-        let project = m.projects()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::ProjectNotFound(id))?;
+        let project = m.project(id)?;
         Ok((ProjectRef { id: Some(id), path: project.path.into(), name: project.name }, m.integration_settings()?))
     }).await
 }

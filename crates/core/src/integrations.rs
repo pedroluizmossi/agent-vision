@@ -2281,40 +2281,33 @@ impl Integration for AzureDevOps {
         Box::pin(async move {
             let scope = &self.scope;
             let args = ["boards", "work-item", "show", "--id", id, "--org", &scope.organization, "-o", "json"];
-            match run(&self.program, &args).await {
-                Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
-                    Err(IntegrationError::NotFound(id.to_owned()))
-                }
-                result => {
-                    let value = json(&result?)?;
-                    let mut item = parse_ado_item(&value, &scope.organization, &scope.project)?;
-                    let project = value["fields"]["System.TeamProject"].as_str().unwrap_or(&scope.project).to_owned();
-                    let AdoRelations { parent, children, related, pulls } = parse_ado_relations(&value, &scope.organization);
-                    item.pulls = pulls;
-                    // Parentes e comentários completam o item; se falharem, o item vem sem eles.
-                    let (relatives, comments) =
-                        tokio::join!(self.relatives(parent.iter().chain(&children).chain(&related).copied()), self.comments(&project, id));
-                    let relatives = relatives.unwrap_or_else(|e| {
-                        tracing::warn!("parentes do work item {id}: {e}");
-                        Vec::new()
-                    });
-                    if let Some(parent) = parent {
-                        let index = relatives.iter().position(|r| r.id == parent.to_string());
-                        item.parent = index.map(|i| relatives[i].clone());
-                    }
-                    // Na ordem das relações.
-                    let pick = |ids: &[u64]| -> Vec<WorkItemRelative> {
-                        ids.iter().filter_map(|id| relatives.iter().find(|r| r.id == id.to_string()).cloned()).collect()
-                    };
-                    item.children = pick(&children);
-                    item.related = pick(&related);
-                    item.comments = comments.unwrap_or_else(|e| {
-                        tracing::warn!("comentários do work item {id}: {e}");
-                        Vec::new()
-                    });
-                    Ok(item)
-                }
+            let value = json(&ado_not_found(run(&self.program, &args).await, id)?)?;
+            let mut item = parse_ado_item(&value, &scope.organization, &scope.project)?;
+            let project = value["fields"]["System.TeamProject"].as_str().unwrap_or(&scope.project).to_owned();
+            let AdoRelations { parent, children, related, pulls } = parse_ado_relations(&value, &scope.organization);
+            item.pulls = pulls;
+            // Parentes e comentários completam o item; se falharem, o item vem sem eles.
+            let (relatives, comments) =
+                tokio::join!(self.relatives(parent.iter().chain(&children).chain(&related).copied()), self.comments(&project, id));
+            let relatives = relatives.unwrap_or_else(|e| {
+                tracing::warn!("parentes do work item {id}: {e}");
+                Vec::new()
+            });
+            if let Some(parent) = parent {
+                let index = relatives.iter().position(|r| r.id == parent.to_string());
+                item.parent = index.map(|i| relatives[i].clone());
             }
+            // Na ordem das relações.
+            let pick = |ids: &[u64]| -> Vec<WorkItemRelative> {
+                ids.iter().filter_map(|id| relatives.iter().find(|r| r.id == id.to_string()).cloned()).collect()
+            };
+            item.children = pick(&children);
+            item.related = pick(&related);
+            item.comments = comments.unwrap_or_else(|e| {
+                tracing::warn!("comentários do work item {id}: {e}");
+                Vec::new()
+            });
+            Ok(item)
         })
     }
 
@@ -2339,12 +2332,7 @@ impl Integration for AzureDevOps {
                 "boards", "work-item", "show", "--id", id, "--expand", "none", "--fields",
                 "System.State,System.WorkItemType,System.TeamProject", "--org", &scope.organization, "-o", "json",
             ];
-            let value = match run(&self.program, &args).await {
-                Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
-                    return Err(IntegrationError::NotFound(id.to_owned()));
-                }
-                result => json(&result?)?,
-            };
+            let value = json(&ado_not_found(run(&self.program, &args).await, id)?)?;
             let fields = &value["fields"];
             let current = fields["System.State"].as_str().unwrap_or_default().to_owned();
             let only_current = || {
@@ -2383,10 +2371,7 @@ impl Integration for AzureDevOps {
             let scope = &self.scope;
             let args =
                 ["boards", "work-item", "update", "--id", id, "--state", state, "--org", &scope.organization, "-o", "none"];
-            match run(&self.program, &args).await {
-                Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
-                    Err(IntegrationError::NotFound(id.to_owned()))
-                }
+            match ado_not_found(run(&self.program, &args).await, id) {
                 Err(IntegrationError::Cli(m)) => {
                     Err(IntegrationError::Cli(format!("o Azure DevOps recusou o estado {state}: {m}")))
                 }
@@ -2480,6 +2465,16 @@ fn parse_ado_columns(value: &Value) -> Vec<String> {
         .filter(|name| seen.insert(name.clone()))
         .take(COLUMNS_LIMIT)
         .collect()
+}
+
+/// Item `id` que o `az` diz não existir (`does not exist`, `TF401232`) vira [`IntegrationError::NotFound`].
+fn ado_not_found<T>(result: Result<T>, id: &str) -> Result<T> {
+    match result {
+        Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
+            Err(IntegrationError::NotFound(id.to_owned()))
+        }
+        other => other,
+    }
 }
 
 /// Estados de um tipo de work item (`{"value": [{"name", "category"}]}`), na ordem do processo.

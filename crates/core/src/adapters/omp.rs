@@ -19,15 +19,7 @@ impl Adapter for Omp {
     }
 
     fn interactive_tools(&self, o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
-        let token = (MCP_TOKEN_ENV.to_owned(), o.token.clone());
-        {
-            let Some(extension) = &o.omp_extension else { return (Vec::new(), Vec::new()) };
-            let mut env = vec![(crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone()), token];
-            if o.delegate {
-                env.push((crate::orchestration::OMP_DELEGATE_ENV.to_owned(), "1".to_owned()));
-            }
-            (vec![format!("--extension={}", extension.display())], env)
-        }
+        mcp_args(o)
     }
 
     fn always_list_price(&self) -> bool {
@@ -87,17 +79,8 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         Autonomy::Full => "yolo",
     };
     args.push(format!("--approval-mode={approval}"));
-    let mut env = Vec::new();
-    if let Some(o) = &turn.orchestration
-        && let Some(extension) = &o.omp_extension
-    {
-        args.push(format!("--extension={}", extension.display()));
-        env.push((crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone()));
-        if o.delegate {
-            env.push((crate::orchestration::OMP_DELEGATE_ENV.to_owned(), "1".to_owned()));
-        }
-        env.extend(token_env(turn));
-    }
+    let (extension, env) = turn.orchestration.as_ref().map(mcp_args).unwrap_or_default();
+    args.extend(extension);
     // O modo print também despacha slash commands locais; a mensagem é para o modelo.
     let prompt = turn.prompt_with_paths(false);
     let stdin = if prompt.trim_start().starts_with('/') {
@@ -106,6 +89,18 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         prompt
     };
     Invocation { program, args, stdin, env }
+}
+
+/// As ferramentas da tarefa no Oh My Pi, que não aceita MCP por execução: a extensão, com o endereço e o token
+/// no ambiente. Sem a extensão, nada.
+fn mcp_args(o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
+    let Some(extension) = &o.omp_extension else { return Default::default() };
+    let mut env = vec![(crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone())];
+    if o.delegate {
+        env.push((crate::orchestration::OMP_DELEGATE_ENV.to_owned(), "1".to_owned()));
+    }
+    env.push(token_env(o));
+    (vec![format!("--extension={}", extension.display())], env)
 }
 
 /// `None` quando a linha não é de um tipo que o parser lê.

@@ -150,7 +150,7 @@ function HealthNumber({ label, value, delta }: { label: string; value: string; d
     <div className="flex flex-col">
       <dt className="text-muted-fg text-xs">{label}</dt>
       <dd className="flex items-baseline gap-2">
-        <span className="text-lg font-semibold tabular-nums">{value}</span>
+        <span data-av-figure className="text-lg font-semibold tabular-nums">{value}</span>
         {delta}
       </dd>
     </div>

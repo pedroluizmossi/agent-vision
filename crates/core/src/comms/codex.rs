@@ -591,8 +591,8 @@ mod tests {
         // O uso do filho soma no pai, sem contar como outra sessão.
         let stats = store.session_stat_rows(Some((AgentKind::Codex, PARENT_ID))).unwrap();
         assert_eq!(stats.iter().map(|r| r.tokens.input).sum::<u64>(), 3000);
-        let usage = store.session_usage("2026-11-24T00:00:00Z".parse().unwrap(), 0).unwrap();
-        assert_eq!(usage.iter().map(|r| r.sessions).sum::<u64>(), 1, "{usage:?}");
+        let usage = store.durable_usage(&crate::store::HistoryFilter { source: crate::store::HistorySource::Sessions, from: Some("2026-11-24T00:00:00Z".parse().unwrap()), ..Default::default() }).unwrap();
+        assert_eq!(usage.iter().map(|r| r.tasks).sum::<u64>(), 1, "{usage:?}");
         std::fs::remove_dir_all(root).unwrap();
     }
 

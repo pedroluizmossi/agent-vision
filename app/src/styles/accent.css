@@ -1,0 +1,66 @@
+/* Onde entra o destaque (`data-av-accent-places`, palavras separadas por espaço; `ACCENT_PLACES` em
+   `lib/user-settings.ts`). O destaque sempre está nos botões principais e no foco; aqui ficam os lugares que o
+   usuário liga:
+
+   - `chrome`: o fundo do cabeçalho e da lateral de projetos, e um fio na cor cheia embaixo do cabeçalho.
+   - `selection`: o que está selecionado ou é o atual (link da tela, linha, cartão, aba, item do segmentado).
+   - `blocks`: o fundo dos blocos de fora. A borda fica neutra (contorno colorido em todo cartão vira uma grade
+     de linhas) e o bloco dentro de outro volta ao fundo normal, para continuar separado do de fora.
+
+   O tom é sempre o mesmo: o fundo entra sem croma (matiz `none`), então a mistura em oklch fica no matiz exato
+   do destaque, sem girar para o tom do tema; depois o croma é multiplicado, porque misturar com cinza apaga a cor.
+   A luminosidade, que decide o contraste do texto, vem da mistura: 10% do destaque. `lib/theme-contrast.test.ts`
+   refaz a conta e confere que o texto continua legível em todo tema e todo destaque.
+
+   O fundo dos blocos fica na camada components e perde para um `bg-*` explícito; o resto fica na utilities,
+   porque precisa vencer o `bg-muted` do link atual. */
+
+@layer components {
+  :root[data-av-accent-places~="blocks"] :where(.border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed)) {
+    background-color: oklch(
+      from color-mix(in oklch, var(--ui-primary) 10%, oklch(from var(--av-surface, var(--ui-background)) l 0 none))
+      l min(calc(c * 2), 0.11) h
+    );
+  }
+
+  :root[data-av-accent-places~="blocks"]
+    :where(.border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed))
+    :where(.border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed)) {
+    background-color: var(--av-surface, transparent);
+  }
+}
+
+@layer utilities {
+
+  :root[data-av-accent-places~="chrome"] :is(.app-header, [data-tool-window="projects"]) {
+    background-color: oklch(
+      from color-mix(in oklch, var(--ui-primary) 10%, oklch(from var(--ui-background) l 0 none))
+      l min(calc(c * 2), 0.11) h
+    );
+  }
+
+  :root[data-av-accent-places~="chrome"] .app-header {
+    box-shadow: inset 0 -2px 0 var(--ui-primary);
+  }
+
+  :root[data-av-accent-places~="selection"] {
+    & :is([aria-current="page"], [aria-current="true"], :is([role="row"], [role="option"], [role="treeitem"])[data-selected]) {
+      background-color: oklch(
+        from color-mix(in oklch, var(--ui-primary) 10%, oklch(from var(--av-surface, var(--ui-background)) l 0 none))
+        l min(calc(c * 2), 0.11) h
+      );
+    }
+
+    & [data-slot="tabs-tab"][data-selected] {
+      border-color: var(--ui-primary);
+    }
+
+    & [data-slot="segmented-control-indicator"] {
+      border-color: var(--ui-primary);
+      background-color: oklch(
+        from color-mix(in oklch, var(--ui-primary) 10%, oklch(from var(--ui-background) l 0 none))
+        l min(calc(c * 2), 0.11) h
+      );
+    }
+  }
+}

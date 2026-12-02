@@ -324,6 +324,14 @@ pub(crate) fn push_capped<T>(list: &mut Vec<T>, item: T) {
     list.push(item);
 }
 
+/// Valor de `nome="…"` numa tag; `None` se faltar ou vier vazio.
+pub(super) fn attribute(tag: &str, name: &str) -> Option<String> {
+    let key = format!("{name}=\"");
+    let start = tag.find(&key)? + key.len();
+    let end = tag[start..].find('"')?;
+    Some(&tag[start..start + end]).filter(|v| !v.is_empty()).map(str::to_owned)
+}
+
 pub(crate) fn clip(text: &str) -> String {
     if text.len() <= MAX_BODY {
         return text.to_owned();
@@ -447,7 +455,25 @@ const INFER_PREFIX: usize = 200;
 
 /// Texto sem diferença de espaços, cortado no começo, para comparar envio e recebimento.
 pub(crate) fn normalized(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(INFER_PREFIX).collect()
+    let mut out = String::new();
+    let mut count = 0;
+    for word in text.split_whitespace() {
+        if count > 0 {
+            if count == INFER_PREFIX {
+                break;
+            }
+            out.push(' ');
+            count += 1;
+        }
+        for c in word.chars() {
+            if count == INFER_PREFIX {
+                return out;
+            }
+            out.push(c);
+            count += 1;
+        }
+    }
+    out
 }
 
 /// Liga envios e recebimentos sem chave (Claude: pai → subagente) por texto e horário: o recebimento
@@ -457,22 +483,29 @@ pub(crate) fn normalized(text: &str) -> String {
 pub(crate) fn infer_pairs(sends: &[&StoredEvent], receives: &[&StoredEvent]) -> Vec<(usize, usize)> {
     let mut order: Vec<usize> = (0..sends.len()).collect();
     order.sort_by_key(|&i| sends[i].event.at());
+    // Cada recebimento com texto, normalizado uma vez só.
+    let received: Vec<Option<(String, DateTime<Utc>)>> = receives
+        .iter()
+        .map(|r| match &r.event {
+            CommsEvent::Received { body: Some(got), delivered_at, .. } => Some((normalized(got), *delivered_at)),
+            _ => None,
+        })
+        .collect();
     let mut used = vec![false; receives.len()];
     let mut pairs = Vec::new();
     for i in order {
         let CommsEvent::Sent { body: Some(body), at, failed: false, .. } = &sends[i].event else { continue };
         let text = normalized(body);
-        let best = receives
+        let best = received
             .iter()
             .enumerate()
             .filter(|(j, _)| !used[*j])
             .filter_map(|(j, r)| {
-                let CommsEvent::Received { body: Some(got), delivered_at, .. } = &r.event else { return None };
+                let (got, delivered_at) = r.as_ref()?;
                 let delay = (*delivered_at - *at).num_seconds();
-                let got = normalized(got);
-                let same = got.starts_with(&text) || text.starts_with(&got);
                 // Alguns segundos antes: os relógios das linhas vêm de processos diferentes.
-                (same && (-5..=INFER_WINDOW_SECS).contains(&delay)).then_some((j, delay.abs()))
+                let in_window = (-5..=INFER_WINDOW_SECS).contains(&delay);
+                (in_window && (got.starts_with(&text) || text.starts_with(got.as_str()))).then_some((j, delay.abs()))
             })
             .min_by_key(|(_, delay)| *delay);
         if let Some((j, _)) = best {
@@ -661,7 +694,8 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                 if inferred.is_none()
                     && from.as_deref() == Some("team-lead")
                     && let (Some(prompt), Some(body)) = (&spawn_prompt, body)
-                    && (normalized(body).starts_with(prompt.as_str()) || prompt.starts_with(&normalized(body)))
+                    && let body = normalized(body)
+                    && (body.starts_with(prompt.as_str()) || prompt.starts_with(&body))
                 {
                     continue;
                 }
@@ -949,6 +983,15 @@ pub fn task_tree(tree: &[Task], messages: Vec<AgentMessage>) -> Option<CommsTree
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalized_junta_espacos_e_corta_no_comeco() {
+        let long = "palavra ".repeat(60);
+        for text in ["", "  um\n\tdois  três ", long.as_str(), &"x".repeat(250), &format!("{} fim", "y".repeat(199))] {
+            let esperado: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(INFER_PREFIX).collect();
+            assert_eq!(normalized(text), esperado, "{text:?}");
+        }
+    }
 
     fn lines(text: &[&str], state: &mut claude::State) -> Vec<CommsEvent> {
         let mut out = Vec::new();

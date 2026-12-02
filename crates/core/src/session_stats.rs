@@ -246,12 +246,19 @@ const OMP_IGNORED: &[&str] = &[
 
 /// Lê as linhas completas de `text` (o trecho novo do arquivo) e atualiza `state`.
 pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Parsed {
+    parse_lines_with(agent, text, state, |_| {})
+}
+
+/// [`parse_lines`] que também entrega cada linha lida a `on_row`, para quem precisa dela sem ler o
+/// JSON de novo (a conversa do feed local no indexador).
+pub(crate) fn parse_lines_with(agent: AgentKind, text: &str, state: &mut ParseState, mut on_row: impl FnMut(&Value)) -> Parsed {
     let mut out = Parsed::default();
     let mut end = 0;
     for line in text.split_inclusive('\n') {
         end += line.len() as u64;
         let before = out.usage.len();
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
+        on_row(&row);
         let at = timestamp(&row);
         crate::comms::extract(agent, &row, at, &mut state.comms, &mut out.comms);
         let (unhandled, ignored) = match agent {
@@ -575,25 +582,28 @@ pub struct ScanReport {
     pub changed: Vec<crate::model::SessionRef>,
 }
 
+/// O que uma passada do indexador devolve: o relatório, a leitura de limite mais recente de cada agent
+/// (e conta do Claude) e a contagem de linhas lidas (formato) por agent.
+pub type ScanOutput = (ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>);
+
 /// Maior trecho lido de uma vez; arquivos grandes são lidos em vários.
 const CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Uma passada do indexador: lê o que cada sessão dos `projects` ganhou desde a última vez e grava.
 /// Sessões de tarefas do av (`task_sessions`) ficam de fora, porque já contam como tarefa. Devolve
 /// a leitura de limite mais recente de cada agent e a contagem de linhas lidas (formato) por agent.
-#[allow(clippy::type_complexity)]
+#[cfg(test)]
 pub fn scan(
     store: &crate::Store,
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
     local_events: Option<&Sender<LocalSessionEvent>>,
-) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<ScanOutput> {
     let pricing = store.history_session_pricing()?;
     scan_priced(store, homes, projects, task_sessions, local_events, &pricing)
 }
 
-#[allow(clippy::type_complexity)]
 pub(crate) fn scan_priced(
     store: &crate::Store,
     homes: &crate::sessions::Homes,
@@ -601,7 +611,7 @@ pub(crate) fn scan_priced(
     task_sessions: &std::collections::HashSet<String>,
     local_events: Option<&Sender<LocalSessionEvent>>,
     pricing: &crate::store::SessionPricing,
-) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<ScanOutput> {
     let sessions = crate::sessions::indexable_sessions(homes, projects);
     let parents: HashMap<(AgentKind, &str), &str> = sessions
         .iter()
@@ -615,19 +625,18 @@ pub(crate) fn scan_priced(
 /// `since_mtime` e as filhas delas ([`crate::Store::hot_session_files`]). Faz um `stat` de cada uma e
 /// relê (pelo mesmo caminho do [`scan`]) só as que mudaram de tamanho ou horário; `task_sessions` só
 /// é chamado quando alguma mudou. Sessão nova fica para a passada completa, que acha os arquivos.
-#[allow(clippy::type_complexity)]
+#[cfg(test)]
 pub fn scan_hot(
     store: &crate::Store,
     projects: &[String],
     since_mtime: i64,
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
     local_events: Option<&Sender<LocalSessionEvent>>,
-) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<ScanOutput> {
     let pricing = store.history_session_pricing()?;
     scan_hot_priced(store, projects, since_mtime, task_sessions, local_events, &pricing)
 }
 
-#[allow(clippy::type_complexity)]
 pub(crate) fn scan_hot_priced(
     store: &crate::Store,
     projects: &[String],
@@ -635,12 +644,12 @@ pub(crate) fn scan_hot_priced(
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
     local_events: Option<&Sender<LocalSessionEvent>>,
     pricing: &crate::store::SessionPricing,
-) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
-    let in_projects = |cwd: Option<&str>| cwd.is_none_or(|c| projects.iter().any(|p| std::path::Path::new(c).starts_with(p)));
+) -> anyhow::Result<ScanOutput> {
     let changed: Vec<_> = store
         .hot_session_files(since_mtime)?
         .into_iter()
-        .filter(|f| in_projects(f.cwd.as_deref()))
+        // Sessão já indexada sem `cwd` não tem como ser conferida e continua no laço quente.
+        .filter(|f| f.cwd.as_deref().is_none_or(|cwd| crate::sessions::inside_projects(cwd, projects)))
         .filter(|f| std::fs::metadata(&f.path).is_ok_and(|m| m.len() != f.size || mtime_secs(&m) != f.mtime))
         .collect();
     if changed.is_empty() {
@@ -663,14 +672,13 @@ fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
 }
 
 /// Lê o que cada sessão (com a raiz dela) ganhou desde a última leitura e grava.
-#[allow(clippy::type_complexity)]
 fn index(
     store: &crate::Store,
     sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
     task_sessions: &std::collections::HashSet<String>,
     local_events: Option<&Sender<LocalSessionEvent>>,
     pricing: &crate::store::SessionPricing,
-) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<ScanOutput> {
     use std::io::{Read, Seek, SeekFrom};
 
     let mut report = ScanReport::default();
@@ -751,7 +759,12 @@ fn index(
             let text = String::from_utf8_lossy(&pending[..=end]);
             // A posição refere-se a bytes do arquivo, não ao texto após substituição de UTF-8 inválido.
             let valid_utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
-            let mut parsed = parse_lines(session.agent, &text, &mut file.state);
+            let mut conversation = local_events.filter(|_| publish).and_then(|sender| crate::sessions::local_events_parser(sender, &session));
+            let mut parsed = parse_lines_with(session.agent, &text, &mut file.state, |row| {
+                if let Some(conversation) = conversation.as_mut() {
+                    conversation.push(row);
+                }
+            });
             tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
             let chunk_at = file.offset;
             file.offset += (end + 1) as u64;
@@ -769,8 +782,8 @@ fn index(
                 legacy_baseline = None;
                 reject_legacy = false;
             }
-            if publish && let Some(sender) = local_events {
-                crate::sessions::emit_local_events(sender, &session, file.root.as_deref(), &text);
+            if let (Some(sender), Some(conversation)) = (local_events, conversation) {
+                crate::sessions::emit_local_events(sender, &session, file.root.as_deref(), conversation.finish());
             }
             pending.drain(..=end);
             sidecar.clear();
@@ -1019,8 +1032,8 @@ mod tests {
         let tokens: u64 = stats.iter().map(|r| r.tokens.input).sum();
         assert_eq!(tokens, 120);
         assert!(stats.iter().any(|r| r.model == "claude-haiku-5-5"));
-        let usage = store.session_usage("2026-11-24T00:00:00Z".parse().unwrap(), 0).unwrap();
-        let sessions: u64 = usage.iter().map(|r| r.sessions).sum();
+        let usage = store.durable_usage(&crate::store::HistoryFilter { source: crate::store::HistorySource::Sessions, from: Some("2026-11-24T00:00:00Z".parse().unwrap()), ..Default::default() }).unwrap();
+        let sessions: u64 = usage.iter().map(|r| r.tasks).sum();
         assert_eq!(sessions, 2, "aaaa conta uma vez em cada modelo e bbbb não tem uso: {usage:?}");
         let active = store.recent_session_files(0).unwrap();
         assert!(active.iter().all(|s| s.id != "a1b2"));

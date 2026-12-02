@@ -40,18 +40,7 @@ impl Manager {
 
     /// Tudo o que foi delegado abaixo da tarefa, em qualquer nível; as mais fundas primeiro.
     pub(super) fn descendants(&self, task: &Task) -> Result<Vec<Task>> {
-        let mut rest = self.inner.store.tree(task.root())?;
-        let mut found: Vec<Task> = Vec::new();
-        let mut frontier = vec![task.id];
-        while !frontier.is_empty() {
-            let (next, others): (Vec<Task>, Vec<Task>) =
-                rest.into_iter().partition(|t| t.parent_id.is_some_and(|p| frontier.contains(&p)));
-            rest = others;
-            frontier = next.iter().map(|t| t.id).collect();
-            found.extend(next);
-        }
-        found.reverse();
-        Ok(found)
+        Ok(descendants_in(&self.inner.store.tree(task.root())?, task.id))
     }
 
     /// Cria uma subtarefa em nome de `parent`, que precisa estar rodando. Aplica os [`Limits`].
@@ -77,7 +66,7 @@ impl Manager {
             )));
         }
         self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
-        if let Some(reason) = self.tree_over_budget(&parent)? {
+        if let Some(reason) = self.tree_over_budget(&parent, Some(&tree))? {
             return Err(ManagerError::Invalid(reason));
         }
 
@@ -199,12 +188,21 @@ impl Manager {
         Ok(())
     }
 
-    /// O motivo, se a árvore (ou a sessão do terminal) já gastou o teto.
-    pub(super) fn tree_over_budget(&self, task: &Task) -> Result<Option<String>> {
+    /// O motivo, se a árvore (ou a sessão do terminal) já gastou o teto. `tree` é a árvore da tarefa, se quem
+    /// chama já a leu.
+    pub(super) fn tree_over_budget(&self, task: &Task, tree: Option<&[Task]>) -> Result<Option<String>> {
         let Some(max) = self.inner.limits.max_cost else { return Ok(None) };
-        let (trees, what) = match (&task.terminal, task.parent_id) {
-            (Some(origin), None) => (self.session_trees(origin)?, "a sessão"),
-            _ => (self.inner.store.tree(task.root())?, "a árvore"),
+        let read;
+        let (trees, what): (&[Task], _) = match (&task.terminal, task.parent_id, tree) {
+            (Some(origin), None, _) => {
+                read = self.session_trees(origin)?;
+                (&read, "a sessão")
+            }
+            (_, _, Some(tree)) => (tree, "a árvore"),
+            _ => {
+                read = self.inner.store.tree(task.root())?;
+                (&read, "a árvore")
+            }
         };
         let spent: f64 = trees.iter().map(Task::consumed_usd).sum();
         Ok((spent >= max).then(|| format!("{what} já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais")))
@@ -225,7 +223,7 @@ impl Manager {
     /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
     pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
         let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
-        if let Some(reason) = self.tree_over_budget(task).map_err(failed)? {
+        if let Some(reason) = self.tree_over_budget(task, None).map_err(failed)? {
             return Err((TaskStatus::Cancelled, format!("não abriu: {reason}")));
         }
         if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
@@ -376,4 +374,20 @@ fn depth(tree: &[Task], task: &Task) -> u32 {
         }
     }
     depth
+}
+
+/// Tudo abaixo de `top` na árvore `tree` (já lida), em qualquer nível; as mais fundas primeiro.
+pub(super) fn descendants_in(tree: &[Task], top: Uuid) -> Vec<Task> {
+    let mut rest: Vec<&Task> = tree.iter().collect();
+    let mut found: Vec<Task> = Vec::new();
+    let mut frontier = vec![top];
+    while !frontier.is_empty() {
+        let (next, others): (Vec<&Task>, Vec<&Task>) =
+            rest.into_iter().partition(|t| t.parent_id.is_some_and(|p| frontier.contains(&p)));
+        rest = others;
+        frontier = next.iter().map(|t| t.id).collect();
+        found.extend(next.into_iter().cloned());
+    }
+    found.reverse();
+    found
 }

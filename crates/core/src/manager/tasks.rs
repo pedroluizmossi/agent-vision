@@ -280,7 +280,7 @@ impl Manager {
         let id = task.id;
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new(), None, false) {
+            if let Err(e) = super::blocking_op(move || mgr.retry_inner(id, true, BTreeMap::new(), None, false)).await {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });
@@ -298,13 +298,7 @@ impl Manager {
     /// em quantas árvores algo parou.
     pub fn cancel_all(&self, project: Option<Uuid>) -> Result<usize> {
         let dir = match project {
-            Some(id) => Some(
-                self.projects()?
-                    .into_iter()
-                    .find(|p| p.id == id)
-                    .ok_or(ManagerError::ProjectNotFound(id))?
-                    .path,
-            ),
+            Some(id) => Some(self.project(id)?.path),
             None => None,
         };
         let inside = |cwd: &str| {
@@ -326,7 +320,7 @@ impl Manager {
                 continue;
             }
             for top in tree.iter().filter(|t| t.parent_id.is_none_or(|p| !tree.iter().any(|o| o.id == p))) {
-                targets.extend(self.with_descendants(top)?);
+                targets.extend(with_descendants(&tree, top));
             }
         }
         // Todas as árvores numa passada: a vaga que uma solta não abre a fila de outra.
@@ -358,10 +352,7 @@ impl Manager {
 
     /// A tarefa e tudo abaixo dela, de cima para baixo.
     fn with_descendants(&self, task: &Task) -> Result<Vec<Task>> {
-        let mut out = self.descendants(task)?;
-        out.push(task.clone());
-        out.reverse();
-        Ok(out)
+        Ok(with_descendants(&self.inner.store.tree(task.root())?, task))
     }
 
     /// Cancela, das tarefas em `targets`, as que não assentaram, e devolve quais. As paradas (`waiting` e
@@ -746,21 +737,21 @@ impl Manager {
             return None;
         }
         let key = self
-            .projects()
+            .project_for(&task.spec.cwd)
             .ok()
-            .and_then(|all| {
-                all.into_iter()
-                    .filter(|p| {
-                        let root = p.path.trim_end_matches('/');
-                        task.spec.cwd == root || task.spec.cwd.starts_with(&format!("{root}/"))
-                    })
-                    .max_by_key(|p| p.path.len())
-                    .map(|p| p.path)
-            })
-            .unwrap_or_else(|| task.spec.cwd.clone());
+            .flatten()
+            .map_or_else(|| task.spec.cwd.clone(), |p| p.path);
         let mut slots = self.inner.slots.lock().unwrap();
         Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
     }
+}
+
+/// `task` e tudo abaixo dela na árvore `tree` (já lida), de cima para baixo.
+fn with_descendants(tree: &[Task], task: &Task) -> Vec<Task> {
+    let mut out = super::delegation::descendants_in(tree, task.id);
+    out.push(task.clone());
+    out.reverse();
+    out
 }
 
 /// Chave de `Inner.claims` para um `client_ref`: o mesmo texto cai sempre na mesma trava.

@@ -83,7 +83,7 @@ fn minus(sum: TokenUsage, before: TokenUsage, after: TokenUsage) -> TokenUsage {
 }
 
 pub(super) fn repair(conn: &Connection) -> anyhow::Result<()> {
-    if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)", [DONE], |r| r.get::<_, bool>(0))? {
+    if has_setting(conn, DONE)? {
         return Ok(());
     }
     let tx = conn.unchecked_transaction()?;

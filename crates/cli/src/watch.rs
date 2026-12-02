@@ -35,7 +35,7 @@ async fn load_activity(client: &Client, id: Uuid) -> Option<String> {
             return activity;
         }
     }
-    // A atividade pode ser anterior à cauda, ou o daemon pode não oferecer a cauda.
+    // A atividade pode ser anterior à cauda.
     latest_activity(&client.events(id, None).await.ok()?)
 }
 
@@ -103,7 +103,9 @@ pub async fn run(client: &Client, all: bool, limit: usize, json: bool) -> anyhow
 impl Watch {
     /// Carrega as tarefas e, das que ainda rodam, a atividade mais recente.
     async fn load(&mut self, client: &Client) -> anyhow::Result<()> {
-        let tasks = client.tasks(if self.all { self.limit } else { 1000 }).await?;
+        // Sem `--all`, todas as ativas (até 1000), não só as `limit` mostradas: quando uma termina, a
+        // próxima já está no mapa.
+        let tasks = if self.all { client.tasks(self.limit, false, None).await? } else { client.tasks(1000, true, None).await? };
         for task in tasks {
             if self.mode == Mode::Screen
                 && !task.status.is_idle()

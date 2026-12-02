@@ -27,9 +27,11 @@ impl Manager {
                 },
                 None => Ok(None),
             },
-            JournalTarget::Project { project_id, .. } => {
-                Ok(self.projects()?.into_iter().find(|p| p.id == *project_id))
-            }
+            JournalTarget::Project { project_id, .. } => match self.project(*project_id) {
+                Ok(project) => Ok(Some(project)),
+                Err(ManagerError::ProjectNotFound(_)) => Ok(None),
+                Err(e) => Err(e),
+            },
         }
     }
 
@@ -108,7 +110,7 @@ impl Manager {
 
     /// Marca o projeto para recusar provedor externo no diário.
     pub fn set_project_local_summaries(&self, id: Uuid, local: bool) -> Result<Project> {
-        let mut project = self.projects()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::ProjectNotFound(id))?;
+        let mut project = self.project(id)?;
         project.local_summaries = local;
         self.inner.store.update_project(&project)?;
         self.publish(BusMessage::ProjectsChanged);

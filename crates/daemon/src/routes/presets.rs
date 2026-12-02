@@ -10,7 +10,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::tasks::{origin_meta, plugin_task_limits};
-use super::{error, manager_error, respond, tools_need_master};
+use super::{ApiResult, error, respond, tools_need_master};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -29,11 +29,9 @@ async fn list_templates(State(s): State<AppState>) -> Response {
     respond(s.manager.templates())
 }
 
-async fn create_template(State(s): State<AppState>, Json(input): Json<TemplateInput>) -> Response {
-    match s.manager.save_template(None, input) {
-        Ok(template) => (StatusCode::CREATED, Json(template)).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn create_template(State(s): State<AppState>, Json(input): Json<TemplateInput>) -> ApiResult {
+    let template = s.manager.save_template(None, input)?;
+    Ok((StatusCode::CREATED, Json(template)).into_response())
 }
 
 async fn update_template(
@@ -41,24 +39,17 @@ async fn update_template(
     Path(id): Path<Uuid>,
     Json(input): Json<TemplateInput>,
 ) -> Response {
-    match s.manager.save_template(Some(id), input) {
-        Ok(template) => Json(template).into_response(),
-        Err(e) => manager_error(e),
-    }
+    respond(s.manager.save_template(Some(id), input))
 }
 
-async fn delete_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.delete_template(id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn delete_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    s.manager.delete_template(id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-async fn duplicate_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.duplicate_template(id) {
-        Ok(template) => (StatusCode::CREATED, Json(template)).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn duplicate_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    let template = s.manager.duplicate_template(id)?;
+    Ok((StatusCode::CREATED, Json(template)).into_response())
 }
 
 #[derive(Deserialize, Default)]
@@ -71,18 +62,15 @@ struct RunTemplateBody {
 
 async fn run_template(
     State(s): State<AppState>,
-    caller: Option<axum::extract::Extension<Caller>>,
+    caller: Caller,
     Path(id): Path<Uuid>,
     body: axum::body::Bytes,
-) -> Response {
-    let caller = caller.map_or(Caller::Master, |axum::extract::Extension(c)| c);
+) -> ApiResult {
     // Corpo opcional: vazio roda no projeto do modelo.
     let body = match body.is_empty() {
         true => RunTemplateBody::default(),
-        false => match serde_json::from_slice::<RunTemplateBody>(&body) {
-            Ok(b) => b,
-            Err(e) => return error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")),
-        },
+        false => serde_json::from_slice::<RunTemplateBody>(&body)
+            .map_err(|e| error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")))?,
     };
     // Plugin: o teto vale para a tarefa que o modelo monta, e ela leva a marca de origem.
     let options = av_core::SubmitOptions { meta: origin_meta(&caller).into_iter().collect(), ..Default::default() };
@@ -95,12 +83,9 @@ async fn run_template(
         }
     });
     if let Some(denied) = denied {
-        return denied;
+        return Err(denied.into());
     }
-    match result {
-        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    Ok((StatusCode::CREATED, Json(result?)).into_response())
 }
 
 async fn list_presets(State(s): State<AppState>) -> Response {
@@ -109,53 +94,42 @@ async fn list_presets(State(s): State<AppState>) -> Response {
 
 async fn create_preset(
     State(s): State<AppState>,
-    caller: Option<axum::extract::Extension<Caller>>,
+    caller: Caller,
     Json(input): Json<PresetInput>,
-) -> Response {
-    let caller = caller.map_or(Caller::Master, |axum::extract::Extension(c)| c);
+) -> ApiResult {
     // `mcp_servers` (formato antigo) vira conexão na gravação: conta como escolher uma.
     let touches = !input.connections.is_empty() || !input.skills.is_empty() || !input.mcp_servers.is_empty();
     if let Some(denied) = tools_need_master(&caller, touches) {
-        return denied;
+        return Err(denied.into());
     }
-    match s.manager.create_preset(input) {
-        Ok(preset) => (StatusCode::CREATED, Json(preset)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    let preset = s.manager.create_preset(input)?;
+    Ok((StatusCode::CREATED, Json(preset)).into_response())
 }
 
 async fn update_preset(
     State(s): State<AppState>,
-    caller: Option<axum::extract::Extension<Caller>>,
+    caller: Caller,
     Path(id): Path<Uuid>,
     Json(input): Json<PresetInput>,
-) -> Response {
-    let caller = caller.map_or(Caller::Master, |axum::extract::Extension(c)| c);
+) -> ApiResult {
     if !caller.is_master() {
         // Fora do mestre, o preset pode mudar à vontade, menos as conexões e skills que já tem.
-        let current = match s.manager.presets() {
-            Ok(list) => list.into_iter().find(|p| p.id == id),
-            Err(e) => return manager_error(e),
-        };
+        let current = s.manager.presets()?.into_iter().find(|p| p.id == id);
         let touches = !input.mcp_servers.is_empty()
             || current.is_some_and(|p| p.connections != input.connections || p.skills != input.skills);
         if let Some(denied) = tools_need_master(&caller, touches) {
-            return denied;
+            return Err(denied.into());
         }
     }
-    respond(s.manager.update_preset(id, input))
+    Ok(respond(s.manager.update_preset(id, input)))
 }
 
-async fn delete_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.delete_preset(id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn delete_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    s.manager.delete_preset(id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-async fn duplicate_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.duplicate_preset(id) {
-        Ok(preset) => (StatusCode::CREATED, Json(preset)).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn duplicate_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    let preset = s.manager.duplicate_preset(id)?;
+    Ok((StatusCode::CREATED, Json(preset)).into_response())
 }

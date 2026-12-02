@@ -13,6 +13,8 @@
 //!   campos conhecidos, com tamanho limitado e links só `http(s)`, e o app mostra tudo como texto.
 //! - **Projeto → repo:** pelo remote do git (`integrations::detect`), comparado com a `source` (URL do
 //!   git) de cada repo do índice; sem `source` reconhecível, pelo nome (`dono__repo` ou `repo`).
+//! - Resposta com teto de [`MAX_RESPONSE_BYTES`] (generoso: a lista de repos de um índice grande cabe
+//!   folgada) e o corpo de erro, de [`MAX_ERROR_BYTES`]; passou, o pedido falha em vez de juntar tudo.
 //! - Cache de [`TTL`] por projeto (`?refresh=true` ignora). A distância entre o HEAD local e o commit
 //!   indexado é calculada a cada pedido, sem rede.
 
@@ -41,6 +43,10 @@ pub(crate) const KEY: &str = "code_index";
 /// Quanto tempo a visão de um projeto fica guardada.
 const TTL: Duration = Duration::from_secs(5 * 60);
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// Teto da resposta de um pedido.
+const MAX_RESPONSE_BYTES: usize = 16 << 20;
+/// Teto do corpo de uma resposta de erro (só o `detail` é aproveitado).
+const MAX_ERROR_BYTES: usize = 64 << 10;
 const MAX_CENTRAL: usize = 8;
 const MAX_DOCS: usize = 8;
 const MAX_USED_BY: usize = 8;
@@ -238,7 +244,7 @@ impl std::fmt::Display for FetchError {
 }
 
 async fn get_json(client: &reqwest::Client, target: &Target, path: &str) -> Result<Value, FetchError> {
-    let resp = client
+    let mut resp = client
         .get(format!("{}{path}", target.url))
         .bearer_auth(&target.token)
         .timeout(TIMEOUT)
@@ -255,10 +261,10 @@ async fn get_json(client: &reqwest::Client, target: &Target, path: &str) -> Resu
         })?;
     let status = resp.status();
     if !status.is_success() {
-        let detail = resp
-            .json::<Value>()
+        let detail = crate::mcp_client::read_body(&mut resp, MAX_ERROR_BYTES)
             .await
             .ok()
+            .and_then(|body| serde_json::from_slice::<Value>(&body).ok())
             .and_then(|v| v["detail"].as_str().or(v["error"].as_str()).map(|s| text(s, MAX_TEXT)));
         let message = match status.as_u16() {
             401 => "o code-index recusou o token (HTTP 401): rode `code-index login` de novo".to_owned(),
@@ -270,10 +276,14 @@ async fn get_json(client: &reqwest::Client, target: &Target, path: &str) -> Resu
         };
         return Err(FetchError { status: Some(status.as_u16()), message });
     }
-    resp.json().await.map_err(|_| FetchError {
-        status: Some(status.as_u16()),
-        message: "o code-index devolveu uma resposta que não é JSON".into(),
-    })
+    let fail = |message: String| FetchError { status: Some(status.as_u16()), message };
+    let body = crate::mcp_client::read_body(&mut resp, MAX_RESPONSE_BYTES).await.map_err(|e| match e {
+        crate::mcp_client::BodyError::TooLarge => {
+            fail(format!("a resposta do code-index passou de {} MB", MAX_RESPONSE_BYTES >> 20))
+        }
+        crate::mcp_client::BodyError::Transport(_) => fail(format!("não foi possível ler a resposta do code-index ({})", target.url)),
+    })?;
+    serde_json::from_slice(&body).map_err(|_| fail("o code-index devolveu uma resposta que não é JSON".into()))
 }
 
 // ------------------------------------------------------------------ resposta
@@ -924,12 +934,7 @@ pub(crate) struct ProjectQuery {
 }
 
 fn project_path(s: &AppState, id: Uuid) -> Result<PathBuf, Box<Response>> {
-    let projects = s.manager.projects().map_err(|e| Box::new(manager_error(e)))?;
-    projects
-        .into_iter()
-        .find(|p| p.id == id)
-        .map(|p| PathBuf::from(p.path))
-        .ok_or_else(|| Box::new(error(StatusCode::NOT_FOUND, &format!("projeto não encontrado: {id}"))))
+    s.manager.project(id).map(|p| PathBuf::from(p.path)).map_err(|e| Box::new(manager_error(e)))
 }
 
 fn distance(path: &Path, commit: &str) -> Option<CommitDistance> {

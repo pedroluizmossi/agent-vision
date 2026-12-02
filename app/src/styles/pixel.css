@@ -1,0 +1,87 @@
+/* Tema Pixel: console pastel no claro, fliperama espacial no escuro. Ele se reconhece pela forma: contorno
+   grosso com canto em degrau, blocos e botões em relevo e fonte pixelada em títulos e botões.
+
+   - Cor: os tokens do tema, mais os estados e as marcas no claro, mais escuros que nos outros temas para
+     passarem de 4,5:1 em todo fundo (`lib/theme-contrast.test.ts` confere).
+   - Forma: é a forma "Pixel" de `shapes.css`, a do tema quando a preferência **Forma das peças** fica em "Do
+     tema". Aqui ficam só as cores que ela usa (`--av-px-*`); sem elas, a forma tira as cores do tema que estiver.
+   - Fonte: a Jersey 10, em `fonts.css`. */
+
+:root[data-av-preset="pixel"],
+[data-av-preview="pixel"] {
+  --ui-background: light-dark(oklch(0.968 0.016 225), oklch(0.175 0.028 278));
+  --ui-foreground: light-dark(oklch(0.22 0.035 275), oklch(0.965 0.012 250));
+  --ui-muted: light-dark(oklch(0.932 0.032 215), oklch(0.285 0.045 278));
+  --ui-muted-foreground: light-dark(oklch(0.42 0.04 270), oklch(0.8 0.035 260));
+  --ui-border: light-dark(oklch(0.82 0.045 225), oklch(0.37 0.06 275));
+  --ui-input: light-dark(oklch(0.5 0.05 270), oklch(0.62 0.08 270));
+  --av-surface: light-dark(oklch(0.995 0.004 225), oklch(0.228 0.036 278));
+  --av-preset-primary: light-dark(oklch(0.49 0.19 352), oklch(0.83 0.13 195));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.04 220));
+  --av-preset-ring: var(--av-preset-primary);
+
+  /* Contorno, lado de baixo das peças, face dos botões, brilho e sombra: as cores da forma "Pixel". */
+  --av-px-ink: light-dark(oklch(0.27 0.04 275), oklch(0.56 0.11 268));
+  --av-px-depth: light-dark(oklch(0.73 0.07 305), oklch(0.11 0.03 280));
+  --av-px-button: light-dark(oklch(0.945 0.038 200), oklch(0.29 0.055 270));
+  --av-px-button-hover: light-dark(oklch(0.965 0.028 160), oklch(0.335 0.07 270));
+  --av-px-shine: light-dark(oklch(1 0 0 / 0.85), oklch(1 0 0 / 0.16));
+  --av-px-shade: light-dark(oklch(0.27 0.04 275 / 0.2), oklch(0 0 0 / 0.38));
+
+  /* Só para a miniatura nas Configurações; na página, quem desenha é a forma. */
+  --av-px-outline:
+    0 -2px 0 var(--av-px-ink), 0 2px 0 var(--av-px-ink), -2px 0 0 var(--av-px-ink), 2px 0 0 var(--av-px-ink);
+
+  /* Retícula, e no escuro uma nebulosa por baixo. Nada de pontos soltos (estrelas): atrás do texto eles parecem
+     pontuação. */
+  --av-px-backdrop:
+    radial-gradient(light-dark(oklch(0.86 0.05 225 / 0.55), oklch(0.5 0.1 278 / 0.22)) 1px, transparent 1.5px) 0 0 / 8px 8px,
+    radial-gradient(60rem 36rem at 85% 100%, light-dark(transparent, oklch(0.24 0.09 310 / 0.7)), transparent 70%),
+    radial-gradient(50rem 32rem at 10% 90%, light-dark(transparent, oklch(0.24 0.07 250 / 0.6)), transparent 70%);
+}
+
+:root[data-av-preset="pixel"] {
+  --av-theme-display: "AV Jersey", var(--ui-font-sans);
+
+  --running: light-dark(oklch(0.48 0.17 250), oklch(0.74 0.14 250));
+  --completed: light-dark(oklch(0.46 0.12 155), oklch(0.77 0.15 158));
+  --failed: light-dark(oklch(0.5 0.2 25), oklch(0.74 0.16 22));
+  --cancelled: light-dark(oklch(0.48 0.12 65), oklch(0.82 0.14 85));
+  --waiting: light-dark(oklch(0.47 0.08 225), oklch(0.77 0.1 225));
+  --queued: light-dark(oklch(0.48 0.015 260), oklch(0.72 0.015 260));
+
+  --brand-anthropic: light-dark(oklch(0.49 0.13 40), oklch(0.74 0.13 42));
+  --brand-openai: light-dark(oklch(0.47 0.13 228), oklch(0.76 0.12 225));
+  --brand-google: light-dark(oklch(0.49 0.19 260), oklch(0.74 0.13 258));
+  --brand-mistral: light-dark(oklch(0.49 0.15 47), oklch(0.76 0.16 55));
+  --brand-deepseek: light-dark(oklch(0.48 0.22 268), oklch(0.74 0.14 270));
+  --brand-meta: light-dark(oklch(0.48 0.2 255), oklch(0.74 0.14 252));
+  --brand-openrouter: light-dark(oklch(0.48 0.2 280), oklch(0.75 0.13 282));
+  --brand-groq: light-dark(oklch(0.49 0.18 30), oklch(0.74 0.15 30));
+  --brand-cerebras: light-dark(oklch(0.49 0.16 38), oklch(0.75 0.15 42));
+  --brand-github: light-dark(oklch(0.47 0.24 300), oklch(0.75 0.15 300));
+  --brand-amazon: light-dark(oklch(0.49 0.12 65), oklch(0.8 0.15 72));
+  --brand-azure: light-dark(oklch(0.47 0.16 250), oklch(0.75 0.13 245));
+  --brand-omp: light-dark(oklch(0.49 0.2 350), oklch(0.76 0.14 350));
+
+  scrollbar-color: var(--ui-input) transparent;
+}
+
+/* Fora de camada: vence o fundo da página (@layer base) e o bg-bg da miniatura nas Configurações. */
+:root[data-av-preset="pixel"] body,
+[data-av-preview="pixel"] {
+  background: var(--av-px-backdrop), var(--ui-background);
+}
+
+@layer components {
+  :root[data-av-preset="pixel"] .app-header {
+    background-image:
+      radial-gradient(light-dark(oklch(0.86 0.07 320 / 0.6), oklch(0.55 0.14 300 / 0.5)) 1px, transparent 1.5px),
+      linear-gradient(light-dark(oklch(0.95 0.028 320), oklch(0.215 0.05 290)), var(--ui-background));
+    background-size: 8px 8px, 100% 100%;
+  }
+
+  [data-av-preview="pixel"] > :first-child {
+    box-shadow: var(--av-px-outline);
+  }
+}
