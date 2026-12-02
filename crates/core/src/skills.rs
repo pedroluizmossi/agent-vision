@@ -226,20 +226,8 @@ pub fn valid_name(name: &str) -> bool {
 
 /// Confere uma lista de nomes de skill citada por um projeto, preset ou tarefa: nomes válidos, sem repetir.
 pub fn validate_names(names: &[String], what: &str) -> Result<Vec<String>, String> {
-    if names.len() > 64 {
-        return Err(format!("{what}: até 64 skills"));
-    }
-    let mut out: Vec<String> = Vec::with_capacity(names.len());
-    for name in names {
-        let name = name.trim().to_owned();
-        if !valid_name(&name) {
-            return Err(format!("{what}: nome de skill inválido {name:?}"));
-        }
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    Ok(out)
+    let rules = crate::connections::NameList { max: 64, too_many: "skills", invalid: "nome de skill inválido", valid: valid_name };
+    rules.check(names, what, |name| name.trim().to_owned())
 }
 
 /// A descrição do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`), sem aspas.

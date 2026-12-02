@@ -334,20 +334,38 @@ pub fn validate(mut input: ConnectionInput) -> Result<ConnectionInput, String> {
 /// Confere uma lista de nomes de conexão ou skill citada por um projeto, preset ou tarefa: nomes
 /// válidos, sem repetir.
 pub fn validate_names(names: &[String], what: &str) -> Result<Vec<String>, String> {
-    if names.len() > MAX_CONNECTIONS {
-        return Err(format!("{what}: até {MAX_CONNECTIONS} nomes"));
-    }
-    let mut out: Vec<String> = Vec::with_capacity(names.len());
-    for name in names {
-        let name = name.trim().to_ascii_lowercase();
-        if !valid_name(&name) {
-            return Err(format!("{what}: nome inválido {name:?}"));
+    let rules = NameList { max: MAX_CONNECTIONS, too_many: "nomes", invalid: "nome inválido", valid: valid_name };
+    rules.check(names, what, |name| name.trim().to_ascii_lowercase())
+}
+
+/// Regras de uma lista de nomes citada por um projeto, preset ou tarefa (conexões aqui, skills em
+/// [`crate::skills::validate_names`]): até `max` nomes, cada um aceito por `valid`, sem repetir.
+/// `too_many` e `invalid` completam as mensagens de erro.
+pub(crate) struct NameList {
+    pub max: usize,
+    pub too_many: &'static str,
+    pub invalid: &'static str,
+    pub valid: fn(&str) -> bool,
+}
+
+impl NameList {
+    /// Os nomes, depois de `normalize`, na ordem e sem repetir; o primeiro inválido é o erro.
+    pub fn check(&self, names: &[String], what: &str, normalize: impl Fn(&str) -> String) -> Result<Vec<String>, String> {
+        if names.len() > self.max {
+            return Err(format!("{what}: até {} {}", self.max, self.too_many));
         }
-        if !out.contains(&name) {
-            out.push(name);
+        let mut out: Vec<String> = Vec::with_capacity(names.len());
+        for name in names {
+            let name = normalize(name);
+            if !(self.valid)(&name) {
+                return Err(format!("{what}: {} {name:?}", self.invalid));
+            }
+            if !out.contains(&name) {
+                out.push(name);
+            }
         }
+        Ok(out)
     }
-    Ok(out)
 }
 
 /// A lista de uma tarefa: as que valem em toda tarefa, as do projeto e as do preset, nessa ordem e sem

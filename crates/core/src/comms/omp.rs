@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    clip, content_state, handback_message, infer_pairs, push_capped, session, status, text, CommsEvent, CommsSource, CommsView,
+    attribute, clip, content_state, handback_message, infer_pairs, push_capped, session, status, text, CommsEvent, CommsSource, CommsView,
     Confidence, LinkKind, NodeRef, StoredEvent,
 };
 use crate::model::AgentKind;
@@ -90,19 +90,12 @@ fn content_text(content: &Value) -> Option<String> {
     }
 }
 
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let key = format!("{name}=\"");
-    let start = tag.find(&key)? + key.len();
-    let end = tag[start..].find('"')?;
-    Some(&tag[start..start + end]).filter(|v| !v.is_empty()).map(str::to_owned)
-}
-
 /// Mensagem `<irc from="…" agent="…">texto</irc>`: o nome de quem mandou e o texto.
 fn irc(content: &str) -> Option<(Option<String>, Option<String>)> {
     let start = content.find("<irc from=")?;
     let (tag, body) = content[start..].split_once('>')?;
     let body = body.rsplit_once("</irc>").map_or(body, |(b, _)| b).trim();
-    let from = attr(tag, "agent").or_else(|| attr(tag, "from"));
+    let from = attribute(tag, "agent").or_else(|| attribute(tag, "from"));
     Some((from, Some(body).filter(|b| !b.is_empty()).map(clip)))
 }
 

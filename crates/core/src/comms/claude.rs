@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{clip, fnv, infer_pairs, push_capped, text, CommsEvent, CommsSource, StoredEvent};
+use super::{attribute, clip, fnv, infer_pairs, push_capped, text, CommsEvent, CommsSource, StoredEvent};
 use crate::model::AgentKind;
 
 /// Estado do Claude entre trechos do mesmo arquivo.
@@ -125,13 +125,6 @@ fn teammate_messages(content: &Value, at: DateTime<Utc>, teammates: &[(String, S
             });
         }
     }
-}
-
-/// Valor de `nome="…"` numa tag.
-fn attribute(tag: &str, name: &str) -> Option<String> {
-    let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
-    let end = tag[start..].find('"')? + start;
-    Some(tag[start..end].to_owned()).filter(|v| !v.is_empty())
 }
 
 /// Liga, por nome, texto e horário, as mensagens sem chave entre a sessão `me` e a família dela (o pai
