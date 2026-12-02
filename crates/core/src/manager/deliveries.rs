@@ -183,11 +183,12 @@ impl Manager {
     fn reassess(&self, mut task: Task) -> Result<Option<(Task, bool)>> {
         let store = &self.inner.store;
         let before = task.status;
-        if store.turn_state(&task, before)? == before {
+        let after = store.turn_state(&task, before)?;
+        if after == before {
             return Ok(None);
         }
         // O log conta os turnos: só o fim do trabalho vira evento aqui.
-        let settling = store.turn_state(&task, before)?.is_settled() && !before.is_settled();
+        let settling = after.is_settled() && !before.is_settled();
         let seq = if settling { Some(store.last_seq(task.id)? + 1) } else { None };
         let done = self.close_locked(&mut task, before, seq);
         Ok(settling.then_some((task, done)))

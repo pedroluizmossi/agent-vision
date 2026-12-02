@@ -19,15 +19,7 @@ impl Adapter for ClaudeCode {
     }
 
     fn interactive_tools(&self, o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
-        let token = (MCP_TOKEN_ENV.to_owned(), o.token.clone());
-        {
-            let config = json!({ "mcpServers": { MCP_SERVER: {
-                "type": "http",
-                "url": o.url,
-                "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
-            } } });
-            (vec!["--mcp-config".into(), config.to_string(), "--allowedTools".into(), format!("mcp__{MCP_SERVER}")], vec![token])
-        }
+        mcp_args(o, format!("mcp__{MCP_SERVER}"))
     }
 
     fn stream_name(&self, v: &Value) -> String {
@@ -93,21 +85,12 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     if let Some(budget) = turn.budget_usd {
         args.extend(["--max-budget-usd".into(), format!("{budget:.4}")]);
     }
+    let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
-        // O Claude Code expande `${VAR}` nos cabeçalhos do `--mcp-config` (conferido com a CLI real):
-        // o argv leva só o nome da variável, e o token fica no ambiente do processo.
-        let config = json!({ "mcpServers": { MCP_SERVER: {
-            "type": "http",
-            "url": o.url,
-            "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
-        } } });
-        // Sem terminal ninguém aprova a chamada; as ferramentas do servidor já saem liberadas.
-        args.extend([
-            "--mcp-config".into(),
-            config.to_string(),
-            "--allowedTools".into(),
-            if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") },
-        ]);
+        let allowed = if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") };
+        let (mcp, token) = mcp_args(o, allowed);
+        args.extend(mcp);
+        env = token;
         // Um `code-index` nas configurações do usuário teria as mesmas ferramentas com outro prefixo;
         // o agent escolheria esse, negado aqui. Só o servidor do daemon fica visível.
         if read_only_mcp {
@@ -118,8 +101,20 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
         program,
         args,
         stdin: turn.prompt_with_paths(false),
-        env: token_env(turn),
+        env,
     }
+}
+
+/// O servidor MCP da tarefa no Claude Code, com as ferramentas `allowed` já liberadas (sem terminal ninguém
+/// aprova a chamada). A CLI expande `${VAR}` nos cabeçalhos do `--mcp-config` (conferido com a CLI real): o
+/// argv leva só o nome da variável, e o token vai no ambiente do processo.
+fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, String)>) {
+    let config = json!({ "mcpServers": { MCP_SERVER: {
+        "type": "http",
+        "url": o.url,
+        "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
+    } } });
+    (vec!["--mcp-config".into(), config.to_string(), "--allowedTools".into(), allowed], vec![token_env(o)])
 }
 
 

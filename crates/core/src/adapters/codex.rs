@@ -19,16 +19,7 @@ impl Adapter for Codex {
     }
 
     fn interactive_tools(&self, o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
-        let token = (MCP_TOKEN_ENV.to_owned(), o.token.clone());
-        (
-            vec![
-                "-c".into(), format!("mcp_servers.{MCP_SERVER}.url=\"{}\"", o.url),
-                "-c".into(), format!("mcp_servers.{MCP_SERVER}.bearer_token_env_var=\"{MCP_TOKEN_ENV}\""),
-                "-c".into(), format!("mcp_servers.{MCP_SERVER}.tool_timeout_sec=600"),
-                "-c".into(), format!("mcp_servers.{MCP_SERVER}.default_tools_approval_mode=\"approve\""),
-            ],
-            vec![token],
-        )
+        mcp_args(o)
     }
 
     fn stream_name(&self, v: &Value) -> String {
@@ -105,20 +96,11 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     if let Some(effort) = effort(spec) {
         args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
     }
+    let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
-        args.extend([
-            "-c".into(),
-            format!("mcp_servers.{MCP_SERVER}.url=\"{}\"", o.url),
-            // O Codex lê o token da variável e manda `Authorization: Bearer`.
-            "-c".into(),
-            format!("mcp_servers.{MCP_SERVER}.bearer_token_env_var=\"{MCP_TOKEN_ENV}\""),
-            // `wait` segura a chamada até as subtarefas terminarem; o padrão do Codex é 60 s.
-            "-c".into(),
-            format!("mcp_servers.{MCP_SERVER}.tool_timeout_sec=600"),
-            // Sem terminal ninguém aprova a chamada, e o `exec` recusa o que pede aprovação.
-            "-c".into(),
-            format!("mcp_servers.{MCP_SERVER}.default_tools_approval_mode=\"approve\""),
-        ]);
+        let (mcp, token) = mcp_args(o);
+        args.extend(mcp);
+        env = token;
     }
     // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes.
     let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_image()).map(|a| a.path.as_str()).collect();
@@ -141,8 +123,26 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         program,
         args,
         stdin,
-        env: token_env(turn),
+        env,
     }
+}
+
+/// O servidor MCP da tarefa no Codex, pelo `-c`, e o token no ambiente.
+fn mcp_args(o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
+    let args = vec![
+        "-c".into(),
+        format!("mcp_servers.{MCP_SERVER}.url=\"{}\"", o.url),
+        // O Codex lê o token da variável e manda `Authorization: Bearer`.
+        "-c".into(),
+        format!("mcp_servers.{MCP_SERVER}.bearer_token_env_var=\"{MCP_TOKEN_ENV}\""),
+        // `wait` segura a chamada até as subtarefas terminarem; o padrão do Codex é 60 s.
+        "-c".into(),
+        format!("mcp_servers.{MCP_SERVER}.tool_timeout_sec=600"),
+        // Sem terminal ninguém aprova a chamada, e o `exec` recusa o que pede aprovação.
+        "-c".into(),
+        format!("mcp_servers.{MCP_SERVER}.default_tools_approval_mode=\"approve\""),
+    ];
+    (args, vec![token_env(o)])
 }
 
 /// `None` quando a linha não é de um tipo que o parser lê.

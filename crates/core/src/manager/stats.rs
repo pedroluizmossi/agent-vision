@@ -18,11 +18,7 @@ impl Manager {
         let Some(project) = project else {
             return Ok(self.inner.store.search(text, limit)?);
         };
-        let project = self
-            .projects()?
-            .into_iter()
-            .find(|p| p.id == project)
-            .ok_or(ManagerError::ProjectNotFound(project))?;
+        let project = self.project(project)?;
         let root = project.path.trim_end_matches('/');
         let prefix = format!("{root}/");
         Ok(self

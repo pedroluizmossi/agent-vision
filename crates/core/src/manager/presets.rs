@@ -351,11 +351,7 @@ impl Manager {
         let project_id = project
             .or(input.project_id)
             .ok_or_else(|| ManagerError::Invalid("escolha um projeto para rodar o modelo".into()))?;
-        let project = self
-            .projects()?
-            .into_iter()
-            .find(|p| p.id == project_id)
-            .ok_or(ManagerError::ProjectNotFound(project_id))?;
+        let project = self.project(project_id)?;
         // Preset apagado depois de salvar o modelo: segue sem ele, com a função livre.
         let preset_id = input.preset_id.filter(|id| self.presets().is_ok_and(|all| all.iter().any(|p| p.id == *id)));
         let spec = TaskSpec {

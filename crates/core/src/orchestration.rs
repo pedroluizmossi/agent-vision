@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::manager::hub::TerminalCaller;
 use crate::manager::{Delegation, Manager, ManagerError, Reader};
 use crate::model::{Task, WorktreeState};
+use crate::store::off_runtime;
 
 /// Variável com o endpoint MCP da tarefa, lida pela extensão do Oh My Pi.
 pub const OMP_URL_ENV: &str = "AV_MCP_URL";
@@ -344,10 +345,66 @@ pub async fn call(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Resu
 }
 
 async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Result<String, ManagerError> {
-    let text = |field: &str| args[field].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let required = |field: &str| {
-        text(field).ok_or_else(|| ManagerError::Invalid(format!("o argumento `{field}` é obrigatório")))
-    };
+    // Banco e git do `Manager` são síncronos: o que não espera nada roda inteiro fora das threads do runtime.
+    if matches!(name, "list_agents" | "delegate" | "send" | "cancel") {
+        return off_runtime(|| run_sync(mgr, caller, name, args));
+    }
+    let child = || off_runtime(|| required(args, "id").and_then(|id| resolve(mgr, caller, id)));
+
+    Ok(match name {
+        "wait" => {
+            let ids = off_runtime(|| match args["ids"].as_array().filter(|l| !l.is_empty()) {
+                Some(list) => list
+                    .iter()
+                    .map(|v| resolve(mgr, caller, v.as_str().unwrap_or_default()).map(|t| t.id))
+                    .collect::<Result<Vec<_>, _>>(),
+                None => Ok(caller.children(mgr)?.into_iter().map(|t| t.id).collect()),
+            })?;
+            if ids.is_empty() {
+                return Err(ManagerError::Invalid("você não delegou nenhuma tarefa".into()));
+            }
+            let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
+            let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
+            // Quem espera não ocupa vaga: as subtarefas dele podem precisar dela.
+            let _pause = match caller {
+                Caller::Task(id) => mgr.pause_slot(id),
+                Caller::Terminal(_) => None,
+            };
+            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
+            pretty(&json!({
+                "done": waiting.is_empty(),
+                "pending": waiting.len(),
+                "tasks": tasks.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
+                "waiting": waiting.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
+            }))
+        }
+        "result" => {
+            let task = child()?;
+            if task.status.is_settled() {
+                off_runtime(|| mgr.mark_read(&caller.reader(), std::slice::from_ref(&task)))?;
+            }
+            let mut out = pretty(&brief(&task, usize::MAX));
+            if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
+                let review = mgr.task_review(task.id).await?;
+                out.push_str("\n\n");
+                out.push_str(&diff_text(&review, None));
+            }
+            out
+        }
+        "merge" => {
+            let target = child()?;
+            off_runtime(|| caller.check(mgr, &target))?;
+            pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
+        }
+        "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
+        other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
+    })
+}
+
+/// As ferramentas que só chamam o `Manager` síncrono.
+fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Result<String, ManagerError> {
+    let text = |field: &str| text_arg(args, field);
+    let required = |field: &str| required(args, field);
     let child = || required("id").and_then(|id| resolve(mgr, caller, id));
 
     Ok(match name {
@@ -462,45 +519,6 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             };
             pretty(&invoked(mgr, caller, &task))
         }
-        "wait" => {
-            let ids = match args["ids"].as_array().filter(|l| !l.is_empty()) {
-                Some(list) => list
-                    .iter()
-                    .map(|v| resolve(mgr, caller, v.as_str().unwrap_or_default()).map(|t| t.id))
-                    .collect::<Result<Vec<_>, _>>()?,
-                None => caller.children(mgr)?.into_iter().map(|t| t.id).collect(),
-            };
-            if ids.is_empty() {
-                return Err(ManagerError::Invalid("você não delegou nenhuma tarefa".into()));
-            }
-            let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
-            let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
-            // Quem espera não ocupa vaga: as subtarefas dele podem precisar dela.
-            let _pause = match caller {
-                Caller::Task(id) => mgr.pause_slot(id),
-                Caller::Terminal(_) => None,
-            };
-            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
-            pretty(&json!({
-                "done": waiting.is_empty(),
-                "pending": waiting.len(),
-                "tasks": tasks.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
-                "waiting": waiting.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
-            }))
-        }
-        "result" => {
-            let task = child()?;
-            if task.status.is_settled() {
-                mgr.mark_read(&caller.reader(), std::slice::from_ref(&task))?;
-            }
-            let mut out = pretty(&brief(&task, usize::MAX));
-            if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
-                let review = mgr.task_review(task.id).await?;
-                out.push_str("\n\n");
-                out.push_str(&diff_text(&review, None));
-            }
-            out
-        }
         "send" => {
             let target = child()?;
             caller.check(mgr, &target)?;
@@ -519,14 +537,17 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             }
             format!("cancelamento pedido para {}", task.id)
         }
-        "merge" => {
-            let target = child()?;
-            caller.check(mgr, &target)?;
-            pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
-        }
-        "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
-        other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
+        other => unreachable!("{other} não é síncrona"),
     })
+}
+
+/// O argumento de texto `field`, sem espaços nas pontas; vazio conta como ausente.
+fn text_arg<'a>(args: &'a Value, field: &str) -> Option<&'a str> {
+    args[field].as_str().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn required<'a>(args: &'a Value, field: &str) -> Result<&'a str, ManagerError> {
+    text_arg(args, field).ok_or_else(|| ManagerError::Invalid(format!("o argumento `{field}` é obrigatório")))
 }
 
 /// Uma tarefa só enxerga as subtarefas que ela mesma delegou. Aceita prefixo do id.
