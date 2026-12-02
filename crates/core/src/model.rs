@@ -1858,6 +1858,8 @@ pub struct TaskFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
+    /// Só as tarefas cujo trabalho não acabou (o contrário de [`TaskStatus::is_settled`]).
+    pub active: bool,
     /// Só as tarefas que saíram destes itens (issues ou work items).
     pub source: Option<SourceFilter>,
 }

@@ -106,6 +106,7 @@ impl Manager {
                 .flatten(),
             chat: filter.chat,
             roots: filter.roots,
+            active: filter.active,
             source: filter
                 .source
                 .as_ref()

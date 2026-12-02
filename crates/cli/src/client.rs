@@ -168,18 +168,6 @@ impl Client {
         }
         // Sem o aviso de versão do `check`: parar é justamente o que ele sugere.
         let resp = self.http().post(format!("{}/shutdown", self.base)).send().await.map_err(|e| self.connect_error(e))?;
-        if matches!(resp.status(), StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
-            // Daemon anterior à rota: só dá para parar o processo, e o `/api/system` diz qual é.
-            let pid = match self.http().get(format!("{}/system", self.base)).send().await {
-                Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok().and_then(|v| v["pid"].as_u64()),
-                _ => None,
-            };
-            bail!(
-                "o daemon em {} é de uma versão que não para por pedido; encerre o processo ({})",
-                self.addr,
-                pid.map_or("`pkill -f \"av --addr\"`, por exemplo".to_string(), |pid| format!("`kill {pid}`"))
-            );
-        }
         check_status(resp).await?;
         let wait = stop_wait();
         let deadline = Instant::now() + wait;
@@ -251,13 +239,17 @@ impl Client {
         self.get("/presets").await
     }
 
-    pub async fn tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {
-        self.get(&format!("/tasks?limit={limit}")).await
-    }
-
-    /// Tarefas com a etiqueta (filtro `?label=` do daemon).
-    pub async fn tasks_labeled(&self, limit: usize, label: &str) -> anyhow::Result<Vec<Task>> {
-        self.get(&format!("/tasks?limit={limit}&label={}", encode(label))).await
+    /// As tarefas mais recentes; `active` deixa só as que o trabalho não acabou e `label`, só as com a
+    /// etiqueta (filtros `?active=` e `?label=` do daemon).
+    pub async fn tasks(&self, limit: usize, active: bool, label: Option<&str>) -> anyhow::Result<Vec<Task>> {
+        let mut path = format!("/tasks?limit={limit}");
+        if active {
+            path.push_str("&active=true");
+        }
+        if let Some(label) = label {
+            path.push_str(&format!("&label={}", encode(label)));
+        }
+        self.get(&path).await
     }
 
     /// Fixa, anota ou troca as etiquetas da tarefa; campos `None` ficam como estão.
@@ -613,46 +605,7 @@ impl Client {
         if let Ok(id) = id_or_prefix.parse() {
             return Ok(id);
         }
-        let resp = self
-            .http()
-            .get(format!("{}/tasks/resolve/prefix?prefix={}", self.base, encode(id_or_prefix)))
-            .send()
-            .await
-            .map_err(|e| self.connect_error(e))?;
-        // Daemons anteriores devolvem o 404 vazio do roteador. A rota nova devolve erro em JSON.
-        if resp.status() == StatusCode::NOT_FOUND
-            && !resp.headers().contains_key(reqwest::header::CONTENT_TYPE)
-        {
-            warn_version(resp.headers());
-            return self.resolve_legacy(id_or_prefix).await;
-        }
-        decode(resp).await
-    }
-
-    async fn resolve_legacy(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
-        const PAGE: usize = 1000;
-        let prefix = id_or_prefix.to_ascii_lowercase();
-        let mut path = format!("/tasks?limit={PAGE}");
-        let mut found = None;
-        let mut count = 0;
-        loop {
-            let tasks: Vec<Task> = self.get(&path).await?;
-            for task in &tasks {
-                if task.id.to_string().starts_with(&prefix) {
-                    found = Some(task.id);
-                    count += 1;
-                }
-            }
-            if tasks.len() < PAGE {
-                break;
-            }
-            path = format!("/tasks?limit={PAGE}&before={}", tasks[PAGE - 1].id);
-        }
-        match (found, count) {
-            (Some(id), 1) => Ok(id),
-            (_, 0) => bail!("nenhuma tarefa com id começando por `{id_or_prefix}`"),
-            _ => bail!("prefixo `{id_or_prefix}` é ambíguo ({count} tarefas)"),
-        }
+        self.get(&format!("/tasks/resolve/prefix?prefix={}", encode(id_or_prefix))).await
     }
 
     /// Entrega o histórico e depois os eventos ao vivo até o status terminal.
@@ -975,19 +928,9 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn resolve_prefixo_em_daemon_antigo_e_uuid_sem_consulta() {
+    async fn resolve_uuid_completo_sem_consulta() {
         let id = Uuid::parse_str("deadbeef-0000-4000-8000-000000000001").unwrap();
-        let app = Router::new().route("/api/tasks", get(move |Query(q): Query<HashMap<String, String>>| async move {
-            let tasks = if let Some(before) = q.get("before") {
-                assert_eq!(*before, Uuid::from_u128(999).to_string());
-                vec![task_fixture(id, "completed")]
-            } else {
-                (0..1000).map(|i| task_fixture(Uuid::from_u128(i), "completed")).collect()
-            };
-            Json(tasks)
-        }));
-        let (client, server) = mock_client(app).await;
-        assert_eq!(client.resolve("deadbeef").await.unwrap(), id);
+        let (client, server) = mock_client(Router::new()).await;
         server.abort();
         assert_eq!(client.resolve(&id.to_string()).await.unwrap(), id);
     }
@@ -1082,7 +1025,7 @@ pub(crate) mod tests {
 
         // O token criado lê tarefas e não cria token nenhum.
         let ci = Client::with_token(&addr.to_string(), &created.token);
-        assert!(ci.tasks(10).await.unwrap().is_empty());
+        assert!(ci.tasks(10, false, None).await.unwrap().is_empty());
         let err = ci.create_token("outro", &["tasks:read".into()]).await.unwrap_err();
         assert!(err.to_string().contains("recusou o pedido"), "{err}");
 
@@ -1091,7 +1034,7 @@ pub(crate) mod tests {
         let found = crate::args::find_api_token(&tokens, prefix).unwrap();
         master.revoke_token(found.id).await.unwrap();
         assert!(master.tokens().await.unwrap().is_empty());
-        let err = ci.tasks(10).await.unwrap_err();
+        let err = ci.tasks(10, false, None).await.unwrap_err();
         assert!(err.to_string().contains("recusou a credencial"), "{err}");
 
         let _ = stop.send(());

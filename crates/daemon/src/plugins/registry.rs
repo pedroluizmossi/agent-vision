@@ -297,6 +297,7 @@ impl Registry {
         Ok(out)
     }
 
+    #[cfg(test)]
     pub fn get(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
         let folder = self.folder(id)?;
         Ok(self.info(id.to_owned(), &folder, &load_stored(manager, id)?))

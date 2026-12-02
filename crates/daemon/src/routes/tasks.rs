@@ -85,6 +85,8 @@ struct FilterQuery {
     chat: Option<String>,
     /// `true`: só as tarefas principais (sem pai); `false`: só as subtarefas.
     roots: Option<String>,
+    /// `true`: só as tarefas cujo trabalho não acabou.
+    active: Option<String>,
     /// Provedor dos itens de origem (`github`, `azure_devops`); vale junto com `source_ids`.
     source: Option<String>,
     /// Ids dos itens de origem, separados por vírgula (até [`SOURCE_IDS`]).
@@ -129,6 +131,10 @@ impl FilterQuery {
             roots: parse(self.roots)
                 .map(|r| r.parse::<bool>().map_err(|_| invalid("roots", &r)))
                 .transpose()?,
+            active: parse(self.active)
+                .map(|a| a.parse::<bool>().map_err(|_| invalid("active", &a)))
+                .transpose()?
+                .unwrap_or(false),
             source: match (parse(self.source), parse(self.source_ids)) {
                 (None, None) if self.source_home.is_none() && self.source_related.is_none() => None,
                 (Some(provider), Some(ids)) => {
@@ -784,6 +790,15 @@ mod tests {
         assert_eq!((found.home.as_deref(), found.related), (Some("https://github.com/dono/app"), true));
         assert!(with(Some("1"), "sim").is_err());
         assert!(with(None, "true").is_err());
+    }
+
+    #[test]
+    fn filtro_de_ativas() {
+        let active = |value: Option<&str>| FilterQuery { active: value.map(Into::into), ..FilterQuery::default() }.parse();
+        assert!(!active(None).unwrap().active);
+        assert!(active(Some("true")).unwrap().active);
+        assert!(!active(Some("false")).unwrap().active);
+        assert!(active(Some("sim")).is_err());
     }
 
     /// Daemon com um projeto cadastrado e uma CLI que nunca roda (as tarefas ficam agendadas).

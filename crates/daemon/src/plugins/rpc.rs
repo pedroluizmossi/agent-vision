@@ -41,7 +41,6 @@ const OUTGOING_QUEUE: usize = 256;
 const LOGGED_CHARS: usize = 200;
 
 /// Códigos de erro do JSON-RPC (os de -32000 a -32099 são do agent-vision).
-pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL: i64 = -32603;

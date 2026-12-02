@@ -45,6 +45,8 @@ pub struct StoreFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
+    /// Só as tarefas cujo trabalho não acabou ([`UNSETTLED`]).
+    pub active: bool,
     /// Só as tarefas que saíram destes itens.
     pub source: Option<StoreSource>,
     /// Só tarefas com todos estes pares em `meta`. As chaves já passaram por
@@ -178,6 +180,9 @@ impl StoreFilter {
         if let Some(status) = self.status {
             sql.push_str(" AND status = ?");
             args.push(status.as_str().to_owned().into());
+        }
+        if self.active {
+            sql.push_str(&format!(" AND status IN {UNSETTLED}"));
         }
     }
 }
@@ -2826,6 +2831,23 @@ mod tests {
         store.delete_task(a.id).unwrap();
         assert!(store.search("argon2", 10).unwrap().is_empty());
         assert!(store.search("  \"*  ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn filtro_de_ativas_deixa_de_fora_quem_terminou_e_quem_espera_revisao() {
+        let store = Store::in_memory().unwrap();
+        let mut ids = Vec::new();
+        for status in ["queued", "running", "waiting", "blocked", "review", "completed", "failed", "cancelled"] {
+            let t = task("2026-11-24T10:00:00Z", "codex", None, status, 0.0);
+            ids.push((t.id, t.status));
+            store.save_task(&t).unwrap();
+        }
+        let filter = StoreFilter { active: true, ..Default::default() };
+        let mut got: Vec<Uuid> = store.list_tasks(50, None, &filter).unwrap().iter().map(|t| t.id).collect();
+        let mut want: Vec<Uuid> = ids.iter().filter(|(_, s)| !s.is_settled()).map(|(id, _)| *id).collect();
+        got.sort();
+        want.sort();
+        assert_eq!((got.len(), got), (4, want));
     }
 
     #[test]
