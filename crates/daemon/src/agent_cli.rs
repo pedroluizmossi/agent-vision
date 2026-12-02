@@ -7,7 +7,10 @@
 //! - A pasta é de quem chama: o diário usa uma pasta de dados vazia; o rascunho de serviço, a do projeto, que o
 //!   modelo precisa ler.
 //! - Teto de tempo, e `cancelled` é conferido enquanto a CLI roda: passou do prazo ou pediram para cancelar,
-//!   o grupo de processos é encerrado.
+//!   o grupo de processos é encerrado. A escrita do prompt na entrada padrão também conta no prazo.
+//! - A saída é lida com teto por linha ([`MAX_LINE_BYTES`]); linha maior é descartada.
+//! - O custo devolvido já vem resolvido: o que a CLI informou ou, sem ele, o preço do modelo aplicado aos
+//!   tokens ([`CliReply::cost_estimated`] diz qual).
 
 use std::path::Path;
 use std::time::Duration;
@@ -28,15 +31,21 @@ pub(crate) struct Ask<'a> {
     pub what: &'a str,
 }
 
-/// A resposta e o que a CLI informou de custo.
+/// A resposta e o custo dela.
 pub(crate) struct CliReply {
     pub text: String,
+    /// O custo que a CLI informou; sem ele, o preço do modelo escolhido aplicado aos tokens, se conhecido.
     pub cost_usd: Option<f64>,
+    /// `cost_usd` veio do preço do modelo, e não da CLI.
+    pub cost_estimated: bool,
     pub tokens: Option<av_core::TokenUsage>,
 }
 
 /// De quanto em quanto tempo o pedido de cancelamento é conferido.
 const CANCEL_POLL: Duration = Duration::from_millis(500);
+
+/// Teto de uma linha da saída da CLI; o que passa é descartado.
+const MAX_LINE_BYTES: usize = 8 << 20;
 
 /// Roda a CLI pelo adapter dela e devolve o texto final.
 pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() -> bool) -> anyhow::Result<CliReply> {
@@ -62,17 +71,21 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command.spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        use tokio::io::AsyncWriteExt;
-        stdin.write_all(invocation.stdin.as_bytes()).await?;
-    }
+    let stdin = child.stdin.take();
     let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("sem saída da CLI"))?;
+    let write = async {
+        if let Some(mut stdin) = stdin {
+            use tokio::io::AsyncWriteExt;
+            stdin.write_all(invocation.stdin.as_bytes()).await?;
+        }
+        anyhow::Ok(())
+    };
     let read = async {
-        use tokio::io::AsyncBufReadExt;
-        let mut lines = tokio::io::BufReader::new(stdout).lines();
+        let mut lines = av_core::process::CappedLines::new(stdout, MAX_LINE_BYTES);
         let mut state = av_core::adapters::ParseState::default();
         let (mut text, mut last_message, mut cost_usd, mut tokens, mut error) = (None, None, None, None::<av_core::TokenUsage>, None);
         while let Some(line) = lines.next_line().await? {
+            let av_core::process::Line::Text(line) = line else { continue };
             for event in av_core::adapters::parse_line(agent, &line, &mut state) {
                 match event {
                     EventKind::Message { text } => last_message = Some(text),
@@ -91,6 +104,12 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         }
         anyhow::Ok((text.or(last_message), cost_usd, tokens, error))
     };
+    // A escrita e a leitura correm juntas e dentro do prazo: uma CLI que não lê a entrada não prende o daemon.
+    let run = async {
+        let (written, read) = tokio::join!(write, read);
+        written?;
+        read
+    };
     let watch_cancel = async {
         loop {
             tokio::time::sleep(CANCEL_POLL).await;
@@ -100,7 +119,7 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         }
     };
     let outcome = tokio::select! {
-        outcome = tokio::time::timeout(timeout, read) => Some(outcome),
+        outcome = tokio::time::timeout(timeout, run) => Some(outcome),
         () = watch_cancel => None,
     };
     let Some(outcome) = outcome else {
@@ -117,5 +136,14 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         anyhow::bail!("{what} falhou: {}", av_core::journal::clip(&error, 300));
     }
     let text = text.filter(|t| !t.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("{what} não respondeu"))?;
-    Ok(CliReply { text, cost_usd, tokens })
+    // Custo que a CLI informou; sem ele, o do preço do modelo escolhido, se conhecido.
+    let (cost_usd, cost_estimated) = match (cost_usd, model, tokens) {
+        (Some(cost), _, _) => (Some(cost), false),
+        (None, Some(model), Some(tokens)) => {
+            let cost = manager.model_price(agent, model).await.map(|price| price.cost(&tokens));
+            (cost, cost.is_some())
+        }
+        _ => (None, false),
+    };
+    Ok(CliReply { text, cost_usd, cost_estimated, tokens })
 }

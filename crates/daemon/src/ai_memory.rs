@@ -137,6 +137,9 @@ async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::
 async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     let mut command = tokio::process::Command::new(bin);
     command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    // Grupo próprio: no prazo, o encerramento alcança também o que a CLI abriu.
+    #[cfg(unix)]
+    command.process_group(0);
     let mut child = spawn_when_not_busy(&mut command)
         .await
         .map_err(|e| format!("não deu para rodar o ai-memory ({}): {e}", bin.display()))?;
@@ -153,9 +156,11 @@ async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<S
         let status = child.wait().await.map_err(|e| format!("falha ao esperar o ai-memory: {e}"))?;
         Ok::<_, String>((status, out, err))
     };
-    let (status, out, err) = tokio::time::timeout(limit, work)
-        .await
-        .map_err(|_| format!("o ai-memory não respondeu em {} s", limit.as_secs()))??;
+    let Ok(outcome) = tokio::time::timeout(limit, work).await else {
+        av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+        return Err(format!("o ai-memory não respondeu em {} s", limit.as_secs()));
+    };
+    let (status, out, err) = outcome?;
     if out.len() > MAX_RESULT_BYTES {
         return Err(format!("o resultado do ai-memory passou do limite de {MAX_RESULT_BYTES} bytes"));
     }

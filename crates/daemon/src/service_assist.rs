@@ -108,15 +108,7 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
             what: "a IA do serviço",
         };
         let reply = crate::agent_cli::ask(&manager, ask, || job.is_cancelled()).await.map_err(ManagerError::Internal)?;
-        let cost = match (reply.cost_usd, model.as_deref(), reply.tokens) {
-            (Some(cost), _, _) => Some(cost),
-            (None, Some(model), Some(tokens)) => manager
-                .model_price(agent, model)
-                .await
-                .map(|price| price.cost(&tokens)),
-            _ => None,
-        };
-        job.cost(cost);
+        job.cost(reply.cost_usd);
         let draft = service_assist::parse_reply(&reply.text).map_err(ManagerError::Invalid)?;
         Ok(Some(json!(draft)))
     }))

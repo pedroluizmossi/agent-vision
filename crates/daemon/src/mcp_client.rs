@@ -13,6 +13,9 @@
 //!   inclusive no SSE. Redirecionamento só para o mesmo esquema, host e porta (até 3). Servidor em
 //!   loopback não passa pelo proxy do ambiente; os outros seguem a regra do `reqwest` (`HTTPS_PROXY`...),
 //!   como o resto do daemon.
+//! - [`read_body`] é a leitura de corpo HTTP com teto do daemon inteiro (journal, narrador, benchmarks,
+//!   imagens remotas, code-index): o tamanho declarado é conferido antes, e a leitura para no primeiro
+//!   pedaço que passaria do teto, sem juntar o resto na memória.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -298,13 +301,41 @@ fn too_large(endpoint: &Endpoint) -> McpError {
 }
 
 async fn read_limited(resp: &mut reqwest::Response, endpoint: &Endpoint) -> Result<Vec<u8>, McpError> {
-    if resp.content_length().is_some_and(|len| len as usize > MAX_RESPONSE_BYTES) {
-        return Err(too_large(endpoint));
+    read_body(resp, MAX_RESPONSE_BYTES).await.map_err(|e| match e {
+        BodyError::TooLarge => too_large(endpoint),
+        BodyError::Transport(e) => transport_error(endpoint, &e),
+    })
+}
+
+/// Falha de [`read_body`].
+#[derive(Debug)]
+pub(crate) enum BodyError {
+    /// O corpo passa do teto (pelo tamanho declarado ou pelo que chegou).
+    TooLarge,
+    /// Sem a URL (`without_url`): ela pode levar caminho com nome de repositório.
+    Transport(reqwest::Error),
+}
+
+impl std::fmt::Display for BodyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => f.write_str("a resposta passou do limite de tamanho"),
+            Self::Transport(e) => write!(f, "falha ao ler a resposta: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for BodyError {}
+
+/// Lê o corpo de `resp` até `max` bytes; passou disso, [`BodyError::TooLarge`] sem ler o resto.
+pub(crate) async fn read_body(resp: &mut reqwest::Response, max: usize) -> Result<Vec<u8>, BodyError> {
+    if resp.content_length().is_some_and(|len| len > max as u64) {
+        return Err(BodyError::TooLarge);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| transport_error(endpoint, &e))? {
-        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-            return Err(too_large(endpoint));
+    while let Some(chunk) = resp.chunk().await.map_err(|e| BodyError::Transport(e.without_url()))? {
+        if body.len() + chunk.len() > max {
+            return Err(BodyError::TooLarge);
         }
         body.extend_from_slice(&chunk);
     }

@@ -23,6 +23,10 @@
 //!   entra na tela de Uso e no teto diário. A conversa em si continua só na memória.
 //! - Cada conversa manda um `x-opencode-session` próprio para a API externa (o OpenCode Go exige um ID
 //!   estável por conversa).
+//! - [`ApiClient`] é o cliente HTTP dessas APIs, também o do resumo do diário (`journal.rs`): a escolha
+//!   entre o cliente local e o externo, o `x-opencode-session`, a credencial por referência (esquecida
+//!   quando a API recusa a chave), a lista de modelos e a leitura da resposta com teto de
+//!   [`MAX_RESPONSE_BYTES`].
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -300,13 +304,84 @@ impl Conversation {
     }
 }
 
-pub(crate) struct Narrator {
-    defaults: NarrationSettings,
+/// Cliente HTTP das APIs de modelo compatíveis com OpenAI (regras no topo do módulo).
+pub(crate) struct ApiClient {
     /// Para o llama-swap: sem proxy.
     local: Client,
-    /// Para APIs externas: segue o proxy do sistema.
-    remote: Client,
+    /// Para APIs externas: só `https://`, segue o proxy do sistema.
+    pub(crate) remote: Client,
     credentials: Credentials,
+}
+
+impl ApiClient {
+    pub(crate) fn new(credential_ttl: Duration) -> Self {
+        let builder = || Client::builder()
+            .user_agent(concat!("agent-vision/", env!("CARGO_PKG_VERSION")))
+            .redirect(reqwest::redirect::Policy::none());
+        Self {
+            local: builder().no_proxy().build().expect("cliente HTTP local das APIs de modelo"),
+            remote: builder().https_only(true).build().expect("cliente HTTP externo das APIs de modelo"),
+            credentials: Credentials::new(credential_ttl),
+        }
+    }
+
+    /// O valor de uma credencial por referência (variável do daemon ou comando). `what` abre o erro.
+    pub(crate) async fn credential(&self, source: &CredentialSource, what: &str) -> anyhow::Result<String> {
+        self.credentials.get(source).await.map_err(|error| anyhow::anyhow!("credencial {what}: {error}"))
+    }
+
+    /// Um pedido para `<base_url>/<path>` (`url` é o `base_url` já conferido por [`endpoint`]): cliente
+    /// local em loopback; senão o externo, com o `x-opencode-session` da conversa. A chave vai só no
+    /// `Authorization`.
+    pub(crate) fn request(&self, method: reqwest::Method, base_url: &str, url: &Url, path: &str, session: Uuid, key: Option<String>) -> reqwest::RequestBuilder {
+        let target = format!("{base_url}/{path}");
+        let mut request = if is_loopback(url) {
+            self.local.request(method, target)
+        } else {
+            self.remote.request(method, target).header("x-opencode-session", session.to_string())
+        };
+        if let Some(key) = key {
+            request = request.bearer_auth(key);
+        }
+        request
+    }
+
+    /// Esquece o valor do comando quando a API recusa a chave; erro se a resposta não for de sucesso.
+    pub(crate) fn check_status(&self, credential: Option<&NarrationCredential>, status: StatusCode, what: &str) -> anyhow::Result<()> {
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+            && let Some(source) = credential.and_then(NarrationCredential::source)
+        {
+            self.credentials.invalidate(&source);
+        }
+        anyhow::ensure!(status.is_success(), "{what} respondeu {status}");
+        Ok(())
+    }
+
+    /// Os modelos de chat que a API lista em `<base_url>/models`.
+    pub(crate) async fn models(&self, base_url: &str, credential: Option<&NarrationCredential>, key: Option<String>, timeout: Duration, what: &str) -> anyhow::Result<Vec<ModelOption>> {
+        let url = endpoint(base_url).ok_or_else(|| anyhow::anyhow!("endereço inválido"))?;
+        let mut response = self.request(reqwest::Method::GET, base_url, &url, "models", Uuid::new_v4(), key).timeout(timeout).send().await?;
+        self.check_status(credential, response.status(), what)?;
+        let body = crate::mcp_client::read_body(&mut response, MAX_RESPONSE_BYTES).await.map_err(|e| match e {
+            crate::mcp_client::BodyError::TooLarge => anyhow::anyhow!("a lista de modelos passou de {} MB", MAX_RESPONSE_BYTES >> 20),
+            e => e.into(),
+        })?;
+        parse_models(&body)
+    }
+}
+
+/// Lê a resposta JSON de uma API de modelo, com teto de [`MAX_RESPONSE_BYTES`].
+pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(mut response: reqwest::Response) -> anyhow::Result<T> {
+    let body = crate::mcp_client::read_body(&mut response, MAX_RESPONSE_BYTES).await.map_err(|e| match e {
+        crate::mcp_client::BodyError::TooLarge => anyhow::anyhow!("a resposta da API passou de {} MB", MAX_RESPONSE_BYTES >> 20),
+        e => e.into(),
+    })?;
+    serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("a resposta da API não é JSON esperado"))
+}
+
+pub(crate) struct Narrator {
+    defaults: NarrationSettings,
+    api: ApiClient,
     /// Compartilhada com o resumo do diário, que usa esta chave quando não tem a dele para o mesmo host.
     keys: Arc<KeyStore>,
     slot: Semaphore,
@@ -314,14 +389,9 @@ pub(crate) struct Narrator {
 
 impl Narrator {
     pub(crate) fn from_env(credential_ttl: Duration, db: &Path) -> Self {
-        let builder = || Client::builder()
-            .user_agent(concat!("agent-vision/", env!("CARGO_PKG_VERSION")))
-            .redirect(reqwest::redirect::Policy::none());
         Self {
             defaults: NarrationSettings::from_env(),
-            local: builder().no_proxy().build().expect("cliente HTTP local do narrador"),
-            remote: builder().https_only(true).build().expect("cliente HTTP externo do narrador"),
-            credentials: Credentials::new(credential_ttl),
+            api: ApiClient::new(credential_ttl),
             keys: Arc::new(KeyStore::new(db, KEY_FILE)),
             slot: Semaphore::new(1),
         }
@@ -352,9 +422,7 @@ impl Narrator {
     async fn key(&self, credential: Option<&NarrationCredential>, url: &Url) -> anyhow::Result<Option<String>> {
         let Some(credential) = credential else { return Ok(None) };
         match credential.source() {
-            Some(source) => self.credentials.get(&source).await
-                .map(Some)
-                .map_err(|error| anyhow::anyhow!("credencial do narrador: {error}")),
+            Some(source) => self.api.credential(&source, "do narrador").await.map(Some),
             None => {
                 let stored = self.keys.load()?.ok_or_else(|| anyhow::anyhow!("nenhuma chave salva para o narrador"))?;
                 let host = url.host_str().unwrap_or_default();
@@ -368,40 +436,17 @@ impl Narrator {
     async fn request(&self, settings: &NarrationSettings, method: reqwest::Method, path: &str, session: Uuid) -> anyhow::Result<reqwest::RequestBuilder> {
         let url = endpoint(&settings.base_url).ok_or_else(|| anyhow::anyhow!("endereço inválido"))?;
         let key = self.key(settings.credential.as_ref(), &url).await?;
-        let target = format!("{}/{path}", settings.base_url);
-        let mut request = if is_loopback(&url) {
-            self.local.request(method, target)
-        } else {
-            self.remote.request(method, target).header("x-opencode-session", session.to_string())
-        };
-        if let Some(key) = key {
-            request = request.bearer_auth(key);
-        }
+        let request = self.api.request(method, &settings.base_url, &url, path, session, key);
         Ok(request.timeout(Duration::from_secs(settings.timeout_secs)))
-    }
-
-    /// Esquece o valor do comando quando a API recusa a chave.
-    fn check_status(&self, settings: &NarrationSettings, status: StatusCode) -> anyhow::Result<()> {
-        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-            && let Some(source) = settings.credential.as_ref().and_then(NarrationCredential::source)
-        {
-            self.credentials.invalidate(&source);
-        }
-        anyhow::ensure!(status.is_success(), "a API do narrador respondeu {status}");
-        Ok(())
     }
 
     /// Os modelos de chat que a API lista em `<base>/models`.
     async fn models(&self, settings: NarrationSettings) -> anyhow::Result<Vec<ModelOption>> {
         let settings = settings.validate()?;
-        let mut response = self.request(&settings, reqwest::Method::GET, "models", Uuid::new_v4()).await?.send().await?;
-        self.check_status(&settings, response.status())?;
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            body.extend_from_slice(&chunk);
-            anyhow::ensure!(body.len() <= MAX_MODELS_BYTES, "a lista de modelos passou de {} MB", MAX_MODELS_BYTES >> 20);
-        }
-        parse_models(&body)
+        let url = endpoint(&settings.base_url).ok_or_else(|| anyhow::anyhow!("endereço inválido"))?;
+        let key = self.key(settings.credential.as_ref(), &url).await?;
+        let timeout = Duration::from_secs(settings.timeout_secs);
+        self.api.models(&settings.base_url, settings.credential.as_ref(), key, timeout, "a API do narrador").await
     }
 
     async fn narrate(
@@ -457,8 +502,8 @@ impl Narrator {
         }
         let response = self.request(&settings, reqwest::Method::POST, "chat/completions", conversation.session).await?
             .json(&body).send().await?;
-        self.check_status(&settings, response.status())?;
-        let result: Completion = response.json().await?;
+        self.api.check_status(settings.credential.as_ref(), response.status(), "a API do narrador")?;
+        let result: Completion = read_json(response).await?;
         let content = result.choices.into_iter().next()
             .ok_or_else(|| anyhow::anyhow!("resposta do narrador sem alternativa"))?
             .message.content;
@@ -469,7 +514,8 @@ impl Narrator {
     }
 }
 
-pub(crate) const MAX_MODELS_BYTES: usize = 4 << 20;
+/// Teto da resposta de uma API de modelo (completion ou lista de modelos).
+pub(crate) const MAX_RESPONSE_BYTES: usize = 4 << 20;
 const MAX_MODELS: usize = 1000;
 
 /// Um modelo da lista da API.

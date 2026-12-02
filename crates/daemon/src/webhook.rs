@@ -3,19 +3,21 @@
 //!
 //! O seguidor ([`spawn`]) lê o feed durável de mudanças (`Manager::changes`) com um cursor guardado em
 //! `settings` ([`CURSOR_KEY`]): o que terminou com o daemon parado, ou enquanto o barramento estava
-//! atrasado, ainda é avisado. O barramento só acorda o seguidor; sem mensagem, ele relê o feed a cada
-//! poucos segundos. Regras:
+//! atrasado, ainda é avisado. O barramento só acorda o seguidor, e só com aviso de tarefa (`TaskUpdated`,
+//! `TaskDeleted`: os eventos da conversa não mudam o feed); sem aviso, ele relê o feed a cada poucos
+//! segundos. Banco só fora do runtime (`spawn_blocking`): cada página do feed é lida e decidida de uma vez,
+//! com a configuração lida uma vez por página. Regras:
 //!
 //! - Na primeira vez (sem cursor), começa no fim do feed: não reenvia o histórico.
 //! - Mudança com mais de [`MAX_AGE`] é descartada (o daemon ficou parado muito tempo).
 //! - Webhook desligado: o cursor anda do mesmo jeito, para que ligar depois não despeje o passado.
 //! - Falha de rede ou resposta 5xx: até 3 tentativas, com espera crescente; outra resposta fora de 2xx
 //!   não se repete. Um aviso segura os seguintes por no máximo [`DELIVERY_BUDGET`].
-//! - O cursor é gravado depois de cada mudança tratada.
+//! - O cursor é gravado depois de cada aviso mandado e no fim de cada página.
 
 use std::time::Duration;
 
-use av_core::{Manager, Task, TaskChange, TaskChangeKind, TaskStatus};
+use av_core::{Manager, ManagerError, Task, TaskChange, TaskChangeKind, TaskStatus};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -294,23 +296,47 @@ pub fn spawn(manager: Manager) {
     spawn_with(manager, Follow::default());
 }
 
+/// Uma página do feed já decidida: o `seq` de cada mudança e o aviso que ela merece.
+struct Page {
+    reset: bool,
+    next: u64,
+    changes: Vec<(u64, Option<(Event, Task)>)>,
+    settings: WebhookSettings,
+}
+
+/// Lê a página depois de `cursor` e decide os avisos, com a configuração lida uma vez. Bloqueia.
+fn read_page(manager: &Manager, cursor: u64, follow: &Follow) -> Result<Page, ManagerError> {
+    let page = manager.changes(cursor, 100)?;
+    let settings: WebhookSettings = manager.load_setting(KEY).unwrap_or_default();
+    let changes = page.changes.iter().map(|change| (change.seq, wanted(manager, change, &settings, follow))).collect();
+    Ok(Page { reset: page.reset, next: page.next, changes, settings })
+}
+
 pub(crate) fn spawn_with(manager: Manager, follow: Follow) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        use tokio::sync::broadcast::error::RecvError;
         let client = reqwest::Client::new();
         // Assina antes de ler o feed: nada que mude entre a leitura e a espera fica sem acordar o laço.
         let mut bus = manager.subscribe();
-        let saved: Option<u64> = manager.load_setting(CURSOR_KEY).unwrap_or_default();
-        let mut cursor = match saved {
-            Some(cursor) => cursor,
-            None => {
-                let end = manager.last_change_seq().unwrap_or(0);
-                save_cursor(&manager, end);
-                end
-            }
-        };
+        let start = crate::routes::blocking(&manager, |m| {
+            let saved: Option<u64> = m.load_setting(CURSOR_KEY).unwrap_or_default();
+            Ok(match saved {
+                Some(cursor) => cursor,
+                None => {
+                    let end = m.last_change_seq().unwrap_or(0);
+                    save_cursor(m, end);
+                    end
+                }
+            })
+        });
+        let mut cursor = start.await.unwrap_or(0);
         loop {
             loop {
-                let page = match manager.changes(cursor, 100) {
+                let page = {
+                    let follow = follow.clone();
+                    crate::routes::blocking(&manager, move |m| read_page(m, cursor, &follow)).await
+                };
+                let page = match page {
                     Ok(page) => page,
                     Err(e) => {
                         tracing::warn!("webhook: falha ao ler o feed de mudanças: {e}");
@@ -323,31 +349,56 @@ pub(crate) fn spawn_with(manager: Manager, follow: Follow) -> tokio::task::JoinH
                 if page.changes.is_empty() {
                     if page.next != cursor {
                         cursor = page.next;
-                        save_cursor(&manager, cursor);
+                        store_cursor(&manager, cursor).await;
                     }
                     break;
                 }
-                for change in page.changes {
-                    let settings: WebhookSettings = manager.load_setting(KEY).unwrap_or_default();
-                    if let Some((event, task)) = wanted(&manager, &change, &settings, &follow) {
-                        deliver(&client, &settings, event, &task, &follow).await;
+                let mut saved = true;
+                for (seq, wanted) in page.changes {
+                    cursor = seq;
+                    saved = false;
+                    if let Some((event, task)) = wanted {
+                        deliver(&client, &page.settings, event, &task, &follow).await;
+                        store_cursor(&manager, cursor).await;
+                        saved = true;
                     }
-                    cursor = change.seq;
-                    save_cursor(&manager, cursor);
+                }
+                if !saved {
+                    store_cursor(&manager, cursor).await;
                 }
             }
-            tokio::select! {
-                message = bus.recv() => match message {
-                    Ok(_) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => manager.note_bus_lag(missed),
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                },
-                _ = tokio::time::sleep(follow.poll) => {}
+            // Espera um aviso de tarefa ou o tempo de reler o feed.
+            let closed = tokio::select! {
+                closed = async {
+                    loop {
+                        match bus.recv().await {
+                            Ok(av_core::BusMessage::TaskUpdated(_) | av_core::BusMessage::TaskDeleted(_)) => return false,
+                            Ok(_) => {}
+                            Err(RecvError::Lagged(missed)) => {
+                                manager.note_bus_lag(missed);
+                                return false;
+                            }
+                            Err(RecvError::Closed) => return true,
+                        }
+                    }
+                } => closed,
+                _ = tokio::time::sleep(follow.poll) => false,
+            };
+            if closed {
+                break;
             }
             // Junta o que chegou de uma vez antes de reler o feed.
             while bus.try_recv().is_ok() {}
         }
     })
+}
+
+async fn store_cursor(manager: &Manager, cursor: u64) {
+    let _ = crate::routes::blocking(manager, move |m| {
+        save_cursor(m, cursor);
+        Ok(())
+    })
+    .await;
 }
 
 fn save_cursor(manager: &Manager, cursor: u64) {
@@ -357,10 +408,7 @@ fn save_cursor(manager: &Manager, cursor: u64) {
 }
 
 pub(crate) async fn get_settings(State(s): State<AppState>) -> Response {
-    match s.manager.load_setting::<WebhookSettings>(KEY) {
-        Ok(settings) => Json(settings).into_response(),
-        Err(e) => manager_error(e),
-    }
+    crate::routes::respond(crate::routes::blocking(&s.manager, |m| m.load_setting::<WebhookSettings>(KEY)).await)
 }
 
 pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Json<WebhookSettings>) -> Response {
@@ -368,7 +416,8 @@ pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Jso
         Ok(settings) => settings,
         Err(message) => return error(StatusCode::BAD_REQUEST, &message),
     };
-    match s.manager.save_setting(KEY, &settings) {
+    let saved = settings.clone();
+    match crate::routes::blocking(&s.manager, move |m| m.save_setting(KEY, &saved)).await {
         Ok(()) => Json(settings).into_response(),
         Err(e) => manager_error(e),
     }

@@ -120,16 +120,10 @@ async fn follow(url: &str) -> Result<(Vec<u8>, &'static str), String> {
         if !response.status().is_success() {
             return Err(format!("a origem da imagem respondeu {}", response.status().as_u16()));
         }
-        if response.content_length().is_some_and(|n| n > MAX_BYTES as u64) {
-            return Err("a imagem passa de 10 MB".into());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| format!("falha ao baixar a imagem: {}", e.without_url()))? {
-            if bytes.len() + chunk.len() > MAX_BYTES {
-                return Err("a imagem passa de 10 MB".into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = crate::mcp_client::read_body(&mut response, MAX_BYTES).await.map_err(|e| match e {
+            crate::mcp_client::BodyError::TooLarge => "a imagem passa de 10 MB".to_owned(),
+            crate::mcp_client::BodyError::Transport(e) => format!("falha ao baixar a imagem: {e}"),
+        })?;
         let kind = av_core::integrations::image_mime(&bytes).ok_or("a origem não respondeu uma imagem (pode exigir login)")?;
         return Ok((bytes, kind));
     }
