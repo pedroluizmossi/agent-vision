@@ -10,6 +10,9 @@
 //!   My Pi não tem: o `mcp.json` dele ganha (ou perde) só a entrada `agent-vision`, com backup do arquivo
 //!   anterior ao lado (`mcp.json.av-backup`) e gravação atômica.
 //! - **Ler o estado é só leitura** (`~/.claude.json`, `config.toml`, `mcp.json`).
+//! - **Uma entrada por conta do Claude Code** (`~/.claude`, `~/.claude-work`...): cada conta tem o próprio
+//!   `.claude.json`, skills e hooks. O `claude mcp` roda com o `CLAUDE_CONFIG_DIR` da conta, ou sem a
+//!   variável na pasta padrão (ver [`crate::sessions::claude_config_env`]).
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +29,10 @@ pub const SERVER_NAME: &str = "agent-vision";
 #[ts(export, export_to = "core.ts")]
 pub struct CliLink {
     pub agent: AgentKind,
+    /// A conta do Claude Code (`claude`, `claude-work`...), só quando há mais de uma: identifica a conta nos
+    /// pedidos e no nome mostrado. Sem ela, a principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// A CLI foi achada (no PATH do daemon, ou a pasta de configuração existe).
     pub available: bool,
     /// Já tem o servidor `agent-vision`.
@@ -47,8 +54,12 @@ pub struct CliLink {
 /// Onde ficam as configurações.
 #[derive(Debug, Clone)]
 pub struct Places {
-    /// `~/.claude.json` da conta principal.
+    /// O `.claude.json` da conta do Claude Code destes caminhos.
     pub claude_json: PathBuf,
+    /// O nome da conta (`claude`, `claude-work`...).
+    pub claude_account: String,
+    /// O `CLAUDE_CONFIG_DIR` com que o `claude mcp` roda; `None` tira a variável (pasta padrão).
+    pub claude_config_dir: Option<PathBuf>,
     pub codex_config: PathBuf,
     pub omp_mcp: PathBuf,
     pub claude_skills: PathBuf,
@@ -57,18 +68,23 @@ pub struct Places {
 }
 
 impl Places {
-    /// A partir do `HOME` e das pastas que o daemon usa.
-    pub fn new(home: &Path, claude_primary: Option<&Path>, codex_home: &Path, omp_home: &Path) -> Self {
+    /// A partir do `HOME`, da pasta da conta do Claude Code (`None` é a padrão) e das outras pastas.
+    pub fn new(home: &Path, claude_dir: Option<&Path>, codex_home: &Path, omp_home: &Path) -> Self {
+        let default = home.join(".claude");
+        let claude_dir = claude_dir.map_or_else(|| default.clone(), Path::to_path_buf);
         // Na pasta padrão (`~/.claude`), o arquivo fica no HOME; com `CLAUDE_CONFIG_DIR`, dentro da pasta.
-        let claude_json = match claude_primary {
-            Some(dir) if dir != home.join(".claude") => dir.join(".claude.json"),
-            _ => home.join(".claude.json"),
+        let claude_config_dir = (claude_dir != default).then(|| claude_dir.clone());
+        let claude_json = match &claude_config_dir {
+            Some(dir) => dir.join(".claude.json"),
+            None => home.join(".claude.json"),
         };
         Self {
             claude_json,
+            claude_account: crate::sessions::claude_account(&claude_dir),
+            claude_config_dir,
             codex_config: codex_home.join("config.toml"),
             omp_mcp: omp_home.join("mcp.json"),
-            claude_skills: claude_primary.map_or_else(|| home.join(".claude"), Path::to_path_buf).join("skills"),
+            claude_skills: claude_dir.join("skills"),
             codex_skills: codex_home.join("skills"),
             omp_skills: omp_home.join("skills"),
         }
@@ -99,9 +115,27 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-/// O estado das três CLIs. `programs` diz qual binário foi achado para cada uma.
-pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) -> Vec<CliLink> {
+/// O estado do Claude Code na conta de `places`.
+pub fn claude_status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) -> CliLink {
     let claude = read_json(&places.claude_json).map(|doc| doc["mcpServers"][SERVER_NAME].clone()).filter(|v| !v.is_null());
+    let skills = places.skills(AgentKind::ClaudeCode);
+    CliLink {
+        agent: AgentKind::ClaudeCode,
+        account: Some(places.claude_account.clone()),
+        available: programs(AgentKind::ClaudeCode).is_some(),
+        linked: claude.is_some(),
+        command: claude.as_ref().and_then(|v| describe(&v["command"], &v["args"])),
+        config: places.claude_json.display().to_string(),
+        command_found: found(claude.as_ref()),
+        skill: crate::cli_skill::state(skills),
+        skill_path: crate::cli_skill::file(skills).display().to_string(),
+        session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::ClaudeCode)),
+    }
+}
+
+/// O estado das três CLIs (o Claude Code na conta de `places`). `programs` diz qual binário foi achado
+/// para cada uma.
+pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) -> Vec<CliLink> {
     let codex = std::fs::read_to_string(&places.codex_config)
         .ok()
         .and_then(|text| text.parse::<toml::Table>().ok())
@@ -111,19 +145,10 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
     let skill = |agent| crate::cli_skill::state(places.skills(agent));
     let skill_path = |agent| crate::cli_skill::file(places.skills(agent)).display().to_string();
     vec![
-        CliLink {
-            agent: AgentKind::ClaudeCode,
-            available: programs(AgentKind::ClaudeCode).is_some(),
-            linked: claude.is_some(),
-            command: claude.as_ref().and_then(|v| describe(&v["command"], &v["args"])),
-            config: places.claude_json.display().to_string(),
-            command_found: found(claude.as_ref()),
-            skill: skill(AgentKind::ClaudeCode),
-            skill_path: skill_path(AgentKind::ClaudeCode),
-            session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::ClaudeCode)),
-        },
+        claude_status(places, programs),
         CliLink {
             agent: AgentKind::Codex,
+            account: None,
             available: programs(AgentKind::Codex).is_some(),
             linked: codex.is_some(),
             command: codex.as_ref().and_then(|v| {
@@ -138,6 +163,7 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
         },
         CliLink {
             agent: AgentKind::Omp,
+            account: None,
             available: programs(AgentKind::Omp).is_some() || places.omp_mcp.parent().is_some_and(Path::is_dir),
             linked: omp.is_some(),
             command: omp.as_ref().and_then(|v| describe(&v["command"], &v["args"])),
@@ -150,8 +176,16 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
     ]
 }
 
-fn run(program: &Path, args: &[&str]) -> anyhow::Result<()> {
-    let output = std::process::Command::new(program)
+/// Roda a CLI. No Claude Code, com a pasta da conta de `places`.
+fn run(agent: AgentKind, places: &Places, program: &Path, args: &[&str]) -> anyhow::Result<()> {
+    let mut command = std::process::Command::new(program);
+    if agent == AgentKind::ClaudeCode {
+        match &places.claude_config_dir {
+            Some(dir) => command.env("CLAUDE_CONFIG_DIR", dir),
+            None => command.env_remove("CLAUDE_CONFIG_DIR"),
+        };
+    }
+    let output = command
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
@@ -197,8 +231,8 @@ pub fn link(agent: AgentKind, places: &Places, program: Option<&Path>, av: &Path
             // Troca a entrada que existir (o `add` recusa nome repetido).
             let _ = unlink(agent, places, Some(program));
             match agent {
-                AgentKind::ClaudeCode => run(program, &["mcp", "add", "--scope", "user", SERVER_NAME, "--", &av, "mcp"]),
-                _ => run(program, &["mcp", "add", SERVER_NAME, "--", &av, "mcp"]),
+                AgentKind::ClaudeCode => run(agent, places, program, &["mcp", "add", "--scope", "user", SERVER_NAME, "--", &av, "mcp"]),
+                _ => run(agent, places, program, &["mcp", "add", SERVER_NAME, "--", &av, "mcp"]),
             }
         }
         AgentKind::Omp => edit_omp(&places.omp_mcp, |servers| {
@@ -213,8 +247,8 @@ pub fn unlink(agent: AgentKind, places: &Places, program: Option<&Path>) -> anyh
         AgentKind::ClaudeCode | AgentKind::Codex => {
             let program = program.ok_or_else(|| anyhow::anyhow!("`{}` não foi encontrado no PATH do daemon", agent.binary()))?;
             match agent {
-                AgentKind::ClaudeCode => run(program, &["mcp", "remove", "--scope", "user", SERVER_NAME]),
-                _ => run(program, &["mcp", "remove", SERVER_NAME]),
+                AgentKind::ClaudeCode => run(agent, places, program, &["mcp", "remove", "--scope", "user", SERVER_NAME]),
+                _ => run(agent, places, program, &["mcp", "remove", SERVER_NAME]),
             }
         }
         AgentKind::Omp => {
@@ -235,7 +269,8 @@ mod tests {
     fn fake_cli(dir: &Path, name: &str) -> PathBuf {
         let path = dir.join(name);
         let log = dir.join(format!("{name}.log"));
-        std::fs::write(&path, format!("#!/bin/sh\necho \"$@\" >> {}\n", log.display())).unwrap();
+        // Grava a pasta da conta antes dos argumentos: `-` quando a variável não chega.
+        std::fs::write(&path, format!("#!/bin/sh\necho \"${{CLAUDE_CONFIG_DIR:--}} $@\" >> {}\n", log.display())).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
@@ -246,6 +281,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let places = Places {
             claude_json: dir.path().join(".claude.json"),
+            claude_account: "claude".into(),
+            claude_config_dir: None,
             codex_config: dir.path().join("codex/config.toml"),
             omp_mcp: dir.path().join("omp/mcp.json"),
             claude_skills: dir.path().join("skills/claude"),
@@ -259,7 +296,7 @@ mod tests {
         link(AgentKind::Codex, &places, Some(&codex), av).unwrap();
         let claude_log = std::fs::read_to_string(dir.path().join("claude.log")).unwrap();
         assert!(claude_log.contains("mcp add --scope user agent-vision -- /usr/local/bin/av mcp"), "{claude_log}");
-        assert!(claude_log.starts_with("mcp remove"), "troca a entrada que existir");
+        assert!(claude_log.starts_with("- mcp remove"), "troca a entrada que existir, na pasta padrão: {claude_log}");
         assert!(std::fs::read_to_string(dir.path().join("codex.log")).unwrap().contains("mcp add agent-vision -- /usr/local/bin/av mcp"));
 
         std::fs::create_dir_all(dir.path().join("omp")).unwrap();
@@ -288,10 +325,35 @@ mod tests {
     #[test]
     fn arquivo_do_claude_conforme_a_pasta() {
         let home = Path::new("/home/u");
-        assert_eq!(Places::new(home, Some(&home.join(".claude")), home, home).claude_json, home.join(".claude.json"));
-        assert_eq!(
-            Places::new(home, Some(&home.join(".claude-work")), home, home).claude_json,
-            home.join(".claude-work/.claude.json")
-        );
+        let main = Places::new(home, Some(&home.join(".claude")), home, home);
+        assert_eq!(main.claude_json, home.join(".claude.json"));
+        assert_eq!((main.claude_account.as_str(), main.claude_config_dir), ("claude", None));
+        let work = Places::new(home, Some(&home.join(".claude-work")), home, home);
+        assert_eq!(work.claude_json, home.join(".claude-work/.claude.json"));
+        assert_eq!(work.claude_account, "claude-work");
+        assert_eq!(work.claude_config_dir.as_deref(), Some(home.join(".claude-work").as_path()));
+        assert_eq!(work.skills(AgentKind::ClaudeCode), home.join(".claude-work/skills"));
+    }
+
+    #[test]
+    fn liga_cada_conta_do_claude_na_propria_pasta() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let claude = fake_cli(home, "claude");
+        let av = Path::new("/usr/local/bin/av");
+        let work = Places::new(home, Some(&home.join(".claude-work")), &home.join("codex"), &home.join("omp"));
+        link(AgentKind::ClaudeCode, &work, Some(&claude), av).unwrap();
+        let log = std::fs::read_to_string(home.join("claude.log")).unwrap();
+        let expected = format!("{} mcp add --scope user agent-vision", home.join(".claude-work").display());
+        assert!(log.lines().all(|l| l.starts_with(&home.join(".claude-work").display().to_string())), "{log}");
+        assert!(log.contains(&expected), "{log}");
+
+        std::fs::create_dir_all(home.join(".claude-work")).unwrap();
+        std::fs::write(&work.claude_json, r#"{"mcpServers":{"agent-vision":{"command":"/usr/local/bin/av","args":["mcp"]}}}"#).unwrap();
+        let found = claude_status(&work, &|_| Some(PathBuf::from("/x")));
+        assert_eq!(found.account.as_deref(), Some("claude-work"));
+        assert!(found.linked);
+        let main = Places::new(home, None, &home.join("codex"), &home.join("omp"));
+        assert!(!claude_status(&main, &|_| None).linked, "a outra conta não fica ligada junto");
     }
 }

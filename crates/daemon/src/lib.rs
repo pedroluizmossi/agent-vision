@@ -837,7 +837,7 @@ mod tests {
             assert_eq!(send("start", &project).await.0, StatusCode::NO_CONTENT);
             let active = || call(&app, Method::GET, "/api/sessions/active", None);
             assert_eq!(active().await.1, json!([]));
-            manager.set_session_hooks(agent, Some((std::path::Path::new("/tmp/av"), DEFAULT_ADDR, &dir.path().join("db")))).unwrap();
+            manager.set_session_hooks(agent, None, Some((std::path::Path::new("/tmp/av"), DEFAULT_ADDR, &dir.path().join("db")))).unwrap();
             assert_eq!(send("start", &other).await.0, StatusCode::NO_CONTENT);
             assert_eq!(active().await.1, json!([]));
             assert_eq!(call_with(&app, Method::POST, "/api/sessions/hook", signal("start", &project), None).await.0,
@@ -869,7 +869,7 @@ mod tests {
                 assert_eq!(sessions[0]["phase"], phase);
                 assert_eq!(sessions[0]["background_subagents"], shown);
             }
-            manager.set_session_hooks(agent, None).unwrap();
+            manager.set_session_hooks(agent, None, None).unwrap();
             assert_eq!(active().await.1, json!([]));
         }
     }

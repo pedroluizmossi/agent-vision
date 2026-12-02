@@ -102,7 +102,7 @@ test("conexões: lista, liga a CLI e importa sem o segredo", async () => {
   await within(dialog).findByRole("button", { name: "Ligar Claude Code" });
   const result = await agent.act({ steps: [{ ref: "Ligar Claude Code", action: "press" }] });
   expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(link).toHaveBeenCalledWith("claude_code", true));
+  await waitFor(() => expect(link).toHaveBeenCalledWith("claude_code", true, undefined));
   expect(await within(dialog).findByRole("button", { name: "Desligar Claude Code" })).toBeTruthy();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar das CLIs" }));
@@ -339,12 +339,12 @@ test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", as
   expect((await within(dialog).findByText("sem permissão na pasta")).getAttribute("role")).toBe("alert");
   fireEvent.click(first.getByRole("button", { name: "Atualizar skill no Claude Code" }));
   expect(await first.findByRole("button", { name: "Tirar skill do Claude Code" })).toBeTruthy();
-  expect(update).toHaveBeenLastCalledWith("claude_code", true);
+  expect(update).toHaveBeenLastCalledWith("claude_code", true, undefined);
   {
     const result = await agent.act({ steps: [{ ref: "Corrigir Claude Code", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  await waitFor(() => expect(relink).toHaveBeenCalledWith("claude_code", true));
+  await waitFor(() => expect(relink).toHaveBeenCalledWith("claude_code", true, undefined));
 });
 
 test("os eventos de sessão são habilitados por CLI", async () => {
@@ -358,7 +358,31 @@ test("os eventos de sessão são habilitados por CLI", async () => {
   await within(dialog).findByRole("button", { name: "Ativar eventos de sessão do Oh My Pi" });
   const result = await agent.act({ steps: [{ ref: "Ativar eventos de sessão do Oh My Pi", action: "press" }] });
   expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(setHooks).toHaveBeenCalledWith("omp", true));
+  await waitFor(() => expect(setHooks).toHaveBeenCalledWith("omp", true, undefined));
   expect(await within(dialog).findByRole("button", { name: "Desativar eventos de sessão do Oh My Pi" })).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Ativar eventos de sessão do Codex" })).toBeTruthy();
+});
+
+test("cada conta do Claude Code aparece à parte e liga na própria conta", async () => {
+  setupDaemon();
+  const [claude, codex, omp] = links.clis;
+  const main = { ...claude, account: "claude", linked: true, command: "/usr/local/bin/av mcp", skill: "current" as const, session_hooks: true };
+  const work = { ...claude, account: "claude-work", config: "/home/u/.claude-work/.claude.json", session_hooks: false };
+  const state: CliLinks = { ...links, clis: [main, work, codex, omp] };
+  vi.spyOn(api, "cliLinks").mockResolvedValue(state);
+  const link = vi.spyOn(api, "setCliLink").mockResolvedValue({ ...state, clis: [main, { ...work, linked: true }, codex, omp] });
+  const setHooks = vi.spyOn(api, "setCliSessionHooks").mockResolvedValue(state);
+  const dialog = await openSection("Conexões");
+
+  // Com mais de uma conta, o daemon manda o nome de cada uma, também o da principal.
+  const first = within(await within(dialog).findByRole("listitem", { name: "Claude Code (claude)" }));
+  expect(first.getByRole("button", { name: "Desligar Claude Code (claude)" })).toBeTruthy();
+  const second = within(within(dialog).getByRole("listitem", { name: "Claude Code (claude-work)" }));
+  fireEvent.click(second.getByRole("button", { name: "Ativar eventos de sessão do Claude Code (claude-work)" }));
+  await waitFor(() => expect(setHooks).toHaveBeenCalledWith("claude_code", true, "claude-work"));
+  const result = await agent.act({ steps: [{ ref: "Ligar Claude Code (claude-work)", action: "press" }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(link).toHaveBeenCalledWith("claude_code", true, "claude-work"));
+  expect(await second.findByRole("button", { name: "Desligar Claude Code (claude-work)" })).toBeTruthy();
+  expect(first.getByRole("button", { name: "Desligar Claude Code (claude)" })).toBeTruthy();
 });

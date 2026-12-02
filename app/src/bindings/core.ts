@@ -268,6 +268,11 @@ export type ClaudeFolder = { path: string, label?: string | null, };
  */
 export type CliLink = { agent: AgentKind, 
 /**
+ * A conta do Claude Code (`claude`, `claude-work`...), só quando há mais de uma: identifica a conta nos
+ * pedidos e no nome mostrado. Sem ela, a principal.
+ */
+account?: string | null, 
+/**
  * A CLI foi achada (no PATH do daemon, ou a pasta de configuração existe).
  */
 available: boolean, 

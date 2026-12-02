@@ -529,7 +529,12 @@ export interface ConnectionUsage {
   running: string[];
 }
 
-/** `GET /hub/clis`: o `av` que as CLIs abrem e o estado de cada uma. */
+/** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
+function accountQuery(account?: string | null) {
+  return account ? `?account=${encodeURIComponent(account)}` : "";
+}
+
+/** `GET /hub/clis`: o `av` que as CLIs abrem e o estado de cada uma (o Claude Code uma vez por conta). */
 export interface CliLinks {
   av: string | null;
   clis: CliLink[];
@@ -1334,13 +1339,14 @@ export const api = {
   importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
     request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
-  setCliSessionHooks: (agent: AgentKind, on: boolean) =>
-    request<CliLinks>(`/hub/clis/${agent}/hooks`, { method: on ? "POST" : "DELETE" }),
-  setCliLink: (agent: AgentKind, on: boolean) =>
-    request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),
+  /** `account` é a conta do Claude Code (`CliLink.account`); sem ela, a principal. */
+  setCliSessionHooks: (agent: AgentKind, on: boolean, account?: string | null) =>
+    request<CliLinks>(`/hub/clis/${agent}/hooks${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
+  setCliLink: (agent: AgentKind, on: boolean, account?: string | null) =>
+    request<CliLinks>(`/hub/clis/${agent}${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** Instala, atualiza ou tira a skill do agent-vision na CLI, sem mexer no MCP. */
-  setCliSkill: (agent: AgentKind, on: boolean) =>
-    request<CliLinks>(`/hub/clis/${agent}/skill`, { method: on ? "POST" : "DELETE" }),
+  setCliSkill: (agent: AgentKind, on: boolean, account?: string | null) =>
+    request<CliLinks>(`/hub/clis/${agent}/skill${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
   plugins: () => request<PluginInfo[]>("/plugins"),

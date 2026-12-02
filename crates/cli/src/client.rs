@@ -568,16 +568,16 @@ impl Client {
         self.get("/hub/clis").await
     }
 
-    /// Liga (`on`) ou desliga a CLI do agent ao agent-vision.
-    pub async fn set_cli_link(&self, agent: av_core::AgentKind, on: bool) -> anyhow::Result<serde_json::Value> {
-        let url = format!("{}/hub/clis/{}", self.base, agent.as_str());
+    /// Liga (`on`) ou desliga a CLI do agent ao agent-vision; `account` é a conta do Claude Code.
+    pub async fn set_cli_link(&self, agent: av_core::AgentKind, account: Option<&str>, on: bool) -> anyhow::Result<serde_json::Value> {
+        let url = format!("{}/hub/clis/{}{}", self.base, agent.as_str(), account_query(account));
         let req = if on { self.http().post(url) } else { self.http().delete(url) };
         let resp = req.send().await.map_err(|e| self.connect_error(e))?;
         decode(resp).await
     }
 
-    pub async fn install_cli_skill(&self, agent: av_core::AgentKind) -> anyhow::Result<serde_json::Value> {
-        let url = format!("{}/hub/clis/{}/skill", self.base, agent.as_str());
+    pub async fn install_cli_skill(&self, agent: av_core::AgentKind, account: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        let url = format!("{}/hub/clis/{}/skill{}", self.base, agent.as_str(), account_query(account));
         decode(self.http().post(url).send().await.map_err(|e| self.connect_error(e))?).await
     }
 
@@ -769,6 +769,11 @@ async fn decode<T: DeserializeOwned>(resp: Response) -> anyhow::Result<T> {
 }
 
 /// Codifica um valor para a query string (tudo fora de `A-Z a-z 0-9 - _ . ~` vira `%XX`).
+/// `?account=<conta>` das rotas das CLIs, ou nada.
+fn account_query(account: Option<&str>) -> String {
+    account.map(|a| format!("?account={}", encode(a))).unwrap_or_default()
+}
+
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {

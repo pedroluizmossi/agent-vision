@@ -70,11 +70,18 @@ impl Manager {
         Ok(self.inner.store.session_answered_at(key.agent, &key.id)?)
     }
 
-    /// Instala ou tira os hooks da CLI e devolve o estado lido da configuração.
-    pub fn set_session_hooks(&self, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> Result<Vec<crate::cli_link::CliLink>> {
+    /// Instala ou tira os hooks da CLI (na conta `account` do Claude Code) e devolve o estado lido da
+    /// configuração.
+    pub fn set_session_hooks(
+        &self,
+        agent: AgentKind,
+        account: Option<&str>,
+        target: Option<(&Path, &str, &Path)>,
+    ) -> Result<Vec<crate::cli_link::CliLink>> {
         let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
-        cli_hooks::set(&self.link_places()?, agent, target).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
-        let changed = if target.is_none() {
+        cli_hooks::set(&self.link_places(agent, account)?, agent, target).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
+        // Sem hooks em conta nenhuma, as observações da CLI deixam de valer.
+        let changed = if target.is_none() && !self.session_hooks_installed(agent)? {
             let changed = lifecycle.keys().filter(|key| key.agent == agent).cloned().collect::<Vec<_>>();
             for key in &changed {
                 lifecycle.remove(key);
@@ -88,6 +95,14 @@ impl Manager {
             self.publish(BusMessage::SessionsChanged(changed));
         }
         self.cli_links()
+    }
+
+    /// Os hooks da CLI estão em alguma conta (o sinal não diz de qual conta do Claude Code veio). Roda a cada
+    /// sinal: para na primeira conta com hooks, e as outras CLIs têm um arquivo só.
+    fn session_hooks_installed(&self, agent: AgentKind) -> Result<bool> {
+        let all = self.all_link_places()?;
+        let accounts = if agent == AgentKind::ClaudeCode { &all[..] } else { &all[..1] };
+        Ok(accounts.iter().any(|places| cli_hooks::installed(places, agent)))
     }
 
     /// Atualiza só o estado transitório. Nenhum conteúdo da sessão vem do hook.
@@ -107,7 +122,7 @@ impl Manager {
         let key = SessionRef { agent, id: session_id, root: None };
         let now = Utc::now();
         let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
-        if !cli_hooks::installed(&self.link_places()?, agent) {
+        if !self.session_hooks_installed(agent)? {
             return Ok(());
         }
         lifecycle.retain(|key, entry| !self.signal_expired(key, entry, now));
