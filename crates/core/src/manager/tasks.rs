@@ -402,6 +402,8 @@ impl Manager {
             return Ok(None);
         }
         task.finished_at = Some(Utc::now());
+        // Cancelada, ninguém mais responde à pergunta.
+        task.asking = false;
         let seq = self.inner.store.last_seq(id)? + 1;
         self.close_locked(&mut task, TaskStatus::Cancelled, Some(seq));
         Ok(Some(task))
@@ -693,6 +695,7 @@ impl Manager {
             meter: None,
             interrupted: false,
             failure: None,
+            asking: false,
             waiting: None,
             pinned: false,
             notes: String::new(),

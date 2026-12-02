@@ -7,6 +7,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn subtarefa_aprende_a_perguntar_pelo_prompt_de_sistema_nas_tres_clis() {
+        let sub = |s: &TaskSpec| Turn { subtask: true, ..Turn::first(s) };
+        let mut no_role = spec(AgentKind::ClaudeCode);
+        no_role.role = None;
+        let claude = build_invocation(&no_role, "claude".into(), &sub(&no_role)).args;
+        let system = &claude[claude.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
+        assert!(system.contains("\"Pergunta:\"") && system.contains("notify_parent"), "{system}");
+        assert!(!build_invocation(&no_role, "claude".into(), &Turn::first(&no_role)).args.contains(&"--append-system-prompt".to_string()));
+
+        let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &sub(&spec(AgentKind::Omp))).args;
+        assert!(omp.iter().any(|a| a.starts_with("--append-system-prompt=") && a.contains(SUBTASK_GUIDE)));
+        // O Codex leva a orientação no primeiro turno, antes do prompt.
+        let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &sub(&spec(AgentKind::Codex)));
+        assert!(codex.stdin.contains(SUBTASK_GUIDE) && codex.stdin.ends_with("--faça algo"), "{}", codex.stdin);
+    }
+
+    #[test]
     fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
         let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()),
             token: "segredo".into(), delegate: true };
@@ -94,6 +111,8 @@ mod tests {
         let config: Value = serde_json::from_str(config).unwrap();
         assert_eq!(config["mcpServers"]["agent_vision"]["url"], orchestration.url);
         assert_eq!(config["mcpServers"]["agent_vision"]["headers"]["Authorization"], "Bearer ${AV_MCP_TOKEN}");
+        // Sem prazo próprio, o Claude Code corta o `wait` em ~60 s.
+        assert_eq!(config["mcpServers"]["agent_vision"]["timeout"], 600_000);
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
 
         // Só leitura com MCP (code-index): `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
@@ -187,6 +206,7 @@ mod tests {
             attachments: vec![],
             deliveries: Vec::new(),
             code_mode: false,
+            subtask: false,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -433,6 +453,7 @@ mod token_tests {
             ],
             deliveries: Vec::new(),
             code_mode: false,
+            subtask: false,
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);

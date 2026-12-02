@@ -151,6 +151,8 @@ impl Manager {
         task.exit_code = None;
         task.failure = None;
         task.waiting = None;
+        // A pergunta era do turno anterior; este pode ser a resposta.
+        task.asking = false;
         let opened = std::mem::take(&mut mark.pending);
         let (tx, cancel) = oneshot::channel();
         self.inner.running.lock().unwrap().insert(id, tx);
@@ -321,6 +323,8 @@ impl Manager {
         task.finished_at = Some(Utc::now());
         task.exit_code = exit_code;
         let status = if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed };
+        // O `summary` só muda quando o terminal escreveu: a pergunta é a do texto deste turno.
+        task.asking = !cancelled && mark.last_text.as_deref().is_some_and(crate::model::asks_question);
         self.close_turn(&mut task, status, None);
         if self.stopping() { return; }
         // Olhar a tarefa no terminal não pede outra revisão automática.

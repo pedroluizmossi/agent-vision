@@ -315,6 +315,13 @@ const chatColor = (key: string) => ({ "--chat": participantColor(key) }) as CSSP
  * deste agent à direita e as dos outros à esquerda. Mensagens seguidas do mesmo remetente para o
  * mesmo destino ficam juntas, sem repetir o cabeçalho.
  */
+/** O papel da mensagem entre tarefas do av: instrução, pergunta ou aviso (ADR 0026). */
+function MessageTagChip({ tag }: { tag: NonNullable<AgentMessage["tag"]> }) {
+  const { t } = useTranslation();
+  const tone = tag === "question" ? "text-waiting border-waiting/40" : tag === "urgent_notice" ? "text-failed border-failed/40" : "text-muted-fg border-line";
+  return <Tag className={tone}>{t(`comms.tag.${tag}`)}</Tag>;
+}
+
 function ChatThread({ messages, names }: { messages: AgentMessage[]; names: Names }) {
   const short = useMemo(() => participantNames(messages), [messages]);
   return (
@@ -411,8 +418,9 @@ function MessageItem({ message, names, short, continued }: {
             message.status === "failed" && "border-failed/60",
           )}
         >
-          {(message.handback || message.confidence !== "exact") && (
+          {(message.handback || message.tag || message.confidence !== "exact") && (
             <div className="flex flex-wrap items-center gap-1.5">
+              {message.tag && <MessageTagChip tag={message.tag} />}
               {message.handback && (
                 <Tag className="text-completed border-completed/40" title={t("comms.handbackHint")}>
                   <FileCheckIcon aria-hidden className="size-3" /> {t("comms.handback")}

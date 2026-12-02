@@ -101,6 +101,8 @@ pub struct Turn {
     pub deliveries: Vec<crate::model::DeliveryItem>,
     /// A sessão retomada é do Code Mode do Claude Code, que recusa continuá-la com ele desligado.
     pub code_mode: bool,
+    /// A tarefa foi delegada por outra, que recebe a resposta final: o prompt de sistema ensina a perguntar.
+    pub subtask: bool,
 }
 
 impl Turn {
@@ -113,6 +115,7 @@ impl Turn {
             attachments: Vec::new(),
             deliveries: Vec::new(),
             code_mode: false,
+            subtask: false,
         }
     }
 
@@ -286,16 +289,25 @@ fn str_field(v: &Value) -> Option<String> {
 }
 
 /// Texto de sistema da tarefa: a função e, quando ela vem de um preset, as instruções dele.
-fn persona(spec: &TaskSpec) -> Option<String> {
+fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     let role = non_empty(&spec.role).map(|role| {
         format!(
             "Você foi delegado pelo orquestrador agent-vision para atuar com a função: {role}. \
              Concentre-se nessa função."
         )
     });
-    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).collect();
+    let subtask = turn.subtask.then_some(SUBTASK_GUIDE);
+    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(subtask).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
+
+/// O que toda subtarefa sabe: quem lê a resposta final é a tarefa que a delegou, e como perguntar a ela. Fica
+/// igual em todo turno da tarefa (o prompt de sistema faz parte do cache do modelo).
+pub(crate) const SUBTASK_GUIDE: &str = "Outra tarefa do agent-vision delegou este trabalho a você e recebe a sua \
+resposta final. Se uma dúvida bloquear o trabalho e você não puder decidir com segurança, não chute: encerre o turno \
+com a pergunta no começo da resposta, começando por \"Pergunta:\". Quem delegou responde, e você continua esta mesma \
+conversa. O que dá para decidir sozinho, decida e conte na resposta final. Se tiver a ferramenta `notify_parent` do \
+agent-vision, use-a para avisar algo sem parar o trabalho.";
 
 /// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
 pub(crate) fn limit_window(name: &str) -> String {

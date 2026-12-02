@@ -115,7 +115,7 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
 
     // O Codex não tem opção de texto de sistema: a função e as instruções abrem o primeiro prompt.
     let prompt = turn.prompt_with_paths(true);
-    let stdin = match (persona(spec), &turn.resume) {
+    let stdin = match (persona(spec, turn), &turn.resume) {
         (Some(persona), None) => format!("{persona}\n\n{prompt}"),
         _ => prompt,
     };

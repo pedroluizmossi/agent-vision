@@ -719,6 +719,10 @@ pub struct Task {
     /// Causa provável da falha, lida nas mensagens de erro da CLI (para sugerir o que fazer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<FailureKind>,
+    /// O turno terminou bem com uma pergunta ([`asks_question`]), que é o `summary`: o trabalho não acabou.
+    /// Gravada no fim do turno que rodou a CLI e limpa no começo do próximo (ADR 0026).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
     /// Por que uma tarefa na fila ainda não começou. Some quando ela começa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitReason>,
@@ -774,6 +778,14 @@ pub struct TerminalOrigin {
     /// O nome que a CLI deu de si (`kiro-cli`, `gemini-cli`...): só informação, não identidade.
     pub client: String,
     pub project: Uuid,
+}
+
+/// O agent encerrou o turno com uma pergunta: a resposta começa por "Pergunta:" (ou "Question:"), mesmo em
+/// negrito ou como título. É a convenção que o prompt de sistema da subtarefa ensina (`adapters::SUBTASK_GUIDE`).
+pub fn asks_question(text: &str) -> bool {
+    let start = text.trim_start().trim_start_matches(['#', '>', '*', '_', ' ']);
+    let head: String = start.chars().take(9).collect::<String>().to_lowercase();
+    head.starts_with("pergunta:") || head.starts_with("question:")
 }
 
 impl Task {
@@ -1279,6 +1291,9 @@ pub enum BusMessage {
     /// só o que mudou agora; o cliente relê o estado da vigia e as listas dos projetos citados. O daemon só
     /// repassa a quem lê work items.
     WorkWatchChanged { changes: Vec<crate::work_watch::WorkItemChange> },
+    /// Uma subtarefa avisou quem a delegou (`notify_parent`). Só os ids: o cliente relê os avisos das duas
+    /// (`GET /api/tasks/{id}/notes`).
+    TaskNote { parent: Uuid, child: Uuid },
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
@@ -1420,6 +1435,22 @@ impl DeliveryReason {
             Self::Other => "other",
         }
     }
+}
+
+/// Aviso de uma subtarefa para quem a delegou (`notify_parent`, ADR 0026).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskNote {
+    pub id: Uuid,
+    /// Quem recebe: a tarefa que delegou.
+    pub parent: Uuid,
+    /// Quem mandou.
+    pub child: Uuid,
+    pub text: String,
+    pub urgent: bool,
+    pub created_at: DateTime<Utc>,
+    /// Quando o pai viu o aviso (`wait` ou turno de entrega). `None`: ainda não viu.
+    pub read_at: Option<DateTime<Utc>>,
 }
 
 /// O resultado de uma invocação de subtarefa (`delegate` ou `send`), a caminho de quem a invocou.
@@ -1996,6 +2027,16 @@ pub struct ClaudeAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pergunta_no_comeco_da_resposta_mesmo_com_marcas() {
+        for text in ["Pergunta: qual porta?", "**Pergunta:** qual porta?", "## pergunta: qual porta?", "\n> Question: which port?"] {
+            assert!(asks_question(text), "{text}");
+        }
+        for text in ["Feito. Pergunta: vale?", "Perguntas frequentes", "", "Pergunta"] {
+            assert!(!asks_question(text), "{text}");
+        }
+    }
 
     #[test]
     fn predicados_do_estado() {

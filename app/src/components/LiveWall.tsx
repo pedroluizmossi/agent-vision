@@ -41,6 +41,7 @@ import { TaskWorkChip } from "./WorkTrail";
 import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
 import { waitText } from "./WaitReason";
 import { StallBadge } from "./StallBadge";
+import { QuestionBadge } from "./QuestionBadge";
 
 /** Uma subtarefa que terminou segue na faixa da tarefa mãe por este tempo. */
 const SUBTASK_LINGER_MS = 5 * 60_000;
@@ -756,6 +757,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
         <SourceBadge />
         <StatusBadge status={task.status} />
         <StallBadge task={task} />
+        <QuestionBadge task={task} />
         <FocusButton name={taskTitle(task)} focused={focused} onFocus={onFocus} />
         <TaskWorkChip task={task} className="basis-full" />
       </div>

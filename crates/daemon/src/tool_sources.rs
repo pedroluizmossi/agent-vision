@@ -414,6 +414,50 @@ impl ToolSource for ReviewSource {
     }
 }
 
+// ------------------------------------------------------------------ subtarefa
+
+/// A ferramenta `notify_parent`, para a tarefa delegada por outra (`Manager::uses_parent_tools`).
+pub(crate) struct ParentSource {
+    pub manager: Manager,
+    pub task: Uuid,
+}
+
+impl ToolSource for ParentSource {
+    fn id(&self) -> String {
+        "parent".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let tool = &av_core::orchestration::NOTIFY_PARENT;
+            Ok(SourceCatalog {
+                tools: vec![json!({
+                    "name": tool.name,
+                    "description": tool.doc,
+                    "inputSchema": av_core::orchestration::input_schema(tool),
+                })],
+                instructions: Some(av_core::orchestration::PARENT_INSTRUCTIONS.to_owned()),
+                ..Default::default()
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            if tool != av_core::orchestration::NOTIFY_PARENT.name {
+                return Err(format!("ferramenta desconhecida: {tool}"));
+            }
+            let outcome = av_core::orchestration::notify_parent(&self.manager, self.task, arguments).await;
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // --------------------------------------------------------------- code-index
 
 /// As ferramentas do MCP do code-index, sem prefixo.

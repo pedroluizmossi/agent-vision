@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 import { useTaskActivity, useTaskReview } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import { StallBadge } from "@/components/StallBadge";
+import { QuestionBadge } from "@/components/QuestionBadge";
 import { WaitReason } from "@/components/WaitReason";
 
 const ACTIVITY_ICON = { tool: WrenchIcon, thinking: BrainIcon, message: MessageSquareIcon } as const;
@@ -31,6 +32,7 @@ export function RowNow({ task }: { task: Task }) {
         </p>
       )}
       <StallBadge task={task} />
+      <QuestionBadge task={task} />
       {task.status === "failed" && task.failure && (
         <span className="text-failed truncate">{t(`failure.${task.failure}.title`)}</span>
       )}

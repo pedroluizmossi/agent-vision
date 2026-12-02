@@ -17,6 +17,8 @@ use crate::store::{UNSETTLED, off_runtime, work as db};
 use crate::work::{ExternalWork, PromptLang, WorkAction, WorkBlock, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
 
 const MAX_WORK_DESCENDANTS: usize = 100;
+/// A pergunta vira a nota do item, cortada para caber nos 4096 bytes de uma nota.
+const WORK_NOTE_CHARS: usize = 1_000;
 /// Tetos em bytes, também do que vem da fonte ao trazer um item ([`Manager::import_work_item`]).
 const MAX_TITLE: usize = 512;
 const MAX_DESCRIPTION: usize = 32_768;
@@ -641,6 +643,21 @@ impl Manager {
             let Some(mut item) = db::get(conn, id)? else { return Ok(false); };
             // Com entregas em aberto o trabalho não acabou: a declaração espera a tarefa assentar.
             if !status.is_settled() { return Ok(false); }
+            // Terminou perguntando: o item espera a resposta, como num `update_work_item` com `waiting`, e a
+            // declaração fica para o turno que responder.
+            if let Some(question) = task.summary.as_deref().filter(|_| task.asking)
+                && item.execution_id == Some(task.id)
+                && matches!(item.status, WorkStatus::Open | WorkStatus::InProgress | WorkStatus::Waiting)
+            {
+                let note: String = question.chars().take(WORK_NOTE_CHARS).collect();
+                let previous = item.revision;
+                item.note = Some(note);
+                item.status = WorkStatus::Waiting;
+                item.revision += 1;
+                db::save(conn, &item)?;
+                db::carry_declaration(conn, task, previous, None)?;
+                return Ok(false);
+            }
             let evidence = db::take_declaration(conn, task, item.revision)?;
             if item.execution_id != Some(task.id) || !status.succeeded() { return Ok(false); }
             if item.kind != WorkKind::Task {

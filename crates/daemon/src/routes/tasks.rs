@@ -42,6 +42,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/start-now", post(start_now))
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/deliveries", get(task_deliveries))
+        .route("/api/tasks/{id}/notes", get(task_notes))
         .route("/api/tasks/{id}/deliveries/retry", post(retry_deliveries))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
@@ -605,6 +606,10 @@ async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResu
 
 async fn task_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.deliveries(id)).await)
+}
+
+async fn task_notes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.task_notes(id)).await)
 }
 
 async fn retry_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

@@ -945,6 +945,7 @@ mod tests {
             meter: None,
             interrupted: false,
             failure: None,
+            asking: false,
             waiting: None,
             pinned: false,
             notes: String::new(),

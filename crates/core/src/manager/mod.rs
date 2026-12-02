@@ -204,6 +204,8 @@ struct Inner {
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
     activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
     force_wake: tokio::sync::Notify,
+    /// Avisa os `wait` de que chegou uma nota urgente (`notify_parent`).
+    urgent_notes: tokio::sync::Notify,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
     /// Onde ficam as worktrees das tarefas.
@@ -560,6 +562,7 @@ impl Manager {
                 forced: Mutex::new(Default::default()),
                 activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
+                urgent_notes: tokio::sync::Notify::new(),
                 binaries,
                 skills_dir: std::sync::RwLock::new(
                     std::env::var_os("AV_SKILLS_DIR")

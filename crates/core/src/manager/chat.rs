@@ -73,8 +73,8 @@ pub(super) enum TurnOrigin {
     Invoked(Uuid),
     /// Uma sessão do terminal, por `send`.
     Terminal,
-    /// O daemon, com o resultado de subtarefas.
-    Deliveries(Vec<crate::model::DeliveryItem>),
+    /// O daemon, com o resultado de subtarefas e os avisos que vão de carona.
+    Deliveries(Vec<crate::model::DeliveryItem>, Vec<Uuid>),
 }
 
 impl Manager {
@@ -371,17 +371,21 @@ impl Manager {
             budget_usd: None,
             attachments: options.attachments,
             deliveries: match &origin {
-                TurnOrigin::Deliveries(items) => items.clone(),
+                TurnOrigin::Deliveries(items, _) => items.clone(),
                 _ => Vec::new(),
             },
             // Quem abre a CLI confere na sessão (`Runner::execute`).
             code_mode: false,
+            // `Manager::start` marca, como faz com as ferramentas.
+            subtask: false,
         };
         let start = match origin {
             TurnOrigin::User => TurnStart::default(),
             TurnOrigin::Invoked(parent) => TurnStart { invoked_by: Some(parent), gated: true, ..TurnStart::default() },
             TurnOrigin::Terminal => TurnStart { gated: true, ..TurnStart::default() },
-            TurnOrigin::Deliveries(items) => TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), ..TurnStart::default() },
+            TurnOrigin::Deliveries(items, notes) => {
+                TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), notes, ..TurnStart::default() }
+            }
         };
         Ok(self.start(task, program, turn, seq, start)?)
     }
