@@ -98,8 +98,10 @@ Classes `text-<estado>` e `bg-<estado>`. O `StatusBadge` é o jeito padrão de m
 `size-2 rounded-pill` + texto `text-xs font-medium` na cor do estado; a bolinha de `running` pulsa
 (`animate-pulse motion-reduce:animate-none`).
 
-Não use essas cores para outra coisa. Um gráfico de projetos usa as séries (`data-series="1..6"` +
-`bg-series`), com matizes escolhidos longe dos estados; a 6ª é "outros".
+Não use essas cores para outra coisa. Num gráfico, a cor de uma série vem de quem ela é, nunca da posição no
+ranking (`seriesColors` em `lib/usage.ts`, posta em `--series` e pintada com `bg-series`): um agent ou modelo usa a
+cor da marca (tons diferentes para modelos da mesma marca), um projeto usa a cor dele (`lib/project-color.ts`,
+sempre longe dos matizes de estado, a mesma do selo do tema Metrô) e "outros" fica neutro.
 
 ### Marcas dos agents e provedores
 

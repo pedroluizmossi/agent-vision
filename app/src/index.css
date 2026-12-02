@@ -83,14 +83,6 @@
   --kind-impediment: light-dark(oklch(0.52 0.2 355), oklch(0.73 0.16 355));
   --kind-other: var(--ui-muted-foreground);
   --kind: var(--kind-other);
-  /* Matizes longe das cores de estado (running 250, completed 155, failed 25), para um projeto
-     no gráfico não parecer um estado. */
-  --series-1: light-dark(oklch(0.55 0.15 290), oklch(0.74 0.12 290));
-  --series-2: light-dark(oklch(0.58 0.14 120), oklch(0.76 0.12 120));
-  --series-3: light-dark(oklch(0.6 0.15 60), oklch(0.8 0.13 70));
-  --series-4: light-dark(oklch(0.55 0.18 340), oklch(0.75 0.13 340));
-  --series-5: light-dark(oklch(0.55 0.14 200), oklch(0.76 0.11 200));
-  --series-6: var(--ui-muted-foreground);
 
   /* Nomes antigos, mantidos para quem ainda usa text-claude/text-codex. */
   --claude: var(--brand-anthropic);
@@ -958,13 +950,7 @@ pre code {
   box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.35);
 }
 
-/* Séries de gráficos: `data-series` escolhe a cor, `bg-series` pinta. A 6ª é "outros". */
-[data-series="1"] { --series: var(--series-1); }
-[data-series="2"] { --series: var(--series-2); }
-[data-series="3"] { --series: var(--series-3); }
-[data-series="4"] { --series: var(--series-4); }
-[data-series="5"] { --series: var(--series-5); }
-[data-series="6"] { --series: var(--series-6); }
+/* Séries de gráficos: `--series` (posto no elemento, ver `seriesColors` em `lib/usage.ts`) é a cor, `bg-series` pinta. */
 @utility bg-series { background-color: var(--series); }
 
 /* Larguras dos modais (DialogContent/AlertDialogContent), ver "Modais" no DESIGN.md. O ui-sdk já dá a
