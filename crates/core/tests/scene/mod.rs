@@ -47,7 +47,9 @@ while [ -f "$ctl/mudo-$name" ]; do sleep 0.01; done
 echo '{"type":"system","subtype":"init","session_id":"sessao-'$$'","model":"fake"}'
 while [ ! -f "$ctl/go-$name" ]; do sleep 0.01; done
 [ -f "$ctl/falha-$name" ] && exit 3
-echo '{"type":"result","subtype":"success","is_error":false,"result":"feito: '$name'","total_cost_usd":1.0}'
+result="feito: $name"
+[ -f "$ctl/pergunta-$name" ] && result="Pergunta: qual porta usar em $name?"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"'"$result"'","total_cost_usd":1.0}'
 "#;
         // Grava e renomeia: escrever por cima de um executável em uso daria "text file busy".
         let path = dir.path().join("cli");

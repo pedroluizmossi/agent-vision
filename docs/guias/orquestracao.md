@@ -43,9 +43,9 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 | ------------- | -------------------------------------------------------------------------- |
 | `list_agents` | lista os presets liberados para a tarefa e os agents instalados             |
 | `delegate`    | cria uma subtarefa e devolve o id na hora; com `review`, ela roda só leitura na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
-| `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, e as pendentes |
+| `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, as pendentes e os avisos (`notes`) |
 | `result`      | devolve a resposta final da subtarefa e, se isolada, o diff da worktree     |
-| `send`        | manda uma nova instrução para uma subtarefa parada                          |
+| `send`        | manda uma nova instrução para uma subtarefa parada; é também como se responde a uma pergunta dela |
 | `cancel`      | cancela uma subtarefa em execução (e as que ela delegou)                    |
 | `merge`       | leva o trabalho de uma subtarefa isolada para a pasta de quem delegou       |
 | `discard`     | apaga a worktree e a branch de uma subtarefa isolada                        |
@@ -70,6 +70,28 @@ do usuário]".
 Os estados, as retidas e o que acontece num cancelamento ou reinício estão em
 [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas).
 
+## Perguntas e avisos da subtarefa
+
+Toda subtarefa sabe, pelo prompt de sistema, que a resposta final vai para quem a delegou
+([ADR 0026](../contribuir/decisoes/0026-subtarefa-pergunta-e-avisa-quem-delegou.md)). A revisão (a automática ou
+a pedida por `review`) fica de fora: ela só devolve o parecer.
+
+- **Pergunta:** diante de uma dúvida que bloqueia, ela encerra o turno com a pergunta, começando por
+  "Pergunta:". A pergunta chega ao pai como qualquer resultado, e ele responde com `send`; a subtarefa continua a
+  mesma conversa. O daemon reconhece a pergunta: a entrega avisa o pai que o trabalho não acabou, a revisão
+  automática não abre e o item planejado fica esperando. No app, o cartão ganha o selo "fez uma pergunta", e o
+  detalhe da tarefa mostra a pergunta.
+- **Aviso:** para avisar sem parar (uma mudança que afeta o pai, um problema fora do escopo), ela chama
+  `notify_parent`, que chega a quem já recebe o MCP do daemon (a tarefa só leitura não o liga só por isso). O
+  aviso não abre turno: vai junto no próximo `wait` do pai, em `notes`, ou no próximo turno de
+  entrega. Com `urgent`, faz o `wait` em andamento voltar na hora (um a cada 5 minutos por subtarefa). No máximo
+  5 avisos sem ler por subtarefa, até 2.000 caracteres cada. Os avisos aparecem na aba Comunicação das duas
+  tarefas, com a hora e se o pai já viu.
+
+Na aba **Comunicação** de uma árvore de tarefas, cada troca vira uma mensagem marcada: a instrução de cada
+`delegate` ou `send`, o relatório do fim de cada turno invocado (marcado como pergunta quando for o caso, e lido
+quando o pai o viu pelo `wait`, pelo `result` ou por um turno de entrega) e cada aviso.
+
 ## Como cada CLI recebe
 
 O servidor MCP fica no próprio daemon, em `http://127.0.0.1:7317/mcp/{id da tarefa}` (Streamable HTTP,
@@ -77,7 +99,7 @@ sem sessão, só JSON-RPC por POST). O id no caminho identifica quem chama.
 
 | CLI         | Como recebe                                                                                     |
 | ----------- | ----------------------------------------------------------------------------------------------- |
-| Claude Code | servidor MCP `agent_vision` por `--mcp-config`, liberado com `--allowedTools mcp__agent_vision`  |
+| Claude Code | servidor MCP `agent_vision` por `--mcp-config`, liberado com `--allowedTools mcp__agent_vision` e com `timeout` de 600 s, para o `wait` não cair no limite padrão de ~60 s |
 | Codex       | servidor MCP `agent_vision` por `-c mcp_servers.agent_vision.*`, com aprovação automática (`default_tools_approval_mode="approve"`) e `tool_timeout_sec=600`, para o `wait` não cair no limite padrão de 60 s |
 | Oh My Pi    | extensão gerada pelo daemon (`--extension`, arquivo `agent-vision-omp.ts`), com as ferramentas prefixadas por `av_` (só quando a tarefa pode delegar, `AV_MCP_DELEGATE=1`), mais `av_tools` e `av_call` para o resto do catálogo, e o endpoint em `AV_MCP_URL`; o Oh My Pi não aceita servidor MCP por execução |
 

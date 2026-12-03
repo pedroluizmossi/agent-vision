@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { isSettled, type Task } from "@/api";
 import { StallBadge } from "@/components/StallBadge";
+import { QuestionBadge } from "@/components/QuestionBadge";
 import { AgentChip, StatusBadge } from "@/components/StatusBadge";
 import { WaitReason } from "@/components/WaitReason";
 import { useNow } from "@/hooks/use-now";
@@ -47,6 +48,7 @@ export function Execution({ id, className }: { id: string; className?: string })
       </div>
       <WaitReason task={task} />
       <StallBadge task={task} />
+      <QuestionBadge task={task} />
       {(text || price) && (
         <p className="text-muted-fg flex min-w-0 items-center gap-2">
           {text && (

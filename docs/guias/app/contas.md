@@ -18,7 +18,9 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 - Continuar uma sessão (ou abrir no terminal) usa a conta dela.
 - A API aceita `account` no envio de uma tarefa do Claude Code. Com mais de uma conta, o
   [Delegar](delegar.md#modelo-e-esforço) mostra o seletor **Conta do Claude Code** (`GET /api/agents`
-  traz as contas em `accounts`).
+  traz as contas em `accounts`). Ele começa pela **Conta com que o Delegar começa**, escolhida em
+  **Configurações → Contas** ou no passo Agents do [assistente de configuração](README.md#primeiros-passos)
+  (preferência do app; o padrão é a conta do daemon).
 
 ## Configurações → Contas
 

@@ -96,6 +96,7 @@ async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
 impl Manager {
     pub(super) fn start(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
+        turn.subtask = Self::reports_to_parent(&task);
         turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
@@ -849,6 +850,8 @@ impl Runner {
         self.task.waiting = None;
         self.flush_events();
         let seq = self.seq + 1;
+        // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
+        self.task.asking = status.succeeded() && self.task.summary.as_deref().is_some_and(crate::model::asks_question);
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.

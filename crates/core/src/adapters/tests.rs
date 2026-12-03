@@ -7,6 +7,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn subtarefa_aprende_a_perguntar_pelo_prompt_de_sistema_nas_tres_clis() {
+        let sub = |s: &TaskSpec| Turn { subtask: true, ..Turn::first(s) };
+        let mut no_role = spec(AgentKind::ClaudeCode);
+        no_role.role = None;
+        let claude = build_invocation(&no_role, "claude".into(), &sub(&no_role)).args;
+        let system = &claude[claude.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
+        assert!(system.contains("\"Pergunta:\"") && system.contains("notify_parent"), "{system}");
+        assert!(!build_invocation(&no_role, "claude".into(), &Turn::first(&no_role)).args.contains(&"--append-system-prompt".to_string()));
+
+        let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &sub(&spec(AgentKind::Omp))).args;
+        assert!(omp.iter().any(|a| a.starts_with("--append-system-prompt=") && a.contains(SUBTASK_GUIDE)));
+        // O Codex leva a orientação no primeiro turno, antes do prompt.
+        let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &sub(&spec(AgentKind::Codex)));
+        assert!(codex.stdin.contains(SUBTASK_GUIDE) && codex.stdin.ends_with("--faça algo"), "{}", codex.stdin);
+    }
+
+    #[test]
     fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
         let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()),
             token: "segredo".into(), delegate: true };
@@ -94,6 +111,8 @@ mod tests {
         let config: Value = serde_json::from_str(config).unwrap();
         assert_eq!(config["mcpServers"]["agent_vision"]["url"], orchestration.url);
         assert_eq!(config["mcpServers"]["agent_vision"]["headers"]["Authorization"], "Bearer ${AV_MCP_TOKEN}");
+        // Sem prazo próprio, o Claude Code corta o `wait` em ~60 s.
+        assert_eq!(config["mcpServers"]["agent_vision"]["timeout"], 600_000);
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
 
         // Só leitura com MCP (code-index): `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
@@ -187,6 +206,7 @@ mod tests {
             attachments: vec![],
             deliveries: Vec::new(),
             code_mode: false,
+            subtask: false,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -433,6 +453,7 @@ mod token_tests {
             ],
             deliveries: Vec::new(),
             code_mode: false,
+            subtask: false,
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
@@ -593,5 +614,44 @@ mod captured {
         assert_eq!(truncate("curta"), ("curta".into(), None));
         let (kept, full) = truncate(&"é".repeat(limit + 5));
         assert!(kept.starts_with('é') && full == Some(limit as u64 + 5));
+    }
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+
+    #[test]
+    fn status_do_claude_le_so_o_estado_e_o_tipo_de_login() {
+        let claude = of(AgentKind::ClaudeCode);
+        assert_eq!(claude.login_status_args(), Some(&["auth", "status", "--json"][..]));
+        let logged = r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "ana@example.com", "orgName": "Org", "subscriptionType": "max"}"#;
+        assert_eq!(claude.parse_login_status(true, logged), Some((LoginState::LoggedIn, Some(LoginMethod::Subscription))));
+        let key = r#"{"loggedIn": true, "authMethod": "api_key", "apiKeySource": "ANTHROPIC_API_KEY"}"#;
+        assert_eq!(claude.parse_login_status(true, key), Some((LoginState::LoggedIn, Some(LoginMethod::ApiKey))));
+        let out = r#"{"loggedIn": false, "authMethod": "none"}"#;
+        assert_eq!(claude.parse_login_status(false, out), Some((LoginState::LoggedOut, None)));
+        let other = "aviso antes\n{\"loggedIn\": true, \"authMethod\": \"oauth_token\"}\n";
+        assert_eq!(claude.parse_login_status(true, other), Some((LoginState::LoggedIn, Some(LoginMethod::Other))));
+        assert_eq!(claude.parse_login_status(false, "error: unknown command 'auth'"), None);
+    }
+
+    #[test]
+    fn status_do_codex_vem_do_texto_sem_ler_a_chave() {
+        let codex = of(AgentKind::Codex);
+        assert_eq!(codex.login_status_args(), Some(&["login", "status"][..]));
+        let chatgpt = "WARNING: proceeding, even though we could not create PATH aliases\nLogged in using ChatGPT\n";
+        assert_eq!(codex.parse_login_status(true, chatgpt), Some((LoginState::LoggedIn, Some(LoginMethod::Subscription))));
+        assert_eq!(
+            codex.parse_login_status(true, "Logged in using an API key - sk-proj-***ABCDE"),
+            Some((LoginState::LoggedIn, Some(LoginMethod::ApiKey)))
+        );
+        assert_eq!(codex.parse_login_status(false, "Not logged in"), Some((LoginState::LoggedOut, None)));
+        assert_eq!(codex.parse_login_status(false, "error: unrecognized subcommand"), None);
+    }
+
+    #[test]
+    fn oh_my_pi_nao_tem_comando_de_status_de_login() {
+        assert_eq!(of(AgentKind::Omp).login_status_args(), None);
     }
 }

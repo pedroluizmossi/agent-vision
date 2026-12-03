@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Preset, type Project, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { loadUserSettings } from "@/lib/user-settings";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
@@ -96,7 +97,18 @@ test("abre curto em Direto e cada modo preenche o pedido", async () => {
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).toMatchObject({ agent: "claude_code", preset_id: null, isolated: true, review_with: "r", autonomy: "edit" });
   expect(submit.mock.calls[0][0]).not.toHaveProperty("mode");
-  expect(localStorage.getItem("av.isolate") ?? "false").toBe("false");
+  // O modo muda só o pedido: a preferência de worktree fica como estava.
+  expect(loadUserSettings().delegateIsolated).toBe(false);
+});
+
+test("a preferência de worktree faz o Delegar começar isolado, e a chave muda só aquele pedido", async () => {
+  settings({ delegateIsolated: true });
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(task);
+  const { dialog } = await openWithPrompt();
+  await send(dialog);
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0]).toMatchObject({ isolated: true });
+  expect(loadUserSettings().delegateIsolated).toBe(true);
 });
 
 test("Coordenado envia o preset sem autonomia total", async () => {

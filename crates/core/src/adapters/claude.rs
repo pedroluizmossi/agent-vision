@@ -31,6 +31,26 @@ impl Adapter for ClaudeCode {
     fn account_env(&self, home: &Path) -> Vec<(&'static str, Option<PathBuf>)> {
         vec![("CLAUDE_CONFIG_DIR", crate::sessions::claude_config_env(home).map(Into::into))]
     }
+
+    fn login_status_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["auth", "status", "--json"])
+    }
+
+    /// `{"loggedIn": bool, "authMethod": "claude.ai" | "api_key" | "none" | ...}`; o resto (e-mail,
+    /// organização, plano) não é lido. Sem login a CLI sai com 1 e o mesmo JSON.
+    fn parse_login_status(&self, _success: bool, output: &str) -> Option<(LoginState, Option<LoginMethod>)> {
+        let start = output.find('{')?;
+        let v: Value = serde_json::Deserializer::from_str(&output[start..]).into_iter().next()?.ok()?;
+        if !v["loggedIn"].as_bool()? {
+            return Some((LoginState::LoggedOut, None));
+        }
+        let method = match v["authMethod"].as_str() {
+            Some("claude.ai") => LoginMethod::Subscription,
+            Some("api_key") => LoginMethod::ApiKey,
+            _ => LoginMethod::Other,
+        };
+        Some((LoginState::LoggedIn, Some(method)))
+    }
 }
 
 /// Tipos da saída `stream-json` do Claude Code que não viram evento.
@@ -79,7 +99,7 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     if let Some(effort) = effort(spec) {
         args.extend(["--effort".into(), effort.to_string()]);
     }
-    if let Some(persona) = persona(spec) {
+    if let Some(persona) = persona(spec, turn) {
         args.extend(["--append-system-prompt".into(), persona]);
     }
     if let Some(budget) = turn.budget_usd {
@@ -105,14 +125,22 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     }
 }
 
+/// Prazo de uma chamada de ferramenta do MCP da tarefa, igual ao do Codex (`tool_timeout_sec=600`).
+const TOOL_TIMEOUT_MS: u64 = 600_000;
+
 /// O servidor MCP da tarefa no Claude Code, com as ferramentas `allowed` já liberadas (sem terminal ninguém
 /// aprova a chamada). A CLI expande `${VAR}` nos cabeçalhos do `--mcp-config` (conferido com a CLI real): o
 /// argv leva só o nome da variável, e o token vai no ambiente do processo.
+///
+/// `timeout` (ms): sem ele, o Claude Code corta a chamada em ~60 s ("The operation timed out"), e o `wait`
+/// segura a chamada por até 300 s. Ele vale também sobre o corte por silêncio de 300 s (conferido com a CLI
+/// real, 2.1.334). É o par do `tool_timeout_sec` do Codex.
 fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, String)>) {
     let config = json!({ "mcpServers": { MCP_SERVER: {
         "type": "http",
         "url": o.url,
         "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
+        "timeout": TOOL_TIMEOUT_MS,
     } } });
     (vec!["--mcp-config".into(), config.to_string(), "--allowedTools".into(), allowed], vec![token_env(o)])
 }

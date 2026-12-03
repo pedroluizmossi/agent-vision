@@ -24,7 +24,7 @@ cliente.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Idioma** | Inglês, Português (Brasil), Sistema | Inglês | idioma da interface; **Sistema** segue o idioma do navegador (português se for `pt*`, senão inglês) |
+| **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
@@ -36,6 +36,9 @@ cliente.
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
 | **Painel da sprint no quadro** | Ligado, Desligado | Desligado | o board da fonte, só leitura, embaixo da visão Trabalho ([Quadro](../guias/app/quadro.md#painel-da-sprint)) |
+
+O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
+projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
 
 ## Aparência
 
@@ -110,7 +113,8 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, esforço, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
-| **Modo padrão do Delegar** | Nenhum (últimas escolhas), Direto, Com revisão, Coordenado | Nenhum | o [modo](../guias/app/delegar.md) que o Delegar já deixa escolhido; projeto com preset ou worktree próprios fica com os dele |
+| **Modo padrão do Delegar** | Nenhum (os seus padrões), Direto, Com revisão, Coordenado | Nenhum | o [modo](../guias/app/delegar.md) que o Delegar já deixa escolhido; projeto com preset ou worktree próprios fica com os dele |
+| **Isolar as tarefas numa worktree** | Ligado, Desligado | Desligado | o Delegar começa com a tarefa numa branch e numa cópia próprias (só em repositório git com commit); a chave no Delegar muda só aquele pedido |
 | **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
@@ -150,6 +154,7 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 | **Onde avisar** | Sistema + app, Só no app, Só do sistema | Sistema + app | sistema + app usa a notificação do sistema com a janela fora de foco e um aviso no app em outra tela |
 | **Tocar um som curto** | marcado ou não | desmarcado | |
 | **Avisar quando uma tarefa passar de (US$)** | valor | vazio (desligado) | um aviso, uma vez, enquanto a tarefa roda |
+| **Permissão do sistema** | Concedida, Negada, Ainda não pedida, Não suportada aqui | (do sistema) | não é preferência: mostra a permissão de notificação e, enquanto ninguém respondeu, **Pedir permissão** |
 | **Webhook** **(daemon)** | URL, formato, eventos, projetos, etiquetas | desligado | ver [Webhook](../guias/integracoes/webhook.md) |
 
 **Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Ver
@@ -161,6 +166,10 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 a lista de contas com **Apelido** e **Tirar**, e o statusline de cada conta (**Mostrar o uso desta
 conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/contas.md) e
 [Statusline](../guias/statusline.md).
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Conta com que o Delegar começa** | a do daemon, ou uma das outras contas | a do daemon | a conta do Claude Code das tarefas novas; o Delegar ainda deixa trocar a cada pedido. Só se escolhe com mais de uma conta |
 
 ## Integrações
 
@@ -231,6 +240,7 @@ perderam (ver [`resync`](websocket.md#resync)).
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
-`av.projectHealth.period`, `av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace` e
+`av.projectHealth.period`, `av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
+assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

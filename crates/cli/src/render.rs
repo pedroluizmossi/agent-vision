@@ -331,6 +331,14 @@ pub fn skill_line(s: &av_core::skills::Skill) -> String {
     format!("{}{flags}  {description}", s.name)
 }
 
+/// O nome da CLI, com a conta quando o daemon a manda (`Claude Code (claude-work)`): só com mais de uma conta.
+pub fn cli_name(link: &av_core::cli_link::CliLink) -> String {
+    match link.account.as_deref() {
+        Some(account) => format!("{} ({account})", link.agent.label()),
+        None => link.agent.label().to_owned(),
+    }
+}
+
 /// O estado das CLIs ligadas ao agent-vision.
 pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
     links
@@ -349,7 +357,9 @@ pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
                 SkillState::Foreign => "editada ou de outra origem (o agent-vision não mexe)",
             };
             let lost = if l.linked && !l.command_found { ", programa não encontrado (av mcp install)" } else { "" };
-            format!("{:<12} {state}{lost}\n{:<12} skill: {skill}\n", l.agent.label(), "")
+            let name = cli_name(l);
+            let width = name.chars().count().max(12);
+            format!("{name:<width$} {state}{lost}\n{:<width$} skill: {skill}\n", "")
         })
         .collect()
 }
@@ -935,6 +945,7 @@ mod tests {
             meter: None,
             interrupted: false,
             failure: None,
+            asking: false,
             waiting: None,
             pinned: false,
             notes: String::new(),

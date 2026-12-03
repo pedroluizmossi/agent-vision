@@ -14,6 +14,8 @@ use super::{Manager, ManagerError, Result, HOT_SESSION_SECS, usage_since};
 
 /// Quantas sessões com comunicação recente `comms_pending` resolve, das mais recentes.
 const PENDING_SESSIONS: usize = 200;
+/// Quantas pastas o assistente de configuração sugere.
+const SESSION_FOLDERS: usize = 12;
 
 // Um fechamento abrupto pode não emitir SessionEnd. A observação expira e o índice volta a valer.
 const LIFECYCLE_TTL: TimeDelta = TimeDelta::minutes(30);
@@ -50,6 +52,18 @@ fn known_project(cwd: &Path, projects: &[String]) -> bool {
 }
 
 impl Manager {
+    /// Pastas onde as CLIs têm sessões e que ainda não são projetos, para o assistente sugerir. Só o
+    /// caminho, as CLIs e a data ([`crate::sessions::session_folders`]); fora as worktrees, onde rodam as
+    /// tarefas isoladas, e a pasta temporária. Faz I/O de disco.
+    pub fn session_folders(&self) -> Result<Vec<crate::sessions::SessionFolder>> {
+        let Some(homes) = self.homes() else { return Ok(Vec::new()) };
+        let mut skip: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
+        skip.push(self.worktrees_dir().display().to_string());
+        skip.push(std::env::temp_dir().display().to_string());
+        let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
+        Ok(crate::sessions::session_folders(&homes, &skip, home.as_deref(), SESSION_FOLDERS))
+    }
+
     /// O sinal passou de [`LIFECYCLE_TTL`]. Com subagents em segundo plano, o prazo conta da última gravação
     /// de uma filha: um subagent longo que segue gravando mantém o estado, e com tudo quieto ele expira.
     fn signal_expired(&self, key: &SessionRef, entry: &SessionLifecycle, now: DateTime<Utc>) -> bool {
@@ -70,11 +84,18 @@ impl Manager {
         Ok(self.inner.store.session_answered_at(key.agent, &key.id)?)
     }
 
-    /// Instala ou tira os hooks da CLI e devolve o estado lido da configuração.
-    pub fn set_session_hooks(&self, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> Result<Vec<crate::cli_link::CliLink>> {
+    /// Instala ou tira os hooks da CLI (na conta `account` do Claude Code) e devolve o estado lido da
+    /// configuração.
+    pub fn set_session_hooks(
+        &self,
+        agent: AgentKind,
+        account: Option<&str>,
+        target: Option<(&Path, &str, &Path)>,
+    ) -> Result<Vec<crate::cli_link::CliLink>> {
         let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
-        cli_hooks::set(&self.link_places()?, agent, target).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
-        let changed = if target.is_none() {
+        cli_hooks::set(&self.link_places(agent, account)?, agent, target).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
+        // Sem hooks em conta nenhuma, as observações da CLI deixam de valer.
+        let changed = if target.is_none() && !self.session_hooks_installed(agent)? {
             let changed = lifecycle.keys().filter(|key| key.agent == agent).cloned().collect::<Vec<_>>();
             for key in &changed {
                 lifecycle.remove(key);
@@ -88,6 +109,14 @@ impl Manager {
             self.publish(BusMessage::SessionsChanged(changed));
         }
         self.cli_links()
+    }
+
+    /// Os hooks da CLI estão em alguma conta (o sinal não diz de qual conta do Claude Code veio). Roda a cada
+    /// sinal: para na primeira conta com hooks, e as outras CLIs têm um arquivo só.
+    fn session_hooks_installed(&self, agent: AgentKind) -> Result<bool> {
+        let all = self.all_link_places()?;
+        let accounts = if agent == AgentKind::ClaudeCode { &all[..] } else { &all[..1] };
+        Ok(accounts.iter().any(|places| cli_hooks::installed(places, agent)))
     }
 
     /// Atualiza só o estado transitório. Nenhum conteúdo da sessão vem do hook.
@@ -107,7 +136,7 @@ impl Manager {
         let key = SessionRef { agent, id: session_id, root: None };
         let now = Utc::now();
         let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
-        if !cli_hooks::installed(&self.link_places()?, agent) {
+        if !self.session_hooks_installed(agent)? {
             return Ok(());
         }
         lifecycle.retain(|key, entry| !self.signal_expired(key, entry, now));
@@ -324,9 +353,13 @@ impl Manager {
         Ok(crate::comms::task_view(&task, &tree, messages))
     }
 
+    /// O que as tarefas da árvore disseram umas às outras: entregas, instruções, relatórios e avisos.
     fn delivery_messages(&self, tree: &[crate::model::Task]) -> Result<Vec<crate::comms::AgentMessage>> {
         let (events, deliveries) = self.inner.store.delivery_log(tree)?;
-        Ok(crate::comms::delivery_messages(tree, &events, &deliveries))
+        let delivered = crate::comms::delivery_messages(tree, &events, &deliveries);
+        let (turns, notes) = self.inner.store.invocation_log(tree)?;
+        let invoked = crate::comms::invocation_messages(&turns, &deliveries, &notes);
+        Ok(crate::comms::merge_task_messages(delivered, invoked))
     }
 
     /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.

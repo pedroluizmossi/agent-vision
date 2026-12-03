@@ -42,7 +42,7 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 
 - O modo mostrado sai das opções. Se elas não batem com nenhum, aparece **Personalizado**. Um modo
   indisponível fica desligado, com o motivo embaixo.
-- Trocar de modo nunca liga a autonomia total nem muda a worktree lembrada para os próximos pedidos. Sair do
+- Trocar de modo nunca liga a autonomia total nem muda o padrão de worktree dos próximos pedidos. Sair do
   Coordenado volta o agent, o modelo e a autonomia aos padrões.
 - **Com revisão** combina com **Mandar também para**: cada cópia é revisada.
 - Um item planejado só oferece os modos que cabem nele: feature e épico, Coordenado; tarefa, Direto e Com
@@ -50,9 +50,10 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - **Opções** guarda o resto (preset, item, critérios, agent, execução, ferramentas, limites e prévia), com um
   resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar, usar
   um modelo de tarefa ou partir de um item. Autonomia total e o que impede o envio aparecem mesmo com ela fechada.
-- Em **Configurações → Tarefas**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** mantém a
-  última escolha de worktree; padrão), e **Abrir o Delegar com as Opções expandidas** pula o resumo. O modo
-  padrão não vale em projeto com preset ou worktree nos próprios padrões.
+- Em **Configurações → Tarefas**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
+  os seus padrões; padrão), **Isolar as tarefas numa worktree** decide se ele começa com a worktree ligada, e
+  **Abrir o Delegar com as Opções expandidas** pula o resumo. Mudar a chave da worktree no Delegar vale só
+  para aquele pedido. O modo padrão não vale em projeto com preset ou worktree nos próprios padrões.
 
 ## Padrões
 

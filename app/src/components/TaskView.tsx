@@ -83,6 +83,8 @@ import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
+import { QuestionBadge } from "./QuestionBadge";
+import { SubtaskTalk } from "./SubtaskTalk";
 import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
 import { sourceCommentLabel } from "@/lib/work-item-sources";
@@ -218,6 +220,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <WaitReason task={task} className="text-sm" />
               <StartNowButton task={task} />
               <StallBadge task={task} className="text-sm" />
+              <QuestionBadge task={task} className="text-sm" />
             </div>
             <div className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />
@@ -343,6 +346,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         </div>
 
         {task.status === "blocked" && <HeldDelivery task={task} />}
+        <SubtaskTalk task={task} />
         <ResumeInterrupted task={task} />
         <FailureHint task={task} />
       </header>

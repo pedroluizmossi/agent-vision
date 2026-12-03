@@ -274,6 +274,18 @@ impl Manager {
         task.spec.agent != AgentKind::Omp || task.spec.autonomy != Autonomy::ReadOnly
     }
 
+    /// A tarefa responde a quem a delegou: tem pai e não é revisão. A revisão (a automática, que ninguém
+    /// lê como entrega, ou a pedida por `review`) só devolve o parecer, sem perguntar nem avisar. Ganha a
+    /// orientação de subtarefa no prompt de sistema (`adapters::SUBTASK_GUIDE`).
+    pub fn reports_to_parent(task: &Task) -> bool {
+        task.parent_id.is_some() && task.spec.review_of.is_none()
+    }
+
+    /// Quem responde a outra tarefa recebe `notify_parent` pelo MCP do daemon, quando a CLI tem o MCP.
+    pub fn uses_parent_tools(task: &Task) -> bool {
+        Self::reports_to_parent(task) && Self::reaches_tools(task)
+    }
+
     /// Quem revisa uma worktree (`TaskSpec::review_of`) recebe a ferramenta `changes` pelo MCP do daemon.
     pub fn uses_review(task: &Task) -> bool {
         task.spec.review_of.is_some() && Self::reaches_tools(task)
@@ -314,6 +326,9 @@ impl Manager {
         let delegate = self.can_delegate(task);
         if !Self::uses_code_index(task)
             && !Self::uses_review(task)
+            // Só leitura não liga o MCP só pelo aviso: no Claude Code, o MCP tira a tarefa do modo `plan`
+            // (`autonomia.md`), e a pergunta no fim do turno não precisa de ferramenta.
+            && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)
             && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
@@ -294,15 +294,19 @@ function FormatsSection({ formats }: { formats: FormatStats[] }) {
   );
 }
 
-/** `gh`, `az` e o editor como o daemon os enxerga: instalados, versão e login. */
-function ToolsSection({ active }: { active: boolean }) {
+/**
+ * `gh`, `az` e o editor como o daemon os enxerga: instalados, versão e login. O assistente de configuração
+ * mostra só `gh` e `az` (`editor` falso), com o título dele.
+ */
+export function ToolsSection({ active, editor = true, title }: { active: boolean; editor?: boolean; title?: string }) {
   const { t } = useTranslation();
   const tools = useSystemTools(active);
   const checking = tools.isFetching;
+  const headingId = useId();
   return (
-    <section aria-labelledby="settings-system-tools" className="flex flex-col gap-2">
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="settings-system-tools" className="text-sm font-medium">{t("settings.system.tools")}</h3>
+        <h3 id={headingId} className="text-sm font-medium">{title ?? t("settings.system.tools")}</h3>
         <Button
           disabled={checking}
           onClick={() => void tools.refetch()}
@@ -317,7 +321,7 @@ function ToolsSection({ active }: { active: boolean }) {
       ) : tools.isError ? (
         <p className="text-failed text-sm">{t("settings.system.toolsError", { error: tools.error.message })}</p>
       ) : (
-        <ul aria-labelledby="settings-system-tools" className="border-line flex flex-col gap-3 rounded-lg border p-3 text-sm">
+        <ul aria-labelledby={headingId} className="border-line flex flex-col gap-3 rounded-lg border p-3 text-sm">
           {tools.data.integrations.map((tool) => (
             <li key={tool.provider} className="flex min-w-0 items-start gap-3">
               <ToolState ok={!!tool.path && !tool.error && (tool.provider !== "azure_devops" || !!tool.extension)} missing={!tool.path} />
@@ -353,7 +357,7 @@ function ToolsSection({ active }: { active: boolean }) {
               </span>
             </li>
           ))}
-          <li className="flex min-w-0 items-start gap-3">
+          {editor && <li className="flex min-w-0 items-start gap-3">
             <ToolState ok={!!tools.data.editor.path} missing={!tools.data.editor.path} />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="font-medium">
@@ -366,7 +370,7 @@ function ToolsSection({ active }: { active: boolean }) {
                 <span className="text-failed">{t("settings.system.editorMissing")}</span>
               )}
             </span>
-          </li>
+          </li>}
         </ul>
       )}
     </section>

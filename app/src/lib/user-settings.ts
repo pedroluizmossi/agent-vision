@@ -116,7 +116,8 @@ export type SessionDetails = (typeof SESSION_DETAILS)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type EditorSplit = (typeof EDITOR_SPLITS)[number];
 export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
-export type LanguagePreference = "en" | "pt-BR" | "system";
+export const LANGUAGES = ["en", "pt-BR", "system"] as const;
+export type LanguagePreference = (typeof LANGUAGES)[number];
 /** Autonomia que o Delegar e o Novo chat escolhem sozinhos; `full` é opção consciente, com aviso. */
 export type DefaultAutonomy = Autonomy;
 
@@ -254,10 +255,14 @@ export type UserSettings = {
   autonomy: DefaultAutonomy;
   /** Modelo que o Delegar escolhe para cada agent; ausente: o padrão da CLI. */
   defaultModels: Partial<Record<AgentKind, string>>;
+  /** Conta do Claude Code com que o Delegar começa (nome da pasta, `claude-work`); vazio: a do daemon. */
+  claudeAccount: string;
   /** Id do preset que "Executar feature" escolhe no Delegar; `DEFAULT_COORDINATOR`: o Tech lead padrão; vazio: escolha no diálogo. */
   coordinatorPreset: string;
-  /** Modo com que o Delegar abre; `none`: nenhum, vale a última escolha de worktree e os padrões acima. */
+  /** Modo com que o Delegar abre; `none`: nenhum, valem os padrões acima e o de worktree. */
   delegateMode: DelegateModeDefault;
+  /** O Delegar começa com a tarefa isolada numa worktree (só em repositório git com commit). */
+  delegateIsolated: boolean;
   /** O Delegar abre com as Opções expandidas. */
   delegateOptionsOpen: boolean;
 };
@@ -346,12 +351,15 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showModelBenchmarks: true,
   workItemShortTitles: true,
   workItemBlockedTags: "blocked, bloqueado, bloqueada, impedido, impedida",
-  language: "en",
+  // Segue o idioma do sistema: na primeira abertura o app já fala português onde o sistema fala.
+  language: "system",
   agent: "claude_code",
   autonomy: "edit",
   defaultModels: {},
+  claudeAccount: "",
   coordinatorPreset: DEFAULT_COORDINATOR,
   delegateMode: "none",
+  delegateIsolated: false,
   delegateOptionsOpen: false,
 };
 
@@ -383,9 +391,7 @@ export function loadUserSettings(): UserSettings {
   const d = DEFAULT_SETTINGS;
 
   return {
-    language: values.language === "pt-BR" || values.language === "system"
-      ? values.language
-      : d.language,
+    language: oneOf(LANGUAGES, values.language, d.language),
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
@@ -483,8 +489,10 @@ export function loadUserSettings(): UserSettings {
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
     delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
+    delegateIsolated: bool(values.delegateIsolated, d.delegateIsolated),
     delegateOptionsOpen: bool(values.delegateOptionsOpen, d.delegateOptionsOpen),
     coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
+    claudeAccount: typeof values.claudeAccount === "string" && values.claudeAccount.length <= 120 ? values.claudeAccount : d.claudeAccount,
   };
 }
 

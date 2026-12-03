@@ -5,6 +5,7 @@
 //! o token mestre é recusado aqui). As ferramentas vêm das fontes da tarefa ([`crate::tool_sources`]):
 //! - as de orquestração, se pode delegar (`Manager::can_delegate`);
 //! - a `changes`, se a tarefa revisa a worktree de outra (`Manager::uses_review`);
+//! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
 //! - as do code-index, se o preset liga o acesso (`Manager::uses_code_index`) e a integração está
 //!   configurada. O daemon repassa a chamada ao MCP do code-index com o token, que nunca chega à CLI;
 //! - as do ai-memory, se o preset liga o acesso (`Manager::uses_ai_memory`). O daemon as chama pela CLI
@@ -38,7 +39,7 @@ use crate::AppState;
 use crate::ai_memory::AiMemorySource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PluginTools, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -159,6 +160,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::uses_review(&task) {
         out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id }));
+    }
+    if Manager::uses_parent_tools(&task) {
+        out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id }));
     }
     match code_index {
         Some(Some(target)) => out.sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target })),

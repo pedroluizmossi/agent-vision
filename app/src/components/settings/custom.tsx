@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -10,8 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { KeymapSettings } from "@/components/KeymapSettings";
 import { TerminalEffectsField } from "@/components/TerminalEffectsField";
-import { usePresets } from "@/lib/daemon";
-import { notifyTest } from "@/lib/notify";
+import { useAgents, usePresets } from "@/lib/daemon";
+import { cx } from "@/lib/cx";
+import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import { ACCENTS, ACCENT_PLACES, DEFAULT_COORDINATOR, FIGURE_FONTS, PRESETS, TITLE_FONTS, isOneOf, type UserSettings } from "@/lib/user-settings";
 
@@ -371,16 +372,68 @@ function WorkItemBlockedTags({ settings, update, label, description, disabled }:
 function NotifyTest({ settings, label, description }: CustomProps) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm font-medium">{label}</span>
-        {description && <span className="text-muted-fg text-sm">{description}</span>}
-      </div>
+    <InlineField label={label} description={description}>
       <Button onClick={() => notifyTest(settings)} className="shrink-0">
         <BellIcon aria-hidden="true" />
         {t("settings.notifyTest")}
       </Button>
-    </div>
+    </InlineField>
+  );
+}
+
+/** Permissão do sistema para os avisos: o estado e, enquanto ninguém respondeu, o pedido por clique. */
+function NotifyPermission({ settings, disabled, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const [permission, setPermission] = useState<SystemPermission>(systemPermission);
+  // O plugin do Tauri lê a permissão de forma assíncrona ao carregar: confere de novo logo depois.
+  useEffect(() => {
+    const timer = setTimeout(() => setPermission(systemPermission()), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  const tone = permission === "granted" ? "text-completed" : permission === "denied" ? "text-failed" : "text-muted-fg";
+  return (
+    <>
+      <InlineField label={label} description={description} disabled={disabled}>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span role="status" className={cx("text-xs", tone)}>{t(`settings.notifyPermission.${permission}`)}</span>
+          {permission === "default" && (
+            <Button disabled={disabled} onClick={() => void requestSystemPermission().then(setPermission)}>
+              <BellIcon aria-hidden="true" />
+              {t("settings.notifyPermissionAsk")}
+            </Button>
+          )}
+        </div>
+      </InlineField>
+      {permission === "denied" && settings.notifyChannel !== "app" && (
+        <p className="text-muted-fg mt-2 text-xs">{t("settings.notifyPermissionDenied")}</p>
+      )}
+    </>
+  );
+}
+
+/** Conta do Claude Code com que o Delegar começa. A lista vem do daemon; uma conta que sumiu continua visível. */
+function ClaudeAccount({ settings, update, disabled, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const accounts = useAgents().data?.find((a) => a.kind === "claude_code")?.accounts ?? [];
+  const [primary, ...others] = accounts;
+  const options: [string, string][] = [
+    ["", primary ? t("settings.claudeAccountDaemon", { name: primary.label || primary.name }) : t("settings.claudeAccountDaemonOnly")],
+    ...others.map((a): [string, string] => [a.name, a.label || a.name]),
+  ];
+  if (!options.some(([value]) => value === settings.claudeAccount)) {
+    options.push([settings.claudeAccount, t("settings.claudeAccountMissing", { name: settings.claudeAccount })]);
+  }
+  return (
+    <InlineField label={label} description={description} disabled={disabled || options.length < 2}>
+      <Select value={settings.claudeAccount} disabled={disabled || options.length < 2}
+        onValueChange={(value) => typeof value === "string" && update({ claudeAccount: value })}
+        items={options.map(([value, text]) => ({ value, label: text }))}>
+        <SelectTrigger className="min-w-48 justify-between"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {options.map(([value, text]) => <SelectItem key={value || "daemon"} value={value}>{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </InlineField>
   );
 }
 
@@ -402,5 +455,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   forecastBudget: ForecastBudget,
   workItemBlockedTags: WorkItemBlockedTags,
   notifyTest: NotifyTest,
+  notifyPermission: NotifyPermission,
+  claudeAccount: ClaudeAccount,
   keymap: Keymap,
 };

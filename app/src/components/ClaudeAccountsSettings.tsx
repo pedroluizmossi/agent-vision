@@ -31,9 +31,10 @@ const rowsOf = (data: ClaudeAccounts): Row[] =>
 
 /**
  * Contas do Claude Code: cada uma é uma pasta de configuração (`CLAUDE_CONFIG_DIR`). O daemon acha
- * sozinho `~/.claude` e `~/.claude-*`; aqui dá para escolher outras pastas e dar apelidos.
+ * sozinho `~/.claude` e `~/.claude-*`; aqui dá para escolher outras pastas e dar apelidos. `compact` (o
+ * assistente de configuração) deixa só os apelidos: sem o título, a escolha das pastas e o statusline.
  */
-export function ClaudeAccountsSettings() {
+export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
   const saved = useClaudeAccounts();
   const save = useSetClaudeAccounts();
@@ -82,13 +83,16 @@ export function ClaudeAccountsSettings() {
   };
 
   return (
-    <section aria-labelledby="claude-accounts-title" className="flex flex-col gap-3">
-      <div>
-        <h3 id="claude-accounts-title" className="text-sm font-medium">{t("claudeAccounts.title")}</h3>
-        <p className="text-muted-fg text-sm">{t("claudeAccounts.description")}</p>
-      </div>
+    <section aria-labelledby={compact ? undefined : "claude-accounts-title"} aria-label={compact ? t("claudeAccounts.title") : undefined}
+      className="flex flex-col gap-3">
+      {!compact && (
+        <div>
+          <h3 id="claude-accounts-title" className="text-sm font-medium">{t("claudeAccounts.title")}</h3>
+          <p className="text-muted-fg text-sm">{t("claudeAccounts.description")}</p>
+        </div>
+      )}
 
-      <Field>
+      {!compact && <Field>
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             <FieldLabel>{t("claudeAccounts.automatic")}</FieldLabel>
@@ -98,7 +102,7 @@ export function ClaudeAccountsSettings() {
             <SwitchThumb />
           </Switch>
         </div>
-      </Field>
+      </Field>}
 
       <ul aria-label={t("claudeAccounts.list")} className="flex flex-col gap-2">
         {rows.map((row, index) => {
@@ -129,14 +133,14 @@ export function ClaudeAccountsSettings() {
               {/* Só para contas já salvas: o daemon escreve no settings.json da pasta conhecida. */}
               {(() => {
                 const account = saved.data.accounts.find((a) => a.path === row.path);
-                return account && <StatuslineControl account={account} />;
+                return account && !compact && <StatuslineControl account={account} />;
               })()}
             </li>
           );
         })}
       </ul>
 
-      {automatic ? (
+      {compact ? null : automatic ? (
         <p className="text-muted-fg text-sm">{t("claudeAccounts.automaticNote")}</p>
       ) : (
         <div className="flex flex-wrap items-end gap-2">

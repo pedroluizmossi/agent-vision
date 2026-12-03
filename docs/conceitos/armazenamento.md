@@ -64,6 +64,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `task_changes` | `seq`, `task_id`, `kind`, `from_status`, `to_status`, `at` | O feed durável de mudanças das tarefas ([abaixo](#feed-de-mudanças)). |
 | `task_deliveries` | `id`, `parent`, `child`, `child_turn`, `state`, `reason`, `reason_code`, `sent_turn`, `cancelled_by_user`, `created_at`, `updated_at`; único por (`parent`, `child`, `child_turn`) | As [entregas de subtarefas](ciclo-da-tarefa.md#entregas-de-subtarefas). Apagar a tarefa que invocou apaga as dela; apagar a subtarefa deixa a entrega aberta pronta, com o motivo. `reason_code` é o que decide; `reason` é só o texto, e linhas antigas sem código o ganham na abertura. |
 | `task_reads` | `reader`, `child`, `turn` | O fim (turno) de cada tarefa que `wait`, `result` ou uma entrega já mostrou a quem a delegou: o id da tarefa ou `terminal:<sessão>`. |
+| `task_notes` | `id`, `parent`, `child`, `text`, `urgent`, `created_at`, `read_at` | Os avisos de subtarefas para quem as delegou (`notify_parent`, [ADR 0026](../contribuir/decisoes/0026-subtarefa-pergunta-e-avisa-quem-delegou.md)). `read_at` marca o aviso mostrado no `wait` ou num turno de entrega. Apagar a tarefa apaga os avisos que ela mandou e recebeu. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome de variável ou comando), nunca o valor. |
 | `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
@@ -226,6 +227,7 @@ chaves com o prefixo `av.`:
 | `lib/task-workspace.tsx` | `av.workspace` | Abas do editor, rascunhos de arquivo e mensagem não enviada, por tarefa ou projeto. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
+| `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |
 
 Essas chaves valem só naquele navegador ou naquela instalação do app.

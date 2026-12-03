@@ -164,6 +164,28 @@ pub fn keep_event(ev: &av_core::TaskEvent, since: Option<chrono::DateTime<chrono
     only.contains(&kind)
 }
 
+/// Onde `av mcp install`/`uninstall` mexe (o Claude Code uma vez por conta). Sem `chosen`: ligar onde a CLI
+/// existe e desligar onde há o que tirar. Com `chosen`, só nelas: liga em todas as contas; desliga só nas contas
+/// em que há o que tirar, ou na principal (a primeira) quando não há em nenhuma, para dizer que não estava ligada.
+pub fn link_targets<'a>(links: &'a [av_core::cli_link::CliLink], chosen: &[AgentKind], on: bool) -> Vec<&'a av_core::cli_link::CliLink> {
+    let present = |l: &av_core::cli_link::CliLink| l.linked || l.skill != av_core::cli_skill::SkillState::Missing;
+    links
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| {
+            if chosen.is_empty() {
+                return if on { l.available } else { present(l) };
+            }
+            if !chosen.contains(&l.agent) {
+                return false;
+            }
+            let main = links.iter().position(|o| o.agent == l.agent) == Some(*i);
+            on || present(l) || (main && !links.iter().any(|o| o.agent == l.agent && present(o)))
+        })
+        .map(|(_, l)| l)
+        .collect()
+}
+
 /// Código de saída do `av wait`: 0 todas terminaram bem, 1 alguma falhou ou foi cancelada, 2 alguma não terminou.
 pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
     if tasks.iter().any(|t| !t.status.is_settled()) {
@@ -234,6 +256,38 @@ pub fn template_values(prompt: &str, vars: &[(String, String)]) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn desligar_so_mexe_nas_contas_ligadas() {
+        use av_core::cli_link::CliLink;
+        use av_core::cli_skill::SkillState;
+        let link = |agent, account: Option<&str>, linked| CliLink {
+            agent,
+            account: account.map(str::to_owned),
+            available: true,
+            linked,
+            command: None,
+            config: String::new(),
+            command_found: linked,
+            skill: SkillState::Missing,
+            skill_path: String::new(),
+            session_hooks: None,
+        };
+        let links = [
+            link(AgentKind::ClaudeCode, Some("claude"), false),
+            link(AgentKind::ClaudeCode, Some("claude-work"), true),
+            link(AgentKind::Codex, None, false),
+        ];
+        let names = |targets: Vec<&CliLink>| targets.iter().map(|l| (l.agent, l.account.clone())).collect::<Vec<_>>();
+        let work = (AgentKind::ClaudeCode, Some("claude-work".to_owned()));
+        let main = (AgentKind::ClaudeCode, Some("claude".to_owned()));
+        assert_eq!(names(link_targets(&links, &[AgentKind::ClaudeCode], false)), std::slice::from_ref(&work));
+        assert_eq!(names(link_targets(&links, &[], false)), std::slice::from_ref(&work));
+        // Ligar pelo nome vale em todas as contas.
+        assert_eq!(names(link_targets(&links, &[AgentKind::ClaudeCode], true)), [main, work]);
+        // Nada a tirar em conta nenhuma: tenta uma vez, para dizer que não estava ligada.
+        assert_eq!(names(link_targets(&links, &[AgentKind::Codex], false)), [(AgentKind::Codex, None)]);
+    }
 
     #[test]
     fn token_pelo_id_ou_prefixo_unico() {

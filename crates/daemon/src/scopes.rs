@@ -59,6 +59,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/tasks/activity", "tasks:read"),
     // Tentar de novo uma entrega retida (`/deliveries/retry`) abre um turno: só o mestre.
     ("GET", "/api/tasks/{id}/deliveries", "tasks:read"),
+    ("GET", "/api/tasks/{id}/notes", "tasks:read"),
     ("POST", "/api/tasks/wait", "tasks:read"),
     ("GET", "/api/search", "tasks:read"),
     ("GET", "/api/labels", "tasks:read"),

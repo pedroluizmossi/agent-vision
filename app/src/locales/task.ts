@@ -1,4 +1,8 @@
 export const en = {
+  "question.badge": "asked a question",
+  "question.title": "Ended the turn with a question",
+  "question.hint": "The work is not done. Answer in the conversation and the agent continues the same session.",
+  "question.hintSubtask": "The work is not done. The task that delegated it got the question and answers with send; you can also answer in the conversation.",
   "review.downloadPatch": "Download .patch",
   "review.patchError": "Could not build the patch",
   "task.timeout": "Time limit",
@@ -267,6 +271,10 @@ export const en = {
   "comms.noTreeMessages": "No messages between agents in this tree.",
   "comms.to": "to",
   "comms.handback": "Final report",
+  "comms.tag.instruction": "Instruction",
+  "comms.tag.question": "Question",
+  "comms.tag.notice": "Notice",
+  "comms.tag.urgent_notice": "Urgent notice",
   "comms.handbackHint": "The subagent's final answer to whoever created it.",
   "comms.encrypted": "Content encrypted by Codex",
   "comms.encryptedHint": "This is not an error: Codex stores what a parent sends to its child encrypted, so it can't be read here.",
@@ -622,6 +630,10 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "question.badge": "fez uma pergunta",
+  "question.title": "Terminou o turno com uma pergunta",
+  "question.hint": "O trabalho não acabou. Responda pela conversa, e o agent continua a mesma sessão.",
+  "question.hintSubtask": "O trabalho não acabou. A tarefa que delegou recebeu a pergunta e responde com send; você também pode responder pela conversa.",
   "review.downloadPatch": "Baixar .patch",
   "review.patchError": "Não deu para gerar o patch",
   "task.timeout": "Tempo máximo",
@@ -906,6 +918,10 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
   "comms.noTreeMessages": "Nenhuma mensagem entre agents nesta árvore.",
   "comms.to": "para",
   "comms.handback": "Relatório final",
+  "comms.tag.instruction": "Instrução",
+  "comms.tag.question": "Pergunta",
+  "comms.tag.notice": "Aviso",
+  "comms.tag.urgent_notice": "Aviso urgente",
   "comms.handbackHint": "A resposta final do subagente para quem o criou.",
   "comms.encrypted": "Conteúdo cifrado pelo Codex",
   "comms.encryptedHint": "Não é erro: o Codex grava cifrado o que o pai manda ao filho, então o texto não pode ser lido aqui.",

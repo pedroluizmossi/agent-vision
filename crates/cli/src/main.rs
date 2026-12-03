@@ -1252,22 +1252,22 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             };
             client.ensure_daemon().await?;
             let current: Vec<av_core::cli_link::CliLink> = serde_json::from_value(client.cli_links().await?["clis"].clone())?;
-            let targets: Vec<AgentKind> = if agents.is_empty() {
-                current.iter().filter(|l| if on { l.available } else { l.linked || l.skill != av_core::cli_skill::SkillState::Missing }).map(|l| l.agent).collect()
-            } else {
-                agents.iter().map(|a| a.parse::<AgentKind>().map_err(|e| anyhow::anyhow!("{e}"))).collect::<anyhow::Result<_>>()?
-            };
+            let chosen: Vec<AgentKind> =
+                agents.iter().map(|a| a.parse::<AgentKind>().map_err(|e| anyhow::anyhow!("{e}"))).collect::<anyhow::Result<_>>()?;
+            let targets = args::link_targets(&current, &chosen, on);
             let mut last = None;
-            for agent in targets {
+            for target in targets {
+                let (agent, account) = (target.agent, target.account.as_deref());
                 // Já ligada, com o programa no lugar: só a skill, sem mexer na configuração da CLI.
-                let ready = on && current.iter().any(|l| l.agent == agent && l.linked && l.command_found);
-                let done = if ready { client.install_cli_skill(agent).await } else { client.set_cli_link(agent, on).await };
+                let ready = on && target.linked && target.command_found;
+                let done = if ready { client.install_cli_skill(agent, account).await } else { client.set_cli_link(agent, account, on).await };
+                let name = render::cli_name(target);
                 match done {
                     Ok(links) => {
-                        eprintln!("{}: {}", agent.label(), if on { "ligado" } else { "desligado" });
+                        eprintln!("{name}: {}", if on { "ligado" } else { "desligado" });
                         last = Some(links);
                     }
-                    Err(e) => eprintln!("{}: {e:#}", agent.label()),
+                    Err(e) => eprintln!("{name}: {e:#}"),
                 }
             }
             let links = match last {

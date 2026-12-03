@@ -21,6 +21,20 @@ Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CO
 As integrações estão em [GitHub](../guias/integracoes/github.md) e
 [Azure DevOps](../guias/integracoes/azure-devops.md).
 
+## CLIs dos agents
+
+Basta uma das três, instalada e com login. O assistente de configuração do app mostra o que o daemon
+encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeiros-passos)).
+
+| CLI | Instalar | Entrar | Como o app confere o login |
+| --- | -------- | ------ | -------------------------- |
+| Claude Code (`claude`) | `npm install -g @anthropic-ai/claude-code` | `claude auth login` | `claude auth status --json`, em cada conta |
+| Codex (`codex`) | `npm install -g @openai/codex` | `codex login` | `codex login status` |
+| Oh My Pi (`omp`) | pelas instruções do projeto Oh My Pi | `omp login` | não confere: a CLI não tem comando de status de login |
+
+O daemon roda esses comandos de status só quando o assistente pede, guarda só se há login e de que tipo
+(assinatura ou chave de API) e nunca lê os arquivos de credencial das CLIs.
+
 O daemon e a CLI rodam no Linux. No Windows, eles rodam dentro do WSL2, e o app do Windows é a
 interface: veja [Windows (WSL2)](windows.md). O macOS não é suportado.
 

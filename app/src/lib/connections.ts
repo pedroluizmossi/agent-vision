@@ -115,10 +115,16 @@ export function useCliLinks(enabled = true) {
   return useQuery({ queryKey: CLI_LINKS, queryFn: api.cliLinks, enabled, retry: false });
 }
 
+/** Uma CLI do painel: o Claude Code vem uma vez por conta. */
+export interface CliTarget {
+  agent: AgentKind;
+  account?: string | null;
+}
+
 export function useSetCliLink() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, on }: { agent: AgentKind; on: boolean }) => api.setCliLink(agent, on),
+    mutationFn: ({ agent, on, account }: CliTarget & { on: boolean }) => api.setCliLink(agent, on, account),
     onSuccess: (links) => qc.setQueryData(CLI_LINKS, links),
   });
 }
@@ -126,7 +132,7 @@ export function useSetCliLink() {
 export function useSetCliSessionHooks() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, on }: { agent: AgentKind; on: boolean }) => api.setCliSessionHooks(agent, on),
+    mutationFn: ({ agent, on, account }: CliTarget & { on: boolean }) => api.setCliSessionHooks(agent, on, account),
     onSuccess: (links) => {
       qc.setQueryData(CLI_LINKS, links);
       void qc.invalidateQueries({ queryKey: ["active-sessions"] });
@@ -137,7 +143,7 @@ export function useSetCliSessionHooks() {
 export function useSetCliSkill() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, on }: { agent: AgentKind; on: boolean }) => api.setCliSkill(agent, on),
+    mutationFn: ({ agent, on, account }: CliTarget & { on: boolean }) => api.setCliSkill(agent, on, account),
     onSuccess: (links) => qc.setQueryData(CLI_LINKS, links),
   });
 }

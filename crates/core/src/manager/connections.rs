@@ -219,23 +219,71 @@ impl Manager {
 
     // -------------------------------------------------------- CLIs ligadas
 
-    pub(super) fn link_places(&self) -> Result<crate::cli_link::Places> {
+    /// Os caminhos das CLIs, um por conta do Claude Code: a principal primeiro.
+    pub(super) fn all_link_places(&self) -> Result<Vec<crate::cli_link::Places>> {
         let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
         let (Some(home), Some(homes)) = (home, self.homes()) else {
             return Err(ManagerError::Invalid("o daemon não sabe onde ficam as configurações das CLIs".into()));
         };
-        Ok(crate::cli_link::Places::new(&home, homes.claude.first().map(PathBuf::as_path), &homes.codex, &homes.omp))
+        let mut claude: Vec<Option<&std::path::Path>> = homes.claude.iter().map(|d| Some(d.as_path())).collect();
+        if claude.is_empty() {
+            claude.push(None);
+        }
+        let mut all: Vec<_> = claude.into_iter().map(|dir| crate::cli_link::Places::new(&home, dir, &homes.codex, &homes.omp)).collect();
+        // O nome da conta é a pasta (`~/.claude-work` → `claude-work`) e identifica a conta nos pedidos: duas pastas
+        // com o mesmo nome em lugares diferentes ficam com o caminho inteiro na segunda.
+        let mut seen = std::collections::HashSet::new();
+        for places in &mut all {
+            if !seen.insert(places.claude_account.clone())
+                && let Some(dir) = places.claude_skills.parent()
+            {
+                places.claude_account = dir.display().to_string();
+            }
+        }
+        Ok(all)
     }
 
-    /// Se cada CLI está ligada ao agent-vision (`av mcp`).
+    /// Os caminhos para mexer na CLI `agent`. `account` escolhe a conta do Claude Code (sem ela, a
+    /// principal); nas outras CLIs, não vale.
+    pub(super) fn link_places(&self, agent: crate::model::AgentKind, account: Option<&str>) -> Result<crate::cli_link::Places> {
+        let mut all = self.all_link_places()?;
+        match account {
+            None => Ok(all.swap_remove(0)),
+            Some(_) if agent != crate::model::AgentKind::ClaudeCode => {
+                Err(ManagerError::Invalid(format!("{} não tem contas", agent.label())))
+            }
+            Some(name) => all
+                .into_iter()
+                .find(|p| p.claude_account == name)
+                .ok_or_else(|| ManagerError::Invalid(format!("conta do Claude Code desconhecida: {name}"))),
+        }
+    }
+
+    /// Se cada CLI está ligada ao agent-vision (`av mcp`): o Claude Code uma vez por conta.
     pub fn cli_links(&self) -> Result<Vec<crate::cli_link::CliLink>> {
-        let places = self.link_places()?;
-        Ok(crate::cli_link::status(&places, &|kind| self.resolve_binary(kind)))
+        let all = self.all_link_places()?;
+        let programs = |kind| self.resolve_binary(kind);
+        let mut links = crate::cli_link::status(&all[0], &programs);
+        // Com uma conta só, ela é a principal e não precisa de nome; com mais, cada uma leva o seu.
+        if all.len() == 1 {
+            links.iter_mut().for_each(|link| link.account = None);
+        }
+        let extra: Vec<_> = all[1..].iter().map(|places| crate::cli_link::claude_status(places, &programs)).collect();
+        let after = links.iter().position(|l| l.agent != crate::model::AgentKind::ClaudeCode).unwrap_or(links.len());
+        links.splice(after..after, extra);
+        Ok(links)
     }
 
-    /// Liga (ou desliga) a CLI `agent` ao agent-vision. `av` é o binário do `av` que a CLI vai abrir.
-    pub fn set_cli_link(&self, agent: crate::model::AgentKind, on: bool, av: &std::path::Path) -> Result<Vec<crate::cli_link::CliLink>> {
-        let places = self.link_places()?;
+    /// Liga (ou desliga) a CLI `agent` ao agent-vision, na conta `account` do Claude Code. `av` é o
+    /// binário do `av` que a CLI vai abrir.
+    pub fn set_cli_link(
+        &self,
+        agent: crate::model::AgentKind,
+        account: Option<&str>,
+        on: bool,
+        av: &std::path::Path,
+    ) -> Result<Vec<crate::cli_link::CliLink>> {
+        let places = self.link_places(agent, account)?;
         let program = self.resolve_binary(agent);
         let done = if on {
             crate::cli_link::link(agent, &places, program.as_deref(), av)
@@ -256,8 +304,8 @@ impl Manager {
     }
 
     /// Instala (ou atualiza) ou tira só a skill, sem mexer no MCP da CLI.
-    pub fn set_cli_skill(&self, agent: crate::model::AgentKind, on: bool) -> Result<Vec<crate::cli_link::CliLink>> {
-        Self::apply_cli_skill(&self.link_places()?, agent, on).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
+    pub fn set_cli_skill(&self, agent: crate::model::AgentKind, account: Option<&str>, on: bool) -> Result<Vec<crate::cli_link::CliLink>> {
+        Self::apply_cli_skill(&self.link_places(agent, account)?, agent, on).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
         self.cli_links()
     }
 

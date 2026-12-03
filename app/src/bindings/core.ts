@@ -13,6 +13,16 @@ name: string,
  */
 label?: string | null, };
 
+export type AccountLogin = { 
+/**
+ * Conta do Claude Code ([`AccountInfo::name`]); ausente nas outras CLIs.
+ */
+account?: string | null, state: LoginState, method?: LoginMethod | null, 
+/**
+ * Por que não deu para conferir (`state` é `unknown`): prazo, falha ao abrir, saída inesperada.
+ */
+error?: string | null, };
+
 /**
  * Sessão filha de uma sessão ativa (mesmo agent da mãe).
  */
@@ -122,6 +132,21 @@ agent_type: string | null, prompt: string | null,
 prompt_state: CommsContent, created_at: string | null, };
 
 /**
+ * Login de uma CLI, conferido a pedido do assistente de configuração (`GET /api/agents/{kind}/login`).
+ * Só o estado e o tipo: e-mail, organização e chave nunca saem daqui.
+ */
+export type AgentLogin = { kind: AgentKind, 
+/**
+ * `false`: a CLI não tem um comando de status local e barato; o app mostra só binário e versão.
+ */
+supported: boolean, 
+/**
+ * Uma linha por conta do Claude Code (a principal primeiro); nas outras CLIs, uma só, sem conta.
+ * Vazia quando `supported` é falso.
+ */
+accounts: Array<AccountLogin>, };
+
+/**
  * Mensagem entre agents resolvida.
  */
 export type AgentMessage = { 
@@ -132,7 +157,11 @@ id: string, from: NodeRef | null, from_name: string | null, to: NodeRef | null, 
 /**
  * Relatório final de um subagente para quem o criou (Claude Code, subagente assíncrono).
  */
-handback: boolean, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
+handback: boolean, 
+/**
+ * O que a mensagem é numa árvore de tarefas do av (ADR 0026); `None` no resto.
+ */
+tag?: MessageTag, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
  * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
@@ -212,7 +241,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -267,6 +296,11 @@ export type ClaudeFolder = { path: string, label?: string | null, };
  * Uma CLI e se ela está ligada ao agent-vision.
  */
 export type CliLink = { agent: AgentKind, 
+/**
+ * A conta do Claude Code (`claude`, `claude-work`...), só quando há mais de uma: identifica a conta nos
+ * pedidos e no nome mostrado. Sem ela, a principal.
+ */
+account?: string | null, 
 /**
  * A CLI foi achada (no PATH do daemon, ou a pasta de configuração existe).
  */
@@ -870,6 +904,13 @@ task_id: string | null,
 account?: string, };
 
 /**
+ * Como a CLI entrou: plano por assinatura (claude.ai, ChatGPT), chave de API ou outro jeito.
+ */
+export type LoginMethod = "subscription" | "api_key" | "other";
+
+export type LoginState = "logged_in" | "logged_out" | "unknown";
+
+/**
  * Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
  * ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
  */
@@ -917,6 +958,11 @@ local_changes: Array<string>, };
  * Estado de uma mensagem, do mais fraco ao mais forte.
  */
 export type MessageStatus = "failed" | "sent" | "delivered" | "read";
+
+/**
+ * O papel de uma mensagem entre tarefas do av.
+ */
+export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice";
 
 /**
  * Métricas de qualidade, velocidade e preço de um modelo no Artificial Analysis.
@@ -1457,6 +1503,19 @@ health_url?: string | null,
  */
 prepare?: ServicePrepare | null, };
 
+/**
+ * Uma pasta onde alguma CLI tem sessões, sugerida como projeto no assistente (`GET /api/sessions/folders`).
+ */
+export type SessionFolder = { path: string, 
+/**
+ * As CLIs com sessões ali (ou numa subpasta).
+ */
+agents: Array<AgentKind>, 
+/**
+ * Quando a sessão mais recente mudou.
+ */
+last_used_at: string, };
+
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
 
 /**
@@ -1700,6 +1759,11 @@ interrupted?: boolean,
  * Causa provável da falha, lida nas mensagens de erro da CLI (para sugerir o que fazer).
  */
 failure?: FailureKind | null, 
+/**
+ * O turno terminou bem com uma pergunta ([`asks_question`]), que é o `summary`: o trabalho não acabou.
+ * Gravada no fim do turno que rodou a CLI e limpa no começo do próximo (ADR 0026).
+ */
+asking?: boolean, 
 /**
  * Por que uma tarefa na fila ainda não começou. Some quando ela começa.
  */
@@ -1956,6 +2020,23 @@ stop?: StopReason,
  * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
  */
 by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, });
+
+/**
+ * Aviso de uma subtarefa para quem a delegou (`notify_parent`, ADR 0026).
+ */
+export type TaskNote = { id: string, 
+/**
+ * Quem recebe: a tarefa que delegou.
+ */
+parent: string, 
+/**
+ * Quem mandou.
+ */
+child: string, text: string, urgent: boolean, created_at: string, 
+/**
+ * Quando o pai viu o aviso (`wait` ou turno de entrega). `None`: ainda não viu.
+ */
+read_at: string | null, };
 
 /**
  * Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).

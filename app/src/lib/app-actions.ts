@@ -21,6 +21,7 @@ import {
   SettingsIcon,
   SquareKanbanIcon,
   TableIcon,
+  WandSparklesIcon,
 } from "lucide-react";
 import { defineActions, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
@@ -52,6 +53,15 @@ export const APP_ACTIONS: ActionDef[] = [
     allowIn: ["input"],
     palette: false,
     run: () => runCommand("palette"),
+  },
+  {
+    id: "help.setup",
+    title: "setup.action",
+    description: "setup.actionDescription",
+    icon: WandSparklesIcon,
+    category: "help",
+    keywords: ["setup", "onboarding", "assistente", "configurar", "wizard", "primeiros passos", "idioma", "language", "tema", "theme"],
+    run: () => runCommand("setup"),
   },
   {
     id: "help.shortcuts",

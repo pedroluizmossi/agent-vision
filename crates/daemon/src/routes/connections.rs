@@ -248,62 +248,64 @@ fn av_binary() -> Option<std::path::PathBuf> {
     which::which("av").ok()
 }
 
-async fn set_link(s: AppState, agent: String, on: bool) -> Response {
+/// A conta do Claude Code (`?account=claude-work`); sem ela, a principal.
+#[derive(serde::Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct AccountQuery {
+    account: Option<String>,
+}
+
+fn links_response(links: av_core::manager::Result<Vec<av_core::cli_link::CliLink>>) -> Response {
+    match links {
+        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn set_link(s: AppState, agent: String, account: Option<String>, on: bool) -> Response {
     let Ok(agent) = agent.parse::<AgentKind>() else {
         return error(StatusCode::NOT_FOUND, "agent desconhecido");
     };
     let Some(av) = av_binary() else {
         return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon; instale-a para ligar as CLIs");
     };
-    match blocking(&s.manager, move |m| m.set_cli_link(agent, on, &av)).await {
-        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
-        Err(e) => manager_error(e),
-    }
+    links_response(blocking(&s.manager, move |m| m.set_cli_link(agent, account.as_deref(), on, &av)).await)
 }
 
-async fn set_skill(s: AppState, agent: String, on: bool) -> Response {
+async fn set_skill(s: AppState, agent: String, account: Option<String>, on: bool) -> Response {
     let Ok(agent) = agent.parse::<AgentKind>() else {
         return error(StatusCode::NOT_FOUND, "agent desconhecido");
     };
-    match blocking(&s.manager, move |m| m.set_cli_skill(agent, on)).await {
-        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
-        Err(e) => manager_error(e),
-    }
+    links_response(blocking(&s.manager, move |m| m.set_cli_skill(agent, account.as_deref(), on)).await)
 }
 
-async fn install_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>) -> Response {
+async fn install_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>, Query(q): Query<AccountQuery>) -> Response {
     let Some(av) = av_binary() else {
         return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon");
     };
     let addr = s.addr.to_string();
     let db = s.system.db_path.clone();
-    match blocking(&s.manager, move |m| m.set_session_hooks(agent, Some((&av, &addr, &db)))).await {
-        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
-        Err(e) => manager_error(e),
-    }
+    links_response(blocking(&s.manager, move |m| m.set_session_hooks(agent, q.account.as_deref(), Some((&av, &addr, &db)))).await)
 }
 
-async fn uninstall_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>) -> Response {
-    match blocking(&s.manager, move |m| m.set_session_hooks(agent, None)).await {
-        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn uninstall_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>, Query(q): Query<AccountQuery>) -> Response {
+    links_response(blocking(&s.manager, move |m| m.set_session_hooks(agent, q.account.as_deref(), None)).await)
 }
 
-async fn install_skill(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
-    set_skill(s, agent, true).await
+async fn install_skill(State(s): State<AppState>, Path(agent): Path<String>, Query(q): Query<AccountQuery>) -> Response {
+    set_skill(s, agent, q.account, true).await
 }
 
-async fn uninstall_skill(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
-    set_skill(s, agent, false).await
+async fn uninstall_skill(State(s): State<AppState>, Path(agent): Path<String>, Query(q): Query<AccountQuery>) -> Response {
+    set_skill(s, agent, q.account, false).await
 }
 
-async fn link_cli(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
-    set_link(s, agent, true).await
+async fn link_cli(State(s): State<AppState>, Path(agent): Path<String>, Query(q): Query<AccountQuery>) -> Response {
+    set_link(s, agent, q.account, true).await
 }
 
-async fn unlink_cli(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
-    set_link(s, agent, false).await
+async fn unlink_cli(State(s): State<AppState>, Path(agent): Path<String>, Query(q): Query<AccountQuery>) -> Response {
+    set_link(s, agent, q.account, false).await
 }
 
 #[cfg(test)]

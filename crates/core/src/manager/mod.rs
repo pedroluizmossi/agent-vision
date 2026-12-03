@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `tasks` (ciclo de vida), `task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -82,6 +82,7 @@ mod forecast;
 mod jobs;
 mod journal;
 mod limits;
+mod login;
 mod presets;
 mod projects;
 mod runner;
@@ -204,6 +205,8 @@ struct Inner {
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
     activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
     force_wake: tokio::sync::Notify,
+    /// Avisa os `wait` de que chegou uma nota urgente (`notify_parent`).
+    urgent_notes: tokio::sync::Notify,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
     /// Onde ficam as worktrees das tarefas.
@@ -560,6 +563,7 @@ impl Manager {
                 forced: Mutex::new(Default::default()),
                 activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
+                urgent_notes: tokio::sync::Notify::new(),
                 binaries,
                 skills_dir: std::sync::RwLock::new(
                     std::env::var_os("AV_SKILLS_DIR")

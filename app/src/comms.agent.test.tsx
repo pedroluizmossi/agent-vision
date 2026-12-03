@@ -446,3 +446,28 @@ test("sem mensagens pendentes, o bloco da visão geral fica vazio", async () => 
   const block = await screen.findByRole("region", { name: "Mensagens pendentes entre agents" });
   expect(await within(block).findByText("Nenhuma mensagem pendente entre agents.")).toBeTruthy();
 });
+
+test("na comunicação da tarefa, instrução, pergunta e aviso vêm marcados", async () => {
+  setup();
+  vi.spyOn(api, "task").mockResolvedValue(parent);
+  vi.spyOn(api, "taskTree").mockResolvedValue([parent, child]);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  const p = { kind: "task" as const, id: parent.id };
+  const c = { kind: "task" as const, id: child.id };
+  const messages = [
+    message({ id: "invoke:1", from: p, to: c, body: "escreva os testes", status: "read", tag: "instruction", sent_at: "2026-11-24T10:01:00Z" }),
+    message({ id: "note:1", from: c, to: p, body: "mudei a API", status: "read", tag: "urgent_notice", sent_at: "2026-11-24T10:02:00Z" }),
+    message({ id: "delivery:1", from: c, to: p, body: "Pergunta: qual porta?", status: "read", handback: true, tag: "question", sent_at: "2026-11-24T10:03:00Z" }),
+  ];
+  vi.spyOn(api, "taskComms").mockResolvedValue({ node: p, parents: [], children: [], messages });
+  vi.spyOn(api, "commsTree").mockResolvedValue({ root: p, nodes: [{ node: p, parent: null, label: "organize o trabalho", depth: 0 }], messages, truncated: false });
+  renderAt(`/tasks/${parent.id}`);
+  await screen.findByRole("heading", { name: "organize o trabalho" });
+  await openComms("Visualização da tarefa");
+
+  expect(await screen.findByText("Instrução")).toBeTruthy();
+  expect(screen.getByText("Aviso urgente")).toBeTruthy();
+  expect(screen.getByText("Pergunta")).toBeTruthy();
+  expect(screen.getByText("Pergunta: qual porta?")).toBeTruthy();
+  expect(screen.getByText("Relatório final")).toBeTruthy();
+});

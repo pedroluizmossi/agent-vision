@@ -627,18 +627,153 @@ async fn comunicacao_mostra_a_entrega_como_relatorio_da_filha() {
     s.at(parent.id, 1, TaskStatus::Waiting).await;
     s.go("a");
     s.at(parent.id, 2, TaskStatus::Running).await;
-    let [sent] = &s.mgr.task_comms(parent.id).unwrap().messages[..] else { panic!() };
+    let reports = |messages: &[av_core::comms::AgentMessage]| messages.iter().filter(|m| m.handback).cloned().collect::<Vec<_>>();
+    let [sent] = &reports(&s.mgr.task_comms(parent.id).unwrap().messages)[..] else { panic!() };
     assert_eq!((sent.status, sent.read_at), (MessageStatus::Sent, None), "a CLI ainda não confirmou");
     s.unmark("mudo-aviso");
     s.at(parent.id, 2, TaskStatus::Waiting).await;
     let view = s.mgr.task_comms(parent.id).unwrap();
-    let [got] = &view.messages[..] else { panic!("{view:?}") };
+    let [got] = &reports(&view.messages)[..] else { panic!("{view:?}") };
     assert_eq!((got.from.clone(), got.to.clone()), (Some(NodeRef::Task { id: a }), Some(NodeRef::Task { id: parent.id })));
     assert_eq!((got.body.as_deref(), got.status, got.confidence), (Some("feito: a"), MessageStatus::Read, Confidence::Exact));
-    assert!(got.handback);
-    // A mesma mensagem na filha e na árvore; a irmã não participou dela.
-    assert_eq!(&s.mgr.task_comms(a).unwrap().messages, &view.messages);
-    assert!(s.mgr.task_comms(quiet).unwrap().messages.is_empty());
+    // As instruções do pai também são mensagens: uma para cada filha.
+    let instructions: Vec<_> = view.messages.iter().filter(|m| m.tag == Some(av_core::comms::MessageTag::Instruction)).map(|m| m.to.clone()).collect();
+    assert_eq!(instructions, [Some(NodeRef::Task { id: a }), Some(NodeRef::Task { id: quiet })]);
+    // A filha vê o que passou por ela; a irmã, só a instrução que recebeu.
+    let with = |id| view.messages.iter().filter(|m| [&m.from, &m.to].contains(&&Some(NodeRef::Task { id }))).cloned().collect::<Vec<_>>();
+    assert_eq!(s.mgr.task_comms(a).unwrap().messages, with(a));
+    assert_eq!(s.mgr.task_comms(quiet).unwrap().messages, with(quiet));
     assert_eq!(s.mgr.comms_tree(&NodeRef::Task { id: a }).unwrap().messages, view.messages);
     s.mgr.cancel(parent.id).unwrap();
+}
+
+#[tokio::test]
+async fn aviso_da_filha_chega_no_wait_e_de_carona_na_entrega() {
+    use av_core::orchestration::{call, notify_parent};
+    let s = Scene::new();
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.until(a, |t| t.status == TaskStatus::Running).await;
+    notify_parent(&s.mgr, a, &serde_json::json!({ "text": "mudei a API de login" })).await.unwrap();
+    let read = call(&s.mgr, parent.id, "wait", &serde_json::json!({ "timeout_seconds": 0 })).await.unwrap();
+    assert!(read.contains("mudei a API de login"), "{read}");
+    // O pai não avisa a si mesmo: só quem foi delegado tem a quem avisar.
+    assert!(notify_parent(&s.mgr, parent.id, &serde_json::json!({ "text": "x" })).await.is_err());
+
+    // O que chega depois do `wait` vai junto com a entrega do resultado.
+    notify_parent(&s.mgr, a, &serde_json::json!({ "text": "achei um bug fora do escopo" })).await.unwrap();
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.go("a");
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    let prompts = s.prompts();
+    assert!(prompts.contains("achei um bug fora do escopo"), "{prompts}");
+    assert_eq!(prompts.matches("mudei a API de login").count(), 0, "o aviso já lido não se repete");
+    // A CLI confirmou o turno de entrega: o aviso que ele levou ficou lido.
+    assert!(s.mgr.task_notes(parent.id).unwrap().iter().all(|n| n.read_at.is_some()));
+}
+
+#[tokio::test]
+async fn filha_que_termina_perguntando_avisa_o_pai_e_o_proximo_turno_limpa_a_pergunta() {
+    let s = Scene::new();
+    s.mark("pergunta-a");
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.go("a");
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    let child = s.mgr.get_task(a).unwrap();
+    assert!(child.asking);
+    assert_eq!(child.summary.as_deref(), Some("Pergunta: qual porta usar em a?"));
+    let prompts = s.prompts();
+    assert!(prompts.contains("TERMINOU COM UMA PERGUNTA"), "{prompts}");
+    // Chegou por turno de entrega: na comunicação é pergunta, não relatório final.
+    let asked = s.mgr.task_comms(parent.id).unwrap().messages.into_iter().find(|m| m.from == Some(av_core::comms::NodeRef::Task { id: a })).unwrap();
+    assert_eq!((asked.tag, asked.handback), (Some(av_core::comms::MessageTag::Question), false));
+    let read = av_core::orchestration::call(&s.mgr, parent.id, "result", &serde_json::json!({ "id": a })).await.unwrap();
+    assert!(read.contains("TERMINOU COM UMA PERGUNTA"), "{read}");
+
+    // A resposta abre outro turno, que não é mais uma pergunta.
+    s.unmark("pergunta-a");
+    s.mgr.send_message(a, "a resposta: use 8080".into()).unwrap();
+    s.until(a, |t| t.turns == 2 && t.status.is_settled()).await;
+    let child = s.mgr.get_task(a).unwrap();
+    assert_eq!((child.asking, child.summary.as_deref()), (false, Some("feito: a")));
+}
+
+#[tokio::test]
+async fn pergunta_na_worktree_nao_chama_a_revisao_automatica() {
+    let s = Scene::new();
+    s.git();
+    s.mark("pergunta-pai");
+    let input = serde_json::from_value(serde_json::json!({ "name": "Revisor da pergunta", "agent": "claude_code", "autonomy": "read_only" }));
+    let reviewer = s.mgr.create_preset(input.unwrap()).unwrap();
+    let task = s.submit_spec(TaskSpec { isolated: true, review_with: Some(reviewer.id), ..s.spec("pai") }).await;
+    s.go("pai");
+    s.go("Revise");
+    let done = s.until(task.id, |t| t.status == TaskStatus::Review).await;
+    s.quiet().await;
+    assert!(done.asking);
+    assert!(s.mgr.children(task.id).unwrap().is_empty(), "perguntar não é terminar: nada a revisar");
+}
+
+#[tokio::test]
+async fn pergunta_deixa_o_item_esperando_e_o_turno_seguinte_o_retoma() {
+    use av_core::work::{WorkFields, WorkKind, WorkStatus};
+    let s = Scene::new();
+    s.mark("pergunta-pai");
+    let cwd = s.dir.path().join("cwd").canonicalize().unwrap().display().to_string();
+    let project = s.mgr.add_project(&cwd, None).unwrap();
+    let fields = WorkFields { title: "Entrega".into(), criteria: vec!["passou".into()], ..Default::default() };
+    let item = s.mgr.create_work_item(project.id, WorkKind::Task, fields).unwrap();
+    let options = av_core::SubmitOptions { work_id: Some(item.id), ..Default::default() };
+    let (task, _) = s.mgr.submit_with(s.spec("pai"), options).unwrap();
+    s.go("pai");
+    s.until(task.id, |t| t.status == TaskStatus::Completed).await;
+    let waiting = s.mgr.work_item(project.id, item.id).unwrap();
+    assert_eq!(waiting.status, WorkStatus::Waiting);
+    assert_eq!(waiting.note.as_deref(), Some("Pergunta: qual porta usar em pai?"));
+
+    s.unmark("pergunta-pai");
+    s.unmark("go-pai");
+    s.mgr.send_message(task.id, "pai use 8080".into()).unwrap();
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    assert_eq!(s.mgr.work_item(project.id, item.id).unwrap().status, WorkStatus::InProgress);
+    s.go("pai");
+    s.until(task.id, |t| t.turns == 2 && t.status.is_settled()).await;
+    assert!(!s.mgr.get_task(task.id).unwrap().asking);
+}
+
+#[tokio::test]
+async fn comunicacao_mostra_instrucoes_aviso_pergunta_e_resposta_sem_turno_de_entrega() {
+    use av_core::comms::MessageTag;
+    use av_core::orchestration::{call, notify_parent};
+    let s = Scene::new();
+    s.mark("pergunta-a");
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a porta");
+    s.until(a, |t| t.status == TaskStatus::Running).await;
+    notify_parent(&s.mgr, a, &serde_json::json!({ "text": "comecei" })).await.unwrap();
+    s.go("a");
+    // O pai segue no primeiro turno: lê pelo `wait` e responde com `send`.
+    let read = call(&s.mgr, parent.id, "wait", &serde_json::json!({ "timeout_seconds": 5 })).await.unwrap();
+    assert!(read.contains("TERMINOU COM UMA PERGUNTA"), "{read}");
+    s.unmark("pergunta-a");
+    call(&s.mgr, parent.id, "send", &serde_json::json!({ "id": a, "message": "a use 8080" })).await.unwrap();
+    s.until(a, |t| t.turns == 2 && t.status.is_settled()).await;
+    call(&s.mgr, parent.id, "wait", &serde_json::json!({ "timeout_seconds": 5 })).await.unwrap();
+
+    let view = s.mgr.task_comms(parent.id).unwrap();
+    let got: Vec<(Option<MessageTag>, bool, Option<String>)> =
+        view.messages.iter().map(|m| (m.tag, m.handback, m.body.clone())).collect();
+    assert_eq!(got, [
+        (Some(MessageTag::Instruction), false, Some("a porta".into())),
+        (Some(MessageTag::Notice), false, Some("comecei".into())),
+        (Some(MessageTag::Question), false, Some("Pergunta: qual porta usar em a?".into())),
+        (Some(MessageTag::Instruction), false, Some("a use 8080".into())),
+        (None, true, Some("feito: a".into())),
+    ]);
+    assert!(view.messages.iter().all(|m| m.read_at.is_some()), "o pai viu tudo pelo wait");
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 1, "sem turno de entrega");
 }

@@ -168,6 +168,8 @@ import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core"
 export type { HealthGroup, HealthNumbers, ProjectHealth };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
+import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
+export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
 export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
@@ -529,7 +531,12 @@ export interface ConnectionUsage {
   running: string[];
 }
 
-/** `GET /hub/clis`: o `av` que as CLIs abrem e o estado de cada uma. */
+/** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
+function accountQuery(account?: string | null) {
+  return account ? `?account=${encodeURIComponent(account)}` : "";
+}
+
+/** `GET /hub/clis`: o `av` que as CLIs abrem e o estado de cada uma (o Claude Code uma vez por conta). */
 export interface CliLinks {
   av: string | null;
   clis: CliLink[];
@@ -1284,6 +1291,8 @@ export const api = {
   /** Primeira linha de `<cli> --version`; `refresh` ignora o cache de 10 min do daemon. */
   agentVersion: (kind: AgentKind, refresh = false) =>
     request<{ version: string }>(`/agents/${kind}/version${refresh ? "?refresh=true" : ""}`),
+  /** Login da CLI pelo comando de status dela; abre processos a cada chamada (só a pedido do assistente). */
+  agentLogin: (kind: AgentKind) => request<AgentLogin>(`/agents/${kind}/login`),
   /** Fixa/desafixa, anota e etiqueta a tarefa (`labels` substitui a lista inteira). */
   annotateTask: (id: string, body: AnnotateBody) =>
     request<Task>(`/tasks/${id}/annotate`, { method: "POST", body: JSON.stringify(body) }),
@@ -1334,13 +1343,14 @@ export const api = {
   importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
     request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
-  setCliSessionHooks: (agent: AgentKind, on: boolean) =>
-    request<CliLinks>(`/hub/clis/${agent}/hooks`, { method: on ? "POST" : "DELETE" }),
-  setCliLink: (agent: AgentKind, on: boolean) =>
-    request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),
+  /** `account` é a conta do Claude Code (`CliLink.account`); sem ela, a principal. */
+  setCliSessionHooks: (agent: AgentKind, on: boolean, account?: string | null) =>
+    request<CliLinks>(`/hub/clis/${agent}/hooks${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
+  setCliLink: (agent: AgentKind, on: boolean, account?: string | null) =>
+    request<CliLinks>(`/hub/clis/${agent}${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** Instala, atualiza ou tira a skill do agent-vision na CLI, sem mexer no MCP. */
-  setCliSkill: (agent: AgentKind, on: boolean) =>
-    request<CliLinks>(`/hub/clis/${agent}/skill`, { method: on ? "POST" : "DELETE" }),
+  setCliSkill: (agent: AgentKind, on: boolean, account?: string | null) =>
+    request<CliLinks>(`/hub/clis/${agent}/skill${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
   plugins: () => request<PluginInfo[]>("/plugins"),
@@ -1603,6 +1613,8 @@ export const api = {
     request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
   activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
   scanSessions: () => request<Job>("/sessions/scan", { method: "POST" }),
+  /** Pastas com sessões das CLIs que ainda não são projetos (só caminho, CLIs e data), para o assistente sugerir. */
+  sessionFolders: () => request<SessionFolder[]>("/sessions/folders"),
   jobs: () => request<Job[]>("/jobs"),
   /** "Configurar com IA": abre o job que devolve um rascunho de serviço (`ServiceDraft`) em `result`. */
   assistService: (projectId: string, body: {

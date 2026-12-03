@@ -82,6 +82,8 @@ pub(crate) struct TurnStart {
     pub deliveries: Vec<Uuid>,
     /// Espera vaga na fila de subtarefas. Os turnos de entrega e os do usuário não esperam.
     pub gated: bool,
+    /// Avisos das subtarefas (`notify_parent`) que vão de carona no turno de entrega.
+    pub notes: Vec<Uuid>,
 }
 
 fn now() -> String {
@@ -160,6 +162,8 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         keep_user_fields(&tx, task)?;
+        // A pergunta era do turno anterior; este pode ser a resposta.
+        task.asking = false;
         upsert_task(&tx, task)?;
         // Um turno novo: o cancelamento do anterior não é o fim deste.
         tx.execute(
@@ -188,6 +192,7 @@ impl Store {
                 params![id.to_string(), task.turns, now()],
             )?;
         }
+        super::notes::mark_sending(&tx, &start.notes)?;
         if !start.deliveries.is_empty() {
             // O turno de entrega é o mesmo ciclo de trabalho: a declaração do anterior continua valendo.
             tx.execute(
@@ -212,11 +217,17 @@ impl Store {
         let id = task.id.to_string();
         match status {
             // A CLI não chegou a confirmar: volta para a fila, e o pai que falhou a retém.
-            TaskStatus::Failed => tx.execute(
-                "UPDATE task_deliveries SET state = 'ready', updated_at = ?2 WHERE parent = ?1 AND state = 'sending'",
-                params![id, now()],
-            )?,
-            TaskStatus::Cancelled => drop_open(&tx, task.id)?,
+            TaskStatus::Failed => {
+                super::notes::unsend(&tx, Some(task.id))?;
+                tx.execute(
+                    "UPDATE task_deliveries SET state = 'ready', updated_at = ?2 WHERE parent = ?1 AND state = 'sending'",
+                    params![id, now()],
+                )?
+            }
+            TaskStatus::Cancelled => {
+                super::notes::unsend(&tx, Some(task.id))?;
+                drop_open(&tx, task.id)?
+            }
             _ => {
                 // Saiu bem sem escrever nada: confirmou, ou o mesmo turno se repetiria sem fim.
                 confirm(&tx, task.id)?;
@@ -262,6 +273,43 @@ impl Store {
         let mut events: Vec<TaskEvent> = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?;
         events.retain(|e| matches!(e.kind, EventKind::Delivery { .. }));
         Ok((events, deliveries))
+    }
+
+    /// O que [`crate::comms::invocation_messages`] lê de uma árvore: os eventos que abrem e fecham turno das
+    /// filhas invocadas e os avisos entre as tarefas da árvore.
+    pub(crate) fn invocation_log(&self, tree: &[Task]) -> anyhow::Result<(Vec<TaskEvent>, Vec<crate::model::TaskNote>)> {
+        let ids = serde_json::to_string(&tree.iter().map(|t| t.id).collect::<Vec<_>>())?;
+        let events = {
+            let conn = self.read();
+            // O `LIKE` só evita ler o log inteiro: quem decide é o tipo do evento.
+            let mut stmt = conn.prepare(
+                "SELECT e.data FROM events e
+                 WHERE e.task_id IN (SELECT DISTINCT d.child FROM task_deliveries d
+                                     WHERE d.parent IN (SELECT value FROM json_each(?1)))
+                   AND (e.data LIKE '%\"type\":\"user_message\"%' OR e.data LIKE '%\"type\":\"delivery\"%'
+                        OR e.data LIKE '%\"type\":\"result\"%' OR e.data LIKE '%\"type\":\"status\"%'
+                        OR e.data LIKE '%\"type\":\"terminal\"%')
+                 ORDER BY e.task_id, e.seq",
+            )?;
+            let rows = stmt.query_map([&ids], |r| r.get::<_, String>(0))?;
+            let mut events: Vec<TaskEvent> = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?;
+            events.retain(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::UserMessage { .. }
+                        | EventKind::Delivery { .. }
+                        | EventKind::Result { .. }
+                        | EventKind::Status { .. }
+                        | EventKind::Terminal { .. }
+                )
+            });
+            events
+        };
+        let mut notes = Vec::new();
+        for task in tree {
+            notes.extend(self.task_notes(task.id)?.into_iter().filter(|n| n.parent == task.id));
+        }
+        Ok((events, notes))
     }
 
     /// As prontas para `parent`, com a filha (`None`: apagada).
@@ -386,8 +434,9 @@ impl Store {
 
     /// Nada confirmou estas antes de o daemon parar: voltam para a fila.
     pub(crate) fn reset_sending(&self) -> anyhow::Result<()> {
-        self.conn().execute("UPDATE task_deliveries SET state = 'ready', updated_at = ?1 WHERE state = 'sending'", [now()])?;
-        Ok(())
+        let conn = self.conn();
+        conn.execute("UPDATE task_deliveries SET state = 'ready', updated_at = ?1 WHERE state = 'sending'", [now()])?;
+        super::notes::unsend(&conn, None)
     }
 
     /// Quem pode ter algo a receber, ou espera por entregas que já fecharam.
@@ -431,6 +480,7 @@ fn release(conn: &Connection, parent: Uuid, failed_only: bool) -> anyhow::Result
 }
 
 fn confirm(conn: &Connection, parent: Uuid) -> anyhow::Result<()> {
+    super::notes::confirm_sent(conn, parent)?;
     conn.execute(
         &format!(
             "INSERT INTO task_reads (reader, child, turn)

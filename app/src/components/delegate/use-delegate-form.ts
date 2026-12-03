@@ -61,7 +61,8 @@ function useDebounced<T>(value: T, ms: number): T {
 
 /**
  * Estado e regras do formulário do Delegar. Os campos ficam num reducer (`delegateReducer`, puro,
- * em `lib/delegate-form.ts`); o rascunho, a worktree e o último projeto ficam no navegador.
+ * em `lib/delegate-form.ts`); o rascunho e o último projeto ficam no navegador, e a worktree começa pela
+ * preferência `delegateIsolated`.
  */
 export function useDelegateForm(defaults: UserSettings) {
   const { t } = useTranslation();
@@ -77,6 +78,14 @@ export function useDelegateForm(defaults: UserSettings) {
   const [open, setOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
+  // A conta padrão mudou nas Configurações (ou no assistente): o próximo pedido já sai por ela.
+  const defaultAccount = defaults.claudeAccount || null;
+  const accountDefault = useRef(defaultAccount);
+  useEffect(() => {
+    if (accountDefault.current === defaultAccount) return;
+    accountDefault.current = defaultAccount;
+    dispatch({ type: "patch", patch: { account: defaultAccount } });
+  }, [defaultAccount]);
   const latestFields = useRef(fields);
   useLayoutEffect(() => {
     latestFields.current = fields;
@@ -119,7 +128,8 @@ export function useDelegateForm(defaults: UserSettings) {
   };
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isolate, setIsolate] = usePersistentState("av.isolate", false);
+  // Começa em cada abertura pela preferência `delegateIsolated`; a chave muda só este pedido.
+  const [isolate, setIsolate] = useState(defaults.delegateIsolated);
   // Conexões e skills escolhidas só para esta tarefa; `null`: as das camadas, que o daemon resolve.
   const [tools, setTools] = useState<ToolsChoice>({ connections: null, skills: null });
 
@@ -364,6 +374,7 @@ export function useDelegateForm(defaults: UserSettings) {
     setPlanned(null);
     setError(null);
     if (next) {
+      setIsolate(defaults.delegateIsolated);
       // O rascunho ainda tem o texto do item: o vínculo e o projeto dele voltam junto.
       const restored = draftItem && draftPrompt.includes(draftItem.block) ? draftItem : null;
       const initialProject =
@@ -391,8 +402,9 @@ export function useDelegateForm(defaults: UserSettings) {
     setOpen(next);
   };
   // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
-  const applyPrefill = ({ prompt: given, cwd: dir, role: givenRole }: DelegatePrefill) => {
+  const applyPrefill = ({ prompt: given, cwd: dir, role: givenRole, autonomy }: DelegatePrefill) => {
     if (givenRole) changeRole(givenRole);
+    if (autonomy) dispatch({ type: "patch", patch: { autonomy } });
     // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.
     const text = given || draftPrompt;
     if (given) {

@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, Task, TaskEvent};
+use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, Task, TaskEvent, TaskNote};
 
 pub mod claude;
 pub mod codex;
@@ -384,6 +384,21 @@ pub enum MessageStatus {
     Read,
 }
 
+/// O papel de uma mensagem entre tarefas do av.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum MessageTag {
+    /// O que o pai mandou fazer (`delegate` ou `send`).
+    Instruction,
+    /// O turno da subtarefa terminou com uma pergunta ([`crate::model::asks_question`]).
+    Question,
+    /// Aviso de `notify_parent`.
+    Notice,
+    /// Aviso de `notify_parent` com `urgent`.
+    UrgentNotice,
+}
+
 /// Mensagem entre agents resolvida.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -400,6 +415,10 @@ pub struct AgentMessage {
     pub confidence: Confidence,
     /// Relatório final de um subagente para quem o criou (Claude Code, subagente assíncrono).
     pub handback: bool,
+    /// O que a mensagem é numa árvore de tarefas do av (ADR 0026); `None` no resto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tag: Option<MessageTag>,
     pub sent_at: Option<DateTime<Utc>>,
     pub delivered_at: Option<DateTime<Utc>>,
     pub read_at: Option<DateTime<Utc>>,
@@ -670,6 +689,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     body: body.clone(),
                     status: status(*failed, delivered_at.is_some(), read.is_some()),
                     handback: false,
+                    tag: None,
                     confidence: match (got.is_some(), inferred.is_some()) {
                         (_, true) => Confidence::Inferred,
                         (true, false) => Confidence::Exact,
@@ -721,6 +741,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     body: body.clone(),
                     status: status(false, true, read.is_some()),
                     handback: false,
+                    tag: None,
                     confidence: match (sender.is_some(), inferred.is_some()) {
                         (_, true) => Confidence::Inferred,
                         (true, false) => Confidence::Exact,
@@ -742,6 +763,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                 status: MessageStatus::Read,
                 confidence: Confidence::Unresolved,
                 handback: false,
+                tag: None,
                 sent_at: None,
                 delivered_at: Some(*at),
                 read_at: Some(*at),
@@ -814,6 +836,7 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
         status: status(false, true, read.is_some()),
         confidence: if from_session.is_some() { Confidence::Exact } else { Confidence::Unresolved },
         handback: true,
+        tag: None,
         // O subagente entrega quando termina: a chegada é o envio.
         sent_at: Some(*delivered_at),
         delivered_at: Some(*delivered_at),
@@ -881,6 +904,7 @@ pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Deli
                 status: status(false, read.is_some(), read.is_some()),
                 confidence: Confidence::Exact,
                 handback: true,
+                tag: None,
                 sent_at: Some(event.ts),
                 delivered_at: read,
                 read_at: read,
@@ -893,6 +917,116 @@ pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Deli
     }
     out.sort_by_key(|m| m.sent_at);
     out
+}
+
+/// O que as tarefas de uma árvore disseram umas às outras fora dos turnos de entrega (ADR 0026), pelo log das
+/// filhas, pelas linhas de `task_deliveries` e pelos avisos:
+/// - cada invocação (`delegate` ou `send`) é a instrução do pai (o texto que abriu aquele turno da filha);
+/// - o fim de cada turno invocado é o relatório da filha para o pai, lido quando o pai o viu por `wait`,
+///   `result` ou um turno de entrega; o que terminou perguntando vem marcado como pergunta, e não como relatório
+///   final;
+/// - cada `notify_parent` é um aviso da filha para o pai.
+///
+/// O turno da invocação é achado pelo horário, não pela contagem: a linha da entrega nasce no começo dele
+/// (`Store::start_turn`), com a filha parada, e o `Runner` grava a instrução (`UserMessage`) ao abrir a CLI.
+/// Contar eventos erraria com o turno do terminal (que grava `Terminal` e várias mensagens) e com o que foi
+/// cancelado na fila (que não grava instrução). Depois de `created_at`:
+/// - um `Status` antes da instrução é o fim de um turno que não abriu a CLI: sem instrução nem relatório;
+/// - o relatório é o `Result` entre a instrução e o próximo evento que abre turno.
+///
+/// O relatório usa o id `delivery:<entrega>`, o mesmo de [`delivery_messages`], para as duas origens virarem uma
+/// mensagem só.
+pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes: &[TaskNote]) -> Vec<AgentMessage> {
+    let mut out = Vec::new();
+    for d in deliveries {
+        let (mut opened, mut result) = (None, None);
+        for event in events.iter().filter(|e| e.task_id == d.child && e.ts >= d.created_at) {
+            let opens = matches!(
+                event.kind,
+                EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Terminal { open: true }
+            );
+            match (&event.kind, opened.is_some()) {
+                (EventKind::UserMessage { .. }, false) => opened = Some(event),
+                (EventKind::Status { .. }, false) => break,
+                (_, _) if opens => break,
+                (EventKind::Result { text, is_error, .. }, true) => result = Some((event, text.clone(), *is_error)),
+                _ => {}
+            }
+        }
+        let message = |id: String, from: Uuid, to: Uuid, body: Option<String>, at: DateTime<Utc>| AgentMessage {
+            id,
+            from: Some(NodeRef::Task { id: from }),
+            from_name: None,
+            to: Some(NodeRef::Task { id: to }),
+            to_name: None,
+            content: content_state(&body, false),
+            body,
+            status: MessageStatus::Read,
+            confidence: Confidence::Exact,
+            handback: false,
+            tag: None,
+            sent_at: Some(at),
+            delivered_at: Some(at),
+            read_at: Some(at),
+        };
+        if let Some(event) = opened
+            && let EventKind::UserMessage { text, .. } = &event.kind
+        {
+            out.push(AgentMessage {
+                tag: Some(MessageTag::Instruction),
+                ..message(format!("invoke:{}", d.id), d.parent, d.child, Some(clip(text)), event.ts)
+            });
+        }
+        // A instrução substituída por outra não tem relatório para o pai.
+        if let Some((event, text, is_error)) = result.filter(|_| d.state != DeliveryState::Dropped) {
+            let seen = matches!(d.state, DeliveryState::Delivered | DeliveryState::Read).then_some(d.updated_at);
+            // Como `Task.asking`: o turno que falhou não pergunta.
+            let question = !is_error && text.as_deref().is_some_and(crate::model::asks_question);
+            // A pergunta não é relatório final: o trabalho não acabou.
+            out.push(AgentMessage {
+                handback: !question,
+                tag: question.then_some(MessageTag::Question),
+                status: status(false, true, seen.is_some()),
+                read_at: seen,
+                ..message(format!("delivery:{}", d.id), d.child, d.parent, text.as_deref().map(clip), event.ts)
+            });
+        }
+    }
+    for note in notes {
+        out.push(AgentMessage {
+            id: format!("note:{}", note.id),
+            from: Some(NodeRef::Task { id: note.child }),
+            from_name: None,
+            to: Some(NodeRef::Task { id: note.parent }),
+            to_name: None,
+            body: Some(clip(&note.text)),
+            content: ContentState::Text,
+            status: status(false, true, note.read_at.is_some()),
+            confidence: Confidence::Exact,
+            handback: false,
+            tag: Some(if note.urgent { MessageTag::UrgentNotice } else { MessageTag::Notice }),
+            sent_at: Some(note.created_at),
+            delivered_at: Some(note.created_at),
+            read_at: note.read_at,
+        });
+    }
+    out
+}
+
+/// Junta as mensagens de [`invocation_messages`] às de [`delivery_messages`]: o relatório que chegou por turno de
+/// entrega fica com os horários da entrega e ganha a marca de pergunta.
+pub fn merge_task_messages(mut deliveries: Vec<AgentMessage>, invocations: Vec<AgentMessage>) -> Vec<AgentMessage> {
+    for message in invocations {
+        match deliveries.iter_mut().find(|m| m.id == message.id) {
+            Some(old) => {
+                old.tag = old.tag.or(message.tag);
+                old.handback &= message.handback;
+            }
+            None => deliveries.push(message),
+        }
+    }
+    deliveries.sort_by_key(|m| m.sent_at);
+    deliveries
 }
 
 /// Nó da árvore de comunicação.
@@ -1396,6 +1530,58 @@ mod tests {
         assert_eq!(d.messages[3], *relatorio);
         let e = session_view(&db, AgentKind::ClaudeCode, "aepsilon-5d6b").unwrap();
         assert_eq!(e.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["8d2b7a1b", "ae56da20"]);
+    }
+
+    #[test]
+    fn invocacao_acha_o_turno_pelo_horario_com_terminal_e_turno_cancelado_na_fila() {
+        let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+        let at = |s: u32| ts("2026-12-02T10:00:00Z") + chrono::Duration::seconds(s.into());
+        let event = |seq: u64, s: u32, kind: EventKind| TaskEvent { task_id: child, seq, ts: at(s), kind };
+        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new() };
+        let result = |text: &str, is_error: bool| EventKind::Result {
+            text: Some(text.into()), is_error, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
+            by_model: Vec::new(), cumulative: Default::default(),
+        };
+        let status = || EventKind::Status { status: crate::model::TaskStatus::Completed };
+        let delivery = |turn: u32, s: u32| Delivery {
+            id: Uuid::new_v4(), parent, child, child_turn: turn, state: DeliveryState::Delivered, reason: None,
+            reason_code: None, sent_turn: None, cancelled_by_user: false, created_at: at(s), updated_at: at(s),
+        };
+        let events = [
+            event(1, 1, user("primeira")),
+            event(2, 2, result("feito", false)),
+            event(3, 3, status()),
+            // Turno 2, no terminal: várias mensagens, nenhuma é instrução do pai.
+            event(4, 4, EventKind::Terminal { open: true }),
+            event(5, 5, user("no terminal")),
+            event(6, 6, user("de novo")),
+            event(7, 7, result("do terminal", false)),
+            event(8, 8, EventKind::Terminal { open: false }),
+            // Turno 3, invocado e cancelado na fila: só o fim.
+            event(9, 11, status()),
+            // Turno 4, do usuário, que falhou com texto de pergunta.
+            event(10, 12, user("do usuário")),
+            event(11, 13, result("Pergunta: falhou?", true)),
+            // Turno 5, invocado, que pergunta.
+            event(12, 16, user("quinta")),
+            event(13, 17, result("Pergunta: qual porta?", false)),
+            // Turno 6, invocado, que falhou com texto de pergunta.
+            event(14, 21, user("sexta")),
+            event(15, 22, result("Pergunta: e agora?", true)),
+        ];
+        let deliveries = [delivery(1, 0), delivery(3, 10), delivery(5, 15), delivery(6, 20)];
+        let got: Vec<(String, Option<MessageTag>, bool, Option<String>)> = invocation_messages(&events, &deliveries, &[])
+            .into_iter()
+            .map(|m| (m.id.split(':').next().unwrap().to_owned(), m.tag, m.handback, m.body))
+            .collect();
+        assert_eq!(got, [
+            ("invoke".into(), Some(MessageTag::Instruction), false, Some("primeira".into())),
+            ("delivery".into(), None, true, Some("feito".into())),
+            ("invoke".into(), Some(MessageTag::Instruction), false, Some("quinta".into())),
+            ("delivery".into(), Some(MessageTag::Question), false, Some("Pergunta: qual porta?".into())),
+            ("invoke".into(), Some(MessageTag::Instruction), false, Some("sexta".into())),
+            ("delivery".into(), None, true, Some("Pergunta: e agora?".into())),
+        ]);
     }
 
     #[test]

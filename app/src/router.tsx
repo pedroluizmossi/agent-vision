@@ -35,8 +35,10 @@ import {
   useTask,
   useTaskCounts,
   useTaskEvents,
+  useTasks,
   type Connection,
 } from "@/lib/daemon";
+import { SetupDialog } from "@/components/setup/SetupDialog";
 import { compareIds } from "@/lib/compare";
 import { useCommand } from "@/lib/commands";
 import { configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
@@ -258,6 +260,7 @@ function AppShell() {
           >
             <Outlet />
           </Workbench>
+          <SetupDialog connection={connection} />
           <CloseGuard />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
@@ -320,8 +323,9 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
 function Home() {
   const { t } = useTranslation();
   const projects = useProjects();
+  const tasks = useTasks();
   const agents = useAgents().data ?? [];
-  if (projects.isPending) return null;
+  if (projects.isPending || tasks.isPending) return null;
   if (projects.data?.length === 0) {
     return (
       <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
@@ -335,7 +339,7 @@ function Home() {
           />
         </p>
         <div className="mt-4 w-full max-w-lg text-left">
-          <Onboarding agents={agents} projects={[]} tasks={[]} />
+          <Onboarding agents={agents} projects={[]} tasks={tasks.data ?? []} />
         </div>
       </section>
     );

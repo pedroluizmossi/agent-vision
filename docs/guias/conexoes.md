@@ -175,19 +175,25 @@ preciso e manda a pasta da sessão, que escolhe o projeto.
 
 | Comando | O que faz |
 | ------- | --------- |
-| `av mcp install [agent...]` | Liga as CLIs ao agent-vision, registrando `av mcp` como o servidor `agent-vision`. Sem argumento, as que existem e ainda não estão ligadas. |
+| `av mcp install [agent...]` | Liga as CLIs ao agent-vision, registrando `av mcp` como o servidor `agent-vision`. Sem argumento, as que existem e ainda não estão ligadas. O Claude Code entra em todas as contas. |
 | `av mcp uninstall [agent...]` | Tira o servidor `agent-vision` das CLIs. |
 | `av mcp clis` | Se cada CLI está ligada. |
 | `av mcp status [--cwd <pasta>]` | O que uma sessão naquela pasta recebe, e o que ficou de fora. |
 
 Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CLIs** no app):
 
-- **Claude Code:** `claude mcp add --scope user agent-vision -- <av> mcp`, na conta principal.
+- **Claude Code:** `claude mcp add --scope user agent-vision -- <av> mcp`, uma vez por conta. Cada conta
+  (`~/.claude`, `~/.claude-work`...) aparece à parte no app, com o nome da pasta, e liga com o
+  `CLAUDE_CONFIG_DIR` dela; a pasta padrão liga sem a variável. `av mcp uninstall claude_code` só mexe nas contas
+  em que há o que tirar.
 - **Codex:** `codex mcp add agent-vision -- <av> mcp`.
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 
-`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon.
+`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O daemon
+embutido do app desktop não traz o binário: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
+CLI `av`, como em [Instalação](../comecar/instalacao.md#cli-av), pôr a pasta no PATH de quem roda o daemon e
+reiniciá-lo) e tem **Conferir de novo**.
 
 **Dentro de uma tarefa delegada**, o `av mcp` responde vazio: a CLI da tarefa também carrega a sua
 configuração, mas as ferramentas dela já chegam pelo `agent_vision` do daemon, com o filtro de autonomia. Ele
@@ -196,13 +202,13 @@ processo acima.
 
 A mesma seção permite instalar e remover os [eventos de sessão do Mural](app/ao-vivo.md#estado-das-sessões-do-terminal)
 por CLI. O Claude Code usa `settings.json`, o Codex usa `hooks.json`, e o Oh My Pi recebe uma extensão na
-pasta `extensions`. As entradas de outros hooks são preservadas. Ao editar um JSON existente, a versão
+pasta `extensions`; no Claude Code, em cada conta. As entradas de outros hooks são preservadas. Ao editar um JSON existente, a versão
 anterior fica ao lado com o sufixo `.av-hooks-backup`.
 
 ### A skill agent-vision
 
 O `av` traz embutida uma skill que ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os
-cuidados. Ligar uma CLI a instala em `skills/agent-vision/SKILL.md` da CLI (Claude Code, na conta principal; Codex;
+cuidados. Ligar uma CLI a instala em `skills/agent-vision/SKILL.md` da CLI (Claude Code, na conta escolhida; Codex;
 Oh My Pi), e desligar a tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza a skill.
 
 **Configurações → Sistema** e **Configurações → Conexões** mostram, por CLI, se o MCP está ligado (e se o programa

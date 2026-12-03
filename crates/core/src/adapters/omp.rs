@@ -59,7 +59,7 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     if let Some(effort) = effort(spec) {
         args.push(format!("--thinking={effort}"));
     }
-    if let Some(persona) = persona(spec) {
+    if let Some(persona) = persona(spec, turn) {
         args.push(format!("--append-system-prompt={persona}"));
     }
     if let Some(budget) = turn.budget_usd {

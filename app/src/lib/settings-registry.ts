@@ -34,6 +34,7 @@ import {
   THEMES,
   WORK_TRAILS,
   COMMENT_ON_CLOSE,
+  LANGUAGES,
   type UserSettings,
 } from "@/lib/user-settings";
 
@@ -74,7 +75,7 @@ type Base = {
   disabledWhen?: (s: UserSettings) => boolean;
   /** Aviso (chave do i18n) mostrado abaixo da linha quando o valor escolhido pede cuidado. */
   warning?: (s: UserSettings) => string | undefined;
-  /** Fora do "restaurar padrão" (o idioma, que voltaria para o inglês). */
+  /** Fora do "restaurar padrão" (o idioma: restaurar a seção não deve trocar a língua da tela). */
   keepOnReset?: boolean;
 };
 
@@ -123,7 +124,7 @@ const minutes = (value: string, t: TFunction) => timeoutLabel(Number(value), t);
 const notificationsOff = (s: UserSettings) => !s.notifications;
 
 export const SETTINGS: readonly SettingDef[] = [
-  choice("language", ["en", "pt-BR", "system"], (v, t) => t(v === "en" ? "settings.english" : v === "pt-BR" ? "settings.portuguese" : "settings.system"), {
+  choice("language", LANGUAGES, (v, t) => t(v === "en" ? "settings.english" : v === "pt-BR" ? "settings.portuguese" : "settings.system"), {
     section: "general", block: "language", label: "settings.language", keepOnReset: true,
   }),
   onOff("titleCounts", { section: "general", block: "window", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
@@ -147,6 +148,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
   onOff("boardSprint", { section: "general", block: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
+  { id: "setupWizard", kind: "panel", section: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
 
   choice("theme", THEMES, (v, t) => t(v === "system" ? "settings.system" : v === "light" ? "settings.light" : "settings.dark"), {
     section: "appearance", block: "theme", label: "settings.mode",
@@ -244,6 +246,11 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "notifications", block: "tasks", label: "settings.costAlert", description: "settings.costAlertDescription", disabledWhen: notificationsOff,
   },
   {
+    id: "notifyPermission", kind: "custom", keys: [], layout: "inline",
+    section: "notifications", block: "tasks", label: "settings.notifyPermission", description: "settings.notifyPermissionDescription",
+    disabledWhen: notificationsOff,
+  },
+  {
     id: "notifyTest", kind: "custom", keys: [], layout: "inline",
     section: "notifications", block: "tasks", label: "settings.notifyTestRow", description: "settings.notifyTestDescription",
   },
@@ -273,6 +280,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
     section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
+  onOff("delegateIsolated", { section: "tasks", block: "delegate", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
   onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
@@ -330,6 +338,10 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "labelRules", kind: "panel", section: "tasks", label: "labelRules.title", description: "labelRules.description" },
 
   { id: "claudeAccounts", kind: "panel", section: "accounts", label: "claudeAccounts.title", description: "claudeAccounts.description" },
+  {
+    id: "claudeAccount", kind: "custom", keys: ["claudeAccount"], layout: "inline",
+    section: "accounts", block: "claudeDefault", label: "settings.claudeAccount", description: "settings.claudeAccountDescription",
+  },
 
   onOff("repoStatusOnlyAttention", {
     section: "integrations", block: "repos", label: "settings.repoStatusOnlyAttention", description: "settings.repoStatusOnlyAttentionDescription",

@@ -77,6 +77,8 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
   const sessions = vi.spyOn(api, "sessions");
   // No desktop, o diálogo oferece o seletor de pasta nativo.
   vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
+  // Com o assistente de configuração dispensado, a tela vazia é a de sempre.
+  localStorage.setItem("av.setup", JSON.stringify({ status: "dismissed" }));
   renderApp();
 
   await screen.findByRole("heading", { name: "Adicione seu primeiro projeto" });
