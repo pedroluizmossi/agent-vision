@@ -13,6 +13,9 @@ vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
 beforeEach(() => {
   // Workspace e janelas são gravados ao desmontar o app; cada teste começa do zero.
   localStorage.removeItem("av.workspace");
+  // O assistente de configuração abre sozinho na primeira abertura e ficaria por cima de toda tela testada
+  // sem projetos. Por padrão ele já foi dispensado; quem testa o assistente apaga a chave.
+  localStorage.setItem("av.setup", JSON.stringify({ status: "dismissed" }));
   localStorage.removeItem("av.layout.windows");
   localStorage.removeItem("av.layout.panel");
   panel.reload();

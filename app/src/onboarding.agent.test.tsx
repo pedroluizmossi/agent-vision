@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentLogin, type ClaudeAccounts, type Preset, type Project, type Task } from "@/api";
 import { runCommand } from "@/lib/commands";
 import { getSetupState, type SetupStep } from "@/lib/setup-wizard";
@@ -24,6 +24,9 @@ const accounts: ClaudeAccounts = {
     { name: "claude-work", path: "/home/ana/.claude-work", label: "Trabalho", primary: false, detected: true, has_sessions: true, statusline: "none" },
   ],
 };
+
+// O padrão dos testes é o assistente já dispensado (`test/setup.ts`); aqui vale a primeira abertura.
+beforeEach(() => localStorage.removeItem("av.setup"));
 
 afterEach(() => {
   localStorage.clear();

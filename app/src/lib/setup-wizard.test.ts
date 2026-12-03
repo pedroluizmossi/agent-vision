@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import type { AgentInfo, AgentLogin } from "@/api";
 import {
   SETUP_DEFAULT,
@@ -16,6 +16,7 @@ import {
   updateSetupState,
 } from "@/lib/setup-wizard";
 
+beforeEach(() => localStorage.removeItem("av.setup"));
 afterEach(() => localStorage.clear());
 
 const codex: AgentInfo = { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true };
