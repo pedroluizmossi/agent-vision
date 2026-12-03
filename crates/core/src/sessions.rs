@@ -1581,7 +1581,12 @@ pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limi
     kept.sort_unstable_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(&b.0)));
     kept.into_iter()
         .take(limit)
-        .map(|(path, (agents, at))| SessionFolder {
+        .map(|(path, (mut agents, at))| {
+            // Ordem fixa das CLIs: a de chegada depende de qual subpasta do repositório foi lida primeiro.
+            agents.sort_by_key(|agent| *agent as u8);
+            (path, agents, at)
+        })
+        .map(|(path, agents, at)| SessionFolder {
             path,
             agents,
             last_used_at: chrono::DateTime::from_timestamp_millis(at as i64).unwrap_or_default(),
