@@ -77,7 +77,7 @@ export function ConnectionsPanel() {
       <UsageBlock usage={usage.data?.usage ?? []} />
 
       <ConnectionDialog open={creating || editing !== null} editing={editing} onClose={() => { setCreating(false); setEditing(null); }} />
-      <ImportDialog open={importing} onClose={() => setImporting(false)} existing={list} />
+      <ConnectionImportDialog open={importing} onClose={() => setImporting(false)} existing={list} />
     </section>
   );
 }
@@ -192,7 +192,7 @@ function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
 }
 
 /** Servidores configurados nas CLIs que podem virar conexões; o daemon não copia segredo escrito ali. */
-function ImportDialog({ open, onClose, existing }: { open: boolean; onClose: () => void; existing: Connection[] }) {
+export function ConnectionImportDialog({ open, onClose, existing }: { open: boolean; onClose: () => void; existing: Connection[] }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const candidates = useConnectionCandidates(open);

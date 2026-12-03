@@ -14,6 +14,8 @@ use super::{Manager, ManagerError, Result, HOT_SESSION_SECS, usage_since};
 
 /// Quantas sessões com comunicação recente `comms_pending` resolve, das mais recentes.
 const PENDING_SESSIONS: usize = 200;
+/// Quantas pastas o assistente de configuração sugere.
+const SESSION_FOLDERS: usize = 12;
 
 // Um fechamento abrupto pode não emitir SessionEnd. A observação expira e o índice volta a valer.
 const LIFECYCLE_TTL: TimeDelta = TimeDelta::minutes(30);
@@ -50,6 +52,18 @@ fn known_project(cwd: &Path, projects: &[String]) -> bool {
 }
 
 impl Manager {
+    /// Pastas onde as CLIs têm sessões e que ainda não são projetos, para o assistente sugerir. Só o
+    /// caminho, as CLIs e a data ([`crate::sessions::session_folders`]); fora as worktrees, onde rodam as
+    /// tarefas isoladas, e a pasta temporária. Faz I/O de disco.
+    pub fn session_folders(&self) -> Result<Vec<crate::sessions::SessionFolder>> {
+        let Some(homes) = self.homes() else { return Ok(Vec::new()) };
+        let mut skip: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
+        skip.push(self.worktrees_dir().display().to_string());
+        skip.push(std::env::temp_dir().display().to_string());
+        let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
+        Ok(crate::sessions::session_folders(&homes, &skip, home.as_deref(), SESSION_FOLDERS))
+    }
+
     /// O sinal passou de [`LIFECYCLE_TTL`]. Com subagents em segundo plano, o prazo conta da última gravação
     /// de uma filha: um subagent longo que segue gravando mantém o estado, e com tudo quieto ele expira.
     fn signal_expired(&self, key: &SessionRef, entry: &SessionLifecycle, now: DateTime<Utc>) -> bool {

@@ -16,7 +16,6 @@ import {
   ServerIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
-  TriangleAlertIcon,
   UsersIcon,
   WrenchIcon,
   XIcon,
@@ -32,15 +31,8 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
-import { CUSTOM_SETTINGS, InlineField } from "@/components/settings/custom";
+import { SettingRow } from "@/components/settings/SettingRow";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
 import { useCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
@@ -48,7 +40,6 @@ import {
   SECTION_GROUPS,
   SETTINGS,
   SETTINGS_SECTIONS,
-  choiceControl,
   findSetting,
   isModified,
   resetPatch,
@@ -300,101 +291,6 @@ function Block({ block, defs, settings, update, title }: {
       </div>
     </section>
   );
-}
-
-function SettingRow({ def, settings, update }: { def: SettingDef; settings: UserSettings; update: Update }) {
-  const { t } = useTranslation();
-  const label = t(def.label);
-  const description = def.description ? t(def.description) : undefined;
-  const disabled = def.disabledWhen?.(settings) ?? false;
-  const stacked = def.kind === "custom" && def.layout === "stacked";
-  return (
-    <div
-      data-setting={def.id}
-      className={cx(
-        "flex gap-2 px-4 py-3 transition-colors duration-500 data-highlight:bg-primary/10",
-        stacked ? "items-start" : "items-center",
-      )}
-    >
-      <div className="min-w-0 flex-1">
-        <SettingControl def={def} settings={settings} update={update} label={label} description={description} disabled={disabled} />
-      </div>
-      <div className="flex w-7 shrink-0 justify-center">
-        {isModified(def, settings) && (
-          <Button
-            aria-label={t("settings.reset", { label })}
-            title={t("settings.reset", { label })}
-            onClick={() => update(resetPatch([def]))}
-            className="text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none"
-          >
-            <RotateCcwIcon aria-hidden className="size-3.5" />
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function SettingControl({ def, settings, update, label, description, disabled }: {
-  def: SettingDef;
-  settings: UserSettings;
-  update: Update;
-  label: string;
-  description?: string;
-  disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  if (def.kind === "switch") {
-    return (
-      <InlineField label={label} description={description} disabled={disabled}>
-        <Switch checked={settings[def.key]} disabled={disabled} onCheckedChange={(checked) => update({ [def.key]: checked })}>
-          <SwitchThumb />
-        </Switch>
-      </InlineField>
-    );
-  }
-  if (def.kind === "choice") {
-    const options = def.options(t);
-    const apply = (value: unknown) => {
-      const patch = typeof value === "string" ? def.set(value) : null;
-      if (patch) update(patch);
-    };
-    const warning = def.warning?.(settings);
-    return (
-      <>
-      <InlineField label={label} description={description} disabled={disabled}>
-        {choiceControl(def, options.length) === "segmented" ? (
-          <SegmentedControl value={def.get(settings)} onValueChange={apply}>
-            <SegmentedControlIndicator />
-            {options.map(([value, text]) => (
-              <SegmentedControlItem key={value} value={value}>{text}</SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-        ) : (
-          <Select value={def.get(settings)} onValueChange={apply} items={options.map(([value, text]) => ({ value, label: text }))}>
-            <SelectTrigger className="w-44 justify-between">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {options.map(([value, text]) => <SelectItem key={value} value={value}>{text}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-      </InlineField>
-      {warning && (
-        <p role="note" className="text-cancelled flex items-center gap-1.5 text-xs">
-          <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-          {t(warning)}
-        </p>
-      )}
-      </>
-    );
-  }
-  if (def.kind === "custom") {
-    const Custom = CUSTOM_SETTINGS[def.id];
-    return Custom ? <Custom settings={settings} update={update} disabled={disabled} label={label} description={description} /> : null;
-  }
-  return null;
 }
 
 function SearchResults({ query, settings, update, onOpen }: {

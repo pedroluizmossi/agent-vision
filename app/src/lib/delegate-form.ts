@@ -8,9 +8,9 @@ import { DEFAULT_COORDINATOR, type UserSettings } from "@/lib/user-settings";
 export type Schedule = { at: string; daily: boolean };
 
 /** Padrões das preferências que o formulário usa. */
-export type DelegateDefaults = Pick<UserSettings, "agent" | "autonomy" | "taskTimeout" | "defaultModels">;
+export type DelegateDefaults = Pick<UserSettings, "agent" | "autonomy" | "taskTimeout" | "defaultModels" | "claudeAccount">;
 
-/** Os campos do formulário que não ficam guardados no navegador (o rascunho e a worktree ficam). */
+/** Os campos do formulário que não ficam guardados no navegador (o rascunho fica). */
 export interface DelegateFields {
   agent: AgentKind;
   projectId: string | null;
@@ -22,7 +22,7 @@ export interface DelegateFields {
   /** `null` = padrão do agent. O Combobox guarda o id e mostra o nome amigável. */
   model: string | null;
   effort: string | null;
-  /** Conta do Claude Code; `null` = a do daemon. Fica entre envios, como a escolha do agent. */
+  /** Conta do Claude Code; `null` = a do daemon. Começa pela preferência `claudeAccount` e fica entre envios. */
   account: string | null;
   /** Issue ou work item de onde a tarefa sai; vale só para o projeto em que foi escolhido. */
   source: WorkItemRef | null;
@@ -83,7 +83,7 @@ export function initialFields(defaults: DelegateDefaults): DelegateFields {
     presetIsolate: null,
     model: null,
     effort: null,
-    account: null,
+    account: defaults.claudeAccount || null,
     source: null,
     related: [],
     after: null,

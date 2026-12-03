@@ -1,6 +1,8 @@
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
 import { AGENT_LABEL, type CliLink } from "@/api";
+import { CopyButton } from "@/components/CopyButton";
 import { type CliTarget, useCliLinks, useSetCliLink, useSetCliSessionHooks, useSetCliSkill } from "@/lib/connections";
 import { cx } from "@/lib/cx";
 
@@ -49,7 +51,7 @@ export function CliLinksBlock() {
         )}
       </div>
       {links.isError && <p role="alert" className="text-failed text-sm">{links.error.message}</p>}
-      {links.data && !links.data.av && <p role="alert" className="text-failed text-sm">{t("connections.noAv")}</p>}
+      {links.data && !links.data.av && <NoAv checking={links.isFetching} onRecheck={() => void links.refetch()} />}
       <ul aria-label={t("connections.clis")} className="flex flex-col gap-3">
         {(links.data?.clis ?? []).map((cli) => {
           const name = cliName(cli);
@@ -99,5 +101,40 @@ export function CliLinksBlock() {
       </ul>
       {error && <p role="alert" className="text-failed text-sm break-words">{error.message || t("connections.cliError")}</p>}
     </section>
+  );
+}
+
+const AV_INSTALL = "cargo install --path crates/cli";
+const CODE = { code: <code className="bg-muted rounded-sm px-1 font-mono" /> };
+
+/**
+ * Sem a CLI `av` no PATH do daemon não há o que registrar nas CLIs (`av mcp`). Comum com o daemon embutido do
+ * app, que não traz o binário: diz o que é, como instalar e onde ele precisa estar, e confere de novo.
+ */
+function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div role="alert" className="border-cancelled/40 bg-cancelled/10 flex flex-col gap-2 rounded-md border p-3 text-sm">
+      <p className="flex items-start gap-2 font-medium">
+        <CircleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
+        {t("connections.noAv")}
+      </p>
+      <p className="text-muted-fg text-xs"><Trans i18nKey="connections.noAvWhy" components={CODE} /></p>
+      <ol className="text-muted-fg flex list-decimal flex-col gap-1 ps-5 text-xs">
+        <li>
+          <span className="flex flex-wrap items-center gap-1">
+            <Trans i18nKey="connections.noAvInstall" components={CODE} />
+            <code className="bg-muted rounded-sm px-1.5 py-0.5 font-mono">{AV_INSTALL}</code>
+            <CopyButton text={AV_INSTALL} label={t("connections.noAvCopy")} />
+          </span>
+        </li>
+        <li><Trans i18nKey="connections.noAvPath" components={CODE} /></li>
+        <li><Trans i18nKey="connections.noAvRestart" components={CODE} /></li>
+      </ol>
+      <Button onClick={onRecheck} disabled={checking} className="self-start text-xs">
+        <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
+        <span>{t(checking ? "connections.noAvChecking" : "connections.noAvRecheck")}</span>
+      </Button>
+    </div>
   );
 }

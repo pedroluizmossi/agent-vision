@@ -3117,6 +3117,43 @@ esac
     }
 
     #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn login_das_clis_traz_so_o_estado_e_so_para_o_token_mestre() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = |name: &str, body: &str| {
+            let bin = dir.path().join(name);
+            std::fs::write(&bin, format!("#!/bin/sh\nprintf '%s' \"$*\" > '{}/{name}.args'\n{body}", dir.path().display())).unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            bin
+        };
+        let claude = script("claude", "echo '{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"email\": \"ana@example.com\"}'\n");
+        let codex = script("codex", "echo 'Logged in using an API key - sk-proj-SEGREDO' >&2\n");
+        let manager = Manager::with_binaries(
+            av_core::Store::in_memory().unwrap(),
+            [(AgentKind::ClaudeCode, claude), (AgentKind::Codex, codex)].into(),
+        )
+        .unwrap();
+        let app = router(manager, &Config::for_tests());
+
+        let (status, body) = call(&app, Method::GET, "/api/agents/claude_code/login", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({ "kind": "claude_code", "supported": true, "accounts": [{ "state": "logged_in", "method": "subscription" }] }));
+        assert_eq!(std::fs::read_to_string(dir.path().join("claude.args")).unwrap(), "auth status --json");
+        let (_, body) = call(&app, Method::GET, "/api/agents/codex/login", None).await;
+        assert_eq!(body["accounts"], json!([{ "state": "logged_in", "method": "api_key" }]));
+        assert!(!body.to_string().contains("SEGREDO"));
+
+        let (_, token) = scoped_token(&app, &["stats:read", "tasks:read"]).await;
+        for uri in ["/api/agents/codex/login", "/api/sessions/folders"] {
+            assert_eq!(call_with(&app, Method::GET, uri, None, Some(&token)).await.0, StatusCode::FORBIDDEN, "{uri}");
+        }
+        let (status, folders) = call(&app, Method::GET, "/api/sessions/folders", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(folders.is_array());
+    }
+
+    #[cfg(unix)]
     fn manager_with_fake_claude(dir: &std::path::Path) -> Manager {
         use std::os::unix::fs::PermissionsExt;
         let bin = dir.join("claude");

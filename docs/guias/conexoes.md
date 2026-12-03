@@ -190,7 +190,10 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 
-`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon.
+`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O daemon
+embutido do app desktop não traz o binário: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
+CLI `av`, como em [Instalação](../comecar/instalacao.md#cli-av), pôr a pasta no PATH de quem roda o daemon e
+reiniciá-lo) e tem **Conferir de novo**.
 
 **Dentro de uma tarefa delegada**, o `av mcp` responde vazio: a CLI da tarefa também carrega a sua
 configuração, mas as ferramentas dela já chegam pelo `agent_vision` do daemon, com o filtro de autonomia. Ele

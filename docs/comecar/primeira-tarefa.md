@@ -71,14 +71,21 @@ Mais detalhes em [Worktrees](../conceitos/worktrees.md) e no [guia da CLI](../gu
 ## Pelo app
 
 1. Abra o app (`pnpm tauri dev` em `app/`, ou o instalador do [Release](instalacao.md#binários-prontos-github-release)).
-   A **Visão geral** mostra o guia **Primeiros passos** com três passos: CLI instalada, projeto e
-   primeira tarefa.
-2. **Adicione um projeto.** Na barra lateral, clique em **Adicionar** (ou em **Cadastrar a pasta** no
-   guia). No diálogo **Adicionar projeto**, digite o **Diretório do projeto** (aceita `~`) ou use
-   **Escolher pasta…**, e salve. O app só lê tarefas e sessões locais das pastas que você adiciona.
-3. **Delegue.** Abra **Delegar tarefa** (tecla `n`, botão **Delegar** ou a paleta em `Ctrl+K`), escolha
-   o **Projeto**, o **Agent** e a **Autonomia**, escreva o pedido e clique em **Delegar**. Sem projeto
-   cadastrado, o diálogo pede para adicionar um antes.
+   Na primeira abertura, ele mostra o **assistente de configuração** num modal no centro da tela, com seis passos que
+   podem ser pulados: **Idioma, tema e avisos**, **Agents** (as CLIs encontradas, a versão e o login de cada
+   uma), **Projeto**, **Como você delega** (agent, autonomia e worktree padrão, e os presets prontos),
+   **Ligações** (opcional) e **Primeira tarefa**. Com o daemon fora do ar, ele abre assim mesmo e diz o que
+   fazer. Os detalhes estão em [App desktop](../guias/app/README.md#primeiros-passos).
+2. **Adicione um projeto.** No passo **Projeto**, digite o **Diretório do projeto** (aceita `~`) ou use
+   **Escolher pasta…** e salve, ou clique em **Cadastrar** numa das pastas onde as CLIs já têm sessões. Fora
+   do assistente, o mesmo cadastro fica em **Adicionar**, na barra lateral. O app só lê tarefas e sessões
+   locais das pastas que você adiciona.
+3. **Delegue.** No passo **Primeira tarefa**, um pedido pronto (como **Explicar a arquitetura**) abre o
+   **Delegar tarefa** já preenchido com o projeto, o agent padrão (ou o preset escolhido em **Quem faz**) e
+   autonomia **Somente leitura**; revise e
+   clique em **Delegar**. **Escrever o meu** abre o diálogo com o pedido em branco. Depois, o Delegar abre
+   pela tecla `n`, pelo botão **Novo trabalho** ou pela paleta (`Ctrl+K`). Sem projeto cadastrado, o diálogo
+   pede para adicionar um antes.
 4. **Acompanhe.** A tarefa abre como um chat: as mensagens, ferramentas e o resultado aparecem ao vivo,
    e a caixa de mensagem continua a conversa depois que o turno termina.
 

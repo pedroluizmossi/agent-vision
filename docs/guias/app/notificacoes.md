@@ -20,8 +20,15 @@ ou um aviso dentro do app se você estiver em outra tela. Em **Configurações �
 
 O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais.
 
+A linha **Permissão do sistema** mostra se a notificação do sistema pode aparecer: **Concedida**, **Negada**,
+**Ainda não pedida** ou **Não suportada aqui**. Enquanto ninguém respondeu, **Pedir permissão** faz o pedido
+(só por clique: o navegador ignora pedidos fora de um gesto). Negada, libere nas configurações do navegador ou
+do sistema, ou escolha **Só no app**. O primeiro passo do [assistente de configuração](README.md#primeiros-passos)
+traz as mesmas linhas.
+
 A notificação de falha traz a causa provável (ver [Tela da tarefa](tarefa.md#falhas)). No app desktop,
-a notificação do sistema passa pelo `tauri-plugin-notification`.
+a notificação do sistema passa pelo `tauri-plugin-notification`, que ocupa o lugar do `Notification` do
+navegador: a permissão e o pedido são os do sistema operacional.
 
 ## Alerta de custo
 

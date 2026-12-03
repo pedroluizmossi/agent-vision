@@ -1,5 +1,5 @@
 //! Saúde do daemon, o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
-//! agents (versão e modelos).
+//! agents (versão, modelos e login).
 
 use av_core::AgentKind;
 use axum::extract::{Extension, Path, Query, State};
@@ -24,6 +24,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/agents/{kind}/version", get(agent_version))
+        .route("/api/agents/{kind}/login", get(agent_login))
 }
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
@@ -165,6 +166,12 @@ async fn agent_version(
 ) -> ApiResult<Json<serde_json::Value>> {
     let version = s.manager.agent_version(kind, q.refresh).await?;
     Ok(Json(json!({ "version": version })))
+}
+
+/// Login da CLI pelo comando de status dela (`av_core::Manager::agent_login`): abre processos, então só
+/// roda a pedido (o assistente de configuração) e é só do token mestre (fora de `scopes::ROUTES`).
+async fn agent_login(State(s): State<AppState>, Path(kind): Path<AgentKind>) -> Response {
+    respond(s.manager.agent_login(kind).await)
 }
 
 async fn agent_models(

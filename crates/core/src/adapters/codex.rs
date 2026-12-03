@@ -48,6 +48,27 @@ impl Adapter for Codex {
         }
         crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session, &days)
     }
+
+    fn login_status_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["login", "status"])
+    }
+
+    /// `Logged in using ChatGPT`, `Logged in using an API key - sk-…` (a chave sai mascarada, e mesmo
+    /// assim não é lida) ou `Not logged in`, no stderr, depois de avisos.
+    fn parse_login_status(&self, success: bool, output: &str) -> Option<(LoginState, Option<LoginMethod>)> {
+        let line = output.lines().map(str::trim).find(|l| l.starts_with("Logged in") || l.starts_with("Not logged in"))?;
+        if !success || line.starts_with("Not logged in") {
+            return Some((LoginState::LoggedOut, None));
+        }
+        let method = if line.contains("ChatGPT") {
+            LoginMethod::Subscription
+        } else if line.contains("API key") {
+            LoginMethod::ApiKey
+        } else {
+            LoginMethod::Other
+        };
+        Some((LoginState::LoggedIn, Some(method)))
+    }
 }
 
 /// Tipos da saída `--json` do Codex que não viram evento (`tipo` ou `item.*/item.type`).

@@ -99,8 +99,8 @@ daemon para garantir isso.
 - **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
   arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
   editor, configurações do daemon (integrações, webhook, code-index, contas, favoritos, regras de
-  etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões
-  e modelos das CLIs, que abrem processos), a reindexação das sessões e tudo das
+  etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões,
+  modelos e login das CLIs, que abrem processos), as pastas sugeridas pelas sessões, a reindexação das sessões e tudo das
   [conexões e skills](#conexões-e-skills): cadastro, teste, importação, ligar as CLIs e o MCP do terminal
   (`/api/hub/mcp`). Só `GET /api/tasks/{id}/tools` tem escopo (`tasks:read`).
 - **Escolher conexões e skills também é só do mestre**: o escopo de tarefas, projetos ou presets não serve de
@@ -205,7 +205,14 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   Pi só dentro dos projetos cadastrados e nunca escreve nessas pastas. As exceções são o statusline do
   Claude Code (ver [Statusline](../guias/statusline.md)) e ligar as CLIs ao agent-vision (ver
   [Terminal](../guias/conexoes.md#terminal)), e só quando o usuário pede. Importar conexões e skills só lê
-  as configurações delas.
+  as configurações delas. Para sugerir projetos no assistente de configuração, `GET /api/sessions/folders`
+  olha as sessões fora dos projetos, mas só atrás da pasta e da data: devolve o caminho, as CLIs e a data da
+  última sessão, nunca título ou conteúdo, e é só do token mestre.
+- **Login das CLIs só pelo comando de status delas.** `GET /api/agents/{kind}/login` roda
+  `claude auth status --json` ou `codex login status` a pedido do assistente, com argv fixo, sem shell,
+  prazo e saída cortada, e guarda só o estado e o tipo do login (e-mail, organização e chave ficam de fora).
+  O daemon não lê arquivo de credencial; o Oh My Pi, sem comando de status, não é conferido. Só o token
+  mestre.
 - **O daemon não guarda tokens de terceiros.** O único segredo que ele guarda é o próprio token
   mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
   login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no

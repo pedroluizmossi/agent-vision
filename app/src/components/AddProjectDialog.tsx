@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
@@ -15,20 +15,75 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
+import type { Project } from "@/api";
 import { useAddProject } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 import { FolderBrowser } from "@/components/FolderBrowser";
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
-  const addProject = useAddProject();
   const [open, setOpen] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  // Cada abertura começa um formulário limpo.
+  const [session, setSession] = useState(0);
   useCommand("add-project", () => {
     if (!disabled) setOpen(true);
   });
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => {
+      if (next) {
+        setBrowsing(false);
+        setSession((n) => n + 1);
+      }
+      setOpen(next);
+    }}>
+      {/* Texto solto não conta para o :only-child do web.css, que deixaria o botão quadrado (só ícone). */}
+      <DialogTrigger aria-label={t("projects.addProject")} title={t("projects.addProject")} disabled={disabled} className="h-7 gap-1 px-2 text-xs">
+        <FolderPlusIcon aria-hidden className="size-3.5" /> <span>{t("projects.add")}</span>
+      </DialogTrigger>
+      <DialogBackdrop />
+      <DialogContent className={browsing ? "modal-lg" : "modal-sm"}>
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <DialogTitle className="text-lg font-semibold">{t("projects.addProject")}</DialogTitle>
+            <DialogDescription className="text-muted-fg text-sm">
+              {t("projects.addDescription")}
+            </DialogDescription>
+          </div>
+          <AddProjectForm
+            key={session}
+            autoFocus
+            onAdded={() => setOpen(false)}
+            onBrowsingChange={setBrowsing}
+            actions={<DialogClose>{t("projects.cancel")}</DialogClose>}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * O cadastro de uma pasta: caminho digitado, o seletor do sistema (no app) ou o navegador de pastas do
+ * daemon (no navegador). Serve ao diálogo **Adicionar projeto** e ao assistente de configuração.
+ */
+export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: {
+  onAdded?: (project: Project) => void;
+  /** Botões antes do Salvar (o Cancelar do diálogo). */
+  actions?: ReactNode;
+  onBrowsingChange?: (browsing: boolean) => void;
+  autoFocus?: boolean;
+}) {
+  const { t } = useTranslation();
+  const addProject = useAddProject();
   const [path, setPath] = useState("");
   // No navegador (sem o Tauri) o seletor é o navegador de pastas do daemon; `null` = fechado.
-  const [browsing, setBrowsing] = useState<string | null>(null);
+  const [browsing, setBrowsingState] = useState<string | null>(null);
+  const setBrowsing = (next: string | null) => {
+    setBrowsingState(next);
+    onBrowsingChange?.(next !== null);
+  };
   const browseButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError"; detail: string } | null>(null);
 
@@ -37,8 +92,9 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
     setError(null);
     try {
       const project = await addProject.mutateAsync(dir);
-      setOpen(false);
+      setPath("");
       toast.success(t("projects.added"), { description: project.path });
+      onAdded?.(project);
     } catch (e) {
       setError({ key: "projects.addError", detail: e instanceof Error ? e.message : "" });
     }
@@ -62,81 +118,59 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => {
-      if (next) {
-        setPath("");
-        setError(null);
-        setBrowsing(null);
-      }
-      setOpen(next);
+    <form className="flex flex-col gap-5" onSubmit={(e) => {
+      e.preventDefault();
+      void add(path);
     }}>
-      {/* Texto solto não conta para o :only-child do web.css, que deixaria o botão quadrado (só ícone). */}
-      <DialogTrigger aria-label={t("projects.addProject")} title={t("projects.addProject")} disabled={disabled} className="h-7 gap-1 px-2 text-xs">
-        <FolderPlusIcon aria-hidden className="size-3.5" /> <span>{t("projects.add")}</span>
-      </DialogTrigger>
-      <DialogBackdrop />
-      <DialogContent className={browsing !== null ? "modal-lg" : "modal-sm"}>
-        <form className="flex flex-col gap-5" onSubmit={(e) => {
-          e.preventDefault();
-          void add(path);
-        }}>
-          <div className="flex flex-col gap-1">
-            <DialogTitle className="text-lg font-semibold">{t("projects.addProject")}</DialogTitle>
-            <DialogDescription className="text-muted-fg text-sm">
-              {t("projects.addDescription")}
-            </DialogDescription>
-          </div>
-          <Field invalid={error != null}>
-            <FieldLabel>{t("projects.directory")}</FieldLabel>
-            <div className="flex gap-2">
-              <Input
-                autoFocus
-                value={path}
-                onValueChange={setPath}
-                placeholder="~/Projetos/meu-app"
-                spellCheck={false}
-                className="min-w-0 flex-1 font-mono text-xs"
-              />
-              {canPickDirectory() ? (
-                <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
-                  <FolderOpenIcon aria-hidden /> {t("projects.browse")}
-                </Button>
-              ) : (
-                <Button
-                  ref={browseButton}
-                  type="button"
-                  aria-expanded={browsing !== null}
-                  onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()}
-                  disabled={addProject.isPending}
-                >
-                  <FolderOpenIcon aria-hidden /> {t("projects.browse")}
-                </Button>
-              )}
-            </div>
-            {browsing !== null && (
-              <FolderBrowser
-                start={browsing}
-                onChoose={(dir) => {
-                  setPath(dir);
-                  closeBrowser();
-                }}
-                onCancel={closeBrowser}
-              />
-            )}
-            {error ? (
-              <FieldError match>
-                {error.detail ? t("projects.errorWithDetail", { message: t(error.key), detail: error.detail }) : t(error.key)}
-              </FieldError>
-            ) : <FieldDescription>{t("projects.homeHint")}</FieldDescription>}
-          </Field>
-          <div className="flex justify-end gap-2">
-            <DialogClose>{t("projects.cancel")}</DialogClose>
-            <Button type="submit" disabled={!path || addProject.isPending} className="bg-primary text-primary-fg border-primary">
-              {t(addProject.isPending ? "projects.adding" : "projects.save")}
+      <Field invalid={error != null}>
+        <FieldLabel>{t("projects.directory")}</FieldLabel>
+        <div className="flex gap-2">
+          <Input
+            autoFocus={autoFocus}
+            value={path}
+            onValueChange={setPath}
+            placeholder="~/Projetos/meu-app"
+            spellCheck={false}
+            className="min-w-0 flex-1 font-mono text-xs"
+          />
+          {canPickDirectory() ? (
+            <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
+              <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+          ) : (
+            <Button
+              ref={browseButton}
+              type="button"
+              aria-expanded={browsing !== null}
+              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()}
+              disabled={addProject.isPending}
+            >
+              <FolderOpenIcon aria-hidden /> {t("projects.browse")}
+            </Button>
+          )}
+        </div>
+        {browsing !== null && (
+          <FolderBrowser
+            start={browsing}
+            onChoose={(dir) => {
+              setPath(dir);
+              closeBrowser();
+            }}
+            onCancel={closeBrowser}
+          />
+        )}
+        {error ? (
+          <FieldError match>
+            {error.detail ? t("projects.errorWithDetail", { message: t(error.key), detail: error.detail }) : t(error.key)}
+          </FieldError>
+        ) : <FieldDescription>{t("projects.homeHint")}</FieldDescription>}
+      </Field>
+      <div className="flex justify-end gap-2">
+        {actions}
+        <Button type="submit" disabled={!path || addProject.isPending} className="bg-primary text-primary-fg border-primary">
+          {t(addProject.isPending ? "projects.adding" : "projects.save")}
+        </Button>
+      </div>
+    </form>
   );
 }

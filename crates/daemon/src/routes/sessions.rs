@@ -1,4 +1,5 @@
-//! Sessões locais das CLIs (lista, busca, conversa, estatísticas, continuar) e a comunicação entre agents.
+//! Sessões locais das CLIs (lista, busca, conversa, estatísticas, continuar, pastas sugeridas como projeto) e a
+//! comunicação entre agents.
 
 use av_core::{AgentKind, Manager, ManagerError, TaskSpec};
 use axum::extract::{Path, Query, State};
@@ -22,6 +23,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/sessions/active", get(active_sessions))
         .route("/api/sessions/hook", post(session_hook).layer(axum::extract::DefaultBodyLimit::max(8192)))
         .route("/api/sessions/scan", post(scan_sessions))
+        .route("/api/sessions/folders", get(session_folders))
         .route("/api/sessions/{agent}/{id}/stats", get(session_stats))
         .route("/api/sessions/{agent}/{id}/comms", get(session_comms))
         .route("/api/sessions/{agent}/{id}/info", get(session_info))
@@ -42,6 +44,12 @@ async fn list_sessions(State(s): State<AppState>) -> ApiResult {
     })
     .await?;
     Ok(Json(list).into_response())
+}
+
+/// Pastas com sessões das CLIs que ainda não são projetos, para o assistente sugerir. Só caminho, CLIs e
+/// data; olha fora dos projetos cadastrados, então é só do token mestre (fora de `scopes::ROUTES`).
+async fn session_folders(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.session_folders()).await)
 }
 
 #[derive(Deserialize)]

@@ -31,6 +31,26 @@ impl Adapter for ClaudeCode {
     fn account_env(&self, home: &Path) -> Vec<(&'static str, Option<PathBuf>)> {
         vec![("CLAUDE_CONFIG_DIR", crate::sessions::claude_config_env(home).map(Into::into))]
     }
+
+    fn login_status_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["auth", "status", "--json"])
+    }
+
+    /// `{"loggedIn": bool, "authMethod": "claude.ai" | "api_key" | "none" | ...}`; o resto (e-mail,
+    /// organização, plano) não é lido. Sem login a CLI sai com 1 e o mesmo JSON.
+    fn parse_login_status(&self, _success: bool, output: &str) -> Option<(LoginState, Option<LoginMethod>)> {
+        let start = output.find('{')?;
+        let v: Value = serde_json::Deserializer::from_str(&output[start..]).into_iter().next()?.ok()?;
+        if !v["loggedIn"].as_bool()? {
+            return Some((LoginState::LoggedOut, None));
+        }
+        let method = match v["authMethod"].as_str() {
+            Some("claude.ai") => LoginMethod::Subscription,
+            Some("api_key") => LoginMethod::ApiKey,
+            _ => LoginMethod::Other,
+        };
+        Some((LoginState::LoggedIn, Some(method)))
+    }
 }
 
 /// Tipos da saída `stream-json` do Claude Code que não viram evento.

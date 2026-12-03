@@ -616,3 +616,42 @@ mod captured {
         assert!(kept.starts_with('é') && full == Some(limit as u64 + 5));
     }
 }
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+
+    #[test]
+    fn status_do_claude_le_so_o_estado_e_o_tipo_de_login() {
+        let claude = of(AgentKind::ClaudeCode);
+        assert_eq!(claude.login_status_args(), Some(&["auth", "status", "--json"][..]));
+        let logged = r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "ana@example.com", "orgName": "Org", "subscriptionType": "max"}"#;
+        assert_eq!(claude.parse_login_status(true, logged), Some((LoginState::LoggedIn, Some(LoginMethod::Subscription))));
+        let key = r#"{"loggedIn": true, "authMethod": "api_key", "apiKeySource": "ANTHROPIC_API_KEY"}"#;
+        assert_eq!(claude.parse_login_status(true, key), Some((LoginState::LoggedIn, Some(LoginMethod::ApiKey))));
+        let out = r#"{"loggedIn": false, "authMethod": "none"}"#;
+        assert_eq!(claude.parse_login_status(false, out), Some((LoginState::LoggedOut, None)));
+        let other = "aviso antes\n{\"loggedIn\": true, \"authMethod\": \"oauth_token\"}\n";
+        assert_eq!(claude.parse_login_status(true, other), Some((LoginState::LoggedIn, Some(LoginMethod::Other))));
+        assert_eq!(claude.parse_login_status(false, "error: unknown command 'auth'"), None);
+    }
+
+    #[test]
+    fn status_do_codex_vem_do_texto_sem_ler_a_chave() {
+        let codex = of(AgentKind::Codex);
+        assert_eq!(codex.login_status_args(), Some(&["login", "status"][..]));
+        let chatgpt = "WARNING: proceeding, even though we could not create PATH aliases\nLogged in using ChatGPT\n";
+        assert_eq!(codex.parse_login_status(true, chatgpt), Some((LoginState::LoggedIn, Some(LoginMethod::Subscription))));
+        assert_eq!(
+            codex.parse_login_status(true, "Logged in using an API key - sk-proj-***ABCDE"),
+            Some((LoginState::LoggedIn, Some(LoginMethod::ApiKey)))
+        );
+        assert_eq!(codex.parse_login_status(false, "Not logged in"), Some((LoginState::LoggedOut, None)));
+        assert_eq!(codex.parse_login_status(false, "error: unrecognized subcommand"), None);
+    }
+
+    #[test]
+    fn oh_my_pi_nao_tem_comando_de_status_de_login() {
+        assert_eq!(of(AgentKind::Omp).login_status_args(), None);
+    }
+}

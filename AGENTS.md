@@ -71,7 +71,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
-  agent-vision (`cli_link.rs`), e só a pedido do usuário.
+  agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
+  data, para o assistente de configuração sugerir pastas (rota só do token mestre).
 - `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**
   (variável do daemon ou comando), nunca o valor. A tarefa guarda a lista de nomes resolvida no envio
   (`resolve`); a definição vem do cadastro na hora da chamada. O que vem de bundle entra desligado.
@@ -225,7 +226,7 @@ As tabelas e o que cada uma guarda estão em `docs/conceitos/armazenamento.md`. 
 - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. **Bancos existentes precisam continuar
   abrindo.**
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`: `lib/user-settings.ts`, `lib/layout.ts`,
-  `lib/tool-windows.ts`, `lib/task-workspace.tsx`, `lib/sidebar-state.ts`, `lib/work-items.ts`,
+  `lib/tool-windows.ts`, `lib/task-workspace.tsx`, `lib/sidebar-state.ts`, `lib/work-items.ts`, `lib/setup-wizard.ts`,
   `hooks/use-persistent-state.ts`). **Nunca guarde tarefas, projetos ou histórico ali**; eles vêm da API.
 
 ## Configurações

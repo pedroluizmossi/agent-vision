@@ -168,6 +168,8 @@ import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core"
 export type { HealthGroup, HealthNumbers, ProjectHealth };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
+import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
+export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
 export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
@@ -1289,6 +1291,8 @@ export const api = {
   /** Primeira linha de `<cli> --version`; `refresh` ignora o cache de 10 min do daemon. */
   agentVersion: (kind: AgentKind, refresh = false) =>
     request<{ version: string }>(`/agents/${kind}/version${refresh ? "?refresh=true" : ""}`),
+  /** Login da CLI pelo comando de status dela; abre processos a cada chamada (só a pedido do assistente). */
+  agentLogin: (kind: AgentKind) => request<AgentLogin>(`/agents/${kind}/login`),
   /** Fixa/desafixa, anota e etiqueta a tarefa (`labels` substitui a lista inteira). */
   annotateTask: (id: string, body: AnnotateBody) =>
     request<Task>(`/tasks/${id}/annotate`, { method: "POST", body: JSON.stringify(body) }),
@@ -1609,6 +1613,8 @@ export const api = {
     request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
   activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
   scanSessions: () => request<Job>("/sessions/scan", { method: "POST" }),
+  /** Pastas com sessões das CLIs que ainda não são projetos (só caminho, CLIs e data), para o assistente sugerir. */
+  sessionFolders: () => request<SessionFolder[]>("/sessions/folders"),
   jobs: () => request<Job[]>("/jobs"),
   /** "Configurar com IA": abre o job que devolve um rascunho de serviço (`ServiceDraft`) em `result`. */
   assistService: (projectId: string, body: {

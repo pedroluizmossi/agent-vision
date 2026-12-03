@@ -9,6 +9,8 @@
 //! - O adapter é puro (linha → evento) e o [`ParseState`] vive uma invocação. Número acumulado na sessão sai
 //!   marcado em `Result.cumulative`; quem desconta o que já contou é o `Runner`, pela `Task.meter`.
 //! - O que a CLI só grava em arquivo sai de [`Adapter::after_turn`] e [`Adapter::session_tokens`].
+//! - O login sai do comando de status da própria CLI ([`Adapter::login_status_args`]), nunca de arquivo de
+//!   credencial; o parser guarda só o estado e o tipo.
 
 mod claude;
 mod codex;
@@ -22,7 +24,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Attachment, ContextUse, EventKind, TaskSpec, TokenUsage, UsageLimit};
+use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -210,6 +212,18 @@ pub trait Adapter: Sync {
     /// Tokens que a sessão já acumulava antes do turno, para a CLI que só informa o total.
     fn session_tokens(&self, probe: &SessionProbe) -> Option<TokenUsage> {
         self.after_turn(probe).and_then(|extras| extras.session_tokens)
+    }
+
+    /// Argumentos de um comando de status que diz se há login, local e sem efeito colateral
+    /// (`Manager::agent_login`); `None`: a CLI não tem um, e o app mostra só binário e versão.
+    fn login_status_args(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
+    /// Lê a saída do comando de status (stdout e stderr juntos). Só o estado e o tipo de login: e-mail,
+    /// organização e chave ficam de fora. `None` quando a saída não diz nada que o adapter reconheça.
+    fn parse_login_status(&self, _success: bool, _output: &str) -> Option<(LoginState, Option<LoginMethod>)> {
+        None
     }
 }
 

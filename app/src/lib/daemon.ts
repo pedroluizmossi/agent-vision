@@ -7,6 +7,7 @@ import {
   queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type InfiniteData,
@@ -18,6 +19,7 @@ import {
   isIdle,
   isSettled,
   type AgentKind,
+  type AgentLogin,
   type AnnotateBody,
   type Autonomy,
   type BusMessage,
@@ -73,6 +75,7 @@ export const keys = {
   templates: ["templates"] as const,
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
+  sessionFolders: ["session-folders"] as const,
   githubStatus: ["github-status"] as const,
   codeIndexSettings: ["code-index"] as const,
   codeIndex: (projectId: string) => ["code-index", "project", projectId] as const,
@@ -940,6 +943,35 @@ export function useAgentVersion(kind: AgentKind, enabled: boolean) {
   });
 }
 
+/**
+ * Login da CLI pelo comando de status dela (`GET /api/agents/{kind}/login`). Abre processos: só consulta
+ * quando `enabled` (os passos do assistente) e fica no cache; outro passo que pergunta de novo usa a mesma
+ * resposta. "Conferir de novo" (passo Agents) busca de novo com `staleTime: 0`.
+ */
+export const agentLoginQuery = (kind: AgentKind) =>
+  queryOptions({ queryKey: ["agent-login", kind], queryFn: () => api.agentLogin(kind), retry: false, staleTime: 5 * 60_000 });
+
+export function useAgentLogin(kind: AgentKind, enabled: boolean) {
+  return useQuery({ ...agentLoginQuery(kind), enabled });
+}
+
+/**
+ * O login de várias CLIs de uma vez, pelo mesmo cache de `useAgentLogin` (passe só as que têm a CLI).
+ * `settled`: todas responderam, com login conferido ou com erro.
+ */
+export function useAgentLogins(kinds: readonly AgentKind[]): { logins: Partial<Record<AgentKind, AgentLogin>>; settled: boolean } {
+  const results = useQueries({ queries: kinds.map((kind) => agentLoginQuery(kind)) });
+  return {
+    logins: Object.fromEntries(kinds.flatMap((kind, i) => (results[i]?.data ? [[kind, results[i].data]] : []))),
+    settled: results.every((result) => !result.isPending),
+  };
+}
+
+/** Pastas com sessões das CLIs que ainda não são projetos; só quando `enabled` (o passo Projeto do assistente). */
+export function useSessionFolders(enabled: boolean) {
+  return useQuery({ queryKey: keys.sessionFolders, queryFn: api.sessionFolders, enabled, retry: false });
+}
+
 /** Índice de arquivos do projeto para o `@arquivo` do prompt; só carrega quando `enabled`. */
 export function useProjectFileIndex(projectId: string | undefined, enabled: boolean) {
   return useQuery({
@@ -1176,6 +1208,8 @@ export function useDeleteTask() {
 
 function invalidateProjects(qc: QueryClient) {
   void qc.cancelQueries({ queryKey: keys.githubStatus }).then(() => qc.invalidateQueries({ queryKey: keys.githubStatus }));
+  // A pasta que virou projeto sai das sugestões do assistente.
+  void qc.invalidateQueries({ queryKey: keys.sessionFolders });
   return qc.invalidateQueries({ queryKey: keys.projects });
 }
 
@@ -1218,8 +1252,8 @@ export function useRemoveProject() {
 export { upsertTask };
 
 /** Contas do Claude Code em uso (pastas de configuração), guardadas no daemon. */
-export function useClaudeAccounts() {
-  return useQuery({ queryKey: ["claude-accounts"], queryFn: () => api.claudeAccounts() });
+export function useClaudeAccounts(enabled = true) {
+  return useQuery({ queryKey: ["claude-accounts"], queryFn: () => api.claudeAccounts(), enabled });
 }
 
 /** Troca as contas: a lista de agents (Delegar), os limites, as sessões e o uso mudam junto. */

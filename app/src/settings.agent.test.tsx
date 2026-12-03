@@ -346,8 +346,14 @@ test("autonomia total como padrão mostra o aviso e restaurar volta só a linha 
   expect((dialog.getByRole("button", { name: "Restore section defaults" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-test("idioma começa em inglês, muda na hora sem fechar e persiste ao reabrir", async () => {
+test("idioma segue o do sistema (inglês no jsdom), muda na hora sem fechar e persiste ao reabrir", async () => {
   setupDaemon();
+  expect(loadUserSettings().language).toBe("system");
+  localStorage.setItem("av.settings", JSON.stringify({ language: "en" }));
+  expect(loadUserSettings().language).toBe("en");
+  localStorage.setItem("av.settings", JSON.stringify({ language: "fr" }));
+  expect(loadUserSettings().language).toBe("system");
+  localStorage.clear();
   const app = renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   await screen.findByRole("dialog", { name: "Settings" });
@@ -968,6 +974,21 @@ test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", asyn
   expect(saveKey).not.toHaveBeenCalled();
 });
 
+test("isolar em worktree é preferência do Delegar, e valor inválido volta ao padrão", async () => {
+  setupDaemon();
+  expect(loadUserSettings().delegateIsolated).toBe(false);
+  localStorage.setItem("av.settings", JSON.stringify({ delegateIsolated: "sim" }));
+  expect(loadUserSettings().delegateIsolated).toBe(false);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Tarefas" }));
+  const result = await agent.act({ steps: [{ ref: "Isolar as tarefas numa worktree", action: "setChecked", args: [true] }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  expect(loadUserSettings().delegateIsolated).toBe(true);
+});
+
 test("modo e Opções do Delegar são preferências, e valor inválido volta ao padrão", async () => {
   setupDaemon();
   expect(loadUserSettings()).toMatchObject({ delegateMode: "none", delegateOptionsOpen: false });
@@ -984,4 +1005,47 @@ test("modo e Opções do Delegar são preferências, e valor inválido volta ao 
   ] });
   expect(result.ok, result.error?.message).toBe(true);
   expect(loadUserSettings()).toMatchObject({ delegateMode: "review", delegateOptionsOpen: true });
+});
+
+test("a conta com que o Delegar começa é preferência da aba Contas, e o Delegar já abre com ela", async () => {
+  setupDaemon();
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true,
+      accounts: [{ name: "claude" }, { name: "claude-work", label: "Trabalho" }] },
+  ]);
+  vi.spyOn(api, "claudeAccounts").mockResolvedValue({ automatic: true, accounts: [] });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().claudeAccount).toBe("");
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Contas" }));
+  await dialog.findByText("Conta com que o Delegar começa");
+  {
+    const result = await agent.act({ steps: [{ ref: "Conta com que o Delegar começa", action: "setValue", args: ["Trabalho"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  expect(loadUserSettings().claudeAccount).toBe("claude-work");
+  localStorage.setItem("av.settings", JSON.stringify({ claudeAccount: 3 }));
+  expect(loadUserSettings().claudeAccount).toBe("");
+});
+
+test("a aba Notificações mostra a permissão do sistema e pede só por clique", async () => {
+  setupDaemon();
+  const request = vi.fn(async () => "denied" as const);
+  class Fake {
+    static permission: NotificationPermission = "default";
+    static requestPermission = request;
+  }
+  vi.stubGlobal("Notification", Fake);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
+  expect(await dialog.findByText("Ainda não pedida")).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Pedir permissão" }));
+  expect(await dialog.findByText("Negada")).toBeTruthy();
+  expect(dialog.getByText(/A permissão foi negada/)).toBeTruthy();
 });

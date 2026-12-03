@@ -13,6 +13,16 @@ name: string,
  */
 label?: string | null, };
 
+export type AccountLogin = { 
+/**
+ * Conta do Claude Code ([`AccountInfo::name`]); ausente nas outras CLIs.
+ */
+account?: string | null, state: LoginState, method?: LoginMethod | null, 
+/**
+ * Por que não deu para conferir (`state` é `unknown`): prazo, falha ao abrir, saída inesperada.
+ */
+error?: string | null, };
+
 /**
  * Sessão filha de uma sessão ativa (mesmo agent da mãe).
  */
@@ -120,6 +130,21 @@ agent_type: string | null, prompt: string | null,
  * O que se sabe do pedido (`encrypted` no Codex).
  */
 prompt_state: CommsContent, created_at: string | null, };
+
+/**
+ * Login de uma CLI, conferido a pedido do assistente de configuração (`GET /api/agents/{kind}/login`).
+ * Só o estado e o tipo: e-mail, organização e chave nunca saem daqui.
+ */
+export type AgentLogin = { kind: AgentKind, 
+/**
+ * `false`: a CLI não tem um comando de status local e barato; o app mostra só binário e versão.
+ */
+supported: boolean, 
+/**
+ * Uma linha por conta do Claude Code (a principal primeiro); nas outras CLIs, uma só, sem conta.
+ * Vazia quando `supported` é falso.
+ */
+accounts: Array<AccountLogin>, };
 
 /**
  * Mensagem entre agents resolvida.
@@ -879,6 +904,13 @@ task_id: string | null,
 account?: string, };
 
 /**
+ * Como a CLI entrou: plano por assinatura (claude.ai, ChatGPT), chave de API ou outro jeito.
+ */
+export type LoginMethod = "subscription" | "api_key" | "other";
+
+export type LoginState = "logged_in" | "logged_out" | "unknown";
+
+/**
  * Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
  * ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
  */
@@ -1470,6 +1502,19 @@ health_url?: string | null,
  * Ausente nas linhas gravadas antes dela existir.
  */
 prepare?: ServicePrepare | null, };
+
+/**
+ * Uma pasta onde alguma CLI tem sessões, sugerida como projeto no assistente (`GET /api/sessions/folders`).
+ */
+export type SessionFolder = { path: string, 
+/**
+ * As CLIs com sessões ali (ou numa subpasta).
+ */
+agents: Array<AgentKind>, 
+/**
+ * Quando a sessão mais recente mudou.
+ */
+last_used_at: string, };
 
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
 

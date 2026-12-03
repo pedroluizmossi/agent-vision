@@ -2,6 +2,10 @@
 //! guarda em disco. **Somente leitura** e só dentro dos projetos cadastrados: nada aqui escreve
 //! nessas pastas nem lê sessões de outros diretórios.
 //!
+//! A única exceção é [`session_folders`], que sugere pastas para cadastrar no assistente de configuração
+//! do app: olha as sessões de qualquer pasta, mas só atrás do `cwd` e da data do arquivo, e devolve só o
+//! caminho (a raiz do repositório git, quando a pasta está num), as CLIs e a data. Título e mensagens não são lidos; a rota é só do token mestre.
+//!
 //! Lê `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e as outras contas do Claude (`Homes.claude`: a principal
 //! primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o nome da pasta,
 //! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`. As
@@ -1488,6 +1492,219 @@ impl SessionReader {
             Some(path) => conversation(&path, agent, id).map(Some),
             None => Ok(None),
         }
+    }
+}
+
+/// Uma pasta onde alguma CLI tem sessões, sugerida como projeto no assistente (`GET /api/sessions/folders`).
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct SessionFolder {
+    pub path: String,
+    /// As CLIs com sessões ali (ou numa subpasta).
+    pub agents: Vec<Agent>,
+    /// Quando a sessão mais recente mudou.
+    pub last_used_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Fim do `history.jsonl` de cada conta do Claude Code lido atrás das pastas.
+const FOLDER_CLAUDE_HISTORY: u64 = 8 * 1024 * 1024;
+/// Arquivos de sessão do Codex lidos (só o começo), dos mais novos.
+const FOLDER_CODEX_FILES: usize = 300;
+/// Pastas de sessão do Oh My Pi lidas (só o começo do arquivo mais novo de cada).
+const FOLDER_OMP_DIRS: usize = 200;
+/// Bytes lidos do começo de um arquivo de sessão atrás da pasta.
+const FOLDER_HEAD: u64 = 1024 * 1024;
+
+/// Pastas com sessões das CLIs fora de `skip` (os projetos cadastrados, as worktrees), as mais recentes
+/// primeiro, no máximo `limit`. É a exceção à regra do módulo: olha sessões fora dos projetos, mas só atrás
+/// da pasta e da data (o `cwd` e a data do arquivo); título e mensagens não são lidos nem devolvidos.
+/// Subpasta de um repositório git entra na raiz dele; pasta que não existe mais, `home` e a raiz ficam de fora.
+pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limit: usize) -> Vec<SessionFolder> {
+    let mut found: HashMap<String, (Vec<Agent>, u64)> = HashMap::new();
+    let mut add = |cwd: &str, agent: Agent, at_ms: u64| {
+        let cwd = cwd.trim_end_matches('/');
+        if cwd.is_empty() || !cwd.starts_with('/') {
+            return;
+        }
+        let entry = found.entry(cwd.to_owned()).or_insert_with(|| (Vec::new(), 0));
+        if !entry.0.contains(&agent) {
+            entry.0.push(agent);
+        }
+        entry.1 = entry.1.max(at_ms);
+    };
+    for claude in &homes.claude {
+        claude_history_folders(&claude.join("history.jsonl"), &mut |cwd, at| add(cwd, Agent::ClaudeCode, at));
+    }
+    for (path, at) in newest_files(&homes.codex.join("sessions"), 3, FOLDER_CODEX_FILES) {
+        if let Some(cwd) = head_cwd(&path, Agent::Codex) {
+            add(&cwd, Agent::Codex, at);
+        }
+    }
+    let mut omp_dirs: Vec<(PathBuf, u64)> = directories(&homes.omp.join("sessions"), &mut 0)
+        .into_iter()
+        .filter(|(_, kind)| kind.is_dir())
+        .filter_map(|(dir, _)| newest_files(&dir, 0, 1).pop())
+        .collect();
+    omp_dirs.sort_unstable_by_key(|(_, at)| std::cmp::Reverse(*at));
+    for (path, at) in omp_dirs.into_iter().take(FOLDER_OMP_DIRS) {
+        if let Some(cwd) = head_cwd(&path, Agent::Omp) {
+            add(&cwd, Agent::Omp, at);
+        }
+    }
+
+    let home = home.map(|h| h.to_string_lossy().trim_end_matches('/').to_owned());
+    let paths: Vec<(String, (Vec<Agent>, u64))> = found
+        .into_iter()
+        .filter(|(path, _)| !inside_projects(path, skip) && home.as_deref() != Some(path.as_str()))
+        .filter(|(path, _)| Path::new(path).is_dir())
+        .collect();
+    // Sessão aberta numa subpasta de um repositório conta para a raiz dele. Pasta de cima sem repositório
+    // (`~/Projetos`) não engole as de baixo: cada projeto continua aparecendo.
+    let mut kept: Vec<(String, (Vec<Agent>, u64))> = Vec::new();
+    for (path, (agents, at)) in paths {
+        let root = repo_root(&path).unwrap_or(path);
+        if inside_projects(&root, skip) || home.as_deref() == Some(root.as_str()) {
+            continue;
+        }
+        match kept.iter_mut().find(|(known, _)| *known == root) {
+            Some((_, (into, last))) => {
+                for agent in agents {
+                    if !into.contains(&agent) {
+                        into.push(agent);
+                    }
+                }
+                *last = (*last).max(at);
+            }
+            None => kept.push((root, (agents, at))),
+        }
+    }
+    kept.sort_unstable_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(&b.0)));
+    kept.into_iter()
+        .take(limit)
+        .map(|(path, (agents, at))| SessionFolder {
+            path,
+            agents,
+            last_used_at: chrono::DateTime::from_timestamp_millis(at as i64).unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// A pasta mais próxima, de `path` para cima, que tem um `.git` (só confere se existe; nada é lido).
+fn repo_root(path: &str) -> Option<String> {
+    Path::new(path).ancestors().find(|dir| dir.join(".git").exists()).map(|dir| dir.to_string_lossy().into_owned())
+}
+
+/// `project` e `timestamp` das linhas do fim do `history.jsonl`; o texto dos pedidos é ignorado.
+fn claude_history_folders(path: &Path, add: &mut dyn FnMut(&str, u64)) {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        project: Option<String>,
+        timestamp: Option<u64>,
+    }
+    let Ok(tail) = read_tail(path, FOLDER_CLAUDE_HISTORY) else { return };
+    for line in tail.split(|b| *b == b'\n') {
+        if let Ok(Row { project: Some(project), timestamp }) = serde_json::from_slice::<Row>(line) {
+            add(&project, timestamp.unwrap_or(0));
+        }
+    }
+}
+
+/// Os `.jsonl` até `depth` pastas abaixo de `root`, das pastas e arquivos mais novos pelo nome (o nome
+/// começa com a data nas duas CLIs), no máximo `max`, com a data de mudança em milissegundos.
+fn newest_files(root: &Path, depth: u8, max: usize) -> Vec<(PathBuf, u64)> {
+    let mut out = Vec::new();
+    let mut entries = directories(root, &mut 0);
+    entries.sort_unstable_by(|a, b| b.0.file_name().cmp(&a.0.file_name()));
+    for (path, kind) in entries {
+        if out.len() >= max {
+            break;
+        }
+        if kind.is_dir() && depth > 0 {
+            out.extend(newest_files(&path, depth - 1, max - out.len()));
+        } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "jsonl") {
+            let at = path.metadata().and_then(|m| m.modified()).ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            out.push((path, at));
+        }
+    }
+    out
+}
+
+/// O `cwd` do começo de um arquivo de sessão: o `session_meta` do Codex (primeira linha) ou a linha
+/// `session` do Oh My Pi (logo depois do título). Lê no máximo [`FOLDER_HEAD`] bytes e só esse campo.
+fn head_cwd(path: &Path, agent: Agent) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Payload {
+        cwd: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Head {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+        cwd: Option<String>,
+        payload: Option<Payload>,
+    }
+    let reader = BufReader::new(File::open(path).ok()?.take(FOLDER_HEAD));
+    for line in reader.lines().take(8) {
+        let Ok(head) = serde_json::from_str::<Head>(&line.ok()?) else { continue };
+        match (agent, head.kind.as_deref()) {
+            (Agent::Codex, Some("session_meta")) => return head.payload?.cwd,
+            (Agent::Omp, Some("session")) => return head.cwd,
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[test]
+    fn pastas_sugeridas_trazem_so_caminho_cli_e_data_fora_dos_projetos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = |name: &str| {
+            let path = root.join(name);
+            fs::create_dir_all(&path).unwrap();
+            path.display().to_string()
+        };
+        let (app, sub, cadastrado, home) = (dir("app"), dir("app/sub"), dir("cadastrado"), dir("casa"));
+        dir("app/.git");
+        let sumiu = root.join("sumiu").display().to_string();
+        let homes = Homes { claude: vec![root.join(".claude")], codex: root.join(".codex"), omp: root.join(".omp") };
+        fs::create_dir_all(&homes.claude[0]).unwrap();
+        let history = [
+            format!(r#"{{"display":"segredo do pedido","project":"{app}","timestamp":1000}}"#),
+            format!(r#"{{"display":"x","project":"{cadastrado}","timestamp":9000}}"#),
+            format!(r#"{{"display":"x","project":"{sumiu}","timestamp":9000}}"#),
+            format!(r#"{{"display":"x","project":"{home}","timestamp":9000}}"#),
+        ];
+        fs::write(homes.claude[0].join("history.jsonl"), history.join("\n")).unwrap();
+        let codex_day = homes.codex.join("sessions/2026/12/01");
+        fs::create_dir_all(&codex_day).unwrap();
+        fs::write(
+            codex_day.join("rollout-2026-12-01T10-00-00-abc.jsonl"),
+            format!(r#"{{"type":"session_meta","payload":{{"id":"abc","cwd":"{sub}","base_instructions":"longo"}}}}"#),
+        ).unwrap();
+        let omp_dir = homes.omp.join("sessions/-x");
+        fs::create_dir_all(&omp_dir).unwrap();
+        let outra = dir("outra");
+        fs::write(
+            omp_dir.join("2026-12-01_id1.jsonl"),
+            format!("{{\"type\":\"title\",\"title\":\"oi\"}}\n{{\"type\":\"session\",\"id\":\"id1\",\"cwd\":\"{outra}\"}}"),
+        ).unwrap();
+
+        let folders = session_folders(&homes, std::slice::from_ref(&cadastrado), Some(Path::new(&home)), 10);
+        let paths: Vec<_> = folders.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths.len(), 2, "{paths:?}");
+        assert!(paths.contains(&app.as_str()) && paths.contains(&outra.as_str()), "{paths:?}");
+        let app_folder = folders.iter().find(|f| f.path == app).unwrap();
+        // A subpasta do Codex entra na raiz do repositório, com a data mais nova das duas.
+        assert_eq!(app_folder.agents, vec![Agent::ClaudeCode, Agent::Codex]);
+        assert!(app_folder.last_used_at.timestamp_millis() > 1000);
+        assert_eq!(session_folders(&homes, &[], None, 1).len(), 1);
     }
 }
 

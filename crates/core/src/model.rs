@@ -1964,6 +1964,53 @@ pub struct AccountInfo {
     pub label: Option<String>,
 }
 
+/// Login de uma CLI, conferido a pedido do assistente de configuração (`GET /api/agents/{kind}/login`).
+/// Só o estado e o tipo: e-mail, organização e chave nunca saem daqui.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct AgentLogin {
+    pub kind: AgentKind,
+    /// `false`: a CLI não tem um comando de status local e barato; o app mostra só binário e versão.
+    pub supported: bool,
+    /// Uma linha por conta do Claude Code (a principal primeiro); nas outras CLIs, uma só, sem conta.
+    /// Vazia quando `supported` é falso.
+    pub accounts: Vec<AccountLogin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct AccountLogin {
+    /// Conta do Claude Code ([`AccountInfo::name`]); ausente nas outras CLIs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    pub state: LoginState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<LoginMethod>,
+    /// Por que não deu para conferir (`state` é `unknown`): prazo, falha ao abrir, saída inesperada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum LoginState {
+    LoggedIn,
+    LoggedOut,
+    /// A CLI não respondeu ou respondeu algo que o adapter não reconhece.
+    Unknown,
+}
+
+/// Como a CLI entrou: plano por assinatura (claude.ai, ChatGPT), chave de API ou outro jeito.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum LoginMethod {
+    Subscription,
+    ApiKey,
+    Other,
+}
+
 /// Pastas das contas do Claude Code como o usuário configurou (chave `claude_accounts` em `settings`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

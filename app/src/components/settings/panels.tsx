@@ -16,6 +16,10 @@ import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
+import { PanelBlock } from "@/components/settings/PanelBlock";
+import { DialogClose } from "@ui-sdk/react/dialog";
+import { WandSparklesIcon } from "lucide-react";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useIntegrationSettings, useSaveIntegrationSettings } from "@/lib/daemon";
 
@@ -96,4 +100,17 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   plugins: () => <PluginsPanel />,
   maintenance: () => <MaintenancePanel />,
   system: () => <SystemPanel active />,
+  setupWizard: () => <SetupWizardPanel />,
 };
+
+/** Reabre o assistente de configuração: fecha as Configurações e abre o modal dele. */
+function SetupWizardPanel() {
+  const { t } = useTranslation();
+  return (
+    <PanelBlock id="settings-setup-wizard" title={t("setup.settingsTitle")} description={t("setup.settingsDescription")}>
+      <DialogClose onClick={() => runAction("help.setup")} className="self-start">
+        <WandSparklesIcon aria-hidden className="size-4" /> <span>{t("setup.action")}</span>
+      </DialogClose>
+    </PanelBlock>
+  );
+}

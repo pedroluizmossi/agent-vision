@@ -62,7 +62,25 @@ export function planTestNotification(settings: UserSettings): Delivery {
   };
 }
 
-// No desktop, o plugin de notificação do Tauri substitui `window.Notification`.
+/** Permissão de notificação do sistema; `unsupported` quando o ambiente não tem notificação. */
+export type SystemPermission = NotificationPermission | "unsupported";
+
+// No desktop, o plugin de notificação do Tauri substitui `window.Notification`: as duas funções abaixo e o
+// aviso de verdade passam pelo mesmo objeto, no navegador e no app.
+export function systemPermission(): SystemPermission {
+  return typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported";
+}
+
+/** Pede a permissão do sistema. Só por um clique do usuário: o navegador ignora o pedido fora de um gesto. */
+export async function requestSystemPermission(): Promise<SystemPermission> {
+  if (systemPermission() === "unsupported") return "unsupported";
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return systemPermission();
+  }
+}
+
 async function systemNotification(title: string, body: string) {
   if (!("Notification" in window)) return;
   if (Notification.permission === "default") await Notification.requestPermission();

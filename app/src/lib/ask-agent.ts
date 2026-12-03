@@ -1,5 +1,6 @@
 // "Pedir ao agent" no editor: monta o prompt do Delegar a partir de um trecho de arquivo.
 // Lógica pura; os textos traduzidos chegam prontos em `labels`.
+import type { Autonomy } from "@/api";
 
 /** Acima disso o trecho é cortado e o prompt avisa quantas linhas ficaram de fora. */
 export const ASK_MAX_LINES = 200;
@@ -18,7 +19,7 @@ export interface AskLabels {
   truncated: (shown: number, total: number) => string;
 }
 
-/** Payload de `runCommand("delegate")` que só preenche o prompt e o projeto. */
+/** Payload de `runCommand("delegate")` que só preenche o prompt e o projeto (e, se vier, a autonomia). */
 export interface DelegatePrefill {
   kind: "prefill";
   prompt: string;
@@ -26,6 +27,8 @@ export interface DelegatePrefill {
   cwd: string;
   /** Nome de um preset (ou função livre) para o campo "Preset ou função". */
   role?: string;
+  /** Autonomia deste pedido (os pedidos prontos do assistente de configuração vão só leitura). */
+  autonomy?: Autonomy;
 }
 
 export const isPrefill = (value: unknown): value is DelegatePrefill =>

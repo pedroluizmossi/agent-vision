@@ -26,7 +26,11 @@ escondidos.
 - **Planejamento esperando você**: itens planejados em revisão ou esperando uma decisão
   ([Planejamento](planejamento.md)).
 - **Repositórios**: o estado do GitHub dos projetos (ver abaixo).
-- **Primeiros passos**, na primeira abertura (ver [App desktop](README.md#primeiros-passos)).
+- **Primeiros passos**: o que ficou pendente do assistente de configuração (CLI, projeto, padrões de
+  delegação, ligar as CLIs e importar conexões, que são opcionais, e a primeira tarefa), cada linha com o
+  atalho para o passo dele e **Abrir o assistente**. Idioma, tema e avisos não entram: sempre têm um valor.
+  Some quando tudo está feito ou ao escondê-lo (ver
+  [App desktop](README.md#primeiros-passos)).
 
 ## Limites do plano
 

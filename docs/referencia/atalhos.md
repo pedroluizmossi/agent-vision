@@ -39,6 +39,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
 | Presets de agent | - | Tarefas | - | sim | `tasks.presets` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
+| Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |
 | Esta lista de atalhos | `?` | Ajuda | - | sim | `help.shortcuts` |
 | Perguntar ao assistente (code-index) | `Alt+3` | Ajuda | - | sim | `help.assistant` |
 

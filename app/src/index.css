@@ -960,6 +960,9 @@ pre code {
 @utility modal-md { width: min(44rem, calc(100vw - 2rem)); }
 @utility modal-lg { width: min(60rem, calc(100vw - 2rem)); }
 @utility modal-xl { width: min(84rem, calc(100vw - 2rem)); }
+/* Fundo escuro nos dois modos, para o modal que pede foco total (o assistente de configuração). O padrão
+   dos diálogos (--ui-overlay) clareia no modo claro. Um tema pode trocar por --av-scrim. */
+@utility scrim-dark { background-color: var(--av-scrim, oklch(0.14 0.02 278 / 0.62)); }
 
 /* Terminal com efeito (lib/terminal-shader.ts): a caixa e as camadas do xterm ficam sem fundo, porque
    quem pinta é o shader; o que ele deixar transparente (os cantos curvos do CRT) mostra o painel, e não

@@ -92,6 +92,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
 | GET | `/api/agents/{kind}/models?refresh=&cached=` | Modelos da CLI: `[{id, name, description, provider, default, efforts, default_effort}]`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI (vazio se nada foi consultado ainda). |
 | GET | `/api/agents/{kind}/version?refresh=` | `{version}` com a primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu. |
+| GET | `/api/agents/{kind}/login` | Só token mestre. Login da CLI pelo comando de status dela (`claude auth status --json`, `codex login status`), rodado na hora, sem cache, com prazo de 15 s: `{kind, supported, accounts: [{account?, state, method?, error?}]}`. `state` é `logged_in`, `logged_out` ou `unknown`; `method`, `subscription`, `api_key` ou `other`. No Claude Code, uma linha por conta. Sem comando de status (Oh My Pi), `supported: false` e `accounts` vazio. E-mail, organização e chave nunca saem. Usado pelo assistente de configuração do app. |
 
 `{kind}` é `claude_code`, `codex` ou `omp`.
 
@@ -303,6 +304,7 @@ lidas, e sempre só leitura.
 | GET | `/api/sessions/active?minutes=` | Sessões observadas pelos hooks ou cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
 | POST | `/api/sessions/hook` | Só token mestre. Recebe `{agent, event, session_id, cwd, background_subagents?}` do hook local. `event` é `start`, `prompt`, `stop` ou `end`. Responde 204 após tratar o evento. |
 | POST | `/api/sessions/scan` | Indexa as sessões locais agora, num [job](#jobs) `sessions.scan` (`202`); o `result` é `{files, updated}`. |
+| GET | `/api/sessions/folders` | Só token mestre. Pastas onde as CLIs têm sessões e que ainda não são projetos (fora as worktrees, a pasta temporária e a casa do usuário), para o assistente de configuração sugerir: `[{path, agents, last_used_at}]`, as mais recentes primeiro, no máximo 12. Só o caminho, as CLIs e a data da última sessão; nada do conteúdo. Subpasta de um repositório git entra na raiz dele. |
 | GET | `/api/sessions/{agent}/{id}` | Conversa de uma sessão local (mensagens, raciocínio e ferramentas). |
 | GET | `/api/sessions/{agent}/{id}/stats` | As mesmas estatísticas de `/api/sessions/stats` para uma sessão; 404 se ainda não foi indexada. |
 | GET | `/api/sessions/{agent}/{id}/info` | Dados de uma sessão indexada no formato da lista, com `parent`. Abre as sessões filhas (subagents, teammates, workers), que `/api/sessions` não mostra; 404 se ainda não foi indexada. |
