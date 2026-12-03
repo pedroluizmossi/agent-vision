@@ -65,14 +65,32 @@ O app usa um daemon que já esteja rodando ou sobe um embutido, que termina junt
 perder as tarefas ao recompilar o app, deixe um `av daemon` rodando à parte (ver
 [Daemon e app](../comecar/daemon-e-app.md)).
 
-Para não misturar o banco de desenvolvimento com o seu, aponte `AV_DB` (e, se quiser, `AV_ADDR`) para
-outro lugar. A UI acha o daemon por `VITE_AV_ADDR`. Origens extras do navegador entram por
-`AV_ALLOWED_ORIGINS`. Ver [Ambiente](../referencia/ambiente.md).
+### Instância isolada (usar o agent-vision para desenvolver nele)
+
+O daemon que recompila ao editar não serve para trabalhar: cada reinício derruba as tarefas, inclusive a
+que está editando o código. Mantenha duas instâncias:
+
+- **A de uso**, em `127.0.0.1:7317`, com o seu banco: o `av` instalado (`cargo install --path crates/cli`,
+  de um commit que você confia) ou o app de um Release. Ela não recompila sozinha; atualize quando quiser.
+  É com ela que as CLIs ligadas (`av mcp`) e as tarefas falam.
+- **A de desenvolvimento**, que sobe com um comando e tem banco, token, worktrees, plugins, skills, porta
+  e origem próprios. O daemon dela recompila ao editar (`watchexec`) e a UI roda só no navegador:
 
 ```sh
-AV_DB=/tmp/av-dev.db AV_ADDR=127.0.0.1:7400 cargo run -p av -- daemon
-cd app && VITE_AV_ADDR=127.0.0.1:7400 pnpm dev
+scripts/dev-instance.sh               # daemon em 127.0.0.1:7400, UI em http://localhost:1421
 ```
+
+`AV_DEV_ADDR`, `AV_DEV_UI_PORT` e `AV_DEV_DATA` (padrão `~/.local/share/agent-vision-dev`) mudam o endereço,
+a porta da UI e a pasta dos dados. `Ctrl+C` encerra os dois. O app desktop não serve para esta instância: a
+CSP dele só libera `127.0.0.1:7317`.
+
+As duas instâncias leem as mesmas sessões locais das CLIs (`~/.claude`, `~/.codex`, `~/.omp`) e usam o mesmo
+login: tarefa delegada na de desenvolvimento gasta do plano como qualquer outra. Para falar com ela pela
+CLI, `AV_ADDR=127.0.0.1:7400 AV_DB=~/.local/share/agent-vision-dev/agent-vision.db av ps`.
+
+À mão, as mesmas peças: `AV_DB` e `AV_ADDR` no daemon, `VITE_AV_ADDR` (e o mesmo `AV_DB`, de onde o Vite lê
+o token) na UI, e `AV_ALLOWED_ORIGINS` se a UI não estiver na porta 1420. Ver
+[Ambiente](../referencia/ambiente.md).
 
 ## Onde fica cada coisa
 
