@@ -176,6 +176,29 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
     ]
 }
 
+/// `output` que tenta de novo, com espera curta e crescente, quando o executável está aberto para escrita
+/// (`ETXTBSY`, só no Unix): logo depois de gravar o arquivo (a CLI acabou de ser atualizada, ou a CLI falsa
+/// dos testes), um processo criado nesse instante por outra thread segura o descritor de escrita até o
+/// próprio `exec`. Outro erro sai na hora. O mesmo do `spawn_when_not_busy` do ai-memory, no daemon.
+#[cfg(unix)]
+fn output_when_not_busy(command: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    let mut attempt = 0;
+    loop {
+        match command.output() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempt < 5 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10 << attempt));
+            }
+            result => return result,
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn output_when_not_busy(command: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    command.output()
+}
+
 /// Roda a CLI. No Claude Code, com a pasta da conta de `places`.
 fn run(agent: AgentKind, places: &Places, program: &Path, args: &[&str]) -> anyhow::Result<()> {
     let mut command = std::process::Command::new(program);
@@ -185,11 +208,8 @@ fn run(agent: AgentKind, places: &Places, program: &Path, args: &[&str]) -> anyh
             None => command.env_remove("CLAUDE_CONFIG_DIR"),
         };
     }
-    let output = command
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| anyhow::anyhow!("não deu para rodar {}: {e}", program.display()))?;
+    command.args(args).stdin(std::process::Stdio::null());
+    let output = output_when_not_busy(&mut command).map_err(|e| anyhow::anyhow!("não deu para rodar {}: {e}", program.display()))?;
     if output.status.success() {
         return Ok(());
     }
