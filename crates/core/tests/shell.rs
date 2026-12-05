@@ -15,6 +15,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 }
 
 /// `which` de mentira: só acha os nomes dados, em `C:\bin`.
+#[cfg(windows)]
 fn finder(found: &'static [&'static str]) -> impl Fn(&Path) -> Option<PathBuf> {
     move |name: &Path| {
         let name = name.to_str()?;
@@ -22,6 +23,8 @@ fn finder(found: &'static [&'static str]) -> impl Fn(&Path) -> Option<PathBuf> {
     }
 }
 
+// Os caminhos `C:\...` só se dividem em pastas no Windows (o nome do programa sai do último componente).
+#[cfg(windows)]
 #[test]
 fn no_windows_o_padrao_e_pwsh_depois_powershell_depois_comspec() {
     let comspec = || Some(r"C:\Windows\system32\cmd.exe".into());
@@ -35,6 +38,7 @@ fn no_windows_o_padrao_e_pwsh_depois_powershell_depois_comspec() {
     assert_eq!((nada.program, nada.kind), (PathBuf::from("cmd.exe"), ShellKind::Cmd));
 }
 
+#[cfg(windows)]
 #[test]
 fn av_shell_ganha_e_a_sintaxe_sai_do_nome() {
     let comspec = || Some(r"C:\Windows\system32\cmd.exe".into());
@@ -48,7 +52,10 @@ fn av_shell_ganha_e_a_sintaxe_sai_do_nome() {
     assert_eq!(ps.kind, ShellKind::PowerShell);
     // Vazio conta como ausente.
     assert_eq!(Shell::windows(Some("".into()), finder(&["pwsh"]), comspec()).kind, ShellKind::PowerShell);
-    // No Unix é sempre POSIX, qualquer que seja o nome.
+}
+
+#[test]
+fn no_unix_a_sintaxe_e_sempre_posix() {
     let unix = Shell::unix(Some("/usr/bin/pwsh".into()), Some("/bin/zsh".into()));
     assert_eq!((unix.program, unix.kind), (PathBuf::from("/usr/bin/pwsh"), ShellKind::Posix));
 }
