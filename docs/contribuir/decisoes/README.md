@@ -72,3 +72,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0029](0029-imagens-das-ferramentas.md) | Imagens das ferramentas são arquivos da tarefa, não texto | 2026-12-05 |
 | [0030](0030-perguntas-plano-e-fila-na-conversa.md) | Perguntas, plano, "enviar agora" e imagens na conversa | 2026-12-05 |
 | [0031](0031-chat-como-porta-de-entrada.md) | O chat é uma porta de entrada do app | 2026-12-05 |
+| [0032](0032-servicos-e-segundo-plano-na-conversa.md) | Os serviços do projeto entram na conversa e nas ferramentas do agent | 2026-12-05 |

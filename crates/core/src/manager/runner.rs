@@ -152,6 +152,8 @@ struct LiveTurn {
     background: Vec<session::BackgroundTask>,
     /// O aviso da última tarefa em segundo plano que acabou: a origem do turno que a CLI abre.
     note: Option<String>,
+    /// A última tarefa em segundo plano que acabou foi parada (`stop_task`): depois dela a CLI não abre turno.
+    stopped_last: bool,
     /// `is_error` e a parada do último `result`.
     last: Option<(bool, Option<crate::model::StopReason>)>,
     /// O fim que o daemon pediu, e até quando ele espera a CLI.
@@ -1018,6 +1020,11 @@ impl Runner {
                 }
             }
         }
+        // O turno acabou sem a lista esvaziar (cancelado, processo caído): o que estava nela não roda mais.
+        if !lt.background.is_empty() {
+            self.emit(EventKind::BackgroundTasks { tasks: Vec::new() });
+            self.flush_events();
+        }
         Ok(self.live_outcome(&lt, limit))
     }
 
@@ -1049,6 +1056,7 @@ impl Runner {
         };
         // O começo vem antes dos eventos da linha (o `CliTurn` antes do `SessionStarted` do `init`).
         let mut answered = false;
+        let mut stopped_settles = false;
         match &frame {
             Some(Frame::Lifecycle { uuid, state }) => {
                 lt.lifecycle = true;
@@ -1070,13 +1078,23 @@ impl Runner {
             }
             Some(Frame::Replay { uuid }) if lt.mine.as_ref() == Some(uuid) => self.confirm_deliveries(),
             Some(Frame::BackgroundTasks(list)) => {
+                if lt.background != *list {
+                    self.emit(EventKind::BackgroundTasks { tasks: list.clone() });
+                }
+                // Esperando só o segundo plano, o último comando parado pelo app (ADR 0032) não abre turno na CLI: a
+                // tarefa assenta aqui, como no fim pedido pelo daemon.
+                let settles = list.is_empty() && lt.stopped_last && lt.waits_background() && !lt.more_queued;
                 lt.background = list.clone();
                 // Sem nada em segundo plano, o prazo recomeça na próxima espera.
                 if list.is_empty() {
                     lt.bg_deadline = None;
                 }
+                stopped_settles = settles;
             }
-            Some(Frame::TaskNotification(note)) => lt.note = note.summary.clone(),
+            Some(Frame::TaskNotification(note)) => {
+                lt.note = note.summary.clone();
+                lt.stopped_last = note.status == "stopped";
+            }
             Some(Frame::TurnStarted { .. }) if !lt.in_turn => {
                 // É o da nossa mensagem só depois do `started` dela. A CLI fala sozinha quando nada nosso espera, ou
                 // depois do aviso de uma tarefa que acabou (o que a faz voltar); sem `command_lifecycle` (CLI antiga)
@@ -1103,6 +1121,9 @@ impl Runner {
                 }
             }
             self.emit_asking(ev, lt);
+        }
+        if stopped_settles {
+            return true;
         }
         if let Some(Frame::TurnEnded(end)) = frame {
             lt.in_turn = false;

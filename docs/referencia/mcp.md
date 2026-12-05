@@ -116,3 +116,53 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 | `text` | string | sim | O aviso, curto (até 2.000 caracteres). |
 | `urgent` | boolean | não | Faz quem delegou ver o aviso na hora, se estiver esperando. Só para o que muda o trabalho dela agora; um a cada 5 minutos. |
 
+## Serviços do projeto
+
+Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent só opera os que existem: não cria, edita nem apaga um serviço. Claude Code e Codex recebem as cinco ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.
+
+- Tarefa só leitura ou isolada numa worktree recebe só `services` e `service_logs`: o serviço roda na pasta do projeto, não na worktree.
+- Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação do usuário.
+- O log de `service_logs` passa pelo filtro de segredos do diário antes de chegar ao agent.
+- O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha iniciado ou reiniciado pelo app depois.
+
+> Os serviços do projeto são os servidores que o usuário cadastrou no agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com `service_logs`. Se o servidor que você precisa não está cadastrado, peça ao usuário para cadastrar; você não cria serviços.
+
+### `services`
+
+Lista os serviços do projeto (os servidores e processos que o usuário cadastrou no agent-vision para rodar, como `npm run dev`): nome, estado, porta, endereço, código de saída e quem iniciou.
+
+Sem parâmetros.
+
+### `service_logs`
+
+O fim do log da execução atual de um serviço (ou da última), sem cores. Use para ver se ele subiu, o erro de compilação ou o stack trace.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+| `lines` | number | não | Quantas linhas do fim (padrão 200, no máximo 1000). |
+
+### `service_start`
+
+Sobe um serviço do projeto. Se ele já está de pé, devolve o estado sem reiniciar. O serviço fica de pé entre os turnos e as conversas; quando a conversa que o subiu é encerrada, o agent-vision o para.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+
+### `service_restart`
+
+Para e sobe de novo um serviço do projeto (com a preparação dele, se houver): use depois de mudar o código que ele roda.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+
+### `service_stop`
+
+Para um serviço do projeto.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+

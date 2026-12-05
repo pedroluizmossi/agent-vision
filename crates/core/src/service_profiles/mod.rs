@@ -369,6 +369,65 @@ enum Ansi {
     EscIntermediate,
 }
 
+/// O que um byte da saída vira, fora das sequências do terminal.
+enum Out {
+    None,
+    Byte(u8),
+    Newline,
+}
+
+impl Ansi {
+    fn advance(self, b: u8) -> (Ansi, Out) {
+        let state = match self {
+            Ansi::Text => {
+                return match b {
+                    0x1b => (Ansi::Esc, Out::None),
+                    b'\n' | b'\r' => (Ansi::Text, Out::Newline),
+                    _ if b >= 0x20 || b == b'\t' => (Ansi::Text, Out::Byte(b)),
+                    _ => (Ansi::Text, Out::None),
+                };
+            }
+            Ansi::Esc => match b {
+                b'[' => Ansi::Csi,
+                b']' => Ansi::Osc,
+                0x20..=0x2f => Ansi::EscIntermediate,
+                _ => Ansi::Text,
+            },
+            Ansi::Csi if (0x40..=0x7e).contains(&b) => Ansi::Text,
+            Ansi::Csi => Ansi::Csi,
+            Ansi::Osc => match b {
+                0x07 => Ansi::Text,
+                0x1b => Ansi::OscEsc,
+                _ => Ansi::Osc,
+            },
+            Ansi::OscEsc if b == b'\\' => Ansi::Text,
+            Ansi::OscEsc => Ansi::Osc,
+            Ansi::EscIntermediate if (0x20..=0x2f).contains(&b) => Ansi::EscIntermediate,
+            Ansi::EscIntermediate => Ansi::Text,
+        };
+        (state, Out::None)
+    }
+}
+
+/// A saída de um terminal em linhas de texto, sem as sequências ANSI e sem linhas vazias (`\r\n` e o `\r` das
+/// barras de progresso também quebram a linha). Para mostrar o log de um serviço a quem não é terminal.
+pub fn plain_lines(bytes: &[u8]) -> Vec<String> {
+    let (mut lines, mut line, mut state) = (Vec::new(), Vec::new(), Ansi::Text);
+    for &b in bytes {
+        let (next, out) = state.advance(b);
+        state = next;
+        match out {
+            Out::Byte(b) => line.push(b),
+            Out::Newline if !line.is_empty() => lines.push(String::from_utf8_lossy(&std::mem::take(&mut line)).into_owned()),
+            Out::Newline | Out::None => {}
+        }
+    }
+    if !line.is_empty() {
+        lines.push(String::from_utf8_lossy(&line).into_owned());
+    }
+    lines
+}
+
 /// Lê a saída de um serviço aos pedaços e acha a porta pelas marcas dos perfis. Tira as sequências
 /// ANSI (mesmo partidas entre pedaços) e só examina linhas inteiras.
 pub struct LogScanner {
@@ -387,59 +446,18 @@ impl LogScanner {
     pub fn feed(&mut self, bytes: &[u8]) -> Option<u16> {
         let mut found = None;
         for &b in bytes {
-            self.state = match self.state {
-                Ansi::Text => match b {
-                    0x1b => Ansi::Esc,
-                    b'\n' | b'\r' => {
-                        if let Some(port) = self.end_line() {
-                            found = Some(port);
-                        }
-                        Ansi::Text
-                    }
-                    _ => {
-                        if b >= 0x20 || b == b'\t' {
-                            if self.line.len() < MAX_LINE {
-                                self.line.push(b);
-                            } else {
-                                self.overflow = true;
-                            }
-                        }
-                        Ansi::Text
-                    }
-                },
-                Ansi::Esc => match b {
-                    b'[' => Ansi::Csi,
-                    b']' => Ansi::Osc,
-                    0x20..=0x2f => Ansi::EscIntermediate,
-                    _ => Ansi::Text,
-                },
-                Ansi::Csi => {
-                    if (0x40..=0x7e).contains(&b) {
-                        Ansi::Text
-                    } else {
-                        Ansi::Csi
+            let (state, out) = self.state.advance(b);
+            self.state = state;
+            match out {
+                Out::Newline => {
+                    if let Some(port) = self.end_line() {
+                        found = Some(port);
                     }
                 }
-                Ansi::Osc => match b {
-                    0x07 => Ansi::Text,
-                    0x1b => Ansi::OscEsc,
-                    _ => Ansi::Osc,
-                },
-                Ansi::OscEsc => {
-                    if b == b'\\' {
-                        Ansi::Text
-                    } else {
-                        Ansi::Osc
-                    }
-                }
-                Ansi::EscIntermediate => {
-                    if (0x20..=0x2f).contains(&b) {
-                        Ansi::EscIntermediate
-                    } else {
-                        Ansi::Text
-                    }
-                }
-            };
+                Out::Byte(b) if self.line.len() < MAX_LINE => self.line.push(b),
+                Out::Byte(_) => self.overflow = true,
+                Out::None => {}
+            }
         }
         found
     }
@@ -980,5 +998,14 @@ mod tests {
         }
         assert_eq!(files.read(&format!("f{}", MAX_READS - 1)), None, "orçamento de leituras");
         assert_eq!(files.read("pequeno").as_deref(), Some("oi"), "o que já foi lido continua valendo");
+    }
+
+    #[test]
+    fn saida_do_terminal_vira_linhas_de_texto_sem_cores_nem_progresso() {
+        let raw = b"\x1b[32mpronto\x1b[0m\r\n\x1b]0;titulo\x07baixando 10%\rbaixando 100%\n\n\x1b(Bfim";
+        assert_eq!(plain_lines(raw), ["pronto", "baixando 10%", "baixando 100%", "fim"]);
+        // A porta continua achada pelo mesmo leitor.
+        let mut scanner = LogScanner::new(port_markers());
+        assert_eq!(scanner.feed(b"\x1b[1mTomcat started on port \x1b[0m8081\n"), Some(8081));
     }
 }

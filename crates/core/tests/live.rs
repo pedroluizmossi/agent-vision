@@ -103,6 +103,13 @@ absorbed() {
 tool_result() {
   say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"'"$1"'","is_error":'"$2"'}]}}'
 }
+service() {
+  rid="svc-$1"
+  say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__agent_vision__service_start","input":{"name":"API"}}]}}'
+  say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"mcp__agent_vision__service_start","input":{"name":"API"},"tool_use_id":"toolu_1"}}'
+  while [ ! -f "$st/answer-$rid" ]; do sleep 0.02; done
+  if grep -q '"behavior":"allow"' "$st/answer-$rid"; then tool_result "subiu" false; else tool_result "negado" true; fi
+}
 ask() {
   rid="pede-$1"
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"npm test"}}]}}'
@@ -144,6 +151,7 @@ turn() {
   say '{"type":"user","isReplay":true,"uuid":"'"$u"'","message":{"role":"user","content":"eco"}}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"trabalhando"}]}}'
   case "$2" in *pede*) ask "$u" ;; esac
+  case "$2" in *servico*) service "$u" ;; esac
   case "$2" in *pergunta*) question "$u" ;; esac
   case "$2" in *segundo-plano*)
     rm -f "$st/absorbed"
@@ -408,10 +416,31 @@ async fn prazo_do_segundo_plano_encerra_o_comando_e_assenta() {
         _ => None,
     });
     assert!(notice.as_deref().is_some_and(|t| t.contains("servidor")), "{notice:?}");
+    // A lista do segundo plano vai ao log a cada mudança (ADR 0032): o comando entrou e saiu.
+    let lists: Vec<Vec<String>> = s
+        .events(id)
+        .into_iter()
+        .filter_map(|e| match e {
+            EventKind::BackgroundTasks { tasks } => Some(tasks.into_iter().map(|t| t.description.unwrap_or_default()).collect()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists, [vec!["servidor".to_string()], Vec::new()]);
     // O processo continua, e a mensagem seguinte vai nele.
     s.mgr.send_message(id, "oi".into()).unwrap();
     s.turns(id, 2).await;
     assert_eq!(s.opens(), (1, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parar_um_comando_do_segundo_plano_pelo_app_assenta_a_tarefa() {
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    assert!(s.lines("controls").contains(&"stop_task".to_string()));
+    assert!(matches!(s.mgr.stop_background(id, " ").await, Err(av_core::ManagerError::Invalid(_))));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -930,6 +959,23 @@ async fn tarefa_que_nao_pergunta_continua_negando_na_hora() {
     // Os pedidos vão ao host pelas perguntas (ADR 0030), mas o resto continua negado na hora.
     assert!(s.lines("opens").iter().all(|o| o.contains("--permission-prompt-tool stdio")), "{:?}", s.lines("opens"));
     assert_eq!(s.lines("answers").len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn servico_pergunta_so_na_tarefa_ask() {
+    let s = Live::new(limits(4));
+    // Fora do `ask`, a regra que faz o serviço perguntar não chega ao usuário: liberado na hora, nada no log.
+    let id = s.submit("servico");
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    let events = s.events(id);
+    assert!(!events.iter().any(|e| matches!(e, EventKind::PermissionRequest { .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: false, .. } if output == "subiu")));
+    // Com `ask`, o pedido espera o usuário (ADR 0032).
+    let id = s.submit_ask("servico");
+    let (rid, _) = s.asked(id).await;
+    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::PermissionRequest { tool, .. } if tool == "mcp__agent_vision__service_start")));
+    s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
 }
 
 // --------------------------------------------------------------------------------- perguntas (ADR 0030)

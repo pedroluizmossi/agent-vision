@@ -660,6 +660,32 @@ impl Manager {
         }
     }
 
+    /// Encerra um comando que a CLI deixou em segundo plano (ADR 0032), pelo `task_id` dela. A CLI responde
+    /// `success` mesmo para um id que não existe: o fim chega pelo `task_notification` e pela lista nova.
+    pub async fn stop_background(&self, id: Uuid, task_id: &str) -> super::Result<()> {
+        let task_id = task_id.trim();
+        if task_id.is_empty() || task_id.len() > 200 {
+            return Err(ManagerError::Invalid("id do comando em segundo plano inválido".into()));
+        }
+        off_runtime(|| self.get_task(id))?;
+        let handle = self.live_map().entries.get(&id).map(|e| e.handle.clone()).ok_or(ManagerError::NotRunning(id))?;
+        handle.control(Control::StopTask(task_id.to_owned()), CONTROL_TIMEOUT).await.map_err(ManagerError::Invalid)
+    }
+
+    /// Grava um aviso no log de uma tarefa sem turno em andamento (o daemon parou um serviço que ela subiu, ADR
+    /// 0032). Com turno, nada é gravado (o log é do `Runner`): `false`.
+    pub fn notice_idle(&self, id: Uuid, text: String) -> super::Result<bool> {
+        let _claim = self.inner.claims.lock(id);
+        if self.engaged(id) {
+            return Ok(false);
+        }
+        let store = &self.inner.store;
+        let event = TaskEvent { task_id: id, seq: store.last_seq(id)? + 1, ts: chrono::Utc::now(), kind: EventKind::Notice { text } };
+        store.append_event(&event)?;
+        self.publish(BusMessage::TaskEvent(event));
+        Ok(true)
+    }
+
     /// O processo da tarefa vai abrir um turno (a CLI começou um sozinha): ocupado até o turno da tarefa se soltar.
     /// Devolve o número com que o [`Actor`] solta, se ninguém se prender.
     fn live_hold(&self, id: Uuid, serial: u64) -> Option<u64> {
@@ -1041,7 +1067,14 @@ impl Actor {
     /// (`AskUserQuestion`) e, numa tarefa `ask`, o pedido de permissão ficam abertos e vão ao log na linha; senão,
     /// `deny` na hora, com o motivo, e nada no log.
     async fn permission(&mut self, request: PermissionRequest, line: &mut session::Line) {
-        let shown = request.tool == crate::model::QUESTION_TOOL || self.approves();
+        let approves = self.approves();
+        // A regra que faz o serviço perguntar vai em toda sessão que manda pedidos ao host (ADR 0032); fora do `ask`
+        // a ferramenta já estava liberada, e a resposta é a da CLI sem a regra.
+        if !approves && session::service_ask_rules().contains(&request.tool) {
+            self.write(&session::allow(&request.request_id, &request.input, &[])).await;
+            return;
+        }
+        let shown = request.tool == crate::model::QUESTION_TOOL || approves;
         if self.ask && shown && (self.turn.is_some() || self.held.is_some()) {
             line.events.push(request.event());
             self.asks.push(OpenAsk { deadline: Instant::now() + self.permission_timeout, request });

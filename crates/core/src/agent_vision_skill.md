@@ -31,6 +31,13 @@ Servidor `agent-vision`. Os parâmetros estão na descrição de cada ferramenta
 Sem as ferramentas: rode `av mcp status` e `av mcp clis` e diga ao usuário o que falta. A permissão de cada projeto
 muda só no app, pelo usuário.
 
+### Serviços do projeto
+
+Para um servidor de desenvolvimento (API, front, worker), prefira um serviço do agent-vision a rodar o comando em
+segundo plano: `services` lista os cadastrados, `service_start`/`service_restart`/`service_stop` operam um pelo nome
+e `service_logs` traz o fim do log. O serviço fica de pé entre as conversas, e o usuário o vê no app. Se o que você
+precisa não está cadastrado, peça ao usuário para cadastrar; você não cria serviços.
+
 ## Pela CLI `av`
 
 Para o que o MCP não faz. Veja `av <comando> --help`; não adivinhe opções.

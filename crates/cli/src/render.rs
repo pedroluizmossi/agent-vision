@@ -721,6 +721,12 @@ pub fn event(ev: &TaskEvent) {
             let now = items.iter().find(|i| i.status == av_core::PlanStatus::InProgress).map(|i| format!(": {}", one_line(&i.text, 100))).unwrap_or_default();
             println!("{time} {}", format!("plano {done}/{}{now}", items.len()).dimmed());
         }
+        EventKind::BackgroundTasks { tasks } if tasks.is_empty() => println!("{time} {}", "nada em segundo plano".dimmed()),
+        EventKind::BackgroundTasks { tasks } => {
+            let list: Vec<String> =
+                tasks.iter().map(|t| one_line(t.description.as_deref().unwrap_or(&t.task_id), 80)).collect();
+            println!("{time} {}", format!("em segundo plano: {}", list.join("; ")).dimmed());
+        }
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),

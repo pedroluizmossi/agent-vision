@@ -177,6 +177,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees).
 - `service.rs`: execução dos serviços; a URL de saúde só aceita host local.
+- `service_tools.rs` (ADR 0032): os serviços como ferramentas MCP das tarefas e do terminal. **O agent só opera os
+  serviços que o usuário cadastrou**: nada ali cria ou edita um, e o log passa pelo filtro de segredos.
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.

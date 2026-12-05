@@ -244,6 +244,16 @@ Os três perfis deixam a URL de saúde disponível para configuração manual. Q
 caminho do arquivo em um stack trace, o app pode abri-lo na linha indicada se ele estiver dentro do
 projeto. Caminhos relativos são resolvidos pela pasta do serviço.
 
+## Pelo agent
+
+As tarefas e conversas do projeto alcançam os serviços pelas ferramentas `services`, `service_logs`,
+`service_start`, `service_restart` e `service_stop` do MCP do daemon ([referência](../referencia/mcp.md#serviços-do-projeto),
+decisão [0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)), e as sessões do terminal pelo
+`av mcp`. O agent só opera o que está cadastrado aqui, pelo nome; não cria nem edita serviço. Uma tarefa só leitura
+ou isolada numa worktree só lista e lê o log, e numa tarefa com **Perguntar** subir, reiniciar e parar pedem
+aprovação. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
+de [detalhes](app/chat.md#detalhes-da-conversa).
+
 ## No app
 
 A janela de ferramentas **Serviços** fica embaixo, fechada no começo; abre com `Alt+4` ou o botão na
@@ -260,6 +270,8 @@ Os serviços aparecem agrupados por projeto, com:
   execução;
 - a porta, quando o serviço a anuncia no log: `:8080` abre `http://localhost:8080` no navegador do
   sistema.
+- o ícone de robô, quando a execução foi subida por uma conversa ou tarefa pelas ferramentas do agent: ele diz
+  qual e leva a ela. O serviço para quando essa conversa é encerrada; rodar ou reiniciar pela janela o faz seu.
 
 Cada linha tem **Rodar**/**Parar** e **Reiniciar** (desligados nos estados intermediários, `starting` e
 `stopping`) e, no menu ⋮, **Editar**, **Apagar** (pede confirmação e avisa quando o serviço está rodando)

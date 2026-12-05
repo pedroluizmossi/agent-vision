@@ -208,6 +208,19 @@ assigned_to_me: boolean,
 current_sprint: boolean, };
 
 /**
+ * Um comando em segundo plano da CLI ([`EventKind::BackgroundTasks`]).
+ */
+export type BackgroundTask = { 
+/**
+ * O id da CLI: é o que `POST /api/tasks/{id}/background/{task_id}/stop` encerra.
+ */
+task_id: string, 
+/**
+ * `local_bash`, `local_agent`...
+ */
+kind?: string, description?: string, };
+
+/**
  * Nível do backlog do Azure Boards: qual categoria de work item listar.
  */
 export type BacklogLevel = "all" | "requirements" | "features" | "epics";
@@ -617,7 +630,7 @@ tool_use_id?: string,
 /**
  * O que a ferramenta vai fazer, nas palavras da CLI.
  */
-description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "background_tasks", tasks: Array<BackgroundTask>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
 /**
  * O motivo que foi ao modelo, numa negação.
  */
@@ -2108,7 +2121,7 @@ tool_use_id?: string,
 /**
  * O que a ferramenta vai fazer, nas palavras da CLI.
  */
-description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "background_tasks", tasks: Array<BackgroundTask>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
 /**
  * O motivo que foi ao modelo, numa negação.
  */

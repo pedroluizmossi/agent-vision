@@ -12,7 +12,7 @@ import {
   useServiceSuggestions, useUpdateService,
 } from "@/lib/services";
 import { loadUserSettings } from "@/lib/user-settings";
-import { taskCountsDefaults } from "@/test/fixtures";
+import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 // O xterm não roda no jsdom: o log vira um marcador com o rótulo e o endereço do WebSocket.
 vi.mock("@/components/TerminalView", () => ({
@@ -40,6 +40,7 @@ const service = (patch: Partial<Service>): Service => ({
   pid: null,
   port: null,
   started_at: null,
+  started_by: null,
   ...patch,
 });
 
@@ -775,4 +776,22 @@ test("configurar com IA: pede ao agent escolhido com o formulário atual e só p
     "p1",
     { name: "Pedidos", command: "./mvnw spring-boot:run", cwd: "order", env: { JAVA_HOME: "/opt/jdk8" }, env_file: null, health_url: null, prepare: null },
   ]);
+});
+
+test("o serviço que uma conversa subiu mostra quem foi e leva a ela", async () => {
+  const chatId = "c0ffee00-2222-3333-4444-555555555555";
+  vi.spyOn(api, "services").mockResolvedValue([
+    service({ status: "ready", pid: 7, port: 8080, started_at: "2026-11-27T10:00:00Z", started_by: chatId }),
+  ]);
+  vi.spyOn(api, "task").mockResolvedValue({
+    ...taskDefaults, id: chatId, agent: "claude_code", prompt: "Sobe a API e confere o login", cwd: project.path, role: null, model: null,
+    autonomy: "edit", status: "running", created_at: "2026-11-27T10:00:00Z", started_at: null, finished_at: null, exit_code: null,
+    session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1, chat: true,
+  });
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  renderApp();
+  const button = await (await panel()).findByRole("button", { name: /Iniciado por Sobe a API e confere o login/ });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  expect(await screen.findByRole("complementary", { name: "Detalhes da conversa" })).toBeTruthy();
 });

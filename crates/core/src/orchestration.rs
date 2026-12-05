@@ -600,6 +600,52 @@ pub const NOTIFY_PARENT: Tool = Tool {
     ],
 };
 
+const SERVICE_NAME: Param = param("name", ParamKind::Text, true, "O nome do serviço, como `services` lista.");
+
+/// Ferramentas dos serviços do projeto (ADR 0032). Ficam fora de `TOOLS` porque o estado de execução é do daemon,
+/// que as oferece por uma fonte própria; a tabela é a fonte única do JSON Schema e da referência.
+pub const SERVICE_TOOLS: &[Tool] = &[
+    Tool {
+        name: "services",
+        doc: "Lista os serviços do projeto (os servidores e processos que o usuário cadastrou no agent-vision para \
+              rodar, como `npm run dev`): nome, estado, porta, endereço, código de saída e quem iniciou.",
+        params: &[],
+    },
+    Tool {
+        name: "service_logs",
+        doc: "O fim do log da execução atual de um serviço (ou da última), sem cores. Use para ver se ele subiu, o \
+              erro de compilação ou o stack trace.",
+        params: &[
+            SERVICE_NAME,
+            param("lines", ParamKind::Number, false, "Quantas linhas do fim (padrão 200, no máximo 1000)."),
+        ],
+    },
+    Tool {
+        name: "service_start",
+        doc: "Sobe um serviço do projeto. Se ele já está de pé, devolve o estado sem reiniciar. O serviço fica de pé \
+              entre os turnos e as conversas; quando a conversa que o subiu é encerrada, o agent-vision o para.",
+        params: &[SERVICE_NAME],
+    },
+    Tool {
+        name: "service_restart",
+        doc: "Para e sobe de novo um serviço do projeto (com a preparação dele, se houver): use depois de mudar o \
+              código que ele roda.",
+        params: &[SERVICE_NAME],
+    },
+    Tool { name: "service_stop", doc: "Para um serviço do projeto.", params: &[SERVICE_NAME] },
+];
+
+/// As ferramentas de [`SERVICE_TOOLS`] que mexem no processo: pedem poder editar, e numa tarefa `ask` pedem
+/// aprovação ao usuário.
+pub const SERVICE_CONTROL: [&str; 3] = ["service_start", "service_restart", "service_stop"];
+
+/// Orientação que o servidor MCP entrega junto com [`SERVICE_TOOLS`].
+pub const SERVICE_INSTRUCTIONS: &str = "Os serviços do projeto são os servidores que o usuário cadastrou no \
+agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando \
+em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com \
+`service_logs`. Se o servidor que você precisa não está cadastrado, peça ao usuário para cadastrar; você não cria \
+serviços.";
+
 /// Orientação que o servidor MCP entrega a uma subtarefa junto com [`NOTIFY_PARENT`].
 pub const PARENT_INSTRUCTIONS: &str = "Você é uma subtarefa: outra tarefa do agent-vision delegou este trabalho e recebe \
 a sua resposta final. Use `notify_parent` para avisá-la de algo sem parar.";
@@ -754,6 +800,24 @@ mod tests {
         );
         out.push_str(&format!("> {PARENT_INSTRUCTIONS}\n\n"));
         out.push_str(&tool_section(&NOTIFY_PARENT));
+        out.push_str(
+            "## Serviços do projeto\n\n\
+             Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent \
+             só opera os que existem: não cria, edita nem apaga um serviço. Claude Code e Codex recebem as cinco \
+             ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, \
+             para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
+             - Tarefa só leitura ou isolada numa worktree recebe só `services` e `service_logs`: o serviço roda na \
+             pasta do projeto, não na worktree.\n\
+             - Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação \
+             do usuário.\n\
+             - O log de `service_logs` passa pelo filtro de segredos do diário antes de chegar ao agent.\n\
+             - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha \
+             iniciado ou reiniciado pelo app depois.\n\n",
+        );
+        out.push_str(&format!("> {SERVICE_INSTRUCTIONS}\n\n"));
+        for tool in SERVICE_TOOLS {
+            out.push_str(&tool_section(tool));
+        }
         out
     }
 
@@ -787,7 +851,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

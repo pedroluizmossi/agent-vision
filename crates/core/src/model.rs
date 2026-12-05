@@ -1104,6 +1104,11 @@ pub enum EventKind {
     Plan {
         items: Vec<PlanItem>,
     },
+    /// Os comandos que a CLI deixou em segundo plano, a lista inteira a cada mudança (ADR 0032). Vazia: nenhum. Só
+    /// vale com a tarefa `running`: o segundo plano segura o turno, e a tarefa assentada não tem nada rodando.
+    BackgroundTasks {
+        tasks: Vec<BackgroundTask>,
+    },
     /// O fim de um [`EventKind::PermissionRequest`].
     PermissionDecision {
         request_id: String,
@@ -1218,6 +1223,21 @@ pub enum EventKind {
         thinking: bool,
         text: String,
     },
+}
+
+/// Um comando em segundo plano da CLI ([`EventKind::BackgroundTasks`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BackgroundTask {
+    /// O id da CLI: é o que `POST /api/tasks/{id}/background/{task_id}/stop` encerra.
+    pub task_id: String,
+    /// `local_bash`, `local_agent`...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
 }
 
 /// Um passo do plano do agent ([`EventKind::Plan`]).

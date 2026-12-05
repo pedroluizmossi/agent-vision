@@ -48,6 +48,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/warm", post(warm_session))
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
+        .route("/api/tasks/{id}/background/{task_id}/stop", post(stop_background))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
         .route("/api/tasks/{id}/queue/{item}/send", post(send_queued_now))
         .route("/api/tasks/{id}/queue/{item}/move", post(move_queued))
@@ -730,6 +731,13 @@ async fn answer_permission(
         answers: body.answers,
     };
     s.manager.answer_permission(id, &request_id, answer).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Encerra um comando que a CLI da tarefa deixou em segundo plano (ADR 0032). `204` quando a CLI recebeu o pedido;
+/// o fim chega pelo evento `background_tasks`.
+async fn stop_background(State(s): State<AppState>, Path((id, task_id)): Path<(Uuid, String)>) -> ApiResult<StatusCode> {
+    s.manager.stop_background(id, &task_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

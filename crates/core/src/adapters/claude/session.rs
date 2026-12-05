@@ -43,9 +43,20 @@ pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
 }
 
 /// `--settings` da sessão viva: o Code Mode, como no modo por turno, e `idleCompaction: false`, para a CLI não
-/// chamar o modelo sozinha para compactar uma conversa parada.
-pub(super) fn settings(code_mode: bool) -> String {
-    json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false }).to_string()
+/// chamar o modelo sozinha para compactar uma conversa parada. `ask` são regras que pedem permissão mesmo com a
+/// ferramenta liberada no `--allowedTools` (a regra `ask` vence a `allow`, conferido com a CLI real).
+pub(super) fn settings(code_mode: bool, ask: &[String]) -> String {
+    let mut settings = json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false });
+    if !ask.is_empty() {
+        settings["permissions"] = json!({ "ask": ask });
+    }
+    settings.to_string()
+}
+
+/// As ferramentas de serviço que mexem no processo, com o nome que a CLI dá a elas (ADR 0032). Na sessão viva que
+/// manda os pedidos ao host, elas sempre perguntam: o [`crate::manager`] aprova sozinho quando a tarefa não é `ask`.
+pub fn service_ask_rules() -> Vec<String> {
+    crate::orchestration::SERVICE_CONTROL.iter().map(|tool| format!("mcp__{}__{tool}", crate::adapters::MCP_SERVER)).collect()
 }
 
 /// O que fazer quando o próximo turno pede uma invocação diferente da que abriu o processo.
@@ -487,13 +498,7 @@ pub struct ControlError {
     pub code: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BackgroundTask {
-    pub task_id: String,
-    /// `local_bash`, `local_agent`...
-    pub kind: Option<String>,
-    pub description: Option<String>,
-}
+pub use crate::model::BackgroundTask;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskNotification {
@@ -965,6 +970,32 @@ mod tests {
         let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
         let code_mode = Turn { code_mode: true, ..first.clone() };
         assert!(!invocation(&read_only, "claude".into(), &code_mode).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
+    }
+
+    #[test]
+    fn servico_pergunta_na_sessao_que_manda_os_pedidos_ao_host_e_so_nela() {
+        let settings = |inv: &Invocation| -> Value {
+            let at = inv.args.iter().position(|a| a == "--settings").unwrap();
+            serde_json::from_str(&inv.args[at + 1]).unwrap()
+        };
+        let o = crate::adapters::Orchestration { url: "http://x/mcp/a".into(), omp_extension: None, token: "t".into(), delegate: true };
+        let s = TaskSpec { autonomy: Autonomy::Ask, ..spec(AgentKind::ClaudeCode) };
+        let first = Turn { orchestration: Some(o), ..Turn::first(&s) };
+        let ask = invocation(&s, "claude".into(), &first);
+        assert_eq!(
+            settings(&ask)["permissions"]["ask"],
+            serde_json::json!(["mcp__agent_vision__service_start", "mcp__agent_vision__service_restart", "mcp__agent_vision__service_stop"])
+        );
+        // Em `edit` a regra também vai (o `Actor` aprova sozinho): trocar de modo continua sem reabrir.
+        let edit = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &first);
+        assert_eq!(settings(&edit), settings(&ask));
+        assert_eq!(reconcile(&edit, &ask), Reconcile::Keep(vec![Control::SetPermissionMode("default".into())]));
+        // Sem os pedidos indo ao host (subtarefa) ou sem o MCP, nada pergunta: a ferramenta fica liberada.
+        let sub = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &Turn { subtask: true, ..first.clone() });
+        assert!(settings(&sub).get("permissions").is_none());
+        assert!(settings(&invocation(&s, "claude".into(), &Turn::first(&s))).get("permissions").is_none());
+        let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &first);
+        assert!(settings(&per_turn).get("permissions").is_none());
     }
 
     #[test]

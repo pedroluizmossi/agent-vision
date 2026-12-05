@@ -1,5 +1,5 @@
 // O painel de detalhes da tela de chat: onde o agent trabalha, quanto do contexto e do custo a conversa já usou, o
-// que ela mudou nos arquivos e o que o agent alcança. É o recorte do painel da tarefa que serve a quem conversa; o
+// que ela mudou nos arquivos, os servidores do projeto, o que roda em segundo plano e o que o agent alcança. É o recorte do painel da tarefa que serve a quem conversa; o
 // resto (etiquetas, critérios, agenda, linha do tempo) fica em Abrir como tarefa.
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +15,8 @@ import { basename, cost, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { descendants } from "@/lib/task-tree";
 import { conversationChanges } from "@/lib/work-summary";
+import { ChatBackground } from "./ChatBackground";
+import { ChatServers } from "./ChatServers";
 import { Meta } from "./DetailMeta";
 import { TaskModelUsage } from "./TaskModelUsage";
 import { TaskNotes } from "./TaskNotes";
@@ -148,6 +150,8 @@ export function ChatDetails({ task, messages, onClose }: { task: Task; messages:
           )}
         </section>
 
+        {project && <ChatServers projectId={project.id} taskId={task.id} />}
+        <ChatBackground task={task} />
         <TaskTools task={task} />
         <TaskTree task={task} tasks={tree} />
         <TaskNotes task={task} />

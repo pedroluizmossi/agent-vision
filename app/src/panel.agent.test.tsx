@@ -52,6 +52,7 @@ function setup({ strict = false, route = "/" } = {}) {
     { kind: "codex", label: "Codex", binary: "codex", path: null, available: false },
   ]);
   vi.spyOn(api, "task").mockResolvedValue(chat);
+  vi.spyOn(api, "services").mockResolvedValue([]);
   vi.spyOn(api, "events").mockResolvedValue([
     { type: "user_message", text: chat.prompt, task_id: chat.id, seq: 1, ts: chat.created_at },
     { type: "message", text: "Em src/auth.", task_id: chat.id, seq: 2, ts: chat.created_at },
@@ -425,4 +426,48 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhes da conversa" })).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Mostrar os detalhes da conversa" }));
   expect(await screen.findByRole("complementary", { name: "Detalhes da conversa" })).toBeTruthy();
+});
+
+test("os detalhes do chat mostram os servidores do projeto e o que roda em segundo plano, com os controles", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });
+  const api_ = {
+    id: "s1", project_id: project.id, name: "API", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "",
+    status: "ready" as const, exit_code: null, pid: 10, port: 5173, started_at: chat.created_at, started_by: chat.id,
+  };
+  vi.spyOn(api, "services").mockResolvedValue([
+    api_,
+    { ...api_, id: "s2", project_id: "outro", name: "De outro projeto", started_by: null },
+  ]);
+  const stopService = vi.spyOn(api, "stopService").mockResolvedValue({ ...api_, status: "stopped", pid: null, port: null });
+  const stopBackground = vi.spyOn(api, "stopBackground").mockResolvedValue();
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: chat.prompt, task_id: chat.id, seq: 1, ts: chat.created_at },
+    { type: "background_tasks", tasks: [{ task_id: "b1", kind: "local_bash", description: "npm run build -- --watch" }], task_id: chat.id, seq: 2, ts: chat.created_at },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+
+  const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
+  expect(within(servers).getByText("API")).toBeTruthy();
+  expect(within(servers).queryByText("De outro projeto")).toBeNull();
+  expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();
+  fireEvent.click(within(servers).getByRole("button", { name: "Parar API" }));
+  await waitFor(() => expect(stopService).toHaveBeenCalledWith("s1"));
+
+  const background = await within(details).findByRole("list", { name: "Comandos em segundo plano" });
+  expect(within(background).getByText(/Comando · há/)).toBeTruthy();
+  fireEvent.click(within(background).getByRole("button", { name: "Parar npm run build -- --watch" }));
+  await waitFor(() => expect(stopBackground).toHaveBeenCalledWith(chat.id, "b1"));
+});
+
+test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços; tarefa parada não tem segundo plano", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "background_tasks", tasks: [{ task_id: "b1", description: "esquecido" }], task_id: chat.id, seq: 1, ts: chat.created_at },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  expect(await within(details).findByText(/Nenhum serviço cadastrado neste projeto/)).toBeTruthy();
+  expect(within(details).getByRole("button", { name: "Abrir Serviços" })).toBeTruthy();
+  expect(within(details).queryByRole("region", { name: "Em segundo plano" })).toBeNull();
+  expect(within(details).queryByText("esquecido")).toBeNull();
 });

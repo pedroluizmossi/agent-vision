@@ -28,7 +28,20 @@ recorte do painel da tarefa que serve a quem conversa:
 - **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
   commit e commits para enviar ou trazer.
+- **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
+  navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
+  a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. Sem serviço cadastrado, o botão
+  **Abrir Serviços** leva ao cadastro.
+- **Em segundo plano** (só quando há): os comandos que o Claude Code deixou rodando e que seguram o turno, com o
+  tipo, há quanto tempo rodam e **Parar**. Parado o último, a conversa assenta.
 - **Ferramentas** (conexões, skills e MCP), **Subtarefas**, quando o chat delega, e **Notas**.
+
+O agent usa os mesmos serviços pelas ferramentas `services`, `service_logs`, `service_start`, `service_restart` e
+`service_stop` ([referência](../../referencia/mcp.md#serviços-do-projeto)): para um servidor de desenvolvimento ele
+sobe o serviço em vez de rodar o comando em segundo plano, lê o log e reinicia depois de mudar o código. Ele só
+opera os serviços que você cadastrou; numa conversa com **Perguntar**, subir, reiniciar e parar pedem a sua
+aprovação. Quando você encerra a conversa, o serviço que ela subiu para, a menos que você o tenha iniciado ou
+reiniciado pelo app depois (decisão [0032](../../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)).
 
 Etiquetas, critérios, agenda, linha do tempo, comunicação e resumo ficam em **Abrir como tarefa**. Em telas
 estreitas o painel cobre a conversa.

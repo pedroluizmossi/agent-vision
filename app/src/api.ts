@@ -161,8 +161,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
-export type { ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
+import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
+export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };
@@ -722,6 +722,8 @@ export type Service = ServiceConfig & {
   port: number | null;
   /** Início da última execução neste daemon; `null` se não rodou desde que ele subiu. */
   started_at: string | null;
+  /** A tarefa que subiu a última execução pelas ferramentas MCP (ADR 0032); `null` se foi o usuário. */
+  started_by: string | null;
 };
 
 export interface TerminalTarget {
@@ -1624,6 +1626,9 @@ export const api = {
    */
   answerPermission: (id: string, requestId: string, answer: PermissionAnswer) =>
     request<void>(`/tasks/${id}/permissions/${encodeURIComponent(requestId)}`, { method: "POST", body: JSON.stringify(answer) }),
+  /** Encerra um comando que o Claude Code da tarefa deixou em segundo plano (ADR 0032); o fim chega pelo evento. */
+  stopBackground: (id: string, taskId: string) =>
+    request<void>(`/tasks/${id}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   /** Abre o processo vivo da tarefa antes da mensagem (o usuário está digitando); não muda nada na tarefa. */
   warmTask: (id: string) => request<{ outcome: WarmOutcome }>(`/tasks/${id}/warm`, { method: "POST" }),
   uploadAttachment,

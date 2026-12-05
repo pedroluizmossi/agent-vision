@@ -192,11 +192,18 @@ pub struct ServiceState {
     pub port: Option<u16>,
     /// Início da última execução neste daemon.
     pub started_at: Option<DateTime<Utc>>,
+    /// A tarefa que subiu a última execução pelas ferramentas MCP (ADR 0032); `None` se foi o usuário.
+    pub started_by: Option<Uuid>,
 }
 
 impl ServiceState {
     fn stopped() -> Self {
-        ServiceState { status: ServiceStatus::Stopped, exit_code: None, pid: None, port: None, started_at: None }
+        ServiceState { status: ServiceStatus::Stopped, exit_code: None, pid: None, port: None, started_at: None, started_by: None }
+    }
+
+    /// Há processo: da preparação até o fim da parada.
+    pub fn alive(&self) -> bool {
+        self.pid.is_some() || matches!(self.status, ServiceStatus::Preparing | ServiceStatus::Starting | ServiceStatus::Stopping)
     }
 }
 
@@ -217,6 +224,7 @@ struct Run {
     /// A árvore de processos do serviço ([`av_core::process::Tree::adopt`]); sem ela, só o processo do PTY.
     tree: Option<Tree>,
     started_at: DateTime<Utc>,
+    started_by: Option<Uuid>,
     phase: Arc<Mutex<Phase>>,
     port: Arc<Mutex<Option<u16>>>,
 }
@@ -240,6 +248,7 @@ impl Run {
             pid: self.pty.pid().filter(|_| alive),
             port: (*self.port.lock().unwrap()).filter(|_| alive),
             started_at: Some(self.started_at),
+            started_by: self.started_by,
         }
     }
 
@@ -318,11 +327,12 @@ impl Services {
         self.inner.ops.lock().unwrap().entry(id).or_default().clone()
     }
 
-    /// Roda o serviço na pasta do projeto. Recusa se já houver processo.
-    pub async fn start(&self, config: &ServiceConfig, project_dir: &Path) -> Result<ServiceState, ServiceError> {
+    /// Roda o serviço na pasta do projeto. Recusa se já houver processo. `by`: a tarefa que pediu pelas ferramentas
+    /// MCP (ADR 0032); `None` é o usuário.
+    pub async fn start(&self, config: &ServiceConfig, project_dir: &Path, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
-        self.start_locked(config, project_dir, Mode::Full).await
+        self.start_locked(config, project_dir, Mode::Full, by).await
     }
 
     /// Roda só a preparação (termina em `exited` com o código dela). Recusa se já houver processo ou
@@ -330,15 +340,37 @@ impl Services {
     pub async fn prepare(&self, config: &ServiceConfig, project_dir: &Path) -> Result<ServiceState, ServiceError> {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
-        self.start_locked(config, project_dir, Mode::PrepareOnly).await
+        self.start_locked(config, project_dir, Mode::PrepareOnly, None).await
     }
 
-    /// Para (se roda) e sobe de novo, com scrollback novo.
-    pub async fn restart(&self, config: &ServiceConfig, project_dir: &Path) -> Result<ServiceState, ServiceError> {
+    /// Para (se roda) e sobe de novo, com scrollback novo. `by` como em [`Self::start`].
+    pub async fn restart(&self, config: &ServiceConfig, project_dir: &Path, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
         self.stop_for_replacement(config.id).await?;
-        self.start_locked(config, project_dir, Mode::Full).await
+        self.start_locked(config, project_dir, Mode::Full, by).await
+    }
+
+    /// As últimas `lines` linhas da saída da execução atual (ou da última), sem as sequências do terminal. `None`:
+    /// o serviço não rodou desde que o daemon subiu.
+    pub fn tail(&self, id: Uuid, lines: usize) -> Option<String> {
+        let bytes = match self.pty(id)?.attach() {
+            terminal::Attach::Running(bytes, _) | terminal::Attach::Exited(bytes, _) => bytes,
+        };
+        let all = service_profiles::plain_lines(&bytes);
+        Some(all[all.len().saturating_sub(lines)..].join("\n"))
+    }
+
+    /// Para os serviços que a tarefa `task` subiu e que o usuário não assumiu depois (ADR 0032). Devolve os ids.
+    pub async fn stop_started_by(&self, task: Uuid) -> Vec<Uuid> {
+        let ids: Vec<Uuid> = {
+            let runs = self.inner.runs.lock().unwrap();
+            runs.iter().filter(|(_, run)| run.started_by == Some(task) && !run.finished()).map(|(id, _)| *id).collect()
+        };
+        for id in &ids {
+            self.stop(*id).await;
+        }
+        ids
     }
 
     /// Para o processo pelo grupo. Sem processo, não faz nada.
@@ -375,6 +407,64 @@ impl Services {
         }
     }
 
+    /// Segue o barramento e para os serviços de uma tarefa encerrada ou apagada ([`Self::stop_started_by`]). Perdido
+    /// um pedaço do barramento, confere cada tarefa que ainda tem serviço de pé.
+    pub fn follow_tasks(&self) -> tokio::task::JoinHandle<()> {
+        use av_core::BusMessage;
+        use tokio::sync::broadcast::error::RecvError;
+        let services = self.clone();
+        let mut bus = self.inner.manager.subscribe();
+        tokio::spawn(async move {
+            loop {
+                let ended: Vec<Uuid> = match bus.recv().await {
+                    Ok(BusMessage::TaskUpdated(task)) if task.closed_at.is_some() => vec![task.id],
+                    Ok(BusMessage::TaskDeleted(id)) => vec![id],
+                    Ok(_) => continue,
+                    Err(RecvError::Lagged(_)) => services.owners_gone().await,
+                    Err(RecvError::Closed) => return,
+                };
+                for task in ended {
+                    services.stop_for_task(task).await;
+                }
+            }
+        })
+    }
+
+    /// As tarefas com serviço de pé que já foram encerradas ou apagadas.
+    async fn owners_gone(&self) -> Vec<Uuid> {
+        let owners: Vec<Uuid> = {
+            let runs = self.inner.runs.lock().unwrap();
+            runs.values().filter(|r| !r.finished()).filter_map(|r| r.started_by).collect()
+        };
+        let manager = self.inner.manager.clone();
+        tokio::task::spawn_blocking(move || {
+            owners.into_iter().filter(|id| manager.get_task(*id).map_or(true, |t| t.closed_at.is_some())).collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    async fn stop_for_task(&self, task: Uuid) {
+        let stopped = {
+            let _guard = self.lifecycle().read().await;
+            self.stop_started_by(task).await
+        };
+        if stopped.is_empty() {
+            return;
+        }
+        let manager = self.inner.manager.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let names: Vec<String> =
+                stopped.iter().filter_map(|id| manager.service(*id).ok()).map(|c| c.input.name).collect();
+            tracing::info!(%task, "serviços parados com a tarefa que os subiu: {}", names.join(", "));
+            let text = format!("serviço parado com o fim da conversa que o subiu: {}", names.join(", "));
+            if let Err(e) = manager.notice_idle(task, text) {
+                tracing::debug!(%task, "aviso do serviço parado fora do log: {e}");
+            }
+        })
+        .await;
+    }
+
     /// Para todos os serviços (desligamento do daemon).
     pub async fn stop_all(&self) {
         let _guard = self.lifecycle().write().await;
@@ -382,7 +472,7 @@ impl Services {
         futures_util::future::join_all(ids.into_iter().map(|id| self.stop(id))).await;
     }
 
-    async fn start_locked(&self, config: &ServiceConfig, project_dir: &Path, mode: Mode) -> Result<ServiceState, ServiceError> {
+    async fn start_locked(&self, config: &ServiceConfig, project_dir: &Path, mode: Mode, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
         if self.run(config.id).is_some_and(|run| !run.finished()) {
             return Err(ServiceError::Conflict(format!("o serviço {} já está rodando", config.input.name)));
         }
@@ -528,7 +618,7 @@ impl Services {
         let tree = pty.pid().and_then(|pid| {
             Tree::adopt(pid).inspect_err(|e| tracing::warn!("serviço {}: sem a árvore de processos ({e}); parar alcança só o processo do PTY", config.id)).ok()
         });
-        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), phase, port });
+        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), started_by: by, phase, port });
         self.inner.runs.lock().unwrap().insert(config.id, run.clone());
         let state = run.state();
 

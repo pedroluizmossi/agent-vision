@@ -182,7 +182,8 @@ Windows não tem um aviso equivalente ao `SIGTERM`).
 O que a CLI deixou rodando em segundo plano (um servidor que o agent subiu, por exemplo) tem destino
 diferente em cada sistema quando o turno acaba: no Linux, continua; no Windows, o job fecha com o fim do
 turno e encerra o que sobrou. Para um processo que deve ficar de pé, use os [serviços](../guias/servicos.md)
-([Windows](../comecar/windows.md#o-que-muda-em-relação-ao-linux)).
+([Windows](../comecar/windows.md#o-que-muda-em-relação-ao-linux)), que o agent também sobe e lê pelas ferramentas
+do MCP ([decisão 0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)).
 
 Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
@@ -296,7 +297,9 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   sozinha (evento `cli_turn`, com o aviso do comando) e o turno da tarefa continua até ela ficar quieta. Revisão
   automática, `after`, entrega ao pai, webhook e mesclar só disparam depois, uma vez. A espera tem fim: o tempo
   máximo da tarefa vale sobre o turno inteiro, e `AV_LIVE_BACKGROUND_SECS` (padrão 2 h 30 min) encerra o que
-  sobrou.
+  sobrou. A lista do que roda vai ao log a cada mudança (evento `background_tasks`), e o app para um comando pela
+  rota `POST /api/tasks/{id}/background/{task_id}/stop`: a CLI não volta a falar depois de um comando parado, e
+  parado o último, o turno assenta.
 - **Turno que a CLI abre sozinha** com a tarefa parada (um comando em segundo plano que sobreviveu ao turno)
   vira um turno da tarefa, com o evento `cli_turn` no lugar da mensagem.
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo

@@ -18,7 +18,10 @@
 //!   prefixo `<id do plugin>__`, se o plugin está ligado, aprovado e tem `contributes.tools` (o
 //!   hospedeiro o sobe sob demanda).
 //!
-//! O Oh My Pi não recebe as quatro últimas: a extensão dele só conhece a tabela `TOOLS`.
+//! - as dos serviços do projeto da pasta da tarefa (`service_tools.rs`, ADR 0032), também nas sessões do terminal.
+//!
+//! O Oh My Pi não recebe as quatro antes dos serviços: a extensão dele só conhece a tabela `TOOLS` (o resto do
+//! catálogo ele alcança por `av_call`).
 //!
 //! A checagem vale também na chamada: `tools/call` só atende nome que está no catálogo da tarefa, então
 //! uma tarefa que só lê não delega nem sabendo o nome da ferramenta. Toda requisição é um POST com uma
@@ -37,6 +40,7 @@ use av_core::connections::Connection;
 
 use crate::AppState;
 use crate::ai_memory::AiMemorySource;
+use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
 use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PluginTools, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
@@ -115,6 +119,8 @@ struct TaskRead {
     /// `None`: o preset não liga o code-index; `Some(None)`: liga, mas a integração não está configurada.
     code_index: Option<Option<crate::code_index::Target>>,
     connections: Result<Vec<Connection>, av_core::ManagerError>,
+    /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
+    project: Option<Uuid>,
 }
 
 /// Lê a tarefa e o que as fontes dela pedem. Só a falta da tarefa é erro; o resto que falhar fica de fora.
@@ -127,6 +133,7 @@ fn read_task(manager: &Manager, code_index: &crate::code_index::CodeIndex, id: U
         delegate: manager.can_delegate(&task),
         code_index: Manager::uses_code_index(&task).then(|| code_index.tools_target(manager)),
         connections: read_connections(manager, names),
+        project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
         task,
     })
 }
@@ -147,7 +154,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections, project } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -196,6 +203,22 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     if Manager::uses_skills(&task) {
         skills_source(s, task.spec.skills.as_deref().unwrap_or_default(), &mut out);
     }
+    if let Some(project) = project {
+        let control_off = if task.spec.autonomy == av_core::Autonomy::ReadOnly {
+            Some("a tarefa só lê")
+        } else if task.worktree.is_some() {
+            Some("a tarefa roda numa worktree, e o serviço roda na pasta do projeto")
+        } else {
+            None
+        };
+        out.sources.push(Box::new(ServicesSource {
+            manager: s.manager.clone(),
+            services: s.services.clone(),
+            project,
+            caller: Some(id),
+            control_off,
+        }));
+    }
     if Manager::uses_plugin_tools(&task) {
         for id in task.spec.plugin_tools {
             out.sources.push(Box::new(PluginTools { hosts: s.plugin_hosts.clone(), id }));
@@ -230,6 +253,15 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
     }
     connection_sources(s, &connections, &all, false, &mut out);
     skills_source(s, &skills, &mut out);
+    if let Some(project) = &project {
+        out.sources.push(Box::new(ServicesSource {
+            manager: s.manager.clone(),
+            services: s.services.clone(),
+            project: project.id,
+            caller: None,
+            control_off: None,
+        }));
+    }
     (out, project)
 }
 
@@ -493,7 +525,13 @@ mod tests {
         let master = crate::TEST_TOKEN.to_owned();
         let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
         let hub = format!("/api/hub/mcp?cwd={path}&client=kiro-cli");
-        let tools = |body: Value| body["result"]["tools"].as_array().unwrap().clone();
+        // Os serviços do projeto vêm sempre (ADR 0032); a conta abaixo é a das ferramentas de orquestração.
+        let services = av_core::orchestration::SERVICE_TOOLS;
+        let tools = |body: Value| {
+            let all = body["result"]["tools"].as_array().unwrap().clone();
+            assert!(services.iter().all(|s| all.iter().any(|t| t["name"] == s.name)), "{all:?}");
+            all.into_iter().filter(|t| !services.iter().any(|s| t["name"] == s.name)).collect::<Vec<_>>()
+        };
 
         assert_eq!(tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1).len(), TOOLS.len());
         let uri = format!("/api/hub/delegation/{}", project.id);

@@ -1,0 +1,313 @@
+//! Os serviços do projeto como ferramentas MCP (ADR 0032): `services`, `service_logs`, `service_start`,
+//! `service_restart` e `service_stop`, da tabela `av_core::orchestration::SERVICE_TOOLS`.
+//!
+//! # Regras
+//!
+//! - **Só os serviços que o usuário cadastrou, no projeto de quem chama.** Nada aqui cria, edita ou apaga um
+//!   serviço: o comando roda como o usuário, fora de sandbox, e só muda pelo diálogo, com o token mestre.
+//! - O serviço é achado pelo nome, sem diferenciar maiúsculas. Nome que não existe responde com os que existem.
+//! - Subir, reiniciar e parar ficam de fora (com o motivo em `skipped`) na tarefa só leitura e na isolada numa
+//!   worktree: o serviço roda na pasta do projeto, não na worktree. Numa tarefa `ask`, a CLI pede a aprovação
+//!   (`adapters::claude::session::service_ask_rules`).
+//! - Subir um serviço que já está de pé devolve o estado, sem reiniciar.
+//! - Quem sobe ou reinicia pela ferramenta fica em `ServiceState.started_by`; o daemon para o serviço quando essa
+//!   tarefa é encerrada ou apagada ([`crate::service::Services::follow_tasks`]).
+//! - O log passa por `av_core::journal::redact` antes de ir para a CLI: ele entra no contexto do modelo e no log
+//!   da tarefa. No máximo [`MAX_LINES`] linhas.
+//! - As operações seguem as travas das rotas (`Services::lifecycle`, um start/stop por serviço).
+
+use std::path::PathBuf;
+
+use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS, input_schema};
+use av_core::{Manager, ServiceConfig};
+use futures_util::future::BoxFuture;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::routes::blocking;
+use crate::service::{ServiceError, ServiceState, Services};
+use crate::tool_sources::{SourceCatalog, ToolSource, text_result};
+
+/// Linhas de `service_logs` sem o argumento.
+const DEFAULT_LINES: usize = 200;
+/// Teto de linhas de `service_logs`.
+pub(crate) const MAX_LINES: usize = 1000;
+
+pub(crate) struct ServicesSource {
+    pub manager: Manager,
+    pub services: Services,
+    pub project: Uuid,
+    /// A tarefa que chama, para `started_by`; `None` na sessão do terminal.
+    pub caller: Option<Uuid>,
+    /// Por que subir, reiniciar e parar ficam de fora; `None`: valem.
+    pub control_off: Option<&'static str>,
+}
+
+impl ToolSource for ServicesSource {
+    fn id(&self) -> String {
+        "services".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let mut catalog = SourceCatalog { instructions: Some(SERVICE_INSTRUCTIONS.to_owned()), ..Default::default() };
+            for tool in SERVICE_TOOLS {
+                match self.control_off.filter(|_| SERVICE_CONTROL.contains(&tool.name)) {
+                    Some(reason) => catalog.skipped.push((tool.name.to_owned(), reason.to_owned())),
+                    None => catalog.tools.push(json!({
+                        "name": tool.name,
+                        "description": tool.doc,
+                        "inputSchema": input_schema(tool),
+                    })),
+                }
+            }
+            Ok(catalog)
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            if self.control_off.is_some() && SERVICE_CONTROL.contains(&tool) {
+                return Err(format!("ferramenta desconhecida: {tool}"));
+            }
+            let outcome = match tool {
+                "services" => self.list().await,
+                "service_logs" => self.logs(arguments).await,
+                "service_start" | "service_restart" | "service_stop" => self.control(tool, arguments).await,
+                other => return Err(format!("ferramenta desconhecida: {other}")),
+            };
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
+impl ServicesSource {
+    async fn configs(&self) -> Result<(Vec<ServiceConfig>, PathBuf), String> {
+        let project = self.project;
+        blocking(&self.manager, move |m| Ok((m.services(Some(project))?, m.project_path(project)?)))
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn find(&self, arguments: &Value) -> Result<(ServiceConfig, PathBuf), String> {
+        let name = arguments["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("o argumento `name` é obrigatório")?;
+        let (configs, dir) = self.configs().await?;
+        let names: Vec<String> = configs.iter().map(|c| c.input.name.clone()).collect();
+        match configs.into_iter().find(|c| c.input.name.eq_ignore_ascii_case(name)) {
+            Some(config) => Ok((config, dir)),
+            None if names.is_empty() => Err(format!("o projeto não tem o serviço {name}: nenhum serviço cadastrado")),
+            None => Err(format!("o projeto não tem o serviço {name}; os cadastrados são: {}", names.join(", "))),
+        }
+    }
+
+    async fn list(&self) -> Result<String, String> {
+        let (configs, _) = self.configs().await?;
+        if configs.is_empty() {
+            return Ok("Nenhum serviço cadastrado neste projeto. Peça ao usuário para cadastrar o servidor na janela \
+                       Serviços do agent-vision."
+                .into());
+        }
+        let list: Vec<Value> = configs.iter().map(|c| self.describe(c, &self.services.state(c.id))).collect();
+        Ok(serde_json::to_string_pretty(&list).unwrap_or_default())
+    }
+
+    async fn logs(&self, arguments: &Value) -> Result<String, String> {
+        let (config, _) = self.find(arguments).await?;
+        let lines = arguments["lines"].as_u64().map_or(DEFAULT_LINES, |n| (n as usize).clamp(1, MAX_LINES));
+        let Some(text) = self.services.tail(config.id, lines) else {
+            return Ok(format!("o serviço {} ainda não rodou desde que o agent-vision subiu", config.input.name));
+        };
+        let state = self.services.state(config.id);
+        let head = format!("serviço {} ({}), últimas linhas:\n", config.input.name, status_text(&state));
+        Ok(if text.is_empty() { format!("{head}(sem saída ainda)") } else { head + &av_core::journal::redact(&text) })
+    }
+
+    async fn control(&self, tool: &str, arguments: &Value) -> Result<String, String> {
+        let (config, dir) = self.find(arguments).await?;
+        let _guard = self.services.lifecycle().read().await;
+        let state = match tool {
+            "service_start" => {
+                let state = self.services.state(config.id);
+                if state.alive() {
+                    return Ok(format!("já estava de pé: {}", self.describe(&config, &state)));
+                }
+                self.services.start(&config, &dir, self.caller).await
+            }
+            "service_restart" => self.services.restart(&config, &dir, self.caller).await,
+            _ => Ok(self.services.stop(config.id).await),
+        }
+        .map_err(|e| match e {
+            ServiceError::Invalid(msg) | ServiceError::Conflict(msg) => msg,
+            ServiceError::Internal(err) => format!("falha no serviço: {err}"),
+        })?;
+        Ok(self.describe(&config, &state).to_string())
+    }
+
+    fn describe(&self, config: &ServiceConfig, state: &ServiceState) -> Value {
+        let url = config
+            .input
+            .health_url
+            .clone()
+            .or_else(|| state.port.map(|port| format!("http://localhost:{port}")));
+        let started_by = match state.started_by {
+            None if state.started_at.is_some() => Some("usuário".to_owned()),
+            None => None,
+            Some(id) if Some(id) == self.caller => Some("você".to_owned()),
+            Some(id) => Some(format!("tarefa {id}")),
+        };
+        json!({
+            "name": config.input.name,
+            "status": status_text(state),
+            "port": state.port,
+            "url": url,
+            "exit_code": state.exit_code,
+            "started_by": started_by,
+        })
+    }
+}
+
+fn status_text(state: &ServiceState) -> String {
+    serde_json::to_value(state.status).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+// Só no Unix: o comando do serviço é sh POSIX, como nos testes dos serviços em `lib.rs`.
+#[cfg(all(test, unix))]
+mod tests {
+    use std::time::Duration;
+
+    use av_core::{ServiceInput, TaskSpec};
+    use serde_json::json;
+
+    use super::*;
+
+    struct Setup {
+        _dir: tempfile::TempDir,
+        manager: Manager,
+        services: Services,
+        project: Uuid,
+    }
+
+    fn setup() -> Setup {
+        let dir = tempfile::tempdir().unwrap();
+        let path = av_core::paths::canonicalize(dir.path()).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let project = manager.add_project(path.to_str().unwrap(), None).unwrap().id;
+        manager
+            .create_service(project, ServiceInput {
+                name: "API".into(),
+                command: "echo pronto; echo api_key=abc123segredo; sleep 30".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let services = Services::new(manager.clone(), Duration::from_secs(1), Duration::from_secs(1));
+        Setup { _dir: dir, manager, services, project }
+    }
+
+    fn source(s: &Setup, caller: Option<Uuid>, control_off: Option<&'static str>) -> ServicesSource {
+        ServicesSource { manager: s.manager.clone(), services: s.services.clone(), project: s.project, caller, control_off }
+    }
+
+    async fn call(source: &ServicesSource, tool: &str, args: Value) -> (String, bool) {
+        let result = source.call(tool, &args).await.unwrap();
+        (result["content"][0]["text"].as_str().unwrap().to_owned(), result["isError"] == true)
+    }
+
+    async fn wait_log(source: &ServicesSource, text: &str) -> String {
+        for _ in 0..100 {
+            let (log, _) = call(source, "service_logs", json!({ "name": "api" })).await;
+            if log.contains(text) {
+                return log;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("o log não chegou a {text}");
+    }
+
+    #[tokio::test]
+    async fn so_leitura_lista_e_le_o_log_mas_nao_mexe_no_processo() {
+        let s = setup();
+        let reader = source(&s, Some(Uuid::new_v4()), Some("a tarefa só lê"));
+        let catalog = reader.catalog().await.unwrap();
+        let names: Vec<&str> = catalog.tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["services", "service_logs"]);
+        assert_eq!(catalog.skipped.len(), 3);
+        assert!(catalog.skipped.iter().all(|(_, why)| why == "a tarefa só lê"));
+        assert!(reader.call("service_start", &json!({ "name": "API" })).await.is_err());
+        let (log, _) = call(&reader, "service_logs", json!({ "name": "API" })).await;
+        assert!(log.contains("ainda não rodou"), "{log}");
+        assert_eq!(s.services.state(s.manager.services(Some(s.project)).unwrap()[0].id).status, crate::service::ServiceStatus::Stopped);
+    }
+
+    #[tokio::test]
+    async fn agent_sobe_le_o_log_sem_segredo_reinicia_e_para_pelo_nome() {
+        let s = setup();
+        let me = Uuid::new_v4();
+        let tools = source(&s, Some(me), None);
+        let (wrong, is_error) = call(&tools, "service_start", json!({ "name": "web" })).await;
+        assert!(is_error && wrong.contains("os cadastrados são: API"), "{wrong}");
+
+        let (started, is_error) = call(&tools, "service_start", json!({ "name": "api" })).await;
+        assert!(!is_error, "{started}");
+        let started: Value = serde_json::from_str(&started).unwrap();
+        assert_eq!(started["started_by"], "você");
+        let (again, _) = call(&tools, "service_start", json!({ "name": "API" })).await;
+        assert!(again.starts_with("já estava de pé"), "{again}");
+
+        let log = wait_log(&tools, "pronto").await;
+        assert!(!log.contains("abc123segredo"), "{log}");
+        let (listed, _) = call(&source(&s, None, None), "services", json!({})).await;
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(listed[0]["started_by"], format!("tarefa {me}"));
+
+        let (restarted, is_error) = call(&tools, "service_restart", json!({ "name": "API" })).await;
+        assert!(!is_error, "{restarted}");
+        let (stopped, is_error) = call(&tools, "service_stop", json!({ "name": "API" })).await;
+        assert!(!is_error, "{stopped}");
+        assert_eq!(serde_json::from_str::<Value>(&stopped).unwrap()["status"], "stopped");
+    }
+
+    #[tokio::test]
+    async fn encerrar_a_conversa_para_o_servico_que_ela_subiu_e_avisa_no_log() {
+        let s = setup();
+        let path = s.manager.project_path(s.project).unwrap();
+        let task = s
+            .manager
+            .submit(TaskSpec {
+                start_at: Some(chrono::Utc::now() + chrono::Duration::days(1)),
+                ..serde_json::from_value(json!({ "agent": "claude_code", "prompt": "x", "cwd": path })).unwrap()
+            })
+            .unwrap();
+        let follow = s.services.follow_tasks();
+        let (_, is_error) = call(&source(&s, Some(task.id), None), "service_start", json!({ "name": "API" })).await;
+        assert!(!is_error);
+        let id = s.manager.services(Some(s.project)).unwrap()[0].id;
+        assert!(s.services.state(id).alive());
+
+        // Agendada, a tarefa não tem turno: cancelar e encerrar deixam o aviso no log dela.
+        let _ = s.manager.cancel(task.id);
+        s.manager.set_closed(task.id, true).unwrap();
+        for _ in 0..100 {
+            if !s.services.state(id).alive() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!s.services.state(id).alive(), "o serviço continuou de pé");
+        let mut noticed = false;
+        for _ in 0..50 {
+            let events = s.manager.events(task.id, None).unwrap();
+            noticed = events.iter().any(|e| matches!(&e.kind, av_core::EventKind::Notice { text } if text.contains("API")));
+            if noticed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(noticed, "o log da tarefa não ganhou o aviso");
+        follow.abort();
+    }
+}

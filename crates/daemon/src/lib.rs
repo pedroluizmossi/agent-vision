@@ -23,6 +23,7 @@ pub(crate) mod sandbox;
 pub(crate) mod scopes;
 mod service;
 mod service_assist;
+mod service_tools;
 mod stdio_mcp;
 mod terminal;
 pub mod token;
@@ -259,6 +260,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let services = services_for(&manager, &config);
     let (app, plugin_hosts, api_stop, connections, state) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
+    let follow_tasks = services.follow_tasks();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
     let work_watch = work_watch::spawn(state.clone());
@@ -280,6 +283,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         }
         work_sync.abort();
         let _ = work_sync.await;
+        follow_tasks.abort();
+        let _ = follow_tasks.await;
         if let Some(work_watch) = work_watch {
             work_watch.abort();
             let _ = work_watch.await;

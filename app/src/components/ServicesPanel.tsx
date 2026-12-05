@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   ArrowDownToLineIcon,
+  BotIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   EllipsisVerticalIcon,
@@ -50,7 +51,8 @@ import { LogFormatter, NO_PATTERNS, logPatterns } from "@/lib/log-format";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { findFrames, framePatterns } from "@/lib/stack-trace";
 import { openProjectFile, useWorkspaceStore } from "@/lib/task-workspace";
-import { useProjects } from "@/lib/daemon";
+import { useProjects, useTask } from "@/lib/daemon";
+import { taskName } from "@/lib/task-name";
 import { elapsed } from "@/lib/format";
 import {
   SELECTED_SERVICE_KEY,
@@ -360,6 +362,28 @@ function statusText(t: TFunction, service: Service, now: number, usage?: Service
   return parts;
 }
 
+/** A conversa (ou tarefa) que subiu o serviço pelas ferramentas MCP (ADR 0032): o serviço para quando ela é encerrada. */
+function StartedBy({ taskId }: { taskId: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const task = useTask(taskId).data;
+  const label = t("services.startedBy", { title: task ? taskName(task) : taskId.slice(0, 8) });
+  return (
+    <Button
+      aria-label={label}
+      title={label}
+      disabled={!task}
+      onClick={() =>
+        void (task?.chat
+          ? navigate({ to: "/chat/$taskId", params: { taskId } })
+          : navigate({ to: "/tasks/$taskId", params: { taskId } }))}
+      className={ghost}
+    >
+      <BotIcon aria-hidden className="size-4" />
+    </Button>
+  );
+}
+
 function ServiceRow({
   service,
   usage,
@@ -406,6 +430,7 @@ function ServiceRow({
         </span>
       </button>
       <div className="flex shrink-0 items-center">
+        {service.started_by && live && <StartedBy taskId={service.started_by} />}
         {service.port != null && (
           <Button
             aria-label={t("services.openPort", { port: service.port })}
