@@ -244,7 +244,7 @@ mod windows {
     }
 
     #[test]
-    fn statusline_e_hooks_do_claude_nao_instalam_no_windows() {
+    fn statusline_e_hooks_do_codex_nao_instalam_no_windows() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("claude");
         let err = av_core::statusline::install(&home, &dir.path().join("limits")).unwrap_err();
@@ -252,13 +252,17 @@ mod windows {
         assert!(!home.join("settings.json").exists());
         let places = av_core::cli_link::Places::new(&home, None, &dir.path().join("codex"), &dir.path().join("omp"));
         let target = Some((Path::new(r"C:\av.exe"), "127.0.0.1:7317", Path::new(r"C:\av.db")));
-        for agent in [av_core::AgentKind::ClaudeCode, av_core::AgentKind::Codex] {
-            let err = av_core::cli_hooks::set(&places, agent, target).unwrap_err();
-            assert!(err.to_string().contains("Windows"), "{err}");
-        }
-        assert!(!home.join("settings.json").exists());
-        // O Oh My Pi abre o `av` sem shell: instala.
+        let err = av_core::cli_hooks::set(&places, av_core::AgentKind::Codex, target).unwrap_err();
+        assert!(err.to_string().contains("Windows"), "{err}");
+        // O Oh My Pi (extensão) e o Claude Code (forma `args`) abrem o `av` sem shell: instalam.
         av_core::cli_hooks::set(&places, av_core::AgentKind::Omp, target).unwrap();
         assert!(av_core::cli_hooks::installed(&places, av_core::AgentKind::Omp));
+        av_core::cli_hooks::set(&places, av_core::AgentKind::ClaudeCode, target).unwrap();
+        assert!(av_core::cli_hooks::installed(&places, av_core::AgentKind::ClaudeCode));
+        let settings: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(home.join(".claude").join("settings.json")).unwrap()).unwrap();
+        let hook = &settings["hooks"]["SessionStart"][0]["hooks"][0];
+        assert_eq!(hook["command"], r"C:\av.exe");
+        assert_eq!(hook["args"], serde_json::json!(["--addr", "127.0.0.1:7317", "session-hook", "claude_code", "start", r"C:\av.db"]));
     }
 }
