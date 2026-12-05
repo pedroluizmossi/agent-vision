@@ -52,7 +52,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0009](0009-websocket-so-atualiza-o-cache.md) | No app, o WebSocket só atualiza o cache do TanStack Query | 2026-11-24 |
 | [0010](0010-telas-secundarias-sob-demanda.md) | Telas secundárias carregadas sob demanda | 2026-11-24 |
 | [0011](0011-plugins-fora-do-processo-e-identidades.md) | Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon | 2026-11-28 |
-| [0012](0012-linux-e-windows-pelo-wsl2.md) | Linux e Windows pelo WSL2; sem macOS | 2026-11-28 |
+| [0012](0012-linux-e-windows-pelo-wsl2.md) | Linux e Windows pelo WSL2; sem macOS (substituída por [0027](0027-linux-e-windows-nativos.md)) | 2026-11-28 |
 | [0013](0013-conexoes-e-skills-no-daemon.md) | Conexões e skills no daemon, para as tarefas e para o terminal | 2026-11-28 |
 | [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
 | [0015](0015-historico-duravel-de-uso.md) | Histórico durável de uso de tarefas e sessões | 2026-11-29 |
@@ -67,3 +67,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0024](0024-quadro-plano-trabalho-e-execucoes.md) | O quadro tem Plano, Trabalho e Execuções | 2026-11-30 |
 | [0025](0025-workspaces-agrupam-projetos.md) | Workspaces agrupam projetos, e a tarefa pertence à pasta de origem | 2026-12-01 |
 | [0026](0026-subtarefa-pergunta-e-avisa-quem-delegou.md) | A subtarefa pergunta pelo fim do turno e avisa por notas | 2026-12-02 |
+| [0027](0027-linux-e-windows-nativos.md) | Linux e Windows nativos; sem macOS | 2026-12-05 |

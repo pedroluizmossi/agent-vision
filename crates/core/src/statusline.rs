@@ -6,6 +6,9 @@
 //! em `<pasta>/claude_code/<conta>.json` (a conta é o nome da pasta de configuração sem o ponto, como
 //! em [`crate::sessions::claude_account`]), e o daemon lê aqui. Assim a conta usada só no terminal
 //! também tem os limites, sem rede e sem token. O horário da leitura é o do arquivo.
+//!
+//! No Windows o script não é instalado ([`install`] recusa com a explicação): o Claude Code dali roda o
+//! comando pelo Git Bash ou pelo PowerShell, e o script é de shell POSIX (PENDENTE).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -175,9 +178,21 @@ pub fn last_reading(dir: &Path, account: &str) -> Option<DateTime<Utc>> {
 /// aparecendo (o script repassa a entrada para ele) e volta como era em [`remove`]; o resto do
 /// `settings.json` fica igual. Instalar de novo só atualiza o script.
 pub fn install(home: &Path, dir: &Path) -> anyhow::Result<()> {
+    // PENDENTE (Windows): o Claude Code do Windows roda o `statusLine.command` pelo Git Bash ou, sem ele, pelo
+    // PowerShell (docs do statusline, "Windows configuration"). O script daqui é `sh` e o comando usa aspas
+    // POSIX, que o PowerShell não roda; e o statusline antigo, repassado como argumento, foi escrito para um
+    // shell que o av não sabe qual é. Até haver uma forma conferida nos dois shells, não instala.
+    if cfg!(windows) {
+        anyhow::bail!(
+            "o statusline do agent-vision ainda não funciona no Claude Code do Windows (ele roda o comando pelo Git Bash \
+             ou pelo PowerShell, e o script do av é de shell POSIX); os limites do plano continuam vindo das tarefas"
+        );
+    }
     std::fs::create_dir_all(dir)?;
     let script = script_path(dir);
     std::fs::write(&script, SCRIPT.replace("__DIR__", &sh_quote(&dir.join(AgentKind::ClaudeCode.as_str()).display().to_string())))?;
+    // No Windows não há bit de execução; o script roda pelo shell que o Claude Code usa (fase do shell).
+    #[cfg(unix)]
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
 
     let path = settings_path(home);
@@ -267,7 +282,8 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// Só no Unix: no Windows o `install` recusa (ver o topo do módulo; o teste de lá fica em `instalacao_windows`).
+#[cfg(all(test, unix))]
 mod instalacao {
     use super::*;
 
@@ -352,7 +368,9 @@ mod instalacao {
         std::fs::create_dir_all(&main).unwrap();
         std::fs::create_dir_all(&work).unwrap();
         std::fs::write(main.join("settings.json"), "{}").unwrap();
-        std::os::unix::fs::symlink(main.join("settings.json"), work.join("settings.json")).unwrap();
+        if !av_fake_cli::symlink(&main.join("settings.json"), &work.join("settings.json")) {
+            return;
+        }
         install(&work, &dir).unwrap();
         assert!(std::fs::symlink_metadata(work.join("settings.json")).unwrap().file_type().is_symlink());
         // As duas contas veem o mesmo statusline, e o script descobre a conta na hora.
@@ -363,5 +381,20 @@ mod instalacao {
         run(command, &[], r#"{"rate_limits":{"five_hour":{"used_percentage":9}}}"#, &work);
         let read = read(&dir);
         assert_eq!(read.len(), 2);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod instalacao_windows {
+    use super::*;
+
+    #[test]
+    fn no_windows_recusa_instalar_e_nao_grava_nada() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, limits) = (dir.path().join(".claude"), dir.path().join("limits"));
+        let error = install(&home, &limits).unwrap_err().to_string();
+        assert!(error.contains("Windows"), "{error}");
+        assert!(!home.exists() && !limits.exists());
+        assert_eq!(state(&home, &limits), StatuslineState::None);
     }
 }

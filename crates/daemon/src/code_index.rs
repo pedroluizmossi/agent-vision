@@ -131,7 +131,7 @@ fn credentials_path(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     if let Some(path) = env("CODE_INDEX_CREDENTIALS") {
         return Some(PathBuf::from(path));
     }
-    let base = env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".config")))?;
+    let base = env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| av_core::paths::home().map(|h| h.join(".config")))?;
     Some(base.join("code-index").join("credentials.toml"))
 }
 

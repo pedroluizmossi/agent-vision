@@ -3,6 +3,7 @@ import { GitBranchIcon } from "lucide-react";
 import type { GitInfo, Project } from "@/api";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
+import { samePath } from "@/lib/paths";
 
 /** `large`: tamanho dos blocos de repositório (visão geral e projeto); a barra lateral usa o compacto. */
 export function LocalGitSummary({ project, git, large = false }: {
@@ -18,7 +19,7 @@ export function LocalGitSummary({ project, git, large = false }: {
   const ref = git.branch ?? (git.head ? t("sidebar.git.detached", { id: git.head.short_id }) : t("sidebar.git.noBranch"));
   const details = [
     project.path,
-    git.root !== project.path.replace(/\/+$/, "") && t("sidebar.git.root", { root: git.root }),
+    git.root && !samePath(git.root, project.path) && t("sidebar.git.root", { root: git.root }),
     git.head && t("sidebar.git.lastCommit", { id: git.head.short_id, summary: git.head.summary }),
     changes === 0
       ? t("sidebar.git.clean")

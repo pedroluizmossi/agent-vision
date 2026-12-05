@@ -1,7 +1,8 @@
 # 0011. Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon
 
 - **Estado:** aceita (todas as fases entregues; ver "Fases"); a parte do macOS foi substituída por
-  [0012](0012-linux-e-windows-pelo-wsl2.md) e a de servidores MCP por preset, por
+  [0012](0012-linux-e-windows-pelo-wsl2.md) (hoje [0027](0027-linux-e-windows-nativos.md): sandbox só no Linux,
+  plugins bloqueados no Windows) e a de servidores MCP por preset, por
   [0013](0013-conexoes-e-skills-no-daemon.md)
 - **Data:** 2026-11-28 (branch `plugins`, a partir do commit `f56d761`)
 

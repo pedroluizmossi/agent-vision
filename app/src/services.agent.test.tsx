@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type Service } from "@/api";
+import { ApiError, api, type Service, type SystemInfo } from "@/api";
 import { createAppRouter } from "@/router";
 import { serviceInput } from "@/components/ServiceDialog";
 import { useDaemonSync } from "@/lib/daemon";
@@ -62,6 +62,7 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "serviceSuggestions").mockResolvedValue([]);
   vi.spyOn(api, "serviceProfiles").mockResolvedValue([]);
+  vi.spyOn(api, "system").mockResolvedValue({ shell: "/bin/bash", shell_kind: "posix" } as SystemInfo);
   vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
 });
 
@@ -286,6 +287,32 @@ test("criar um serviço pelo diálogo", async () => {
     { name: "Front", command: "pnpm dev", cwd: "web", env: { PORT: "3000" }, env_file: ".env.local", health_url: null, prepare: null },
   ]);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo serviço" })).toBeNull());
+});
+
+test("o diálogo diz em que shell o comando roda: o PowerShell do daemon no Windows", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  vi.spyOn(api, "system").mockResolvedValue({ shell: String.raw`C:\Program Files\PowerShell\7\pwsh.exe`, shell_kind: "powershell" } as SystemInfo);
+  renderApp();
+  const win = await panel();
+  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
+  const hint = await dialog.findByText(/Roda no PowerShell/);
+  expect(hint.textContent).toContain(String.raw`(C:\Program Files\PowerShell\7\pwsh.exe)`);
+  expect(hint.textContent).toContain("não use &&");
+  expect(dialog.queryByText(/shell de login/)).toBeNull();
+});
+
+test("no Linux, o diálogo diz que o comando roda no shell de login", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  renderApp();
+  const win = await panel();
+  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
+  expect(await dialog.findByText(/Roda no seu shell de login/)).toBeTruthy();
 });
 
 test("apagar pede confirmação e avisa quando o serviço está rodando", async () => {

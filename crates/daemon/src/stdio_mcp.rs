@@ -5,6 +5,9 @@
 //! - **Roda como o usuário, sem sandbox**, com a mesma confiança de quando a CLI do agent o roda: só o
 //!   token mestre cadastra uma conexão. O processo recebe o ambiente do daemon, as variáveis da conexão e
 //!   a credencial (na variável que a conexão escolher), e roda na pasta da conexão ou no `HOME`.
+//! - O programa do comando é procurado como o sistema procura (`av_core::process::resolve_program`): no
+//!   Windows, com o `PATHEXT` (o `npx` é `npx.cmd`). Um `.cmd`/`.bat` roda pelo `cmd.exe`, e o `Command` do
+//!   Rust recusa argumento que o `cmd.exe` leria como sintaxe; a mensagem diz isso, e a regra não é afrouxada.
 //! - **Um processo por conexão**, compartilhado por todas as tarefas e pelo terminal. Mudou a definição
 //!   ou o valor da credencial, o processo é trocado. Ocioso por mais que `idle` (`AV_STDIO_IDLE_SECS`),
 //!   é encerrado; o próximo uso abre outro.
@@ -57,7 +60,7 @@ enum State {
 struct Server {
     spec: Spec,
     peer: Mutex<Option<Peer>>,
-    child: Mutex<Option<tokio::process::Child>>,
+    child: Mutex<Option<av_core::process::Spawned>>,
     state: watch::Sender<State>,
     last_used: Mutex<Instant>,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -83,7 +86,7 @@ impl Server {
         }
         let child = self.child.lock().unwrap().take();
         if let Some(mut child) = child {
-            av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+            child.terminate(Duration::from_secs(2)).await;
         }
     }
 }
@@ -155,37 +158,40 @@ async fn list_tools(peer: &Peer) -> Result<Vec<Value>, String> {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+    av_core::paths::home().unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn expand(path: &str) -> PathBuf {
-    match path.strip_prefix('~') {
-        Some(rest) => home().join(rest.trim_start_matches('/')),
-        None => PathBuf::from(path),
-    }
+    av_core::paths::expand_home_in(path, Some(&home()))
 }
 
 /// Abre o processo e conversa até ter o catálogo.
 async fn start(server: Arc<Server>, label: String) {
     let spec = &server.spec;
     let (first, args) = spec.command.split_first().expect("comando validado");
-    let mut command = tokio::process::Command::new(expand(first));
+    let cwd = spec.cwd.as_deref().map_or_else(home, expand);
+    // No Windows, `npx` é `npx.cmd`: o programa é procurado com o `PATHEXT`.
+    let program = av_core::process::resolve_program(&expand(first), &cwd);
+    let mut command = tokio::process::Command::new(&program);
     command
         .args(args)
         .envs(&spec.env)
-        .current_dir(spec.cwd.as_deref().map_or_else(home, expand))
+        .current_dir(&cwd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0);
+        .kill_on_drop(true);
     if let Some((var, value)) = &spec.secret {
         command.env(var, value);
     }
-    let mut child = match command.spawn() {
+    // Árvore própria, como as outras CLIs abertas pelo daemon (grupo de processos, ou Job Object no Windows).
+    let mut child = match av_core::process::spawn(&mut command) {
         Ok(child) => child,
         Err(e) => {
-            server.state.send_replace(State::Failed(format!("não deu para abrir {label} ({first}): {e}")));
+            server.state.send_replace(State::Failed(format!(
+                "não deu para abrir {label} ({first}): {}",
+                av_core::process::spawn_error(&program, &e)
+            )));
             return;
         }
     };
@@ -379,11 +385,9 @@ pub(crate) mod tests {
 
     /// Um servidor MCP stdio de mentira em shell: responde `initialize`, `tools/list` e ecoa o `tools/call`.
     pub(crate) fn fake_server_script(dir: &std::path::Path) -> PathBuf {
-        let path = dir.join("srv.sh");
-        std::fs::write(
-            &path,
-            r#"#!/bin/sh
-echo "subindo" >&2
+        av_fake_cli::sh(
+            &dir.join("srv"),
+            r#"echo "subindo" >&2
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
@@ -391,13 +395,16 @@ while IFS= read -r line; do
     *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"ler","annotations":{"readOnlyHint":true}},{"name":"gravar"}]}}\n' "$id" ;;
     *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"segredo=%s"}]}}\n' "$id" "$MEU_SEGREDO" ;;
   esac
-done
-"#,
+done"#,
         )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+    }
+
+    /// Um comando de credencial que imprime `s3`, na pasta `dir` (o `echo s3`, que no Windows não é programa).
+    pub(crate) fn fake_credential(dir: &std::path::Path) -> String {
+        let path = dir.join("credencial");
+        let program = av_fake_cli::program(&path);
+        let program = if program.exists() { program } else { av_fake_cli::sh(&path, "echo s3") };
+        program.display().to_string()
     }
 
     fn spec(script: &std::path::Path, secret: &str) -> Spec {
@@ -433,10 +440,7 @@ done
         let error = pool.catalog("ruim", bad.clone(), Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("não deu para abrir"), "{error}");
         let dir = tempfile::tempdir().unwrap();
-        let quits = dir.path().join("sai.sh");
-        std::fs::write(&quits, "#!/bin/sh\necho 'falta a chave' >&2\nexit 1\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&quits, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let quits = av_fake_cli::sh(&dir.path().join("sai"), "echo 'falta a chave' >&2\nexit 1");
         let spec = Spec { command: vec![quits.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None };
         let error = pool.catalog("sai", spec, Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("não subiu"), "{error}");

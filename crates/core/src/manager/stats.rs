@@ -19,14 +19,12 @@ impl Manager {
             return Ok(self.inner.store.search(text, limit)?);
         };
         let project = self.project(project)?;
-        let root = project.path.trim_end_matches('/');
-        let prefix = format!("{root}/");
         Ok(self
             .inner
             .store
             .search(text, 200)?
             .into_iter()
-            .filter(|r| r.task.spec.cwd == root || r.task.spec.cwd.starts_with(&prefix))
+            .filter(|r| crate::paths::is_within(&r.task.spec.cwd, &project.path))
             .take(limit)
             .collect())
     }

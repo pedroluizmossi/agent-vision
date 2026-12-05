@@ -8,7 +8,8 @@
 //!
 //! Lê `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e as outras contas do Claude (`Homes.claude`: a principal
 //! primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o nome da pasta,
-//! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`. As
+//! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`; `~` é
+//! [`crate::paths::home`] (no Windows, `%USERPROFILE%`, onde as três CLIs guardam as mesmas pastas). As
 //! pastas ficam em `SharedHomes`, a mesma instância no `Manager` e no `SessionReader` do daemon;
 //! `Manager::set_claude_accounts` troca as pastas e apaga do índice o que era das contas que saíram.
 //!
@@ -210,13 +211,14 @@ fn records(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
 }
 
 /// A pasta `cwd` é um dos `projects` ou fica dentro de um deles, por componente (`/a/bc` não fica
-/// dentro de `/a/b`; a barra no fim não conta). A regra única de "sessão dentro de um projeto
-/// cadastrado": quem tem sessão sem `cwd` decide o que fazer com ela.
+/// dentro de `/a/b`; a barra no fim não conta; no Windows, nem maiúsculas: [`crate::paths::is_within`]).
+/// A regra única de "sessão dentro de um projeto cadastrado": quem tem sessão sem `cwd` decide o que
+/// fazer com ela.
 pub fn inside_projects(cwd: &str, projects: &[String]) -> bool {
-    let cwd = cwd.trim_end_matches('/');
-    projects.iter().map(|p| p.trim_end_matches('/')).filter(|p| !p.is_empty()).any(|root| {
-        cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
-    })
+    projects
+        .iter()
+        .filter(|p| !crate::paths::trim_end(p).is_empty())
+        .any(|root| crate::paths::is_within(cwd, root))
 }
 
 /// Projetos cadastrados no daemon. Só sessões cujo `cwd` está dentro de um deles são lidas.
@@ -225,7 +227,7 @@ struct Roots(Vec<String>);
 impl Roots {
     fn new(paths: Vec<String>) -> Self {
         Self(paths.into_iter()
-            .map(|p| p.trim_end_matches('/').to_owned())
+            .map(|p| crate::paths::native(Path::new(crate::paths::trim_end(&p))).to_string_lossy().into_owned())
             .filter(|p| !p.is_empty())
             .collect())
     }
@@ -234,11 +236,15 @@ impl Roots {
         inside_projects(cwd, &self.0)
     }
 
-    /// O Claude Code guarda cada diretório em `projects/<caminho com não alfanuméricos trocados por ->`.
-    /// Subpastas viram o mesmo prefixo seguido de `-`; colisões são descartadas depois pelo `cwd`.
+    /// O Claude Code guarda cada diretório em `projects/<caminho com não alfanuméricos trocados por ->`
+    /// (no Windows, `C:\Users\eu\x` vira `C--Users-eu-x`, na grafia de quem abriu a CLI: lá a comparação
+    /// não diferencia maiúsculas). Subpastas viram o mesmo prefixo seguido de `-`; colisões são
+    /// descartadas depois pelo `cwd`.
     fn has_claude_dir(&self, name: &str) -> bool {
+        let fold = |s: &str| if cfg!(windows) { s.to_ascii_lowercase() } else { s.to_owned() };
+        let name = fold(name);
         self.0.iter().any(|root| {
-            let encoded: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            let encoded: String = fold(root).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
             name == encoded || name.strip_prefix(encoded.as_str()).is_some_and(|rest| rest.starts_with('-'))
         })
     }
@@ -1187,7 +1193,7 @@ pub struct Homes {
 
 impl Homes {
     pub fn from_env() -> Option<Self> {
-        let home = PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?);
+        let home = crate::paths::home()?;
         let dir = |var: &str, default: PathBuf| {
             std::env::var_os(var).filter(|d| !d.is_empty()).map_or(default, PathBuf::from)
         };
@@ -1264,6 +1270,13 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
         let row: Value = serde_json::from_slice(&fs::read(home.join("sessions").join(format!("{pid}.json"))).ok()?).ok()?;
         return (row["pid"] == pid).then(|| row["sessionId"].as_str().map(str::to_owned)).flatten();
     }
+    // PENDENTE (Windows nativo): sem `/proc`, não há como listar os arquivos abertos de um processo sem
+    // varrer os handles do sistema (`NtQuerySystemInformation`). O caminho viável é o inverso: perguntar ao
+    // Restart Manager (`RmGetList`) quem mantém abertos os arquivos de sessão mais novos e conferir se é o
+    // processo ou um filho dele (Toolhelp32). Até lá, no Windows só o Claude Code acha a sessão do processo.
+    if cfg!(windows) {
+        return None;
+    }
     let root = fs::canonicalize(if agent == Agent::Codex { homes.codex.join("sessions") } else { homes.omp.join("sessions") }).ok()?;
     let mut pids = vec![pid];
     let mut i = 0;
@@ -1287,8 +1300,8 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
 /// (`~/.claude`), escolhida **tirando** a variável: com ela definida, a CLI lê o `.claude.json` de dentro
 /// da pasta e não o `~/.claude.json`, onde ficam os servidores MCP e as preferências do usuário.
 pub fn claude_config_env(dir: &Path) -> Option<&Path> {
-    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-        Some(home) if dir == Path::new(&home).join(".claude") => None,
+    match crate::paths::home() {
+        Some(home) if dir == home.join(".claude") => None,
         _ => Some(dir),
     }
 }
@@ -1522,8 +1535,9 @@ const FOLDER_HEAD: u64 = 1024 * 1024;
 pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limit: usize) -> Vec<SessionFolder> {
     let mut found: HashMap<String, (Vec<Agent>, u64)> = HashMap::new();
     let mut add = |cwd: &str, agent: Agent, at_ms: u64| {
-        let cwd = cwd.trim_end_matches('/');
-        if cwd.is_empty() || !cwd.starts_with('/') {
+        let cwd = crate::paths::trim_end(cwd);
+        // A raiz (`/`, que o corte deixa vazia, ou a unidade `C:\` no Windows) fica de fora.
+        if cwd.is_empty() || !crate::paths::is_absolute(cwd) || Path::new(cwd).parent().is_none() {
             return;
         }
         let entry = found.entry(cwd.to_owned()).or_insert_with(|| (Vec::new(), 0));
@@ -1552,10 +1566,11 @@ pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limi
         }
     }
 
-    let home = home.map(|h| h.to_string_lossy().trim_end_matches('/').to_owned());
+    let home = home.map(|h| h.to_string_lossy().into_owned());
+    let is_home = |path: &str| home.as_deref().is_some_and(|home| crate::paths::same(path, home));
     let paths: Vec<(String, (Vec<Agent>, u64))> = found
         .into_iter()
-        .filter(|(path, _)| !inside_projects(path, skip) && home.as_deref() != Some(path.as_str()))
+        .filter(|(path, _)| !inside_projects(path, skip) && !is_home(path))
         .filter(|(path, _)| Path::new(path).is_dir())
         .collect();
     // Sessão aberta numa subpasta de um repositório conta para a raiz dele. Pasta de cima sem repositório
@@ -1563,7 +1578,7 @@ pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limi
     let mut kept: Vec<(String, (Vec<Agent>, u64))> = Vec::new();
     for (path, (agents, at)) in paths {
         let root = repo_root(&path).unwrap_or(path);
-        if inside_projects(&root, skip) || home.as_deref() == Some(root.as_str()) {
+        if inside_projects(&root, skip) || is_home(&root) {
             continue;
         }
         match kept.iter_mut().find(|(known, _)| *known == root) {
@@ -1680,25 +1695,27 @@ mod folder_tests {
         let sumiu = root.join("sumiu").display().to_string();
         let homes = Homes { claude: vec![root.join(".claude")], codex: root.join(".codex"), omp: root.join(".omp") };
         fs::create_dir_all(&homes.claude[0]).unwrap();
+        // Os caminhos entram no JSON escapados (as `\` do Windows).
+        let j = |path: &str| serde_json::to_string(path).unwrap();
         let history = [
-            format!(r#"{{"display":"segredo do pedido","project":"{app}","timestamp":1000}}"#),
-            format!(r#"{{"display":"x","project":"{cadastrado}","timestamp":9000}}"#),
-            format!(r#"{{"display":"x","project":"{sumiu}","timestamp":9000}}"#),
-            format!(r#"{{"display":"x","project":"{home}","timestamp":9000}}"#),
+            format!(r#"{{"display":"segredo do pedido","project":{},"timestamp":1000}}"#, j(&app)),
+            format!(r#"{{"display":"x","project":{},"timestamp":9000}}"#, j(&cadastrado)),
+            format!(r#"{{"display":"x","project":{},"timestamp":9000}}"#, j(&sumiu)),
+            format!(r#"{{"display":"x","project":{},"timestamp":9000}}"#, j(&home)),
         ];
         fs::write(homes.claude[0].join("history.jsonl"), history.join("\n")).unwrap();
         let codex_day = homes.codex.join("sessions/2026/12/01");
         fs::create_dir_all(&codex_day).unwrap();
         fs::write(
             codex_day.join("rollout-2026-12-01T10-00-00-abc.jsonl"),
-            format!(r#"{{"type":"session_meta","payload":{{"id":"abc","cwd":"{sub}","base_instructions":"longo"}}}}"#),
+            format!(r#"{{"type":"session_meta","payload":{{"id":"abc","cwd":{},"base_instructions":"longo"}}}}"#, j(&sub)),
         ).unwrap();
         let omp_dir = homes.omp.join("sessions/-x");
         fs::create_dir_all(&omp_dir).unwrap();
         let outra = dir("outra");
         fs::write(
             omp_dir.join("2026-12-01_id1.jsonl"),
-            format!("{{\"type\":\"title\",\"title\":\"oi\"}}\n{{\"type\":\"session\",\"id\":\"id1\",\"cwd\":\"{outra}\"}}"),
+            format!("{{\"type\":\"title\",\"title\":\"oi\"}}\n{{\"type\":\"session\",\"id\":\"id1\",\"cwd\":{}}}", j(&outra)),
         ).unwrap();
 
         let folders = session_folders(&homes, std::slice::from_ref(&cadastrado), Some(Path::new(&home)), 10);

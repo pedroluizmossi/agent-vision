@@ -7,10 +7,10 @@ license.workspace = true
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
+# Caminho canônico sem a forma estendida do Windows (`\\?\C:\...`), ver `paths.rs`; no Unix é o `fs::canonicalize`.
+dunce = "1"
 # Sem as features padrão: nada de rede, OpenSSL ou SSH; só leitura local.
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
-libc = "0.2"
-rustix = { version = "1", features = ["fs"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -26,5 +26,16 @@ ts-rs = { version = "12", features = ["chrono-impl", "uuid-impl"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 which = "8"
 
+[target.'cfg(unix)'.dependencies]
+# Grupos de processos e sinais (`process.rs`) e a trava POSIX do banco (`store.rs`).
+libc = "0.2"
+# Leitura sem seguir links (`openat` com `NOFOLLOW`) nos perfis de serviço (`service_profiles`).
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+# Job Objects para encerrar a árvore de processos e reconhecer as CLIs das tarefas (`process.rs`).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+
 [dev-dependencies]
+av-fake-cli = { workspace = true }
 tempfile = "3"

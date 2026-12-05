@@ -790,7 +790,8 @@ mod tests {
         for tool in TOOLS.iter().chain([&NOTIFY_PARENT]) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
-        if std::fs::read_to_string(&path).ok().as_deref() == Some(page.as_str()) {
+        // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.
+        if std::fs::read_to_string(&path).ok().map(|text| text.replace("\r\n", "\n")).as_deref() == Some(page.as_str()) {
             return;
         }
         assert_eq!(

@@ -11,7 +11,8 @@ use crate::git::{self, TaskReview};
 use crate::integrations::{self, Integrations, Remote};
 use crate::model::{Autonomy, BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
-use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op, expand_home};
+use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
+use crate::paths::expand_home;
 
 /// Quantas worktrees [`Manager::worktree_checks`] confere por vez: cada uma lê a pasta inteira.
 const MAX_CHECKS: usize = 50;
@@ -32,10 +33,7 @@ impl Drop for Merging<'_> {
 pub(super) fn project_of<'a>(projects: &'a [Project], cwd: &str) -> Option<&'a Project> {
     projects
         .iter()
-        .filter(|p| {
-            let root = p.path.trim_end_matches('/');
-            cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
-        })
+        .filter(|p| crate::paths::is_within(cwd, &p.path))
         .max_by_key(|p| p.path.len())
 }
 
@@ -380,7 +378,7 @@ impl Manager {
         if path.is_empty() || !dir.is_dir() {
             return Err(ManagerError::Invalid(format!("diretório não existe: {}", dir.display())));
         }
-        let dir = dir.canonicalize().map_err(anyhow::Error::from)?;
+        let dir = crate::paths::canonicalize(&dir).map_err(anyhow::Error::from)?;
         let name = name
             .map(|n| n.trim().to_owned())
             .filter(|n| !n.is_empty())

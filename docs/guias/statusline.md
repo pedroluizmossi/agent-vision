@@ -11,6 +11,9 @@ o limite quando bloqueia: a porcentagem das janelas de 5 horas e semanal (`rate_
 statusline. Sem o repasse, os **Limites do plano** de uma conta usada só no terminal ficam
 desatualizados (ver [Visão geral](app/visao-geral.md#limites-do-plano)).
 
+No Windows o av ainda não instala o statusline: o botão recusa com a explicação (ver
+[Windows](../comecar/windows.md#pendentes-conhecidos)).
+
 ## Pelo app
 
 Em **Configurações → Contas** (ver [Contas do Claude Code](app/contas.md)), cada conta mostra se o uso

@@ -46,6 +46,12 @@ test("caminho relativo ao projeto quando a tarefa roda numa subpasta", () => {
   expect(projectRelative("x.ts", "/p/app", undefined)).toBe("x.ts");
 });
 
+test("caminho relativo ao projeto no Windows sai com /, sem diferenciar maiúsculas", () => {
+  expect(projectRelative("src/x.ts", String.raw`C:\Users\eu\p\app`, String.raw`c:\users\eu\P`)).toBe("app/src/x.ts");
+  expect(projectRelative("x.ts", "C:\\p\\", "C:/p")).toBe("x.ts");
+  expect(projectRelative("src/x.ts", String.raw`D:\outra`, String.raw`C:\p`)).toBe(String.raw`D:\outra\src\x.ts`);
+});
+
 test("reconhece o payload de preenchimento", () => {
   expect(isPrefill({ kind: "prefill", prompt: "a", cwd: "/p" })).toBe(true);
   expect(isPrefill({ prompt: "a", cwd: "/p", agent: "codex" })).toBe(false);

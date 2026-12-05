@@ -54,6 +54,31 @@ jobs:
           git status --porcelain app/src/bindings
           test -z "$(git status --porcelain app/src/bindings)"
 
+  # Windows nativo: os mesmos comandos do job `rust`. As CLIs falsas dos testes (`crates/fake-cli`) são
+  # scripts `sh` rodados pelo `sh` do Git, que o runner já tem no PATH. O fim de linha do checkout é LF
+  # (`.gitattributes`): os testes comparam arquivos do repositório byte a byte. Sem `AV_REQUIRE_SANDBOX`:
+  # o sandbox dos plugins só existe no Linux, e os testes dele pulam aqui.
+  # O nome do job é o check que o `release.yml` espera; não mude.
+  rust-windows:
+    name: Rust (core, daemon, cli, Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rust-windows
+      - run: cargo clippy --locked --all-targets
+      # O TEMP do runner vem com nome curto (`C:\Users\RUNNER~1\...`), e o daemon grava o caminho longo
+      # (`paths::canonicalize`): os testes que comparam com a pasta temporária usam uma pasta sem nome curto.
+      - run: cargo test --locked
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
   app:
     name: App (typecheck, testes, build)
     runs-on: ubuntu-latest
@@ -107,8 +132,8 @@ jobs:
       - run: cargo clippy --locked -p agent-vision-app --all-targets
       - run: cargo test --locked -p agent-vision-app
 
-  # No Windows o app não embute o daemon (ele usa APIs de Unix): fala com o daemon dentro do WSL2
-  # (`app/src-tauri/src/wsl.rs`, ADR 0012). Este job confere o código só de Windows do shell.
+  # No Windows o app embute o daemon nativo, como no Linux: este job compila o shell com o daemon
+  # (e o core) no Windows e roda os testes do shell.
   tauri-windows:
     name: Tauri (shell do app, Windows)
     needs: app

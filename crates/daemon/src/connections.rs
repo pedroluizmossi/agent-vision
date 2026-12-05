@@ -421,7 +421,7 @@ mod tests {
             description: String::new(),
             transport: ConnectionTransport::Stdio { command: vec![script.display().to_string()], env: Default::default(), cwd: None },
             credential: Some(Credential {
-                source: CredentialSource::Command { command: vec!["echo".into(), "s3".into()] },
+                source: CredentialSource::Command { command: vec![crate::stdio_mcp::tests::fake_credential(script.parent().unwrap())] },
                 target: CredentialTarget::Env { var: "MEU_SEGREDO".into() },
             }),
             tools: Vec::new(),

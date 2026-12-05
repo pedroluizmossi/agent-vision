@@ -1,4 +1,7 @@
 //! Instala os hooks opcionais de sessão nas CLIs do usuário. Preserva os hooks de terceiros.
+//!
+//! No Windows o Oh My Pi (extensão que abre o `av` sem shell) e o Claude Code (forma `args`, também sem shell);
+//! o comando dos hooks do Codex usa aspas POSIX, e [`set`] recusa instalar com a explicação (PENDENTE).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -50,9 +53,16 @@ fn path(places: &Places, agent: AgentKind) -> PathBuf {
     }
 }
 
+/// Hook nosso: o comando com o carimbo no fim ou, na forma `args` (Claude Code no Windows), o `session-hook`
+/// entre os argumentos.
 fn owned(hook: &Value) -> bool {
     hook["command"].as_str().is_some_and(|command| command.ends_with(STAMP))
+        || hook["args"].as_array().is_some_and(|args| args.iter().any(|arg| arg == "session-hook"))
 }
+
+/// No Windows o Claude Code roda o `command` pelo Git Bash ou, sem ele, pelo PowerShell, e as aspas POSIX
+/// quebram no PowerShell. Com `args`, ele abre o `av.exe` direto, sem shell, como a extensão do Oh My Pi.
+const CLAUDE_ARGS: bool = cfg!(windows);
 
 pub fn installed(places: &Places, agent: AgentKind) -> bool {
     let Ok(file) = std::fs::read_to_string(path(places, agent)) else { return false };
@@ -73,6 +83,16 @@ fn quote(value: &str) -> String {
 }
 
 pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> anyhow::Result<()> {
+    // PENDENTE (Windows): o comando dos hooks do Codex usa aspas POSIX, e o Codex do Windows não tem o shell
+    // documentado. O Claude Code vai na forma `args` ([`CLAUDE_ARGS`]) e o Oh My Pi abre o `av` direto pela
+    // extensão. Remover continua valendo.
+    if cfg!(windows) && target.is_some() && agent == AgentKind::Codex {
+        bail!(
+            "os hooks de sessão de {} ainda não funcionam no Windows (o comando do hook depende do shell que a CLI \
+             usa ali); no Oh My Pi eles funcionam",
+            agent.label()
+        );
+    }
     let path = path(places, agent);
     let old = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() && !meta.is_symlink() => Some(std::fs::read_to_string(&path)?),
@@ -123,8 +143,14 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
         });
         if let Some((av, addr, db)) = target {
             let (av, db) = (av.to_str().context("caminho do av inválido")?, db.to_str().context("caminho do banco inválido")?);
-            let command = format!("{} --addr {} session-hook {} {kind} {}{STAMP}", quote(av), quote(addr), agent.as_str(), quote(db));
-            groups.push(json!({ "hooks": [{ "type": "command", "command": command, "timeout": 1 }] }));
+            let hook = if CLAUDE_ARGS && agent == AgentKind::ClaudeCode {
+                let args = ["--addr", addr, "session-hook", agent.as_str(), kind, db];
+                json!({ "type": "command", "command": av, "args": args, "timeout": 1 })
+            } else {
+                let command = format!("{} --addr {} session-hook {} {kind} {}{STAMP}", quote(av), quote(addr), agent.as_str(), quote(db));
+                json!({ "type": "command", "command": command, "timeout": 1 })
+            };
+            groups.push(json!({ "hooks": [hook] }));
         }
         if groups.is_empty() {
             hooks.remove(event);
@@ -181,6 +207,12 @@ mod tests {
                 write_atomic(&path, &serde_json::to_vec(&foreign).unwrap()).unwrap();
             }
             assert!(!installed(&places, agent));
+            // No Windows o Codex recusa sem mexer no arquivo (ver o topo do módulo).
+            if cfg!(windows) && agent == AgentKind::Codex {
+                assert!(set(&places, agent, target).is_err());
+                assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap(), foreign);
+                continue;
+            }
             set(&places, agent, target).unwrap();
             assert!(installed(&places, agent));
             let first = std::fs::read(&path).unwrap();

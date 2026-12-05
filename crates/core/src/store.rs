@@ -68,14 +68,26 @@ pub struct StoreSource {
     pub related: bool,
 }
 
+/// O intervalo de texto dos caminhos dentro de `root` (sem separador no fim, menos a raiz `C:\` do Windows):
+/// do começo `root/` (`root\` no Windows) até o caractere seguinte ao separador, exclusivo.
+fn separator_range(root: &str) -> (String, String) {
+    let sep = crate::paths::SEPARATOR;
+    let start = if root.ends_with(sep) { root.to_owned() } else { format!("{root}{sep}") };
+    let mut end = start.clone();
+    end.pop();
+    end.push(char::from(sep as u8 + 1));
+    (start, end)
+}
+
 impl StoreFilter {
     /// Acrescenta as condições como `AND ...`. `columns` inclui `status`.
     fn push_where(&self, sql: &mut String, args: &mut Vec<Value>, columns: bool) {
         // `cwd` igual à pasta ou dentro dela, sem LIKE (caminhos podem ter `%` e `_`). O intervalo
-        // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'), e
-        // deixa o SQLite usar o índice `tasks_cwd`.
+        // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'; no Windows,
+        // [`pasta\`, `pasta]`)), e deixa o SQLite usar o índice `tasks_cwd`. É texto exato: no Windows
+        // vale porque o daemon grava o `cwd` e a pasta do projeto pelo mesmo caminho canônico.
         let mut path_clause = |sql: &mut String, path: &str| {
-            let path = path.trim_end_matches('/');
+            let path = crate::paths::trim_end(path);
             if path.is_empty() {
                 sql.push('1');
                 return;
@@ -83,9 +95,10 @@ impl StoreFilter {
             sql.push_str(
                 "(json_extract(data, '$.cwd') = ? OR (json_extract(data, '$.cwd') >= ? AND json_extract(data, '$.cwd') < ?))",
             );
+            let (start, end) = separator_range(path);
             args.push(path.to_owned().into());
-            args.push(format!("{path}/").into());
-            args.push(format!("{path}0").into());
+            args.push(start.into());
+            args.push(end.into());
         };
         if let Some(path) = &self.within {
             sql.push_str(" AND ");
@@ -478,7 +491,8 @@ fn api_token_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<anyhow::Result<ApiTo
     })())
 }
 
-/// Arquivos `<banco>.lock` (dispositivo, inode) travados por este processo.
+/// Arquivos `<banco>.lock` (dispositivo, inode) travados por este processo. Só o Unix registra: no
+/// Windows a trava é do handle e já recusa a segunda abertura do próprio processo.
 static HELD_LOCKS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
 /// Trava exclusiva de [`lock_db`]; sai quando o valor some.
@@ -504,6 +518,7 @@ impl Drop for DbLock {
 /// soltava enquanto o daemon criava processos, e a próxima abertura podia falhar. A POSIX é do processo: o filho não a herda e fechar o arquivo a solta na hora. Ela
 /// não conflita dentro do mesmo processo, e fechar qualquer descritor do arquivo a solta; por isso o
 /// registro [`HELD_LOCKS`] recusa a segunda abertura do processo antes de abrir o arquivo.
+#[cfg(unix)]
 fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::MetadataExt;
@@ -542,6 +557,23 @@ fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
     }
     held.push(key);
     Ok(DbLock { file: Some(file), key })
+}
+
+/// No Windows a trava é `LockFileEx` (`File::try_lock`), que pertence ao handle: outro handle, do
+/// mesmo processo ou de outro, é recusado, e o handle não passa aos filhos (o Rust abre sem herança).
+/// Fechar o arquivo solta a trava; nada vai para [`HELD_LOCKS`].
+#[cfg(windows)]
+fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(&name)?;
+    match file.try_lock() {
+        Ok(()) => Ok(DbLock { file: Some(file), key: (0, 0) }),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(anyhow::anyhow!("o banco {} já está em uso por outro daemon do agent-vision", path.display()))
+        }
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+    }
 }
 
 impl Store {
@@ -1040,17 +1072,18 @@ impl Store {
     /// Consumo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas), mais o
     /// do diário do projeto dessa pasta ou de projetos abaixo dela.
     pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
-        let root = root.trim_end_matches('/');
+        let root = crate::paths::trim_end(root);
+        let (inside, _) = separator_range(root);
         Ok(self.read().query_row(
             &format!(
                 "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks
                          WHERE created_at >= ?1
-                           AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/'))
+                           AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?3)) = ?3))
                       + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
                          WHERE {JOURNAL_SPEND} AND created_at >= ?1
-                           AND (project = ?2 OR substr(project, 1, length(?2) + 1) = ?2 || '/'))"
+                           AND (project = ?2 OR substr(project, 1, length(?3)) = ?3))"
             ),
-            rusqlite::params![since.to_rfc3339(), root],
+            rusqlite::params![since.to_rfc3339(), root, inside],
             |r| r.get(0),
         )?)
     }
@@ -2659,6 +2692,8 @@ mod tests {
         Store::open(&path).unwrap();
     }
 
+    // Só no Unix: o filho do `fork` herda o descritor da trava POSIX (`fcntl`); no Windows a trava é outra (`lock_db`).
+    #[cfg(unix)]
     #[test]
     fn trava_sai_com_o_store_mesmo_com_um_filho_criado_enquanto_ele_estava_aberto() {
         use std::io::Read;
@@ -3170,29 +3205,32 @@ mod tests {
     #[test]
     fn filtro_de_pasta_pega_a_pasta_e_as_de_dentro_e_usa_o_indice() {
         let store = Store::in_memory().unwrap();
+        // O caminho como o daemon grava neste sistema (no Windows, `C:\proj\sub`).
+        let p = |path: &str| if cfg!(windows) { format!("C:{}", path.replace('/', "\\")) } else { path.to_owned() };
+        let ps = |paths: &[&str]| paths.iter().map(|path| p(path)).collect::<Vec<_>>();
         let mut ids = Vec::new();
         for (i, cwd) in ["/proj", "/proj/sub", "/proj-b", "/proj0", "/projeto", "/outra/proj", "/proj/50%_x"].into_iter().enumerate() {
             let mut t = task(&format!("2026-11-24T10:0{i}:00Z"), "codex", None, "completed", 0.0);
-            t.spec.cwd = cwd.into();
+            t.spec.cwd = p(cwd);
             store.save_task(&t).unwrap();
             ids.push((cwd, t.id));
         }
         let within = |path: &str| {
-            let filter = StoreFilter { within: Some(path.into()), ..StoreFilter::default() };
+            let filter = StoreFilter { within: Some(p(path)), ..StoreFilter::default() };
             let mut cwds: Vec<String> = store.list_tasks(50, None, &filter).unwrap().into_iter().map(|t| t.spec.cwd).collect();
             cwds.sort();
             cwds
         };
-        assert_eq!(within("/proj"), vec!["/proj", "/proj/50%_x", "/proj/sub"]);
-        assert_eq!(within("/proj/"), vec!["/proj", "/proj/50%_x", "/proj/sub"]);
-        assert_eq!(within("/proj/50%_x"), vec!["/proj/50%_x"]);
-        let outside = StoreFilter { exclude: vec!["/proj".into()], ..StoreFilter::default() };
+        assert_eq!(within("/proj"), ps(&["/proj", "/proj/50%_x", "/proj/sub"]));
+        assert_eq!(within("/proj/"), ps(&["/proj", "/proj/50%_x", "/proj/sub"]));
+        assert_eq!(within("/proj/50%_x"), ps(&["/proj/50%_x"]));
+        let outside = StoreFilter { exclude: vec![p("/proj")], ..StoreFilter::default() };
         assert_eq!(store.task_counts(&outside).unwrap().completed, 4);
 
         let conn = store.read();
         let mut sql = String::from("SELECT data FROM tasks WHERE 1");
         let mut args = Vec::new();
-        StoreFilter { within: Some("/proj".into()), ..StoreFilter::default() }.push_where(&mut sql, &mut args, true);
+        StoreFilter { within: Some(p("/proj")), ..StoreFilter::default() }.push_where(&mut sql, &mut args, true);
         let plan: Vec<String> = conn
             .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
             .unwrap()

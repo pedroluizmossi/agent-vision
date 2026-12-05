@@ -29,7 +29,8 @@ Codex e o Oh My Pi. Nenhuma precisa de adapter.
   porque algumas CLIs cortam a chamada em 60 s. As ferramentas levam `readOnlyHint`/`destructiveHint`.
 - **Toda CLI que o daemon abre para um agent leva `AV_TASK`**, e o `av mcp` procura a marca em todos os
   processos acima. Antes valia o `AV_MCP_TOKEN`, que uma tarefa só leitura sem ferramentas não recebe: ela
-  alcançaria estas ferramentas e delegaria com mais autonomia que a própria.
+  alcançaria estas ferramentas e delegaria com mais autonomia que a própria. *No Windows, sem `/proc`, a marca
+  é o job das tarefas, em que toda CLI de agent abre: ver [0027](0027-linux-e-windows-nativos.md).*
 
 - **O `av` traz a skill `agent-vision`** (`cli_skill.rs`), instalada nas CLIs junto da ligação e só a pedido. É
   orientação: as regras que precisam valer ficam no daemon e no texto das ferramentas.

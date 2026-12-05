@@ -4,7 +4,8 @@
 //! Regras:
 //!
 //! - **Variável:** lida do ambiente do daemon a cada uso; vazia ou ausente é erro.
-//! - **Comando:** argv sem shell (`~/` no programa vira o `HOME`), rodado fora de qualquer sandbox, sem
+//! - **Comando:** argv sem shell (`~/` no programa vira o `HOME`); no Windows o programa é procurado com o
+//!   `PATHEXT` (`av_core::process::resolve_program`), rodado fora de qualquer sandbox, sem
 //!   entrada, com prazo de [`COMMAND_TIMEOUT`] e saída até [`MAX_OUTPUT`] bytes. O valor é a saída sem os
 //!   espaços das pontas. Fica em memória por `ttl` (`AV_CREDENTIAL_TTL_SECS`); quem recebe um 401/403 do
 //!   servidor chama [`Credentials::invalidate`], e o próximo uso roda o comando de novo.
@@ -76,23 +77,29 @@ impl Credentials {
 }
 
 fn program(raw: &str) -> std::path::PathBuf {
-    match (raw.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+    let path = match (av_core::paths::strip_tilde(raw), av_core::paths::home()) {
+        (Some(rest), Some(home)) => home.join(rest),
         _ => std::path::PathBuf::from(raw),
-    }
+    };
+    // No Windows, procurado com o `PATHEXT` (`op.exe`, `gh.cmd`...). O comando roda sem pasta própria.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    av_core::process::resolve_program(&path, &cwd)
 }
 
 /// Roda o comando e devolve a saída sem os espaços das pontas.
 async fn run(command: &[String]) -> Result<String, String> {
     let Some((first, args)) = command.split_first() else { return Err("comando de credencial vazio".into()) };
-    let mut child = tokio::process::Command::new(program(first))
+    let program = program(first);
+    let mut command = tokio::process::Command::new(&program);
+    av_core::process::no_window(&mut command);
+    let mut child = command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("não deu para rodar o comando da credencial ({first}): {e}"))?;
+        .map_err(|e| format!("não deu para rodar o comando da credencial ({first}): {}", av_core::process::spawn_error(&program, &e)))?;
     let mut stdout = child.stdout.take().expect("stdout com pipe");
     let mut stderr = child.stderr.take().expect("stderr com pipe");
     let outcome = tokio::time::timeout(COMMAND_TIMEOUT, async {
@@ -147,8 +154,10 @@ async fn run(command: &[String]) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    fn sh(script: &str) -> CredentialSource {
-        CredentialSource::Command { command: vec!["sh".into(), "-c".into(), script.into()] }
+    /// Um comando de credencial que roda `script` (sh POSIX) como programa próprio, em `dir`.
+    fn sh(dir: &std::path::Path, script: &str) -> CredentialSource {
+        let name = format!("credencial-{}", uuid::Uuid::new_v4());
+        CredentialSource::Command { command: vec![av_fake_cli::sh(&dir.join(name), script).display().to_string()] }
     }
 
     #[tokio::test]
@@ -159,9 +168,9 @@ mod tests {
         assert!(missing.contains("FALTA"));
 
         let dir = tempfile::tempdir().unwrap();
-        let counter = dir.path().join("n");
-        let script = format!("echo x >> {0}; wc -l < {0}", counter.display());
-        let source = sh(&script);
+        let counter = av_fake_cli::sh_path(&dir.path().join("n"));
+        let script = format!("echo x >> '{counter}'; wc -l < '{counter}'");
+        let source = sh(dir.path(), &script);
         assert_eq!(credentials.get(&source).await.unwrap(), "1");
         assert_eq!(credentials.get(&source).await.unwrap(), "1", "guardado: não roda de novo");
         credentials.invalidate(&source);
@@ -171,10 +180,11 @@ mod tests {
     #[tokio::test]
     async fn comando_que_falha_nao_vaza_a_saida() {
         let credentials = Credentials::new(Duration::from_secs(60));
-        let error = credentials.get(&sh("echo segredo; echo 'sem login' >&2; exit 3")).await.unwrap_err();
+        let dir = tempfile::tempdir().unwrap();
+        let error = credentials.get(&sh(dir.path(), "echo segredo; echo 'sem login' >&2; exit 3")).await.unwrap_err();
         assert!(error.contains("código 3") && error.contains("sem login"), "{error}");
         assert!(!error.contains("segredo"));
-        assert!(credentials.get(&sh("true")).await.unwrap_err().contains("não imprimiu nada"));
+        assert!(credentials.get(&sh(dir.path(), "true")).await.unwrap_err().contains("não imprimiu nada"));
         let missing = CredentialSource::Command { command: vec!["/nao/existe".into()] };
         assert!(credentials.get(&missing).await.is_err());
     }

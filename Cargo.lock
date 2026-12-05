@@ -287,6 +287,7 @@ dependencies = [
  "anyhow",
  "av-core",
  "av-daemon",
+ "av-fake-cli",
  "axum",
  "chrono",
  "clap",
@@ -307,7 +308,9 @@ name = "av-core"
 version = "0.10.0"
 dependencies = [
  "anyhow",
+ "av-fake-cli",
  "chrono",
+ "dunce",
  "git2",
  "libc",
  "rusqlite",
@@ -323,6 +326,7 @@ dependencies = [
  "ts-rs",
  "uuid",
  "which",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -331,6 +335,7 @@ version = "0.10.0"
 dependencies = [
  "anyhow",
  "av-core",
+ "av-fake-cli",
  "axum",
  "chrono",
  "dirs",
@@ -338,7 +343,6 @@ dependencies = [
  "libc",
  "portable-pty",
  "reqwest",
- "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.2",
@@ -352,6 +356,10 @@ dependencies = [
  "uuid",
  "which",
 ]
+
+[[package]]
+name = "av-fake-cli"
+version = "0.10.0"
 
 [[package]]
 name = "aws-lc-rs"

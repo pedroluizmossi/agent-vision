@@ -120,11 +120,11 @@ const BUSY_RETRIES: u32 = 5;
 /// (`ETXTBSY`). Acontece logo depois de gravar o arquivo: um processo filho criado nesse instante por outra
 /// thread herda o descritor de escrita até o próprio `exec` (a CLI acabou de ser atualizada, ou a CLI falsa
 /// dos testes). Outro erro sai na hora.
-async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<av_core::process::Spawned> {
     let mut attempt = 0;
     loop {
-        match command.spawn() {
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempt < BUSY_RETRIES => {
+        match av_core::process::spawn(command) {
+            Err(e) if text_busy(&e) && attempt < BUSY_RETRIES => {
                 attempt += 1;
                 tokio::time::sleep(Duration::from_millis(10 << attempt)).await;
             }
@@ -133,16 +133,27 @@ async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::
     }
 }
 
+#[cfg(unix)]
+fn text_busy(e: &std::io::Error) -> bool {
+    e.raw_os_error() == Some(libc::ETXTBSY)
+}
+
+/// `ETXTBSY` é do Unix: o filho que herda o descritor entre o `fork` e o `exec` não existe no Windows.
+#[cfg(not(unix))]
+fn text_busy(_: &std::io::Error) -> bool {
+    false
+}
+
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.
 async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
-    let mut command = tokio::process::Command::new(bin);
+    // No Windows, procurado com o `PATHEXT` (a CLI pode ser um `.cmd` do `npm`).
+    let program = av_core::process::resolve_program(bin, cwd);
+    let mut command = tokio::process::Command::new(&program);
     command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    // Grupo próprio: no prazo, o encerramento alcança também o que a CLI abriu.
-    #[cfg(unix)]
-    command.process_group(0);
+    // Árvore própria (`av_core::process::spawn`): no prazo, o encerramento alcança também o que a CLI abriu.
     let mut child = spawn_when_not_busy(&mut command)
         .await
-        .map_err(|e| format!("não deu para rodar o ai-memory ({}): {e}", bin.display()))?;
+        .map_err(|e| format!("não deu para rodar o ai-memory ({}): {}", bin.display(), av_core::process::spawn_error(&program, &e)))?;
     // Um byte além do teto basta para saber que passou.
     let mut stdout = child.stdout.take().expect("stdout").take(MAX_RESULT_BYTES as u64 + 1);
     let mut stderr = child.stderr.take().expect("stderr").take(64 * 1024);
@@ -157,7 +168,7 @@ async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<S
         Ok::<_, String>((status, out, err))
     };
     let Ok(outcome) = tokio::time::timeout(limit, work).await else {
-        av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+        child.terminate(Duration::from_secs(2)).await;
         return Err(format!("o ai-memory não respondeu em {} s", limit.as_secs()));
     };
     let (status, out, err) = outcome?;
@@ -262,7 +273,6 @@ impl ToolSource for AiMemorySource {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::os::unix::fs::PermissionsExt;
 
     /// Uma CLI falsa: lista as ferramentas, e cada chamada ecoa a pasta, a ferramenta e os argumentos.
     fn fake_cli(dir: &Path) -> PathBuf {
@@ -276,22 +286,20 @@ mod tests {
             { "name": "memory_delete_page", "inputSchema": { "type": "object" } },
             { "name": "memory_nova", "inputSchema": { "type": "object" } },
         ]);
-        let script = dir.join("ai-memory");
-        std::fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\n\
-                 echo 'INFO ai-memory starting' >&2\n\
+        av_fake_cli::sh(
+            &dir.join("ai-memory"),
+            &format!(
+                "echo 'INFO ai-memory starting' >&2\n\
                  if [ $# -eq 1 ]; then echo '{tools}'; exit 0; fi\n\
                  if [ \"$2\" = memory_status ]; then echo 'Error: Mcp error: -32602: page x not found' >&2; exit 1; fi\n\
-                 printf '%s|%s|%s' \"$(pwd)\" \"$2\" \"$3\"\n"
+                 printf '%s|%s|%s' \"$(pwd)\" \"$2\" \"$3\""
             ),
         )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        script
     }
 
+    /// Só no Unix: o `ETXTBSY` (o filho que herda o descritor de escrita entre o `fork` e o `exec`) não existe no
+    /// Windows.
+    #[cfg(unix)]
     #[tokio::test]
     async fn spawn_tenta_de_novo_enquanto_o_executavel_esta_aberto_para_escrita() {
         let dir = temp_dir("ocupado");
@@ -313,7 +321,7 @@ mod tests {
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("av-ai-memory-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        av_core::paths::canonicalize(&dir).unwrap()
     }
 
     fn names(catalog: &SourceCatalog) -> Vec<&str> {
@@ -353,7 +361,7 @@ mod tests {
         assert_eq!(result["isError"], false);
         let text = result["content"][0]["text"].as_str().unwrap();
         let mut parts = text.splitn(3, '|');
-        assert_eq!(parts.next().unwrap(), project.display().to_string());
+        assert_eq!(parts.next().unwrap(), av_fake_cli::sh_path(&project));
         assert_eq!(parts.next().unwrap(), "memory_query");
         let arguments: Value = serde_json::from_str(parts.next().unwrap()).unwrap();
         assert_eq!(arguments, json!({ "query": "wal", "global": true }), "o projeto pedido pelo agent some");

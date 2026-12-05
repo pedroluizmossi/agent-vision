@@ -199,7 +199,7 @@ impl Manager {
 
     /// Os candidatos a conexão nas configurações das CLIs, marcados com o que já existe.
     pub fn connection_candidates(&self) -> Result<Vec<crate::cli_config::ConnectionCandidate>> {
-        let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) else {
+        let Some(home) = crate::paths::home() else {
             return Ok(Vec::new());
         };
         let claude_homes = self.homes().map(|h| h.claude).unwrap_or_default();
@@ -221,7 +221,7 @@ impl Manager {
 
     /// Os caminhos das CLIs, um por conta do Claude Code: a principal primeiro.
     pub(super) fn all_link_places(&self) -> Result<Vec<crate::cli_link::Places>> {
-        let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+        let home = crate::paths::home();
         let (Some(home), Some(homes)) = (home, self.homes()) else {
             return Err(ManagerError::Invalid("o daemon não sabe onde ficam as configurações das CLIs".into()));
         };
@@ -478,14 +478,14 @@ impl Manager {
             roots.extend(crate::skills::claude_plugin_roots(dir));
         }
         roots.push(SkillRoot::user("codex", homes.codex.join("skills")));
-        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-            roots.push(SkillRoot::user("agents", PathBuf::from(home).join(".agents").join("skills")));
+        if let Some(home) = crate::paths::home() {
+            roots.push(SkillRoot::user("agents", home.join(".agents").join("skills")));
         }
         roots.push(SkillRoot::user("omp", homes.omp.join("skills")));
         for project in self.projects()? {
             let base = PathBuf::from(&project.path);
-            for (origin, rel) in [("claude", ".claude/skills"), ("agents", ".agents/skills")] {
-                roots.push(SkillRoot { origin, place: SkillPlace::Project, place_name: Some(project.name.clone()), dir: base.join(rel) });
+            for (origin, dot) in [("claude", ".claude"), ("agents", ".agents")] {
+                roots.push(SkillRoot { origin, place: SkillPlace::Project, place_name: Some(project.name.clone()), dir: base.join(dot).join("skills") });
             }
         }
         let mut seen = std::collections::HashSet::new();
@@ -593,15 +593,7 @@ impl Manager {
 
     /// O projeto mais específico que contém `dir` (a pasta de uma sessão do terminal).
     pub fn project_for_dir(&self, dir: &str) -> Result<Option<Project>> {
-        let dir = dir.trim_end_matches('/');
-        Ok(self
-            .projects()?
-            .into_iter()
-            .filter(|p| {
-                let root = p.path.trim_end_matches('/');
-                dir == root || dir.starts_with(&format!("{root}/"))
-            })
-            .max_by_key(|p| p.path.len()))
+        Ok(self.projects()?.into_iter().filter(|p| crate::paths::is_within(dir, &p.path)).max_by_key(|p| p.path.len()))
     }
 
     /// O que uma sessão do terminal na pasta `dir` recebe: conexões e skills marcadas para o terminal mais
@@ -739,15 +731,17 @@ mod tests {
         m.save_connection(None, ConnectionInput { everywhere: true, enabled: false, ..http("desligada", "https://d.com/mcp") }).unwrap();
         m.save_connection(None, http("proj", "https://p.com/mcp")).unwrap();
         m.save_connection(None, http("do-preset", "https://r.com/mcp")).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let project = m.add_project(&dir.path().display().to_string(), None).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        // No Windows a pasta temporária pode vir com nome curto (`RUNNER~1`), e o projeto é gravado com o longo.
+        let dir = crate::paths::canonicalize(temp.path()).unwrap();
+        let project = m.add_project(&dir.display().to_string(), None).unwrap();
         m.set_project_tools(project.id, Some(vec!["proj".into(), "sumiu".into()]), None).unwrap();
         let preset = m.create_preset(PresetInput { connections: vec!["do-preset".into()], ..preset_input("P") }).unwrap();
 
         let spec = |connections: Option<Vec<String>>| TaskSpec {
             preset_id: Some(preset.id),
             connections,
-            ..serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "x", "cwd": dir.path() })).unwrap()
+            ..serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "x", "cwd": &dir })).unwrap()
         };
         let preview = m.prepare_spec_for_tests(spec(None)).unwrap();
         assert_eq!(preview.connections.unwrap(), ["sempre", "proj", "do-preset"]);
@@ -755,7 +749,7 @@ mod tests {
         assert_eq!(explicit.connections.unwrap(), ["proj"]);
         assert!(matches!(m.prepare_spec_for_tests(spec(Some(vec!["nao-existe".into()]))), Err(ManagerError::ConnectionNotFound(_))));
 
-        let (terminal, _, found) = m.terminal_tools(Some(&format!("{}/sub", dir.path().display()))).unwrap();
+        let (terminal, _, found) = m.terminal_tools(Some(&format!("{}/sub", dir.display()))).unwrap();
         assert_eq!(found.unwrap().id, project.id);
         assert_eq!(terminal, ["proj", "sumiu"], "o terminal recebe as do projeto; quem confere se existem é o daemon");
     }

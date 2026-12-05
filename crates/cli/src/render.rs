@@ -1496,7 +1496,7 @@ pub fn project_for<'a>(path: &str, projects: &'a [av_core::Project]) -> Option<&
     let path = std::path::Path::new(path);
     projects
         .iter()
-        .filter(|p| path.starts_with(&p.path))
+        .filter(|p| av_core::paths::path_within(path, std::path::Path::new(&p.path)))
         .max_by_key(|p| std::path::Path::new(&p.path).components().count())
 }
 

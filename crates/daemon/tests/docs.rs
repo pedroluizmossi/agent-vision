@@ -13,16 +13,24 @@ const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     "AV_MCP_TOKEN",
     // O daemon define em toda CLI que abre para um agent (o `av mcp` a reconhece); ninguém configura.
     "AV_TASK",
+    // O daemon define para o roteiro dos serviços no Windows (os passos em JSON); ninguém configura.
+    "AV_SERVICE_RUN",
 ];
 
 fn raiz() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn ler_doc(pagina: &str) -> String {
-    let caminho = raiz().join("docs/referencia").join(pagina);
-    std::fs::read_to_string(&caminho)
+/// O texto do arquivo com `\n` no fim das linhas: as buscas abaixo procuram `"\n#[cfg(test)]\n"`, e um
+/// checkout do Windows de antes do `eol=lf` do `.gitattributes` tem CRLF.
+fn ler(caminho: &Path) -> String {
+    std::fs::read_to_string(caminho)
         .unwrap_or_else(|e| panic!("não consegui ler {}: {e}", caminho.display()))
+        .replace("\r\n", "\n")
+}
+
+fn ler_doc(pagina: &str) -> String {
+    ler(&raiz().join("docs/referencia").join(pagina))
 }
 
 /// Arquivos `.rs` de `dir`, recursivamente, em ordem.
@@ -81,7 +89,7 @@ fn toda_rota_do_daemon_esta_na_referencia_da_api() {
     arquivos_rust(&raiz().join("crates/daemon/src"), &mut arquivos);
     let mut rotas: Vec<(String, String)> = Vec::new();
     for arquivo in &arquivos {
-        let codigo = std::fs::read_to_string(arquivo).unwrap();
+        let codigo = ler(arquivo);
         let nome = arquivo.strip_prefix(raiz()).unwrap_or(arquivo).display().to_string();
         for rota in literais_depois(sem_testes(&codigo), ".route(") {
             rotas.push((rota, nome.clone()));
@@ -119,7 +127,7 @@ fn toda_variavel_av_esta_na_referencia_do_ambiente() {
 
     let mut variaveis: Vec<(String, String)> = Vec::new();
     for arquivo in &arquivos {
-        let codigo = std::fs::read_to_string(arquivo).unwrap();
+        let codigo = ler(arquivo);
         let nome = arquivo.strip_prefix(raiz()).unwrap_or(arquivo).display().to_string();
         for (i, _) in sem_testes(&codigo).match_indices("\"AV_") {
             let resto = &codigo[i + 1..];

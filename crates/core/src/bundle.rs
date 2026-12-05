@@ -431,11 +431,8 @@ fn import_label_rules(
     }
     let mut list = mgr.label_rules()?;
     for rule in rules {
-        if let Some(path) = rule.project.as_deref().map(|p| p.trim().trim_end_matches('/')).filter(|p| !p.is_empty()) {
-            let known = projects.iter().any(|p| {
-                let root = p.path.trim_end_matches('/');
-                path == root || path.starts_with(&format!("{root}/"))
-            });
+        if let Some(path) = rule.project.as_deref().map(|p| crate::paths::trim_end(p.trim())).filter(|p| !p.is_empty()) {
+            let known = projects.iter().any(|p| crate::paths::is_within(path, &p.path));
             if !known {
                 report.warnings.push(format!("regra da etiqueta {}: o projeto {path} não está cadastrado aqui", rule.label));
                 continue;
@@ -472,7 +469,7 @@ fn normalize_rule(rule: LabelRule) -> std::result::Result<LabelRule, String> {
     if prompt_contains.as_ref().is_some_and(|t| t.chars().count() > 200) {
         return Err("o texto da regra passa de 200 caracteres".into());
     }
-    let project = rule.project.map(|p| p.trim().trim_end_matches('/').to_owned()).filter(|p| !p.is_empty());
+    let project = rule.project.map(|p| crate::paths::trim_end(p.trim()).to_owned()).filter(|p| !p.is_empty());
     if prompt_contains.is_none() && project.is_none() && rule.agent.is_none() {
         return Err("a regra precisa de pelo menos uma condição".into());
     }

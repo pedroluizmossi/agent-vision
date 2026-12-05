@@ -1,58 +1,85 @@
-# Windows (WSL2)
+# Windows
 
-O daemon usa APIs de Unix e não roda no Windows. Ele roda dentro do WSL2, e o app do Windows é a
-interface: conecta no daemon pela porta que o WSL encaminha para o `localhost` do Windows. O porquê está
-na decisão [0012](../contribuir/decisoes/0012-linux-e-windows-pelo-wsl2.md).
+O daemon, a CLI `av` e o app rodam nativos no Windows (x86_64), como no Linux: as CLIs dos agents, os
+projetos e os logins são os do próprio Windows. O porquê está na decisão
+[0027](../contribuir/decisoes/0027-linux-e-windows-nativos.md). Esta página reúne o que muda em relação ao
+Linux; o resto da documentação vale igual.
 
-```mermaid
-flowchart LR
-    app["app do Windows"] -- "127.0.0.1:7317" --> d
-    subgraph wsl["WSL2 (Linux)"]
-        d["av daemon"] --> agents["claude / codex / omp"]
-        d --> db[("SQLite")]
-        d --> proj["projetos em ~/..."]
-    end
-```
+## Instalar
 
-## Preparar o WSL
+1. Instale e faça o login das CLIs dos agents no Windows (`claude`, `codex` e/ou `omp`; ver
+   [CLIs dos agents](instalacao.md#clis-dos-agents)), e do `gh` e do `az`, se for usar as integrações.
+2. Instale o app (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)). Ele
+   traz o daemon: ao abrir, usa um daemon que já responda em `127.0.0.1:7317` ou sobe o embutido, que termina
+   com o app ([Daemon embutido no app](daemon-e-app.md#daemon-embutido-no-app)).
+3. Para usar a CLI, rodar o daemon separado do app ou ligar as CLIs ao agent-vision
+   ([Terminal](../guias/conexoes.md#terminal)), instale também o `av.exe`: extraia o
+   `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` do mesmo release numa pasta que esteja no `PATH`, ou compile com
+   `cargo install --path crates/cli` ([CLI `av`](instalacao.md#cli-av)). Compilar no Windows pede o Rust com
+   o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).
+4. Confira com `av agents`, que mostra as CLIs que o daemon encontrou.
 
-1. Instale o WSL2 com uma distro (no PowerShell: `wsl --install`) e abra a distro.
-2. Dentro dela, siga a [Instalação](instalacao.md) como no Linux: instale a CLI `av` e as CLIs dos
-   agents (`claude`, `codex` e/ou `omp`), com o login feito **dentro do WSL**. O `gh` e o `az` das
-   integrações também ficam ali.
-3. Confira que o `av` é achado por um shell de login: `wsl -- sh -lc "av token show"` no PowerShell deve
-   imprimir o token. Se o `av` estiver numa pasta que só o `.bashrc` ou o `.zshrc` põe no `PATH`, aponte
-   o caminho com `AV_WSL_AV` (abaixo).
-4. Deixe os projetos dentro do sistema de arquivos do WSL (`~/projetos/...`). Em `/mnt/c` cada acesso
-   a arquivo atravessa a fronteira com o Windows, e o git e os agents ficam bem mais lentos.
+Os dados (banco, `token`, `daemon.log`) ficam em `%APPDATA%\agent-vision`
+([Onde ficam os dados](instalacao.md#onde-ficam-os-dados)). No seletor de pasta do app, escolha a pasta do
+projeto no disco do Windows (`C:\...`).
 
-## O app
+## O que muda em relação ao Linux
 
-Instale o app do Windows (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)).
-Ao abrir, ele:
+- **Shell.** Os terminais soltos e os comandos dos serviços usam o `pwsh` (PowerShell 7), se estiver no
+  `PATH`, senão o `powershell` (5.1), senão o `cmd`; `AV_SHELL` escolhe outro. Os comandos dos serviços são
+  escritos para esse shell ([O shell que roda o comando](../guias/servicos.md#o-shell-que-roda-o-comando)).
+- **Encerrar é à força.** Cada CLI, ferramenta e serviço roda num Job Object, e encerrar mata a árvore
+  inteira na hora, sem o prazo do `SIGTERM` do Linux: cancelar uma tarefa, o tempo máximo e o desligamento
+  do daemon ([Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#execução-e-fim-do-turno)). Um serviço recebe
+  antes um Ctrl+C e tem `AV_SERVICE_STOP_SECS` para sair ([Parar](../guias/servicos.md#parar)).
+- **O fim do turno encerra o que a CLI deixou rodando.** Um servidor ou um processo que o agent largou em
+  segundo plano morre quando o turno acaba. Para manter um processo de pé, use a janela
+  [Serviços](../guias/servicos.md).
+- **O daemon leva tudo junto.** Se o daemon cair (ou o app com o embutido), os jobs fecham e nada do que ele
+  abriu continua rodando; as tarefas ficam [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon)
+  na próxima subida, como no Linux.
+- **`av daemon` para com `Ctrl+C`** ou `av daemon stop`; não há `SIGTERM` nem `SIGHUP`. O daemon que a CLI
+  sobe em segundo plano roda sem console, e fechar o terminal não o derruba
+  ([A CLI sobe o daemon se preciso](daemon-e-app.md#a-cli-sobe-o-daemon-se-preciso)).
+- **Token.** O arquivo `token` não tem o modo `0600` do Linux: fica protegido pelas permissões da pasta do
+  perfil (`%APPDATA%`), que só o seu usuário e os administradores leem
+  ([Token da API](../conceitos/seguranca.md#token-da-api)).
+- **CLIs instaladas pelo `npm`** são scripts `.cmd`, que o Windows roda pelo `cmd.exe`. O daemon recusa
+  argumentos que o `cmd.exe` interpretaria, com a explicação; o terminal de uma tarefa, que passa o MCP dela
+  em JSON, pede o executável (`.exe`) da CLI ([Terminais](../guias/app/terminais.md)).
+- **Pastas sem diferença de maiúsculas.** `C:\Users\Eu\proj` e `c:\users\eu\proj` são a mesma pasta, e `\`
+  e `/` valem iguais, ao casar sessões e tarefas com os projetos.
+- **Plugins ficam bloqueados.** O sandbox obrigatório é o bubblewrap, só do Linux, e a seção **Plugins**
+  mostra o motivo ([Sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins)).
 
-1. lê o token do daemon com `av token show` na distro (o comando cria o arquivo `token` se ele ainda não
-   existir);
-2. tenta conectar em `127.0.0.1:7317`. Se um daemon já responde (um `av daemon` aberto por você no WSL,
-   ou um serviço do systemd), só se conecta, e fechar o app não afeta as tarefas;
-3. senão, sobe `av daemon --exit-on-eof` pelo `wsl.exe`, sem janela de console. Esse daemon termina com
-   o app, como o [daemon embutido](daemon-e-app.md#daemon-embutido-no-app) no Linux: ao fechar, o app
-   pergunta se ainda houver tarefas ou serviços nele e, ao sair, para os serviços e as CLIs das tarefas.
+## Pendentes conhecidos
 
-No seletor de pasta (adicionar projeto), escolha a pasta pela rede do WSL (`\\wsl.localhost\<distro>\...`);
-o app manda ao daemon o caminho do Linux (`/home/...`). Uma pasta de unidade do Windows (`C:\...`) vira
-`/mnt/c/...`.
+- O **statusline** do Claude Code ([Statusline](../guias/statusline.md)) e os **hooks de sessão** do Codex
+  ([Estado das sessões do terminal](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal)) não são
+  instalados: o comando deles é de shell POSIX. Os hooks do Oh My Pi e do Claude Code funcionam (o do Claude
+  Code abre o `av.exe` direto, pela forma `args`, sem shell; precisa de uma versão do Claude Code que a
+  conheça). Os limites do plano continuam vindo das tarefas.
+- **Memória e CPU** dos serviços e do daemon ([Consumo de memória e CPU](../referencia/consumo-de-recursos.md))
+  saem vazios.
+- No **terminal de uma tarefa** do Codex ou do Oh My Pi, uma sessão nova aberta dentro da CLI não é seguida:
+  a tarefa fica na sessão com que o terminal abriu. O Claude Code segue.
+- Sessões locais em que a CLI gravou a pasta como `/c/...` ou `file:///C:/...` podem não casar com o projeto.
+- **Ligar as CLIs** e as integrações com o GitHub e o Azure DevOps podem abrir uma janela de console por um
+  instante.
 
-A distro e o comando `av` dentro dela mudam com `AV_WSL_DISTRO` e `AV_WSL_AV`, definidas no Windows
-([Ambiente](../referencia/ambiente.md#app-no-windows)). As variáveis do daemon (`AV_DB`,
-`AV_SERVICE_STOP_SECS`...) valem dentro do WSL, como no Linux.
+## Quem usava o modo WSL
 
-## Quando algo não funciona
+O app não conversa mais com um daemon dentro do WSL, e não há migração do banco: o do WSL guarda caminhos do
+Linux. No Windows nativo começa um banco novo, em `%APPDATA%\agent-vision`.
 
-- **O app abre sem conectar:** o motivo fica em
-  `%LOCALAPPDATA%\dev.agentvision.app\logs\daemon-wsl.log` (WSL ausente, `av` não achado, erro do
-  daemon). O mesmo arquivo recebe o log do daemon que o app subiu.
-- **A porta não chega ao Windows:** o encaminhamento de `localhost` do WSL precisa estar ligado (é o
-  padrão; `localhostForwarding=true` no `.wslconfig`, ou o modo de rede `mirrored`).
-- **Para manter os agents rodando sem o app**, suba o daemon no WSL por conta própria (`av daemon`, ou um
-  serviço do systemd de usuário); o app passa a só se conectar.
+1. Pare o daemon do WSL (`av daemon stop` na distro, e desligue o serviço do systemd, se houver). Com ele
+   respondendo em `127.0.0.1:7317`, o app nativo se conectaria a ele com o token do Windows, e o daemon
+   recusaria os pedidos.
+2. Instale e faça o login das CLIs dos agents, do `gh` e do `az` no Windows (passo 1 acima).
+3. Cadastre de novo os projetos, com um clone no disco do Windows: as CLIs e o git passam a rodar no Windows,
+   e uma pasta `\\wsl.localhost\...` atravessa a rede do WSL a cada acesso.
+4. Presets, modelos de tarefa, conexões e skills podem vir pela exportação de configuração: `av config export`
+   na distro e `av config import` no Windows ([Exportar e importar](../guias/presets-e-modelos.md#exportar-e-importar)).
+   Revise as conexões stdio e os comandos de credencial, escritos para o shell do Linux.
+
+`AV_WSL_DISTRO` e `AV_WSL_AV` não existem mais.

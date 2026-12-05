@@ -29,20 +29,23 @@ falha e nada é publicado.
 flowchart LR
     tag[tag vX.Y.Z] --> prepare[Conferir versão e criar rascunho]
     prepare --> desktop[App desktop: Linux x86_64 e Windows x86_64]
-    prepare --> cli[CLI av: Linux x86_64]
+    prepare --> cli[CLI av: Linux x86_64 e Windows x86_64]
     desktop --> publish[Publicar release]
     cli --> publish
 ```
 
 1. **Conferir versão e criar rascunho**: compara a tag (sem o `v`) com as três versões; confere que os
-   checks obrigatórios da `master` (Rust, App e os dois Tauri) passaram no commit da tag, esperando até
+   checks obrigatórios da `master` (Rust e Tauri, no Linux e no Windows, e App) passaram no commit
+   da tag, esperando até
    30 min se ainda estiverem rodando; e cria o release como rascunho, com o título `agent-vision vX.Y.Z` e
    as notas geradas pelo GitHub.
 2. **App desktop**: `tauri-apps/tauri-action` roda `pnpm tauri build` (que chama `pnpm build` antes)
-   para cada alvo e anexa os instaladores ao rascunho. No Linux, compila no Ubuntu 22.04, com glibc
-   mais antiga, para o `.deb` e o AppImage rodarem em mais distribuições.
-3. **CLI av**: `cargo build --release --locked -p av` por alvo, empacotado como
-   `av-vX.Y.Z-<alvo>.tar.gz` (com o binário e o `README.md`) e um `.sha256` ao lado.
+   para cada alvo e anexa os instaladores ao rascunho. O app traz o daemon embutido nos dois alvos. No
+   Linux, compila no Ubuntu 22.04, com glibc mais antiga, para o `.deb` e o AppImage rodarem em mais
+   distribuições.
+3. **CLI av**: `cargo build --release --locked -p av` por alvo, empacotado com o binário e o `README.md`
+   como `av-vX.Y.Z-<alvo>.tar.gz` no Linux e `av-vX.Y.Z-<alvo>.zip` (com o `av.exe`) no Windows, cada um
+   com um `.sha256` ao lado.
 4. **Publicar release**: tira do rascunho e marca como a mais recente, só depois que todos os alvos
    terminarem.
 
@@ -55,8 +58,7 @@ de publicar não roda.
 | Alvo | App desktop | CLI `av` |
 | ---- | ----------- | -------- |
 | `x86_64-unknown-linux-gnu` | sim | sim |
-| `x86_64-pc-windows-msvc` | sim, sem daemon embutido | não (no Windows o `av` roda dentro do WSL2) |
+| `x86_64-pc-windows-msvc` | sim | sim (`av.exe`, num `.zip`) |
 
-O daemon usa APIs de Unix (grupos de processos, PTY, `rustix`) e só roda no Linux; no Windows, roda dentro
-do WSL2 e o app é só a interface ([0012](decisoes/0012-linux-e-windows-pelo-wsl2.md)). O macOS não é
-suportado.
+O daemon, a CLI e o app rodam nativos no Linux e no Windows
+([0027](decisoes/0027-linux-e-windows-nativos.md)). O macOS não é suportado.

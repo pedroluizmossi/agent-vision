@@ -21,7 +21,7 @@ export interface CloseRequest {
 }
 
 /**
- * O daemon é o que o app desktop subiu (embutido no Linux, no WSL no Windows) e termina junto com ele,
+ * O daemon é o que o app desktop subiu (embutido, no Linux e no Windows) e termina junto com ele,
  * levando as tarefas em andamento. Fora do desktop (navegador) é sempre `false`: a UI fala com um
  * daemon de fora. A resposta vem do shell (comando `daemon_embedded`) e não muda enquanto o app vive.
  */

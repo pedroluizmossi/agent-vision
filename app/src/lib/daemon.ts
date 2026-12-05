@@ -452,6 +452,13 @@ export function useAgents() {
   return useQuery(agentsQuery);
 }
 
+/** O shell que roda os comandos dos serviços (`shell` e `shell_kind` de `GET /api/system`); não muda com o
+ * daemon no ar, então é lido uma vez. */
+export function useDaemonShell() {
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity });
+  return data?.shell_kind ? { program: data.shell ?? "", kind: data.shell_kind } : undefined;
+}
+
 /** Estado do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
 export function useSystem(enabled: boolean) {
   return useQuery({

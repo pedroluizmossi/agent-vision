@@ -69,10 +69,9 @@ test("com o daemon fora do ar, abre sozinho só quem nunca concluiu nem fechou o
   expect(needsDaemon("agents")).toBe(true);
 });
 
-test("o caso do daemon sai do shell e do sistema", () => {
-  expect(daemonSetup(false, "Mozilla/5.0 (Windows NT 10.0)")).toBe("browser");
-  expect(daemonSetup(true, "Mozilla/5.0 (X11; Linux x86_64)")).toBe("desktop");
-  expect(daemonSetup(true, "Mozilla/5.0 (Windows NT 10.0; Win64)")).toBe("windows");
+test("o caso do daemon sai do shell, igual no Linux e no Windows", () => {
+  expect(daemonSetup(false)).toBe("browser");
+  expect(daemonSetup(true)).toBe("desktop");
 });
 
 const login = (kind: AgentLogin["kind"], ...rows: AgentLogin["accounts"]): AgentLogin => ({ kind, supported: true, accounts: rows });

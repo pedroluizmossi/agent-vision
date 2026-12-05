@@ -135,6 +135,9 @@ export function SystemPanel({ active }: { active: boolean }) {
                   : t("settings.system.off")}
               </Row>
             )}
+            {info.shell && (
+              <Row label={t("settings.system.shell")} mono>{info.shell}</Row>
+            )}
             {info.service_stop_secs != null && (
               <Row label={t("settings.system.serviceStop")}>
                 {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}

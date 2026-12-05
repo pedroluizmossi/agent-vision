@@ -90,11 +90,11 @@ impl Manager {
         if input.folders.len() > MAX_CLAUDE_ACCOUNTS {
             return Err(ManagerError::Invalid(format!("no máximo {MAX_CLAUDE_ACCOUNTS} pastas")));
         }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = crate::paths::home();
         let mut folders = Vec::with_capacity(input.folders.len());
         for folder in input.folders {
             let raw = folder.path.trim();
-            let path = match (raw.strip_prefix("~/"), &home) {
+            let path = match (crate::paths::strip_tilde(raw), &home) {
                 (Some(rest), Some(home)) => home.join(rest),
                 _ => PathBuf::from(raw),
             };

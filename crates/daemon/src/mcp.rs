@@ -208,7 +208,7 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
 /// terminal mais as do projeto da pasta, sem filtro de autonomia (quem aprova cada ferramenta é a CLI do
 /// usuário), e a orquestração, se o projeto deixa os terminais delegarem (`manager/hub.rs`, ADR 0020).
 pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembled, Option<av_core::Project>) {
-    let cwd = query.cwd.clone().filter(|c| c.starts_with('/'));
+    let cwd = query.cwd.clone().filter(|c| av_core::paths::is_absolute(c));
     let (session, client) = (query.session.clone(), query.client.clone().unwrap_or_default());
     let manager = s.manager.clone();
     // Uma ida ao pool só: quem chama, as conexões e skills da pasta e o cadastro das conexões.
@@ -346,7 +346,7 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
         return StatusCode::ACCEPTED.into_response();
     };
     let params = &message["params"];
-    let cwd = query.cwd.clone().filter(|c| c.starts_with('/'));
+    let cwd = query.cwd.clone().filter(|c| av_core::paths::is_absolute(c));
     let result = match method {
         "ping" => Ok(json!({})),
         "initialize" => {
@@ -647,7 +647,7 @@ mod tests {
         let connection = json!({
             "name": "fake",
             "transport": { "kind": "stdio", "command": [script.display().to_string()] },
-            "credential": { "source": { "from": "command", "command": ["echo", "s3"] }, "target": { "to": "env", "var": "MEU_SEGREDO" } },
+            "credential": { "source": { "from": "command", "command": [crate::stdio_mcp::tests::fake_credential(dir.path())] }, "target": { "to": "env", "var": "MEU_SEGREDO" } },
             "terminal": true,
         });
         let (status, created) = api(&app, "POST", "/api/connections", Some(connection)).await;

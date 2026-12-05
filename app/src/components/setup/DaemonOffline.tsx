@@ -6,16 +6,16 @@ import { DAEMON_DOCS_URL, daemonSetup, type DaemonSetup } from "@/lib/setup-wiza
 import { openExternal } from "@/lib/links";
 import { tauri } from "@/lib/tauri";
 
-const STEPS: Record<DaemonSetup, number> = { desktop: 3, browser: 2, windows: 3 };
+const STEPS: Record<DaemonSetup, number> = { desktop: 3, browser: 2 };
 const CODE = { code: <code className="bg-muted rounded-sm px-1 font-mono" /> };
 
 /**
- * O daemon não respondeu: o endereço, o que fazer no caso de quem está aqui (app desktop, navegador ou
- * Windows com WSL2) e o aviso de que o assistente segue sozinho quando a conexão voltar (`useDaemonSync`).
+ * O daemon não respondeu: o endereço, o que fazer no caso de quem está aqui (app desktop, no Linux ou no
+ * Windows, ou navegador) e o aviso de que o assistente segue sozinho quando a conexão voltar (`useDaemonSync`).
  */
 export function DaemonOffline() {
   const { t } = useTranslation();
-  const setup = daemonSetup(tauri() !== undefined, navigator.userAgent);
+  const setup = daemonSetup(tauri() !== undefined);
   return (
     <section aria-labelledby="setup-offline-title" className="border-line flex flex-col gap-3 rounded-lg border p-4 text-sm">
       <div className="flex items-start gap-2">

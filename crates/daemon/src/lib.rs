@@ -9,7 +9,6 @@ mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
-#[cfg(unix)]
 mod editor;
 mod files;
 mod journal;
@@ -82,8 +81,8 @@ pub struct Config {
     /// banco. Nunca aparece em `GET /api/system`.
     pub token: String,
     /// Se `POST /api/shutdown` (`av daemon stop`) pode desligar este daemon. Falso quando ele tem dono:
-    /// o daemon embutido no app e o `av daemon --exit-on-eof` que o app do Windows sobe no WSL. Esses
-    /// terminam com o app, e desligá-los por fora deixaria a janela sem daemon.
+    /// o daemon embutido no app e o `av daemon --exit-on-eof`, que termina com quem segura a entrada
+    /// padrão dele. Desligá-los por fora deixaria o dono (a janela do app, por exemplo) sem daemon.
     pub api_shutdown: bool,
     /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
     /// padrão 300).
@@ -533,9 +532,7 @@ pub(crate) fn router_parts(
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
 
-    let app = Router::new();
-    #[cfg(unix)]
-    let app = app
+    let app = Router::new()
         .route("/api/tasks/{id}/files", get(files::list))
         .route("/api/tasks/{id}/file", get(files::read).put(files::save))
         .route("/api/projects/{id}/files", get(files::project_list))
@@ -828,7 +825,8 @@ mod tests {
         });
         manager.add_project(project.to_str().unwrap(), None).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
-        for agent in av_core::AgentKind::ALL {
+        // No Windows o Codex recusa os hooks de sessão (`av_core::cli_hooks`).
+        for agent in av_core::AgentKind::ALL.into_iter().filter(|a| cfg!(unix) || *a != av_core::AgentKind::Codex) {
             let id = format!("sessao-{}", agent.as_str());
             let signal = |event, cwd: &std::path::Path| {
                 Some(json!({ "agent": agent, "event": event, "cwd": cwd, "session_id": id }))
@@ -898,14 +896,10 @@ mod tests {
         (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
     }
 
-    #[cfg(unix)]
     fn github_status_app(dir: &std::path::Path, script: &str) -> (Router, Manager) {
         use av_core::integrations::{Integrations, Provider};
-        use std::os::unix::fs::PermissionsExt;
 
-        let gh = dir.join("gh");
-        std::fs::write(&gh, format!("#!/bin/sh\n[ \"$1 $2\" = 'api graphql' ] || exit 1\n{script}")).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gh = av_fake_cli::sh(&dir.join("gh"), &format!("[ \"$1 $2\" = 'api graphql' ] || exit 1\n{script}"));
         let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
         let config = Config {
             limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
@@ -915,7 +909,6 @@ mod tests {
         (router(manager.clone(), &config), manager)
     }
 
-    #[cfg(unix)]
     fn repo_com_remote(path: PathBuf, remote: &str) -> PathBuf {
         std::fs::create_dir(&path).unwrap();
         for args in [&["init", "--quiet"][..], &["remote", "add", "origin", remote]] {
@@ -925,7 +918,6 @@ mod tests {
         path
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn github_status_filtra_projetos_e_atualiza_o_cache() {
         use tower::ServiceExt;
@@ -934,7 +926,7 @@ mod tests {
         let log = dir.path().join("gh.log");
         let script = format!(
             "echo consulta >> '{}'\ncat <<'JSON'\n{}\nJSON\n",
-            log.display(),
+            av_fake_cli::sh_path(&log),
             json!({ "data": {
                 "viewer": { "login": "alguem" },
                 "r0": { "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": "SUCCESS" } } },
@@ -1002,7 +994,6 @@ mod tests {
         assert_eq!(system["limits"]["github_status_secs"], 42);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn github_status_recupera_de_falha_geral_sem_refresh() {
         let dir = tempfile::tempdir().unwrap();
@@ -1038,20 +1029,16 @@ JSON
         assert_eq!(body[0]["github"]["open_prs"], 3);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn abrir_no_editor_usa_o_editor_configurado_e_so_pastas_conhecidas() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("av-editor-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("args.txt");
-        let script = dir.join("editor.sh");
-        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s ' \"$@\" > {}\n", log.display())).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = av_fake_cli::sh(&dir.join("editor"), &format!("printf '%s ' \"$@\" > '{}'", av_fake_cli::sh_path(&log)));
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config { editor: vec![script.display().to_string(), "-n".into()], ..Config::for_tests() };
         let app = router(manager, &config);
-        let project_dir = dir.canonicalize().unwrap().display().to_string();
+        let project_dir = av_core::paths::canonicalize(&dir).unwrap().display().to_string();
         let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project_dir }))).await;
         let uri = format!("/api/projects/{}/open-editor", project["id"].as_str().unwrap());
         let (status, body) = call(&app, Method::POST, &uri, None).await;
@@ -1068,7 +1055,8 @@ JSON
         let unknown = format!("/api/projects/{}/open-editor", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &unknown, None).await.0, StatusCode::NOT_FOUND);
         let (_, system) = call(&app, Method::GET, "/api/system", None).await;
-        assert!(system["editor"].as_str().unwrap().ends_with("editor.sh -n"));
+        let name = script.file_name().unwrap().to_string_lossy();
+        assert!(system["editor"].as_str().unwrap().ends_with(&format!("{name} -n")), "{system}");
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -1300,8 +1288,8 @@ JSON
 
         let (status, listing) = call(&app, Method::GET, &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{listing}");
-        assert_eq!(listing["dirs"], json!([{ "name": "app", "path": root.path().join("app").canonicalize().unwrap().display().to_string() }]));
-        assert_eq!(listing["path"], root.path().canonicalize().unwrap().display().to_string());
+        assert_eq!(listing["dirs"], json!([{ "name": "app", "path": av_core::paths::canonicalize(root.path().join("app")).unwrap().display().to_string() }]));
+        assert_eq!(listing["path"], av_core::paths::canonicalize(root.path()).unwrap().display().to_string());
 
         // Caminho que não existe é recusado com a mesma mensagem do cadastro.
         let (status, body) = call(&app, Method::GET, "/api/projects/browse?path=/nao/existe/av", None).await;
@@ -1316,7 +1304,7 @@ JSON
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config::for_tests();
         let app = router(manager, &config);
-        let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
+        let dir = av_core::paths::canonicalize(std::env::temp_dir()).unwrap().display().to_string();
 
         let (status, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": dir }))).await;
         assert_eq!(status, StatusCode::CREATED);
@@ -1445,7 +1433,7 @@ JSON
     async fn chats_ficam_fora_da_lista_e_o_shell_so_abre_em_pastas_conhecidas() {
         let project = std::env::temp_dir().join(format!("av-painel-{}", Uuid::new_v4()));
         std::fs::create_dir_all(project.join("sub")).unwrap();
-        let project = project.canonicalize().unwrap();
+        let project = av_core::paths::canonicalize(project).unwrap();
         let store = av_core::Store::in_memory().unwrap();
         let mut chat = serde_json::from_value::<av_core::Task>(json!({
             "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "oi", "cwd": project, "status": "completed",
@@ -1805,6 +1793,8 @@ JSON
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
+    // Só no Unix: os comandos dos serviços são sh POSIX (e o teste sinaliza o grupo), e o shell do daemon é um
+    // só por processo (no Windows, o PowerShell); o Windows tem os próprios em `tests/shell_windows.rs`.
     #[cfg(unix)]
     #[tokio::test]
     async fn servicos_rodam_param_pelo_grupo_e_reiniciam() {
@@ -1813,7 +1803,7 @@ JSON
         std::fs::create_dir_all(project.join("api")).unwrap();
         std::fs::write(project.join(".env"), "# ambiente\nFOO=arquivo\nBAR=\"arquivo\"\n").unwrap();
         std::os::unix::fs::symlink(dir.path(), project.join("fora")).unwrap();
-        let project = project.canonicalize().unwrap();
+        let project = av_core::paths::canonicalize(project).unwrap();
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config { service_stop_secs: 1, ..Config::for_tests() };
         let services = services_for(&manager, &config);
@@ -1956,7 +1946,7 @@ JSON
     #[tokio::test]
     async fn consumo_do_daemon_e_dos_servicos_pelo_grupo() {
         let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().canonicalize().unwrap();
+        let project = av_core::paths::canonicalize(dir.path()).unwrap();
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let app = router(manager, &service_config());
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
@@ -2037,6 +2027,7 @@ JSON
 
     /// Servidor HTTP local de teste: `/health` responde 200 ou 503 conforme `healthy`; `/redir`
     /// redireciona para `/health`.
+    #[cfg(unix)] // Só o teste de serviço com sh POSIX usa.
     async fn health_server(healthy: std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::net::SocketAddr {
         use std::sync::atomic::Ordering;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2059,6 +2050,8 @@ JSON
         addr
     }
 
+    // Só no Unix: os comandos dos serviços são sh POSIX (e o teste sinaliza o grupo), e o shell do daemon é um
+    // só por processo (no Windows, o PowerShell); o Windows tem os próprios em `tests/shell_windows.rs`.
     #[cfg(unix)]
     #[tokio::test]
     async fn servico_mostra_a_porta_do_log_e_alterna_entre_running_e_ready_pela_saude() {
@@ -2197,12 +2190,10 @@ JSON
         assert_eq!(resolve("symbol=org.springframework.boot.SpringApplication&file=SpringApplication.java").await.0, StatusCode::NOT_FOUND);
         assert_eq!(resolve("symbol=com.x.Pedido&file=..%2F..%2FPedido.java").await.0, StatusCode::NOT_FOUND);
         assert_eq!(resolve("symbol=..%2F..%2Fetc.passwd&file=passwd.java").await.0, StatusCode::NOT_FOUND);
-        #[cfg(unix)]
-        {
-            let fora = dir.path().join("fora/com/y");
-            std::fs::create_dir_all(&fora).unwrap();
-            std::fs::write(fora.join("Segredo.java"), "x").unwrap();
-            std::os::unix::fs::symlink(dir.path().join("fora/com/y"), project.join("api/src/main/java/com/y")).unwrap();
+        let fora = dir.path().join("fora/com/y");
+        std::fs::create_dir_all(&fora).unwrap();
+        std::fs::write(fora.join("Segredo.java"), "x").unwrap();
+        if av_fake_cli::symlink(&fora, &project.join("api/src/main/java/com/y")) {
             assert_eq!(resolve("symbol=com.y.Segredo&file=Segredo.java").await.0, StatusCode::NOT_FOUND);
         }
         assert_eq!(
@@ -2211,6 +2202,8 @@ JSON
         );
     }
 
+    // Só no Unix: os comandos dos serviços são sh POSIX (e o teste sinaliza o grupo), e o shell do daemon é um
+    // só por processo (no Windows, o PowerShell); o Windows tem os próprios em `tests/shell_windows.rs`.
     #[cfg(unix)]
     #[tokio::test]
     async fn preparacao_roda_antes_no_mesmo_pty_e_falha_impede_o_principal() {
@@ -2231,7 +2224,7 @@ JSON
         let project = dir.path().join("projeto com espaço");
         std::fs::create_dir_all(project.join("gera dor")).unwrap();
         std::fs::create_dir_all(project.join("api")).unwrap();
-        let project = project.canonicalize().unwrap();
+        let project = av_core::paths::canonicalize(project).unwrap();
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = service_config();
         let services = services_for(&manager, &config);
@@ -2410,22 +2403,17 @@ JSON
         assert!(recusado(call_with(&app, Method::GET, "/api/tasks", None, Some(&token_a)).await));
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn token_de_tarefa_terminada_e_recusado_no_mcp() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let seen = dir.path().join("token");
-        let bin = dir.path().join("claude");
-        std::fs::write(
-            &bin,
-            format!(
-                "#!/bin/sh\nread prompt\nprintf '%s' \"$AV_MCP_TOKEN\" > '{}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
-                seen.display()
+        let bin = av_fake_cli::sh(
+            &dir.path().join("claude"),
+            &format!(
+                "read prompt\nprintf '%s' \"$AV_MCP_TOKEN\" > '{}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'",
+                av_fake_cli::sh_path(&seen)
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
         manager.enable_orchestration("http://127.0.0.1:7317/mcp");
         let app = router(manager.clone(), &Config::for_tests());
@@ -2458,25 +2446,20 @@ JSON
         }
     }
 
-    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn ia_do_servico_roda_so_leitura_na_pasta_do_projeto_e_devolve_o_rascunho_num_job() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("loja");
         std::fs::create_dir_all(&project).unwrap();
-        let bin = dir.path().join("claude");
         // Grava os argumentos, a pasta e o pedido; responde com o rascunho como a CLI faria. Com `printf`: o `echo`
         // do dash (o `sh` do Ubuntu) trocaria o `\n` do JSON por uma quebra de linha.
         let draft = format!("```json\n{}\n```", json!({
             "name": "Loja", "command": "./mvnw spring-boot:run", "cwd": "", "env": { "JAVA_HOME": "/opt/jdk8" }, "notes": ["Usa o JDK 8."]
         }));
         let result = json!({ "type": "result", "subtype": "success", "is_error": false, "result": draft, "total_cost_usd": 0.02 });
-        std::fs::write(&bin, format!(
-            "#!/bin/sh\nprintf '%s' \"$*\" > '{0}/args'\npwd > '{0}/cwd'\nprintf '%s' \"$AV_TASK\" > '{0}/env'\ncat > '{0}/prompt'\nprintf '%s\\n' '{1}'\n",
-            dir.path().display(), result.to_string().replace('\'', "'\\''")))
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+            "printf '%s' \"$*\" > '{0}/args'\npwd > '{0}/cwd'\nprintf '%s' \"$AV_TASK\" > '{0}/env'\ncat > '{0}/prompt'\nprintf '%s\\n' '{1}'",
+            av_fake_cli::sh_path(dir.path()), result.to_string().replace('\'', "'\\''")));
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
         let project = manager.add_project(project.to_str().unwrap(), None).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
@@ -2509,7 +2492,7 @@ JSON
         assert_eq!(job["result"]["notes"], json!(["Usa o JDK 8."]));
         assert_eq!(job["cost_usd"], 0.02);
         let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
-        assert_eq!(read("cwd").trim(), std::path::Path::new(&project.path).canonicalize().unwrap().to_str().unwrap());
+        assert_eq!(read("cwd").trim(), av_fake_cli::sh_path(&av_core::paths::canonicalize(&project.path).unwrap()));
         assert!(read("args").contains("--permission-mode plan"), "{}", read("args"));
         assert!(!read("args").contains("mcp__agent-vision"), "sem as ferramentas de orquestração");
         assert_eq!(read("env"), "1");
@@ -2521,20 +2504,15 @@ JSON
         assert!(crate::scopes::required(&Method::POST, "/api/projects/{id}/services/assist").is_none());
     }
 
-    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn terminal_da_tarefa_recebe_o_mcp_dela_e_fecha_o_turno_ao_sair() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("claude");
         // No terminal (com `--resume`), grava os argumentos e o token; na tarefa, responde como a CLI.
-        std::fs::write(&bin, format!(
-            "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) printf '%s' \"$*\" > '{0}/args'; printf '%s' \"$AV_MCP_TOKEN\" > '{0}/token'; exit 0;; esac\n\
+        let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+            "case \" $* \" in *\" --resume \"*) printf '%s' \"$*\" > '{0}/args'; printf '%s' \"$AV_MCP_TOKEN\" > '{0}/token'; exit 0;; esac\n\
              cat >/dev/null\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s9\",\"model\":\"fake\"}}'\n\
-             echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
-            dir.path().display()))
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+             echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'",
+            av_fake_cli::sh_path(dir.path())));
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
         manager.enable_orchestration("http://127.0.0.1:7317/mcp");
         let app = router(manager.clone(), &Config::for_tests());
@@ -2573,20 +2551,15 @@ JSON
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn resumo_da_tarefa_pela_cli_estima_grava_versao_e_recusa_atualizar_sem_novidade() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("claude");
         // A mesma CLI falsa roda a tarefa e o resumo: responde sempre o JSON do resumo.
         let summary = r#"{\"requested\":[{\"text\":\"Pedido de teste\",\"sources\":[1,999]}],\"done\":[{\"text\":\"Respondeu\",\"sources\":[]}],\"decisions\":[],\"pending\":[],\"files\":[],\"tests\":[],\"risks\":[]}"#;
-        std::fs::write(
-            &bin,
-            format!("#!/bin/sh\ncat > /dev/null\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{summary}\",\"total_cost_usd\":0.01}}'\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = av_fake_cli::sh(
+            &dir.path().join("claude"),
+            &format!("cat > /dev/null\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{summary}\",\"total_cost_usd\":0.01}}'"),
+        );
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
         let spec: av_core::TaskSpec = serde_json::from_value(json!({
@@ -2657,17 +2630,13 @@ JSON
 
     #[tokio::test]
     async fn panorama_segue_pela_evidencia_quando_o_resumo_de_uma_origem_falha() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let bin = root.join("claude");
+        let root = av_core::paths::canonicalize(dir.path()).unwrap();
         // A CLI falsa responde texto sem JSON: serve à tarefa e ao panorama, mas o resumo da origem falha.
-        std::fs::write(
-            &bin,
-            "#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Feito: migração\",\"total_cost_usd\":0.01}'\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = av_fake_cli::sh(
+            &root.join("claude"),
+            "cat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Feito: migração\",\"total_cost_usd\":0.01}'",
+        );
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
         let project = manager.add_project(root.to_str().unwrap(), None).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
@@ -2896,21 +2865,17 @@ JSON
         assert!(contains(&routes::tokens::hash(&token)), "o hash do token não está no banco");
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn estado_do_work_item_pelas_rotas_com_escopo() {
         use av_core::integrations::{Integrations, Provider};
-        use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("gh.log");
-        let gh = dir.path().join("gh");
         let script = format!(
-            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$2\" in\n  view) echo '{{\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/7\"}}' ;;\n  close|reopen) ;;\n  *) exit 1 ;;\nesac\n",
-            log.display()
+            "echo \"$@\" >> '{}'\ncase \"$2\" in\n  view) echo '{{\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/7\"}}' ;;\n  close|reopen) ;;\n  *) exit 1 ;;\nesac",
+            av_fake_cli::sh_path(&log)
         );
-        std::fs::write(&gh, script).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gh = av_fake_cli::sh(&dir.path().join("gh"), &script);
         let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
         let manager =
             Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
@@ -2953,27 +2918,21 @@ JSON
         assert_eq!(call_with(&app, Method::GET, "/api/scopes", None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn imagem_do_work_item_so_com_o_token_mestre() {
         use av_core::integrations::{Integrations, Provider};
-        use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();
-        let az = dir.path().join("az");
         let guid = "1ab2c3d4-0000-4000-8000-00000000000f";
         let url = format!("https://dev.azure.com/acme/_apis/wit/attachments/{guid}");
         let script = format!(
-            r#"#!/bin/sh
-case "$*" in
+            r#"case "$*" in
   *"--resource attachments"*) while [ "$1" != "--out-file" ]; do shift; done; printf 'GIF89a...' > "$2" ;;
   *"--resource comments"*) echo '{{"comments":[]}}' ;;
   *) echo '{{"id":7,"fields":{{"System.Title":"x","System.Description":"<img src={url}><img src=https://127.0.0.1/interno.png>"}}}}' ;;
-esac
-"#
+esac"#
         );
-        std::fs::write(&az, script).unwrap();
-        std::fs::set_permissions(&az, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let az = av_fake_cli::sh(&dir.path().join("az"), &script);
         let integrations = Integrations::with_binaries([(Provider::AzureDevops, az)].into());
         let manager =
             Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
@@ -3002,21 +2961,17 @@ esac
         assert_eq!(call_with(&app, Method::GET, &uri(&url), None, Some(&scoped)).await.0, StatusCode::FORBIDDEN);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn trazer_item_da_fonte_cria_o_vinculo_e_nao_escreve_nela() {
         use av_core::integrations::{Integrations, Provider};
-        use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("gh.log");
-        let gh = dir.path().join("gh");
         let script = format!(
-            "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$2\" = view ] || exit 1\ncase \"$3\" in\n  404) echo 'GraphQL: Could not resolve to an issue or pull request with the number of 404.' >&2; exit 1 ;;\n  500) echo 'sem rede' >&2; exit 1 ;;\nesac\necho '{{\"number\":'$3',\"title\":\"Login quebra\",\"body\":\"A tela fica branca\",\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/'$3'\"}}'\n",
-            log.display()
+            "echo \"$@\" >> '{}'\n[ \"$2\" = view ] || exit 1\ncase \"$3\" in\n  404) echo 'GraphQL: Could not resolve to an issue or pull request with the number of 404.' >&2; exit 1 ;;\n  500) echo 'sem rede' >&2; exit 1 ;;\nesac\necho '{{\"number\":'$3',\"title\":\"Login quebra\",\"body\":\"A tela fica branca\",\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/'$3'\"}}'",
+            av_fake_cli::sh_path(&log)
         );
-        std::fs::write(&gh, script).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gh = av_fake_cli::sh(&dir.path().join("gh"), &script);
         let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
         let store = av_core::Store::in_memory().unwrap();
         let task = uuid::Uuid::new_v4();
@@ -3116,16 +3071,12 @@ esac
         assert_eq!(call(&app, Method::GET, &azure, None).await.0, StatusCode::BAD_REQUEST);
     }
 
-    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn login_das_clis_traz_so_o_estado_e_so_para_o_token_mestre() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
-            let bin = dir.path().join(name);
-            std::fs::write(&bin, format!("#!/bin/sh\nprintf '%s' \"$*\" > '{}/{name}.args'\n{body}", dir.path().display())).unwrap();
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-            bin
+            let args = format!("printf '%s' \"$*\" > '{}/{name}.args'", av_fake_cli::sh_path(dir.path()));
+            av_fake_cli::sh(&dir.path().join(name), &format!("{args}\n{body}"))
         };
         let claude = script("claude", "echo '{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"email\": \"ana@example.com\"}'\n");
         let codex = script("codex", "echo 'Logged in using an API key - sk-proj-SEGREDO' >&2\n");
@@ -3153,16 +3104,11 @@ esac
         assert!(folders.is_array());
     }
 
-    #[cfg(unix)]
     fn manager_with_fake_claude(dir: &std::path::Path) -> Manager {
-        use std::os::unix::fs::PermissionsExt;
-        let bin = dir.join("claude");
-        std::fs::write(
-            &bin,
-            "#!/bin/sh\nread prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = av_fake_cli::sh(
+            &dir.join("claude"),
+            "read prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'",
+        );
         Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap()
     }
 
@@ -3183,7 +3129,6 @@ esac
         (status, axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap().to_vec(), kind)
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn anexos_e_fila_da_conversa_pela_api() {
         let dir = tempfile::tempdir().unwrap();
@@ -3261,7 +3206,7 @@ esac
         let dir = tempfile::tempdir().unwrap();
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
-        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let cwd = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
         let project = manager.add_project(&cwd, None).unwrap();
         let (_, token) = scoped_token(&app, &["tasks:write", "projects:write", "presets:write"]).await;
         let refused = |status: StatusCode, body: &serde_json::Value| {
@@ -3294,7 +3239,6 @@ esac
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn token_externo_nao_grava_meta_no_namespace_de_um_plugin_instalado() {
         let dir = tempfile::tempdir().unwrap();
@@ -3305,7 +3249,7 @@ esac
         let manager = manager_with_fake_claude(dir.path());
         let config = Config { db_path: dir.path().join("agent-vision.db"), ..Config::for_tests() };
         let app = router(manager, &config);
-        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let cwd = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
         let (_, writer) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
         let body = |key: &str| {
             json!({ "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only", "meta": { key: "1" } })
@@ -3326,7 +3270,7 @@ esac
         let dir = tempfile::tempdir().unwrap();
         let manager = manager_with_fake_claude(dir.path());
         let app = router(manager.clone(), &Config::for_tests());
-        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let cwd = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
         let (_, writer) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
         let body = |client_ref: &str| {
             json!({
@@ -3476,7 +3420,8 @@ esac
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
         let mut out = Vec::new();
         for file in files {
-            let code = std::fs::read_to_string(&file).unwrap();
+            // Sem CRLF (checkout do Windows de antes do `eol=lf`): a busca do fim é por `\n#[cfg(test)]\nmod `.
+            let code = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
             let code = match code.find("\n#[cfg(test)]\nmod ") {
                 Some(end) => &code[..end],
                 None => &code[..],

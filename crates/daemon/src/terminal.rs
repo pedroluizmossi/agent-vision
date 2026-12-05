@@ -6,6 +6,17 @@
 //!
 //! [`Pty`] (processo, leitor, scrollback e `attach`) é a parte comum com os serviços
 //! (`crate::service`); o resto do arquivo é só do terminal interativo.
+//!
+//! - O shell solto é o do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`,
+//!   `powershell` ou `cmd` no Windows), com os argumentos da sintaxe dele (`-l`, `-NoLogo`).
+//! - A TUI de um agent abre direto (sem shell), pelo caminho que o `Manager` achou no `PATH`. No Windows,
+//!   uma CLI instalada como `.cmd` só abre se os argumentos forem simples
+//!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
+//!   tem as proteções do `Command` do Rust.
+//! - **ConPTY (Windows):** o console novo pergunta a posição do cursor e não anda até ter resposta; o [`Pty`]
+//!   responde e tira a pergunta da saída ([`CURSOR_QUERY`]), senão um serviço sem cliente ficaria parado e um
+//!   cliente que relê o scrollback responderia de novo. E a saída só acaba quando o pseudoconsole fecha:
+//!   quando o processo sai, o [`Pty`] larga o master, para o leitor ver o fim e o `exit` ser anunciado.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -13,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use av_core::AgentKind;
+use av_core::shell::Shell;
 use axum::body::Bytes;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
@@ -72,13 +84,65 @@ struct Output {
     tx: broadcast::Sender<Chunk>,
 }
 
+/// Pergunta da posição do cursor (`ESC [ 6 n`) que o ConPTY do Windows manda ao abrir (o `portable-pty` cria o
+/// console com `PSEUDOCONSOLE_INHERIT_CURSOR`): até alguém responder, o console não anda, e um serviço sem
+/// janela de log aberta ficaria parado para sempre. O [`Pty`] responde ele mesmo ([`CURSOR_REPLY`], o canto
+/// de cima, onde o terminal novo começa) e tira a pergunta da saída, para nenhum cliente responder de novo
+/// (nem ao reler o scrollback, o que mandaria a resposta como entrada para o programa). Só a primeira, nos
+/// primeiros [`STARTUP_WINDOW`] bytes; as perguntas do próprio programa passam. No Unix não há nada disso.
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
+const STARTUP_WINDOW: usize = 256;
+
+enum Startup {
+    /// Ainda pode ser o começo da pergunta: segura.
+    Waiting,
+    /// Achou a pergunta: responda e siga com o resto.
+    Answer(Vec<u8>),
+    Pass(Vec<u8>),
+}
+
+/// Procura a pergunta do ConPTY no começo da saída (ver [`CURSOR_QUERY`]).
+struct StartupQuery {
+    /// `None`: já achou ou desistiu (e sempre no Unix).
+    pending: Option<Vec<u8>>,
+}
+
+impl StartupQuery {
+    fn new() -> Self {
+        StartupQuery { pending: cfg!(windows).then(Vec::new) }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> Startup {
+        let Some(pending) = self.pending.as_mut() else { return Startup::Pass(bytes.to_vec()) };
+        pending.extend_from_slice(bytes);
+        // Texto do programa antes de qualquer sequência: a pergunta do ConPTY já não vem (ela chega antes de
+        // tudo), e um `ESC [ 6 n` depois do texto é do programa.
+        if pending.first().is_some_and(|b| *b != 0x1b) {
+            return Startup::Pass(self.pending.take().unwrap_or_default());
+        }
+        if let Some(at) = pending.windows(CURSOR_QUERY.len()).position(|w| w == CURSOR_QUERY) {
+            let mut rest = self.pending.take().unwrap_or_default();
+            rest.drain(at..at + CURSOR_QUERY.len());
+            return Startup::Answer(rest);
+        }
+        // Sem a pergunta ainda: segura enquanto a saída é curta e começa por uma sequência de controle (o
+        // ConPTY a manda junto com as dele, antes de qualquer texto do programa, que espera a resposta).
+        if pending.len() < STARTUP_WINDOW && pending.first() == Some(&0x1b) {
+            return Startup::Waiting;
+        }
+        Startup::Pass(self.pending.take().unwrap_or_default())
+    }
+}
+
 /// Quem olha a saída de um [`Pty`] enquanto ela chega (ver [`Pty::spawn_observed`]).
 pub type Observer = Box<dyn FnMut(&[u8]) + Send>;
 
 /// Processo num PTY com o leitor e o scrollback: a peça comum dos terminais e dos serviços
 /// (`crate::service`). Cada `Pty` é uma execução; o scrollback nasce vazio e acaba com ela.
 pub struct Pty {
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// `None` depois que o processo sai, no Windows (ver o fim de [`Pty::spawn_observed`]).
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Box<dyn Write + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     output: Mutex<Output>,
@@ -126,7 +190,7 @@ impl Pty {
         let pty = Arc::new(Pty {
             pid: child.process_id(),
             killer: Mutex::new(child.clone_killer()),
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(writer),
             output: Mutex::new(Output {
                 scrollback: Vec::new(),
@@ -141,22 +205,38 @@ impl Pty {
                 .name(format!("pty-read-{label}"))
                 .spawn(move || {
                     let mut buf = [0u8; 16 * 1024];
+                    let mut startup = StartupQuery::new();
+                    let mut push = |chunk: Vec<u8>| {
+                        if chunk.is_empty() {
+                            return;
+                        }
+                        if let Some(observe) = observe.as_mut() {
+                            observe(&chunk);
+                        }
+                        let mut out = pty.output.lock().unwrap();
+                        out.scrollback.extend_from_slice(&chunk);
+                        if out.scrollback.len() > SCROLLBACK_MAX {
+                            let excess = out.scrollback.len() - SCROLLBACK_KEEP;
+                            out.scrollback.drain(..excess);
+                        }
+                        let _ = out.tx.send(Chunk::Data(Bytes::from(chunk)));
+                    };
                     loop {
                         let n = match reader.read(&mut buf) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => n,
                         };
-                        if let Some(observe) = observe.as_mut() {
-                            observe(&buf[..n]);
+                        match startup.feed(&buf[..n]) {
+                            Startup::Waiting => {}
+                            Startup::Answer(rest) => {
+                                let _ = pty.write(CURSOR_REPLY);
+                                push(rest);
+                            }
+                            Startup::Pass(bytes) => push(bytes),
                         }
-                        let mut out = pty.output.lock().unwrap();
-                        out.scrollback.extend_from_slice(&buf[..n]);
-                        if out.scrollback.len() > SCROLLBACK_MAX {
-                            let excess = out.scrollback.len() - SCROLLBACK_KEEP;
-                            out.scrollback.drain(..excess);
-                        }
-                        let _ = out.tx.send(Chunk::Data(Bytes::copy_from_slice(&buf[..n])));
                     }
+                    // O que ficou segurando a pergunta que não veio.
+                    push(startup.pending.take().unwrap_or_default());
                 })?
         };
 
@@ -166,6 +246,11 @@ impl Pty {
                 .name(format!("pty-wait-{label}"))
                 .spawn(move || {
                     let code = child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
+                    // No Windows a saída do ConPTY só acaba (EOF no leitor) quando o pseudoconsole fecha, e ele
+                    // vive no master: sem fechar, o leitor esperaria para sempre e o fim nunca seria anunciado.
+                    // Fechar entrega ao leitor o que o console ainda tinha.
+                    #[cfg(windows)]
+                    drop(pty.master.lock().unwrap().take());
                     // A saída final precisa estar no scrollback antes de anunciar o fim.
                     let _ = reading.join();
                     {
@@ -195,7 +280,10 @@ impl Pty {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
-        self.master.lock().unwrap().resize(size(cols, rows))
+        match self.master.lock().unwrap().as_ref() {
+            Some(master) => master.resize(size(cols, rows)),
+            None => Ok(()),
+        }
     }
 
     pub fn exit_code(&self) -> Option<i32> {
@@ -221,6 +309,27 @@ pub struct Terminal {
     session_id: Option<String>,
     task_id: Option<Uuid>,
     pty: Arc<Pty>,
+    /// No Windows, a árvore da CLI de uma tarefa (ver [`task_tree`]); largar o terminal fecha o job.
+    _tree: Option<av_core::process::Tree>,
+}
+
+/// No Windows, a CLI de uma tarefa aberta no terminal (ADR 0019) entra no job das tarefas, como as que o
+/// daemon abre por pipe: o `av mcp` que ela carregar se reconhece dentro de uma tarefa mesmo que a CLI
+/// limpe o ambiente dos servidores MCP. O processo já roda quando entra (o `portable-pty` não deixa
+/// abrir suspenso), e sem entrar o terminal não abre. No Unix a marca é só a variável de ambiente.
+#[cfg(windows)]
+fn task_tree(pty: &Pty, task: bool) -> anyhow::Result<Option<av_core::process::Tree>> {
+    if !task {
+        return Ok(None);
+    }
+    let pid = pty.pid().ok_or_else(|| anyhow::anyhow!("o terminal da tarefa abriu sem processo"))?;
+    let tree = av_core::process::Tree::adopt_agent(pid).map_err(|e| anyhow::anyhow!("o terminal da tarefa não entrou no job das tarefas: {e}"))?;
+    Ok(Some(tree))
+}
+
+#[cfg(not(windows))]
+fn task_tree(_pty: &Pty, _task: bool) -> anyhow::Result<Option<av_core::process::Tree>> {
+    Ok(None)
 }
 
 impl Terminal {
@@ -295,17 +404,21 @@ impl Terminals {
             return Err(TerminalError::Invalid(format!("diretório não existe: {}", spec.cwd)));
         }
 
+        let args: Vec<String> = match spec.agent {
+            Some(agent) => {
+                let resume = resume_args(agent, session_id.as_deref()).into_iter().map(str::to_owned);
+                spec.extra_args.iter().cloned().chain(resume).collect()
+            }
+            // Shell de login (no PowerShell, com o perfil), para carregar o PATH e os aliases como num
+            // terminal comum (`av_core::shell`).
+            None => Shell::current().interactive_args(),
+        };
+        // No Windows a CLI pode ser um `.cmd` (o `npm` instala assim), e o `cmd.exe` leria os argumentos.
+        av_core::process::check_pty_args(&program, &args).map_err(TerminalError::Invalid)?;
         let mut cmd = CommandBuilder::new(program);
-        if spec.agent.is_some() {
-            cmd.args(&spec.extra_args);
-        }
+        cmd.args(&args);
         for (key, value) in &spec.extra_env {
             cmd.env(key, value);
-        }
-        match spec.agent {
-            Some(agent) => cmd.args(resume_args(agent, session_id.as_deref())),
-            // Shell de login, para carregar o PATH e os aliases como num terminal comum.
-            None => cmd.arg("-l"),
         }
         cmd.cwd(&spec.cwd);
         cmd.env("TERM", "xterm-256color");
@@ -320,6 +433,13 @@ impl Terminals {
 
         let id = Uuid::new_v4();
         let pty = Pty::spawn(cmd, spec.cols, spec.rows, &id.to_string(), on_exit)?;
+        let tree = match task_tree(&pty, spec.task_id.is_some()) {
+            Ok(tree) => tree,
+            Err(e) => {
+                pty.kill();
+                return Err(TerminalError::Internal(e));
+            }
+        };
         let term = Arc::new(Terminal {
             id,
             agent: spec.agent,
@@ -327,6 +447,7 @@ impl Terminals {
             session_id,
             task_id: spec.task_id,
             pty,
+            _tree: tree,
         });
         let info = term.info();
         self.inner.lock().unwrap().insert(term.id, term);
@@ -334,12 +455,10 @@ impl Terminals {
     }
 }
 
-/// O shell do usuário (`$SHELL`), ou `/bin/sh`.
+/// O shell do daemon ([`Shell::current`]: no Unix `AV_SHELL`, `$SHELL` ou `/bin/sh`; no Windows
+/// `AV_SHELL`, `pwsh`, `powershell` ou `%COMSPEC%`).
 pub fn shell_program() -> PathBuf {
-    std::env::var_os("SHELL")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/bin/sh"))
+    Shell::current().program.clone()
 }
 
 fn resume_args(agent: AgentKind, session_id: Option<&str>) -> Vec<&str> {
@@ -363,6 +482,36 @@ fn size(cols: u16, rows: u16) -> PtySize {
 mod tests {
     use super::*;
 
+    /// Um `echo` dos argumentos, nos dois sistemas (no Windows não há `/bin/echo`).
+    fn echo() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("av-term-echo-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        av_fake_cli::sh(&dir.join("echo"), "echo \"$@\"")
+    }
+
+    #[test]
+    fn a_pergunta_do_conpty_no_comeco_e_respondida_e_some_da_saida() {
+        let pass = |s: Startup| match s {
+            Startup::Pass(b) => b,
+            _ => panic!("devia passar"),
+        };
+        // Partida entre leituras e depois de outras sequências do console.
+        let mut q = StartupQuery { pending: Some(Vec::new()) };
+        assert!(matches!(q.feed(b"\x1b[?9001h\x1b["), Startup::Waiting));
+        match q.feed(b"6noi") {
+            Startup::Answer(rest) => assert_eq!(rest, b"\x1b[?9001hoi"),
+            _ => panic!("devia responder"),
+        }
+        // Depois da primeira, as do programa passam.
+        assert_eq!(pass(q.feed(b"\x1b[6n")), b"\x1b[6n");
+        // Texto primeiro: desiste na hora.
+        let mut q = StartupQuery { pending: Some(Vec::new()) };
+        assert_eq!(pass(q.feed(b"oi\x1b[6n")), b"oi\x1b[6n");
+        // No Unix nunca procura.
+        let mut q = StartupQuery { pending: None };
+        assert_eq!(pass(q.feed(b"\x1b[6n")), b"\x1b[6n");
+    }
+
     #[test]
     fn resume_flags_per_agent() {
         assert_eq!(resume_args(AgentKind::ClaudeCode, Some("s1")), ["--resume", "s1"]);
@@ -376,7 +525,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let info = terms
             .spawn(
-                PathBuf::from("/bin/echo"),
+                echo(),
                 TerminalSpec {
                     agent: Some(AgentKind::ClaudeCode),
                     cwd: dir.display().to_string(),
@@ -410,10 +559,8 @@ mod tests {
         let terms = Terminals::default();
         let dir = std::env::temp_dir().join(format!("av-term-padrao-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("claude");
-        std::fs::write(&script, "#!/bin/sh\necho \"config=${CLAUDE_CONFIG_DIR-nenhuma}\"\n").unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let home = std::env::var_os("HOME").expect("HOME");
+        let script = av_fake_cli::sh(&dir.join("claude"), "echo \"config=${CLAUDE_CONFIG_DIR-nenhuma}\"");
+        let home = av_core::paths::home().expect("pasta do usuário");
         let info = terms
             .spawn(script, TerminalSpec {
                 agent: Some(AgentKind::ClaudeCode),
@@ -421,7 +568,7 @@ mod tests {
                 session_id: Some("abc".into()),
                 cols: 80,
                 rows: 24,
-                config_dir: Some(PathBuf::from(home).join(".claude")),
+                config_dir: Some(home.join(".claude")),
                 task_id: None,
                 extra_args: Vec::new(),
                 extra_env: Vec::new(),
@@ -448,9 +595,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("av-term-conta-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         // CLI falsa: mostra a pasta de configuração que recebeu.
-        let script = dir.join("claude");
-        std::fs::write(&script, "#!/bin/sh\necho \"config=$CLAUDE_CONFIG_DIR\"\n").unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let script = av_fake_cli::sh(&dir.join("claude"), "echo \"config=$CLAUDE_CONFIG_DIR\"");
         let info = terms
             .spawn(
                 script,
@@ -484,7 +629,7 @@ mod tests {
         let terms = Terminals::default();
         let info = terms
             .spawn(
-                PathBuf::from("/bin/echo"),
+                echo(),
                 TerminalSpec {
                     agent: None,
                     cwd: std::env::temp_dir().display().to_string(),
@@ -503,8 +648,15 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             if let Attach::Exited(scrollback, _) = term.attach() {
-                let out = String::from_utf8_lossy(&scrollback).trim().to_owned();
-                assert_eq!(out, "-l");
+                // Os argumentos de shell de login da sintaxe do shell do daemon (`-l` no Unix), numa linha só. No
+                // Windows, o ConPTY põe sequências de controle e o título da janela em volta.
+                let out = String::from_utf8_lossy(&scrollback).into_owned();
+                let expected = Shell::current().interactive_args().join(" ");
+                if cfg!(unix) {
+                    assert_eq!(out.trim(), expected);
+                } else {
+                    assert!(out.lines().any(|line| line.trim().ends_with(&expected)) && !out.contains("ignorada"), "{out:?}");
+                }
                 break;
             }
             assert!(std::time::Instant::now() < deadline, "processo não terminou");

@@ -7,13 +7,13 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { FolderOpenIcon, GaugeIcon, PlusIcon, TrashIcon } from "lucide-react";
 import type { ClaudeAccount, ClaudeAccounts, ClaudeAccountsSetting } from "@/api";
 import { useClaudeAccounts, useSetClaudeAccounts, useSetClaudeStatusline } from "@/lib/daemon";
-import { relative } from "@/lib/format";
+import { basename, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 
 /** Nome da conta de uma pasta, como o daemon calcula (`~/.claude-work` → `claude-work`). */
 export function accountName(path: string): string {
-  const base = path.replace(/\/+$/, "").split("/").pop() ?? "";
+  const base = basename(path);
   return base.replace(/^\.+/, "") || path;
 }
 

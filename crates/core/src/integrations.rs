@@ -339,7 +339,9 @@ fn configured_github_hosts() -> HashSet<String> {
     let env_path = |var| std::env::var_os(var).filter(|value| !value.is_empty()).map(PathBuf::from);
     let dir = env_path("GH_CONFIG_DIR")
         .or_else(|| env_path("XDG_CONFIG_HOME").map(|path| path.join("gh")))
-        .or_else(|| env_path("HOME").map(|path| path.join(".config/gh")));
+        // Como o `gh` decide: no Windows, `%APPDATA%\GitHub CLI`; nos outros, `~/.config/gh`.
+        .or_else(|| if cfg!(windows) { env_path("APPDATA").map(|path| path.join("GitHub CLI")) } else { None })
+        .or_else(|| crate::paths::home().map(|path| path.join(".config/gh")));
     // Um caminho relativo pode cair dentro do projeto. Só a configuração local do usuário dá confiança ao host.
     let Some(dir) = dir.filter(|path| path.is_absolute()) else { return HashSet::new() };
     let path = dir.join("hosts.yml");
@@ -1484,6 +1486,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!("av-image-{}", Uuid::new_v4()));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -1506,9 +1509,7 @@ async fn download(mut command: Command, file: PathBuf) -> Result<Vec<u8>> {
     let failed = |e: std::io::Error| IntegrationError::Other(format!("falha ao baixar a imagem: {e}"));
     let too_big = || IntegrationError::Invalid(format!("a imagem passa de {} MB", IMAGE_BYTES / 1024 / 1024));
     command.stdout(Stdio::null()).stderr(Stdio::piped());
-    #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command.spawn().map_err(failed)?;
+    let mut child = crate::process::spawn(&mut command).map_err(failed)?;
     let stderr = child.stderr.take();
     let stderr = tokio::spawn(async move {
         let mut out = Vec::new();
@@ -1524,7 +1525,7 @@ async fn download(mut command: Command, file: PathBuf) -> Result<Vec<u8>> {
         }
         let big = tokio::fs::symlink_metadata(&file).await.is_ok_and(|m| m.len() > IMAGE_BYTES);
         if big || tokio::time::Instant::now() > deadline {
-            crate::process::terminate(&mut child, Duration::from_secs(1)).await;
+            child.terminate(Duration::from_secs(1)).await;
             return Err(if big {
                 too_big()
             } else {
@@ -3186,19 +3187,13 @@ mod tests {
         Remote::Github { host: host.into(), owner: "dono".into(), repo: repo.into() }
     }
 
-    #[cfg(unix)]
     fn github_for_test(script: &str) -> (PathBuf, Integrations) {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = std::env::temp_dir().join(format!("av-gh-status-{}", Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let gh = dir.join("gh");
-        std::fs::write(&gh, format!("#!/bin/sh\n{script}")).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gh = av_fake_cli::sh(&dir.join("gh"), script);
         (dir, Integrations::with_binaries(HashMap::from([(Provider::Github, gh)])))
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn consulta_repos_por_host_e_lote_na_ordem_da_entrada() {
         let (dir, integrations) = github_for_test(r#"
@@ -3267,7 +3262,6 @@ printf '{"data":{"viewer":{"login":"%s"},"r0":{"pullRequests":{"totalCount":1,"n
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn preserva_aliases_ok_quando_gh_sai_com_erro_graphql() {
         let (dir, integrations) = github_for_test(r#"
@@ -3476,13 +3470,11 @@ exit 1
         assert!(!serde_json::from_value::<WorkItem>(old).unwrap().blocked);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn a_lista_traz_o_pai_e_refaz_a_consulta_sem_os_campos_que_a_organizacao_nao_tem() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("av-ado-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let program = dir.join("az");
+        let program = av_fake_cli::program(&dir.join("az"));
         let fake = |refuse: bool| {
             let first = if refuse {
                 r#"echo 'TF51005: The query references a field that does not exist.' >&2; exit 1"#
@@ -3490,10 +3482,9 @@ exit 1
                 r#"echo '[{"id":1,"fields":{"System.Title":"a","System.Parent":9}},{"id":2,"fields":{"System.Title":"b"}}]'"#
             };
             let script = format!(
-                "#!/bin/sh\ncase \"$*\" in\n*CMMI.Blocked*) {first} ;;\n*'IN (9)'*) echo '[{{\"id\":9,\"fields\":{{\"System.Title\":\"Pai\"}}}}]' ;;\n*) echo '[{{\"id\":3,\"fields\":{{\"System.Title\":\"basico\"}}}}]' ;;\nesac\n"
+                "case \"$*\" in\n*CMMI.Blocked*) {first} ;;\n*'IN (9)'*) echo '[{{\"id\":9,\"fields\":{{\"System.Title\":\"Pai\"}}}}]' ;;\n*) echo '[{{\"id\":3,\"fields\":{{\"System.Title\":\"basico\"}}}}]' ;;\nesac"
             );
-            std::fs::write(&program, script).unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            av_fake_cli::sh(&dir.join("az"), &script);
         };
         let ado = AzureDevOps { scope: scope(None), program: program.clone() };
         fake(false);
@@ -3768,33 +3759,25 @@ exit 1
     }
 
     /// `az` de mentira: um item com a imagem no corpo e o download do anexo feito por `download` (com `$out`).
-    #[cfg(unix)]
     fn azure_for_test(download: &str) -> (PathBuf, Integrations, IntegrationSettings) {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = std::env::temp_dir().join(format!("av-az-image-{}", Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let az = dir.join("az");
         let body = format!(r#"<p><img src=\"https://dev.azure.com/acme/Loja%20Nova/_apis/wit/attachments/{GUID}?fileName=a.png\"></p>"#);
         let script = format!(
-            r#"#!/bin/sh
-printf '%s\n' "$*" >> "$0.log"
+            r#"printf '%s\n' "$*" >> "$0.log"
 case "$*" in
   *"--resource attachments"*)
     while [ "$1" != "--out-file" ]; do shift; done; out="$2"; {download} ;;
   *"--resource comments"*) echo '{{"comments":[]}}' ;;
   *) echo '{{"id":7,"fields":{{"System.Title":"x","System.Description":"{body}"}}}}' ;;
-esac
-"#
+esac"#
         );
-        std::fs::write(&az, script).unwrap();
-        std::fs::set_permissions(&az, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let az = av_fake_cli::sh(&dir.join("az"), &script);
         let azure_devops = AzureSettings { organization: "https://dev.azure.com/acme".into(), project: "Loja".into(), ..AzureSettings::default() };
         let settings = IntegrationSettings { azure_devops, ..IntegrationSettings::default() };
         (dir, Integrations::with_binaries(HashMap::from([(Provider::AzureDevops, az)])), settings)
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn imagem_do_item_pelo_az() {
         let (dir, integrations, settings) = azure_for_test(r#"printf '\211PNG\r\n\032\nresto' > "$out""#);
@@ -3824,7 +3807,6 @@ esac
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn imagem_recusada_pelo_tipo_tamanho_ou_falha_do_az() {
         for (script, message) in [
@@ -3834,7 +3816,11 @@ esac
             (r#"echo 'ERROR: sem acesso' >&2; exit 1"#, "sem acesso"),
             (":", "veio vazia"),
             (r#"ln -s /etc/hostname "$out""#, "não é um arquivo"),
-        ] {
+        ]
+        .into_iter()
+        // No Windows, o `ln -s` do `sh` do Git copia em vez de criar link (e lá não há `/etc/hostname`).
+        .filter(|(script, _)| cfg!(unix) || !script.starts_with("ln -s"))
+        {
             let (dir, integrations, settings) = azure_for_test(script);
             let url = format!("https://dev.azure.com/acme/_apis/wit/attachments/{GUID}");
             let start = std::time::Instant::now();

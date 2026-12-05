@@ -46,8 +46,8 @@ enum Command {
     /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
     #[command(args_conflicts_with_subcommands = true)]
     Daemon {
-        /// Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL
-        /// terminar junto com ele; um daemon assim recusa `av daemon stop`.
+        /// Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a
+        /// entrada faz ele terminar junto; um daemon assim recusa `av daemon stop`.
         #[arg(long)]
         exit_on_eof: bool,
         #[command(subcommand)]
@@ -610,7 +610,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .init();
             let mut config = av_daemon::Config::from_env()?;
             config.addr = cli.addr.parse().context("endereço inválido")?;
-            // Com `--exit-on-eof` o daemon tem dono (o app do Windows), que é quem o desliga.
+            // Com `--exit-on-eof` o daemon tem dono (quem segura a entrada padrão), que é quem o desliga.
             config.api_shutdown = !exit_on_eof;
             let shutdown = async move {
                 tokio::select! {
@@ -1223,7 +1223,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Mcp { action: Some(McpAction::Status { cwd }) } => {
             client.ensure_daemon().await?;
             let dir = match cwd {
-                Some(dir) => dir.canonicalize().with_context(|| format!("pasta {}", dir.display()))?,
+                Some(dir) => av_core::paths::canonicalize(&dir).with_context(|| format!("pasta {}", dir.display()))?,
                 None => std::env::current_dir()?,
             };
             let status = client.hub_status(&dir.display().to_string()).await?;
@@ -1486,7 +1486,7 @@ fn find_project<'a>(projects: &'a [Project], query: &str) -> anyhow::Result<&'a 
 
 /// O projeto cadastrado mais específico que contém a pasta.
 fn project_in<'a>(projects: &'a [Project], dir: &str) -> anyhow::Result<&'a Project> {
-    let path = std::fs::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
+    let path = av_core::paths::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
     render::project_for(&path.to_string_lossy(), projects)
         .with_context(|| format!("{} não está em nenhum projeto cadastrado (adicione pelo app)", path.display()))
 }

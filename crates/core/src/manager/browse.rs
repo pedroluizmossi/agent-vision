@@ -12,7 +12,8 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::{Manager, ManagerError, Result, expand_home};
+use super::{Manager, ManagerError, Result};
+use crate::paths::expand_home;
 
 /// Uma subpasta: `name` é o nome e `path` o caminho absoluto, para navegar até ela.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -40,12 +41,12 @@ impl Manager {
 fn list_dirs(path: Option<&str>) -> Result<DirListing> {
     let start = match path.filter(|p| !p.is_empty()) {
         Some(p) => expand_home(p),
-        None => std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from),
+        None => crate::paths::home().unwrap_or_else(|| PathBuf::from("/")),
     };
     if !start.is_dir() {
         return Err(ManagerError::Invalid(format!("diretório não existe: {}", start.display())));
     }
-    let dir = start.canonicalize().map_err(anyhow::Error::from)?;
+    let dir = crate::paths::canonicalize(&start).map_err(anyhow::Error::from)?;
     let entries = std::fs::read_dir(&dir)
         .map_err(|e| ManagerError::Invalid(format!("não foi possível abrir {}: {e}", dir.display())))?;
     let mut dirs: Vec<DirEntry> = entries
@@ -81,7 +82,7 @@ mod tests {
 
         let names: Vec<&str> = listing.dirs.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["alfa", "Zeta"]);
-        assert_eq!(listing.path, root.path().canonicalize().unwrap().display().to_string());
+        assert_eq!(listing.path, crate::paths::canonicalize(root.path()).unwrap().display().to_string());
         assert!(listing.parent.is_some());
     }
 

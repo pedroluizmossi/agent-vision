@@ -164,7 +164,7 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    conferido ou CLI sem comando de status não geram aviso. Delegar conclui o assistente.
 
 **Com o daemon fora do ar** na primeira abertura, o assistente abre assim mesmo: o primeiro passo funciona, e
-os outros mostram o endereço, o que fazer no seu caso (app desktop, navegador ou Windows com WSL2; ver
+os outros mostram o endereço, o que fazer no seu caso (app desktop ou navegador; ver
 [Daemon e app](../../comecar/daemon-e-app.md)) e seguem sozinhos quando a conexão volta. Quem já concluiu ou
 fechou o assistente, ou já viu projetos e tarefas nesta sessão, não o vê abrir só porque o daemon parou.
 

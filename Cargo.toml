@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/*", "app/src-tauri"]
 # O app Tauri exige webkit2gtk; fica fora do build padrão do workspace.
-default-members = ["crates/core", "crates/daemon", "crates/cli"]
+default-members = ["crates/core", "crates/daemon", "crates/cli", "crates/fake-cli"]
 
 [workspace.package]
 version = "0.10.0"
@@ -12,6 +12,8 @@ license = "MIT"
 [workspace.dependencies]
 av-core = { path = "crates/core" }
 av-daemon = { path = "crates/daemon" }
+# Só nos testes: programas falsos em sh POSIX, no Linux e no Windows (`crates/fake-cli`).
+av-fake-cli = { path = "crates/fake-cli" }
 # Hash dos tokens com escopo da API (o daemon guarda só o SHA-256).
 sha2 = "0.11"
 # Manifesto dos plugins (`plugin.toml`, `crates/daemon/src/plugins/manifest.rs`).

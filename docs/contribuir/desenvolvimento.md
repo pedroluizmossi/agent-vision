@@ -11,9 +11,12 @@ Você precisa de:
 - Rust stable (edition 2024) com `clippy`;
 - Node 24 e pnpm 11 (as versões do CI);
 - para o app desktop no Linux, `webkit2gtk-4.1` e as bibliotecas do Tauri (ver
-  [Instalação](../comecar/instalacao.md));
+  [Instalação](../comecar/instalacao.md)); no Windows, o Rust com o alvo MSVC e o Visual Studio Build
+  Tools com o C++ (o que muda no Windows está em [Windows](../comecar/windows.md));
 - pelo menos uma das CLIs `claude`, `codex` ou `omp` para rodar tarefas de verdade. Os testes não
-  precisam delas: usam uma CLI falsa.
+  precisam delas: usam uma CLI falsa, um script sh (no Windows, rodado pelo `sh` do Git: instale o Git);
+- o repositório é LF em todas as plataformas (`.gitattributes`); num clone do Windows feito antes disso,
+  rode `git checkout-index --force --all` com a árvore limpa para os arquivos virarem LF.
 - no Linux, o bubblewrap (`bwrap`) para os testes do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins):
   `sudo pacman -S bubblewrap` (Arch/Manjaro), `sudo apt install bubblewrap` (Debian/Ubuntu) ou
   `sudo dnf install bubblewrap` (Fedora). No Ubuntu 24.04+, o AppArmor bloqueia user namespaces sem
@@ -26,7 +29,7 @@ cargo build                 # av-core, av-daemon e av
 cd app && pnpm install
 ```
 
-`cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que precisa de
+`cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que no Linux precisa de
 webkit2gtk. Para o app, use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
 
 Sem o sandbox, os testes dele e os do hospedeiro de plugins (que rodam o plugin de exemplo,

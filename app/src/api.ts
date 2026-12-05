@@ -409,6 +409,9 @@ function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
 }
 
 /** Como o daemon está rodando (`GET /system`). */
+/** Sintaxe do shell do daemon (`av_core::shell::ShellKind`). */
+export type ShellKind = "posix" | "powershell" | "cmd";
+
 export interface SystemInfo {
   version: string;
   addr: string;
@@ -459,6 +462,10 @@ export interface SystemInfo {
   };
   /** Prazo entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`AV_SERVICE_STOP_SECS`). */
   service_stop_secs?: number;
+  /** Shell dos terminais soltos e dos comandos dos serviços (`AV_SHELL`). */
+  shell?: string;
+  /** Sintaxe desse shell: o comando de um serviço é escrito nela. */
+  shell_kind?: ShellKind;
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
   service_health_secs?: number;
   /** Pastas extras onde as sugestões de serviço procuram JDKs (`AV_JDK_DIRS`). */

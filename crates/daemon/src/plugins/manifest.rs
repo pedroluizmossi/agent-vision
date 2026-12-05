@@ -679,25 +679,28 @@ max_autonomy = "edit"
         assert!(erro(&VALIDO.replace("\"bin/plugin\"", "\"/usr/../bin/sh\"")).contains(".."));
     }
 
-    #[cfg(unix)]
     #[test]
     fn command_saindo_da_pasta_por_link_simbolico_e_recusado() {
         let tmp = tempfile::tempdir().unwrap();
         let fora = tmp.path().join("fora.sh");
         std::fs::write(&fora, "#!/bin/sh\n").unwrap();
         let dir = plugin_dir(tmp.path(), "workflow", &VALIDO.replace("bin/plugin", "bin/link"));
-        std::os::unix::fs::symlink(&fora, dir.join("bin/link")).unwrap();
+        if !av_fake_cli::symlink(&fora, &dir.join("bin/link")) {
+            return;
+        }
         assert!(load(&dir, &known).unwrap_err().contains("fora da pasta"));
         // Link que fica dentro da pasta vale.
         std::fs::remove_file(dir.join("bin/link")).unwrap();
-        std::os::unix::fs::symlink(dir.join("bin/plugin"), dir.join("bin/link")).unwrap();
+        av_fake_cli::symlink(&dir.join("bin/plugin"), &dir.join("bin/link"));
         assert!(load(&dir, &known).is_ok());
     }
 
     #[test]
     fn command_absoluto_precisa_existir() {
-        assert!(erro(&VALIDO.replace("\"bin/plugin\"", "\"/nao/existe/plugin\"")).contains("não existe"));
         let tmp = tempfile::tempdir().unwrap();
+        // Absoluto nos dois sistemas (`/nao/existe` no Windows não tem unidade, e não é absoluto ali).
+        let ausente = format!("{:?}", tmp.path().join("nao/existe/plugin").display().to_string());
+        assert!(erro(&VALIDO.replace("\"bin/plugin\"", &ausente)).contains("não existe"));
         let programa = tmp.path().join("programa");
         std::fs::write(&programa, "").unwrap();
         let manifesto = VALIDO.replace("\"bin/plugin\"", &format!("{:?}", programa.display().to_string()));

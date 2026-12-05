@@ -13,7 +13,9 @@ function tokenFile(): string {
   const data =
     process.platform === "darwin"
       ? path.join(os.homedir(), "Library", "Application Support")
-      : (process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"));
+      : process.platform === "win32"
+        ? (process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"))
+        : (process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"));
   return path.join(data, "agent-vision", "token");
 }
 

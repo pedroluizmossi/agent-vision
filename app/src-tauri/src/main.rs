@@ -2,8 +2,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod links;
-#[cfg(windows)]
-mod wsl;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{Emitter, RunEvent, WindowEvent};
 
-/// O app subiu o daemon (embutido no Unix, no WSL no Windows), que termina junto com ele.
+/// O app subiu o daemon embutido, que termina junto com ele.
 static EMBEDDED: AtomicBool = AtomicBool::new(false);
 /// Controle do pedido de fechar pendente enquanto a UI decide se pede confirmação.
 static CLOSE_GUARD: Mutex<CloseGuard> = Mutex::new(CloseGuard::new(CLOSE_GRACE));
@@ -49,39 +47,29 @@ impl CloseGuard {
     }
 }
 
-/// O daemon que o app subiu.
-enum OwnDaemon {
-    /// Unix: o `serve` no próprio processo; o sinal de desligar e o aviso de que ele terminou.
-    #[cfg(unix)]
-    Embedded { stop: tokio::sync::oneshot::Sender<()>, done: std::sync::mpsc::Receiver<()>, wait: Duration },
-    /// Windows: `av daemon --exit-on-eof` no WSL, pelo `wsl.exe` ([`wsl`]).
-    #[cfg(windows)]
-    Wsl { child: std::process::Child, wait: Duration },
+/// O daemon que o app subiu: o `serve` no próprio processo, o sinal de desligar e o aviso de que ele
+/// terminou.
+struct OwnDaemon {
+    stop: tokio::sync::oneshot::Sender<()>,
+    done: std::sync::mpsc::Receiver<()>,
+    wait: Duration,
 }
 
 impl OwnDaemon {
-    /// Desliga o daemon que o app subiu pelo caminho normal do `serve`, que para os serviços
-    /// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
-    /// serviços ficariam órfãos. Espera no máximo o prazo de parada mais uma folga: um cliente que
-    /// segura uma conexão aberta não pode prender o fechamento.
+    /// Desliga o daemon que o app subiu pelo caminho normal do `serve`, que para os serviços e as CLIs
+    /// das tarefas pela árvore de processos (no Unix, o grupo: `SIGTERM`, `SIGKILL` depois do prazo; no
+    /// Windows, o Job Object). Sem isso, os processos dos serviços ficariam órfãos. Espera no máximo o
+    /// prazo de parada mais uma folga: um cliente que segura uma conexão aberta não pode prender o
+    /// fechamento.
     fn stop(self) {
-        match self {
-            #[cfg(unix)]
-            OwnDaemon::Embedded { stop, done, wait } => {
-                // O `serve` já terminou (falhou ao subir): não há o que parar.
-                if stop.send(()).is_err() {
-                    return;
-                }
-                tracing::info!("parando o daemon embutido e os serviços");
-                if done.recv_timeout(wait).is_err() {
-                    tracing::warn!("o daemon embutido não terminou em {wait:?}; fechando assim mesmo");
-                }
-            }
-            #[cfg(windows)]
-            OwnDaemon::Wsl { child, wait } => {
-                tracing::info!("parando o daemon do WSL e os serviços");
-                wsl::stop(child, wait);
-            }
+        let OwnDaemon { stop, done, wait } = self;
+        // O `serve` já terminou (falhou ao subir): não há o que parar.
+        if stop.send(()).is_err() {
+            return;
+        }
+        tracing::info!("parando o daemon embutido e os serviços");
+        if done.recv_timeout(wait).is_err() {
+            tracing::warn!("o daemon embutido não terminou em {wait:?}; fechando assim mesmo");
         }
     }
 }
@@ -98,9 +86,9 @@ fn daemon_token(token: tauri::State<'_, DaemonToken>) -> String {
     token.0.clone()
 }
 
-/// A UI pergunta se o daemon é o que o app subiu (embutido no Unix, no WSL no Windows): as tarefas
-/// dele param quando o app fecha, e a UI avisa antes da hora de fechar. O `setup` decide isso antes de
-/// a janela carregar, então a resposta não muda durante a vida do app.
+/// A UI pergunta se o daemon é o que o app subiu (o embutido): as tarefas dele param quando o app
+/// fecha, e a UI avisa antes da hora de fechar. O `setup` decide isso antes de a janela carregar,
+/// então a resposta não muda durante a vida do app.
 #[tauri::command]
 fn daemon_embedded() -> bool {
     EMBEDDED.load(Ordering::Relaxed)
@@ -112,10 +100,9 @@ fn stop_own_daemon() {
     }
 }
 
-/// Unix: usa um daemon já rodando (ex.: `av daemon`) ou sobe um embutido, que vive enquanto o app
-/// estiver aberto. Devolve o token mestre.
-#[cfg(unix)]
-fn start_daemon(_app: &tauri::App) -> anyhow::Result<String> {
+/// Usa um daemon já rodando (ex.: `av daemon`) ou sobe um embutido, que vive enquanto o app estiver
+/// aberto. Devolve o token mestre.
+fn start_daemon() -> anyhow::Result<String> {
     use std::net::TcpStream;
     let mut config = av_daemon::Config::from_env()?;
     // Síncrono, antes do daemon embutido: ele e a UI usam o mesmo token, sem corrida com o
@@ -132,7 +119,11 @@ fn start_daemon(_app: &tauri::App) -> anyhow::Result<String> {
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let (finished, done) = std::sync::mpsc::channel();
     let wait = Duration::from_secs(config.service_stop_secs) + SHUTDOWN_EXTRA;
-    *OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(OwnDaemon::Embedded { stop, done, wait });
+    *OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(OwnDaemon { stop, done, wait });
+    // Pilha: o `serve` roda numa task do runtime do Tauri, nunca na thread principal (no Windows, 1 MiB).
+    // O `spawn` guarda o futuro no heap, e as threads do tokio têm 2 MiB em todo sistema, como no Linux.
+    // O `av` precisa de `/STACK` (`crates/cli/build.rs`) porque o `#[tokio::main]` roda o futuro do
+    // `main`, com o `serve` dentro, na pilha da thread principal; aqui isso não acontece.
     tauri::async_runtime::spawn(async move {
         // Só desliga com o sinal; o `Sender` fica guardado até a saída do app.
         let shutdown = async move {
@@ -145,32 +136,6 @@ fn start_daemon(_app: &tauri::App) -> anyhow::Result<String> {
         }
         let _ = finished.send(());
     });
-    Ok(token)
-}
-
-/// Windows: o daemon roda no WSL2 ([`wsl`]). Sem o token (WSL ou `av` ausentes), a UI abre sem
-/// daemon e o motivo fica no log.
-#[cfg(windows)]
-fn start_daemon(app: &tauri::App) -> anyhow::Result<String> {
-    use tauri::Manager;
-    let wsl = wsl::Wsl::from_env();
-    let log = app.path().app_log_dir()?.join("daemon-wsl.log");
-    let token = match wsl.token() {
-        Ok(token) => token,
-        Err(e) => {
-            tracing::error!("{e:#}");
-            if let Some(dir) = log.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(&log, format!("{e:#}\n"));
-            return Ok(String::new());
-        }
-    };
-    if let Some(child) = wsl.start(&log)? {
-        EMBEDDED.store(true, Ordering::Relaxed);
-        let wait = Duration::from_secs(wsl::STOP_SECS) + SHUTDOWN_EXTRA;
-        *OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(OwnDaemon::Wsl { child, wait });
-    }
     Ok(token)
 }
 
@@ -236,7 +201,7 @@ fn main() {
         })
         .setup(|app| {
             use tauri::Manager;
-            let token = start_daemon(app)?;
+            let token = start_daemon()?;
             app.manage(DaemonToken(token));
             Ok(())
         })
@@ -276,12 +241,11 @@ mod tests {
         assert!(guard.should_intercept(t0 + Duration::from_millis(200)));
     }
 
-    #[cfg(unix)]
     #[test]
     fn stop_daemon_embutido_envia_sinal_e_aguarda_termino() {
         let (stop, mut stopped) = tokio::sync::oneshot::channel();
         let (finished, done) = std::sync::mpsc::channel();
-        let daemon = OwnDaemon::Embedded { stop, done, wait: Duration::from_secs(1) };
+        let daemon = OwnDaemon { stop, done, wait: Duration::from_secs(1) };
 
         let handle = std::thread::spawn(move || daemon.stop());
         // Aguarda o sinal de desligar chegar e sinaliza término limpo.
@@ -292,7 +256,6 @@ mod tests {
         handle.join().unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn stop_daemon_embutido_nao_trava_quando_ja_encerrou_ou_da_timeout() {
         // Caso 1: `serve` já terminou (receiver descartado) — retorna imediatamente.
@@ -300,14 +263,14 @@ mod tests {
         drop(stopped);
         let (_finished, done) = std::sync::mpsc::channel();
         let start = Instant::now();
-        OwnDaemon::Embedded { stop, done, wait: Duration::from_secs(5) }.stop();
+        OwnDaemon { stop, done, wait: Duration::from_secs(5) }.stop();
         assert!(start.elapsed() < Duration::from_secs(1));
 
         // Caso 2: `serve` recebe o sinal mas não termina dentro do prazo — respeita o timeout.
         let (stop, _stopped) = tokio::sync::oneshot::channel();
         let (_finished, done) = std::sync::mpsc::channel();
         let start = Instant::now();
-        OwnDaemon::Embedded { stop, done, wait: Duration::from_millis(50) }.stop();
+        OwnDaemon { stop, done, wait: Duration::from_millis(50) }.stop();
         assert!(start.elapsed() >= Duration::from_millis(40));
         assert!(start.elapsed() < Duration::from_secs(1));
     }

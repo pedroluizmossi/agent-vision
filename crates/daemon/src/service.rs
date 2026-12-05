@@ -20,8 +20,11 @@
 //!   (marcas dos perfis de linguagem, sem ANSI, linhas partidas juntadas). A porta achada fica no
 //!   estado (`port`) enquanto há processo e cada mudança avisa o barramento. Os terminais comuns não
 //!   têm observador.
-//! - **Comando:** `$SHELL -lc "<comando>"` ([`terminal::shell_program`]), para carregar PATH, sdkman
-//!   etc.
+//! - **Comando:** texto do shell do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e
+//!   `pwsh`, `powershell` ou `cmd` no Windows), rodado como esse shell roda um comando carregando o perfil
+//!   (PATH, sdkman, fnm...): `<shell> -lc "<comando>"` (POSIX, sempre no Unix) ou
+//!   `<powershell> -NoLogo -EncodedCommand <base64>` (PowerShell). O cmd só tem linha crua
+//!   (`cmd /s /c "<comando>"`), que o `portable-pty` não monta: vai pelo [`WINDOWS_RUNNER`].
 //! - **Preparação** (`prepare`, o "Before launch" do IntelliJ): quando há e precisa rodar (a cada
 //!   start com `every_start`; sem ele, enquanto não houver uma preparação bem-sucedida do mesmo comando
 //!   e pasta desde que o daemon subiu), o processo do PTY é `/bin/sh -c` [`PREPARE_SCRIPT`]: um roteiro
@@ -37,12 +40,26 @@
 //!   durante a preparação para o serviço inteiro. `prepare` (rota própria) roda só a preparação e
 //!   termina em `exited` com o código dela. Ambiente: o do daemon, mais `TERM`/`COLORTERM`, mais o `env_file` e por cima o `env` da
 //!   configuração. Como o shell é de login, o perfil do usuário ainda pode sobrescrever uma variável.
+//!   Com um shell POSIX no Windows (o `bash` do Git em `AV_SHELL`), o roteiro roda no próprio shell, sem
+//!   `/bin/sh`.
+//! - **Windows com PowerShell e preparação, ou com o cmd:** o processo do PTY é o PowerShell com o
+//!   [`WINDOWS_RUNNER`], um roteiro **fixo** (vai por `-EncodedCommand`). Os dados (o shell, a linha de
+//!   argumentos crua de cada passo, as pastas e o código da marca) chegam em JSON na variável [`RUN_ENV`],
+//!   que o roteiro apaga antes de abrir os passos; nada do usuário vira texto do roteiro. Ele abre cada passo
+//!   como processo filho no mesmo console (o PTY), espera, e faz o que o roteiro POSIX faz: sai com o código
+//!   da preparação que falhou, escreve a mesma marca [`PREPARED_MARK`] e roda o principal, saindo com o
+//!   código dele. Sem `exec` no Windows, o roteiro fica vivo como pai do principal; parar alcança os dois
+//!   (Ctrl+C no console e, depois do prazo, o Job Object).
 //! - **Pastas:** `cwd` e `env_file` são resolvidos dentro da pasta do projeto, canonicalizados
 //!   (seguindo links) e recusados se escaparem dela.
-//! - **Parada pelo grupo de processos.** O `portable-pty` chama `setsid` no filho, então o PID do shell é
-//!   o do grupo; os filhos dele (a JVM do `mvn spring-boot:run`) ficam no mesmo grupo, já que o shell não
-//!   é interativo e não cria grupos por job. `stop` manda `SIGTERM` ao grupo e, se ainda houver processo
-//!   depois de `AV_SERVICE_STOP_SECS`, `SIGKILL`. Processo que saiu do grupo de propósito (`setsid`) escapa.
+//! - **Parada pela árvore de processos** (`av_core::process::Tree::adopt`). No Unix, o grupo: o
+//!   `portable-pty` chama `setsid` no filho, então o PID do shell é o do grupo; os filhos dele (a JVM do
+//!   `mvn spring-boot:run`) ficam no mesmo grupo, já que o shell não é interativo e não cria grupos por
+//!   job. `stop` manda `SIGTERM` ao grupo e, se ainda houver processo depois de `AV_SERVICE_STOP_SECS`,
+//!   `SIGKILL`. Processo que saiu do grupo de propósito (`setsid`) escapa. No Windows (ConPTY), o processo
+//!   entra num Job Object logo depois de aberto (o que ele abrir antes disso escapa); o pedido de parada é
+//!   um Ctrl+C escrito no PTY e, depois do prazo, `TerminateJobObject`. Largar a execução (a próxima
+//!   partida a substitui) fecha o job e mata o que sobrou nele.
 //! - **Cada start é um fluxo novo:** o scrollback começa vazio. Um WebSocket da execução anterior recebe
 //!   `exit` quando ela termina; o cliente reconecta para seguir a nova.
 //! - Toda mudança de estado chama `Manager::notify_services_changed` (`ServicesChanged` no barramento).
@@ -55,7 +72,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use av_core::process::Tree;
 use av_core::service_profiles::{self, LogScanner};
+use av_core::shell::{Shell, ShellKind};
 use av_core::{Manager, ServiceConfig, ServicePrepare};
 use chrono::{DateTime, Utc};
 use portable_pty::CommandBuilder;
@@ -87,6 +106,61 @@ exec "$shell" -lc "$main""#;
 
 /// Começo da marca que o roteiro escreve quando a preparação dá certo (seguido do código e de `BEL`).
 pub const PREPARED_MARK: &str = "]777;av-prepared;";
+
+/// Roteiro do Windows (PowerShell, compatível com o 5.1), para o que o shell não roda direto: a preparação
+/// no PowerShell e qualquer comando no cmd (ver as regras no topo). Texto fixo: os dados chegam em JSON na
+/// variável [`RUN_ENV`], que ele apaga antes de abrir os passos. Cada passo é o shell do daemon com a linha
+/// de argumentos crua (`av_core::shell::Shell::command_line`) na pasta dele, no mesmo console (o PTY).
+pub const WINDOWS_RUNNER: &str = r#"$ErrorActionPreference = 'Stop'
+$run = $env:AV_SERVICE_RUN | ConvertFrom-Json
+Remove-Item -LiteralPath Env:AV_SERVICE_RUN
+function Invoke-AvStep($step) {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $run.shell
+    $info.Arguments = $step.line
+    $info.WorkingDirectory = $step.dir
+    $info.UseShellExecute = $false
+    $process = [System.Diagnostics.Process]::Start($info)
+    $process.WaitForExit()
+    return $process.ExitCode
+}
+if ($run.prepare) {
+    $code = Invoke-AvStep $run.prepare
+    if ($code -ne 0) { exit $code }
+    if (-not $run.main) { exit 0 }
+    [Console]::Out.Write([string][char]27 + ']777;av-prepared;' + $run.mark + [char]7)
+    [Console]::Out.Flush()
+}
+exit (Invoke-AvStep $run.main)
+"#;
+
+/// Variável com os dados do [`WINDOWS_RUNNER`].
+pub const RUN_ENV: &str = "AV_SERVICE_RUN";
+
+/// O processo do [`WINDOWS_RUNNER`]: o PowerShell do daemon (com o cmd, o `pwsh`/`powershell` do `PATH`)
+/// com o roteiro fixo, e os passos (o comando da preparação na pasta dela e o principal na do serviço) na
+/// variável [`RUN_ENV`].
+fn windows_runner(shell: &Shell, prepare: Option<(&str, &Path)>, main: Option<&str>, cwd: &Path, mark: &str) -> Result<CommandBuilder, ServiceError> {
+    let powershell = match shell.kind {
+        ShellKind::PowerShell => Some(shell.program.clone()),
+        _ => which::which("pwsh").or_else(|_| which::which("powershell")).ok(),
+    };
+    let Some(powershell) = powershell else {
+        return Err(ServiceError::Invalid("o serviço precisa do PowerShell (pwsh ou powershell) para rodar no Windows com o cmd".into()));
+    };
+    let step = |command: &str, dir: &Path| serde_json::json!({ "line": shell.command_line(command), "dir": dir });
+    let run = serde_json::json!({
+        "shell": shell.program,
+        "prepare": prepare.map(|(command, dir)| step(command, dir)),
+        "main": main.map(|command| step(command, cwd)),
+        "mark": mark,
+    });
+    let mut cmd = CommandBuilder::new(powershell);
+    cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand"]);
+    cmd.arg(av_core::shell::encode_powershell(WINDOWS_RUNNER));
+    cmd.env(RUN_ENV, run.to_string());
+    Ok(cmd)
+}
 
 /// Tamanho inicial do PTY; o cliente ajusta com `resize` pelo WebSocket.
 const COLS: u16 = 160;
@@ -140,6 +214,8 @@ enum Phase {
 /// Uma execução: o processo no PTY e a fase dele.
 struct Run {
     pty: Arc<Pty>,
+    /// A árvore de processos do serviço ([`av_core::process::Tree::adopt`]); sem ela, só o processo do PTY.
+    tree: Option<Tree>,
     started_at: DateTime<Utc>,
     phase: Arc<Mutex<Phase>>,
     port: Arc<Mutex<Option<u16>>>,
@@ -347,24 +423,29 @@ impl Services {
 
         // Código aleatório da marca: a saída do serviço não tem como adivinhá-lo.
         let mark = Uuid::new_v4().simple().to_string();
-        let mut cmd = match (&prepare, &prepare_dir) {
-            (Some(prepare), Some(dir)) => {
-                let mut cmd = CommandBuilder::new("/bin/sh");
+        let shell = Shell::current();
+        let prepare_step = prepare.as_ref().zip(prepare_dir.as_deref());
+        let main = (mode == Mode::Full).then_some(config.input.command.as_str());
+        let mut cmd = match (shell.kind, prepare_step) {
+            (ShellKind::Posix, Some((prepare, dir))) => {
+                // No Windows (o `bash` do Git em `AV_SHELL`) não há `/bin/sh`: o próprio shell roda o roteiro.
+                let mut cmd = CommandBuilder::new(if cfg!(windows) { shell.program.clone() } else { PathBuf::from("/bin/sh") });
                 cmd.arg("-c");
                 cmd.arg(PREPARE_SCRIPT);
                 cmd.arg("sh");
-                cmd.arg(terminal::shell_program());
+                cmd.arg(&shell.program);
                 cmd.arg(dir);
                 cmd.arg(&prepare.command);
                 cmd.arg(&mark);
-                cmd.arg(if mode == Mode::PrepareOnly { "" } else { config.input.command.as_str() });
+                cmd.arg(main.unwrap_or_default());
                 cmd
             }
-            _ => {
-                let mut cmd = CommandBuilder::new(terminal::shell_program());
-                cmd.args(["-lc", &config.input.command]);
+            (ShellKind::PowerShell, None) | (ShellKind::Posix, None) => {
+                let mut cmd = CommandBuilder::new(&shell.program);
+                cmd.args(shell.command_argv(&config.input.command).unwrap_or_default());
                 cmd
             }
+            (_, prepare_step) => windows_runner(shell, prepare_step.map(|(p, dir)| (p.command.as_str(), dir)), main, &cwd, &mark)?,
         };
         cmd.cwd(&cwd);
         cmd.env("TERM", "xterm-256color");
@@ -444,7 +525,10 @@ impl Services {
         let pty = tokio::task::spawn_blocking(move || Pty::spawn_observed(cmd, COLS, ROWS, &label, on_exit, Some(observe)))
             .await
             .map_err(|e| anyhow::anyhow!("falha ao abrir o serviço: {e}"))??;
-        let run = Arc::new(Run { pty, started_at: Utc::now(), phase, port });
+        let tree = pty.pid().and_then(|pid| {
+            Tree::adopt(pid).inspect_err(|e| tracing::warn!("serviço {}: sem a árvore de processos ({e}); parar alcança só o processo do PTY", config.id)).ok()
+        });
+        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), phase, port });
         self.inner.runs.lock().unwrap().insert(config.id, run.clone());
         let state = run.state();
 
@@ -477,7 +561,6 @@ impl Services {
 
     async fn stop_locked(&self, id: Uuid) -> bool {
         let Some(run) = self.run(id) else { return true };
-        let pid = run.pty.pid();
         {
             let mut phase = run.phase.lock().unwrap();
             if matches!(*phase, Phase::Stopped(_) | Phase::Exited(_)) {
@@ -486,19 +569,19 @@ impl Services {
             *phase = Phase::Stopping;
         }
         self.inner.manager.notify_services_changed();
-        terminate(&run.pty, pid, false);
+        terminate(&run, false);
         let deadline = tokio::time::Instant::now() + self.inner.stop_timeout;
-        while !(run.finished() && !group_alive(pid)) {
+        while !(run.finished() && !group_alive(&run)) {
             if tokio::time::Instant::now() >= deadline {
-                tracing::warn!("serviço {id} não parou com SIGTERM; mandando SIGKILL");
-                terminate(&run.pty, pid, true);
+                tracing::warn!("serviço {id} não parou com o pedido de parada; encerrando à força");
+                terminate(&run, true);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        // Depois do SIGKILL, espera o fim do grupo e o leitor esvaziar.
+        // Depois de forçar, espera o fim da árvore e o leitor esvaziar.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while !(run.finished() && !group_alive(pid)) {
+        while !(run.finished() && !group_alive(&run)) {
             if tokio::time::Instant::now() >= deadline {
                 return false;
             }
@@ -609,52 +692,36 @@ async fn probe(client: &reqwest::Client, raw: &str) -> bool {
     }
 }
 
-/// Sinaliza o grupo de processos do serviço (`SIGTERM`, ou `SIGKILL` com `force`).
-#[cfg(unix)]
-fn terminate(pty: &Pty, pid: Option<u32>, force: bool) {
-    // Nunca 0 nem 1: `kill(0)` e `kill(-1)` atingiriam o próprio daemon ou tudo do usuário.
-    match pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
-        Some(pgid) => {
-            let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
-            // SAFETY: `kill` só lê os argumentos; o grupo negativo é o do filho (setsid).
-            unsafe { libc::kill(-pgid, signal) };
+/// Pede para a árvore do serviço sair ou, com `force`, encerra à força. No Unix, `SIGTERM` (ou `SIGKILL`)
+/// ao grupo; no Windows, um Ctrl+C escrito no PTY (o ConPTY o entrega aos processos do console) ou
+/// `TerminateJobObject`. Sem árvore, só o processo do PTY.
+fn terminate(run: &Run, force: bool) {
+    match &run.tree {
+        Some(tree) if force => tree.kill(),
+        Some(tree) => {
+            if !tree.ask_to_stop() {
+                let _ = run.pty.write(b"\x03");
+            }
         }
-        None => pty.kill(),
+        None => run.pty.kill(),
     }
 }
 
-#[cfg(not(unix))]
-fn terminate(pty: &Pty, _pid: Option<u32>, _force: bool) {
-    pty.kill();
-}
-
-/// Ainda há processo no grupo?
-#[cfg(unix)]
-fn group_alive(pid: Option<u32>) -> bool {
-    match pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
-        // SAFETY: sinal 0 só confere se o grupo existe.
-        Some(pgid) => unsafe { libc::kill(-pgid, 0) == 0 },
-        None => false,
-    }
-}
-
-#[cfg(not(unix))]
-fn group_alive(_pid: Option<u32>) -> bool {
-    false
+/// Ainda há processo na árvore?
+fn group_alive(run: &Run) -> bool {
+    run.tree.as_ref().is_some_and(Tree::alive)
 }
 
 /// `rel` dentro da pasta do projeto, canonicalizado; recusa o que escapa dela (inclusive por link).
 fn inside_project(project_dir: &Path, rel: &str) -> Result<PathBuf, ServiceError> {
-    let root = project_dir
-        .canonicalize()
+    // Sem a forma estendida do Windows (`\\?\`): a pasta vai para o shell, e o cmd não abre nela.
+    let root = av_core::paths::canonicalize(project_dir)
         .map_err(|_| ServiceError::Invalid(format!("a pasta do projeto não existe: {}", project_dir.display())))?;
     let rel = Path::new(rel);
     if rel.is_absolute() {
         return Err(ServiceError::Invalid("o caminho precisa ser relativo ao projeto".into()));
     }
-    let path = root
-        .join(rel)
-        .canonicalize()
+    let path = av_core::paths::canonicalize(root.join(rel))
         .map_err(|_| ServiceError::Invalid(format!("não existe no projeto: {}", rel.display())))?;
     if !path.starts_with(&root) {
         return Err(ServiceError::Invalid(format!("{} fica fora da pasta do projeto", rel.display())));
@@ -732,15 +799,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("projeto");
         std::fs::create_dir_all(project.join("api")).unwrap();
-        let root = project.canonicalize().unwrap();
+        let root = av_core::paths::canonicalize(&project).unwrap();
         assert_eq!(inside_project(&project, "").unwrap(), root);
         assert_eq!(inside_project(&project, "api").unwrap(), root.join("api"));
         assert!(inside_project(&project, "..").is_err());
         assert!(inside_project(&project, "/tmp").is_err());
         assert!(inside_project(&project, "nao-existe").is_err());
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(dir.path(), project.join("fora")).unwrap();
+        if av_fake_cli::symlink(dir.path(), &project.join("fora")) {
             assert!(inside_project(&project, "fora").is_err());
         }
     }

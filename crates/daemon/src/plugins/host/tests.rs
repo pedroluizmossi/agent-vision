@@ -116,15 +116,12 @@ struct Daemon {
 impl Daemon {
     fn new(options: HostOptions) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
+        let root = av_core::paths::canonicalize(tmp.path()).unwrap();
         // Uma CLI falsa que responde e sai: as tarefas vão do começo ao fim.
-        let cli = root.join("claude");
-        std::fs::write(&cli, "#!/bin/sh\nread prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        let cli = av_fake_cli::sh(
+            &root.join("claude"),
+            "read prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'",
+        );
         std::fs::create_dir_all(root.join("projeto")).unwrap();
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, cli)].into()).unwrap();
         manager.add_project(root.join("projeto").to_str().unwrap(), None).unwrap();
@@ -379,12 +376,17 @@ async fn sem_sandbox_fica_bloqueado_e_nada_roda() {
         Availability::Unavailable { reason: "bubblewrap ausente (teste)".into() }
     }
     let d = Daemon::new(HostOptions { timings: fast(), availability: indisponivel, ..HostOptions::default() });
-    let marca = "nunca-roda-sem-sandbox-5";
-    d.install("bloqueado", &manifesto_sh("bloqueado", &format!("echo {marca}; sleep 30")), None);
+    // Um programa que deixaria a marca se rodasse (programa próprio, e não `/bin/sh`: vale também no Windows,
+    // onde os plugins ficam sempre bloqueados).
+    let marca = d.root.join("rodou");
+    let programa = av_fake_cli::sh(&d.root.join("bloqueado"), &format!("touch '{}'; sleep 30", av_fake_cli::sh_path(&marca)));
+    let manifesto = format!("id = \"bloqueado\"\nname = \"bloqueado\"\nversion = \"1\"\napi = 1\ncommand = [{:?}]\n", programa.display().to_string());
+    d.install("bloqueado", &manifesto, None);
     d.enable("bloqueado").await;
     let runtime = d.wait_runtime("bloqueado", 5, |r| matches!(r, Some(Runtime::Blocked(_)))).await;
     assert!(runtime.unwrap().reason().unwrap().contains("bubblewrap ausente (teste)"));
-    assert!(!alive(marca));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!marca.exists(), "o programa do plugin rodou sem sandbox");
     let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
     assert_eq!(list[0]["runtime"], "blocked");
     let (_, system) = d.call(Method::GET, "/api/system", None).await;

@@ -9,7 +9,10 @@
 //!   `/Library/Java/JavaVirtualMachines` (com `Contents/Home`), `~/.sdkman/candidates/java`, `~/.jdks`,
 //!   `~/.asdf/installs/java`, as pastas de `~/.local/share` (cada uma pode guardar JDKs, como
 //!   `~/.local/share/<ferramenta>/temurin-17`) e as de `AV_JDK_DIRS` (lista separada por `:`; cada item
-//!   pode ser um JDK ou uma pasta de JDKs). Nunca um caminho vindo do cliente nem do repositório.
+//!   pode ser um JDK ou uma pasta de JDKs; `;` no Windows). No Windows também as pastas dos instaladores
+//!   em `%ProgramFiles%` (`Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`...), e os executáveis são
+//!   `java.exe` e `javac.exe`; `~` é [`crate::paths::home`]. Nunca um caminho vindo do cliente nem do
+//!   repositório.
 //! - Busca limitada: [`MAX_CHILDREN`] subpastas por lugar, [`MAX_PROBES`] pastas examinadas no total e
 //!   `release` de até [`MAX_RELEASE_BYTES`]. Links são seguidos (os lugares são do sistema ou do
 //!   usuário), e o mesmo JDK achado por dois caminhos conta uma vez.
@@ -27,6 +30,24 @@ pub const MAX_CHILDREN: usize = 64;
 pub const MAX_PROBES: usize = 2000;
 /// Tamanho máximo do arquivo `release`.
 pub const MAX_RELEASE_BYTES: u64 = 64 * 1024;
+/// Extensão dos executáveis (`java.exe` no Windows).
+const EXE: &str = std::env::consts::EXE_SUFFIX;
+
+/// Pastas em que os instaladores do Windows põem os JDKs, dentro de `%ProgramFiles%`: Oracle (`Java`),
+/// Temurin (`Eclipse Adoptium`), Microsoft, Azul (`Zulu`), Amazon Corretto, Liberica (`BellSoft`) e Semeru.
+/// Vazio fora do Windows.
+fn windows_dirs() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let Some(program_files) = std::env::var_os("ProgramFiles").filter(|v| !v.is_empty()).map(PathBuf::from) else {
+        return Vec::new();
+    };
+    ["Java", "Eclipse Adoptium", "Microsoft", "Zulu", "Amazon Corretto", "BellSoft", "Semeru"]
+        .iter()
+        .map(|vendor| program_files.join(vendor))
+        .collect()
+}
 
 /// Um JDK achado.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +85,8 @@ impl JdkLocations {
     pub fn from_env() -> Self {
         let mut dirs: Vec<PathBuf> =
             ["/usr/lib/jvm", "/usr/lib64/jvm", "/Library/Java/JavaVirtualMachines"].iter().map(PathBuf::from).collect();
-        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) {
+        dirs.extend(windows_dirs());
+        if let Some(home) = crate::paths::home() {
             for rel in [".sdkman/candidates/java", ".jdks", ".asdf/installs/java"] {
                 dirs.push(home.join(rel));
             }
@@ -143,12 +165,12 @@ impl JdkLocations {
         }
         let path = self.path.as_ref()?;
         for dir in std::env::split_paths(path) {
-            let java = dir.join("java");
+            let java = dir.join(format!("java{EXE}"));
             if !java.is_file() {
                 continue;
             }
             // `/usr/bin/java` → `/usr/lib/jvm/<jdk>/bin/java`: o JDK é a pasta dois níveis acima.
-            let real = java.canonicalize().ok()?;
+            let real = crate::paths::canonicalize(&java).ok()?;
             return probe(real.parent()?.parent()?);
         }
         None
@@ -161,7 +183,7 @@ fn is_jdk_dir(dir: &Path) -> bool {
 
 /// O JDK da pasta, se ela tiver `release` com `JAVA_VERSION`, `bin/java` e `bin/javac`.
 pub fn probe(home: &Path) -> Option<Jdk> {
-    if !home.join("bin/java").is_file() || !home.join("bin/javac").is_file() {
+    if !home.join(format!("bin/java{EXE}")).is_file() || !home.join(format!("bin/javac{EXE}")).is_file() {
         return None;
     }
     let file = fs::File::open(home.join("release")).ok()?;
@@ -198,8 +220,8 @@ pub(crate) mod tests {
     /// Cria um JDK falso (só os arquivos que a detecção lê).
     pub(crate) fn fake_jdk(home: &Path, version: &str) {
         fs::create_dir_all(home.join("bin")).unwrap();
-        fs::write(home.join("bin/java"), "").unwrap();
-        fs::write(home.join("bin/javac"), "").unwrap();
+        fs::write(home.join(format!("bin/java{EXE}")), "").unwrap();
+        fs::write(home.join(format!("bin/javac{EXE}")), "").unwrap();
         fs::write(home.join("release"), format!("IMPLEMENTOR=\"Teste\"\nJAVA_VERSION=\"{version}\"\n")).unwrap();
     }
 
@@ -222,10 +244,9 @@ pub(crate) mod tests {
         fake_jdk(&jvm.join("jdk-21"), "21.0.1");
         // Um JRE (sem javac) não conta; nem pasta sem `release`.
         fake_jdk(&jvm.join("jre-11"), "11.0.1");
-        fs::remove_file(jvm.join("jre-11/bin/javac")).unwrap();
+        fs::remove_file(jvm.join(format!("jre-11/bin/javac{EXE}"))).unwrap();
         fs::create_dir_all(jvm.join("vazio")).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(jvm.join("jdk-21"), jvm.join("default")).unwrap();
+        av_fake_cli::symlink(&jvm.join("jdk-21"), &jvm.join("default"));
         // Um item de `AV_JDK_DIRS` que já é um JDK.
         let solto = dir.path().join("solto");
         fake_jdk(&solto, "1.8.0_392");
@@ -245,15 +266,13 @@ pub(crate) mod tests {
         fake_jdk(&jdk, "21.0.1");
         let by_home = JdkLocations { java_home: Some(jdk.clone()), ..Default::default() };
         assert_eq!(by_home.current().map(|j| j.major), Some(21));
-        #[cfg(unix)]
-        {
-            let bin = dir.path().join("bin");
-            fs::create_dir_all(&bin).unwrap();
-            std::os::unix::fs::symlink(jdk.join("bin/java"), bin.join("java")).unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        if av_fake_cli::symlink(&jdk.join(format!("bin/java{EXE}")), &bin.join(format!("java{EXE}"))) {
             let by_path = JdkLocations { path: Some(bin.into_os_string()), ..Default::default() };
             assert_eq!(by_path.current().map(|j| j.major), Some(21));
         }
         assert_eq!(JdkLocations::default().current(), None);
-        assert!(split_dirs(std::ffi::OsStr::new("/a::/b")).len() == 2);
+        assert!(split_dirs(&std::env::join_paths(["/a", "", "/b"]).unwrap()).len() == 2);
     }
 }

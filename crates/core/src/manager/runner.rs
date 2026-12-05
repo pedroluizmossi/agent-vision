@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use chrono::Utc;
 use tokio::io::AsyncWriteExt;
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::adapters::{self, ParseState, Turn};
-use crate::process::{CappedLines, Line};
+use crate::process::{CappedLines, Line, Spawned};
 use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason};
 
 use super::Manager;
@@ -509,18 +509,13 @@ impl Runner {
                 self.task.meter = Some(crate::model::SessionMeter { session, cost_usd, tokens });
             }
         }
-        #[cfg(unix)]
-        cmd.process_group(0);
-
         self.emit(match self.turn.deliveries.clone() {
             items if !items.is_empty() => EventKind::Delivery { items },
             _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
         });
-        let mut child = cmd.spawn()?;
-        // Com `process_group(0)`, o id do grupo é o pid da CLI.
-        if let Some(pid) = child.id() {
-            self.mgr.inner.children.lock().unwrap().insert(self.task.id, pid as i32);
-        }
+        // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
+        let mut child = crate::process::spawn_agent(&mut cmd)?;
+        self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
         self.task.started_at = Some(Utc::now());
         self.task.waiting = None;
         self.set_status(TaskStatus::Running);
@@ -901,9 +896,10 @@ impl Runner {
     }
 }
 
-/// SIGTERM no grupo de processos (a CLI costuma ter filhos), SIGKILL após 5s.
-async fn terminate(child: &mut Child) {
-    crate::process::terminate(child, TERMINATE_GRACE).await;
+/// Encerra a árvore da CLI (ela costuma ter filhos): no Unix, SIGTERM no grupo e SIGKILL após 5s; no
+/// Windows, o Job Object na hora.
+async fn terminate(child: &mut Spawned) {
+    child.terminate(TERMINATE_GRACE).await;
 }
 
 #[cfg(test)]

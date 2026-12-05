@@ -50,7 +50,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUIRED: Rust (core, daemon, cli)|App (typecheck, testes, build)|Tauri (shell do app)|Tauri (shell do app, Windows)
+          REQUIRED: Rust (core, daemon, cli)|Rust (core, daemon, cli, Windows)|App (typecheck, testes, build)|Tauri (shell do app)|Tauri (shell do app, Windows)
         run: |
           for _ in $(seq 1 60); do
             gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" > runs.json
@@ -91,7 +91,7 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          # Sem daemon embutido: o app do Windows usa o daemon dentro do WSL2 (ADR 0012).
+          # Com o daemon embutido, como no Linux (ADR 0027).
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -148,10 +148,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Só Linux: no Windows o `av` roda dentro do WSL2, com este mesmo binário.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            bin: av
+            archive: tar.gz
+          # O `av.exe` nativo (ADR 0027), num .zip, o formato que o Windows abre sem ferramenta extra.
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: av.exe
+            archive: zip
     runs-on: ${{ matrix.os }}
+    # O mesmo roteiro nos dois sistemas: no Windows, o bash do Git for Windows que o runner traz.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -169,21 +179,30 @@ jobs:
           VERSION: v${{ needs.prepare.outputs.version }}
         run: |
           name="av-${VERSION}-${{ matrix.target }}"
+          file="$name.${{ matrix.archive }}"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/av" README.md "$name/"
-          tar czf "$name.tar.gz" "$name"
-          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" README.md "$name/"
+          if [ "${{ matrix.archive }}" = zip ]; then
+            # O tar do bash do Git não grava .zip; o PowerShell do runner grava.
+            pwsh -NoProfile -Command "Compress-Archive -Path '$name' -DestinationPath '$file'"
+          else
+            tar czf "$file" "$name"
+          fi
+          # `sha256sum` existe no Ubuntu e no bash do Git (que marca o nome com `*`, leitura binária; o
+          # `sha256sum -c` aceita as duas formas).
+          sha256sum "$file" > "$file.sha256"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
           # No ensaio não há release: o pacote vira artefato do workflow.
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            gh release upload "$GITHUB_REF_NAME" "$name.tar.gz" "$name.tar.gz.sha256" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$file" "$file.sha256" --clobber
           fi
       - name: CLI do ensaio
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ensaio-${{ steps.package.outputs.name }}
-          path: ${{ steps.package.outputs.name }}.tar.gz*
+          path: ${{ steps.package.outputs.file }}*
           if-no-files-found: error
           retention-days: 7
 

@@ -68,9 +68,7 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command.spawn()?;
+    let mut child = av_core::process::spawn_agent(&mut command)?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("sem saída da CLI"))?;
     let write = async {
@@ -123,11 +121,11 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         () = watch_cancel => None,
     };
     let Some(outcome) = outcome else {
-        av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+        child.terminate(Duration::from_secs(2)).await;
         anyhow::bail!("{what} foi cancelado");
     };
     let Ok(outcome) = outcome else {
-        av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+        child.terminate(Duration::from_secs(2)).await;
         anyhow::bail!("{what} passou de {}s", timeout.as_secs());
     };
     let (text, cost_usd, tokens, error) = outcome?;

@@ -69,7 +69,7 @@ impl Manager {
             }
             let project = rule
                 .project
-                .map(|p| p.trim().trim_end_matches('/').to_owned())
+                .map(|p| crate::paths::trim_end(p.trim()).to_owned())
                 .filter(|p| !p.is_empty());
             if prompt_contains.is_none() && project.is_none() && rule.agent.is_none() {
                 return Err(ManagerError::Invalid(format!(
@@ -95,10 +95,7 @@ impl Manager {
         let prompt = fold_text(&spec.prompt);
         for rule in rules {
             let matches = rule.agent.is_none_or(|a| a == spec.agent)
-                && rule.project.as_deref().is_none_or(|root| {
-                    let root = root.trim_end_matches('/');
-                    spec.cwd == root || spec.cwd.starts_with(&format!("{root}/"))
-                })
+                && rule.project.as_deref().is_none_or(|root| crate::paths::is_within(&spec.cwd, root))
                 && rule.prompt_contains.as_deref().is_none_or(|t| prompt.contains(&fold_text(t)));
             if matches && !labels.contains(&rule.label) && labels.len() < crate::model::MAX_LABELS {
                 labels.push(rule.label);

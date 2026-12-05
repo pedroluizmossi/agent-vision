@@ -69,7 +69,7 @@ av daemon [opções] [subcomando]
 
 | Opção | Padrão | Descrição |
 |---|---|---|
-| `--exit-on-eof` | - | Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL terminar junto com ele; um daemon assim recusa `av daemon stop`. |
+| `--exit-on-eof` | - | Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a entrada faz ele terminar junto; um daemon assim recusa `av daemon stop`. |
 
 Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`.
 

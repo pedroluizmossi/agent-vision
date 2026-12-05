@@ -9,7 +9,18 @@
 //!   configuração do usuário (e com ela este servidor), mas as ferramentas da tarefa já chegam pelo
 //!   `agent_vision` do daemon, com o filtro de autonomia. Sem isso, uma tarefa só leitura delegaria outra
 //!   com mais autonomia (ADR 0020). A tarefa é reconhecida pelo `AV_TASK`, que o daemon põe em toda CLI de
-//!   agent (ou pelo `AV_MCP_TOKEN`), neste processo ou em qualquer um acima dele.
+//!   agent (ou pelo `AV_MCP_TOKEN`), neste processo ou, no Linux, em qualquer um acima dele (`/proc`).
+//! - **No Windows, pelo job das tarefas.** Ler o ambiente de outro processo pede memória dele (PEB), e o
+//!   pid do pai pode ser de outro processo quando o pai já saiu. Em vez disso, o daemon abre toda CLI de
+//!   agent suspensa dentro de um Job Object de nome conhecido (`av_core::process::AGENTS_JOB`, sem
+//!   permissão de sair), e o Windows põe nele todo processo que ela abrir, com qualquer ambiente; o
+//!   `av mcp` pergunta `IsProcessInJob` sobre si mesmo. Só estar num job qualquer não serve: o Windows
+//!   Terminal e as IDEs põem os shells em jobs próprios; por isso o nome. Job inexistente: fora de
+//!   tarefa. Erro ao perguntar: conta como dentro (fica vazio).
+//!   O que não cobre: um processo que a tarefa faz nascer fora da árvore dela (pelo Agendador de
+//!   Tarefas, WMI ou outro serviço) e um processo do mesmo usuário que mexa no job; os dois pedem
+//!   intenção, e a mesma CLI já lê o token mestre (ADR 0020). Também conta como dentro um daemon que uma
+//!   tarefa tenha subido (`av` sem daemon no ar), e com ele os terminais dele.
 //! - Pedidos correm em paralelo (um `tools/call` demorado não segura um `ping`); a escrita na saída é
 //!   uma linha inteira por vez.
 //! - Daemon fora do ar: sobe como o resto da CLI; se não der, cada pedido recebe um erro JSON-RPC com o
@@ -26,27 +37,35 @@ use crate::client::Client;
 /// Variáveis que o daemon põe nas CLIs que ele abre para um agent.
 const TASK_MARKS: [&str; 2] = [av_core::adapters::TASK_ENV, av_core::adapters::MCP_TOKEN_ENV];
 
+#[cfg(unix)]
 fn has_mark(env: &[u8]) -> bool {
     env.split(|b| *b == 0).any(|var| TASK_MARKS.iter().any(|name| var.starts_with(format!("{name}=").as_bytes())))
 }
 
 /// O pai e a hora de início de um processo, do `/proc/<pid>/stat`. O nome entre parênteses pode ter
 /// espaços e parênteses: os campos contam a partir do último `)`.
+#[cfg(unix)]
 fn parse_stat(stat: &str) -> Option<(u32, u64)> {
     let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
     Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
 }
 
+#[cfg(unix)]
 fn stat(pid: u32) -> Option<(u32, u64)> {
     parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
-/// Se este processo roda dentro de uma tarefa do daemon. Olha todos os processos acima: uma CLI pode
-/// limpar o ambiente dos servidores MCP ou abri-los por um shell.
+/// Se este processo roda dentro de uma tarefa do daemon. Olha todos os processos acima (no Windows, o job
+/// das tarefas): uma CLI pode limpar o ambiente dos servidores MCP ou abri-los por um shell.
 fn inside_task() -> bool {
     if TASK_MARKS.iter().any(|name| std::env::var_os(name).is_some()) {
         return true;
     }
+    ancestor_in_task()
+}
+
+#[cfg(unix)]
+fn ancestor_in_task() -> bool {
     let mut pid = std::os::unix::process::parent_id();
     while pid > 1 {
         if std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| has_mark(&env)) {
@@ -58,8 +77,30 @@ fn inside_task() -> bool {
     false
 }
 
+/// No Windows, pelo job das tarefas (ver o topo do arquivo). Sem conseguir perguntar, conta como dentro:
+/// o `av mcp` fica vazio, que é o lado seguro.
+#[cfg(windows)]
+fn ancestor_in_task() -> bool {
+    av_core::process::inside_agents_job().unwrap_or_else(|e| {
+        eprintln!("av mcp: não deu para saber se esta sessão é uma tarefa do agent-vision ({e}); as ferramentas ficam desligadas");
+        true
+    })
+}
+
 /// Identifica a sessão pela CLI que abriu este processo (pid, início e boot): reconectar o MCP na mesma
 /// CLI continua a mesma sessão e mantém o alcance sobre o que ela delegou.
+///
+/// No Windows, pid e início do pai (`GetProcessTimes`). O início é uma data absoluta, não uma contagem
+/// desde o boot como no `/proc/<pid>/stat`, então já separa um boot do outro sem o `boot_id`.
+#[cfg(windows)]
+fn session_id() -> String {
+    match av_core::process::parent_process() {
+        Some((parent, start)) => format!("{parent}-{start}"),
+        None => uuid::Uuid::new_v4().to_string(),
+    }
+}
+
+#[cfg(unix)]
 fn session_id() -> String {
     let parent = std::os::unix::process::parent_id();
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
@@ -154,6 +195,7 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn marca_de_tarefa_no_ambiente() {
         assert!(has_mark(b"HOME=/x\0AV_TASK=1\0"));
@@ -161,6 +203,7 @@ mod tests {
         assert!(!has_mark(b"AV_TASKS=1\0X=AV_TASK=1\0"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn processo_com_parenteses_no_nome() {
         let stat = format!("42 (a) b (c) S 7 {}", (0..17).map(|n| n.to_string()).collect::<Vec<_>>().join(" "));

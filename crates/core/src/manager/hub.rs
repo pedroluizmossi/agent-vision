@@ -71,7 +71,7 @@ impl Manager {
 
     /// A sessão, se o projeto da pasta deixa delegar. O mais específico decide, sem herdar do de fora.
     pub fn terminal_caller(&self, session: &str, client: &str, cwd: &str) -> Result<Option<TerminalCaller>> {
-        let Ok(dir) = std::path::Path::new(cwd).canonicalize() else { return Ok(None) };
+        let Ok(dir) = crate::paths::canonicalize(cwd) else { return Ok(None) };
         let cwd = dir.display().to_string();
         let Some(Project { id: project, .. }) = self.project_for_dir(&cwd)? else { return Ok(None) };
         let Some(ceiling) = self.terminal_delegation()?.get(&project).copied().flatten() else { return Ok(None) };

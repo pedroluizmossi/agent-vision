@@ -6,7 +6,6 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use av_core::manager::{Limits, Manager};
@@ -32,14 +31,17 @@ impl Scene {
     }
 
     pub fn open(dir: &tempfile::TempDir, limits: Limits) -> Manager {
-        Self::write_cli(dir);
-        let bins = HashMap::from([(AgentKind::ClaudeCode, dir.path().join("cli"))]);
+        let bins = HashMap::from([(AgentKind::ClaudeCode, Self::write_cli(dir))]);
         Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap()
     }
 
-    pub fn write_cli(dir: &tempfile::TempDir) {
-        let body = r#"#!/bin/sh
-ctl="CTL"
+    /// O caminho da CLI falsa (o `.exe` no Windows): renomeá-lo a faz faltar.
+    pub fn cli(&self) -> std::path::PathBuf {
+        av_fake_cli::program(&self.dir.path().join("cli"))
+    }
+
+    pub fn write_cli(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        let body = r#"ctl="CTL"
 prompt=$(cat)
 printf '%s\n====\n' "$prompt" >> "$ctl/prompts"
 case "$prompt" in "["*) name=aviso ;; *) name=${prompt%% *} ;; esac
@@ -49,14 +51,8 @@ while [ ! -f "$ctl/go-$name" ]; do sleep 0.01; done
 [ -f "$ctl/falha-$name" ] && exit 3
 result="feito: $name"
 [ -f "$ctl/pergunta-$name" ] && result="Pergunta: qual porta usar em $name?"
-echo '{"type":"result","subtype":"success","is_error":false,"result":"'"$result"'","total_cost_usd":1.0}'
-"#;
-        // Grava e renomeia: escrever por cima de um executável em uso daria "text file busy".
-        let path = dir.path().join("cli");
-        let temp = dir.path().join(format!("cli-{}", Uuid::new_v4()));
-        std::fs::write(&temp, body.replace("CTL", &dir.path().display().to_string())).unwrap();
-        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::rename(temp, path).unwrap();
+echo '{"type":"result","subtype":"success","is_error":false,"result":"'"$result"'","total_cost_usd":1.0}'"#;
+        av_fake_cli::sh(&dir.path().join("cli"), &body.replace("CTL", &av_fake_cli::sh_path(dir.path())))
     }
 
     pub fn mark(&self, name: &str) {
