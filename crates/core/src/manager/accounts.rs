@@ -75,6 +75,9 @@ impl Manager {
             .filter(|(agent, _)| *agent == AgentKind::ClaudeCode)
             .filter_map(|(_, account)| account.clone())
             .collect();
+        let default_ttl = |name: &String| {
+            if subscribed.contains(name) { crate::model::CacheTtl::OneHour } else { crate::model::CacheTtl::FiveMinutes }
+        };
         let accounts = folders
             .iter()
             .enumerate()
@@ -93,11 +96,8 @@ impl Manager {
                     },
                     limits_at,
                     cache_ttl: ttls.get(&name).copied(),
-                    cache_ttl_effective: ttls.get(&name).copied().unwrap_or(if subscribed.contains(&name) {
-                        crate::model::CacheTtl::OneHour
-                    } else {
-                        crate::model::CacheTtl::FiveMinutes
-                    }),
+                    cache_ttl_effective: ttls.get(&name).copied().unwrap_or(default_ttl(&name)),
+                    cache_ttl_default: default_ttl(&name),
                     name,
                 }
             })

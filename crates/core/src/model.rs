@@ -2209,6 +2209,9 @@ pub struct ClaudeAccount {
     /// pelos limites do plano que a conta já registrou), 5 min senão (chave de API). É o que o app usa para avisar
     /// que trocar de modelo relê a conversa sem cache.
     pub cache_ttl_effective: CacheTtl,
+    /// O que o Claude Code usaria sem escolha, haja escolha ou não: 1 h numa assinatura, 5 min senão. É o rótulo da
+    /// opção "padrão do Claude Code" nas Configurações.
+    pub cache_ttl_default: CacheTtl,
 }
 
 /// Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por

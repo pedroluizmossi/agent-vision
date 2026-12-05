@@ -192,6 +192,32 @@ test("pedido sem decisão numa tarefa que já parou não oferece botões", async
   expect(screen.queryByRole("button", { name: "Permitir uma vez" })).toBeNull();
 });
 
+test("pedido sem decisão de um turno anterior não volta a ser respondível no turno seguinte", async () => {
+  setup({ ...base, waiting: null }, [
+    ...opened,
+    { task_id: base.id, seq: 4, ts, type: "user_message", text: "e agora?" } as TaskEvent,
+    { task_id: base.id, seq: 5, ts, type: "message", text: "Continuando." } as TaskEvent,
+  ]);
+  renderAt(`/tasks/${base.id}`);
+  expect(await screen.findByText("Pedido de Bash sem resposta registrada")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Permitir uma vez" })).toBeNull();
+});
+
+test("o cartão manda uma resposta só: os botões travam enquanto ela está pendente", async () => {
+  let resolve: () => void = () => {};
+  const answer = vi.spyOn(api, "answerPermission").mockImplementation(() => new Promise<void>((r) => { resolve = r; }));
+  renderAt(`/tasks/${base.id}`);
+  const region = await card();
+  fireEvent.click(region.getByRole("button", { name: "Permitir uma vez" }));
+  fireEvent.click(region.getByRole("button", { name: "Negar" }));
+  await waitFor(() => expect((region.getByRole("button", { name: "Negar" }) as HTMLButtonElement).disabled).toBe(true));
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(answer).toHaveBeenCalledWith(base.id, "r1", { decision: "allow" });
+  await act(async () => resolve());
+  expect(await region.findByText("Resposta enviada; esperando o agent receber.")).toBeTruthy();
+  expect(region.queryByText(/talvez em outra janela/)).toBeNull();
+});
+
 test("o turno aberto pela CLI e o aviso do daemon aparecem na conversa", async () => {
   setup({ ...base, waiting: null }, [
     { type: "user_message", text: "suba o servidor" },

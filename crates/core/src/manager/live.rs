@@ -759,6 +759,22 @@ struct Actor {
     idle_since: Instant,
 }
 
+/// Um pedido que chegou ao dono do processo depois de ele sair do laço: a resposta é que o processo está fechando.
+/// Turno que ia se prender recebe `None` (o `ack` cai), e o resto não tem quem espere.
+fn refuse_closing(cmd: Cmd) {
+    match cmd {
+        Cmd::Answer(request_id, _, reply) => {
+            let _ = reply.send(Err(ManagerError::PermissionNotOpen(format!(
+                "o processo da tarefa está fechando; o pedido de permissão {request_id} não está mais aberto"
+            ))));
+        }
+        Cmd::Control(_, Some(reply)) => {
+            let _ = reply.send(Err("o processo está fechando".into()));
+        }
+        Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
+    }
+}
+
 /// O resultado de `Manager::open_cli_turn`, quando há um pedido aberto.
 async fn opened(slot: &mut Option<oneshot::Receiver<bool>>) -> bool {
     match slot {
@@ -838,6 +854,12 @@ impl Actor {
                 }
             }
         };
+        // Fora do laço ninguém mais lê os pedidos: o canal fecha (quem mandar agora recebe a recusa na hora) e o que já
+        // estava na fila é respondido aqui, em vez de esperar o prazo de quem pediu.
+        self.cmds.close();
+        while let Ok(cmd) = self.cmds.try_recv() {
+            refuse_closing(cmd);
+        }
         self.close(why, out, err).await;
     }
 
@@ -936,7 +958,8 @@ impl Actor {
             let id = open.request.request_id;
             tracing::info!(task = %self.id, request = %id, "pedido de permissão sem resposta no prazo; negado");
             self.write(&session::deny(&id, NO_ANSWER)).await;
-            self.decide(id, false, PermissionBy::Timeout, Some(NO_ANSWER.to_owned()), None);
+            // O texto é para o modelo; no log, o `by` diz o motivo e o app traduz.
+            self.decide(id, false, PermissionBy::Timeout, None, None);
         }
     }
 
@@ -1196,6 +1219,45 @@ mod tests {
   printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "$rid"
   case "$line" in *end_session*) exit 0 ;; esac
 done"#;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn resposta_com_o_processo_fechando_e_recusada_na_hora() {
+        let dir = tempfile::tempdir().unwrap();
+        let closing = dir.path().join("fechando");
+        // Responde os controles; no `end_session` marca que o dono entrou no fechamento e demora a sair.
+        let script = format!(
+            "{}\n",
+            CONTROLS_ONLY.replace(
+                "case \"$line\" in *end_session*) exit 0 ;; esac",
+                &format!("case \"$line\" in *end_session*) touch '{}'; sleep 3; exit 0 ;; esac", av_fake_cli::sh_path(&closing)),
+            )
+        );
+        let cli = av_fake_cli::sh(&dir.path().join("claude"), &script);
+        let limits = super::super::Limits { live_sessions: 1, ..Default::default() };
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), limits).unwrap();
+        let id = task(&mgr);
+        assert!(matches!(mgr.live_reserve(), Reserve::Open));
+        let inv = Invocation { program: cli.clone(), args: Vec::new(), stdin: String::new(), env: Vec::new() };
+        let mut cmd = Command::new(&cli);
+        cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+        let (handle, rx, claim) = mgr.live_open(id, cmd, inv).await.unwrap();
+        handle.detach(rx, claim);
+        // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
+        handle.close(Close::Excess);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !closing.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("o dono não chegou ao fechamento");
+        let asked = std::time::Instant::now();
+        let err = mgr.answer_permission(id, "pedido-1", PermissionAnswer { allow: true, ..Default::default() }).await.unwrap_err();
+        assert_eq!(err.code(), "permission_not_open");
+        assert!(asked.elapsed() < Duration::from_secs(2), "esperou {:?} pelo dono que já fechava", asked.elapsed());
+        mgr.live_retire(id, None);
+        handle.closed().await;
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fim_atrasado_de_um_turno_nao_solta_o_processo_do_turno_seguinte() {

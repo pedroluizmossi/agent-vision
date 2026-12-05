@@ -133,7 +133,8 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
               turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
               agentLink={agentLink}
               // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
-              answerTask={running && taskId && hasOpenPermission(m) ? taskId : undefined}
+              // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
+              answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
               docked={permissionDock}
               result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
             />
