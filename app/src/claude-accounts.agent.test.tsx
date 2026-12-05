@@ -13,8 +13,8 @@ afterEach(() => {
 const detected: ClaudeAccounts = {
   automatic: true,
   accounts: [
-    { name: "claude", path: "/home/u/.claude", primary: true, detected: true, has_sessions: true, statusline: "other" },
-    { name: "claude-work", path: "/home/u/.claude-work", primary: false, detected: true, has_sessions: true, statusline: "none" },
+    { name: "claude", path: "/home/u/.claude", primary: true, detected: true, has_sessions: true, statusline: "other", cache_ttl_effective: "5m" },
+    { name: "claude-work", path: "/home/u/.claude-work", primary: false, detected: true, has_sessions: true, statusline: "none", cache_ttl_effective: "5m" },
   ],
 };
 

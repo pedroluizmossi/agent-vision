@@ -71,7 +71,12 @@ O que cada parte mostra:
   Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**
   da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
   modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
-  destacado.
+  destacado. No Claude Code, trocar de modelo pouco depois de uma resposta pergunta antes: a conversa ainda está no
+  cache do modelo atual, e a próxima resposta do outro relê tudo sem ele, mais lenta e mais cara. **Trocar de
+  modelo** segue; **Manter o modelo** desiste. Passado o [prazo do cache](contas.md#prazo-do-cache-de-prompt) da conta
+  (5 minutos ou 1 hora), troca sem perguntar. Trocar só o esforço nunca pergunta.
+- No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code)
+  dela, para a resposta não esperar a CLI subir. Não chama o modelo nem muda a tarefa, e uma falha não aparece.
 - Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
   a CLI informa o tamanho da janela. Com o agent parado, a autonomia é um menu que vale da próxima mensagem em
   diante; a **total** aparece em destaque, com o aviso. Numa subtarefa, ela não passa da de quem a delegou.

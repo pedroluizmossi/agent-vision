@@ -11,6 +11,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcile};
+use crate::adapters::claude;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
 use crate::model::{Autonomy, BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
@@ -51,6 +52,8 @@ struct Runner {
     cli_turn: bool,
     /// O turno rodou num processo vivo: o token do MCP é do processo e não cai com o turno.
     keeps_token: bool,
+    /// O prazo do cache de prompt da conta (ADR 0028), lido no começo do turno: vai no ambiente de toda invocação.
+    cache_ttl: Option<crate::model::CacheTtl>,
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -273,6 +276,7 @@ impl Manager {
             unconfirmed: !start.deliveries.is_empty(),
             cli_turn,
             keeps_token: false,
+            cache_ttl: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -441,14 +445,18 @@ impl Runner {
                     if self.forced() {
                         break;
                     }
+                    // O cancelamento vem antes da vaga: parar uma árvore cancela a que roda e as da fila juntas, e a
+                    // vaga que a primeira solta não pode abrir a que já foi cancelada (o `select!` sem ordem escolhia
+                    // ao acaso quando as duas chegavam juntas).
                     tokio::select! {
-                        _ = ticket.acquire(limit) => break,
-                        _ = &mut forced => {}
+                        biased;
                         _ = &mut *cancel => {
                             drop(ticket);
                             self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila de subtarefas".into()));
                             return None;
                         }
+                        _ = ticket.acquire(limit) => break,
+                        _ = &mut forced => {}
                     }
                 }
             }
@@ -466,7 +474,13 @@ impl Runner {
             Some(slot) if slot.available_permits() == 0 => {
                 self.set_waiting(Some(WaitReason::Slot));
                 loop {
+                    // Como na fila de subtarefas: o cancelamento vem antes da vaga.
                     tokio::select! {
+                        biased;
+                        _ = &mut *cancel => {
+                            self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila".into()));
+                            return None;
+                        }
                         permit = slot.clone().acquire_owned() => break permit.ok(),
                         // Mandada começar já: roda fora da fila, sem vaga.
                         _ = self.mgr.inner.force_wake.notified() => {
@@ -474,19 +488,16 @@ impl Runner {
                                 break None;
                             }
                         }
-                        _ = &mut *cancel => {
-                            self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila".into()));
-                            return None;
-                        }
                     }
                 }
             }
             Some(slot) => tokio::select! {
-                permit = slot.acquire_owned() => permit.ok(),
+                biased;
                 _ = &mut *cancel => {
                     self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila".into()));
                     return None;
                 }
+                permit = slot.acquire_owned() => permit.ok(),
             },
             None => None,
         };
@@ -645,6 +656,7 @@ impl Runner {
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
+        self.cache_ttl = off_runtime(|| self.mgr.cache_ttl_for(&spec));
         if let Some(session) = self.turn.resume.clone() {
             let home = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a));
             self.turn.code_mode = off_runtime(|| self.mgr.session_code_mode(spec.agent, &session, home.as_deref()));
@@ -700,7 +712,7 @@ impl Runner {
             tracing::warn!(task = %self.task.id, "{text}");
             self.emit(EventKind::Notice { text });
         }
-        let inv = adapters::build_invocation(&spec, program, &self.turn);
+        let inv = claude::with_cache_ttl(adapters::build_invocation(&spec, program, &self.turn), self.cache_ttl);
         let mut cmd = self.mgr.agent_command(&spec, &inv);
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
@@ -854,6 +866,9 @@ impl Runner {
         // O processo segue vivo para a próxima mensagem, com o que ele escreveu depois do fim e este turno não leu;
         // se caiu ou foi encerrado, nada acontece.
         handle.detach(rx, claim);
+        // Ocioso já, e não só quando o dono do processo tratar o `Detach`: quando a tarefa assentar, o processo dela
+        // pode sair pelo teto. O número impede que isto solte um turno seguinte.
+        self.mgr.live_release(id, handle.serial(), claim);
         Live::Done(outcome)
     }
 
@@ -862,7 +877,7 @@ impl Runner {
     async fn live_session(&mut self, spec: &TaskSpec, program: &Path) -> std::result::Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), Option<String>> {
         let id = self.task.id;
         if let Some((handle, claim)) = self.mgr.live_claim(id) {
-            let next = session::invocation(spec, program.to_path_buf(), &self.turn);
+            let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
             // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
             if let Reconcile::Keep(controls) = session::reconcile(&handle.current(), &next)
                 && let Some(rx) = handle.attach().await
@@ -903,7 +918,7 @@ impl Runner {
         if let Some(o) = &mut self.turn.orchestration {
             o.token = self.mgr.issue_task_token(id);
         }
-        let inv = session::invocation(spec, program.to_path_buf(), &self.turn);
+        let inv = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
         let cmd = self.mgr.agent_command(spec, &inv);
         self.mgr.live_open(id, cmd, inv).await.map_err(|reason| {
             Some(format!("a sessão viva do Claude Code não abriu ({reason}); este turno rodou no modo por turno"))
@@ -1196,9 +1211,10 @@ impl Runner {
         }
         let current = handle.current();
         let base = self.turn.clone();
+        let ttl = self.cache_ttl;
         let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), ..base.clone() };
         let fits = |item: &QueuedMessage| {
-            let next = session::invocation(spec, program.to_path_buf(), &turn_of(item));
+            let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &turn_of(item)), ttl);
             matches!(session::reconcile(&current, &next), Reconcile::Keep(c) if c.is_empty())
         };
         let uuid = Uuid::new_v4().to_string();
