@@ -39,7 +39,7 @@ const accounts = (ttl: "5m" | "1h", chosen?: "5m" | "1h"): ClaudeAccounts => ({
   automatic: true,
   accounts: [
     { name: "claude", path: "/home/u/.claude", primary: true, detected: true, has_sessions: true, statusline: "none",
-      cache_ttl_effective: ttl, ...(chosen ? { cache_ttl: chosen } : {}) },
+      cache_ttl_effective: ttl, cache_ttl_default: ttl, ...(chosen ? { cache_ttl: chosen } : {}) },
   ],
 });
 
@@ -189,4 +189,15 @@ test("contas: a recusa do daemon aparece na conta", async () => {
   const control = within(await screen.findByRole("radiogroup", { name: "Prazo do cache de prompt de claude" }));
   fireEvent.click(control.getByRole("radio", { name: "1 hora" }));
   expect((await screen.findByRole("alert")).textContent).toBe("conta desconhecida");
+});
+
+test("contas: o padrão mostra o prazo do Claude Code sem escolha, não o escolhido", async () => {
+  applyLanguage("pt-BR");
+  const [primary] = accounts("1h", "1h").accounts;
+  vi.spyOn(api, "claudeAccounts").mockResolvedValue({ automatic: true, accounts: [{ ...primary!, cache_ttl_default: "5m" }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ClaudeAccountsSettings /></QueryClientProvider>);
+  const control = within(await screen.findByRole("radiogroup", { name: "Prazo do cache de prompt de claude" }));
+  expect(control.getByRole("radio", { name: "1 hora" }).getAttribute("aria-checked")).toBe("true");
+  expect(control.getByRole("radio", { name: "Padrão do Claude Code (5 minutos)" }).getAttribute("aria-checked")).toBe("false");
 });

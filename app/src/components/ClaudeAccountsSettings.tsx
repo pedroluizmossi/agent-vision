@@ -224,7 +224,7 @@ function CacheTtlControl({ account }: { account: ClaudeAccount }) {
         >
           <SegmentedControlIndicator />
           <SegmentedControlItem value="default">
-            {t("claudeAccounts.cacheTtl.default", { ttl: ttlName(account.cache_ttl_effective) })}
+            {t("claudeAccounts.cacheTtl.default", { ttl: ttlName(account.cache_ttl_default) })}
           </SegmentedControlItem>
           <SegmentedControlItem value="5m">{ttlName("5m")}</SegmentedControlItem>
           <SegmentedControlItem value="1h">{ttlName("1h")}</SegmentedControlItem>

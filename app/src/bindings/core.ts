@@ -292,7 +292,12 @@ cache_ttl?: CacheTtl,
  * pelos limites do plano que a conta já registrou), 5 min senão (chave de API). É o que o app usa para avisar
  * que trocar de modelo relê a conversa sem cache.
  */
-cache_ttl_effective: CacheTtl, };
+cache_ttl_effective: CacheTtl, 
+/**
+ * O que o Claude Code usaria sem escolha, haja escolha ou não: 1 h numa assinatura, 5 min senão. É o rótulo da
+ * opção "padrão do Claude Code" nas Configurações.
+ */
+cache_ttl_default: CacheTtl, };
 
 /**
  * Contas do Claude Code em uso (`GET /api/accounts/claude`).

@@ -765,7 +765,13 @@ async fn pedido_sem_resposta_no_prazo_e_negado() {
     let (rid, _) = s.asked(id).await;
     assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
     assert_eq!(s.decisions(id), [(rid.clone(), false, PermissionBy::Timeout)]);
+    // A CLI recebe o motivo em texto; a decisão no log não leva `message`: o `by` diz, e o app traduz.
     assert!(s.answers(&rid)[0].contains("sem resposta do usuário"), "{:?}", s.answers(&rid));
+    let message = s.events(id).into_iter().find_map(|e| match e {
+        EventKind::PermissionDecision { message, .. } => Some(message),
+        _ => None,
+    });
+    assert_eq!(message, Some(None));
     assert_eq!(s.mgr.answer_permission(id, &rid, allow()).await.unwrap_err().code(), "permission_not_open");
 }
 
@@ -938,9 +944,10 @@ async fn prazo_do_cache_da_conta_vai_no_ambiente_e_trocar_reabre() {
     let account = with_account(&s);
     // Sem escolha: o daemon não mexe, e o prazo em vigor é o padrão do CLI (5 min sem limites de plano registrados).
     let listed = s.mgr.claude_accounts().accounts[0].clone();
-    assert_eq!((listed.cache_ttl, listed.cache_ttl_effective), (None, FiveMinutes));
+    assert_eq!((listed.cache_ttl, listed.cache_ttl_effective, listed.cache_ttl_default), (None, FiveMinutes, FiveMinutes));
     let listed = s.mgr.set_claude_cache_ttl(&account, Some(OneHour)).unwrap().accounts[0].clone();
-    assert_eq!((listed.cache_ttl, listed.cache_ttl_effective), (Some(OneHour), OneHour));
+    // O padrão do CLI continua o mesmo com a escolha: é o rótulo da opção de não mexer.
+    assert_eq!((listed.cache_ttl, listed.cache_ttl_effective, listed.cache_ttl_default), (Some(OneHour), OneHour, FiveMinutes));
     assert!(s.mgr.set_claude_cache_ttl("nao-existe", Some(OneHour)).is_err());
 
     // A tarefa sem conta usa a da pasta principal.

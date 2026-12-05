@@ -6,7 +6,7 @@ const now = Date.parse("2026-12-05T12:00:00Z");
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 
 const account = (name: string, primary: boolean, ttl: "5m" | "1h"): ClaudeAccount => ({
-  name, path: `/home/u/.${name}`, primary, detected: true, has_sessions: true, statusline: "none", cache_ttl_effective: ttl,
+  name, path: `/home/u/.${name}`, primary, detected: true, has_sessions: true, statusline: "none", cache_ttl_effective: ttl, cache_ttl_default: ttl,
 });
 
 test("o prazo é o da conta da tarefa ou, sem conta, o da principal", () => {

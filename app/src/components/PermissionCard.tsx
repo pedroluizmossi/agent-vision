@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ShieldCheckIcon, ShieldOffIcon, ShieldQuestionIcon, ShieldXIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -92,15 +92,21 @@ function PermissionCard({ entry, taskId }: { entry: PermissionEntry; taskId: str
   const offered = offeredSuggestions(entry.suggestions);
   const deadline = permissionTimeoutSecs ? new Date(Date.parse(entry.ts) + permissionTimeoutSecs * 1000) : null;
   const reason = message.trim();
-  const closed = state !== "open";
+  const closed = state !== "open" || answer.isPending;
+  // Uma resposta por vez: o `isPending` só chega no próximo render, e dois cliques seguidos mandariam duas.
+  const busy = useRef(false);
 
   const send = (body: PermissionAnswer) => {
+    if (busy.current) return;
+    busy.current = true;
     setError(null);
     return answer
       .mutateAsync({ id: taskId, requestId: entry.requestId, answer: body })
       .then(() => setState("sent"))
       .catch((e: unknown) => {
-        if (e instanceof ApiError && e.code === "permission_not_open") setState("taken");
+        busy.current = false;
+        // Um 409 depois da resposta desta janela não vira "outra janela respondeu".
+        if (e instanceof ApiError && e.code === "permission_not_open") setState((s) => (s === "sent" ? s : "taken"));
         else setError(e instanceof Error ? e.message : String(e));
       });
   };
