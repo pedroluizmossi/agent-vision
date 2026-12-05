@@ -96,6 +96,8 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
     };
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
+        // `linux` ou `windows`: o app só traduz caminho do Windows para o WSL quando o daemon é do Linux.
+        "os": std::env::consts::OS,
         "addr": s.system.addr.to_string(),
         "pid": std::process::id(),
         // `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido.

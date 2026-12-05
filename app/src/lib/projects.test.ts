@@ -17,3 +17,8 @@ test("caminho do Linux e compartilhamento de rede passam como estão", () => {
   expect(daemonPath("/home/eu/app")).toBe("/home/eu/app");
   expect(daemonPath("\\\\servidor\\pasta")).toBe("\\\\servidor\\pasta");
 });
+
+test("com o daemon nativo do Windows o caminho passa como está", () => {
+  expect(daemonPath("C:\\Users\\eu\\Projetos", "windows")).toBe("C:\\Users\\eu\\Projetos");
+  expect(daemonPath("C:\\Users\\eu\\Projetos", "linux")).toBe("/mnt/c/Users/eu/Projetos");
+});

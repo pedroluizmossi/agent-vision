@@ -411,6 +411,8 @@ function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
 /** Como o daemon está rodando (`GET /system`). */
 export interface SystemInfo {
   version: string;
+  /** Sistema do daemon (`std::env::consts::OS`): `linux` ou `windows`. */
+  os?: string;
   addr: string;
   pid: number;
   /** `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido. */
