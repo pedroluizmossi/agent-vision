@@ -28,3 +28,14 @@ export function askBlock(context: {
   if (context.liveSessions === 0) return "live_off";
   return null;
 }
+
+/**
+ * O próximo modo do atalho do campo (como o Shift+Tab do Claude Code): Pode editar → Perguntar → Só leitura → Pode
+ * editar. Total nunca entra no ciclo (ele tem aviso próprio no menu), e sai dele para Pode editar. Sem `askAllowed`,
+ * Perguntar fica de fora.
+ */
+export function nextMode(current: Autonomy, askAllowed: boolean): Autonomy {
+  const cycle: Autonomy[] = askAllowed ? ["edit", "ask", "read_only"] : ["edit", "read_only"];
+  const at = cycle.indexOf(current);
+  return at === -1 ? "edit" : cycle[(at + 1) % cycle.length]!;
+}

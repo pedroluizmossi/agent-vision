@@ -84,6 +84,8 @@ export interface TranscriptMetadata {
   notices?: NoticeLine[];
   /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
   plan?: PlanItem[];
+  /** Os comandos de barra que a CLI informou no começo do turno (`session_started`). */
+  commands?: string[];
 }
 
 export type TranscriptMessage = UIMessage & { metadata?: TranscriptMetadata };
@@ -287,15 +289,18 @@ export function createTranscript() {
       case "raw":
         ensureAssistant(e).meta.technical.push({ seq: e.seq, ts: e.ts, kind: e.type, text: e.line });
         break;
-      case "session_started":
-        ensureAssistant(e).meta.technical.push({
+      case "session_started": {
+        const { message, meta } = ensureAssistant(e);
+        meta.technical.push({
           seq: e.seq,
           ts: e.ts,
           kind: "session",
           sessionId: e.session_id,
           model: e.model,
         });
+        if (e.commands?.length) message.metadata = { ...message.metadata, commands: e.commands };
         break;
+      }
       case "status":
       case "rate_limit":
       case "context":

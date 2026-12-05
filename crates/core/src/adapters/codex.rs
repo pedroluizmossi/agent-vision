@@ -199,6 +199,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 out.push(EventKind::SessionStarted {
                     session_id: id.to_string(),
                     model: None,
+                    commands: Vec::new(),
                 });
             }
         }

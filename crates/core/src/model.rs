@@ -179,6 +179,9 @@ pub struct TaskSpec {
     /// peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// De onde veio o chat (só vale com `chat`): as listas de conversas do usuário mostram só as do painel.
+    #[serde(default, skip_serializing_if = "ChatKind::is_panel")]
+    pub chat_kind: ChatKind,
     /// Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
     /// Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1123,6 +1126,10 @@ pub enum EventKind {
         session_id: String,
         #[serde(default)]
         model: Option<String>,
+        /// Os comandos de barra que a CLI aceita nesta sessão (comandos embutidos, do projeto e skills, sem a
+        /// barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        commands: Vec<String>,
     },
     Message {
         text: String,
@@ -2042,6 +2049,45 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+/// De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
+/// sessões continuadas como chat) são `Panel`; as do bot de ajuda e do assistente do planejamento ficam nas telas
+/// delas. A subtarefa de um chat herda a marca e a origem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum ChatKind {
+    #[default]
+    Panel,
+    Help,
+    Planning,
+}
+
+impl ChatKind {
+    pub fn is_panel(&self) -> bool {
+        *self == ChatKind::Panel
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatKind::Panel => "panel",
+            ChatKind::Help => "help",
+            ChatKind::Planning => "planning",
+        }
+    }
+}
+
+impl std::str::FromStr for ChatKind {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "panel" => Ok(ChatKind::Panel),
+            "help" => Ok(ChatKind::Help),
+            "planning" => Ok(ChatKind::Planning),
+            other => Err(format!("origem de chat desconhecida: {other}")),
+        }
+    }
+}
+
 /// De quais projetos listar tarefas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectScope {
@@ -2066,6 +2112,8 @@ pub struct TaskFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// Só os chats desta origem (com `chat: Some(true)`).
+    pub chat_kind: Option<ChatKind>,
     /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
     /// Só as tarefas cujo trabalho não acabou (o contrário de [`TaskStatus::is_settled`]).

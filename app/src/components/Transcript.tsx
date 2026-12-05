@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useRef, useState, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -43,6 +43,8 @@ import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImages } from "./ToolImages";
+import { isEditPreview, ToolEdit } from "./EditPreview";
+import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -538,7 +540,7 @@ const AssistantMessage = memo(function AssistantMessage({
   taskId?: string;
 }) {
   const { t } = useTranslation();
-  const { toolImages: imagesAt } = useUserSettings();
+  const { toolImages: imagesAt, toolDiffs: diffsAt } = useUserSettings();
   const results = new Map<string, ToolResult>();
   for (const p of message.parts) if (p.type === "tool-result") results.set(p.toolCallId, p);
   const calls = new Set(
@@ -557,11 +559,17 @@ const AssistantMessage = memo(function AssistantMessage({
   // As imagens de uma chamada: dentro da ferramenta ou à vista, abaixo dela (`pictures`), pela preferência.
   const imagesInside = imagesAt === "inside";
   const imageProps = (id: string) => ({ images: toolImages[id], taskId, imagesInside });
-  const pictures = (id: string, key: string, tool?: string) => {
+  const diffsInside = diffsAt === "inside";
+  // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): o diff de uma edição e as imagens.
+  const pictures = (id: string, key: string, tool?: string, call?: ToolCall) => {
     const images = toolImages[id];
-    return !imagesInside && taskId && images?.length
+    const shown = !imagesInside && taskId && images?.length
       ? <ToolImages key={`pictures-${key}`} taskId={taskId} images={images} tool={tool} />
       : undefined;
+    // A edição que falhou não mudou nada: fica só dentro da ferramenta.
+    const preview = call && !diffsInside && results.get(id)?.state !== "error" ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
+    const edit = preview && isEditPreview(preview) ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
+    return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
   };
   // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.
   const permissionOf = new Map<string, PermissionEntry>();
@@ -617,10 +625,10 @@ const AssistantMessage = memo(function AssistantMessage({
             key,
             node: (
               <PermissionBlock key={key} entry={permission} taskId={answerTask} attached docked={docked}>
-                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} />
+                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} />
               </PermissionBlock>
             ),
-            pictures: pictures(part.id, key, part.name),
+            pictures: pictures(part.id, key, part.name, part),
           };
         }
         const comms = agentToolCall(part.name, part.input);
@@ -634,8 +642,8 @@ const AssistantMessage = memo(function AssistantMessage({
         return {
           key,
           work: { name: part.name, kind: workKind(part.name), files: inputFiles(part.input), failed: done?.state === "error", pending: running && !done },
-          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} />,
-          pictures: pictures(part.id, key, part.name),
+          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} />,
+          pictures: pictures(part.id, key, part.name, part),
         };
       }
       case "tool-result":
@@ -925,6 +933,7 @@ function ToolActivity({
   images,
   taskId,
   imagesInside = false,
+  diffInside = true,
 }: {
   call?: ToolCall;
   result?: ToolResult;
@@ -935,9 +944,13 @@ function ToolActivity({
   images?: ToolImage[];
   taskId?: string;
   imagesInside?: boolean;
+  /** O diff de uma edição aqui dentro; sem ele, a edição fica à vista abaixo e aqui só a saída. */
+  diffInside?: boolean;
 }) {
   const { t } = useTranslation();
   const name = call?.name;
+  const preview = call ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
+  const edit = preview && isEditPreview(preview) ? preview : null;
   const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;
   const failed = result?.state === "error";
   const summary = call ? toolSummary(call.input) : "";
@@ -952,7 +965,10 @@ function ToolActivity({
       tone={failed ? "error" : running && call && !result ? "running" : undefined}
       compact
     >
-      {call && call.input != null && (
+      {edit ? (
+        // A falha fica dentro da ferramenta, com o diff que não entrou.
+        (diffInside || failed) && <ToolEdit preview={edit} />
+      ) : call && call.input != null && (
         <CodeBlock
           label={t("transcript.toolInput", { name: call.name })}
           value={isShell && summary ? summary : JSON.stringify(call.input, null, 2)}

@@ -8,7 +8,8 @@ import { ApiError, type PermissionAnswer } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { count, timeOfDay } from "@/lib/format";
-import { decisionKey, offeredSuggestions, permissionPreview, suggestionLabel, type PermissionPreview } from "@/lib/permissions";
+import { decisionKey, languageOf, offeredSuggestions, permissionPreview, suggestionLabel, type PermissionPreview } from "@/lib/permissions";
+import { FileList } from "./EditPreview";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 import type { PermissionEntry } from "@/lib/transcript";
 import { CodeBlock } from "./Content";
@@ -112,6 +113,8 @@ function previewSummary(preview: PermissionPreview): string {
     case "write":
     case "edit":
       return preview.path;
+    case "files":
+      return preview.files.map((f) => f.path).join(", ");
     case "other":
       return preview.summary;
   }
@@ -237,13 +240,6 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
   );
 }
 
-const EXTENSION_LANGUAGE: Record<string, string> = {
-  css: "css", html: "html", js: "javascript", jsx: "jsx", json: "json", md: "markdown", py: "python", sh: "bash",
-  sql: "sql", ts: "typescript", tsx: "tsx", yaml: "yaml", yml: "yaml",
-};
-
-const languageOf = (path: string) => EXTENSION_LANGUAGE[path.split(".").pop()?.toLowerCase() ?? ""] ?? "text";
-
 function PreviewView({ preview, tool }: { preview: PermissionPreview; tool: string }) {
   const { t } = useTranslation();
   switch (preview.kind) {
@@ -272,6 +268,8 @@ function PreviewView({ preview, tool }: { preview: PermissionPreview; tool: stri
           {preview.cut && <p className="text-muted-fg text-xs">{t("permission.cutDiff")}</p>}
         </div>
       );
+    case "files":
+      return <FileList files={preview.files} />;
     case "other":
       return (
         <div className="flex flex-col gap-1.5">

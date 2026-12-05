@@ -23,11 +23,12 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ao vivo | - | Ir para | - | sim | `go.live` |
 | Uso | - | Ir para | - | sim | `go.usage` |
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
+| Começar um chat na tela principal, no projeto que você está vendo | `C` ou `Ctrl+Shift+O` | Ir para | - | sim | `go.newChat` |
 | Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
 | Configurações | - | Exibição | - | sim | `app.settings` |
 | Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
 | Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |
-| Novo chat | - | Exibição | - | sim | `view.newChat` |
+| Novo chat no painel | - | Exibição | - | sim | `view.newChat` |
 | Mostrar ou ocultar a janela Serviços | `Alt+4` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleServices` |
 | Mostrar ou ocultar a janela Work items | `Alt+5` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleWorkItems` |
 | Mostrar ou ocultar a janela Atividade | `Alt+6` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleActivity` |
@@ -65,6 +66,7 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
 | Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
+| Trocar a autonomia da próxima mensagem: pode editar, perguntar, só leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
 
 ## Janela Serviços
 

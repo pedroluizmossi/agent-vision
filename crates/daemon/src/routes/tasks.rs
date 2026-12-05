@@ -91,6 +91,8 @@ struct FilterQuery {
     label: Option<String>,
     /// Chats do painel: `true` só eles, `all` junto com as tarefas. Sem o parâmetro, ficam de fora.
     chat: Option<String>,
+    /// Origem dos chats (`panel`, `help`, `planning`); vale junto com `chat=true`.
+    chat_kind: Option<String>,
     /// `true`: só as tarefas principais (sem pai); `false`: só as subtarefas.
     roots: Option<String>,
     /// `true`: só as tarefas cujo trabalho não acabou.
@@ -136,6 +138,7 @@ impl FilterQuery {
                 Some("all") => None,
                 Some(other) => return Err(invalid("chat", other)),
             },
+            chat_kind: parse(self.chat_kind).map(|k| k.parse()).transpose().map_err(ManagerError::Invalid)?,
             roots: parse(self.roots)
                 .map(|r| r.parse::<bool>().map_err(|_| invalid("roots", &r)))
                 .transpose()?,

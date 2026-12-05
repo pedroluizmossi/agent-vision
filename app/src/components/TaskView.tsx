@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -59,9 +59,9 @@ import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
-import { modelBrand, type Brand } from "@/lib/brands";
+import { modelBrand } from "@/lib/brands";
 import { TaskDuration, TreeDuration } from "./LiveTime";
-import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
+import { AgentChip, StatusBadge } from "./StatusBadge";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
@@ -75,6 +75,8 @@ import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { TaskModelUsage } from "./TaskModelUsage";
+import { Meta } from "./DetailMeta";
+import { descendants } from "@/lib/task-tree";
 import { PinButton, TaskNotes } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskTools } from "./TaskTools";
@@ -627,11 +629,6 @@ function ChatBadge({ task }: { task: Task }) {
   );
 }
 
-/** Tudo o que foi delegado abaixo de `id`, em qualquer nível. */
-function descendants(tree: Task[], id: string): Task[] {
-  const direct = tree.filter((task) => task.parent_id === id);
-  return direct.flatMap((task) => [task, ...descendants(tree, task.id)]);
-}
 
 const newDeleteController = () => createAlertDialogController();
 
@@ -667,26 +664,3 @@ function DeleteTaskDialog({ task, subtasks, controller }: {
   );
 }
 
-function Meta({
-  label,
-  value,
-  mono,
-  wide,
-  brand,
-}: {
-  label: string;
-  value: ReactNode;
-  mono?: boolean;
-  wide?: boolean;
-  brand?: Brand;
-}) {
-  return (
-    <div className={cx("min-w-0", wide && "col-span-2 sm:max-w-md")}>
-      <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className={cx("mt-0.5 truncate tabular-nums", mono && "font-mono text-xs leading-5")} title={typeof value === "string" ? value : undefined}>
-        {brand && <BrandDot brand={brand} className="mr-1.5 align-middle" />}
-        {value}
-      </dd>
-    </div>
-  );
-}

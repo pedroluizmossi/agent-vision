@@ -1339,7 +1339,7 @@ impl Runner {
         let mut measured = Vec::new();
         let mut new_session = false;
         match &kind {
-            EventKind::SessionStarted { session_id, model } => {
+            EventKind::SessionStarted { session_id, model, .. } => {
                 new_session = self.turn.resume.is_none() && self.task.session_id.as_ref() != Some(session_id);
                 self.task.session_id = Some(session_id.clone());
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {

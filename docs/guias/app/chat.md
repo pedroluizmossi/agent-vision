@@ -1,0 +1,59 @@
+# Chat
+
+O chat é a conversa direta com um agent numa pasta de projeto, como abrir o Claude Code no terminal: você escreve,
+o agent trabalha ali mesmo e responde. Por baixo é uma tarefa com `chat: true` (custo, sessão viva, fila,
+aprovações e continuação como as outras), mas fora do quadro, das listas e das contagens. **Virar tarefa** a põe no
+quadro. As decisões estão no [ADR 0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md).
+
+## Onde começa
+
+- **Chat** no cabeçalho, ou a tecla **C** (e `Ctrl+Shift+O`), abre a tela de chat (`#/chat`). Aberta da página ou do
+  quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
+- O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
+- **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
+
+O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
+das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
+mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos, modelo e esforço.
+
+## Detalhes da conversa
+
+O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e fecha; o app lembra a escolha) traz o
+recorte do painel da tarefa que serve a quem conversa:
+
+- **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta), a conta do Claude Code
+  quando não é a principal, o modelo e o que respondeu de fato.
+- **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
+  quando ela delega) e os tokens.
+- **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
+  (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
+  commit e commits para enviar ou trazer.
+- **Ferramentas** (conexões, skills e MCP), **Subtarefas**, quando o chat delega, e **Notas**.
+
+Etiquetas, critérios, agenda, linha do tempo, comunicação e resumo ficam em **Abrir como tarefa**. Em telas
+estreitas o painel cobre a conversa.
+
+## Onde ficam as conversas
+
+- Na lateral, cada projeto lista em **Conversas** os chats abertos na pasta dele, lidos do daemon já filtrados pelo
+  projeto; clicar abre a conversa na tela de chat, e a aberta fica marcada.
+- **+ → Chats recentes**, no painel, reabre um dos últimos de todos os projetos.
+- O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
+
+Essas listas mostram só as suas conversas (`chat_kind` `panel`): as do bot de **Ajuda** e as do assistente do
+planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica fora do quadro, junto com ele, e
+**Virar tarefa** leva a árvore inteira para o quadro.
+
+## No campo da conversa
+
+- **/** no campo vazio (ou o botão **/**) abre os comandos de barra que o Claude Code informou na sessão: os
+  embutidos, os do projeto e as skills (`/compact`, `/code-review`...). O escolhido vai no começo da mensagem, e
+  quem o executa é a CLI. Os que só funcionam na TUI ficam de fora. Nos outros agents, e antes do primeiro turno, o
+  menu não aparece.
+- **Alt+M** troca o modo da próxima mensagem: **Pode editar → Perguntar → Somente leitura**, como o Shift+Tab do
+  Claude Code (o Shift+Tab continua voltando o foco). **Total** fica fora do ciclo; só pelo menu, com o aviso. O
+  atalho muda em Configurações → Atalhos.
+- Cada edição do agent aparece como diff abaixo da ferramenta, mesmo com o bloco fechado: o arquivo, as linhas a
+  mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. Do Codex vem
+  só a lista dos arquivos mudados. A edição que falhou fica dentro da ferramenta. **Edições do agent**, em
+  Configurações → Tarefas, põe o diff só dentro da ferramenta. No fim do turno, **Mudou N arquivos** resume o turno.

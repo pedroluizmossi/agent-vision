@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use av_core::{
-    AgentKind, Autonomy, BusMessage, EventKind, Manager, ProjectScope, Store, TaskFilter, TaskSpec,
+    AgentKind, Autonomy, BusMessage, ChatKind, EventKind, Manager, ProjectScope, Store, TaskFilter, TaskSpec,
     TaskStatus,
 };
 use uuid::Uuid;
@@ -51,6 +51,7 @@ fn spec() -> TaskSpec {
         criteria: Vec::new(),
         timeout_secs: None,
         chat: false,
+        chat_kind: Default::default(),
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),
@@ -3454,6 +3455,37 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"fim"}'"#,
         }
     }
     assert_eq!(announced, seqs);
+}
+
+#[tokio::test]
+async fn subtarefa_de_chat_herda_a_marca_e_vira_tarefa_com_ele() {
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let cwd = root.path().to_str().unwrap().to_owned();
+    let chat = mgr.submit(TaskSpec { chat: true, chat_kind: ChatKind::Help, cwd: cwd.clone(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(chat.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+    let child = mgr.delegate(chat.id, av_core::Delegation { isolated: Some(false), ..delegation("ajude") }).unwrap();
+    assert!(child.spec.chat && child.spec.chat_kind == ChatKind::Help, "a filha fica fora do quadro como o pai");
+    let normal = mgr.submit(TaskSpec { cwd, ..spec() }).unwrap();
+    let ids = |filter: TaskFilter| {
+        let mut ids = mgr.list_tasks(50, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();
+        ids.sort();
+        ids
+    };
+    let sorted = |mut v: Vec<Uuid>| { v.sort(); v };
+    assert_eq!(ids(TaskFilter { chat: Some(false), ..all() }), vec![normal.id]);
+    // A origem separa as conversas do usuário das da ajuda.
+    assert_eq!(ids(TaskFilter { chat: Some(true), chat_kind: Some(ChatKind::Help), roots: Some(true), ..all() }), vec![chat.id]);
+    assert!(ids(TaskFilter { chat: Some(true), chat_kind: Some(ChatKind::Panel), ..all() }).is_empty());
+
+    std::fs::write(root.path().join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    mgr.promote_chat(chat.id).unwrap();
+    assert!(!mgr.get_task(child.id).unwrap().spec.chat, "virar tarefa leva as subtarefas junto");
+    assert_eq!(ids(TaskFilter { chat: Some(false), ..all() }), sorted(vec![chat.id, child.id, normal.id]));
 }
 
 #[tokio::test]

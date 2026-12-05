@@ -105,6 +105,7 @@ impl Manager {
                 .map_err(ManagerError::Invalid)?
                 .flatten(),
             chat: filter.chat,
+            chat_kind: filter.chat_kind,
             roots: filter.roots,
             active: filter.active,
             source: filter
@@ -437,8 +438,10 @@ impl Manager {
         Ok(self.inner.store.trim_changes(before, crate::store::CHANGES_MAX_ROWS)?)
     }
 
-    /// Tira a conversa do painel e a põe no quadro e nas listas como uma tarefa comum.
+    /// Tira a conversa do painel e a põe no quadro e nas listas como uma tarefa comum, com as subtarefas que ela
+    /// delegou (que nasceram chat junto com ela).
     pub fn promote_chat(&self, id: Uuid) -> Result<Task> {
+        let below = self.descendants(&self.get_task(id)?)?;
         let (task, changed) = self
             .inner
             .store
@@ -446,6 +449,11 @@ impl Manager {
             .ok_or(ManagerError::NotFound(id))?;
         if changed {
             self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        for child in below.into_iter().filter(|t| t.spec.chat) {
+            if let Some((child, true)) = self.inner.store.update_task(child.id, |t| std::mem::take(&mut t.spec.chat))? {
+                self.publish(BusMessage::TaskUpdated(child));
+            }
         }
         Ok(task)
     }

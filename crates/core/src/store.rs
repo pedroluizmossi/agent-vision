@@ -44,6 +44,8 @@ pub struct StoreFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// Só os chats desta origem (sem a marca, `panel`).
+    pub chat_kind: Option<crate::model::ChatKind>,
     /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
     /// Só as tarefas cujo trabalho não acabou ([`UNSETTLED`]).
@@ -127,6 +129,10 @@ impl StoreFilter {
         if let Some(chat) = self.chat {
             sql.push_str(" AND ifnull(json_extract(data, '$.chat'), 0) = ?");
             args.push(i64::from(chat).into());
+        }
+        if let Some(kind) = self.chat_kind {
+            sql.push_str(" AND ifnull(json_extract(data, '$.chat_kind'), 'panel') = ?");
+            args.push(kind.as_str().to_owned().into());
         }
         // A mesma expressão do índice `tasks_parent`.
         match self.roots {

@@ -161,8 +161,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
-export type { PlanItem, PlanStatus, StopReason, ToolImage };
+import type { ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
+export type { ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };
@@ -403,6 +403,8 @@ export interface TaskFilter {
   label?: string;
   /** Chats do painel: `true` só eles, `"all"` junto com as tarefas. Ausente: ficam de fora. */
   chat?: boolean | "all";
+  /** Com `chat: true`, só os chats desta origem (`panel`: as conversas do usuário). */
+  chat_kind?: ChatKind;
   /** `true`: só as tarefas principais (sem `parent_id`). Daemon antigo ignora e traz todas. */
   roots?: boolean;
   /** Só as que saíram destes itens; vale junto com `source_ids` (até 200). */

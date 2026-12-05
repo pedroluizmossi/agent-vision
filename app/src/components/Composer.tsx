@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
@@ -14,10 +14,12 @@ import {
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
-import { askBlock } from "@/lib/autonomy";
+import { askBlock, nextMode } from "@/lib/autonomy";
 import { useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
-import { STOP_EVENT } from "@/lib/app-actions";
+import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
+import { commandsOf } from "@/lib/slash-commands";
+import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
 import { turnStatus, type TurnStatus } from "@/lib/turn-status";
@@ -33,6 +35,7 @@ import { answeredAsChosen, changedOptions, type LastRequest, type TurnOptions } 
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
+  TOOL_BUTTON,
   MESSAGE_FIELD,
   MessageBox,
   SendButton,
@@ -90,14 +93,20 @@ export function Composer({
     if (!form) return;
     const onStop = () => void stopRef.current();
     form.addEventListener(STOP_EVENT, onStop);
-    return () => form.removeEventListener(STOP_EVENT, onStop);
+    const onMode = () => modeRef.current();
+    form.addEventListener(MODE_EVENT, onMode);
+    return () => {
+      form.removeEventListener(STOP_EVENT, onStop);
+      form.removeEventListener(MODE_EVENT, onMode);
+    };
   }, []);
   const canContinue = task.session_id != null || running;
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.cwd, useProjects().data ?? []);
-  const mention = useFileMention(project?.id, text, setText, inputRef);
+  const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
+  const mention = useFileMention(project?.id, text, setText, slash.ref);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
@@ -106,6 +115,11 @@ export function Composer({
   const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;
   // A troca de modelo que relê a conversa sem cache espera a confirmação aqui (ADR 0028, fase 3).
   const [rereading, setRereading] = useState<TurnOptions | null>(null);
+  // O atalho de modo (`conversation.cycleMode`) troca a autonomia da próxima mensagem, como o menu da linha de baixo.
+  const liveSessions = useLiveLimits(task.agent === "claude_code").sessions;
+  const askAllowed = !askBlock({ agent: task.agent, subtask: task.parent_id != null, terminal: task.terminal != null, liveSessions });
+  const modeRef = useRef(() => {});
+  modeRef.current = () => setOptions((o) => ({ ...o, autonomy: nextMode(o.autonomy ?? task.autonomy, askAllowed) }));
   const chooseOptions = (next: TurnOptions) => {
     const model = next.model;
     const switching = model !== undefined && model !== (options.model ?? task.model ?? "");
@@ -154,11 +168,13 @@ export function Composer({
         ? t("task.composer.queuePlaceholder")
         : t("task.composer.placeholder");
   const shownError = error ?? draft.error;
+  const changeMode = !running && !blocked && !permission;
 
   return (
     <form
       ref={formRef}
       data-scope="conversation"
+      data-conversation-mode={changeMode ? "" : undefined}
       data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
       className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
       style={{ width: columnWidth }}
@@ -193,6 +209,7 @@ export function Composer({
             <>
               <AttachButton draft={draft} />
               {!blocked && mention.picker}
+              {!blocked && slash.picker}
             </>
           }
           end={
@@ -228,6 +245,7 @@ export function Composer({
             value={text}
             onValueChange={(value) => {
               mention.detect(value);
+              slash.detect(value);
               keys.onChange(value);
               if (value.trim()) warm();
             }}

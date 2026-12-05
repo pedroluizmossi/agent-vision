@@ -635,7 +635,7 @@ pub fn event(ev: &TaskEvent) {
     let time = time.dimmed();
     match &ev.kind {
         EventKind::Status { status } => println!("{time} {} {}", "●".bold(), status_label(*status)),
-        EventKind::SessionStarted { session_id, model } => println!(
+        EventKind::SessionStarted { session_id, model, .. } => println!(
             "{time} {}",
             format!(
                 "sessão {session_id}{}",

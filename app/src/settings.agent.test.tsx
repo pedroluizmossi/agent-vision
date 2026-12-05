@@ -876,6 +876,26 @@ test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pel
   expect(loadUserSettings().toolImages).toBe("inline");
 });
 
+test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba Tarefas e validadas na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().toolDiffs).toBe("inline");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Edições do agent", action: "setValue", args: ["Dentro da ferramenta"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().toolDiffs).toBe("inside"));
+  localStorage.setItem("av.settings", JSON.stringify({ toolDiffs: "sim" }));
+  expect(loadUserSettings().toolDiffs).toBe("inline");
+});
+
 test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e validado na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

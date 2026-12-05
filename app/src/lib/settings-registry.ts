@@ -18,7 +18,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  MOTIONS, TEXT_ANIMATIONS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  MOTIONS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NARRATION_INTERVALS,
   NARRATION_MODES,
   NOTIFY_CHANNELS,
@@ -323,6 +323,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   choice("toolImages", TOOL_IMAGES, (v, t) => t(`settings.toolImages.${v}`), {
     section: "tasks", block: "editor", label: "settings.toolImages", description: "settings.toolImagesDescription",
+  }),
+  choice("toolDiffs", TOOL_DIFFS, (v, t) => t(`settings.toolDiffs.${v}`), {
+    section: "tasks", block: "editor", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
   }),
   choice("transcriptLevel", TRANSCRIPT_LEVELS, (v, t) => t(`transcript.level.${v}`), {
     section: "tasks", block: "editor", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",

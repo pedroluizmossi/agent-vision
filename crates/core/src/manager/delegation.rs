@@ -136,7 +136,9 @@ impl Manager {
             review_of: request.review,
             criteria: Vec::new(),
             timeout_secs: None,
-            chat: false,
+            // A subtarefa de um chat fica fora do quadro como ele, e vai junto quando ele vira tarefa.
+            chat: parent.spec.chat,
+            chat_kind: parent.spec.chat_kind,
             code_index: false,
             ai_memory: false,
             mcp_servers: Vec::new(),

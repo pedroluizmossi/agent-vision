@@ -11,6 +11,7 @@ escondidos.
   ainda aberta, aguardando revisão, com o botão que abre a revisão das mudanças; cada linha diz o motivo, e
   as falhas vêm antes das revisões, as mais recentes primeiro), **Concluídas** (o que terminou há pouco), **Projetos** e
   **Agents** (quais CLIs estão instaladas).
+- **Novo chat**: começa uma conversa com o agent na pasta escolhida; o primeiro envio abre a [tela de chat](chat.md).
 - **Delegar rápido**: envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a autonomia
   padrão das Configurações, no último projeto usado (o seletor ao lado troca o projeto). A chave
   **Autonomia total nesta tarefa** manda só o próximo envio com autonomia `full` (sem sandbox nem

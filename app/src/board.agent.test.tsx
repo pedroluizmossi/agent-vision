@@ -469,7 +469,8 @@ test("com a preferência ligada, as subtarefas voltam a ser linhas próprias", a
   vi.spyOn(api, "taskTree").mockResolvedValue([planner, subA]);
   await openBoard();
   expect(await column("Concluída").findByRole("link", { name: "parte-a" })).toBeTruthy();
-  expect(vi.mocked(api.tasks).mock.calls.some(([, , filter]) => filter?.roots !== undefined)).toBe(false);
+  // As listas de conversas pedem `roots` à parte; as do quadro, não.
+  expect(vi.mocked(api.tasks).mock.calls.some(([, , filter]) => filter?.roots !== undefined && !filter?.chat)).toBe(false);
   expect(within(rowOf("planejador"))
     .queryByRole("button", { name: /subtarefas? \(concluídas/ })).toBeNull();
 });

@@ -2,21 +2,23 @@ import {
   ActivityIcon,
   BotIcon,
   ChartColumnIcon,
-  ClipboardListIcon, FileDiffIcon,
+  ClipboardListIcon,
+  FileDiffIcon,
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
   LayoutTemplateIcon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
+  MessageSquarePlusIcon,
   MessagesSquareIcon,
   OctagonXIcon,
   PanelBottomIcon,
   PanelLeftIcon,
   PanelsTopLeftIcon,
-  RotateCcwIcon,
   PlusIcon,
   RadioIcon,
+  RotateCcwIcon,
   SearchIcon,
   ServerIcon,
   SettingsIcon,
@@ -31,6 +33,8 @@ import { toolWindows } from "@/lib/tool-windows";
 
 /** O evento que `conversation.stop` manda ao campo da conversa em foco (`Composer` escuta). */
 export const STOP_EVENT = "av:conversation-stop";
+/** O atalho de modo no campo da conversa; o `Composer` em foco troca a autonomia da próxima mensagem. */
+export const MODE_EVENT = "av:conversation-mode";
 
 const go = (id: string, to: string, def: Omit<ActionDef, "id" | "category" | "run">): ActionDef => ({
   id,
@@ -47,6 +51,17 @@ export const APP_ACTIONS: ActionDef[] = [
   go("go.live", "/live", { title: "nav.live", icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] }),
   go("go.usage", "/usage", { title: "nav.usage", icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] }),
   go("go.sessions", "/sessions", { title: "palette.sessions", description: "shortcuts.sessions", icon: HistoryIcon, keys: ["g s"] }),
+  {
+    // O chat como porta de entrada, na tela principal; a pasta começa no projeto da rota, quando ela diz qual é.
+    id: "go.newChat",
+    title: "chat.new",
+    description: "shortcuts.newChat",
+    icon: MessageSquarePlusIcon,
+    category: "go",
+    keywords: ["chat", "conversa", "conversation", "nova", "new", "claude"],
+    keys: ["c", "mod+shift+o"],
+    run: (ctx) => ctx.navigate(ctx.params.projectId ? `/chat?project=${encodeURIComponent(ctx.params.projectId)}` : "/chat"),
+  },
   {
     id: "go.projectConversation",
     title: "projectConversation.action",
@@ -134,6 +149,24 @@ export const APP_ACTIONS: ActionDef[] = [
     },
   },
   {
+    // Como o Shift+Tab do Claude Code, sem tirar do Shift+Tab a volta do foco: troca o modo da próxima mensagem.
+    id: "conversation.cycleMode",
+    title: "shortcuts.cycleMode",
+    description: "shortcuts.cycleModeDescription",
+    category: "tasks",
+    keys: ["alt+m"],
+    scope: "conversation",
+    allowIn: ["input"],
+    palette: false,
+    run: (ctx) => {
+      const from = ctx.event?.target instanceof Element ? ctx.event.target : document.activeElement;
+      const form = from?.closest("[data-conversation-mode]");
+      if (!form) return false;
+      form.dispatchEvent(new Event(MODE_EVENT));
+      return true;
+    },
+  },
+  {
     id: "app.settings",
     title: "settings.title",
     icon: SettingsIcon,
@@ -164,7 +197,7 @@ export const APP_ACTIONS: ActionDef[] = [
   },
   {
     id: "view.newChat",
-    title: "panel.newChat",
+    title: "panel.newChatInPanel",
     icon: MessageSquareIcon,
     category: "view",
     keywords: ["chat", "conversa", "conversation"],

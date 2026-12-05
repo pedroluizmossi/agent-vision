@@ -110,7 +110,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     match v["type"].as_str() {
         Some("session") => {
             if let Some(id) = str_field(&v["id"]) {
-                out.push(EventKind::SessionStarted { session_id: id, model: None });
+                out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new() });
             }
         }
         // Pedaços da resposta do assistente enquanto ela é gerada.

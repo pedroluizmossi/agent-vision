@@ -204,6 +204,9 @@ fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, St
 }
 
 
+/// Quantos comandos de barra o `SessionStarted` guarda: a lista vai ao log a cada turno.
+const MAX_COMMANDS: usize = 300;
+
 /// `None` quando a linha não é de um tipo que o parser lê.
 fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
@@ -218,6 +221,16 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 out.push(EventKind::SessionStarted {
                     session_id: id.to_string(),
                     model: v["model"].as_str().map(String::from),
+                    // `terminal_slash_commands` só valem na TUI; os com `__` são internos da CLI.
+                    commands: v["slash_commands"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .filter(|c| !c.is_empty() && !c.starts_with("__"))
+                        .take(MAX_COMMANDS)
+                        .map(String::from)
+                        .collect(),
                 });
             }
         }

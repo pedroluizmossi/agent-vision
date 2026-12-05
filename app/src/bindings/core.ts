@@ -257,6 +257,13 @@ export type CacheTtl = "5m" | "1h";
 export type CandidateStatus = "new" | "same" | "updated" | "different";
 
 /**
+ * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
+ * sessões continuadas como chat) são `Panel`; as do bot de ajuda e do assistente do planejamento ficam nas telas
+ * delas. A subtarefa de um chat herda a marca e a origem.
+ */
+export type ChatKind = "panel" | "help" | "planning";
+
+/**
  * Estado do CI no último commit da branch padrão.
  */
 export type CiState = "success" | "failure" | "pending" | "none";
@@ -623,7 +630,12 @@ suggestion?: number,
  * As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
  * escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
  */
-answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, 
+/**
+ * Os comandos de barra que a CLI aceita nesta sessão (comandos embutidos, do projeto e skills, sem a
+ * barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
+ */
+commands?: Array<string>, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1980,6 +1992,10 @@ timeout_secs?: number | null,
  */
 chat?: boolean, 
 /**
+ * De onde veio o chat (só vale com `chat`): as listas de conversas do usuário mostram só as do painel.
+ */
+chat_kind?: ChatKind, 
+/**
  * Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
  * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
  */
@@ -2105,7 +2121,12 @@ suggestion?: number,
  * As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
  * escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
  */
-answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, 
+/**
+ * Os comandos de barra que a CLI aceita nesta sessão (comandos embutidos, do projeto e skills, sem a
+ * barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
+ */
+commands?: Array<string>, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -2286,6 +2307,10 @@ timeout_secs?: number | null,
  * peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
  */
 chat?: boolean, 
+/**
+ * De onde veio o chat (só vale com `chat`): as listas de conversas do usuário mostram só as do painel.
+ */
+chat_kind?: ChatKind, 
 /**
  * Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
  * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.

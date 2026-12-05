@@ -203,3 +203,30 @@ test("o plano do agent fica acima do campo, com o passo de agora na linha fechad
   expect(within(list).getByText("Fazendo agora:")).toBeTruthy();
   expect(within(list).getByText("Corrigir o que falhar")).toBeTruthy();
 });
+
+test("a / no campo vazio abre os comandos da CLI e Alt+M troca o modo da próxima mensagem", async () => {
+  const idle: Task = { ...base, status: "completed" };
+  const events = [
+    { type: "user_message", text: "oi" },
+    { type: "session_started", session_id: "s1", model: "opus", commands: ["compact", "code-review", "context"] },
+    { type: "message", text: "Olá." },
+    { type: "result", text: "Olá.", is_error: false, cost_usd: 0.01, duration_ms: 1000 },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+  setup(idle, events);
+  renderTask(idle);
+
+  await waitFor(() => expect(field().disabled).toBe(false));
+  fireEvent.input(field(), { target: { value: "/" } });
+  const search = await screen.findByRole("combobox", { name: "Buscar comando" });
+  fireEvent.input(search, { target: { value: "rev" } });
+  fireEvent.click(await screen.findByRole("option", { name: "/code-review" }));
+  await waitFor(() => expect(field().value).toBe("/code-review "));
+
+  const mode = () => screen.getByRole("combobox", { name: "Permissões da mensagem" });
+  expect(mode().textContent).toContain("Pode editar");
+  field().focus();
+  await act(async () => {
+    fireEvent.keyDown(field(), { key: "m", code: "KeyM", altKey: true });
+  });
+  await waitFor(() => expect(mode().textContent).toContain("Perguntar"));
+});

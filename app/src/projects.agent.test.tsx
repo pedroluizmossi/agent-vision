@@ -194,7 +194,9 @@ test("volta à última pasta acessível quando uma subpasta não pode ser aberta
 test("carrega tarefas mais antigas a partir da última da página", async () => {
   const all = Array.from({ length: TASK_PAGE + 3 }, (_, i) => makeTask(i));
   vi.spyOn(api, "projects").mockResolvedValue([project]);
-  const tasks = vi.spyOn(api, "tasks").mockImplementation(async (limit = 200, before) => {
+  const tasks = vi.spyOn(api, "tasks").mockImplementation(async (limit = 200, before, filter) => {
+    // As conversas de cada projeto têm consulta própria (`chat=true`): aqui, nenhuma.
+    if (filter?.chat) return [];
     const start = before ? all.findIndex((t) => t.id === before) + 1 : 0;
     return all.slice(start, start + limit);
   });
@@ -247,7 +249,7 @@ test("a lateral mostra o pedido como título, a função como detalhe e o estado
 test("a lateral pagina e recolhe as tarefas de um projeto", async () => {
   const all = Array.from({ length: SIDEBAR_PAGE * 3 + 5 }, (_, i) => makeTask(i));
   vi.spyOn(api, "projects").mockResolvedValue([project]);
-  vi.spyOn(api, "tasks").mockResolvedValue(all);
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [] : all));
   renderApp();
   const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
   expect(within(list).getAllByRole("option")).toHaveLength(SIDEBAR_PAGE);

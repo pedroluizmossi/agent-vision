@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { DailySummaryDialog } from "./DailySummaryDialog";
 import { Onboarding } from "./Onboarding";
+import { NewChatForm } from "./NewChatForm";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
@@ -138,6 +139,7 @@ export function Dashboard() {
         </dl>
       </section>
     ),
+    chat: <HomeChat />,
     quickDelegate: <QuickDelegate projects={projects} offline={projectsQuery.isError} />,
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel />,
@@ -298,6 +300,7 @@ export function Dashboard() {
   };
   const titles: Record<HomeBlock, string> = {
     stats: t("home.stats"),
+    chat: t("home.chat"),
     quickDelegate: t("home.quick"),
     agentStats: t("home.perf"),
     limits: t("limits.title"),
@@ -466,6 +469,21 @@ function LayoutEditor({
 }
 
 /** Delegar sem abrir o diálogo: projeto, prompt e o agent e a autonomia padrão das preferências. */
+/** O começo de um chat na Home: o primeiro envio abre a conversa na tela de chat. */
+function HomeChat() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <section aria-label={t("home.chat")} className="border-line rounded-xl border p-4">
+      <NewChatForm
+        className="p-0"
+        heading={<h2 className="text-sm font-semibold">{t("chat.newTitle")}</h2>}
+        onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
+      />
+    </section>
+  );
+}
+
 function QuickDelegate({ projects, offline }: { projects: Project[]; offline: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();

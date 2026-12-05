@@ -8,16 +8,33 @@ export const PREVIEW_LINES = 40;
 export type PermissionPreview =
   | { kind: "command"; command: string; description?: string }
   | { kind: "write"; path: string; content: string; lines: number; cut: boolean }
-  | { kind: "edit"; path: string; diff: string; edits: number; cut: boolean }
+  | { kind: "edit"; path: string; diff: string; edits: number; added: number; removed: number; cut: boolean }
+  | { kind: "files"; files: { path: string; change: string }[] }
   | { kind: "other"; summary: string; json: string };
+
+/** Linhas de um diff ou arquivo novo que a conversa mostra de uma edição; o resto fica de fora. */
+export const TRANSCRIPT_LINES = 400;
+
+/** As ferramentas de edição das CLIs: as do Claude Code e as do Oh My Pi (`edit`/`write`, em minúsculas). */
+const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "edit"]);
+const WRITE_TOOLS = new Set(["Write", "write"]);
+
+const EXTENSION_LANGUAGE: Record<string, string> = {
+  css: "css", html: "html", js: "javascript", jsx: "jsx", json: "json", md: "markdown", py: "python", sh: "bash",
+  sql: "sql", ts: "typescript", tsx: "tsx", yaml: "yaml", yml: "yaml", rs: "rust", go: "go", java: "java",
+  toml: "toml", cs: "csharp",
+};
+
+/** A linguagem do realce pela extensão do arquivo; sem ela, texto. */
+export const languageOf = (path: string) => EXTENSION_LANGUAGE[path.split(".").pop()?.toLowerCase() ?? ""] ?? "text";
 
 const SHELL_TOOLS = new Set(["Bash", "shell", "PowerShell"]);
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-/** As primeiras `PREVIEW_LINES` linhas e se ficou alguma de fora. */
-function firstLines(lines: string[]): { text: string; cut: boolean } {
-  return { text: lines.slice(0, PREVIEW_LINES).join("\n"), cut: lines.length > PREVIEW_LINES };
+/** As primeiras `limit` linhas e se ficou alguma de fora. */
+function firstLines(lines: string[], limit: number): { text: string; cut: boolean } {
+  return { text: lines.slice(0, limit).join("\n"), cut: lines.length > limit };
 }
 
 const diffLines = (before: string, after: string) => [
@@ -29,7 +46,7 @@ const diffLines = (before: string, after: string) => [
  * Lê a entrada da ferramenta: o comando de um Bash, o arquivo e o começo do conteúdo de um Write, as trocas de
  * um Edit; o resto vai como JSON. A entrada vem do modelo: nada aqui confia na forma dela.
  */
-export function permissionPreview(tool: string, input: unknown): PermissionPreview {
+export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_LINES): PermissionPreview {
   const obj = input != null && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : null;
   if (obj && SHELL_TOOLS.has(tool)) {
     const command = text(obj.command) ?? toolSummary(input);
@@ -37,23 +54,32 @@ export function permissionPreview(tool: string, input: unknown): PermissionPrevi
     return { kind: "command", command, ...(description ? { description } : {}) };
   }
   const path = obj ? text(obj.file_path) ?? text(obj.notebook_path) ?? text(obj.path) : undefined;
-  if (obj && path && tool === "Write" && typeof obj.content === "string") {
+  if (obj && path && WRITE_TOOLS.has(tool) && typeof obj.content === "string") {
     const lines = obj.content.split("\n");
-    const { text: content, cut } = firstLines(lines);
+    const { text: content, cut } = firstLines(lines, limit);
     return { kind: "write", path, content, lines: lines.length, cut };
   }
-  if (obj && path && (tool === "Edit" || tool === "MultiEdit")) {
-    const edits = tool === "Edit"
-      ? [obj]
-      : Array.isArray(obj.edits) ? obj.edits.filter((e): e is Record<string, unknown> => e != null && typeof e === "object") : [];
+  if (obj && path && EDIT_TOOLS.has(tool)) {
+    const edits = tool === "MultiEdit"
+      ? Array.isArray(obj.edits) ? obj.edits.filter((e): e is Record<string, unknown> => e != null && typeof e === "object") : []
+      : [obj];
     if (edits.length > 0) {
-      const lines = edits.flatMap((edit, i) => [
-        ...(i > 0 ? ["…"] : []),
-        ...diffLines(text(edit.old_string) ?? "", text(edit.new_string) ?? ""),
-      ]);
-      const { text: diff, cut } = firstLines(lines);
-      return { kind: "edit", path, diff, edits: edits.length, cut };
+      const pairs = edits.map((edit) => [text(edit.old_string) ?? text(edit.oldText) ?? "", text(edit.new_string) ?? text(edit.newText) ?? ""]);
+      const lines = pairs.flatMap(([before, after], i) => [...(i > 0 ? ["…"] : []), ...diffLines(before!, after!)]);
+      const { text: diff, cut } = firstLines(lines, limit);
+      const removed = lines.filter((line) => line.startsWith("-")).length;
+      const added = lines.filter((line) => line.startsWith("+")).length;
+      return { kind: "edit", path, diff, edits: edits.length, added, removed, cut };
     }
+  }
+  // O `file_change` do Codex traz só os caminhos e o tipo da mudança (`add`, `update`, `delete`).
+  if (tool === "file_change" && Array.isArray(input)) {
+    const files = input.flatMap((item) => {
+      const change = item != null && typeof item === "object" ? (item as Record<string, unknown>) : null;
+      const where = change && text(change.path);
+      return where ? [{ path: where, change: text(change.kind) ?? "update" }] : [];
+    });
+    if (files.length > 0) return { kind: "files", files };
   }
   // O resumo só ajuda quando acha um campo conhecido (caminho, URL, busca); senão repetiria o JSON.
   const summary = input == null ? "" : toolSummary(input);

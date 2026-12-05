@@ -1,3 +1,5 @@
+import type { UIMessage } from "@tanstack/ai";
+
 /**
  * O que um bloco de ferramentas fez, em palavras ("Rodou 2 comandos, editou 1 arquivo"), e o que um turno mudou
  * nos arquivos. Os nomes vêm das três CLIs (Claude Code, Codex, Oh My Pi); nome desconhecido conta como ferramenta.
@@ -107,4 +109,14 @@ export function fileChanges(calls: { name: string; input: unknown; failed: boole
     }
   }
   return [...byPath.values()];
+}
+
+/** O que a conversa inteira mudou nos arquivos: as edições de todos os turnos, sem as que falharam. */
+export function conversationChanges(messages: ReadonlyArray<UIMessage>): FileChange[] {
+  const failed = new Set<string>();
+  for (const message of messages) {
+    for (const part of message.parts) if (part.type === "tool-result" && part.state === "error") failed.add(part.toolCallId);
+  }
+  return fileChanges(messages.flatMap((message) => message.parts.flatMap((part) =>
+    part.type === "tool-call" ? [{ name: part.name, input: part.input, failed: failed.has(part.id) }] : [])));
 }

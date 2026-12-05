@@ -1,5 +1,6 @@
+import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
+import { conversationChanges, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
 
 test("o tipo da ferramenta vem do nome das três CLIs; nome desconhecido é ferramenta", () => {
   expect(workKind("Bash")).toBe("command");
@@ -42,4 +43,21 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
   // Do Codex só vem o caminho: as linhas ficam sem conta.
   expect(fileChanges([{ name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false }]))
     .toEqual([{ path: "d.md", added: null, removed: null }]);
+});
+
+test("a conversa soma as edições de todos os turnos, sem as que falharam", () => {
+  const messages = [
+    { id: "a1", role: "assistant", parts: [
+      { type: "tool-call", id: "e1", name: "Edit", input: { file_path: "/p/a.ts", old_string: "x", new_string: "y\nz" } },
+      { type: "tool-result", toolCallId: "e1", content: "ok", state: "complete" },
+    ] },
+    { id: "u1", role: "user", parts: [{ type: "text", content: "mais" }] },
+    { id: "a2", role: "assistant", parts: [
+      { type: "tool-call", id: "e2", name: "Edit", input: { file_path: "/p/a.ts", old_string: "z", new_string: "w" } },
+      { type: "tool-result", toolCallId: "e2", content: "ok", state: "complete" },
+      { type: "tool-call", id: "e3", name: "Write", input: { file_path: "/p/b.ts", content: "n" } },
+      { type: "tool-result", toolCallId: "e3", content: "erro", state: "error" },
+    ] },
+  ] as unknown as UIMessage[];
+  expect(conversationChanges(messages)).toEqual([{ path: "/p/a.ts", added: 3, removed: 2 }]);
 });

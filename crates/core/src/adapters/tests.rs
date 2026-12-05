@@ -63,6 +63,7 @@ pub(crate) mod tests {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            chat_kind: Default::default(),
             code_index: false,
             ai_memory: false,
             mcp_servers: Vec::new(),
@@ -256,7 +257,7 @@ pub(crate) mod tests {
         ];
         let events: Vec<_> = lines.into_iter().flat_map(|line| parse_line(AgentKind::Omp, line, &mut state)).collect();
         assert_eq!(events, vec![
-            EventKind::SessionStarted { session_id: "omp-1".into(), model: None },
+            EventKind::SessionStarted { session_id: "omp-1".into(), model: None, commands: Vec::new() },
             EventKind::Context { used: Some(180), window: None },
             EventKind::Thinking { text: "Análise".into() },
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None },
@@ -275,6 +276,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn claude_init_traz_os_comandos_de_barra_sem_os_internos() {
+        let mut st = ParseState::default();
+        let line = r#"{"type":"system","subtype":"init","session_id":"s1","model":"opus","slash_commands":["compact","code-review","__remote-workflow",""],"terminal_slash_commands":["login"]}"#;
+        assert_eq!(
+            parse_line(AgentKind::ClaudeCode, line, &mut st),
+            vec![EventKind::SessionStarted {
+                session_id: "s1".into(),
+                model: Some("opus".into()),
+                commands: vec!["compact".into(), "code-review".into()],
+            }]
+        );
+    }
+
+    #[test]
     fn parses_claude_stream() {
         let mut st = ParseState::default();
         let lines = [
@@ -290,7 +305,7 @@ pub(crate) mod tests {
         assert_eq!(
             events,
             vec![
-                EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()) },
+                EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()), commands: Vec::new() },
                 EventKind::Message { text: "Olá".into() },
                 EventKind::ToolCall {
                     id: Some("tu1".into()),

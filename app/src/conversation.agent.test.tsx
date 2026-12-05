@@ -392,6 +392,27 @@ test("o fim do turno diz quanto durou e quais arquivos mudaram, com as linhas a 
   expect(within(list).queryByText("novo.ts")).toBeNull();
 });
 
+test("a edição aparece como diff à vista, com o bloco fechado, e a que falhou fica dentro da ferramenta", async () => {
+  const work = [
+    { type: "user_message", text: "troque o título" },
+    { type: "tool_call", id: "r1", name: "Read", input: { file_path: "/repo/src/titulo.ts" } },
+    { type: "tool_result", id: "r1", output: "a", is_error: false },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: "/repo/src/titulo.ts", old_string: "titulo antigo", new_string: "titulo novo" } },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false },
+    { type: "tool_call", id: "e2", name: "Write", input: { file_path: "/repo/src/novo.ts", content: "falhou" } },
+    { type: "tool_result", id: "e2", output: "sem permissão", is_error: true },
+    { type: "message", text: "Pronto." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  renderTask(base);
+
+  const edit = await screen.findByRole("region", { name: "Editou /repo/src/titulo.ts" });
+  expect(edit.textContent).toContain("+1");
+  expect(edit.textContent).toContain("titulo novo");
+  // O bloco das ferramentas segue fechado; a escrita que falhou não aparece fora dele.
+  expect(screen.queryByRole("region", { name: "Escreveu /repo/src/novo.ts" })).toBeNull();
+});
+
 test("o detalhe da conversa esconde ou mostra o raciocínio e as linhas técnicas, e vale para as próximas", async () => {
   const work = [
     { type: "user_message", text: "pense" },

@@ -78,7 +78,13 @@ const openPanel = async () => {
 
 test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode virar tarefa", async () => {
   setup();
-  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  // A lista de Conversas do projeto vem do daemon, filtrada: relida quando o chat novo aparece.
+  let created = false;
+  const tasks = vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (created && filter?.chat ? [chat] : []));
+  const submit = vi.spyOn(api, "submit").mockImplementation(async () => {
+    created = true;
+    return chat;
+  });
   const promote = vi.spyOn(api, "promoteChat").mockResolvedValue({ ...chat, chat: false });
   const region = await openPanel();
   expect(within(region).getByText(/Chats e terminais que não pertencem/)).toBeTruthy();
@@ -86,7 +92,7 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: chat.prompt } });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
 
   await waitFor(() =>
@@ -105,6 +111,7 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
   expect(within(sidebar).queryByRole("listbox", { name: "Tarefas — meu app" })).toBeNull();
   const chats = await within(sidebar).findByRole("list", { name: "Conversas — meu app" });
   expect(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
+  expect(tasks).toHaveBeenCalledWith(100, undefined, { chat: true, chat_kind: "panel", roots: true, project: project.id });
 
   fireEvent.click(within(region).getByRole("button", { name: "Virar tarefa" }));
   await waitFor(() => expect(promote).toHaveBeenCalledWith(chat.id));
@@ -117,15 +124,30 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
   expect(await within(again).findByRole("tab", { name: /Onde fica a autenticação\?/ })).toBeTruthy();
 });
 
-test("as conversas do projeto aparecem na lateral e abrem no painel", async () => {
+test("as conversas do projeto aparecem na lateral e abrem na tela de chat", async () => {
   setup();
   vi.spyOn(api, "tasks").mockImplementation(async (_limit, _cursor, filter) => (filter?.chat ? [chat] : []));
   const sidebar = await screen.findByRole("complementary", { name: "Projetos" });
   const chats = await within(sidebar).findByRole("list", { name: "Conversas — meu app" });
   expect(within(sidebar).getByText("Conversas · 1")).toBeTruthy();
   fireEvent.click(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }));
-  const region = await screen.findByRole("region", { name: "Painel" });
-  expect(await within(region).findByText("Em src/auth.")).toBeTruthy();
+  const screenChat = await screen.findByRole("region", { name: "Chat" });
+  expect(await within(screenChat).findByText("Em src/auth.")).toBeTruthy();
+  expect(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
+});
+
+test("Novo chat na tela principal começa no projeto em foco e segue para a conversa", async () => {
+  setup({ route: `/chat?project=${project.id}` });
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  const page = await screen.findByRole("region", { name: "Chat" });
+  expect(within(page).getByRole("heading", { name: "Em que vamos trabalhar?" })).toBeTruthy();
+  const form = within(page).getByRole("form", { name: "Novo chat" });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
+  fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: chat.prompt } });
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ cwd: project.path, chat: true })));
+  expect(await screen.findByText("Em src/auth.")).toBeTruthy();
+  expect(screen.queryByRole("form", { name: "Novo chat" })).toBeNull();
 });
 
 test("o painel não repete a conversa que já está aberta na tela", async () => {
@@ -158,7 +180,7 @@ test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos
   await waitFor(() => expect(upload).toHaveBeenCalledWith(image));
   expect(await within(form).findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
   fireEvent.input(field, { target: { value: "o que tem na tela?" } });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     prompt: "o que tem na tela?",
@@ -179,7 +201,7 @@ test("com autonomia total na preferência o chat novo avisa e envia com ela", as
   expect(autonomy.textContent).toContain("Autonomia total");
   expect(autonomy.title).toBe("Sem sandbox nem aprovações. Use com cuidado.");
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: chat.prompt } });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ autonomy: "full", chat: true })));
 });
@@ -197,8 +219,8 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Claude Code"));
   const kinds = () => models.mock.calls.map(([kind]) => kind);
   expect(kinds()).toEqual([]);
 
@@ -211,7 +233,7 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-6.2 Sol" }));
   expect(await within(form).findByRole("button", { name: /GPT-6\.2 Sol/ })).toBeTruthy();
-  expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Codex");
+  expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Codex");
 
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: "oi" } });
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
@@ -232,7 +254,7 @@ test("enquanto o catálogo de outro agent carrega, o menu e o botão dizem isso 
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Claude Code"));
 
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   await screen.findByRole("menuitemradio", { name: "Padrão do agent (Opus 5.5)" });
@@ -243,7 +265,7 @@ test("enquanto o catálogo de outro agent carrega, o menu e o botão dizem isso 
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
   // Trocar o agent pela linha também busca o catálogo, e o botão ganha o nome quando ele chega.
-  fireEvent.click(within(form).getByRole("combobox", { name: "Agent" }));
+  fireEvent.click(within(form).getByRole("combobox", { name: "Quem responde" }));
   fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
   expect(await within(form).findByRole("button", { name: /Modelo e esforço: .*Carregando/ })).toBeTruthy();
   arrive();
@@ -269,7 +291,7 @@ test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", a
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Codex"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Codex"));
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   await screen.findByRole("menuitem", { name: "Claude Code" });
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
@@ -296,14 +318,14 @@ test("com vários providers, cada um é um submenu e o botão diz de qual é o m
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Claude Code"));
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Oh My Pi" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "anthropic" }));
   // Nomes repetidos no mesmo provider levam o id.
   fireEvent.click(await screen.findByRole("menuitem", { name: /Claude Haiku 4\.5.*claude-haiku-4-5-20251001/ }));
   expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Claude Haiku 4.5 (anthropic)" })).toBeTruthy();
-  expect(within(form).getByRole("combobox", { name: "Agent" }).textContent).toContain("Oh My Pi");
+  expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Oh My Pi");
 
   // Com o agent já escolhido, os providers vêm direto no menu, com o modelo em vigor ao lado.
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
@@ -376,4 +398,31 @@ test("o botão do cabeçalho abre o painel na janela toda e fecha no segundo cli
   fireEvent.keyDown(window, { key: "j", ctrlKey: true });
   const again = await screen.findByRole("region", { name: "Painel" });
   expect(within(again).getByRole("button", { name: "Ocupar a janela" })).toBeTruthy();
+});
+
+test("a tela de chat mostra os detalhes da conversa ao lado e o botão os esconde", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, context: { used: 50_000, window: 200_000 }, worktree: null });
+  vi.spyOn(api, "projectGit").mockResolvedValue({
+    root: project.path, branch: "main", head: null, upstream: "origin/main", ahead: 2, behind: 0, staged: 1, unstaged: 2, untracked: 0, conflicted: 0,
+  });
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: chat.prompt, task_id: chat.id, seq: 1, ts: chat.created_at },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: `${project.path}/src/auth.ts`, old_string: "a", new_string: "b\nc" }, task_id: chat.id, seq: 2, ts: chat.created_at },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false, task_id: chat.id, seq: 3, ts: chat.created_at },
+    { type: "message", text: "Em src/auth.", task_id: chat.id, seq: 4, ts: chat.created_at },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  expect(within(details).getByText(project.path)).toBeTruthy();
+  expect(await within(details).findByText("main")).toBeTruthy();
+  expect(within(details).getByText("50.000 de 200.000 tokens")).toBeTruthy();
+  expect(within(details).getByText(/Mudou 1 arquivo/)).toBeTruthy();
+  expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("auth.ts")).toBeTruthy();
+  expect(within(details).getByText(/3 mudanças fora de commit na pasta/)).toBeTruthy();
+  expect(within(details).getByText(/2 commits para enviar/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Esconder os detalhes da conversa" }));
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhes da conversa" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar os detalhes da conversa" }));
+  expect(await screen.findByRole("complementary", { name: "Detalhes da conversa" })).toBeTruthy();
 });
