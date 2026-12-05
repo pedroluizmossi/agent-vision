@@ -58,9 +58,16 @@ O que cada parte mostra:
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
   (e **↓** volta).
 - Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
-  turno acaba bem, uma por turno, na ordem. A fila aparece acima do campo, com o **X** para tirar uma
-  mensagem. Se o turno falhar ou for cancelado, a fila para até você mandar outra mensagem (ou tirar as
-  da fila). A fila é do daemon: fechar o app não a perde.
+  turno acaba bem, uma por turno, na ordem. A fila aparece numa faixa acima do campo: **Editar** traz a mensagem
+  de volta para a caixa (e a tira da fila), o **X** só tira. Se o turno falhar ou for cancelado, a fila para até
+  você mandar outra mensagem (ou tirar as da fila). A fila é do daemon: fechar o app não a perde.
+- Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando,
+  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, ou **Esperando você aprovar uma
+  ferramenta**.
+- **Parar** (o quadrado ao lado de Enviar, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
+  caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
+  subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
+  **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
 - **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP), PDF ou texto
   (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto; o resto, e tudo no Claude
   Code e no Oh My Pi, vai pelo caminho e a CLI lê o arquivo. Imagens aparecem em miniatura; os outros,
@@ -100,19 +107,22 @@ cada comando ou escrita que não libera sozinho e espera você. O cabeçalho da 
 cartões do quadro e do Ao vivo dizem **esperando você aprovar uma ferramenta**, e o app
 [avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela.
 
-Na conversa, o pedido vira um cartão no lugar da chamada da ferramenta, com o que o agent quer fazer: o comando,
-para o Bash; o arquivo e o começo do conteúdo, para uma escrita; as linhas trocadas, para uma edição; a entrada da
-ferramenta, para o resto. As respostas:
+O pedido aberto vira um cartão **no lugar do campo da conversa**, que é para onde o olho vai; o foco vai para ele.
+Na conversa, no lugar da chamada da ferramenta, fica só a linha **Esperando você responder aqui embaixo**. O cartão
+mostra o que o agent quer fazer: o comando, para o Bash; o arquivo e o começo do conteúdo, para uma escrita; as
+linhas trocadas, para uma edição; a entrada da ferramenta, para o resto. Com mais de um pedido aberto, vem o mais
+antigo, e o próximo aparece quando este for respondido. As respostas:
 
 - **Permitir uma vez**: só esta chamada.
 - As sugestões da CLI, quando vêm: **Permitir sempre `npm test` nesta sessão**, **Permitir e aceitar edições nesta
   sessão**, **Permitir e liberar a pasta X nesta sessão**. "Nesta sessão" é a do processo do Claude Code: quando ele
   fecha (por ociosidade, ou ao reabrir), a liberação vai junto e o agent volta a perguntar. Nada é gravado nas
   configurações do projeto.
-- **Negar**, ou **Negar com uma mensagem…** para dizer ao agent o que fazer no lugar (até 2000 caracteres).
+- **Negar** (ou **Esc** com o foco no cartão), ou **Negar com uma mensagem…** para dizer ao agent o que fazer no
+  lugar (até 2000 caracteres).
 
 O cartão diz até que horas espera; sem resposta, a ferramenta é negada sozinha (`AV_PERMISSION_TIMEOUT_SECS`,
-padrão 30 min). Respondido, ele vira uma linha do histórico com o resultado e quem decidiu (**Você permitiu**,
+padrão 30 min). Respondido, o campo volta, e o pedido vira uma linha do histórico na conversa com o resultado e quem decidiu (**Você permitiu**,
 **Você negou** com a sua mensagem, **o prazo para responder acabou**, **cancelado pela CLI** ou **a sessão do agent
 fechou**), e a chamada da ferramenta segue embaixo, com a saída. Se outra janela respondeu antes, o cartão só avisa
 isso. O que acontece no daemon está em [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#esperando-uma-aprovação).

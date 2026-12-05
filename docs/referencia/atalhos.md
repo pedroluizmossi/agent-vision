@@ -58,6 +58,14 @@ Escopo `board`. Valem na tela do quadro (`#/board`).
 | Marcar ou desmarcar a tarefa em foco | `X` | No quadro | - | não | `board.select` |
 | Limpar o foco e a seleção | `Esc` | No quadro | - | não | `board.clear` |
 
+## Campo da conversa
+
+Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa, painel de chats, conversa do projeto).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
+
 ## Janela Serviços
 
 Escopo `tool:services`. Valem com o foco na janela **Serviços** e agem no serviço escolhido nela.

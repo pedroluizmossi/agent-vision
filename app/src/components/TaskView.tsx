@@ -253,7 +253,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               <ExportMenu task={task} />
               <CloseTaskButton key={task.id} task={task} />
-              {cancelButton}
+              {/* Sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
+              {activeBelow > 0 && cancelButton}
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -332,7 +333,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <Transcript messages={chat.messages} running={running} result={result} taskId={task.id}
-                  turnCards taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0} />
+                  turnCards taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
+                  permissionDock={!archived} />
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
@@ -368,6 +370,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}
         onSend={chat.send}
+        messages={chat.messages}
       />}
       </div>
 

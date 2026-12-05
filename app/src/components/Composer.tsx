@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
-import { ListPlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { toast } from "@ui-sdk/react/toast";
+import { BrainIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import {
@@ -11,9 +13,13 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
-import { AGENT_LABEL, api, isIdle, type Attachment, type Autonomy, type Task } from "@/api";
+import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import { askBlock } from "@/lib/autonomy";
-import { useClaudeAccounts, useLiveLimits, useModels, useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { STOP_EVENT } from "@/lib/app-actions";
+import { openPermission } from "@/lib/transcript";
+import { turnStatus, type TurnStatus } from "@/lib/turn-status";
+import { PermissionCard } from "./PermissionCard";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
@@ -50,6 +56,7 @@ export function Composer({
   lastRequest,
   closed,
   onSend,
+  messages = [],
 }: {
   task: Task;
   columnWidth?: number;
@@ -60,9 +67,25 @@ export function Composer({
   lastRequest: LastRequest | null;
   closed: boolean;
   onSend: (text: string, attachments: Attachment[], options: TurnOptions) => Promise<unknown>;
+  /** A conversa: dela saem a linha do que o turno faz e o pedido de permissão aberto, que fica no lugar do campo. */
+  messages?: ReadonlyArray<UIMessage>;
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
+  const status = turnStatus(task, messages);
+  const permission = task.status === "running" ? openPermission(messages) : null;
+  const stopper = useStop(task, text, setText);
+  const formRef = useRef<HTMLFormElement>(null);
+  const stopRef = useRef(stopper.stop);
+  stopRef.current = stopper.stop;
+  // Esc no campo chega aqui pela ação `conversation.stop` (`lib/app-actions.ts`), sem listener de teclado próprio.
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const onStop = () => void stopRef.current();
+    form.addEventListener(STOP_EVENT, onStop);
+    return () => form.removeEventListener(STOP_EVENT, onStop);
+  }, []);
   const canContinue = task.session_id != null || running;
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
@@ -128,6 +151,9 @@ export function Composer({
 
   return (
     <form
+      ref={formRef}
+      data-scope="conversation"
+      data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
       className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
       style={{ width: columnWidth }}
       onSubmit={(e) => {
@@ -138,7 +164,8 @@ export function Composer({
       onDrop={draft.onDrop}
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
-        <QueueList task={task} />
+        <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
+        {status && <TurnStatusLine status={status} />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
@@ -150,7 +177,8 @@ export function Composer({
             </Button>
           </div>
         )}
-        <MessageBox
+        {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
+        {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
           draft={draft}
           label={t("task.composer.label")}
           error={shownError}
@@ -164,6 +192,17 @@ export function Composer({
             <>
               {!running && !blocked && (
                 <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={chooseOptions} />
+              )}
+              {running && stopper.can && (
+                <Button
+                  aria-label={t("task.composer.stop")}
+                  title={t("task.composer.stopHint")}
+                  disabled={stopper.busy}
+                  onClick={() => void stopper.stop()}
+                  className="text-failed size-8 shrink-0 p-0"
+                >
+                  <SquareIcon aria-hidden className="size-3.5 fill-current" />
+                </Button>
               )}
               <SendButton
                 disabled={!canSubmit}
@@ -192,7 +231,7 @@ export function Composer({
             placeholder={placeholder}
             className={MESSAGE_FIELD}
           />
-        </MessageBox>
+        </MessageBox>}
         <ConversationLine
           task={task}
           folder={project?.name ?? basename(task.cwd)}
@@ -208,6 +247,72 @@ export function Composer({
         }}
       />
     </form>
+  );
+}
+
+/** `task` está abaixo de `root` na árvore (filha, neta...). */
+function isBelow(tree: readonly Task[], task: Task, root: string): boolean {
+  const byId = new Map(tree.map((other) => [other.id, other]));
+  for (let parent = task.parent_id; parent; parent = byId.get(parent)?.parent_id ?? null) {
+    if (parent === root) return true;
+  }
+  return false;
+}
+
+/**
+ * Parar o turno pelo campo. A fila volta para a caixa sem ir ao agent (como no Claude Desktop): quem parou quer
+ * rever o que ia mandar. Mensagem com anexo fica na fila, porque o anexo não volta para o campo. Com subtarefas
+ * ativas, parar também as cancelaria: isso fica no "Cancelar tudo" do cabeçalho, que pergunta antes.
+ */
+/** A tarefa tem subtarefas (em qualquer nível) ainda trabalhando: parar também as cancelaria. */
+export function useActiveSubtasks(task: Task): boolean {
+  const tree = useTaskTree(task).data ?? [];
+  return tree.some((other) => other.id !== task.id && !isSettled(other.status) && isBelow(tree, other, task.id));
+}
+
+function useStop(task: Task, text: string, setText: (text: string) => void) {
+  const { t } = useTranslation();
+  const cancel = useCancelTask();
+  const unqueue = useUnqueueMessage();
+  const [busy, setBusy] = useState(false);
+  const can = !useActiveSubtasks(task);
+  const stop = async () => {
+    if (busy || !can || isIdle(task.status)) return;
+    setBusy(true);
+    try {
+      const back = (task.queue ?? []).filter((item) => !item.attachments?.length);
+      if (back.length) {
+        const joined = back.map((item) => item.text).join("\n\n");
+        setText(text.trim() ? `${text.trimEnd()}\n\n${joined}` : joined);
+        await Promise.all(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
+      }
+      await cancel.mutateAsync(task.id);
+    } catch (e) {
+      toast.error(t("task.cancelError"), { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { can, busy, stop };
+}
+
+/** O que o turno faz agora, numa linha acima do campo; o agent esperando você vem em destaque. */
+function TurnStatusLine({ status }: { status: TurnStatus }) {
+  const { t } = useTranslation();
+  const spin = "animate-spin motion-reduce:animate-none";
+  const [icon, text, detail, tone] =
+    status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t("task.turn.permission"), null, "text-waiting font-medium"]
+    : status.kind === "background" ? [<HourglassIcon key="i" />, t("task.turn.background"), null, "text-running"]
+    : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), null, "text-muted-fg"]
+    : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), null, "text-muted-fg"]
+    : status.kind === "tool" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.tool", { tool: status.name }), status.detail, "text-muted-fg"]
+    : [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.working"), null, "text-muted-fg"];
+  return (
+    <p role="status" className={cx("flex min-w-0 items-center gap-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0", tone)}>
+      <span aria-hidden className="flex">{icon}</span>
+      <span className="shrink-0">{text}</span>
+      {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
+    </p>
   );
 }
 
@@ -264,8 +369,11 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
   );
 }
 
-/** Mensagens esperando o turno acabar, com o botão de tirar da fila. */
-function QueueList({ task }: { task: Task }) {
+/**
+ * Mensagens esperando o turno acabar, numa faixa acima do campo: **Editar** traz o texto de volta para a caixa (e
+ * tira da fila), o X só tira. Mensagem com anexo não volta para o campo, porque o anexo não cabe nele.
+ */
+function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => void }) {
   const { t } = useTranslation();
   const unqueue = useUnqueueMessage();
   const flip = useFlip<HTMLOListElement>();
@@ -282,6 +390,17 @@ function QueueList({ task }: { task: Task }) {
             <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text}</span>
             {!!item.attachments?.length && (
               <span className="text-muted-fg shrink-0 text-xs">{t("task.queue.attachments", { count: item.attachments.length })}</span>
+            )}
+            {!item.attachments?.length && (
+              <Button
+                className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
+                aria-label={t("task.queue.edit")}
+                title={t("task.queue.edit")}
+                disabled={unqueue.isPending}
+                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(item.text), () => {})}
+              >
+                <PencilIcon aria-hidden className="size-3.5" />
+              </Button>
             )}
             <Button
               className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"

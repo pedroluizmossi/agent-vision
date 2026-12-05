@@ -83,6 +83,11 @@ interface Props {
   /** Quantas subtarefas faltam entregar: aparece no fim da conversa. */
   awaiting?: number;
   /**
+   * O pedido de permissão aberto vai no lugar do campo da conversa (`Composer`); aqui fica só a linha que diz isso.
+   * Sem campo (ou sem esta opção), o cartão aparece na conversa.
+   */
+  permissionDock?: boolean;
+  /**
    * Anima o texto que chega com a conversa aberta (`lib/text-motion.ts`). O que já estava na tela ao abrir
    * aparece parado. Padrão: ligado.
    */
@@ -96,7 +101,7 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true, permissionDock = false }: Props) {
   const { t } = useTranslation();
   const preferred = useUserSettings().transcriptLevel;
   const level = chosen ?? preferred;
@@ -129,6 +134,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
               agentLink={agentLink}
               // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
               answerTask={running && taskId && hasOpenPermission(m) ? taskId : undefined}
+              docked={permissionDock}
               result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
             />
           )}
@@ -489,10 +495,13 @@ const AssistantMessage = memo(function AssistantMessage({
   result,
   agentLink,
   answerTask,
+  docked,
 }: {
   message: UIMessage;
   /** A tarefa que roda, quando a mensagem tem pedido de permissão aberto: o cartão responde por ela. */
   answerTask?: string;
+  /** O cartão do pedido aberto está no lugar do campo; aqui, só a linha. */
+  docked: boolean;
   running: boolean;
   /** A mensagem chegou com a conversa aberta: todas as partes são novas. */
   arrived: boolean;
@@ -526,7 +535,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const place = (at: number, item: PartItem) => loose.set(at, [...(loose.get(at) ?? []), item]);
   for (const p of permissions) {
     if (p.toolUseId && permissionOf.get(p.toolUseId) === p) continue;
-    place(p.at, { key: `permission-${p.requestId}`, node: <PermissionBlock key={`permission-${p.requestId}`} entry={p} taskId={answerTask} attached={false} /> });
+    place(p.at, { key: `permission-${p.requestId}`, node: <PermissionBlock key={`permission-${p.requestId}`} entry={p} taskId={answerTask} attached={false} docked={docked} /> });
   }
   for (const n of notices) place(n.at, { key: `notice-${n.seq}`, node: <NoticeRow key={`notice-${n.seq}`} notice={n} /> });
   // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
@@ -572,7 +581,7 @@ const AssistantMessage = memo(function AssistantMessage({
           return {
             key,
             node: (
-              <PermissionBlock key={key} entry={permission} taskId={answerTask} attached>
+              <PermissionBlock key={key} entry={permission} taskId={answerTask} attached docked={docked}>
                 <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} />
               </PermissionBlock>
             ),

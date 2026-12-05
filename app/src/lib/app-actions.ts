@@ -29,6 +29,9 @@ import { panel } from "@/lib/bottom-panel";
 import { runCommand } from "@/lib/commands";
 import { toolWindows } from "@/lib/tool-windows";
 
+/** O evento que `conversation.stop` manda ao campo da conversa em foco (`Composer` escuta). */
+export const STOP_EVENT = "av:conversation-stop";
+
 const go = (id: string, to: string, def: Omit<ActionDef, "id" | "category" | "run">): ActionDef => ({
   id,
   category: "go",
@@ -111,6 +114,25 @@ export const APP_ACTIONS: ActionDef[] = [
     run: () => runCommand("templates"),
   },
   { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"], run: () => runCommand("presets") },
+  {
+    // Esc no campo da conversa para o turno, como no Claude Desktop. O formulário em foco trata (`Composer`):
+    // só ele sabe devolver a fila à caixa. Sem turno rodando, a tecla segue para quem mais a use.
+    id: "conversation.stop",
+    title: "task.composer.stop",
+    description: "shortcuts.conversationStop",
+    category: "tasks",
+    keys: ["escape"],
+    scope: "conversation",
+    allowIn: ["input"],
+    palette: false,
+    run: (ctx) => {
+      const from = ctx.event?.target instanceof Element ? ctx.event.target : document.activeElement;
+      const form = from?.closest("[data-conversation-stop]");
+      if (!form) return false;
+      form.dispatchEvent(new Event(STOP_EVENT));
+      return true;
+    },
+  },
   {
     id: "app.settings",
     title: "settings.title",

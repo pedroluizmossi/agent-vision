@@ -388,6 +388,15 @@ export function hasOpenPermission(message: UIMessage): boolean {
   return metadataOf(message)?.permissions?.some((p) => !p.decision) ?? false;
 }
 
+/** O pedido de permissão mais antigo ainda sem decisão: é ele que vai no lugar do campo da conversa. */
+export function openPermission(messages: ReadonlyArray<UIMessage>): PermissionEntry | null {
+  for (const message of messages) {
+    const open = metadataOf(message)?.permissions?.find((p) => !p.decision);
+    if (open) return open;
+  }
+  return null;
+}
+
 /** O texto das partes de texto de uma mensagem. */
 export function messageText(message: UIMessage): string {
   return message.parts
