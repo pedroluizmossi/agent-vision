@@ -116,6 +116,11 @@ impl StartupQuery {
     fn feed(&mut self, bytes: &[u8]) -> Startup {
         let Some(pending) = self.pending.as_mut() else { return Startup::Pass(bytes.to_vec()) };
         pending.extend_from_slice(bytes);
+        // Texto do programa antes de qualquer sequência: a pergunta do ConPTY já não vem (ela chega antes de
+        // tudo), e um `ESC [ 6 n` depois do texto é do programa.
+        if pending.first().is_some_and(|b| *b != 0x1b) {
+            return Startup::Pass(self.pending.take().unwrap_or_default());
+        }
         if let Some(at) = pending.windows(CURSOR_QUERY.len()).position(|w| w == CURSOR_QUERY) {
             let mut rest = self.pending.take().unwrap_or_default();
             rest.drain(at..at + CURSOR_QUERY.len());

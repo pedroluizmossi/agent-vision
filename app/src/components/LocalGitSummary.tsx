@@ -19,7 +19,7 @@ export function LocalGitSummary({ project, git, large = false }: {
   const ref = git.branch ?? (git.head ? t("sidebar.git.detached", { id: git.head.short_id }) : t("sidebar.git.noBranch"));
   const details = [
     project.path,
-    !samePath(git.root, project.path) && t("sidebar.git.root", { root: git.root }),
+    git.root && !samePath(git.root, project.path) && t("sidebar.git.root", { root: git.root }),
     git.head && t("sidebar.git.lastCommit", { id: git.head.short_id, summary: git.head.summary }),
     changes === 0
       ? t("sidebar.git.clean")
