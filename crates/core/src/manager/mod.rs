@@ -67,7 +67,7 @@
 //!   do processo (`live::Actor`) nunca espera `claims` no laço dele: abrir o turno da CLI roda à parte.
 //! - **Sessão viva do Claude Code** (`live`, ADR 0028): um processo por tarefa, aberto no primeiro turno e
 //!   mantido entre os turnos, no mapa `live`, separado de `running`. Só o `Manager` escreve no stdin, e nunca duas
-//!   mensagens sem um `result` entre elas. Todo turno, pedido pelo daemon ou aberto pela CLI
+//!   mensagens sem um `result` entre elas, fora o "enviar agora" da fila (`Control::SendNow`, ADR 0030). Todo turno, pedido pelo daemon ou aberto pela CLI
 //!   (`open_cli_turn`), passa por `Store::start_turn` e por `close_turn`, que acontece uma vez, com a CLI quieta
 //!   (um `result` sem comando em segundo plano vivo); até lá a tarefa fica `running`, com `WaitReason::Background`
 //!   enquanto só o segundo plano roda. A entrega do turno é confirmada pelo `command_lifecycle` (ou o eco) da
@@ -225,6 +225,9 @@ struct Inner {
     terminal_turns: Mutex<HashMap<Uuid, terminal::SharedMark>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
     forced: Mutex<std::collections::HashSet<Uuid>>,
+    /// A mensagem da fila que o usuário mandou entregar já (ADR 0030), por tarefa: o `Runner` da sessão viva a
+    /// escreve no meio do turno se ela ainda é a primeira da fila. Trava folha.
+    send_now: Mutex<HashMap<Uuid, Uuid>>,
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
     activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
     force_wake: tokio::sync::Notify,
@@ -652,6 +655,7 @@ impl Manager {
                 session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),
                 claims: KeyLocks::default(),
+                send_now: Mutex::default(),
                 merging: Mutex::default(),
                 subtask_slots: Default::default(),
                 children: Mutex::new(HashMap::new()),

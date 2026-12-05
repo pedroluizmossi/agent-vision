@@ -90,7 +90,7 @@ function AttachedImage({ source, url, alt }: { source: WorkItemImageSource; url:
   return <LoadedImage src={src} url={url} alt={alt} />;
 }
 
-function LoadedImage({ src, url, alt }: { src: string; url: string; alt: string }) {
+export function LoadedImage({ src, url, alt }: { src: string; url: string; alt: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -119,7 +119,7 @@ function LoadedImage({ src, url, alt }: { src: string; url: string; alt: string 
 }
 
 // Só `span`: a imagem pode estar no meio de um parágrafo.
-function ImageCard({ url, alt, note, failed = false }: {
+export function ImageCard({ url, alt, note, failed = false }: {
   url: string;
   alt: string;
   note: string;

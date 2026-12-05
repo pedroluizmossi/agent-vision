@@ -38,11 +38,16 @@ export function useObjectUrl(blob: Blob | null | undefined): string | null {
 
 /** URL de um anexo já guardado no daemon (a imagem vem com o token, por isso não vai direto no `src`). */
 export function useAttachmentUrl(taskId: string, name: string): string | null {
-  const blob = useQuery({
+  return useAttachment(taskId, name).url;
+}
+
+/** Como [`useAttachmentUrl`], dizendo também se a busca falhou (o anexo sumiu ou a rota recusou). */
+export function useAttachment(taskId: string, name: string): { url: string | null; failed: boolean } {
+  const query = useQuery({
     queryKey: ["attachment", taskId, name],
     queryFn: () => api.attachmentBlob(taskId, name),
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
-  }).data;
-  return useObjectUrl(blob);
+  });
+  return { url: useObjectUrl(query.data), failed: query.isError };
 }

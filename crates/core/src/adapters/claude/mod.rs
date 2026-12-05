@@ -128,6 +128,13 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         Autonomy::Ask => args.extend(["--permission-mode".into(), "default".into()]),
         Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
     }
+    // Perguntas (ADR 0030): na sessão viva de uma tarefa com alguém para responder, o `AskUserQuestion` só existe
+    // com os pedidos indo ao host; o `Actor` deixa a pergunta aberta e nega o resto fora do `ask`, como a CLI faria.
+    // O `dontAsk` (só leitura com MCP ou Code Mode) não pergunta nada.
+    let prompts = args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
+    if live && !prompts && answerable(spec, turn) && !args.iter().any(|a| a == "dontAsk") {
+        args.extend([session::PROMPT_TOOL_FLAG, "stdio"].map(String::from));
+    }
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["--model".into(), model.to_string()]);
     }
@@ -155,6 +162,9 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     if live {
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
     }
+    if super::claude_plan_tools() {
+        env.push((PLAN_TOOLS_ENV.to_owned(), "1".to_owned()));
+    }
     Invocation {
         program,
         args,
@@ -162,6 +172,15 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         stdin: if live { String::new() } else { turn.prompt_with_paths(false) },
         env,
     }
+}
+
+/// Liga o `TaskCreate` e o `TaskUpdate` do Claude Code, que a CLI só oferece por padrão a modelos antigos.
+pub const PLAN_TOOLS_ENV: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+
+/// Alguém pode responder às perguntas do agent: tarefa do usuário, sem pai, que não é revisão nem agendada ou
+/// repetida (as mesmas que podem ter `ask`, ADR 0028).
+fn answerable(spec: &TaskSpec, turn: &Turn) -> bool {
+    !turn.subtask && spec.review_of.is_none() && spec.start_at.is_none() && !spec.repeat_daily
 }
 
 /// Prazo de uma chamada de ferramenta do MCP da tarefa, igual ao do Codex (`tool_timeout_sec=600`).
@@ -225,7 +244,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("user") => {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_result" {
-                    out.push(tool_result(str_field(&block["tool_use_id"]), &content_to_string(&block["content"]),
+                    out.push(tool_result_of(str_field(&block["tool_use_id"]), &block["content"],
                         block["is_error"].as_bool().unwrap_or(false), parent.clone()));
                 }
             }

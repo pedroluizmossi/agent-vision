@@ -211,6 +211,11 @@ export function SystemPanel({ active }: { active: boolean }) {
                 {t("settings.system.toolOutputValue", { count: info.tool_output_chars })}
               </Row>
             )}
+            {info.claude_plan_tools != null && (
+              <Row label={t("settings.system.claudePlanTools")}>
+                {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
+              </Row>
+            )}
             {info.jdk_dirs != null && (
               <Row label={t("settings.system.jdkDirs")}>
                 {info.jdk_dirs.length > 0 ? (

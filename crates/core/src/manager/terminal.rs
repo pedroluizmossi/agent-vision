@@ -283,7 +283,7 @@ impl Manager {
                     ConversationKind::ToolCall { id, name, input } => EventKind::ToolCall { id: Some(id), name, input, parent: None },
                     ConversationKind::ToolResult { id, output, is_error } => {
                         let (output, full_chars) = crate::adapters::truncate(&output);
-                        EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None }
+                        EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None, images: Vec::new() }
                     }
                 };
                 mark.push(task.id, at, kind);

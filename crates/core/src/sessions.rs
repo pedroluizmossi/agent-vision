@@ -897,11 +897,12 @@ fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<Conve
     let output = match result {
         Value::String(text) => text.clone(),
         Value::Null => String::new(),
-        Value::Array(parts) if parts.iter().all(|part| part["text"].is_string()) => {
-            let mut text = String::new();
-            for (i, part) in parts.iter().enumerate() {
-                if i > 0 { text.push('\n'); }
-                text.push_str(part["text"].as_str().unwrap_or_default());
+        // Imagem vira uma nota, nunca o base64 no texto.
+        Value::Array(_) => {
+            let (mut text, images) = crate::adapters::tool_content(result);
+            for _ in images {
+                if !text.is_empty() { text.push('\n'); }
+                text.push_str("[imagem]");
             }
             text
         }

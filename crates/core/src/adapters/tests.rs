@@ -104,7 +104,9 @@ pub(crate) mod tests {
 
         let s = spec(AgentKind::ClaudeCode);
         let inv = build_invocation(&s, "claude".into(), &turn(&s));
-        assert_eq!(inv.env, token_env);
+        // O token e, no Claude Code, as ferramentas de plano (ADR 0030).
+        let plan = (super::claude::PLAN_TOOLS_ENV.to_string(), "1".to_string());
+        assert_eq!(inv.env, [token_env[0].clone(), plan]);
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
         let args = inv.args;
         let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
@@ -258,7 +260,7 @@ pub(crate) mod tests {
             EventKind::Context { used: Some(180), window: None },
             EventKind::Thinking { text: "Análise".into() },
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None },
-            EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None },
+            EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None, images: Vec::new() },
             EventKind::Partial { thinking: false, text: "Feito".into() },
             EventKind::Context { used: Some(35), window: None },
             EventKind::Message { text: "Feito".into() },
@@ -297,7 +299,7 @@ pub(crate) mod tests {
                 EventKind::ToolResult {
                     id: Some("tu1".into()),
                     output: "a.txt".into(),
-                    is_error: false, full_chars: None, parent: None },
+                    is_error: false, full_chars: None, parent: None, images: Vec::new() },
                 EventKind::Result {
                     text: Some("Pronto".into()),
                     is_error: false,
@@ -653,5 +655,72 @@ mod login_tests {
     #[test]
     fn oh_my_pi_nao_tem_comando_de_status_de_login() {
         assert_eq!(of(AgentKind::Omp).login_status_args(), None);
+    }
+
+    /// O resultado de ferramenta de uma linha, com as imagens.
+    fn images_of(agent: AgentKind, line: &str) -> (String, Vec<ToolImage>) {
+        let events = parse_line(agent, line, &mut ParseState::default());
+        match events.as_slice() {
+            [EventKind::ToolResult { output, images, .. }] => (output.clone(), images.clone()),
+            other => panic!("esperava um tool_result: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn imagem_de_ferramenta_sai_do_texto_e_vem_a_parte_nas_tres_clis() {
+        let png = |data: &str| ToolImage { name: String::new(), mime: "image/png".into(), data: Some(data.into()) };
+        // Claude Code: o Read de um PNG e um screenshot de MCP chegam como bloco `source` em base64.
+        let claude = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"tela"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]}}"#;
+        assert_eq!(images_of(AgentKind::ClaudeCode, claude), ("tela".into(), vec![png("iVBORw0KGgo=")]));
+        // Codex: o resultado de MCP traz o bloco do MCP (`data` + `mimeType`), dentro de `content`.
+        let codex = r#"{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","status":"completed","result":{"content":[{"type":"image","data":"AAAA","mimeType":"image/png"}]}}}"#;
+        assert_eq!(images_of(AgentKind::Codex, codex), (String::new(), vec![png("AAAA")]));
+        // Oh My Pi: o mesmo formato no fim da ferramenta.
+        let omp = r#"{"type":"tool_execution_end","toolCallId":"c1","result":{"content":[{"type":"image","data":"BBBB","mimeType":"image/png"},{"type":"text","text":"ok"}]},"isError":false}"#;
+        assert_eq!(images_of(AgentKind::Omp, omp), ("ok".into(), vec![png("BBBB")]));
+    }
+
+    #[test]
+    fn imagens_alem_do_limite_viram_nota_e_o_base64_nunca_vai_para_o_texto() {
+        let block = r#"{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QUJD"}}"#;
+        let blocks = [block; MAX_TOOL_IMAGES + 2].join(",");
+        let line = format!(r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":[{blocks}]}}]}}}}"#);
+        let (output, images) = images_of(AgentKind::ClaudeCode, &line);
+        assert_eq!(images.len(), MAX_TOOL_IMAGES);
+        assert_eq!(output, "[2 imagem(ns) a mais não guardada(s)]");
+        // Bloco de imagem sem dados não é imagem: fica como JSON, como qualquer bloco desconhecido.
+        let empty = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"url","url":"https://x"}}]}]}}"#;
+        let (output, images) = images_of(AgentKind::ClaudeCode, empty);
+        assert!(images.is_empty() && output.contains("https://x"), "{output}");
+    }
+
+    #[test]
+    fn referencia_da_imagem_vai_ao_banco_sem_os_bytes() {
+        let event = EventKind::ToolResult {
+            id: None, output: String::new(), is_error: false, full_chars: None, parent: None,
+            images: vec![ToolImage { name: "a-ferramenta.png".into(), mime: "image/png".into(), data: Some("segredo".into()) }],
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(json.contains("a-ferramenta.png") && !json.contains("segredo"), "{json}");
+        // Evento sem imagem continua igual ao de antes, e o de antes continua lendo.
+        let plain: EventKind = serde_json::from_str(r#"{"type":"tool_result","id":null,"output":"x","is_error":false}"#).unwrap();
+        assert!(matches!(plain, EventKind::ToolResult { ref images, .. } if images.is_empty()));
+        assert!(!serde_json::to_string(&plain).unwrap().contains("images"));
+    }
+
+    #[test]
+    fn lista_de_tarefas_do_codex_vira_o_plano_inteiro_com_o_passo_em_andamento() {
+        use crate::model::{PlanItem, PlanStatus as S};
+        let plan = |line: &str| match parse_line(AgentKind::Codex, line, &mut ParseState::default()).as_slice() {
+            [EventKind::Plan { items }] => items.clone(),
+            other => panic!("esperava um plano: {other:?}"),
+        };
+        let item = |text: &str, status| PlanItem { text: text.into(), status };
+        let started = r#"{"type":"item.started","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":false},{"text":"mudar","completed":false}]}}"#;
+        assert_eq!(plan(started), [item("ler", S::Pending), item("mudar", S::Pending)]);
+        let updated = r#"{"type":"item.updated","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":true},{"text":"mudar","completed":false},{"text":" ","completed":false},{"text":"testar","completed":false}]}}"#;
+        assert_eq!(plan(updated), [item("ler", S::Completed), item("mudar", S::InProgress), item("testar", S::Pending)]);
+        let done = r#"{"type":"item.completed","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":true}]}}"#;
+        assert_eq!(plan(done), [item("ler", S::Completed)]);
     }
 }

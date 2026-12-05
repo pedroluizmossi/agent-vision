@@ -587,7 +587,12 @@ fn tool_summary(name: &str, input: &serde_json::Value) -> String {
 }
 
 /// A decisão de um pedido de permissão, numa linha.
-fn permission_decision(allow: bool, by: av_core::PermissionBy, message: Option<&str>) -> String {
+fn permission_decision(allow: bool, by: av_core::PermissionBy, message: Option<&str>, answers: &std::collections::BTreeMap<String, String>) -> String {
+    // A resposta a uma pergunta do agent (ADR 0030): o que o usuário escolheu.
+    if allow && !answers.is_empty() {
+        let list: Vec<String> = answers.iter().map(|(q, a)| format!("{} → {}", one_line(q, 80), one_line(a, 80))).collect();
+        return format!("respondido por você: {}", list.join("; "));
+    }
     let text = match (allow, by) {
         (true, _) => "permitido por você".to_owned(),
         (false, av_core::PermissionBy::User) => "negado por você".to_owned(),
@@ -597,6 +602,12 @@ fn permission_decision(allow: bool, by: av_core::PermissionBy, message: Option<&
     };
     let why = message.filter(|_| by == av_core::PermissionBy::User).map(|m| format!(" ({})", one_line(m, 120))).unwrap_or_default();
     format!("permissão: {text}{why}")
+}
+
+/// As perguntas de um `AskUserQuestion`, numa linha.
+fn questions_summary(input: &serde_json::Value) -> String {
+    let list: Vec<&str> = input["questions"].as_array().into_iter().flatten().filter_map(|q| q["question"].as_str()).collect();
+    one_line(&list.join(" · "), 160)
 }
 
 /// Os pedidos de permissão ainda sem decisão no log (`av show` de uma tarefa esperando você), na ordem: a
@@ -651,8 +662,12 @@ pub fn event(ev: &TaskEvent) {
             println!("{time} {} {}", "→".cyan(), tool_summary(name, input).cyan())
         }
         EventKind::ToolResult {
-            output, is_error, ..
+            output, is_error, images, ..
         } => {
+            if !images.is_empty() {
+                let label = if images.len() == 1 { "1 imagem".to_owned() } else { format!("{} imagens", images.len()) };
+                println!("{time}   {}", format!("[{label}]").dimmed());
+            }
             let lines: Vec<&str> = output.lines().take(4).collect();
             let more = output.lines().count().saturating_sub(4);
             for l in &lines {
@@ -694,10 +709,18 @@ pub fn event(ev: &TaskEvent) {
             println!("{time} {}", format!("── a CLI voltou sozinha{why} ──").dimmed());
         }
         EventKind::Notice { text } => println!("{time} {}", format!("aviso: {text}").yellow()),
+        EventKind::PermissionRequest { tool, input, .. } if tool == av_core::QUESTION_TOOL => {
+            println!("{time} {} {} {}", "? pergunta:".yellow().bold(), questions_summary(input), "(responda no app)".dimmed());
+        }
         EventKind::PermissionRequest { tool, input, .. } => {
             println!("{time} {} {} {}", "? pede permissão:".yellow().bold(), tool_summary(tool, input), "(responda no app)".dimmed());
         }
-        EventKind::PermissionDecision { allow, by, message, .. } => println!("{time} {}", permission_decision(*allow, *by, message.as_deref())),
+        EventKind::PermissionDecision { allow, by, message, answers, .. } => println!("{time} {}", permission_decision(*allow, *by, message.as_deref(), answers)),
+        EventKind::Plan { items } => {
+            let done = items.iter().filter(|i| i.status == av_core::PlanStatus::Completed).count();
+            let now = items.iter().find(|i| i.status == av_core::PlanStatus::InProgress).map(|i| format!(": {}", one_line(&i.text, 100))).unwrap_or_default();
+            println!("{time} {}", format!("plano {done}/{}{now}", items.len()).dimmed());
+        }
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
@@ -1431,8 +1454,9 @@ pub fn activity(kind: &EventKind) -> Option<String> {
         EventKind::Thinking { .. } => Some("pensando…".into()),
         EventKind::Error { message } => Some(format!("erro: {}", one_line(message, 200))),
         // Esperando você: o `av watch` mostra o que a CLI pede até a decisão.
+        EventKind::PermissionRequest { tool, input, .. } if tool == av_core::QUESTION_TOOL => Some(format!("? pergunta: {}", questions_summary(input))),
         EventKind::PermissionRequest { tool, input, .. } => Some(format!("? pede permissão: {}", tool_summary(tool, input))),
-        EventKind::PermissionDecision { allow, by, message, .. } => Some(permission_decision(*allow, *by, message.as_deref())),
+        EventKind::PermissionDecision { allow, by, message, answers, .. } => Some(permission_decision(*allow, *by, message.as_deref(), answers)),
         _ => None,
     }
 }
@@ -1821,8 +1845,12 @@ mod cli_tests {
         assert_eq!(open_permissions(&events), ["Bash rm -rf build"]);
         assert_eq!(activity(&events[0].kind).as_deref(), Some("? pede permissão: Bash npm test"));
         assert_eq!(activity(&events[2].kind).as_deref(), Some("permissão: permitido por você"));
-        assert_eq!(permission_decision(false, av_core::PermissionBy::Timeout, Some("sem resposta do usuário")), "permissão: negado: sem resposta no prazo");
-        assert_eq!(permission_decision(false, av_core::PermissionBy::User, Some("não")), "permissão: negado por você (não)");
+        let none = Default::default();
+        assert_eq!(permission_decision(false, av_core::PermissionBy::Timeout, Some("sem resposta do usuário"), &none), "permissão: negado: sem resposta no prazo");
+        assert_eq!(permission_decision(false, av_core::PermissionBy::User, Some("não"), &none), "permissão: negado por você (não)");
+        // A resposta a uma pergunta do agent mostra a escolha.
+        let answers = [("Chá ou café?".to_owned(), "Café".to_owned())].into();
+        assert_eq!(permission_decision(true, av_core::PermissionBy::User, None, &answers), "respondido por você: Chá ou café? → Café");
         assert_eq!(waiting_text(av_core::WaitReason::Permission), "você aprovar ou negar uma ferramenta (responda no app)");
     }
 

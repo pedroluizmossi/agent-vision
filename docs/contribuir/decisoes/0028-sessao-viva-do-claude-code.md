@@ -114,7 +114,9 @@ por turno continua como alternativa e como caminho do Codex e do Oh My Pi.
   andamento). O processo abre no primeiro turno, ou com `--resume` quando a tarefa já tem sessão, com os
   argumentos de hoje mais `--input-format stream-json --replay-user-messages`, e o stdin fica aberto. O ambiente
   leva `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`. `--permission-prompt-tool stdio` só entra com o nível `ask`
-  (fase 2); sem ele, o CLI nega o que não está liberado, como no modo por turno.
+  (fase 2); sem ele, o CLI nega o que não está liberado, como no modo por turno. (O
+  [0030](0030-perguntas-plano-e-fila-na-conversa.md) passa a abri-lo em toda tarefa do usuário, para as perguntas;
+  fora do `ask`, o daemon nega os outros pedidos na hora.)
 - **Quais tarefas:** toda tarefa do Claude Code, com ou sem pai. Com o teto cheio de processos ocupados, o
   turno abre no modo por turno, como hoje.
 - **`is_idle` passa a significar "nenhum turno em andamento"**, com o processo aberto ou não.
@@ -151,7 +153,8 @@ Como no Claude Desktop, o começo e o fim de um turno saem do que o CLI escreve,
   controle não servir), grava isso no log da tarefa e assenta. O `stop_task` responde `success` até para um
   `task_id` que não existe: o que confirma é o `task_notification` com `stopped` e a lista vazia.
 - **A fila continua sendo do daemon** (`Task.queue`) e só escreve no limite de um turno: depois de um
-  `result`, mesmo com comando em segundo plano vivo, e nunca duas mensagens sem um `result` entre elas. Se a
+  `result`, mesmo com comando em segundo plano vivo, e nunca duas mensagens sem um `result` entre elas (fora o
+  "enviar agora" do [0030](0030-perguntas-plano-e-fila-na-conversa.md)). Se a
   mensagem cruzar com um turno que o CLI acabou de abrir, ela entra nesse turno; a entrega continua
   confirmada pelo `command_lifecycle` dela.
 
@@ -271,7 +274,8 @@ hoje. Não nasce com a sessão viva, que só mantém o processo aberto por mais 
 próprio (`--setting-sources`, `--strict-mcp-config`, ou conferir a pasta antes de abrir).
 
 Mensagem no meio do turno ("enviar agora", que o CLI documenta e a sonda confirmou), `rewind_files`, `request_user_dialog`, imagem como bloco de
-conteúdo, processos de reserva abertos antes da primeira mensagem (o Claude Desktop tem, com `--await-claim`),
+conteúdo (o "enviar agora", as perguntas e a imagem em bloco ficaram para o
+[0030](0030-perguntas-plano-e-fila-na-conversa.md)), processos de reserva abertos antes da primeira mensagem (o Claude Desktop tem, com `--await-claim`),
 sessão viva do Codex (`app-server`) e do Oh My Pi (`--mode rpc`). Cada um pede conferência com a CLI real e,
 quando mudar regra, um ADR próprio.
 
@@ -306,7 +310,8 @@ Fica mais difícil:
 
 Regras que o código passa a seguir:
 
-- Só o `Manager` escreve no stdin de um processo vivo, e nunca duas mensagens sem um `result` entre elas.
+- Só o `Manager` escreve no stdin de um processo vivo, e nunca duas mensagens sem um `result` entre elas (fora o
+  "enviar agora", [0030](0030-perguntas-plano-e-fila-na-conversa.md)).
 - Todo turno, pedido pelo daemon ou aberto pelo CLI, passa por `start_turn` e por `close_turn`.
 - O terminal da tarefa (0019) fecha o processo vivo antes de abrir o PTY.
 - Pedido de permissão sempre tem fim: decisão do usuário, prazo, cancelamento do CLI ou queda do processo.

@@ -610,7 +610,7 @@ tool_use_id?: string,
 /**
  * O que a ferramenta vai fazer, nas palavras da CLI.
  */
-description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
 /**
  * O motivo que foi ao modelo, numa negação.
  */
@@ -618,7 +618,12 @@ message?: string,
 /**
  * O índice da sugestão liberada junto (só na sessão), numa permissão.
  */
-suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+suggestion?: number, 
+/**
+ * As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
+ * escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
+ */
+answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -635,7 +640,11 @@ full_chars?: number,
 /**
  * Como em `ToolCall`.
  */
-parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+parent?: string, 
+/**
+ * Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
+ */
+images?: Array<ToolImage>, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -1189,6 +1198,13 @@ export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
  * `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
  */
 export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>, behavior: RuleBehavior, } | { "type": "set_mode", mode: SuggestedMode, } | { "type": "add_directories", directories: Array<string>, };
+
+/**
+ * Um passo do plano do agent ([`EventKind::Plan`]).
+ */
+export type PlanItem = { text: string, status: PlanStatus, };
+
+export type PlanStatus = "pending" | "in_progress" | "completed";
 
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
@@ -2076,7 +2092,7 @@ tool_use_id?: string,
 /**
  * O que a ferramenta vai fazer, nas palavras da CLI.
  */
-description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
 /**
  * O motivo que foi ao modelo, numa negação.
  */
@@ -2084,7 +2100,12 @@ message?: string,
 /**
  * O índice da sugestão liberada junto (só na sessão), numa permissão.
  */
-suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+suggestion?: number, 
+/**
+ * As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
+ * escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
+ */
+answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -2101,7 +2122,11 @@ full_chars?: number,
 /**
  * Como em `ToolCall`.
  */
-parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+parent?: string, 
+/**
+ * Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
+ */
+images?: Array<ToolImage>, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -2390,6 +2415,20 @@ account: string | null,
  * Versão da extensão `azure-devops` do `az`; `None` quando não está instalada.
  */
 extension: string | null, error: string | null, };
+
+/**
+ * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
+ * bytes na pasta de anexos da tarefa (`Manager::keep_tool_images`) e só a referência vai ao banco e ao app.
+ */
+export type ToolImage = { 
+/**
+ * Nome na pasta de anexos da tarefa (`GET /api/tasks/{id}/attachments/{name}`).
+ */
+name: string, 
+/**
+ * Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
+ */
+mime: string, };
 
 /**
  * Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).

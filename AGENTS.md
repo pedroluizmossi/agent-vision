@@ -67,7 +67,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
     entre as duas coisas.
 - `manager/live.rs` (ADR 0028): a sessão viva do Claude Code, um processo por tarefa mantido entre os turnos, no
   mapa `live` (trava folha, como `running`). **Só o `Manager` escreve no stdin, e nunca duas mensagens sem um
-  `result` entre elas**; todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
+  `result` entre elas**, fora o "enviar agora" da fila, que vai com `Control::SendNow` (ADR 0030); todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
   acontece uma vez, com a CLI quieta. O terminal da tarefa fecha o processo vivo antes do PTY; o token do MCP vive
   com o processo; a resposta do `initialize` (com a conta) nunca vai para log, evento ou banco. Ocupar e soltar o
   processo é por número (`live_claim`/`live_release`); aquecer (`warm_session`) só usa vaga livre e não mexe na

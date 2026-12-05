@@ -18,6 +18,10 @@
 //!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
 //!   A lista deles fica em `first-message.json` na pasta da tarefa: a agendada que o daemon religa, o
 //!   reenvio e a repetição diária levam os mesmos arquivos (as tarefas novas, cópias).
+//! - **Imagens de ferramenta** (`EventKind::ToolResult.images`, ADR 0029) vão para a mesma pasta, gravadas pelo
+//!   `Runner` antes do evento ir ao banco ([`Manager::keep_tool_images`]): nome `<32 hex do SHA-256>-ferramenta.<ext>`,
+//!   tipo pela assinatura dos bytes, até [`MAX_ATTACHMENT_BYTES`]. O banco e o app só veem o nome, e o app as busca
+//!   pela mesma rota dos anexos.
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
@@ -191,7 +195,8 @@ fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes
     let accepted = match kind {
         "application/pdf" => bytes.starts_with(b"%PDF"),
         TEXT_MIME => std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0),
-        _ => true,
+        // Imagem confere pela assinatura: uma extensão de imagem com outro conteúdo não passa.
+        image => crate::integrations::image_mime(bytes) == Some(image),
     };
     if !accepted {
         return Err(ManagerError::Invalid(
@@ -203,6 +208,15 @@ fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes
     let path = dir.join(&name);
     std::fs::write(&path, bytes).map_err(anyhow::Error::from)?;
     Ok(Attachment { name, path: path.display().to_string(), mime: kind.to_owned() })
+}
+
+/// Nome do arquivo de uma imagem de ferramenta: os primeiros 32 hexadecimais do SHA-256 do conteúdo (a mesma
+/// imagem na mesma tarefa vira um arquivo só) e a extensão do tipo.
+fn tool_image_file(bytes: &[u8], mime: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(bytes).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let ext = IMAGE_TYPES.iter().find(|(_, m)| *m == mime).map_or("png", |(e, _)| *e);
+    format!("{hash}-ferramenta.{ext}")
 }
 
 /// O nome do cliente reduzido a letras e números ASCII, `.`, `_` e `-`, sem pasta, até
@@ -279,6 +293,40 @@ impl Manager {
             return Err(ManagerError::Invalid("anexo não encontrado".into()));
         }
         Ok((path, mime))
+    }
+
+    /// Grava na pasta de anexos as imagens que uma ferramenta devolveu (`EventKind::ToolResult.images`) e tira os
+    /// bytes do evento, que vai ao banco só com o nome. O tipo sai da assinatura dos bytes, não do que a ferramenta
+    /// disse; a que não é PNG, JPEG, GIF ou WebP, passa de [`MAX_ATTACHMENT_BYTES`] ou não grava fica de fora.
+    pub(crate) fn keep_tool_images(&self, task: Uuid, images: &mut Vec<crate::model::ToolImage>) {
+        use base64::Engine;
+        if images.iter().all(|i| i.data.is_none()) {
+            return;
+        }
+        let dir = self.attachments_dir(task);
+        images.retain_mut(|image| {
+            let Some(data) = image.data.take() else { return !image.name.is_empty() };
+            // Base64 de mais de MAX_ATTACHMENT_BYTES nem chega a ser decodificado.
+            if data.len() / 4 * 3 > MAX_ATTACHMENT_BYTES + 3 {
+                tracing::debug!(task = %task, "imagem de ferramenta grande demais, fica de fora");
+                return false;
+            }
+            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.trim()) else { return false };
+            let Some(mime) = crate::integrations::image_mime(&bytes) else { return false };
+            if bytes.len() > MAX_ATTACHMENT_BYTES {
+                return false;
+            }
+            let name = tool_image_file(&bytes, mime);
+            let path = dir.join(&name);
+            let written = path.is_file() || std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &bytes)).is_ok();
+            if !written {
+                tracing::warn!(task = %task, "não deu para gravar a imagem de uma ferramenta em {}", path.display());
+                return false;
+            }
+            image.name = name;
+            image.mime = mime.to_owned();
+            true
+        });
     }
 
     /// Os anexos da tarefa pelos nomes que o cliente recebeu ao guardá-los. O cliente nunca manda
@@ -477,16 +525,22 @@ impl Manager {
             tracing::warn!(task = %id, "a mensagem da fila não foi entregue e continua na fila");
             return None;
         }
+        self.remove_queued(id, first.id);
+        Some(first)
+    }
+
+    /// Tira da fila a mensagem que acabou de ser entregue.
+    fn remove_queued(&self, id: Uuid, item: Uuid) {
+        self.inner.send_now.lock().unwrap().remove(&id);
         match self.inner.store.update_task(id, |task| {
             let before = task.queue.len();
-            task.queue.retain(|q| q.id != first.id);
+            task.queue.retain(|q| q.id != item);
             task.queue.len() != before
         }) {
             Ok(Some((task, true))) => self.publish(BusMessage::TaskUpdated(task)),
             Ok(_) => {}
             Err(e) => tracing::warn!(task = %id, "não deu para tirar a mensagem da fila: {e:#}"),
         }
-        Some(first)
     }
 
     /// Tira uma mensagem da fila (ela não é enviada).
@@ -508,12 +562,72 @@ impl Manager {
         Ok(task)
     }
 
+    /// Muda a posição de uma mensagem na fila (`to` conta do zero; além do fim, vai para o fim).
+    pub fn move_queued(&self, id: Uuid, item: Uuid, to: usize) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let (task, changed) = self.move_queued_locked(id, item, to)?;
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        Ok(task)
+    }
+
+    fn move_queued_locked(&self, id: Uuid, item: Uuid, to: usize) -> Result<(Task, bool)> {
+        let mut found = false;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                let Some(from) = task.queue.iter().position(|q| q.id == item) else { return false };
+                found = true;
+                let to = to.min(task.queue.len() - 1);
+                if from == to {
+                    return false;
+                }
+                let moved = task.queue.remove(from);
+                task.queue.insert(to, moved);
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if !found {
+            return Err(ManagerError::Invalid("a mensagem não está mais na fila".into()));
+        }
+        Ok((task, changed))
+    }
+
+    /// "Enviar agora" de uma mensagem da fila (ADR 0030). Com a tarefa parada ela vai na hora, mesmo depois de uma
+    /// falha ou de um cancelamento (quem pediu foi o usuário). Com um turno em andamento ela passa para o começo da
+    /// fila: na sessão viva do Claude Code o `Runner` a entrega no meio do turno (`Control::SendNow`) assim que
+    /// puder; nos outros modos ela sai no fim do turno, a primeira.
+    pub fn send_queued_now(&self, id: Uuid, item: Uuid) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let task = self.get_task(id)?;
+        let queued = task.queue.iter().find(|q| q.id == item).cloned().ok_or_else(|| ManagerError::Invalid("a mensagem não está mais na fila".into()))?;
+        if task.status.is_idle() && !self.engaged(id) {
+            let sent = self.send_locked(id, queued.text, MessageOptions { attachments: queued.attachments, ..Default::default() }, TurnOrigin::User)?;
+            self.remove_queued(id, item);
+            return Ok(self.get_task(id).unwrap_or(sent));
+        }
+        let (task, _) = self.move_queued_locked(id, item, 0)?;
+        self.inner.send_now.lock().unwrap().insert(id, item);
+        // O `Runner` acorda com a tarefa mudando, também quando a fila já estava nessa ordem.
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
+    /// A mensagem que o usuário mandou entregar já, se ela ainda é a primeira da fila.
+    pub(super) fn wants_send_now(&self, id: Uuid) -> Option<Uuid> {
+        self.inner.send_now.lock().unwrap().get(&id).copied()
+    }
+
     /// Fim de um turno: se ele concluiu e há fila, manda a primeira mensagem.
     pub(super) fn deliver_queued(&self, id: Uuid) {
         if self.stopping() {
             return;
         }
         let _claim = self.inner.claims.lock(id);
+        // O pedido de entregar já acaba com o turno: a mensagem, primeira da fila, sai agora ou fica lá.
+        self.inner.send_now.lock().unwrap().remove(&id);
         let Ok(task) = self.get_task(id) else { return };
         let Some(next) = task.queue.first().cloned() else { return };
         // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
@@ -522,17 +636,7 @@ impl Manager {
             return;
         }
         match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }, TurnOrigin::User) {
-            Ok(_) => {
-                match self.inner.store.update_task(id, |task| {
-                    let before = task.queue.len();
-                    task.queue.retain(|q| q.id != next.id);
-                    task.queue.len() != before
-                }) {
-                    Ok(Some((task, true))) => self.publish(BusMessage::TaskUpdated(task)),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!(task = %id, "não deu para tirar a mensagem da fila: {e:#}"),
-                }
-            }
+            Ok(_) => self.remove_queued(id, next.id),
             Err(e) => tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}"),
         }
     }

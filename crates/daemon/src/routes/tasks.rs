@@ -49,11 +49,15 @@ pub(crate) fn routes() -> Router<AppState> {
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
+        .route("/api/tasks/{id}/queue/{item}/send", post(send_queued_now))
+        .route("/api/tasks/{id}/queue/{item}/move", post(move_queued))
         .route(
             "/api/tasks/{id}/attachments",
             post(upload_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
         )
         .route("/api/tasks/{id}/attachments/{name}", get(get_attachment))
+        // Imagem de fora citada numa resposta do agent (ADR 0030): sem linha em `scopes.rs`, só o token mestre.
+        .route("/api/tasks/{id}/remote-image", get(remote_image))
         .route(
             "/api/attachments",
             post(upload_pending_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
@@ -703,6 +707,9 @@ struct PermissionBody {
     message: Option<String>,
     /// O índice de uma das `suggestions` do pedido, liberada junto só nesta sessão; só em `allow`.
     suggestion: Option<usize>,
+    /// As respostas a um `AskUserQuestion` (ADR 0030): o texto de cada pergunta e a escolha; só em `allow`.
+    #[serde(default)]
+    answers: std::collections::BTreeMap<String, String>,
 }
 
 /// Responde um pedido de permissão aberto de uma tarefa `ask` (ADR 0028). A decisão chega ao log como
@@ -717,6 +724,7 @@ async fn answer_permission(
         allow: matches!(body.decision, PermissionChoice::Allow),
         message: body.message,
         suggestion: body.suggestion,
+        answers: body.answers,
     };
     s.manager.answer_permission(id, &request_id, answer).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -725,6 +733,61 @@ async fn answer_permission(
 /// Tira uma mensagem da fila da tarefa sem enviá-la.
 async fn unqueue_message(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>) -> Response {
     respond(s.manager.unqueue_message(id, item))
+}
+
+#[derive(Deserialize)]
+struct RemoteImageQuery {
+    url: String,
+}
+
+/// Uma imagem de fora (`https`) que o agent pôs numa resposta da tarefa, baixada pelo daemon com as regras de
+/// [`crate::remote_image`] (endereço público, sem credencial, tipo pelos bytes), para o app mostrar quando o usuário
+/// pede. Só baixa a URL que está numa mensagem do agent desta tarefa: o daemon não busca endereço qualquer.
+async fn remote_image(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<RemoteImageQuery>) -> ApiResult {
+    let url = q.url.clone();
+    let mentioned = blocking(&s.manager, move |m| {
+        Ok(m.events(id, None)?.into_iter().any(|e| match &e.kind {
+            av_core::EventKind::Message { text } | av_core::EventKind::Result { text: Some(text), .. } => {
+                crate::remote_image::mentions(text, &url)
+            }
+            _ => false,
+        }))
+    })
+    .await?;
+    if !mentioned {
+        return Err(error(StatusCode::BAD_REQUEST, "a imagem não está numa resposta desta tarefa, ou não é https").into());
+    }
+    let (bytes, mime) = crate::remote_image::fetch(&q.url).await.map_err(|e| error(StatusCode::BAD_GATEWAY, &e))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, max-age=3600"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// "Enviar agora" de uma mensagem da fila (ADR 0030): parada, a tarefa recebe já; no meio de um turno, ela vai para o
+/// começo da fila e, na sessão viva do Claude Code, entra no turno em andamento.
+/// Um plugin segue o teto dele, como ao mandar mensagem.
+async fn send_queued_now(State(s): State<AppState>, caller: Caller, Path((id, item)): Path<(Uuid, Uuid)>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+        return Err(denied.into());
+    }
+    Ok(Json(s.manager.send_queued_now(id, item)?).into_response())
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    /// A nova posição, contando do zero.
+    to: usize,
+}
+
+/// Muda a posição de uma mensagem na fila.
+async fn move_queued(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>, Json(body): Json<MoveBody>) -> Response {
+    respond(s.manager.move_queued(id, item, body.to))
 }
 
 /// `?name=`: o nome do arquivo no cliente, que vira parte do nome guardado (limpo pelo daemon).

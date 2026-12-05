@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { defaultTranslations, Streamdown, type Components } from "streamdown";
@@ -11,9 +11,16 @@ import { useTextMotion } from "@/lib/text-motion";
 const markdownLabels = Object.keys(defaultTranslations);
 
 /**
+ * Como as tags aparecem no Markdown de uma parte do app (as imagens na conversa de uma tarefa), sem mudar o modo de
+ * leitura: o texto que chega aos poucos continua sendo completado. O objeto precisa ser estável.
+ */
+export const MarkdownComponents = createContext<Components | undefined>(undefined);
+
+/**
  * Markdown do app. `live`: o texto está chegando agora (anima só o que é novo, ver `lib/text-motion.ts`);
  * `caret`: mostra o cursor no fim enquanto `live`. `components` troca como as tags aparecem (os work items); o
- * objeto precisa ser estável, e o texto é lido como pronto, sem completar o Markdown que ficou aberto.
+ * objeto precisa ser estável, e o texto é lido como pronto, sem completar o Markdown que ficou aberto. Sem ele,
+ * valem os de [`MarkdownComponents`].
  */
 export function Markdown({ text, className, live = false, caret = false, components }: {
   text: string;
@@ -23,6 +30,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
   components?: Components;
 }) {
   const { t } = useTranslation();
+  const inherited = useContext(MarkdownComponents);
   const motion = useTextMotion();
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
@@ -35,7 +43,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
       className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
       mode={components ? "static" : undefined}
-      components={components}
+      components={components ?? inherited}
       animated={animate ?? undefined}
       isAnimating={animate !== null || showCaret}
       caret={showCaret ? "block" : undefined}

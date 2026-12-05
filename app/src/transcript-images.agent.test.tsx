@@ -1,0 +1,124 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import { api } from "@/api";
+import { Transcript } from "@/components/Transcript";
+import i18n from "@/lib/i18n";
+import { UserSettingsContext } from "@/lib/settings-context";
+import { createTranscript } from "@/lib/transcript";
+import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
+
+const ts = "2026-12-01T00:00:00Z";
+const shot = { name: `${"a".repeat(32)}-ferramenta.png`, mime: "image/png" };
+const page = { name: `${"b".repeat(32)}-ferramenta.png`, mime: "image/png" };
+
+// Duas ferramentas seguidas viram um bloco fechado; a segunda devolveu duas imagens e nenhum texto.
+const events = [
+  { seq: 1, ts, type: "user_message", text: "veja a tela" },
+  { seq: 2, ts, type: "tool_call", id: "a", name: "Bash", input: { command: "ls" } },
+  { seq: 3, ts, type: "tool_result", id: "a", output: "tela.png", is_error: false },
+  { seq: 4, ts, type: "tool_call", id: "b", name: "Read", input: { file_path: "tela.png" } },
+  { seq: 5, ts, type: "tool_result", id: "b", output: "", is_error: false, images: [shot, page] },
+];
+
+function show(settings: Partial<UserSettings> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrap = (node: ReactNode) => (
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, ...settings }}>{node}</UserSettingsContext.Provider>
+    </QueryClientProvider>
+  );
+  render(wrap(<Transcript messages={createTranscript().update(events as never)} running={false} taskId="t1" />));
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+test("imagens da ferramenta ficam à vista com o bloco fechado e abrem no visualizador com zoom", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const blob = vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  show();
+  // O bloco das duas ferramentas está fechado, mas as miniaturas estão na conversa.
+  const list = await screen.findByRole("list", { name: "Imagens de Read" });
+  const first = await within(list).findByRole("button", { name: "Ver imagem 1 de 2" });
+  expect(within(list).getByRole("button", { name: "Ver imagem 2 de 2" })).toBeTruthy();
+  expect(blob).toHaveBeenCalledWith("t1", shot.name);
+  expect(blob).toHaveBeenCalledWith("t1", page.name);
+
+  fireEvent.click(first);
+  const viewer = await screen.findByRole("dialog", { name: "Imagem 1 de 2" });
+  fireEvent.click(within(viewer).getByRole("button", { name: "Próxima imagem" }));
+  expect(await screen.findByRole("dialog", { name: "Imagem 2 de 2" })).toBeTruthy();
+  // As setas passam de imagem dentro do visualizador, dando a volta.
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
+  expect(await screen.findByRole("dialog", { name: "Imagem 1 de 2" })).toBeTruthy();
+  // Tamanho real e de volta a caber na tela.
+  const zoom = within(screen.getByRole("dialog")).getAllByRole("button", { name: "Tamanho real" });
+  fireEvent.click(zoom[zoom.length - 1]!);
+  expect(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Ajustar à tela" }).length).toBeGreaterThan(0);
+});
+
+test("com a preferência Dentro da ferramenta, as imagens só aparecem com a ferramenta aberta", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  show({ toolImages: "inside", toolGroups: "expanded" });
+  expect(screen.queryByRole("list", { name: "Imagens de Read" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Read/ }));
+  expect(await screen.findByRole("list", { name: "Imagens de Read" })).toBeTruthy();
+  // A saída sem texto diz que só veio imagem.
+  expect(screen.getByText("(só 2 imagens)")).toBeTruthy();
+});
+
+test("imagem que o daemon não devolve aparece como indisponível", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockRejectedValue(new Error("anexo não encontrado"));
+  show();
+  await waitFor(() => expect(screen.getAllByText("Imagem indisponível")).toHaveLength(2));
+});
+
+test("imagens anexadas pelo usuário abrem no mesmo visualizador; o arquivo de texto continua link", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const tela = { name: `${"c".repeat(32)}-tela.png`, path: "/dados/tela.png", mime: "image/png" };
+  const log = { name: `${"d".repeat(32)}-log.txt`, path: "/dados/log.txt", mime: "text/plain" };
+  const erro = { name: `${"e".repeat(32)}-erro.png`, path: "/dados/erro.png", mime: "image/png" };
+  const sent = [{ seq: 1, ts, type: "user_message", text: "olhe isto", attachments: [tela, log, erro] }];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(sent as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Abrir log.txt" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Ver erro.png" }));
+  // A segunda imagem da mensagem (o texto não conta).
+  const viewer = await screen.findByRole("dialog", { name: "Imagem 2 de 2" });
+  fireEvent.click(within(viewer).getByRole("button", { name: "Próxima imagem" }));
+  expect(await screen.findByRole("dialog", { name: "Imagem 1 de 2" })).toBeTruthy();
+});
+
+test("imagem de fora na resposta do agent só carrega com o clique, pelo daemon", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const remote = vi.spyOn(api, "taskRemoteImage").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const answer = [
+    { seq: 1, ts, type: "user_message", text: "mostre o gráfico" },
+    { seq: 2, ts, type: "message", text: "Veja:\n\n![gráfico](https://exemplo.com/g.png)\n\n![local](./tela.png)" },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(answer as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  const chip = await screen.findByRole("button", { name: "Mostrar imagem de exemplo.com" });
+  // Caminho local fica o texto alternativo; nada sai antes do clique.
+  expect(screen.getByText("local")).toBeTruthy();
+  expect(remote).not.toHaveBeenCalled();
+  fireEvent.click(chip);
+  await waitFor(() => expect(remote).toHaveBeenCalledWith("t1", "https://exemplo.com/g.png"));
+  expect(await screen.findByRole("button", { name: "Ampliar gráfico" })).toBeTruthy();
+});

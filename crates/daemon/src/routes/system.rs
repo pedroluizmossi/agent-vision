@@ -121,6 +121,8 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "credential_ttl_secs": s.system.credential_ttl_secs,
         "stdio_idle_secs": s.system.stdio_idle_secs,
         "tool_output_chars": av_core::adapters::tool_output_chars(),
+        // O Claude Code recebe as ferramentas de plano (`AV_CLAUDE_PLAN_TOOLS`), de onde sai o plano à vista.
+        "claude_plan_tools": av_core::adapters::claude_plan_tools(),
         "skills_dir": s.manager.skills_dir().display().to_string(),
         // Pastas extras de JDKs das sugestões de serviço (`AV_JDK_DIRS`), além dos lugares conhecidos.
         "jdk_dirs": av_core::service_profiles::jdk::configured_dirs()

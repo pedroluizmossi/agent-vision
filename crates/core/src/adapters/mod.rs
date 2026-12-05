@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, UsageLimit};
+use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -34,6 +34,13 @@ pub fn tool_output_chars() -> usize {
     *LIMIT.get_or_init(|| {
         std::env::var("AV_TOOL_OUTPUT_CHARS").ok().and_then(|v| v.trim().parse().ok()).filter(|n| *n > 0).unwrap_or(16_000)
     })
+}
+
+/// O Claude Code recebe as ferramentas de plano dele (`TaskCreate`, `TaskUpdate`), que a CLI desliga nos modelos
+/// atuais: é delas que o app tira o plano à vista (ADR 0030). `AV_CLAUDE_PLAN_TOOLS=0` desliga.
+pub fn claude_plan_tools() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AV_CLAUDE_PLAN_TOOLS").map_or(true, |v| v.trim() != "0"))
 }
 
 /// Processo a ser executado. O prompt vai por stdin para não depender de
@@ -97,9 +104,9 @@ pub struct Turn {
     pub orchestration: Option<Orchestration>,
     /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
     pub budget_usd: Option<f64>,
-    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image`; o
-    /// resto, e tudo no Claude Code e no Oh My Pi, vai pelo caminho no fim do prompt (lido pela ferramenta
-    /// de leitura da CLI), com a pasta liberada no Claude.
+    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image` e, na sessão viva
+    /// do Claude Code, como bloco `image` da mensagem (ADR 0030); o resto vai pelo caminho no fim do prompt (lido
+    /// pela ferramenta de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
@@ -126,12 +133,12 @@ impl Turn {
     /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
     /// `skip_images`, as imagens ficam de fora (o Codex as recebe por `--image`).
     fn prompt_with_paths(&self, skip_images: bool) -> String {
-        let list: Vec<String> = self
-            .attachments
-            .iter()
-            .filter(|a| !(skip_images && a.is_image()))
-            .map(|a| format!("- {}", a.path))
-            .collect();
+        self.prompt_listing(|a| !(skip_images && a.is_image()))
+    }
+
+    /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim.
+    fn prompt_listing(&self, read: impl Fn(&Attachment) -> bool) -> String {
+        let list: Vec<String> = self.attachments.iter().filter(|a| read(a)).map(|a| format!("- {}", a.path)).collect();
         if list.is_empty() {
             return self.prompt.clone();
         }
@@ -362,25 +369,63 @@ fn push_text(out: &mut Vec<EventKind>, text: Option<&str>, thinking: bool) {
     });
 }
 
-/// Conteúdo de ferramenta pode vir como string, lista de blocos `{type:text}` ou JSON qualquer.
-fn content_to_string(v: &Value) -> String {
+/// Mais imagens guardadas de uma saída de ferramenta; as outras viram uma nota no texto.
+pub const MAX_TOOL_IMAGES: usize = 8;
+
+/// Conteúdo de ferramenta pode vir como string, lista de blocos `{type:text}` ou JSON qualquer. Os blocos de
+/// imagem saem do texto e voltam à parte, com os bytes ([`tool_image`]); passando de [`MAX_TOOL_IMAGES`], a
+/// sobra vira uma nota no texto, nunca o base64.
+pub(crate) fn tool_content(v: &Value) -> (String, Vec<ToolImage>) {
+    let mut images = Vec::new();
+    let mut dropped = 0;
+    let mut text = content_text(v, &mut |image| {
+        if images.len() < MAX_TOOL_IMAGES { images.push(image) } else { dropped += 1 }
+    });
+    if dropped > 0 {
+        if !text.is_empty() { text.push('\n'); }
+        text.push_str(&format!("[{dropped} imagem(ns) a mais não guardada(s)]"));
+    }
+    (text, images)
+}
+
+fn content_text(v: &Value, image: &mut dyn FnMut(ToolImage)) -> String {
     match v {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
         Value::Array(items) => items
             .iter()
-            .map(|i| match i["text"].as_str() {
-                Some(t) => t.to_string(),
-                None => i.to_string(),
+            .filter_map(|i| match (i["text"].as_str(), tool_image(i)) {
+                (Some(t), _) => Some(t.to_string()),
+                (None, Some(found)) => {
+                    image(found);
+                    None
+                }
+                (None, None) => Some(i.to_string()),
             })
             .collect::<Vec<_>>()
             .join("\n"),
         Value::Object(_) => match v["content"] {
             Value::Null => v.to_string(),
-            ref inner => content_to_string(inner),
+            ref inner => content_text(inner, image),
         },
         other => other.to_string(),
     }
+}
+
+/// Um bloco de imagem em base64: o do Claude Code (`{type:image, source:{type:base64, media_type, data}}`) ou o
+/// do MCP e do Oh My Pi (`{type:image, data, mimeType}`). O tipo dito aqui é só um palpite: quem grava confere
+/// pelos bytes.
+pub(crate) fn tool_image(block: &Value) -> Option<ToolImage> {
+    if block["type"] != "image" {
+        return None;
+    }
+    let (data, mime) = match &block["source"] {
+        Value::Object(_) if block["source"]["type"] == "base64" => (&block["source"]["data"], &block["source"]["media_type"]),
+        Value::Null => (&block["data"], &block["mimeType"]),
+        _ => return None,
+    };
+    let data = data.as_str().filter(|d| !d.is_empty())?;
+    Some(ToolImage { name: String::new(), mime: mime.as_str().unwrap_or_default().to_owned(), data: Some(data.to_owned()) })
 }
 
 /// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.
@@ -394,10 +439,16 @@ pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
     (format!("{cut}\n… [saída truncada]"), Some(total as u64))
 }
 
-/// O resultado de uma ferramenta, já cortado.
-fn tool_result(id: Option<String>, output: &str, is_error: bool, parent: Option<String>) -> EventKind {
+/// O resultado de uma ferramenta, com o texto já cortado.
+fn tool_result(id: Option<String>, output: &str, is_error: bool, parent: Option<String>, images: Vec<ToolImage>) -> EventKind {
     let (output, full_chars) = truncate(output);
-    EventKind::ToolResult { id, output, is_error, full_chars, parent }
+    EventKind::ToolResult { id, output, is_error, full_chars, parent, images }
+}
+
+/// O resultado de uma ferramenta a partir do conteúdo que a CLI mandou, com as imagens à parte.
+fn tool_result_of(id: Option<String>, content: &Value, is_error: bool, parent: Option<String>) -> EventKind {
+    let (output, images) = tool_content(content);
+    tool_result(id, &output, is_error, parent, images)
 }
 
 #[cfg(test)]

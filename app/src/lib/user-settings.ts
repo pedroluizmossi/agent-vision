@@ -26,6 +26,8 @@ export const MOTIONS = ["system", "always", "never"] as const;
 export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 /** Como os blocos de chamadas de ferramenta da conversa começam. */
 export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
+/** Onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista, ou só dentro da ferramenta aberta. */
+export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const TRANSCRIPT_LEVELS = ["normal", "thinking", "detailed"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 /** O que o cartão de uma sessão mostra na lateral. */
@@ -110,6 +112,7 @@ export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
+export type ToolImages = (typeof TOOL_IMAGES)[number];
 export type TranscriptLevel = (typeof TRANSCRIPT_LEVELS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
@@ -141,6 +144,8 @@ export type UserSettings = {
   textCaret: boolean;
   /** Blocos de ferramentas da conversa começam fechados ou abertos. */
   toolGroups: ToolGroups;
+  /** Imagens das ferramentas à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
+  toolImages: ToolImages;
   /**
    * Quanto a conversa mostra: só falas e ferramentas (`normal`), também o raciocínio (`thinking`) ou também as
    * linhas técnicas da CLI (`detailed`).
@@ -293,6 +298,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   textAnimation: "fade",
   textCaret: true,
   toolGroups: "collapsed",
+  toolImages: "inline",
   transcriptLevel: "thinking",
   codeFontSize: "13",
   terminalEffects: [],
@@ -419,6 +425,7 @@ export function loadUserSettings(): UserSettings {
     textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
     textCaret: bool(values.textCaret, d.textCaret),
     toolGroups: oneOf(TOOL_GROUPS, values.toolGroups, d.toolGroups),
+    toolImages: oneOf(TOOL_IMAGES, values.toolImages, d.toolImages),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     // `terminalShader` é o formato antigo, de um efeito só.
