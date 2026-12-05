@@ -731,15 +731,17 @@ mod tests {
         m.save_connection(None, ConnectionInput { everywhere: true, enabled: false, ..http("desligada", "https://d.com/mcp") }).unwrap();
         m.save_connection(None, http("proj", "https://p.com/mcp")).unwrap();
         m.save_connection(None, http("do-preset", "https://r.com/mcp")).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let project = m.add_project(&dir.path().display().to_string(), None).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        // No Windows a pasta temporária pode vir com nome curto (`RUNNER~1`), e o projeto é gravado com o longo.
+        let dir = crate::paths::canonicalize(temp.path()).unwrap();
+        let project = m.add_project(&dir.display().to_string(), None).unwrap();
         m.set_project_tools(project.id, Some(vec!["proj".into(), "sumiu".into()]), None).unwrap();
         let preset = m.create_preset(PresetInput { connections: vec!["do-preset".into()], ..preset_input("P") }).unwrap();
 
         let spec = |connections: Option<Vec<String>>| TaskSpec {
             preset_id: Some(preset.id),
             connections,
-            ..serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "x", "cwd": dir.path() })).unwrap()
+            ..serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "x", "cwd": &dir })).unwrap()
         };
         let preview = m.prepare_spec_for_tests(spec(None)).unwrap();
         assert_eq!(preview.connections.unwrap(), ["sempre", "proj", "do-preset"]);
@@ -747,7 +749,7 @@ mod tests {
         assert_eq!(explicit.connections.unwrap(), ["proj"]);
         assert!(matches!(m.prepare_spec_for_tests(spec(Some(vec!["nao-existe".into()]))), Err(ManagerError::ConnectionNotFound(_))));
 
-        let (terminal, _, found) = m.terminal_tools(Some(&format!("{}/sub", dir.path().display()))).unwrap();
+        let (terminal, _, found) = m.terminal_tools(Some(&format!("{}/sub", dir.display()))).unwrap();
         assert_eq!(found.unwrap().id, project.id);
         assert_eq!(terminal, ["proj", "sumiu"], "o terminal recebe as do projeto; quem confere se existem é o daemon");
     }
