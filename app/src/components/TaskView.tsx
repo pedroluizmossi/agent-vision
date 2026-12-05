@@ -204,7 +204,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
   return (
     <section className="relative flex min-h-0 min-w-0">
-      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+      {/* Coluna `minmax(0,1fr)`: o campo mede a largura do transcript, e com a coluna `auto` ela nunca encolheria. */}
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
       {/*
         Uma linha só: título, estado e ações. Quem é o agent, o id e de onde veio a tarefa ficam no painel de
         detalhes; linha do tempo, comunicação e resumo, nas abas dele. A conversa ganha a altura.
@@ -212,8 +213,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       <header className="border-line flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-y-contain border-b px-4 py-2 md:px-6">
         <TaskWorkTrail task={task} />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h1 title={task.prompt} className="min-w-0 max-w-full truncate text-base font-semibold">
+          {/* O título guarda uma largura mínima: sem espaço, as ações descem para a linha de baixo. */}
+          <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
               {taskHeading(task)}
             </h1>
             <RenameTaskButton task={task} />
@@ -236,6 +238,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               </Button>
             )}
           </div>
+          {/* Ações e botões de exibição num grupo só: quebram juntos, sem uma linha a mais para os três botões. */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
           {running ? (
             <div className="flex flex-wrap items-center gap-2">
               {inTerminal && (
@@ -306,6 +310,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <PanelRightIcon aria-hidden />
             </Button>
           </div>
+          </div>
         </div>
 
         {task.status === "blocked" && <HeldDelivery task={task} />}
@@ -374,7 +379,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           // comunicação e resumo pedem mais largura que os detalhes.
           className={cx(
             "border-line bg-bg absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:static lg:shadow-none",
-            view === "details" ? "w-[min(22rem,100%)] lg:w-80 xl:w-88" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]",
+            view === "details" ? "w-[min(24rem,100%)] lg:w-88 xl:w-96" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]",
           )}
         >
           <div className="border-line flex items-center justify-between gap-2 border-b px-3 py-2">
@@ -382,13 +387,13 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-label={t("task.view")}
               value={view}
               onValueChange={(value) => value && showPanel(value as TaskPanelView)}
-              className="min-w-0 text-xs"
+              className="min-w-0 flex-1 text-xs"
             >
               <SegmentedControlIndicator />
-              <SegmentedControlItem value="details">{t("task.details")}</SegmentedControlItem>
-              <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
-              <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
-              <SegmentedControlItem value="summary">{t("task.view.summary")}</SegmentedControlItem>
+              <SegmentedControlItem value="details" className="flex-auto px-1.5">{t("task.details")}</SegmentedControlItem>
+              <SegmentedControlItem value="timeline" className="flex-auto px-1.5">{t("task.view.timeline")}</SegmentedControlItem>
+              <SegmentedControlItem value="comms" className="flex-auto px-1.5">{t("task.view.comms")}</SegmentedControlItem>
+              <SegmentedControlItem value="summary" className="flex-auto px-1.5">{t("task.view.summary")}</SegmentedControlItem>
             </SegmentedControl>
             <Button
               aria-label={t("task.closeDetails")}
