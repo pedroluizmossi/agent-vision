@@ -2,6 +2,7 @@
 // campos (`deriveMode`); nada dele vai para a API.
 import { isSettled, type Preset, type Project, type Task } from "@/api";
 import { compareTargets, coordinatorPreset, findPreset, type DelegateDefaults, type DelegateFields } from "@/lib/delegate-form";
+import { isWithin } from "@/lib/paths";
 import { DEFAULT_COORDINATOR } from "@/lib/user-settings";
 
 export const DELEGATE_MODES = ["direct", "review", "coordinated"] as const;
@@ -99,10 +100,8 @@ export function deriveMode(
   return reviewer && reviewWith === reviewer.id ? "review" : null;
 }
 
-const folder = (path: string) => `${path.replace(/\/+$/, "")}/`;
-
 /** A mesma pasta, ou uma dentro da outra (como no `av run`). */
-const overlaps = (a: string, b: string) => folder(a).startsWith(folder(b)) || folder(b).startsWith(folder(a));
+const overlaps = (a: string, b: string) => isWithin(a, b) || isWithin(b, a);
 
 /** A tarefa ativa que escreve direto na pasta (ou numa dentro da outra) em que a nova vai escrever. */
 export function folderConflict(

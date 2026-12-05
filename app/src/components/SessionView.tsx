@@ -17,13 +17,12 @@ import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/componen
 import { Transcript } from "@/components/Transcript";
 import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
 import { useLocalSession, useSessionConversation } from "@/lib/sessions";
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
 export function projectOfDir(projects: Project[] | undefined, cwd: string | null) {
-  if (!cwd || !projects) return undefined;
-  const inside = (path: string) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : `${path}/`);
-  return projects.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  return projects ? projectOf(cwd, projects) : undefined;
 }
 
 type SessionViewMode = "conversation" | "comms" | "summary";

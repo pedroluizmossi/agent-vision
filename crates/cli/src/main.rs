@@ -46,8 +46,8 @@ enum Command {
     /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
     #[command(args_conflicts_with_subcommands = true)]
     Daemon {
-        /// Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL
-        /// terminar junto com ele; um daemon assim recusa `av daemon stop`.
+        /// Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a
+        /// entrada faz ele terminar junto; um daemon assim recusa `av daemon stop`.
         #[arg(long)]
         exit_on_eof: bool,
         #[command(subcommand)]
@@ -610,7 +610,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .init();
             let mut config = av_daemon::Config::from_env()?;
             config.addr = cli.addr.parse().context("endereço inválido")?;
-            // Com `--exit-on-eof` o daemon tem dono (o app do Windows), que é quem o desliga.
+            // Com `--exit-on-eof` o daemon tem dono (quem segura a entrada padrão), que é quem o desliga.
             config.api_shutdown = !exit_on_eof;
             let shutdown = async move {
                 tokio::select! {

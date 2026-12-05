@@ -3,7 +3,7 @@ import { InfoIcon } from "lucide-react";
 import { useDaemonEmbedded } from "@/lib/tauri";
 
 /**
- * Dica no Delegar: com o daemon que o app subiu (embutido, ou no WSL no Windows), fechar o app para as
+ * Dica no Delegar: com o daemon que o app subiu (embutido, no Linux e no Windows), fechar o app para as
  * tarefas. Fora do desktop, ou com o daemon de fora, não aparece.
  */
 export function EmbeddedDaemonHint({ enabled }: { enabled: boolean }) {

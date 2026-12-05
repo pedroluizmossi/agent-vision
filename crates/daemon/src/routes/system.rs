@@ -55,7 +55,7 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
 /// Desliga o daemon pelo mesmo caminho do `SIGTERM`: para serviços, plugins e as CLIs das tarefas e
 /// depois fecha as conexões. Responde antes de desligar; quem pediu confere pelo `/api/health`. Só o
 /// token mestre (fica fora de `scopes::ROUTES`). O daemon que tem dono (o embutido no app, o
-/// `--exit-on-eof`) recusa: ele termina quando o app fecha.
+/// `--exit-on-eof`) recusa: ele termina quando o dono fecha.
 async fn shutdown(State(s): State<AppState>) -> Response {
     match &s.api_stop {
         Some(stop) => {
@@ -96,8 +96,6 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
     };
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
-        // `linux` ou `windows`: o app só traduz caminho do Windows para o WSL quando o daemon é do Linux.
-        "os": std::env::consts::OS,
         "addr": s.system.addr.to_string(),
         "pid": std::process::id(),
         // `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido.

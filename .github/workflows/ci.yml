@@ -129,8 +129,8 @@ jobs:
       - run: cargo clippy --locked -p agent-vision-app --all-targets
       - run: cargo test --locked -p agent-vision-app
 
-  # No Windows o app não embute o daemon (ele usa APIs de Unix): fala com o daemon dentro do WSL2
-  # (`app/src-tauri/src/wsl.rs`, ADR 0012). Este job confere o código só de Windows do shell.
+  # No Windows o app embute o daemon nativo, como no Linux: este job compila o shell com o daemon
+  # (e o core) no Windows e roda os testes do shell.
   tauri-windows:
     name: Tauri (shell do app, Windows)
     needs: app

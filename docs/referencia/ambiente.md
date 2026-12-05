@@ -132,22 +132,10 @@ No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NV
 `WEBKIT_DISABLE_DMABUF_RENDERER=1` (outros drivers) antes de abrir o WebKit; ver
 [Wayland e NVIDIA](../guias/app/README.md#wayland-e-nvidia).
 
-## App no Windows
-
-Definidas no Windows (Configurações do sistema → Variáveis de ambiente) e lidas pelo app do Windows ao
-abrir (`app/src-tauri/src/wsl.rs`); o daemon roda no WSL2 e lê as variáveis acima lá dentro (ver
-[Windows (WSL2)](../comecar/windows.md)).
-
-| Variável | Padrão | Descrição |
-| -------- | ------ | --------- |
-| `AV_WSL_DISTRO` | a distro padrão do WSL | Distro onde o app sobe o daemon e roda o `av token show` (`wsl -l -v` lista os nomes). |
-| `AV_WSL_AV` | `av` | O comando `av` dentro da distro, achado pelo `PATH` do shell de login (`sh -lc`). Use o caminho completo, sem espaços, quando ele não estiver ali (ex.: `/home/eu/.cargo/bin/av`). |
-| `AV_TOKEN` | vazio | Também vale no app do Windows: com ela, o app não roda o `av token show`. |
-
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT`, `AV_REQUIRE_SANDBOX`, `AV_WSL_DISTRO` e `AV_WSL_AV`, que não configuram o daemon). As CLIs de agents aparecem pelo
+`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

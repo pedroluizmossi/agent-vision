@@ -81,8 +81,8 @@ pub struct Config {
     /// banco. Nunca aparece em `GET /api/system`.
     pub token: String,
     /// Se `POST /api/shutdown` (`av daemon stop`) pode desligar este daemon. Falso quando ele tem dono:
-    /// o daemon embutido no app e o `av daemon --exit-on-eof` que o app do Windows sobe no WSL. Esses
-    /// terminam com o app, e desligá-los por fora deixaria a janela sem daemon.
+    /// o daemon embutido no app e o `av daemon --exit-on-eof`, que termina com quem segura a entrada
+    /// padrão dele. Desligá-los por fora deixaria o dono (a janela do app, por exemplo) sem daemon.
     pub api_shutdown: bool,
     /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
     /// padrão 300).

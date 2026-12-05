@@ -1,6 +1,7 @@
 // "Pedir ao agent" no editor: monta o prompt do Delegar a partir de um trecho de arquivo.
 // Lógica pura; os textos traduzidos chegam prontos em `labels`.
 import type { Autonomy } from "@/api";
+import { joinPath, relativeTo, samePath } from "@/lib/paths";
 
 /** Acima disso o trecho é cortado e o prompt avisa quantas linhas ficaram de fora. */
 export const ASK_MAX_LINES = 200;
@@ -68,15 +69,13 @@ export function lineReference(path: string, start: number, end: number): string 
 /**
  * Caminho relativo à pasta do projeto. `base` é a pasta de onde o caminho parte: o `cwd` da tarefa
  * ou, com worktree, o repositório original (os arquivos de uma worktree são relativos à raiz
- * dela). Fora do projeto, fica o caminho absoluto.
+ * dela). Fora do projeto, fica o caminho absoluto. `path` vem com `/`; as pastas seguem a regra de
+ * `lib/paths.ts` (também no Windows).
  */
 export function projectRelative(path: string, base: string, projectPath: string | undefined): string {
-  const trim = (dir: string) => dir.replace(/\/+$/, "");
-  const root = projectPath ? trim(projectPath) : null;
-  const dir = trim(base);
-  if (root === null || dir === root) return path;
-  const absolute = `${dir}/${path}`;
-  return absolute.startsWith(`${root}/`) ? absolute.slice(root.length + 1) : absolute;
+  if (!projectPath || samePath(base, projectPath)) return path;
+  const absolute = joinPath(base, path);
+  return relativeTo(absolute, projectPath) ?? absolute;
 }
 
 /**

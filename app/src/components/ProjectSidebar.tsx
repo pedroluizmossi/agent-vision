@@ -36,6 +36,7 @@ import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, count, elapsed } from "@/lib/format";
+import { trimPath } from "@/lib/paths";
 import { projectOf } from "@/lib/projects";
 import { sessionKey, useActiveSessions, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
@@ -117,7 +118,7 @@ function groups(
     const project = projectOf(task.cwd, projects);
     let target = project && registered.get(project.id);
     if (!target) {
-      const cwd = task.cwd.replace(/\/+$/, "") || "/";
+      const cwd = trimPath(task.cwd);
       target = outside.get(cwd);
       if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
     }

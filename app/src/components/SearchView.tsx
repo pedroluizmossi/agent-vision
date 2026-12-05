@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Input } from "@ui-sdk/react/input";
 import { SearchIcon } from "lucide-react";
 import { useProjects, useSearch } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
 import { snippetParts } from "@/lib/search";
 import { useSessionSearch } from "@/lib/sessions";
 import { basename, relative, shortId } from "@/lib/format";
@@ -129,7 +130,5 @@ function Snippet({ text }: { text: string }) {
 
 /** Nome do projeto cadastrado mais específico que contém a pasta da sessão. */
 function projectName(projects: Project[], cwd: string): string {
-  const inside = projects.filter((p) => cwd === p.path || cwd.startsWith(`${p.path.replace(/\/+$/, "")}/`));
-  const project = inside.sort((a, b) => b.path.length - a.path.length)[0];
-  return project?.name ?? basename(cwd);
+  return projectOf(cwd, projects)?.name ?? basename(cwd);
 }

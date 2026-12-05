@@ -17,7 +17,5 @@ tauri-plugin-notification = "2"
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-# O daemon usa APIs de Unix. No Windows o app fala com o daemon dentro do WSL2 (`src/wsl.rs`, ADR 0012).
-[target.'cfg(unix)'.dependencies]
+# O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
 av-daemon = { workspace = true }

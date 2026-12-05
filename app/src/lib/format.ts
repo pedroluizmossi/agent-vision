@@ -136,9 +136,8 @@ export function age(iso: string, now: number): string {
   return new Intl.NumberFormat(i18n.resolvedLanguage, { style: "unit", unit, unitDisplay: unit === "month" ? "short" : "narrow" }).format(value);
 }
 
-export function basename(path: string): string {
-  return path.split("/").filter(Boolean).pop() ?? path;
-}
+/** O último nome de um caminho do sistema, também do Windows (`lib/paths.ts`). */
+export { basename } from "@/lib/paths";
 
 export const count = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
 

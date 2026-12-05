@@ -3,6 +3,7 @@
 
 import type { Skill, SkillCandidate, SkillSource } from "@/api";
 import type { Brand } from "@/lib/brands";
+import { basename } from "@/lib/paths";
 
 /** Grupo das skills criadas no agent-vision (sem origem). */
 export const LOCAL_ORIGIN = "local";
@@ -67,7 +68,7 @@ export function twinsOf(c: SkillCandidate, all: SkillCandidate[]): Twin[] {
 
 /** O nome da pasta da skill na CLI: é o nome que o daemon procura para importar de novo. */
 export function sourceName(source: SkillSource): string {
-  return source.path.replace(/\/+$/, "").split("/").pop() ?? "";
+  return basename(source.path);
 }
 
 /** Nomes repetidos entre as escolhas (duas importações iriam para a mesma skill). */

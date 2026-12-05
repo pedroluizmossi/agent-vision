@@ -192,17 +192,18 @@ export function preferredAgent(
   return usable ? null : available[0]?.kind ?? null;
 }
 
-/** Onde o daemon deveria estar, para o assistente dizer o que fazer quando ele não responde. */
-export type DaemonSetup = "desktop" | "windows" | "browser";
+/**
+ * Onde o daemon deveria estar, para o assistente dizer o que fazer quando ele não responde: no app desktop
+ * (Linux ou Windows) ele sobe embutido; no navegador, alguém o sobe por fora.
+ */
+export type DaemonSetup = "desktop" | "browser";
 
-export function daemonSetup(desktop: boolean, userAgent: string): DaemonSetup {
-  if (!desktop) return "browser";
-  return /windows/i.test(userAgent) ? "windows" : "desktop";
+export function daemonSetup(desktop: boolean): DaemonSetup {
+  return desktop ? "desktop" : "browser";
 }
 
 export const DAEMON_DOCS_URL: Record<DaemonSetup, string> = {
   desktop: `${DOCS}/comecar/daemon-e-app.md#daemon-embutido-no-app`,
-  windows: `${DOCS}/comecar/windows.md#quando-algo-não-funciona`,
   browser: `${DOCS}/comecar/daemon-e-app.md#só-a-ui-no-navegador`,
 };
 
