@@ -9,7 +9,7 @@ Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da
 O daemon guarda tudo num arquivo SQLite (via `rusqlite`, com o SQLite embutido no build):
 
 - caminho padrão: `dirs::data_dir()/agent-vision/agent-vision.db`, ou seja,
-  `~/.local/share/agent-vision/agent-vision.db` no Linux (e dentro do WSL2, no Windows);
+  `~/.local/share/agent-vision/agent-vision.db` no Linux e `%APPDATA%\agent-vision\agent-vision.db` no Windows;
 - `AV_DB` troca o caminho ([Ambiente](../referencia/ambiente.md));
 - a aba **Sistema** mostra o caminho em uso e o tamanho do banco.
 

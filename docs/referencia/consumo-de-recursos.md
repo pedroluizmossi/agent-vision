@@ -35,8 +35,8 @@ essa medição. A implementação fica em `crates/daemon/src/usage.rs`.
   2 s para os pedidos seguintes (refeito antes disso se um serviço subiu ou parou). Ninguém pedindo,
   nada é gasto.
 - A amostra anterior fica guardada por PID, para a conta da CPU.
-- Lê `/proc/<pid>/stat` (Linux). Em outro sistema, os campos saem vazios.
-  Em outra plataforma os campos vêm `null`.
+- Lê `/proc/<pid>/stat` (Linux). No Windows (ainda pendente; ver [Windows](../comecar/windows.md#pendentes-conhecidos))
+  e em outro sistema, os campos vêm `null`.
 - O consumo fica fora de `/api/services` e do aviso `services_changed`: o estado de um serviço muda
   pouco e o consumo, o tempo todo.
 

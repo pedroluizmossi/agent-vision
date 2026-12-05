@@ -180,7 +180,8 @@ fn le_o_stream_do_novo() {
 ```
 
 O teste de integração (`crates/core/tests/manager.rs`) roda o `Manager` de verdade com uma CLI falsa:
-um script shell que imprime o JSONL, passado por `Manager::with_binaries`, com `Store::in_memory()`. Veja
+um script sh que imprime o JSONL (gravado por `av_fake_cli::sh`, que roda também no Windows), passado
+por `Manager::with_binaries`, com `Store::in_memory()`. Veja
 `fake_claude` e `runs_task_and_records_events`; um agent novo ganha o seu `fake_<cli>` se o
 comportamento dele no `Runner` for diferente (custo, sessão, limites).
 

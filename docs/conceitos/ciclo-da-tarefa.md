@@ -161,8 +161,8 @@ contadas por projeto ([ADR 0023](../contribuir/decisoes/0023-fila-de-subtarefas.
 ## Execução e fim do turno
 
 Com as esperas cumpridas, o `Runner` abre a CLI (ver [Arquitetura](arquitetura.md#de-uma-tarefa-a-um-processo-e-de-volta)),
-grava `started_at` e passa a tarefa para `running`. A CLI roda num grupo de processos próprio. O fim do
-turno decide o estado:
+grava `started_at` e passa a tarefa para `running`. A CLI roda num grupo de processos próprio (no Windows,
+num Job Object). O fim do turno decide o estado:
 
 | Como terminou | Estado |
 | ------------- | ------ |
@@ -173,12 +173,20 @@ turno decide o estado:
 | Cancelada | `cancelled` |
 
 Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
-se ela não sair em 5 s, `SIGKILL`. No Windows nativo, a CLI roda num Job Object próprio, encerrado na hora
-(`TerminateJobObject`: o Windows não tem um aviso equivalente ao `SIGTERM`). Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
+se ela não sair em 5 s, `SIGKILL`. No Windows, o Job Object é encerrado na hora (`TerminateJobObject`: o
+Windows não tem um aviso equivalente ao `SIGTERM`).
+
+O que a CLI deixou rodando em segundo plano (um servidor que o agent subiu, por exemplo) tem destino
+diferente em cada sistema quando o turno acaba: no Linux, continua; no Windows, o job fecha com o fim do
+turno e encerra o que sobrou. Para um processo que deve ficar de pé, use os [serviços](../guias/servicos.md)
+([Windows](../comecar/windows.md#o-que-muda-em-relação-ao-linux)).
+
+Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
 subtarefas serem encerradas, e o fim de uma filha não abre turno num pai cancelado.
 
-Quando o daemon desliga (`Ctrl+C`, `SIGTERM`, `SIGHUP` ou o app fechando o embutido), ele encerra do
+Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando
+o embutido), ele encerra do
 mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
 banco e a próxima subida as trata como [interrompidas](#interrompidas-na-subida-do-daemon).
 

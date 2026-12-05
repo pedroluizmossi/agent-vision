@@ -12,6 +12,7 @@ desktop. Esta página lista o que precisa estar instalado e como compilar e inst
 | Node + pnpm | compilar o frontend do app |
 | `claude`, `codex` e/ou `omp` no `PATH`, com login feito | os agents que recebem as tarefas; basta uma das três |
 | `webkit2gtk-4.1` (só Linux) | o app desktop (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`) |
+| Visual Studio Build Tools com C++ (só Windows) | compilar no Windows (o libgit2 e o SQLite são compilados junto); o app usa o WebView2, que já vem no Windows 10 e 11 |
 | `gh` logado (opcional) | integração com o GitHub |
 | `az` com a extensão `azure-devops`, logado (opcional) | integração com o Azure DevOps |
 
@@ -35,8 +36,8 @@ encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeir
 O daemon roda esses comandos de status só quando o assistente pede, guarda só se há login e de que tipo
 (assinatura ou chave de API) e nunca lê os arquivos de credencial das CLIs.
 
-O daemon e a CLI rodam no Linux. No Windows, eles rodam dentro do WSL2, e o app do Windows é a
-interface: veja [Windows (WSL2)](windows.md). O macOS não é suportado.
+O daemon, a CLI e o app rodam no Linux e no Windows, nativos nos dois; o que muda no Windows está em
+[Windows](windows.md). O macOS não é suportado.
 
 ## CLI `av`
 
@@ -54,7 +55,7 @@ cargo build --release -p av         # gera target/release/av
 ```
 
 `cargo build` na raiz compila só `av-core`, `av-daemon` e `av` (`default-members` do `Cargo.toml`) e
-ignora o crate do app, que precisa do webkit2gtk.
+ignora o crate do app, que no Linux precisa do webkit2gtk.
 
 Próximo passo: [a primeira tarefa](primeira-tarefa.md). A lista de comandos está no
 [guia da CLI](../guias/cli.md).
@@ -95,14 +96,15 @@ Cada tag `vX.Y.Z` gera um GitHub Release com:
 | Plataforma | App desktop | CLI `av` |
 | ---------- | ----------- | -------- |
 | Linux x86_64 (`x86_64-unknown-linux-gnu`) | `.deb`, `.rpm` e AppImage | `av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows x86_64 (`x86_64-pc-windows-msvc`) | `.msi` e `.exe` (NSIS), sem daemon | o do Linux, dentro do WSL2 |
+| Windows x86_64 (`x86_64-pc-windows-msvc`) | `.msi` e `.exe` (NSIS) | `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
 
-- O `.tar.gz` da CLI tem o binário `av` e o `README.md`, e vem com um `.tar.gz.sha256` ao lado para
-  conferir o download (`shasum -a 256 -c av-...tar.gz.sha256`).
+- O pacote da CLI tem o binário (`av` ou `av.exe`) e o `README.md`, e vem com um `.sha256` ao lado para
+  conferir o download: `sha256sum -c av-...tar.gz.sha256` no Linux; no Windows, compare o valor do arquivo
+  com `(Get-FileHash av-...zip -Algorithm SHA256).Hash` no PowerShell.
 - Os pacotes de Linux são compilados no Ubuntu 22.04, com uma glibc mais antiga, para rodar em mais
   distribuições.
-- O app do Windows não traz o daemon: ele usa o do WSL2 ([Windows (WSL2)](windows.md)). O workflow
-  não assina o instalador, então o Windows pode mostrar o aviso do SmartScreen.
+- O app traz o daemon nas duas plataformas ([Daemon e app](daemon-e-app.md)); a CLI é separada. O workflow
+  não assina o instalador nem o `av.exe`, então o Windows pode mostrar o aviso do SmartScreen.
 
 Como publicar uma versão: [Release](../contribuir/release.md).
 
@@ -113,7 +115,8 @@ O daemon guarda tarefas, eventos, projetos e configurações num SQLite em
 
 | Sistema | Caminho padrão |
 | ------- | -------------- |
-| Linux (e dentro do WSL2) | `~/.local/share/agent-vision/agent-vision.db` (ou `$XDG_DATA_HOME/agent-vision/...`) |
+| Linux | `~/.local/share/agent-vision/agent-vision.db` (ou `$XDG_DATA_HOME/agent-vision/...`) |
+| Windows | `%APPDATA%\agent-vision\agent-vision.db` |
 
 `AV_DB` troca o caminho (veja [Ambiente](../referencia/ambiente.md)). Quando a CLI sobe o daemon
 sozinha, o log vai para `<pasta de dados>/agent-vision/daemon.log`, mesmo com `AV_DB` apontando para

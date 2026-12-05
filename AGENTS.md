@@ -17,15 +17,21 @@ crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 app/                        React + Vite (UI)
-app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no WSL2)
+app/src-tauri               shell Tauri; sobe um daemon embutido
 ```
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não
   encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
-- `cargo build` na raiz ignora o crate Tauri (`default-members`), que precisa de webkit2gtk.
+- `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux precisa de webkit2gtk.
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
-- **Plataformas** (ADR 0012): o daemon e a CLI só no Linux; no Windows, o daemon roda dentro do WSL2 e o
-  app do Windows é só a interface. Não há suporte a macOS.
+- **Plataformas** (ADR 0027): daemon, CLI e app nativos no Linux e no Windows; não há suporte a macOS. O que
+  difere entre os dois fica atrás de três módulos do core: **processo só por `av_core::process`**
+  (`spawn`/`spawn_agent`, ou `Tree::adopt` para o PTY: um `Command::spawn` direto fica fora do Job Object no
+  Windows; o raro processo que não é da árvore, como o editor, leva `process::no_window`), **pasta do usuário
+  e caminho só por `av_core::paths`** e
+  **shell só por `av_core::shell`**. Código só de um sistema leva `#[cfg(unix)]`/`#[cfg(windows)]`, e o que
+  falta no Windows fica marcado `PENDENTE` no código e listado em `docs/comecar/windows.md`. Plugins ficam
+  bloqueados no Windows (o sandbox é o bubblewrap).
 
 ### `crates/core`
 
@@ -99,7 +105,12 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `paths.rs`: pasta do usuário e caminhos do sistema numa regra só. **Não leia `HOME` direto**: use
   `paths::home()` (`USERPROFILE` no Windows); `~` por `expand_home`/`strip_tilde`; caminho guardado ou
   comparado por `paths::canonicalize` (sem `\\?\` no Windows); "está dentro da pasta" por `is_within`/`same`,
-  nunca `starts_with('/')` ou `trim_end_matches('/')` em caminho do sistema.
+  nunca `starts_with('/')` ou `trim_end_matches('/')` em caminho do sistema. O app repete a regra em
+  `lib/paths.ts`.
+- `shell.rs`: o shell do daemon (`AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`, `powershell` ou `cmd` no
+  Windows) e a sintaxe dele. Terminais soltos, serviços, perfis de serviço e o "Configurar com IA" montam o
+  comando por `Shell`/`Syntax`; **dado do usuário nunca entra entre aspas montadas à mão** (base64 no
+  PowerShell, linha crua no cmd).
 - `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
   tokens. O HTML dos itens vira Markdown em `html_markdown.rs` (texto escapado, tempo linear, sem recursão), e imagem
   só sai se estiver no texto do item: anexo por `Integration::image`, de fora por `remote_image.rs` do daemon (nunca
@@ -110,8 +121,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   `spawn`/`spawn_agent` e `Tree`: todo processo que o daemon abre, encerrado com a árvore, pelo grupo no Unix e
   por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
   `store.rs` (ver **Armazenamento**).
-- `tests/manager.rs`: integração com uma CLI falsa (script shell) via `Manager::with_binaries` e
-  `Store::in_memory()`.
+- `tests/manager.rs`: integração com uma CLI falsa via `Manager::with_binaries` e `Store::in_memory()`.
+  A CLI falsa é um script sh gravado por `av_fake_cli::sh` (crate `crates/fake-cli`, só de teste): no
+  Unix com `#!/bin/sh`, no Windows com um lançador `.exe` que o roda pelo `sh` do Git. Abra pelo
+  `av_fake_cli::program` e use `av_fake_cli::sh_path` para pôr caminhos dentro do script.
 
 ### `crates/daemon`
 
@@ -204,10 +217,9 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
 
 ### `app/src-tauri`
 
-`main.rs` usa um daemon já rodando ou sobe um e o desliga no `RunEvent::Exit`: no Unix, o embutido
-(`av-daemon` é dependência só de `cfg(unix)`); no Windows, `wsl.rs` lê o token por `av token show` na distro e
-sobe `av daemon --exit-on-eof` pelo `wsl.exe`, segurando a entrada padrão. `links.rs`
-(`open_url`) abre só `https://` (e `http://` em host local).
+`main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
+Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
+processos. `links.rs` (`open_url`) abre só `https://` (e `http://` em host local).
 
 ## Adicionar ou mudar um agent
 

@@ -27,9 +27,12 @@ visível, atualize ou crie o teste correspondente.
 
 - **Adapters** (`crates/core/src/adapters/`): testes com linhas JSONL reais de cada CLI no fim do
   arquivo. Um formato novo de CLI entra ali como teste de parsing.
-- **Manager** (`crates/core/tests/manager.rs`): integração com uma CLI falsa, um script shell, via
+- **Manager** (`crates/core/tests/manager.rs`): integração com uma CLI falsa via
   `Manager::with_binaries` e `Store::in_memory()`. Cobre envio, fila, delegação e o resto das regras
-  de tarefa sem chamar nenhuma CLI de verdade.
+  de tarefa sem chamar nenhuma CLI de verdade. A CLI falsa é um script sh gravado por
+  `av_fake_cli::sh` (crate `crates/fake-cli`, só de teste): no Unix, `#!/bin/sh`; no Windows, um
+  lançador `.exe` ao lado do script, que o roda pelo `sh` do Git. **No Windows os testes precisam do Git
+  instalado** (ou de `FAKE_CLI_SH` apontando para um `sh.exe`).
 - **Daemon** (`crates/daemon/src/lib.rs` e módulos): rotas chamadas direto no `Router` (`tower`),
   inclusive as checagens de `Host` e `Origin`. Os testes de serviços sobem servidores HTTP locais de
   mentira (`/health`, `/redir`) e os do code-index, um servidor falso do code-index.
@@ -99,4 +102,6 @@ mesma branch cancela a execução anterior.
 | --- | --------- |
 | **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). O teste `core_ts_em_dia` falha se alguém alterou um tipo Rust sem commitar o `core.ts` regerado; depois, um passo confere que os testes não mexeram em `app/src/bindings`. |
 | **App (typecheck, testes, build)** | `pnpm install --frozen-lockfile`, `pnpm build` (`tsc -b` + `vite build`) e `pnpm test`, com Node 24 e pnpm 11. Guarda o `dist` para o job seguinte. |
+| **Rust (core, daemon, cli, Windows)** | O mesmo `cargo clippy --locked --all-targets` e `cargo test --locked` no `windows-latest`, com a CLI falsa pelo `sh` do Git; sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala o webkit2gtk e roda `cargo clippy --locked -p agent-vision-app --all-targets` com o `dist` do job anterior (o `generate_context!` embute o frontend). |
+| **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |

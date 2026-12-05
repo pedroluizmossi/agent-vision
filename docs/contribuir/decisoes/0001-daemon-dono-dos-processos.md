@@ -29,5 +29,6 @@ estado. A CLI e o app são clientes dele, por HTTP e WebSocket.
   ([Segurança](../../conceitos/seguranca.md)).
 - Os processos rodam em grupos próprios e são encerrados por sinais Unix (`SIGTERM`, depois
   `SIGKILL`); por isso o daemon não roda no Windows, só dentro do WSL2
-  ([0012](0012-linux-e-windows-pelo-wsl2.md)).
+  ([0012](0012-linux-e-windows-pelo-wsl2.md)). *Hoje o Windows é nativo, com um Job Object por processo no
+  lugar do grupo: ver [0027](0027-linux-e-windows-nativos.md).*
 - Todo estado que a UI mostra vem do daemon ([ADR 0009](0009-websocket-so-atualiza-o-cache.md)).

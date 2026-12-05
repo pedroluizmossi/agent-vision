@@ -55,9 +55,10 @@ Não afrouxe essas checagens.
 Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
 
 - **Token mestre.** O daemon guarda um token no arquivo `token`, ao lado do banco
-  (`~/.local/share/agent-vision/token` no Linux, ou na pasta de `AV_DB`), com modo `0600`; o arquivo
-  nasce na primeira subida (`crates/daemon/src/token.rs`) e, se alguém afrouxar o modo, volta para
-  `0600` na leitura. O app desktop (pelo comando `daemon_token` do shell) e a CLI `av` (arquivo ou
+  (`~/.local/share/agent-vision/token` no Linux, `%APPDATA%\agent-vision\token` no Windows, ou na pasta de
+  `AV_DB`), com modo `0600`; o arquivo nasce na primeira subida (`crates/daemon/src/token.rs`) e, se alguém
+  afrouxar o modo, volta para `0600` na leitura. No Windows não há modo: o arquivo fica com as permissões da
+  pasta do perfil, que só o usuário (e os administradores) leem, e o daemon não as confere. O app desktop (pelo comando `daemon_token` do shell) e a CLI `av` (arquivo ou
   `AV_TOKEN`) mandam o token em `Authorization: Bearer <token>`. Nos WebSockets o navegador não manda
   cabeçalho: o app pede os subprotocolos `av.v1` e `av.token.<token>` (`Sec-WebSocket-Protocol`), e o
   daemon responde com `av.v1`. No `pnpm dev` pelo navegador, o proxy do Vite lê o arquivo e põe o
@@ -256,9 +257,9 @@ configurou:
 ### Sandbox dos plugins
 
 Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md). Código em
-`crates/daemon/src/sandbox/`: bubblewrap (`bwrap`), no Linux (e no daemon dentro do WSL2, no Windows).
-Em outro sistema não há sandbox e os plugins ficam bloqueados
-([ADR 0012](../contribuir/decisoes/0012-linux-e-windows-pelo-wsl2.md)). Todo processo de plugin abre por `sandbox::command`, que recusa quando o
+`crates/daemon/src/sandbox/`: bubblewrap (`bwrap`), só no Linux. No Windows e em outro sistema não há
+sandbox e os plugins ficam bloqueados
+([ADR 0027](../contribuir/decisoes/0027-linux-e-windows-nativos.md)). Todo processo de plugin abre por `sandbox::command`, que recusa quando o
 sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
 bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
 primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba

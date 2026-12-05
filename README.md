@@ -35,6 +35,7 @@ num banco SQLite, e o daemon só atende em `127.0.0.1`.
 
 ## Começo rápido
 
+Roda no Linux e no Windows, nativo nos dois ([Windows](docs/comecar/windows.md)); o macOS não é suportado.
 Requisitos: Rust (stable), Node + pnpm e pelo menos uma das CLIs `claude`, `codex` ou `omp` no PATH. Para o
 app no Linux, `webkit2gtk-4.1`. Detalhes em [Instalação](docs/comecar/instalacao.md).
 
@@ -61,7 +62,7 @@ O passo a passo completo está em [Primeira tarefa](docs/comecar/primeira-tarefa
 Toda a documentação está em [`docs/`](docs/README.md):
 
 - **Começar:** [instalação](docs/comecar/instalacao.md), [primeira tarefa](docs/comecar/primeira-tarefa.md),
-  [daemon e app](docs/comecar/daemon-e-app.md).
+  [daemon e app](docs/comecar/daemon-e-app.md), [Windows](docs/comecar/windows.md).
 - **Guias:** [app desktop](docs/guias/app/README.md), [CLI](docs/guias/cli.md),
   [presets e modelos](docs/guias/presets-e-modelos.md), [orquestração](docs/guias/orquestracao.md),
   [serviços](docs/guias/servicos.md), integrações com [GitHub](docs/guias/integracoes/github.md),

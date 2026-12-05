@@ -29,13 +29,14 @@ av daemon
 ```
 
 Sobe o daemon em primeiro plano, com log no terminal (nível `info`; `RUST_LOG` muda o filtro), e para
-com `Ctrl+C`, `SIGTERM` (systemd, `kill`) ou `SIGHUP` (o terminal fechou); com `--exit-on-eof`, também
-quando a entrada padrão fecha (é como o [app do Windows](windows.md) controla o daemon do WSL). Em todos ele para antes os
-serviços e as CLIs das tarefas em andamento, pelo grupo de processos, para nada do que abriu continuar
-rodando sem ele; as tarefas ficam como
-[interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na próxima subida.
-Um `kill -9` não dá essa chance. É a forma de manter os agents vivos independentemente do app: com um daemon já rodando,
-o app só se conecta a ele.
+com `Ctrl+C`, `SIGTERM` (systemd, `kill`) ou `SIGHUP` (o terminal fechou); no Windows, só com `Ctrl+C`.
+Com `--exit-on-eof`, também para quando a entrada padrão fecha (para quem sobe o daemon e quer que ele
+termine junto). Em todos ele para antes os serviços e as CLIs das tarefas em andamento, pela árvore de
+processos (o grupo no Linux, o Job Object no Windows), para nada do que abriu continuar rodando sem ele; as
+tarefas ficam como [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na
+próxima subida. Um `kill -9` não dá essa chance (no Windows, os jobs fecham com o daemon e levam tudo junto;
+ver [Windows](windows.md#o-que-muda-em-relação-ao-linux)). É a forma de manter os agents vivos
+independentemente do app: com um daemon já rodando, o app só se conecta a ele.
 
 ## Parar, ver e reiniciar: `av daemon stop`, `status` e `restart`
 
@@ -48,8 +49,7 @@ av daemon restart   # para, se estiver no ar, e sobe outro em segundo plano
 - `stop` pede ao daemon para parar (`POST /api/shutdown`). Ele segue o mesmo caminho do `SIGTERM`, que
   para serviços, plugins e CLIs das tarefas antes de sair, e a CLI espera até ele fechar a porta. Vale
   para o daemon de `av daemon` e para o que a CLI sobe em segundo plano. O daemon que tem dono recusa:
-  o [embutido no app](#daemon-embutido-no-app) e o que o [app do Windows](windows.md) sobe no WSL
-  terminam quando o app fecha.
+  o [embutido no app](#daemon-embutido-no-app) termina quando o app fecha.
 - `status` sai com código 1 se o daemon estiver parado; com `--json`, imprime `{running, addr,
   cli_version, health}`.
 - `restart` sobe o daemon novo como a CLI faz quando ele não está no ar (veja abaixo), com log em
@@ -72,7 +72,7 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 `av run` e `av templates run` conferem se o daemon responde em `GET /api/health`. Se não responder:
 
 1. sobem `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
-   no terminal não o derruba);
+   no terminal não o derruba; no Windows, também sem console, então fechar o terminal não o derruba);
 2. gravam a saída em `<pasta de dados>/agent-vision/daemon.log` e avisam
    `daemon iniciado em segundo plano (log: ...)`. Se o arquivo passou de 5 MB, ele vira `daemon.log.1`
    (o `.1` anterior é apagado) e o daemon novo começa um arquivo limpo;
@@ -90,8 +90,13 @@ Ao abrir, o app tenta conectar no endereço do daemon (por 300 ms):
 - **Daemon já rodando** (de `av daemon` ou subido pela CLI): o app só se conecta a ele. Fechar o app
   não afeta as tarefas.
 - **Nenhum daemon:** o app sobe um embutido, no mesmo processo, que vive enquanto o app estiver aberto.
-  No Windows, em vez do embutido, o app sobe o daemon dentro do WSL2, com o mesmo ciclo de vida
-  ([Windows (WSL2)](windows.md)).
+  Vale igual no Linux e no Windows: o app do Windows traz o daemon e guarda os dados em
+  `%APPDATA%\agent-vision` ([Windows](windows.md)).
+
+O daemon embutido usa o mesmo banco e o mesmo token de um `av daemon` rodado pelo mesmo usuário (a pasta de
+dados do sistema, ou `AV_DB`), então dá para alternar entre os dois sem perder nada. O log do embutido vai
+para a saída de erro do app, que no Windows não tem console: para ver o erro de um daemon que não sobe, rode
+`av daemon` num terminal.
 
 O daemon embutido termina quando o app fecha, e as tarefas em andamento nele param junto. Por isso, ao
 fechar a janela, o app pede confirmação se houver tarefas rodando ou serviços com processo no daemon
@@ -106,8 +111,10 @@ fala com um daemon de fora.
 
 Ao sair, o app desliga o daemon embutido pelo caminho normal: os [serviços](../guias/servicos.md) param
 pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`) e as CLIs das tarefas
-também (`SIGTERM`, e `SIGKILL` depois de 5 s), para não ficarem processos órfãos. O app espera no máximo
-o prazo dos serviços mais 8 s e fecha assim mesmo.
+também (`SIGTERM`, e `SIGKILL` depois de 5 s), para não ficarem processos órfãos. No Windows, as CLIs são
+encerradas na hora pelo Job Object, e os serviços recebem um Ctrl+C antes
+([Windows](windows.md#o-que-muda-em-relação-ao-linux)). O app espera no máximo o prazo dos serviços mais
+8 s e fecha assim mesmo.
 
 ## Só a UI no navegador
 

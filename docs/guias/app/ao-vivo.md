@@ -13,7 +13,8 @@ mexer nos outros; quem está ativo agora se vê pelo ponto de atividade e pela h
 
 Em **Configurações → Conexões → Ligar as CLIs**, ative **Eventos de sessão** por CLI para o Claude Code,
 Codex ou Oh My Pi (também disponível em Sistema). Abra uma nova sessão no terminal depois da instalação.
-Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`.
+Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`. No Windows, por enquanto só o do Oh My
+Pi é instalado ([Windows](../../comecar/windows.md#pendentes-conhecidos)).
 
 Com eventos, uma sessão de projeto cadastrado aparece na abertura e passa por **Em execução**,
 **Aguardando prompt** e **Encerrada** de acordo com o ciclo da CLI. Se um evento se perder ou a CLI fechar

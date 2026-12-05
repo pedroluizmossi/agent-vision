@@ -1,6 +1,8 @@
 # 0012. Linux e Windows pelo WSL2; sem macOS
 
-- **Estado:** aceita (substitui a parte do macOS de [0011](0011-plugins-fora-do-processo-e-identidades.md))
+- **Estado:** substituída por [0027](0027-linux-e-windows-nativos.md) (o Windows passou a ser nativo, sem
+  WSL; o macOS continua de fora). Substituía a parte do macOS de
+  [0011](0011-plugins-fora-do-processo-e-identidades.md).
 - **Data:** 2026-11-28 (branch `0.4.1`)
 
 ## Contexto
