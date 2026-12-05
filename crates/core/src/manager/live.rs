@@ -1058,11 +1058,16 @@ impl Actor {
         tokio::task::spawn_blocking(move || {
             // Ocupada: um turno do daemon está abrindo (e leva o que chegou, ao se prender) ou o anterior ainda está
             // fechando. Tenta de novo até alguém se prender ou o prazo acabar; no prazo, o que chegou vai para o log.
+            // Confere antes de cada tentativa: o turno do daemon que se prendeu na espera pode já ter acabado, e abrir
+            // agora daria um turno da CLI sem linha nenhuma.
             let deadline = std::time::Instant::now() + OPEN_CLI_TURN_WAIT;
             let keep = loop {
+                if tx.is_closed() {
+                    break false;
+                }
                 match mgr.open_cli_turn(id) {
                     Ok(_) => break true,
-                    Err(ManagerError::Busy(_)) if !tx.is_closed() && std::time::Instant::now() < deadline => {
+                    Err(ManagerError::Busy(_)) if std::time::Instant::now() < deadline => {
                         std::thread::sleep(Duration::from_millis(100));
                     }
                     Err(ManagerError::Busy(_)) => break false,
