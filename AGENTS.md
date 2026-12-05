@@ -96,6 +96,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   `git status` executa comandos da config do repositório e os agents editam essas pastas.
 - `nofollow.rs`: pastas abertas sem seguir links, no Unix (`openat`) e no Windows (handles presos). Toda
   leitura de conteúdo de projeto que um agent mexe (perfis de serviço, editor do daemon) passa por ele.
+- `paths.rs`: pasta do usuário e caminhos do sistema numa regra só. **Não leia `HOME` direto**: use
+  `paths::home()` (`USERPROFILE` no Windows); `~` por `expand_home`/`strip_tilde`; caminho guardado ou
+  comparado por `paths::canonicalize` (sem `\\?\` no Windows); "está dentro da pasta" por `is_within`/`same`,
+  nunca `starts_with('/')` ou `trim_end_matches('/')` em caminho do sistema.
 - `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
   tokens. O HTML dos itens vira Markdown em `html_markdown.rs` (texto escapado, tempo linear, sem recursão), e imagem
   só sai se estiver no texto do item: anexo por `Integration::image`, de fora por `remote_image.rs` do daemon (nunca

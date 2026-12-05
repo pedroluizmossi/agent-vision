@@ -29,6 +29,7 @@ pub mod manager;
 pub mod model;
 pub mod nofollow;
 pub mod orchestration;
+pub mod paths;
 pub mod process;
 pub mod service_assist;
 pub mod service_profiles;

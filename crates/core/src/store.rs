@@ -68,14 +68,26 @@ pub struct StoreSource {
     pub related: bool,
 }
 
+/// O intervalo de texto dos caminhos dentro de `root` (sem separador no fim, menos a raiz `C:\` do Windows):
+/// do começo `root/` (`root\` no Windows) até o caractere seguinte ao separador, exclusivo.
+fn separator_range(root: &str) -> (String, String) {
+    let sep = crate::paths::SEPARATOR;
+    let start = if root.ends_with(sep) { root.to_owned() } else { format!("{root}{sep}") };
+    let mut end = start.clone();
+    end.pop();
+    end.push(char::from(sep as u8 + 1));
+    (start, end)
+}
+
 impl StoreFilter {
     /// Acrescenta as condições como `AND ...`. `columns` inclui `status`.
     fn push_where(&self, sql: &mut String, args: &mut Vec<Value>, columns: bool) {
         // `cwd` igual à pasta ou dentro dela, sem LIKE (caminhos podem ter `%` e `_`). O intervalo
-        // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'), e
-        // deixa o SQLite usar o índice `tasks_cwd`.
+        // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'; no Windows,
+        // [`pasta\`, `pasta]`)), e deixa o SQLite usar o índice `tasks_cwd`. É texto exato: no Windows
+        // vale porque o daemon grava o `cwd` e a pasta do projeto pelo mesmo caminho canônico.
         let mut path_clause = |sql: &mut String, path: &str| {
-            let path = path.trim_end_matches('/');
+            let path = crate::paths::trim_end(path);
             if path.is_empty() {
                 sql.push('1');
                 return;
@@ -83,9 +95,10 @@ impl StoreFilter {
             sql.push_str(
                 "(json_extract(data, '$.cwd') = ? OR (json_extract(data, '$.cwd') >= ? AND json_extract(data, '$.cwd') < ?))",
             );
+            let (start, end) = separator_range(path);
             args.push(path.to_owned().into());
-            args.push(format!("{path}/").into());
-            args.push(format!("{path}0").into());
+            args.push(start.into());
+            args.push(end.into());
         };
         if let Some(path) = &self.within {
             sql.push_str(" AND ");
@@ -1059,17 +1072,18 @@ impl Store {
     /// Consumo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas), mais o
     /// do diário do projeto dessa pasta ou de projetos abaixo dela.
     pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
-        let root = root.trim_end_matches('/');
+        let root = crate::paths::trim_end(root);
+        let (inside, _) = separator_range(root);
         Ok(self.read().query_row(
             &format!(
                 "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks
                          WHERE created_at >= ?1
-                           AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/'))
+                           AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?3)) = ?3))
                       + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
                          WHERE {JOURNAL_SPEND} AND created_at >= ?1
-                           AND (project = ?2 OR substr(project, 1, length(?2) + 1) = ?2 || '/'))"
+                           AND (project = ?2 OR substr(project, 1, length(?3)) = ?3))"
             ),
-            rusqlite::params![since.to_rfc3339(), root],
+            rusqlite::params![since.to_rfc3339(), root, inside],
             |r| r.get(0),
         )?)
     }

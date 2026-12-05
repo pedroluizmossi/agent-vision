@@ -13,7 +13,8 @@ use crate::git;
 use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
-use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
+use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
+use crate::paths::expand_home;
 
 impl Manager {
     /// Agenda a próxima ocorrência de uma tarefa que repete todo dia.
@@ -301,12 +302,7 @@ impl Manager {
             Some(id) => Some(self.project(id)?.path),
             None => None,
         };
-        let inside = |cwd: &str| {
-            dir.as_deref().is_none_or(|d| {
-                let d = d.trim_end_matches('/');
-                cwd == d || cwd.starts_with(&format!("{d}/"))
-            })
-        };
+        let inside = |cwd: &str| dir.as_deref().is_none_or(|d| crate::paths::is_within(cwd, d));
         let mut roots = std::collections::HashSet::new();
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
             roots.extend(self.inner.store.tasks_with_status(status)?.iter().map(Task::root));
@@ -479,8 +475,7 @@ impl Manager {
                 cwd.display()
             )));
         }
-        spec.cwd = cwd
-            .canonicalize()
+        spec.cwd = crate::paths::canonicalize(&cwd)
             .map_err(anyhow::Error::from)?
             .display()
             .to_string();
@@ -563,7 +558,7 @@ impl Manager {
                     .project_id,
                 None => {
                     let cwd = expand_home(&spec.cwd);
-                    let path = cwd.canonicalize().map_err(anyhow::Error::from)?;
+                    let path = crate::paths::canonicalize(&cwd).map_err(anyhow::Error::from)?;
                     self.project_for(&path.to_string_lossy())?
                         .ok_or_else(|| ManagerError::Invalid("o item exige uma pasta de projeto cadastrada".into()))?.id
                 }

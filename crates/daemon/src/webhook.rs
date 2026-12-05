@@ -90,7 +90,7 @@ impl Default for WebhookSettings {
 impl WebhookSettings {
     fn validate(mut self) -> Result<Self, String> {
         self.url = self.url.trim().to_owned();
-        self.projects = self.projects.iter().map(|p| p.trim().trim_end_matches('/').to_owned()).filter(|p| !p.is_empty()).collect();
+        self.projects = self.projects.iter().map(|p| av_core::paths::trim_end(p.trim()).to_owned()).filter(|p| !p.is_empty()).collect();
         self.labels = av_core::normalize_labels(&self.labels)?;
         if self.enabled && !(self.url.starts_with("https://") || self.url.starts_with("http://")) {
             return Err("a URL do webhook precisa começar com http:// ou https://".into());
@@ -117,7 +117,7 @@ pub fn decide(before: Option<TaskStatus>, task: &Task, settings: &WebhookSetting
         return None;
     }
     let cwd = task.spec.cwd.as_str();
-    if !settings.projects.is_empty() && !settings.projects.iter().any(|p| cwd == p || cwd.starts_with(&format!("{p}/"))) {
+    if !settings.projects.is_empty() && !settings.projects.iter().any(|p| av_core::paths::is_within(cwd, p)) {
         return None;
     }
     if !settings.labels.is_empty() && !task.labels.iter().any(|l| settings.labels.contains(l)) {

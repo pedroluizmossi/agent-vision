@@ -158,10 +158,11 @@ async fn spawn_response(terminals: terminal::Terminals, program: PathBuf, spec: 
 
 /// A pasta é de um projeto cadastrado (ou está dentro de um) ou de uma worktree de tarefa.
 fn known_dir(manager: &Manager, cwd: &str) -> Result<bool, ManagerError> {
-    let Ok(dir) = std::fs::canonicalize(cwd) else { return Ok(false) };
-    let worktrees = std::fs::canonicalize(manager.worktrees_dir()).ok();
-    Ok(worktrees.is_some_and(|w| dir.starts_with(w))
-        || manager.projects()?.iter().any(|p| dir.starts_with(&p.path)))
+    // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
+    let Ok(dir) = av_core::paths::canonicalize(cwd) else { return Ok(false) };
+    let worktrees = av_core::paths::canonicalize(manager.worktrees_dir()).ok();
+    Ok(worktrees.is_some_and(|w| av_core::paths::path_within(&dir, &w))
+        || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
 }
 
 fn agent_program(manager: &Manager, kind: AgentKind) -> Option<PathBuf> {

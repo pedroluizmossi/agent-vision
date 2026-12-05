@@ -155,14 +155,11 @@ async fn list_tools(peer: &Peer) -> Result<Vec<Value>, String> {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+    av_core::paths::home().unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn expand(path: &str) -> PathBuf {
-    match path.strip_prefix('~') {
-        Some(rest) => home().join(rest.trim_start_matches('/')),
-        None => PathBuf::from(path),
-    }
+    av_core::paths::expand_home_in(path, Some(&home()))
 }
 
 /// Abre o processo e conversa até ter o catálogo.

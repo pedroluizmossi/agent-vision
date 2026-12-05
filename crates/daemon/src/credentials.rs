@@ -76,8 +76,8 @@ impl Credentials {
 }
 
 fn program(raw: &str) -> std::path::PathBuf {
-    match (raw.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+    match (av_core::paths::strip_tilde(raw), av_core::paths::home()) {
+        (Some(rest), Some(home)) => home.join(rest),
         _ => std::path::PathBuf::from(raw),
     }
 }

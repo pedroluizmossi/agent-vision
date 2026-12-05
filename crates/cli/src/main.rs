@@ -1223,7 +1223,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Mcp { action: Some(McpAction::Status { cwd }) } => {
             client.ensure_daemon().await?;
             let dir = match cwd {
-                Some(dir) => dir.canonicalize().with_context(|| format!("pasta {}", dir.display()))?,
+                Some(dir) => av_core::paths::canonicalize(&dir).with_context(|| format!("pasta {}", dir.display()))?,
                 None => std::env::current_dir()?,
             };
             let status = client.hub_status(&dir.display().to_string()).await?;
@@ -1486,7 +1486,7 @@ fn find_project<'a>(projects: &'a [Project], query: &str) -> anyhow::Result<&'a 
 
 /// O projeto cadastrado mais específico que contém a pasta.
 fn project_in<'a>(projects: &'a [Project], dir: &str) -> anyhow::Result<&'a Project> {
-    let path = std::fs::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
+    let path = av_core::paths::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
     render::project_for(&path.to_string_lossy(), projects)
         .with_context(|| format!("{} não está em nenhum projeto cadastrado (adicione pelo app)", path.display()))
 }

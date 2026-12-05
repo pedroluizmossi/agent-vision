@@ -54,7 +54,7 @@ pub struct GitCommit {
 pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
     // Não sobe até a pasta pessoal: um repositório de dotfiles em `~` faria qualquer projeto
     // fora de um repositório "estar" nele.
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = crate::paths::home();
     inspect_within(path, home.as_deref())
 }
 
@@ -65,12 +65,9 @@ pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Opt
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    let root = repo
-        .workdir()
-        .unwrap_or_else(|| repo.path())
-        .to_string_lossy()
-        .trim_end_matches('/')
-        .to_owned();
+    // No Windows o git devolve `C:/a/b/`: a raiz sai com o separador do sistema, como a pasta do projeto.
+    let root = crate::paths::native(repo.workdir().unwrap_or_else(|| repo.path()));
+    let root = crate::paths::trim_end(&root.to_string_lossy()).to_owned();
 
     let head = match repo.head() {
         Ok(head) => Some(head),
@@ -260,10 +257,8 @@ fn repository(cwd: &Path) -> Result<(Repository, std::path::PathBuf), GitError> 
         }
         Err(e) => return Err(e.into()),
     };
-    let root = repo
-        .workdir()
-        .ok_or_else(|| GitError::Invalid("o repositório não tem pasta de trabalho".into()))?
-        .canonicalize()?;
+    let root = repo.workdir().ok_or_else(|| GitError::Invalid("o repositório não tem pasta de trabalho".into()))?;
+    let root = crate::paths::canonicalize(root)?;
     Ok((repo, root))
 }
 
@@ -396,7 +391,7 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
     let prefix = path
         .canonicalize()?
         .strip_prefix(workdir.canonicalize()?)
-        .map(|rel| rel.to_string_lossy().into_owned())
+        .map(crate::paths::to_slash)
         .unwrap_or_default();
     let target_branch = branch_name(&repo);
     // Repositório sem commits: tudo aparece como novo.
@@ -716,7 +711,7 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
     let workdir = repo.workdir().expect("filtrado acima").canonicalize()?;
     let prefix = path
         .strip_prefix(&workdir)
-        .map(|rel| rel.to_string_lossy().into_owned())
+        .map(crate::paths::to_slash)
         .unwrap_or_default();
     let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix}/") };
     let mut files = std::collections::BTreeSet::new();
@@ -775,7 +770,7 @@ fn walk_files(root: &Path) -> (Vec<String>, bool) {
                     out.sort();
                     return (out, true);
                 }
-                out.push(rel.to_string_lossy().into_owned());
+                out.push(crate::paths::to_slash(rel));
             }
         }
     }

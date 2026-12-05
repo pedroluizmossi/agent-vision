@@ -48,7 +48,7 @@ impl SessionLifecycle {
 }
 
 fn known_project(cwd: &Path, projects: &[String]) -> bool {
-    cwd.is_absolute() && projects.iter().any(|root| cwd.starts_with(root))
+    cwd.is_absolute() && projects.iter().any(|root| crate::paths::path_within(cwd, Path::new(root)))
 }
 
 impl Manager {
@@ -60,7 +60,7 @@ impl Manager {
         let mut skip: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
         skip.push(self.worktrees_dir().display().to_string());
         skip.push(std::env::temp_dir().display().to_string());
-        let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
+        let home = crate::paths::home();
         Ok(crate::sessions::session_folders(&homes, &skip, home.as_deref(), SESSION_FOLDERS))
     }
 
@@ -128,7 +128,7 @@ impl Manager {
         {
             return Err(ManagerError::Invalid("sessão ou diretório do hook inválido".into()));
         }
-        let Ok(cwd) = Path::new(&cwd).canonicalize() else { return Ok(()) };
+        let Ok(cwd) = crate::paths::canonicalize(&cwd) else { return Ok(()) };
         let projects = self.projects()?.into_iter().map(|p| p.path).collect::<Vec<_>>();
         if !known_project(&cwd, &projects) {
             return Ok(());

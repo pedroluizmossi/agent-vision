@@ -199,7 +199,7 @@ impl Manager {
 
     /// Os candidatos a conexão nas configurações das CLIs, marcados com o que já existe.
     pub fn connection_candidates(&self) -> Result<Vec<crate::cli_config::ConnectionCandidate>> {
-        let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) else {
+        let Some(home) = crate::paths::home() else {
             return Ok(Vec::new());
         };
         let claude_homes = self.homes().map(|h| h.claude).unwrap_or_default();
@@ -221,7 +221,7 @@ impl Manager {
 
     /// Os caminhos das CLIs, um por conta do Claude Code: a principal primeiro.
     pub(super) fn all_link_places(&self) -> Result<Vec<crate::cli_link::Places>> {
-        let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+        let home = crate::paths::home();
         let (Some(home), Some(homes)) = (home, self.homes()) else {
             return Err(ManagerError::Invalid("o daemon não sabe onde ficam as configurações das CLIs".into()));
         };
@@ -478,14 +478,14 @@ impl Manager {
             roots.extend(crate::skills::claude_plugin_roots(dir));
         }
         roots.push(SkillRoot::user("codex", homes.codex.join("skills")));
-        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-            roots.push(SkillRoot::user("agents", PathBuf::from(home).join(".agents").join("skills")));
+        if let Some(home) = crate::paths::home() {
+            roots.push(SkillRoot::user("agents", home.join(".agents").join("skills")));
         }
         roots.push(SkillRoot::user("omp", homes.omp.join("skills")));
         for project in self.projects()? {
             let base = PathBuf::from(&project.path);
-            for (origin, rel) in [("claude", ".claude/skills"), ("agents", ".agents/skills")] {
-                roots.push(SkillRoot { origin, place: SkillPlace::Project, place_name: Some(project.name.clone()), dir: base.join(rel) });
+            for (origin, dot) in [("claude", ".claude"), ("agents", ".agents")] {
+                roots.push(SkillRoot { origin, place: SkillPlace::Project, place_name: Some(project.name.clone()), dir: base.join(dot).join("skills") });
             }
         }
         let mut seen = std::collections::HashSet::new();
@@ -593,15 +593,7 @@ impl Manager {
 
     /// O projeto mais específico que contém `dir` (a pasta de uma sessão do terminal).
     pub fn project_for_dir(&self, dir: &str) -> Result<Option<Project>> {
-        let dir = dir.trim_end_matches('/');
-        Ok(self
-            .projects()?
-            .into_iter()
-            .filter(|p| {
-                let root = p.path.trim_end_matches('/');
-                dir == root || dir.starts_with(&format!("{root}/"))
-            })
-            .max_by_key(|p| p.path.len()))
+        Ok(self.projects()?.into_iter().filter(|p| crate::paths::is_within(dir, &p.path)).max_by_key(|p| p.path.len()))
     }
 
     /// O que uma sessão do terminal na pasta `dir` recebe: conexões e skills marcadas para o terminal mais

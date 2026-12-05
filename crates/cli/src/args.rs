@@ -86,13 +86,9 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
 /// Acha o projeto por `.` (o que contém `cwd`), pasta, nome (sem maiúsculas) ou prefixo do id.
 pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str) -> anyhow::Result<&'a av_core::Project> {
     let query = query.trim();
-    let inside = |root: &str, path: &str| {
-        let root = root.trim_end_matches('/');
-        path == root || path.starts_with(&format!("{root}/"))
-    };
     let found: Vec<&av_core::Project> = if query == "." {
-        projects.iter().filter(|p| inside(&p.path, cwd)).max_by_key(|p| p.path.len()).into_iter().collect()
-    } else if let Some(p) = projects.iter().find(|p| p.path.trim_end_matches('/') == query.trim_end_matches('/')) {
+        projects.iter().filter(|p| av_core::paths::is_within(cwd, &p.path)).max_by_key(|p| p.path.len()).into_iter().collect()
+    } else if let Some(p) = projects.iter().find(|p| av_core::paths::same(&p.path, query)) {
         vec![p]
     } else if let Some(p) = projects.iter().find(|p| p.name.eq_ignore_ascii_case(query)) {
         vec![p]

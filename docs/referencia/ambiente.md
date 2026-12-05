@@ -52,7 +52,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
-| `AV_CLAUDE_HOMES` | vazio | Pastas das contas do Claude Code, separadas por `:`, além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects`. | sim |
+| `AV_CLAUDE_HOMES` | vazio | Pastas das contas do Claude Code, separadas por `:` (`;` no Windows), além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects`. | sim |
 | `AV_SESSION_SCAN_SECS` | `60` | Intervalo da indexação das sessões locais, em segundos; `0` desliga. | sim |
 | `AV_WORK_WATCH_SECS` | `300` | Intervalo da [vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board), em segundos: relê o board de cada fonte embutida e avisa o que mudou. Mínimo `60`; `0` desliga. | sim |
 | `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
@@ -74,7 +74,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | -------- | ------ | --------- | -------------- |
 | `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 8 s ao fechar o daemon embutido. | sim |
 | `AV_SERVICE_HEALTH_SECS` | `5` | Segundos entre consultas à `health_url` de um serviço rodando; mínimo 1 (`0` vale o padrão) (`service_health_secs` de `GET /api/system`). | sim |
-| `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:`, onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins (`jdk_dirs` de `GET /api/system`). | sim |
+| `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:` (`;` no Windows), onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins; no Windows, também às pastas dos instaladores em `%ProgramFiles%` (`Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, `Semeru`) (`jdk_dirs` de `GET /api/system`). | sim |
 
 ### Programas externos
 
@@ -122,6 +122,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | -------- | ------ | --------- |
 | `CODE_INDEX_URL`, `CODE_INDEX_TOKEN` | vazio | Servidor e token do code-index, que vencem o arquivo do `code-index login` (ver [code-index](../guias/integracoes/code-index.md)). |
 | `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` | O arquivo do `code-index login`. |
+| `HOME` (Unix), `USERPROFILE` (Windows) | do sistema | A pasta do usuário (o `~` desta página), de onde saem `~/.claude`, `~/.codex`, `~/.omp/agent` e `~/.config/gh` (no Windows, o `gh` usa `%APPDATA%\GitHub CLI`). Vazia vale como ausente. No Windows o daemon não lê `HOME` (costuma vir do Git Bash, como `/c/Users/...`): sem `USERPROFILE`, usa a pasta do perfil que o sistema informa, a mesma das CLIs. Regra única em `crates/core/src/paths.rs`. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
 | `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |

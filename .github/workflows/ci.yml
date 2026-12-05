@@ -72,6 +72,7 @@ jobs:
       - run: cargo clippy --locked
       - run: cargo test --locked -p av-core --test nofollow
       - run: cargo test --locked -p av-core --test process_tree
+      - run: cargo test --locked -p av-core --test paths
 
   app:
     name: App (typecheck, testes, build)

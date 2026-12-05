@@ -296,7 +296,7 @@ pub fn validate(mut input: ConnectionInput) -> Result<ConnectionInput, String> {
             }
             let cwd = cwd.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
             if let Some(dir) = &cwd
-                && !(dir.starts_with('/') || dir == "~" || dir.starts_with("~/"))
+                && !(crate::paths::is_absolute(dir) || dir == "~" || crate::paths::strip_tilde(dir).is_some())
             {
                 return Err("a pasta do servidor precisa ser absoluta (ou começar por ~)".into());
             }

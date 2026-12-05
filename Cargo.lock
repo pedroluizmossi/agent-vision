@@ -308,6 +308,7 @@ version = "0.10.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "dunce",
  "git2",
  "libc",
  "rusqlite",

@@ -339,7 +339,9 @@ fn configured_github_hosts() -> HashSet<String> {
     let env_path = |var| std::env::var_os(var).filter(|value| !value.is_empty()).map(PathBuf::from);
     let dir = env_path("GH_CONFIG_DIR")
         .or_else(|| env_path("XDG_CONFIG_HOME").map(|path| path.join("gh")))
-        .or_else(|| env_path("HOME").map(|path| path.join(".config/gh")));
+        // Como o `gh` decide: no Windows, `%APPDATA%\GitHub CLI`; nos outros, `~/.config/gh`.
+        .or_else(|| if cfg!(windows) { env_path("APPDATA").map(|path| path.join("GitHub CLI")) } else { None })
+        .or_else(|| crate::paths::home().map(|path| path.join(".config/gh")));
     // Um caminho relativo pode cair dentro do projeto. Só a configuração local do usuário dá confiança ao host.
     let Some(dir) = dir.filter(|path| path.is_absolute()) else { return HashSet::new() };
     let path = dir.join("hosts.yml");
