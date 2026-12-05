@@ -27,7 +27,7 @@ em abas, abaixo de qualquer tela.
   campo da conversa é o mesmo da tela da tarefa (fila, arquivos, modelo e esforço; ver
   [Tela da tarefa](tarefa.md#campo-da-conversa)), e o rascunho também: o que você começou a escrever num
   lugar continua no outro.
-- **Terminal**: o seu `$SHELL` num PTY do daemon, na pasta da tarefa aberta ou de um projeto (ver
+- **Terminal**: o shell do daemon (`AV_SHELL`; sem ela, o seu `$SHELL`) num PTY, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
 

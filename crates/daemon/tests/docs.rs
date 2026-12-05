@@ -13,6 +13,8 @@ const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     "AV_MCP_TOKEN",
     // O daemon define em toda CLI que abre para um agent (o `av mcp` a reconhece); ninguém configura.
     "AV_TASK",
+    // O daemon define para o roteiro dos serviços no Windows (os passos em JSON); ninguém configura.
+    "AV_SERVICE_RUN",
 ];
 
 fn raiz() -> PathBuf {

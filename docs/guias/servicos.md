@@ -20,8 +20,9 @@ Uma configuração é `{name, command, cwd, env, env_file?, health_url?, prepare
 
 ## Execução
 
-- O comando roda num PTY (o log mantém as cores) por `$SHELL -lc "<comando>"`, para carregar o PATH,
-  sdkman etc.
+- O comando roda num PTY (o log mantém as cores) pelo shell do daemon (ver
+  [O shell que roda o comando](#o-shell-que-roda-o-comando)), carregando o perfil dele, para pegar o PATH,
+  sdkman etc. No Linux é `$SHELL -lc "<comando>"`.
 - O ambiente é o do daemon (mais `TERM`/`COLORTERM`), mais o `env_file`, com o `env` da configuração por
   cima. No `env_file`: `NOME=valor` por linha, `export` opcional, linhas em branco e `#` ignoradas, aspas em
   volta do valor removidas. O perfil do shell de login ainda pode sobrescrever uma variável.
@@ -84,7 +85,29 @@ Por dentro, o processo é `/bin/sh -c` com um roteiro fixo que recebe o shell, a
 como argumentos (nada do usuário é colado no roteiro). Ele roda `$SHELL -lc "<preparação>"` na pasta dela
 e, se deu certo, escreve uma marca (uma sequência OSC com um código aleatório da execução, que o terminal
 ignora) e troca a si mesmo por `$SHELL -lc "<comando>"`. O daemon vê a marca e passa de `preparing` para
-`starting`.
+`starting`. No Windows, o mesmo papel é de um roteiro fixo do PowerShell (ver abaixo).
+
+### O shell que roda o comando
+
+O comando (e a preparação) é texto do shell do daemon, escolhido por `AV_SHELL` ([Ambiente](../referencia/ambiente.md#serviços)),
+o mesmo dos terminais soltos. A janela do serviço diz qual é.
+
+- **Linux:** `$SHELL` (ou `/bin/sh`), sempre como shell POSIX de login: `<shell> -lc "<comando>"`.
+- **Windows:** `pwsh` (PowerShell 7) se estiver no PATH, senão `powershell` (o Windows PowerShell 5.1),
+  senão o `cmd`. Escreva o comando para ele:
+  - **PowerShell:** roda como `<shell> -NoLogo -EncodedCommand <comando em base64>`, com o perfil do
+    usuário e a política de execução dele (como no terminal). Para valer também no 5.1, não use `&&`:
+    encadeie com `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; `. Wrappers com a extensão
+    (`./mvnw.cmd`, `./gradlew.bat`) e argumentos com `.`, `,` ou `=` entre aspas simples
+    (`'-Dspring-boot.run.profiles=dev,local'`): o 5.1 parte esses argumentos.
+  - **cmd:** roda como `cmd /s /c "<comando>"`, com caminhos de `\` (`.\mvnw.cmd`).
+  - **Outro shell em `AV_SHELL`** (o `bash` do Git): como no Linux, `-lc`.
+  - Com preparação (e sempre no cmd), o processo do PTY é um roteiro fixo do PowerShell, que recebe os
+    passos numa variável de ambiente, roda a preparação e o comando como processos filhos no mesmo console,
+    escreve a mesma marca entre os dois e sai com o código de quem falhou ou do comando. Parar manda Ctrl+C
+    ao console e, passado `AV_SERVICE_STOP_SECS`, encerra a árvore inteira (Job Object).
+- As sugestões dos perfis já vêm na sintaxe do shell do daemon. No cmd, o perfil Java genérico não sugere
+  nada (as formas dele precisam de substituição de comando).
 
 ### Saúde
 

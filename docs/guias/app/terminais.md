@@ -18,6 +18,9 @@ mesmo diretório, retomando a conversa:
 - O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 - Clicar de novo na mesma sessão reaproveita o terminal aberto.
 - **Fechar terminal** encerra o processo.
+- A CLI abre direto, sem shell, pelo caminho achado no PATH. No Windows, uma CLI instalada como script
+  `.cmd` (o que o `npm` instala) só abre com argumentos simples: o `cmd.exe` leria aspas, `&` e `%` como
+  comandos. O terminal de uma tarefa passa o MCP dela em JSON, então pede o executável (`.exe`) da CLI.
 - Uma sessão do Claude Code abre com a conta dela (ver [Contas do Claude Code](contas.md)); a conta
   padrão (`~/.claude`) abre sem `CLAUDE_CONFIG_DIR`, para a CLI achar os servidores MCP do `~/.claude.json`.
 
@@ -71,6 +74,8 @@ Em **Configurações → Aparência → Efeitos do terminal** dá para pôr shad
 
 ## Shell solto
 
-O **Terminal** do [painel inferior](painel-inferior.md) abre o seu `$SHELL` (shell de login) num PTY do
-daemon, na pasta da tarefa aberta ou de um projeto. Por segurança, o daemon só abre o shell em pastas de
+O **Terminal** do [painel inferior](painel-inferior.md) abre o shell do daemon num PTY do
+daemon, na pasta da tarefa aberta ou de um projeto: `AV_SHELL` ou, sem ela, no Linux o seu `$SHELL` (shell de login,
+`-l`) e no Windows o `pwsh`, o `powershell` (com `-NoLogo`) ou o `cmd` (ver
+[Ambiente](../../referencia/ambiente.md#serviços)). Por segurança, o daemon só abre o shell em pastas de
 projetos cadastrados ou de worktrees de tarefas (ver [Segurança](../../conceitos/seguranca.md)).

@@ -7,6 +7,8 @@
 //! - **Não é tarefa:** não entra no quadro nem no histórico. A CLI abre só leitura, sem orquestração, na pasta
 //!   do projeto, pelo [`crate::agent_cli`]; cancelar encerra a CLI.
 //! - Só o token mestre (sem linha em `scopes.rs`): lê o projeto inteiro e cada pedido custa.
+//! - O pedido ensina a escrever o comando na sintaxe do shell do daemon (`av_core::shell`): `$SHELL -lc` no
+//!   Unix, PowerShell compatível com o 5.1 ou cmd no Windows.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -94,6 +96,7 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
             current_jdk: current_jdk.as_ref(),
             current: current.as_ref(),
             language: &language,
+            shell: av_core::shell::Shell::current().kind,
         });
         job.progress(2, 2, Some("model".into()));
         let cwd = PathBuf::from(&project.path);

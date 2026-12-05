@@ -146,12 +146,14 @@ fn text_busy(_: &std::io::Error) -> bool {
 
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.
 async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
-    let mut command = tokio::process::Command::new(bin);
+    // No Windows, procurado com o `PATHEXT` (a CLI pode ser um `.cmd` do `npm`).
+    let program = av_core::process::resolve_program(bin, cwd);
+    let mut command = tokio::process::Command::new(&program);
     command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     // Árvore própria (`av_core::process::spawn`): no prazo, o encerramento alcança também o que a CLI abriu.
     let mut child = spawn_when_not_busy(&mut command)
         .await
-        .map_err(|e| format!("não deu para rodar o ai-memory ({}): {e}", bin.display()))?;
+        .map_err(|e| format!("não deu para rodar o ai-memory ({}): {}", bin.display(), av_core::process::spawn_error(&program, &e)))?;
     // Um byte além do teto basta para saber que passou.
     let mut stdout = child.stdout.take().expect("stdout").take(MAX_RESULT_BYTES as u64 + 1);
     let mut stderr = child.stderr.take().expect("stderr").take(64 * 1024);

@@ -34,6 +34,13 @@
 //!   sem saída), e o job próprio fica aninhado nele: todo descendente das CLIs de agent pertence ao job
 //!   das tarefas, e o `av mcp` pergunta por [`inside_agents_job`] (ADR 0020). Sem conseguir pôr a CLI no
 //!   job das tarefas, ela não abre.
+//! - **Programa pelo nome no Windows** ([`resolve_program`]): o `Command` do Rust só acrescenta `.exe`, então
+//!   quem abre um programa que o usuário nomeia (`npx`, `ai-memory`, o comando de uma credencial) o procura
+//!   antes com o `PATHEXT` (as CLIs de agent já vêm do `which` do `Manager`). Um `.cmd`/`.bat` roda pelo
+//!   `cmd.exe`: o `Command` do Rust escapa os argumentos e recusa o que não sabe escapar, e
+//!   [`spawn_error`] explica a recusa; **essa recusa não é afrouxada**. O PTY (`portable-pty`) não tem essa
+//!   proteção: [`check_pty_args`] só deixa argumentos simples chegarem a um `.cmd`/`.bat` ali. Quem abre fora
+//!   do [`spawn`] usa [`no_window`] para não abrir janela de console.
 
 use std::time::Duration;
 
@@ -308,6 +315,73 @@ pub async fn terminate(child: &mut Child, grace: Duration) {
     #[cfg(not(unix))]
     let _ = grace;
     let _ = child.kill().await;
+}
+
+/// O programa que o daemon abre pelo nome (`npx`, `ai-memory`, o comando de uma credencial). No Windows,
+/// procurado como o sistema procura (`PATH` e `PATHEXT`, relativo a `cwd`): o `Command` do Rust só
+/// acrescenta `.exe`, e o `npx` do Node é `npx.cmd`. Sem achar, ou no Unix, volta como veio (o erro de
+/// abrir diz o resto).
+pub fn resolve_program(program: &std::path::Path, cwd: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        which::which_in(program, std::env::var_os("PATH"), cwd).unwrap_or_else(|_| program.to_path_buf())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cwd;
+        program.to_path_buf()
+    }
+}
+
+/// Para quem abre um programa fora do [`spawn`] (o comando de uma credencial, o editor): no Windows, sem
+/// janela de console (`CREATE_NO_WINDOW`), já que o daemon roda sem console e cada programa de console (ou
+/// o `cmd.exe` de um `.cmd`) abriria uma. No Unix, nada.
+pub fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    cmd
+}
+
+/// O programa é um script `.cmd`/`.bat`, que o Windows só roda pelo `cmd.exe`.
+pub fn is_batch(program: &std::path::Path) -> bool {
+    cfg!(windows)
+        && program
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+}
+
+/// A mensagem de um processo que não abriu. Um `.cmd`/`.bat` com argumento que o `cmd.exe` interpretaria
+/// (o `Command` do Rust recusa em vez de arriscar: aspas, `%`, quebras de linha) ganha a explicação.
+pub fn spawn_error(program: &std::path::Path, error: &std::io::Error) -> String {
+    if is_batch(program) && error.kind() == std::io::ErrorKind::InvalidInput {
+        return format!(
+            "{} é um script .cmd/.bat, que o Windows roda pelo cmd.exe, e um dos argumentos tem caracteres que o \
+             cmd.exe não recebe com segurança ({error}); use o executável do programa (.exe) em vez do script",
+            program.display()
+        );
+    }
+    error.to_string()
+}
+
+/// Confere os argumentos de um `.cmd`/`.bat` aberto num PTY (o `portable-pty` não tem as proteções do
+/// `Command` do Rust: o `cmd.exe` leria `&`, `|`, `%` e aspas como sintaxe). Só passam letras, números e
+/// `-_.:/\@+`; fora de um script, tudo passa.
+pub fn check_pty_args<S: AsRef<std::ffi::OsStr>>(program: &std::path::Path, args: &[S]) -> Result<(), String> {
+    if !is_batch(program) {
+        return Ok(());
+    }
+    let plain = |arg: &std::ffi::OsStr| {
+        arg.to_str().is_some_and(|a| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/\\@+".contains(c)))
+    };
+    match args.iter().find(|a| !plain(a.as_ref())) {
+        None => Ok(()),
+        Some(arg) => Err(format!(
+            "{} é um script .cmd/.bat, que o Windows roda pelo cmd.exe, e o argumento {:?} tem caracteres que o \
+             cmd.exe interpretaria; use o executável do programa (.exe) em vez do script",
+            program.display(),
+            arg.as_ref()
+        )),
+    }
 }
 
 /// Nome do job das tarefas no Windows: todo descendente de uma CLI de agent pertence a ele. `Local\`

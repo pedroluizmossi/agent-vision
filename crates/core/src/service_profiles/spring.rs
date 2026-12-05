@@ -26,6 +26,7 @@ use super::{
     parent_dir,
 };
 use crate::model::ServiceInput;
+use crate::shell::Syntax;
 
 pub struct SpringProfile;
 
@@ -78,13 +79,13 @@ impl LanguageProfile for SpringProfile {
         &["pom.xml", "build.gradle.kts", "build.gradle", ".run"]
     }
 
-    fn suggest(&self, files: &ProjectFiles, _ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
+    fn suggest(&self, files: &ProjectFiles, ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
         let modules = modules(files);
         let mut out: Vec<ServiceSuggestion> = modules
             .iter()
-            .map(|m| suggestion(files, m, m.name.clone(), command(files, m, &[]), m.source.clone()))
+            .map(|m| suggestion(files, m, m.name.clone(), command(files, m, &[], ctx.syntax()), m.source.clone()))
             .collect();
-        out.extend(run_configurations(files, &modules));
+        out.extend(run_configurations(files, &modules, ctx.syntax()));
         // Nomes repetidos ganham a pasta entre parênteses, para o usuário distinguir.
         let names: Vec<String> = out.iter().map(|s| s.input.name.to_lowercase()).collect();
         for (i, s) in out.iter_mut().enumerate() {
@@ -211,28 +212,29 @@ fn suggestion(files: &ProjectFiles, module: &Module, name: String, command: Stri
 }
 
 /// `./mvnw spring-boot:run` (ou `mvn`), `./gradlew bootRun` (ou `gradle`), com os argumentos já
-/// conferidos.
-fn command(files: &ProjectFiles, module: &Module, extra: &[String]) -> String {
+/// conferidos, na sintaxe do shell (`mvnw.cmd` e aspas no PowerShell e no cmd: `crate::shell::Syntax`).
+fn command(files: &ProjectFiles, module: &Module, extra: &[String], syntax: Syntax) -> String {
     let (wrapper, plain, task) = match module.tool {
         Tool::Maven => ("mvnw", "mvn", "spring-boot:run"),
         Tool::Gradle => ("gradlew", "gradle", "bootRun"),
     };
-    let program = wrapper_path(files, &module.dir, wrapper).unwrap_or_else(|| plain.to_owned());
+    let program = wrapper_path(files, &module.dir, wrapper, syntax).unwrap_or_else(|| plain.to_owned());
     let mut parts = vec![program];
-    parts.extend(extra.iter().filter(|e| e.starts_with('+')).map(|e| e[1..].to_owned()));
+    parts.extend(extra.iter().filter(|e| e.starts_with('+')).map(|e| syntax.arg(&e[1..])));
     parts.push(task.to_owned());
-    parts.extend(extra.iter().filter(|e| !e.starts_with('+')).cloned());
+    parts.extend(extra.iter().filter(|e| !e.starts_with('+')).map(|e| syntax.arg(e)));
     parts.join(" ")
 }
 
 /// O wrapper mais perto, da pasta do módulo para cima, como caminho relativo a ela (`./mvnw`,
-/// `../mvnw`).
-pub(super) fn wrapper_path(files: &ProjectFiles, dir: &str, name: &str) -> Option<String> {
+/// `../mvnw`; no Windows fora do POSIX, `mvnw.cmd` e `gradlew.bat`: `Syntax::wrapper_file`).
+pub(super) fn wrapper_path(files: &ProjectFiles, dir: &str, name: &str, syntax: Syntax) -> Option<String> {
+    let name = syntax.wrapper_file(name);
     let mut current = dir.to_owned();
     let mut ups = 0;
     loop {
-        if files.is_file(&join(&current, name)) {
-            return Some(if ups == 0 { format!("./{name}") } else { format!("{}{name}", "../".repeat(ups)) });
+        if files.is_file(&join(&current, &name)) {
+            return Some(syntax.relative(ups, &name));
         }
         if current.is_empty() {
             return None;
@@ -260,6 +262,8 @@ fn health_url(files: &ProjectFiles, dir: &str, command: &str) -> Option<String> 
     }
     let get = |key: &str| values.get(key).map(String::as_str);
     let profiles = command.split_whitespace().find_map(|arg| {
+        // No PowerShell e no cmd o argumento vem entre aspas (`crate::shell::Syntax::arg`).
+        let arg = arg.trim_matches(['\'', '"']);
         arg.strip_prefix("-Dspring-boot.run.profiles=")
             .or_else(|| arg.strip_prefix("--args=--spring.profiles.active="))
     }).or_else(|| get("spring.profiles.active"));
@@ -420,7 +424,7 @@ pub(super) fn main_class(raw: &str) -> Option<String> {
 }
 
 /// Configurações de execução do IntelliJ em `.run/*.run.xml` que dá para traduzir com segurança.
-fn run_configurations(files: &ProjectFiles, modules: &[Module]) -> Vec<ServiceSuggestion> {
+fn run_configurations(files: &ProjectFiles, modules: &[Module], syntax: Syntax) -> Vec<ServiceSuggestion> {
     let mut out = Vec::new();
     for file in files.list(".run", 20) {
         if !file.ends_with(".run.xml") {
@@ -430,7 +434,7 @@ fn run_configurations(files: &ProjectFiles, modules: &[Module]) -> Vec<ServiceSu
         let Some(text) = files.read(&source) else { continue };
         let text = strip_xml_comments(&text);
         for config in elements(&text, "configuration").into_iter().take(10) {
-            if let Some(s) = run_configuration(files, modules, &config, &source) {
+            if let Some(s) = run_configuration(files, modules, &config, &source, syntax) {
                 out.push(s);
             }
         }
@@ -438,7 +442,7 @@ fn run_configurations(files: &ProjectFiles, modules: &[Module]) -> Vec<ServiceSu
     out
 }
 
-fn run_configuration(files: &ProjectFiles, modules: &[Module], config: &Element, source: &str) -> Option<ServiceSuggestion> {
+fn run_configuration(files: &ProjectFiles, modules: &[Module], config: &Element, source: &str, syntax: Syntax) -> Option<ServiceSuggestion> {
     let name = clean_name(&config.attr("name")?)?;
     let kind = config.attr("type")?;
     let option = |key: &str| {
@@ -469,7 +473,7 @@ fn run_configuration(files: &ProjectFiles, modules: &[Module], config: &Element,
                     Tool::Gradle => format!("--args=--spring.profiles.active={profiles}"),
                 });
             }
-            Some(suggestion(files, module, name, command(files, module, &extra), source.into()))
+            Some(suggestion(files, module, name, command(files, module, &extra, syntax), source.into()))
         }
         "MavenRunConfiguration" => {
             let dir = option("workingDirPath")?;
@@ -511,7 +515,7 @@ fn run_configuration(files: &ProjectFiles, modules: &[Module], config: &Element,
             if !profiles.is_empty() {
                 extra.push(format!("-P{}", profile_list(&profiles.join(","))?));
             }
-            Some(suggestion(files, &module, name, command(files, &module, &extra), source.into()))
+            Some(suggestion(files, &module, name, command(files, &module, &extra, syntax), source.into()))
         }
         _ => None,
     }

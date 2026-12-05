@@ -35,8 +35,11 @@
 //! - **Porta:** [`LogScanner`] procura as marcas de todos os perfis na saída do serviço, linha a
 //!   linha, tirando as sequências ANSI e juntando linhas partidas entre leituras do PTY.
 //! - **Contexto de fora do projeto** ([`SuggestContext`]): o que a sugestão precisa saber da máquina,
-//!   como os JDKs instalados ([`jdk`], só arquivos `release` em lugares fixos e configurados). Nunca
-//!   vem do cliente nem do repositório; os testes montam um contexto com pastas temporárias.
+//!   como os JDKs instalados ([`jdk`], só arquivos `release` em lugares fixos e configurados) e a
+//!   sintaxe do shell que vai rodar o comando ([`SuggestContext::syntax`], `crate::shell::Syntax`: POSIX
+//!   no Unix; no Windows, a do PowerShell ou do cmd, com `mvnw.cmd`, `gradlew.bat` e o Python do
+//!   `.venv/Scripts`). Nunca vem do cliente nem do repositório; os testes montam um contexto com pastas
+//!   temporárias.
 //! - **Aviso:** quando a sugestão sabe que não vai funcionar como está (nenhum JDK da versão que o
 //!   projeto pede), ela vem com [`SuggestionWarning`] em vez de falhar calada; o app mostra o aviso.
 //! - **Uma sugestão por módulo:** dois perfis não sugerem o mesmo módulo (o `java` pula os módulos que
@@ -66,6 +69,7 @@ use crate::nofollow::{self, Dir, Kind};
 use serde::Serialize;
 
 use crate::model::ServiceInput;
+use crate::shell::Syntax;
 
 /// Tamanho máximo de um arquivo lido para detectar o projeto.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -110,18 +114,31 @@ pub enum SuggestionWarning {
 /// O que a sugestão sabe da máquina (fora do projeto). Ver as regras no topo do módulo.
 pub struct SuggestContext {
     locations: jdk::JdkLocations,
+    syntax: Syntax,
     installed: OnceCell<Vec<jdk::Jdk>>,
     current: OnceCell<Option<jdk::Jdk>>,
 }
 
 impl SuggestContext {
-    /// Os lugares conhecidos de JDKs e o ambiente do daemon.
+    /// Os lugares conhecidos de JDKs, o ambiente do daemon e a sintaxe do shell dele.
     pub fn from_env() -> Self {
-        Self::with_jdks(jdk::JdkLocations::from_env())
+        Self::with_jdks(jdk::JdkLocations::from_env()).with_syntax(Syntax::current())
     }
 
+    /// Com os JDKs de `locations`, na sintaxe POSIX do Unix ([`Syntax::UNIX`]).
     pub fn with_jdks(locations: jdk::JdkLocations) -> Self {
-        SuggestContext { locations, installed: OnceCell::new(), current: OnceCell::new() }
+        SuggestContext { locations, syntax: Syntax::UNIX, installed: OnceCell::new(), current: OnceCell::new() }
+    }
+
+    /// Em outra sintaxe de shell (os testes do Windows).
+    pub fn with_syntax(mut self, syntax: Syntax) -> Self {
+        self.syntax = syntax;
+        self
+    }
+
+    /// A sintaxe em que os comandos sugeridos são escritos (`crate::shell`).
+    pub fn syntax(&self) -> Syntax {
+        self.syntax
     }
 
     /// JDKs instalados, do mais novo para o mais velho (varridos uma vez, na primeira consulta).

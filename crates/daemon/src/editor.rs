@@ -36,7 +36,10 @@ fn open(command: &[String], dir: PathBuf) -> Response {
             &format!("o editor `{}` não está no PATH do daemon (defina AV_EDITOR)", command[0]),
         );
     };
-    let child = tokio::process::Command::new(program)
+    let mut child = tokio::process::Command::new(&program);
+    // No Windows o `code` é `code.cmd` (achado pelo `which`): o `cmd.exe` dele roda sem janela de console.
+    av_core::process::no_window(&mut child);
+    let child = child
         .args(&command[1..])
         .arg(&dir)
         .stdin(Stdio::null())
@@ -51,7 +54,10 @@ fn open(command: &[String], dir: PathBuf) -> Response {
             });
             Json(json!({ "opened": dir.display().to_string() })).into_response()
         }
-        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("não deu para abrir o editor: {e}")),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("não deu para abrir o editor: {}", av_core::process::spawn_error(&program, &e)),
+        ),
     }
 }
 

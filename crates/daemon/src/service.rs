@@ -20,8 +20,11 @@
 //!   (marcas dos perfis de linguagem, sem ANSI, linhas partidas juntadas). A porta achada fica no
 //!   estado (`port`) enquanto há processo e cada mudança avisa o barramento. Os terminais comuns não
 //!   têm observador.
-//! - **Comando:** `$SHELL -lc "<comando>"` ([`terminal::shell_program`]), para carregar PATH, sdkman
-//!   etc.
+//! - **Comando:** texto do shell do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e
+//!   `pwsh`, `powershell` ou `cmd` no Windows), rodado como esse shell roda um comando carregando o perfil
+//!   (PATH, sdkman, fnm...): `<shell> -lc "<comando>"` (POSIX, sempre no Unix) ou
+//!   `<powershell> -NoLogo -EncodedCommand <base64>` (PowerShell). O cmd só tem linha crua
+//!   (`cmd /s /c "<comando>"`), que o `portable-pty` não monta: vai pelo [`WINDOWS_RUNNER`].
 //! - **Preparação** (`prepare`, o "Before launch" do IntelliJ): quando há e precisa rodar (a cada
 //!   start com `every_start`; sem ele, enquanto não houver uma preparação bem-sucedida do mesmo comando
 //!   e pasta desde que o daemon subiu), o processo do PTY é `/bin/sh -c` [`PREPARE_SCRIPT`]: um roteiro
@@ -37,6 +40,16 @@
 //!   durante a preparação para o serviço inteiro. `prepare` (rota própria) roda só a preparação e
 //!   termina em `exited` com o código dela. Ambiente: o do daemon, mais `TERM`/`COLORTERM`, mais o `env_file` e por cima o `env` da
 //!   configuração. Como o shell é de login, o perfil do usuário ainda pode sobrescrever uma variável.
+//!   Com um shell POSIX no Windows (o `bash` do Git em `AV_SHELL`), o roteiro roda no próprio shell, sem
+//!   `/bin/sh`.
+//! - **Windows com PowerShell e preparação, ou com o cmd:** o processo do PTY é o PowerShell com o
+//!   [`WINDOWS_RUNNER`], um roteiro **fixo** (vai por `-EncodedCommand`). Os dados (o shell, a linha de
+//!   argumentos crua de cada passo, as pastas e o código da marca) chegam em JSON na variável [`RUN_ENV`],
+//!   que o roteiro apaga antes de abrir os passos; nada do usuário vira texto do roteiro. Ele abre cada passo
+//!   como processo filho no mesmo console (o PTY), espera, e faz o que o roteiro POSIX faz: sai com o código
+//!   da preparação que falhou, escreve a mesma marca [`PREPARED_MARK`] e roda o principal, saindo com o
+//!   código dele. Sem `exec` no Windows, o roteiro fica vivo como pai do principal; parar alcança os dois
+//!   (Ctrl+C no console e, depois do prazo, o Job Object).
 //! - **Pastas:** `cwd` e `env_file` são resolvidos dentro da pasta do projeto, canonicalizados
 //!   (seguindo links) e recusados se escaparem dela.
 //! - **Parada pela árvore de processos** (`av_core::process::Tree::adopt`). No Unix, o grupo: o
@@ -61,6 +74,7 @@ use std::time::Duration;
 
 use av_core::process::Tree;
 use av_core::service_profiles::{self, LogScanner};
+use av_core::shell::{Shell, ShellKind};
 use av_core::{Manager, ServiceConfig, ServicePrepare};
 use chrono::{DateTime, Utc};
 use portable_pty::CommandBuilder;
@@ -92,6 +106,61 @@ exec "$shell" -lc "$main""#;
 
 /// Começo da marca que o roteiro escreve quando a preparação dá certo (seguido do código e de `BEL`).
 pub const PREPARED_MARK: &str = "]777;av-prepared;";
+
+/// Roteiro do Windows (PowerShell, compatível com o 5.1), para o que o shell não roda direto: a preparação
+/// no PowerShell e qualquer comando no cmd (ver as regras no topo). Texto fixo: os dados chegam em JSON na
+/// variável [`RUN_ENV`], que ele apaga antes de abrir os passos. Cada passo é o shell do daemon com a linha
+/// de argumentos crua (`av_core::shell::Shell::command_line`) na pasta dele, no mesmo console (o PTY).
+pub const WINDOWS_RUNNER: &str = r#"$ErrorActionPreference = 'Stop'
+$run = $env:AV_SERVICE_RUN | ConvertFrom-Json
+Remove-Item -LiteralPath Env:AV_SERVICE_RUN
+function Invoke-AvStep($step) {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $run.shell
+    $info.Arguments = $step.line
+    $info.WorkingDirectory = $step.dir
+    $info.UseShellExecute = $false
+    $process = [System.Diagnostics.Process]::Start($info)
+    $process.WaitForExit()
+    return $process.ExitCode
+}
+if ($run.prepare) {
+    $code = Invoke-AvStep $run.prepare
+    if ($code -ne 0) { exit $code }
+    if (-not $run.main) { exit 0 }
+    [Console]::Out.Write([string][char]27 + ']777;av-prepared;' + $run.mark + [char]7)
+    [Console]::Out.Flush()
+}
+exit (Invoke-AvStep $run.main)
+"#;
+
+/// Variável com os dados do [`WINDOWS_RUNNER`].
+pub const RUN_ENV: &str = "AV_SERVICE_RUN";
+
+/// O processo do [`WINDOWS_RUNNER`]: o PowerShell do daemon (com o cmd, o `pwsh`/`powershell` do `PATH`)
+/// com o roteiro fixo, e os passos (o comando da preparação na pasta dela e o principal na do serviço) na
+/// variável [`RUN_ENV`].
+fn windows_runner(shell: &Shell, prepare: Option<(&str, &Path)>, main: Option<&str>, cwd: &Path, mark: &str) -> Result<CommandBuilder, ServiceError> {
+    let powershell = match shell.kind {
+        ShellKind::PowerShell => Some(shell.program.clone()),
+        _ => which::which("pwsh").or_else(|_| which::which("powershell")).ok(),
+    };
+    let Some(powershell) = powershell else {
+        return Err(ServiceError::Invalid("o serviço precisa do PowerShell (pwsh ou powershell) para rodar no Windows com o cmd".into()));
+    };
+    let step = |command: &str, dir: &Path| serde_json::json!({ "line": shell.command_line(command), "dir": dir });
+    let run = serde_json::json!({
+        "shell": shell.program,
+        "prepare": prepare.map(|(command, dir)| step(command, dir)),
+        "main": main.map(|command| step(command, cwd)),
+        "mark": mark,
+    });
+    let mut cmd = CommandBuilder::new(powershell);
+    cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand"]);
+    cmd.arg(av_core::shell::encode_powershell(WINDOWS_RUNNER));
+    cmd.env(RUN_ENV, run.to_string());
+    Ok(cmd)
+}
 
 /// Tamanho inicial do PTY; o cliente ajusta com `resize` pelo WebSocket.
 const COLS: u16 = 160;
@@ -354,24 +423,29 @@ impl Services {
 
         // Código aleatório da marca: a saída do serviço não tem como adivinhá-lo.
         let mark = Uuid::new_v4().simple().to_string();
-        let mut cmd = match (&prepare, &prepare_dir) {
-            (Some(prepare), Some(dir)) => {
-                let mut cmd = CommandBuilder::new("/bin/sh");
+        let shell = Shell::current();
+        let prepare_step = prepare.as_ref().zip(prepare_dir.as_deref());
+        let main = (mode == Mode::Full).then_some(config.input.command.as_str());
+        let mut cmd = match (shell.kind, prepare_step) {
+            (ShellKind::Posix, Some((prepare, dir))) => {
+                // No Windows (o `bash` do Git em `AV_SHELL`) não há `/bin/sh`: o próprio shell roda o roteiro.
+                let mut cmd = CommandBuilder::new(if cfg!(windows) { shell.program.clone() } else { PathBuf::from("/bin/sh") });
                 cmd.arg("-c");
                 cmd.arg(PREPARE_SCRIPT);
                 cmd.arg("sh");
-                cmd.arg(terminal::shell_program());
+                cmd.arg(&shell.program);
                 cmd.arg(dir);
                 cmd.arg(&prepare.command);
                 cmd.arg(&mark);
-                cmd.arg(if mode == Mode::PrepareOnly { "" } else { config.input.command.as_str() });
+                cmd.arg(main.unwrap_or_default());
                 cmd
             }
-            _ => {
-                let mut cmd = CommandBuilder::new(terminal::shell_program());
-                cmd.args(["-lc", &config.input.command]);
+            (ShellKind::PowerShell, None) | (ShellKind::Posix, None) => {
+                let mut cmd = CommandBuilder::new(&shell.program);
+                cmd.args(shell.command_argv(&config.input.command).unwrap_or_default());
                 cmd
             }
+            (_, prepare_step) => windows_runner(shell, prepare_step.map(|(p, dir)| (p.command.as_str(), dir)), main, &cwd, &mark)?,
         };
         cmd.cwd(&cwd);
         cmd.env("TERM", "xterm-256color");
@@ -640,16 +714,14 @@ fn group_alive(run: &Run) -> bool {
 
 /// `rel` dentro da pasta do projeto, canonicalizado; recusa o que escapa dela (inclusive por link).
 fn inside_project(project_dir: &Path, rel: &str) -> Result<PathBuf, ServiceError> {
-    let root = project_dir
-        .canonicalize()
+    // Sem a forma estendida do Windows (`\\?\`): a pasta vai para o shell, e o cmd não abre nela.
+    let root = av_core::paths::canonicalize(project_dir)
         .map_err(|_| ServiceError::Invalid(format!("a pasta do projeto não existe: {}", project_dir.display())))?;
     let rel = Path::new(rel);
     if rel.is_absolute() {
         return Err(ServiceError::Invalid("o caminho precisa ser relativo ao projeto".into()));
     }
-    let path = root
-        .join(rel)
-        .canonicalize()
+    let path = av_core::paths::canonicalize(root.join(rel))
         .map_err(|_| ServiceError::Invalid(format!("não existe no projeto: {}", rel.display())))?;
     if !path.starts_with(&root) {
         return Err(ServiceError::Invalid(format!("{} fica fora da pasta do projeto", rel.display())));

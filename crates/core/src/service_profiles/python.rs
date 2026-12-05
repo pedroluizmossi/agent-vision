@@ -1,11 +1,13 @@
 //! Python: reconhece manage.py do Django ou um objeto FastAPI/Starlette em arquivos convencionais
-//! de um projeto com pyproject.toml. O comando usa uv sem sincronizar, um venv existente ou python3.
+//! de um projeto com pyproject.toml. O comando usa uv sem sincronizar, um venv existente ou python3
+//! (no Windows, `python` e o `.venv/Scripts/python.exe`; no cmd, com `\` no caminho).
 //! A descoberta não importa módulos nem ativa o ambiente virtual.
 
 use super::{
     LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
     StackFramePattern, SuggestContext, ancestors, detected, join, parent_dir, reported_path,
 };
+use crate::shell::Syntax;
 
 pub struct PythonProfile;
 
@@ -20,13 +22,13 @@ impl LanguageProfile for PythonProfile {
         &["pyproject.toml", "manage.py"]
     }
 
-    fn suggest(&self, files: &ProjectFiles, _ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
+    fn suggest(&self, files: &ProjectFiles, ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
         files
             .find(self.manifests(), MANIFEST_DEPTH, 40)
             .into_iter()
             .filter_map(|source| {
                 let dir = parent_dir(&source);
-                let executable = interpreter(files, dir);
+                let executable = interpreter(files, dir, ctx.syntax());
                 let manage = join(dir, "manage.py");
                 if files.read(&manage).is_some_and(|text| {
                     text.contains("DJANGO_SETTINGS_MODULE")
@@ -88,21 +90,18 @@ impl LanguageProfile for PythonProfile {
     }
 }
 
-fn interpreter(files: &ProjectFiles, dir: &str) -> String {
+/// O Python do serviço: `uv run`, o do `.venv` mais perto (no Windows, `.venv/Scripts/python.exe`) ou o do `PATH`
+/// (`python3`; no Windows, `python`), na sintaxe do shell (`crate::shell::Syntax`).
+fn interpreter(files: &ProjectFiles, dir: &str, syntax: Syntax) -> String {
     for (depth, folder) in ancestors(dir).enumerate() {
         if files.is_file(&join(folder, "uv.lock")) {
             return "uv run --no-sync python".into();
         }
         if files.is_file(&join(folder, ".venv/pyvenv.cfg")) {
-            let relative = if depth == 0 {
-                "./".to_owned()
-            } else {
-                "../".repeat(depth)
-            };
-            return format!("{relative}.venv/bin/python");
+            return syntax.relative(depth, syntax.venv_python());
         }
     }
-    "python3".into()
+    syntax.python().into()
 }
 
 fn asgi_target(files: &ProjectFiles, dir: &str) -> Option<(String, bool)> {

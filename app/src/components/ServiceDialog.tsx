@@ -32,6 +32,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { Project, Service, ServiceDraft, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
 import { cx } from "@/lib/cx";
 import { looksLikeEnvList, parseEnvList } from "@/lib/env-paste";
+import { useDaemonShell } from "@/lib/daemon";
 import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateService } from "@/lib/services";
 import { ServiceAssistant } from "./ServiceAssistant";
 
@@ -59,6 +60,18 @@ type FieldGroup = "name" | "command" | "cwd" | "envFile" | "healthUrl" | "env" |
 
 let nextRow = 0;
 const row = (name = "", value = ""): EnvRow => ({ key: nextRow++, name, value });
+
+/** Em que shell o comando roda: o do daemon (`AV_SHELL`), que no Windows costuma ser o PowerShell. */
+function commandHint(t: TFunction, shell: ReturnType<typeof useDaemonShell>): string {
+  switch (shell?.kind) {
+    case "powershell":
+      return t("services.form.commandHintPowershell", { shell: shell.program });
+    case "cmd":
+      return t("services.form.commandHintCmd", { shell: shell.program });
+    default:
+      return t("services.form.commandHint");
+  }
+}
 
 function draftOf(service: ServiceInput | null, projectId: string | null): Draft {
   return {
@@ -264,6 +277,7 @@ export function ServiceDialog({
   onSaved?: (service: Service) => void;
 }) {
   const { t } = useTranslation();
+  const shell = useDaemonShell();
   const create = useCreateService();
   const update = useUpdateService();
   const initialProject = service?.project_id ?? projectId ?? projects[0]?.id ?? null;
@@ -456,7 +470,7 @@ export function ServiceDialog({
                   spellCheck={false}
                   className={cx(mono, "min-h-14 resize-y break-all")}
                 />
-                <FieldDescription>{t("services.form.commandHint")}</FieldDescription>
+                <FieldDescription>{commandHint(t, shell)}</FieldDescription>
               </Field>
             </fieldset>
 

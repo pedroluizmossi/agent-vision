@@ -5,6 +5,9 @@
 //! - **Roda como o usuário, sem sandbox**, com a mesma confiança de quando a CLI do agent o roda: só o
 //!   token mestre cadastra uma conexão. O processo recebe o ambiente do daemon, as variáveis da conexão e
 //!   a credencial (na variável que a conexão escolher), e roda na pasta da conexão ou no `HOME`.
+//! - O programa do comando é procurado como o sistema procura (`av_core::process::resolve_program`): no
+//!   Windows, com o `PATHEXT` (o `npx` é `npx.cmd`). Um `.cmd`/`.bat` roda pelo `cmd.exe`, e o `Command` do
+//!   Rust recusa argumento que o `cmd.exe` leria como sintaxe; a mensagem diz isso, e a regra não é afrouxada.
 //! - **Um processo por conexão**, compartilhado por todas as tarefas e pelo terminal. Mudou a definição
 //!   ou o valor da credencial, o processo é trocado. Ocioso por mais que `idle` (`AV_STDIO_IDLE_SECS`),
 //!   é encerrado; o próximo uso abre outro.
@@ -166,11 +169,14 @@ fn expand(path: &str) -> PathBuf {
 async fn start(server: Arc<Server>, label: String) {
     let spec = &server.spec;
     let (first, args) = spec.command.split_first().expect("comando validado");
-    let mut command = tokio::process::Command::new(expand(first));
+    let cwd = spec.cwd.as_deref().map_or_else(home, expand);
+    // No Windows, `npx` é `npx.cmd`: o programa é procurado com o `PATHEXT`.
+    let program = av_core::process::resolve_program(&expand(first), &cwd);
+    let mut command = tokio::process::Command::new(&program);
     command
         .args(args)
         .envs(&spec.env)
-        .current_dir(spec.cwd.as_deref().map_or_else(home, expand))
+        .current_dir(&cwd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -182,7 +188,10 @@ async fn start(server: Arc<Server>, label: String) {
     let mut child = match av_core::process::spawn(&mut command) {
         Ok(child) => child,
         Err(e) => {
-            server.state.send_replace(State::Failed(format!("não deu para abrir {label} ({first}): {e}")));
+            server.state.send_replace(State::Failed(format!(
+                "não deu para abrir {label} ({first}): {}",
+                av_core::process::spawn_error(&program, &e)
+            )));
             return;
         }
     };

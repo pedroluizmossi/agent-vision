@@ -1,4 +1,7 @@
 //! Instala os hooks opcionais de sessão nas CLIs do usuário. Preserva os hooks de terceiros.
+//!
+//! No Windows só o do Oh My Pi (extensão que abre o `av` sem shell); o comando dos hooks do Claude Code e do
+//! Codex usa aspas POSIX, e [`set`] recusa instalar com a explicação (PENDENTE).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -73,6 +76,17 @@ fn quote(value: &str) -> String {
 }
 
 pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> anyhow::Result<()> {
+    // PENDENTE (Windows): o comando dos hooks usa aspas POSIX. O Claude Code do Windows roda hooks pelo Git
+    // Bash ou, sem ele, pelo PowerShell (o campo `shell` e a forma `args`, sem shell, ainda não foram conferidos
+    // nas versões em uso), e o Codex do Windows não tem o shell documentado. O Oh My Pi abre o `av` direto
+    // pela extensão (sem shell) e funciona. Remover continua valendo.
+    if cfg!(windows) && target.is_some() && agent != AgentKind::Omp {
+        bail!(
+            "os hooks de sessão de {} ainda não funcionam no Windows (o comando do hook depende do shell que a CLI \
+             usa ali); no Oh My Pi eles funcionam",
+            agent.label()
+        );
+    }
     let path = path(places, agent);
     let old = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() && !meta.is_symlink() => Some(std::fs::read_to_string(&path)?),

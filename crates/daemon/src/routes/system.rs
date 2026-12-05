@@ -114,6 +114,9 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "live_narration": s.narrator.system_settings(&s.manager).await,
         "journal": s.summarizer.system_settings(&s.manager).await,
         "benchmarks": s.benchmarks.system_info(&s.manager).await,
+        // Shell dos terminais soltos e dos comandos dos serviços (`AV_SHELL`) e a sintaxe dele.
+        "shell": av_core::shell::Shell::current().program.display().to_string(),
+        "shell_kind": av_core::shell::Shell::current().kind,
         "service_stop_secs": s.system.service_stop_secs,
         "service_health_secs": s.system.service_health_secs,
         // Conexões (decisão 0013): validade da credencial por comando e ociosidade dos servidores stdio.

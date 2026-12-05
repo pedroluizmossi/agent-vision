@@ -73,6 +73,8 @@ jobs:
       - run: cargo test --locked -p av-core --test nofollow
       - run: cargo test --locked -p av-core --test process_tree
       - run: cargo test --locked -p av-core --test paths
+      - run: cargo test --locked -p av-core --test shell
+      - run: cargo test --locked -p av-daemon --test shell_windows
 
   app:
     name: App (typecheck, testes, build)

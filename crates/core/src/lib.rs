@@ -33,6 +33,7 @@ pub mod paths;
 pub mod process;
 pub mod service_assist;
 pub mod service_profiles;
+pub mod shell;
 pub mod session_stats;
 pub mod secret;
 pub mod sessions;

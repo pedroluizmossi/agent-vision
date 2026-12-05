@@ -4,7 +4,8 @@
 //! Regras:
 //!
 //! - **Variável:** lida do ambiente do daemon a cada uso; vazia ou ausente é erro.
-//! - **Comando:** argv sem shell (`~/` no programa vira o `HOME`), rodado fora de qualquer sandbox, sem
+//! - **Comando:** argv sem shell (`~/` no programa vira o `HOME`); no Windows o programa é procurado com o
+//!   `PATHEXT` (`av_core::process::resolve_program`), rodado fora de qualquer sandbox, sem
 //!   entrada, com prazo de [`COMMAND_TIMEOUT`] e saída até [`MAX_OUTPUT`] bytes. O valor é a saída sem os
 //!   espaços das pontas. Fica em memória por `ttl` (`AV_CREDENTIAL_TTL_SECS`); quem recebe um 401/403 do
 //!   servidor chama [`Credentials::invalidate`], e o próximo uso roda o comando de novo.
@@ -76,23 +77,29 @@ impl Credentials {
 }
 
 fn program(raw: &str) -> std::path::PathBuf {
-    match (av_core::paths::strip_tilde(raw), av_core::paths::home()) {
+    let path = match (av_core::paths::strip_tilde(raw), av_core::paths::home()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => std::path::PathBuf::from(raw),
-    }
+    };
+    // No Windows, procurado com o `PATHEXT` (`op.exe`, `gh.cmd`...). O comando roda sem pasta própria.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    av_core::process::resolve_program(&path, &cwd)
 }
 
 /// Roda o comando e devolve a saída sem os espaços das pontas.
 async fn run(command: &[String]) -> Result<String, String> {
     let Some((first, args)) = command.split_first() else { return Err("comando de credencial vazio".into()) };
-    let mut child = tokio::process::Command::new(program(first))
+    let program = program(first);
+    let mut command = tokio::process::Command::new(&program);
+    av_core::process::no_window(&mut command);
+    let mut child = command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("não deu para rodar o comando da credencial ({first}): {e}"))?;
+        .map_err(|e| format!("não deu para rodar o comando da credencial ({first}): {}", av_core::process::spawn_error(&program, &e)))?;
     let mut stdout = child.stdout.take().expect("stdout com pipe");
     let mut stderr = child.stderr.take().expect("stderr com pipe");
     let outcome = tokio::time::timeout(COMMAND_TIMEOUT, async {

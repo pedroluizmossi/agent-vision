@@ -35,6 +35,11 @@
 //!   - `<mvn>` é o wrapper mais perto (`./mvnw`, `../../mvnw`), da pasta do módulo até a raiz do
 //!     projeto, ou `mvn`. `<java>` é `java`, ou `"$JAVA_HOME/bin/java"` quando a sugestão traz
 //!     `JAVA_HOME`.
+//!   - Na sintaxe do shell do daemon (`crate::shell::Syntax`). No Windows o classpath usa `;`. No
+//!     PowerShell: `./mvnw.cmd`, `-D...` entre aspas simples, `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; `
+//!     no lugar do `&&`, o jar mais novo por `Get-ChildItem ... | Sort-Object LastWriteTime -Descending`, o
+//!     classpath por `(Get-Content <arquivo> -Raw).Trim()` e `& "$env:JAVA_HOME/bin/java.exe"`. No cmd,
+//!     que não tem substituição de comando, este perfil não sugere nada.
 //! - **JDK:** a versão vem de `maven.compiler.release`, `maven.compiler.source`,
 //!   `maven.compiler.target` ou `java.version`, nessa ordem, no módulo ou nos pais (`<parent>` com
 //!   `relativePath`, padrão `../pom.xml`, só dentro do projeto e com o mesmo `artifactId`). Se o JDK do
@@ -63,6 +68,7 @@ use super::{
     jdk, join, parent_dir,
 };
 use crate::model::{ServiceInput, ServicePrepare};
+use crate::shell::{ShellKind, Syntax};
 
 pub struct JavaProfile;
 
@@ -395,12 +401,12 @@ fn assembly_output(module: &Pom, chain: &[Pom]) -> Option<Option<String>> {
     Some(dir.or_else(|| tag_text(&plugin.body, "outputDirectory").is_none().then(|| "target".to_owned())))
 }
 
-fn mvn(files: &ProjectFiles, dir: &str) -> String {
-    wrapper_path(files, dir, "mvnw").unwrap_or_else(|| "mvn".to_owned())
+fn mvn(files: &ProjectFiles, dir: &str, syntax: Syntax) -> String {
+    wrapper_path(files, dir, "mvnw", syntax).unwrap_or_else(|| "mvn".to_owned())
 }
 
 /// Preparação `mvn -q generate-sources` sugerida para o módulo (ver as regras no topo).
-fn prepare_for(files: &ProjectFiles, module: &Pom, chain: &[Pom], poms: &[Pom]) -> Option<ServicePrepare> {
+fn prepare_for(files: &ProjectFiles, module: &Pom, chain: &[Pom], poms: &[Pom], syntax: Syntax) -> Option<ServicePrepare> {
     let in_chain: HashSet<&str> = chain.iter().map(|p| p.path.as_str()).collect();
     let above = |p: &&Pom| p.dir != module.dir && (p.dir.is_empty() || module.dir.starts_with(&format!("{}/", p.dir)));
     let generator = poms
@@ -412,7 +418,7 @@ fn prepare_for(files: &ProjectFiles, module: &Pom, chain: &[Pom], poms: &[Pom]) 
     let pom = generator.or_else(|| {
         files.is_dir(&join(&module.dir, "src-gen")).then(|| poms.iter().filter(above).min_by_key(|p| p.dir.len())).flatten()
     })?;
-    Some(ServicePrepare { command: format!("{} -q generate-sources", mvn(files, &pom.dir)), cwd: pom.dir.clone(), every_start: true })
+    Some(ServicePrepare { command: format!("{} -q generate-sources", mvn(files, &pom.dir, syntax)), cwd: pom.dir.clone(), every_start: true })
 }
 
 fn module_suggestions(files: &ProjectFiles, ctx: &SuggestContext, module: &Pom, poms: &[Pom]) -> Vec<ServiceSuggestion> {
@@ -421,9 +427,19 @@ fn module_suggestions(files: &ProjectFiles, ctx: &SuggestContext, module: &Pom, 
         return Vec::new();
     }
     let chain = parent_chain(files, module);
+    let syntax = ctx.syntax();
+    // O cmd não tem substituição de comando (`$(...)`): nenhuma das formas funciona nele.
+    if syntax.kind == ShellKind::Cmd {
+        return Vec::new();
+    }
+    let powershell = syntax.kind == ShellKind::PowerShell;
     let (java_home, warning) = pick_jdk(ctx, required_java(&chain));
-    let java = if java_home.is_some() { "\"$JAVA_HOME/bin/java\"" } else { "java" };
-    let mvn = mvn(files, &module.dir);
+    let java = match (java_home.is_some(), powershell) {
+        (true, true) => "& \"$env:JAVA_HOME/bin/java.exe\"",
+        (true, false) => "\"$JAVA_HOME/bin/java\"",
+        (false, _) => "java",
+    };
+    let mvn = mvn(files, &module.dir, syntax);
     let base_name = module
         .artifact_id
         .as_deref()
@@ -432,7 +448,7 @@ fn module_suggestions(files: &ProjectFiles, ctx: &SuggestContext, module: &Pom, 
         .or_else(|| clean_name(&files.root_name()))
         .unwrap_or_else(|| "Java".into());
     let env: BTreeMap<String, String> = java_home.map(|home| [("JAVA_HOME".to_owned(), home)].into()).unwrap_or_default();
-    let prepare = prepare_for(files, module, &chain, poms);
+    let prepare = prepare_for(files, module, &chain, poms, syntax);
     let suggestion = |name: String, command: String| ServiceSuggestion {
         input: ServiceInput {
             name,
@@ -447,22 +463,40 @@ fn module_suggestions(files: &ProjectFiles, ctx: &SuggestContext, module: &Pom, 
         warning: warning.clone(),
     };
     if let Some(output) = assembly_output(module, &chain) {
-        let jar = match output {
-            Some(dir) => format!("ls -t {dir}/*-{FAT_JAR}.jar"),
-            None => format!("ls -t target/*-{FAT_JAR}.jar target/*/*-{FAT_JAR}.jar 2>/dev/null"),
+        let package = format!("{mvn} -q package -DskipTests");
+        let run = if powershell {
+            let jars = match output {
+                Some(dir) => format!("Get-ChildItem {dir}/*-{FAT_JAR}.jar"),
+                None => format!("Get-ChildItem target/*-{FAT_JAR}.jar, target/*/*-{FAT_JAR}.jar -ErrorAction SilentlyContinue"),
+            };
+            format!("{java} -jar ({jars} | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName")
+        } else {
+            let jar = match output {
+                Some(dir) => format!("ls -t {dir}/*-{FAT_JAR}.jar"),
+                None => format!("ls -t target/*-{FAT_JAR}.jar target/*/*-{FAT_JAR}.jar 2>/dev/null"),
+            };
+            format!("{java} -jar \"$({jar} | head -n 1)\"")
         };
-        let command = format!("{mvn} -q package -DskipTests && {java} -jar \"$({jar} | head -n 1)\"");
-        return vec![suggestion(base_name, command)];
+        return vec![suggestion(base_name, syntax.and_then(&package, &run))];
     }
     let several = mains.len() > 1;
+    // O separador do classpath é o da máquina (o Maven grava o arquivo com ele).
+    let separator = if syntax.windows { ';' } else { ':' };
+    let classpath = if powershell {
+        format!("$((Get-Content {CLASSPATH_FILE} -Raw).Trim())")
+    } else {
+        format!("$(cat {CLASSPATH_FILE})")
+    };
     mains
         .into_iter()
         .map(|main| {
-            let command = format!(
-                "{mvn} -q compile dependency:build-classpath -Dmdep.outputFile={CLASSPATH_FILE} -Dmdep.includeScope=runtime \
-                 && {java} -cp \"target/classes:$(cat {CLASSPATH_FILE})\" {}",
-                main.name
+            let build = format!(
+                "{mvn} -q compile dependency:build-classpath {} {}",
+                syntax.arg(&format!("-Dmdep.outputFile={CLASSPATH_FILE}")),
+                syntax.arg("-Dmdep.includeScope=runtime"),
             );
+            let run = format!("{java} -cp \"target/classes{separator}{classpath}\" {}", main.name);
+            let command = syntax.and_then(&build, &run);
             let name = if several { clean_name(&format!("{base_name} ({})", main.simple)).unwrap_or(base_name.clone()) } else { base_name.clone() };
             suggestion(name, command)
         })

@@ -72,6 +72,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
+| `AV_SHELL` | no Linux, `$SHELL` ou `/bin/sh`; no Windows, `pwsh` no PATH, senão `powershell`, senão `%COMSPEC%` | Shell dos terminais soltos e dos comandos dos [serviços](../guias/servicos.md#o-shell-que-roda-o-comando). A sintaxe sai do nome: no Linux sempre POSIX (`-l`, `-lc`); no Windows, `pwsh`/`powershell` são PowerShell, `cmd` é o cmd e qualquer outro (o `bash` do Git) é POSIX. No Windows, um nome sem pasta é procurado no PATH (`shell` e `shell_kind` de `GET /api/system`). | sim |
 | `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 8 s ao fechar o daemon embutido. | sim |
 | `AV_SERVICE_HEALTH_SECS` | `5` | Segundos entre consultas à `health_url` de um serviço rodando; mínimo 1 (`0` vale o padrão) (`service_health_secs` de `GET /api/system`). | sim |
 | `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:` (`;` no Windows), onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins; no Windows, também às pastas dos instaladores em `%ProgramFiles%` (`Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, `Semeru`) (`jdk_dirs` de `GET /api/system`). | sim |
