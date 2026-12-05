@@ -248,6 +248,7 @@ fn run_with_timeout(cmd: &mut std::process::Command, timeout: Duration) -> Resul
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("não consegui executar: {e}"))?;
+    #[cfg(unix)]
     let pid = child.id();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

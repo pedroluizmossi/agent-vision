@@ -26,17 +26,20 @@ use crate::client::Client;
 /// Variáveis que o daemon põe nas CLIs que ele abre para um agent.
 const TASK_MARKS: [&str; 2] = [av_core::adapters::TASK_ENV, av_core::adapters::MCP_TOKEN_ENV];
 
+#[cfg(unix)]
 fn has_mark(env: &[u8]) -> bool {
     env.split(|b| *b == 0).any(|var| TASK_MARKS.iter().any(|name| var.starts_with(format!("{name}=").as_bytes())))
 }
 
 /// O pai e a hora de início de um processo, do `/proc/<pid>/stat`. O nome entre parênteses pode ter
 /// espaços e parênteses: os campos contam a partir do último `)`.
+#[cfg(unix)]
 fn parse_stat(stat: &str) -> Option<(u32, u64)> {
     let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
     Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
 }
 
+#[cfg(unix)]
 fn stat(pid: u32) -> Option<(u32, u64)> {
     parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
@@ -47,6 +50,11 @@ fn inside_task() -> bool {
     if TASK_MARKS.iter().any(|name| std::env::var_os(name).is_some()) {
         return true;
     }
+    ancestor_in_task()
+}
+
+#[cfg(unix)]
+fn ancestor_in_task() -> bool {
     let mut pid = std::os::unix::process::parent_id();
     while pid > 1 {
         if std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| has_mark(&env)) {
@@ -58,8 +66,23 @@ fn inside_task() -> bool {
     false
 }
 
+/// PENDENTE (Windows nativo): ler o ambiente de outro processo pede a API do sistema; por enquanto só
+/// o deste processo conta, então uma CLI que limpa o ambiente dos servidores MCP escapa da regra.
+#[cfg(not(unix))]
+fn ancestor_in_task() -> bool {
+    false
+}
+
 /// Identifica a sessão pela CLI que abriu este processo (pid, início e boot): reconectar o MCP na mesma
 /// CLI continua a mesma sessão e mantém o alcance sobre o que ela delegou.
+///
+/// PENDENTE (Windows nativo): sem `/proc`, cada abertura é uma sessão nova.
+#[cfg(not(unix))]
+fn session_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+#[cfg(unix)]
 fn session_id() -> String {
     let parent = std::os::unix::process::parent_id();
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
@@ -154,6 +177,7 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn marca_de_tarefa_no_ambiente() {
         assert!(has_mark(b"HOME=/x\0AV_TASK=1\0"));
@@ -161,6 +185,7 @@ mod tests {
         assert!(!has_mark(b"AV_TASKS=1\0X=AV_TASK=1\0"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn processo_com_parenteses_no_nome() {
         let stat = format!("42 (a) b (c) S 7 {}", (0..17).map(|n| n.to_string()).collect::<Vec<_>>().join(" "));

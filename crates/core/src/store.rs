@@ -478,7 +478,8 @@ fn api_token_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<anyhow::Result<ApiTo
     })())
 }
 
-/// Arquivos `<banco>.lock` (dispositivo, inode) travados por este processo.
+/// Arquivos `<banco>.lock` (dispositivo, inode) travados por este processo. Só o Unix registra: no
+/// Windows a trava é do handle e já recusa a segunda abertura do próprio processo.
 static HELD_LOCKS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
 /// Trava exclusiva de [`lock_db`]; sai quando o valor some.
@@ -504,6 +505,7 @@ impl Drop for DbLock {
 /// soltava enquanto o daemon criava processos, e a próxima abertura podia falhar. A POSIX é do processo: o filho não a herda e fechar o arquivo a solta na hora. Ela
 /// não conflita dentro do mesmo processo, e fechar qualquer descritor do arquivo a solta; por isso o
 /// registro [`HELD_LOCKS`] recusa a segunda abertura do processo antes de abrir o arquivo.
+#[cfg(unix)]
 fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::MetadataExt;
@@ -542,6 +544,23 @@ fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
     }
     held.push(key);
     Ok(DbLock { file: Some(file), key })
+}
+
+/// No Windows a trava é `LockFileEx` (`File::try_lock`), que pertence ao handle: outro handle, do
+/// mesmo processo ou de outro, é recusado, e o handle não passa aos filhos (o Rust abre sem herança).
+/// Fechar o arquivo solta a trava; nada vai para [`HELD_LOCKS`].
+#[cfg(windows)]
+fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(&name)?;
+    match file.try_lock() {
+        Ok(()) => Ok(DbLock { file: Some(file), key: (0, 0) }),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(anyhow::anyhow!("o banco {} já está em uso por outro daemon do agent-vision", path.display()))
+        }
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+    }
 }
 
 impl Store {
@@ -2659,6 +2678,7 @@ mod tests {
         Store::open(&path).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn trava_sai_com_o_store_mesmo_com_um_filho_criado_enquanto_ele_estava_aberto() {
         use std::io::Read;

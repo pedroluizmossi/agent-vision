@@ -93,6 +93,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `comms/`: quem criou quem e quem falou com quem. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
 - `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório e os agents editam essas pastas.
+- `nofollow.rs`: pastas abertas sem seguir links, no Unix (`openat`) e no Windows (handles presos). Toda
+  leitura de conteúdo de projeto que um agent mexe (perfis de serviço, editor do daemon) passa por ele.
 - `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
   tokens. O HTML dos itens vira Markdown em `html_markdown.rs` (texto escapado, tempo linear, sem recursão), e imagem
   só sai se estiver no texto do item: anexo por `Integration::image`, de fora por `remote_image.rs` do daemon (nunca

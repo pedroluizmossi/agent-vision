@@ -27,6 +27,7 @@ pub mod jobs;
 pub mod journal;
 pub mod manager;
 pub mod model;
+pub mod nofollow;
 pub mod orchestration;
 pub mod process;
 pub mod service_assist;

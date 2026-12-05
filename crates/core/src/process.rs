@@ -97,6 +97,9 @@ pub async fn terminate(child: &mut Child, grace: Duration) {
             libc::kill(-(pid as i32), libc::SIGKILL);
         }
     }
+    // PENDENTE (Windows nativo): Job Object para alcançar os processos que o filho abriu.
+    #[cfg(not(unix))]
+    let _ = grace;
     let _ = child.kill().await;
 }
 

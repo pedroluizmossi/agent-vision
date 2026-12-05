@@ -810,19 +810,48 @@ fn index(
     Ok((report, limits, tallies))
 }
 
+/// Lê `buf` inteiro a partir de `offset` sem mexer na posição de leitura de `handle`: quem chama
+/// continua lendo o arquivo em sequência depois.
+#[cfg(unix)]
+fn read_exact_at(handle: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(handle, buf, offset)
+}
+
+/// No Windows `seek_read` move a posição do handle; ela volta ao que era no fim.
+#[cfg(windows)]
+fn read_exact_at(mut handle: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Seek, SeekFrom};
+    use std::os::windows::fs::FileExt;
+
+    let position = handle.stream_position()?;
+    let mut done = 0;
+    let result = loop {
+        if done == buf.len() {
+            break Ok(());
+        }
+        match handle.seek_read(&mut buf[done..], offset + done as u64) {
+            Ok(0) => break Err(ErrorKind::UnexpectedEof.into()),
+            Ok(read) => done += read,
+            Err(err) if err.kind() == ErrorKind::Interrupted => {}
+            Err(err) => break Err(err),
+        }
+    };
+    handle.seek(SeekFrom::Start(position))?;
+    result
+}
+
 /// Janela inicial e final do prefixo confirmado. Identifica a continuação após reset do cache ou
 /// renomeação, sem guardar caminho nem conteúdo do arquivo e sem reler logs inteiros a cada append.
 fn fingerprint(handle: &std::fs::File, offset: u64) -> std::io::Result<String> {
-    use std::os::unix::fs::FileExt;
     use sha2::{Digest, Sha256};
 
     let mut buf = [0; 4096];
     let len = offset.min(buf.len() as u64) as usize;
     let mut digest = Sha256::new();
-    handle.read_exact_at(&mut buf[..len], 0)?;
+    read_exact_at(handle, &mut buf[..len], 0)?;
     digest.update(&buf[..len]);
     if offset > len as u64 {
-        handle.read_exact_at(&mut buf[..len], offset - len as u64)?;
+        read_exact_at(handle, &mut buf[..len], offset - len as u64)?;
         digest.update(&buf[..len]);
     }
     const HEX: &[u8; 16] = b"0123456789abcdef";

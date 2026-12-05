@@ -212,6 +212,13 @@ impl Client {
             .stderr(log);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        // Sem console e em grupo próprio: fechar o terminal ou `Ctrl+C` nele não derruba o daemon.
+        #[cfg(windows)]
+        {
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            std::os::windows::process::CommandExt::creation_flags(&mut cmd, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        }
         cmd.spawn().context("falha ao iniciar o daemon")?;
         eprintln!("daemon iniciado em segundo plano (log: {})", log_path.display());
 

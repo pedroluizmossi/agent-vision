@@ -9,7 +9,6 @@ mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
-#[cfg(unix)]
 mod editor;
 mod files;
 mod journal;
@@ -533,9 +532,7 @@ pub(crate) fn router_parts(
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
 
-    let app = Router::new();
-    #[cfg(unix)]
-    let app = app
+    let app = Router::new()
         .route("/api/tasks/{id}/files", get(files::list))
         .route("/api/tasks/{id}/file", get(files::read).put(files::save))
         .route("/api/projects/{id}/files", get(files::project_list))

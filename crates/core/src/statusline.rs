@@ -178,6 +178,8 @@ pub fn install(home: &Path, dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
     let script = script_path(dir);
     std::fs::write(&script, SCRIPT.replace("__DIR__", &sh_quote(&dir.join(AgentKind::ClaudeCode.as_str()).display().to_string())))?;
+    // No Windows não há bit de execução; o script roda pelo shell que o Claude Code usa (fase do shell).
+    #[cfg(unix)]
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
 
     let path = settings_path(home);

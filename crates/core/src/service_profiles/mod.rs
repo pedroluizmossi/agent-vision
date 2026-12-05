@@ -62,8 +62,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-use rustix::fd::OwnedFd;
-use rustix::fs::{self as fs_at, AtFlags, Dir, FileType, Mode, OFlags};
+use crate::nofollow::{self, Dir, Kind};
 use serde::Serialize;
 
 use crate::model::ServiceInput;
@@ -83,7 +82,6 @@ pub const IGNORED_DIRS: &[&str] = &["target", "build", "out", "node_modules", "d
 
 const MANIFEST_DEPTH: usize = 4;
 const MANIFEST_ENTRIES: usize = MAX_ENTRIES / 2;
-const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
 
 /// Uma sugestão de serviço: o que iria para o formulário ([`ServiceInput`]), o perfil que a gerou e o
 /// arquivo de onde ela veio (relativo ao projeto).
@@ -437,7 +435,7 @@ impl LogScanner {
 /// Leitura limitada da pasta de um projeto, para os perfis. Ver as regras no topo do módulo.
 pub struct ProjectFiles {
     root: PathBuf,
-    root_fd: OwnedFd,
+    root_dir: Dir,
     reads: Cell<usize>,
     read_limit: Cell<usize>,
     entries: Cell<usize>,
@@ -449,10 +447,12 @@ pub struct ProjectFiles {
 impl ProjectFiles {
     pub fn new(root: &Path) -> Option<Self> {
         let root = std::path::absolute(root).ok()?;
-        let base = fs_at::open("/", DIRECTORY, Mode::empty()).ok()?;
-        let root_fd = open_dirs(&base, root.strip_prefix("/").ok()?)?;
+        if root.components().any(|c| nofollow::is_git(c.as_os_str())) {
+            return None;
+        }
+        let root_dir = Dir::open(&root).ok()?;
         Some(Self {
-            root, root_fd, reads: Cell::new(0), read_limit: Cell::new(MAX_READS),
+            root, root_dir, reads: Cell::new(0), read_limit: Cell::new(MAX_READS),
             entries: Cell::new(0), entry_limit: Cell::new(MAX_ENTRIES),
             manifests: OnceCell::new(), cache: RefCell::default(),
         })
@@ -462,23 +462,23 @@ impl ProjectFiles {
         self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    fn dir(&self, rel: &str) -> Option<OwnedFd> {
-        open_dirs(&self.root_fd, Path::new(rel))
+    fn dir(&self, rel: &str) -> Option<Dir> {
+        open_dirs(&self.root_dir, Path::new(rel))
     }
 
-    fn parent<'a>(&self, rel: &'a str) -> Option<(OwnedFd, &'a OsStr)> {
+    fn parent<'a>(&self, rel: &'a str) -> Option<(Dir, &'a OsStr)> {
         let path = Path::new(rel);
         let name = path.file_name()?;
-        if name.eq_ignore_ascii_case(".git") {
+        if nofollow::is_git(name) {
             return None;
         }
-        let dir = open_dirs(&self.root_fd, path.parent()?)?;
+        let dir = open_dirs(&self.root_dir, path.parent()?)?;
         Some((dir, name))
     }
 
     pub fn is_file(&self, rel: &str) -> bool {
         let Some((dir, name)) = self.parent(rel) else { return false };
-        file_type(&dir, name) == Some(FileType::RegularFile)
+        dir.kind(name).ok() == Some(Kind::File)
     }
 
     pub fn is_dir(&self, rel: &str) -> bool {
@@ -500,11 +500,7 @@ impl ProjectFiles {
 
     fn read_uncached(&self, rel: &str) -> Option<String> {
         let (dir, name) = self.parent(rel)?;
-        if file_type(&dir, name)? != FileType::RegularFile {
-            return None;
-        }
-        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-        let file = File::from(fs_at::openat(&dir, name, flags, Mode::empty()).ok()?);
+        let file: File = dir.open_regular(name).ok()??;
         let meta = file.metadata().ok()?;
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
             return None;
@@ -518,24 +514,16 @@ impl ProjectFiles {
         String::from_utf8(bytes).ok()
     }
 
-    fn list_entries(&self, dir: &OwnedFd, ceiling: usize) -> Vec<(String, FileType)> {
-        let Ok(entries) = Dir::read_from(dir) else { return Vec::new() };
+    fn list_entries(&self, dir: &Dir, ceiling: usize) -> Vec<(String, Kind)> {
+        let Ok(entries) = dir.entries() else { return Vec::new() };
         let mut result = Vec::new();
         let limit = ceiling.min(self.entry_limit.get());
         for entry in entries.take(limit.saturating_sub(self.entries.get())) {
             self.entries.set(self.entries.get() + 1);
-            let Ok(entry) = entry else { break };
-            let name = entry.file_name();
-            let Ok(text) = name.to_str() else { continue };
-            if matches!(text, "." | "..") {
-                continue;
-            }
-            let kind = match entry.file_type() {
-                FileType::Unknown => file_type(dir, OsStr::new(text)).unwrap_or(FileType::Unknown),
-                kind => kind,
-            };
-            if matches!(kind, FileType::Directory | FileType::RegularFile) {
-                result.push((text.to_owned(), kind));
+            let Ok((name, kind)) = entry else { break };
+            let Ok(text) = name.into_string() else { continue };
+            if matches!(kind, Kind::Dir | Kind::File) {
+                result.push((text, kind));
             }
         }
         result.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -545,7 +533,7 @@ impl ProjectFiles {
     pub fn list(&self, rel: &str, limit: usize) -> Vec<String> {
         let Some(dir) = self.dir(rel) else { return Vec::new() };
         self.list_entries(&dir, MAX_ENTRIES)
-            .into_iter().filter(|(_, kind)| *kind == FileType::RegularFile)
+            .into_iter().filter(|(_, kind)| *kind == Kind::File)
             .take(limit).map(|(name, _)| name).collect()
     }
 
@@ -553,7 +541,7 @@ impl ProjectFiles {
         self.manifests.get_or_init(|| {
             let mut index = Vec::new();
             self.walk("", MANIFEST_DEPTH, IGNORED_DIRS, MANIFEST_ENTRIES, |rel, entries| {
-                let names: HashSet<_> = entries.iter().filter(|(_, kind)| *kind == FileType::RegularFile)
+                let names: HashSet<_> = entries.iter().filter(|(_, kind)| *kind == Kind::File)
                     .map(|(name, _)| name.clone()).collect();
                 if !names.is_empty() {
                     index.push((rel.to_owned(), names));
@@ -582,7 +570,7 @@ impl ProjectFiles {
         let mut found = Vec::new();
         self.walk(dir, max_depth, &[], MAX_ENTRIES, |rel, entries| {
             found.extend(entries.iter()
-                .filter(|(name, kind)| *kind == FileType::RegularFile && name.ends_with(&suffix))
+                .filter(|(name, kind)| *kind == Kind::File && name.ends_with(&suffix))
                 .take(limit.saturating_sub(found.len()))
                 .map(|(name, _)| join(rel, name)));
             found.len() < limit
@@ -592,7 +580,7 @@ impl ProjectFiles {
 
     fn walk(
         &self, start: &str, max_depth: usize, ignored: &[&str], ceiling: usize,
-        mut visit: impl FnMut(&str, &[(String, FileType)]) -> bool,
+        mut visit: impl FnMut(&str, &[(String, Kind)]) -> bool,
     ) {
         let mut queue = VecDeque::from([(start.to_owned(), 0)]);
         while let Some((rel, depth)) = queue.pop_front() {
@@ -606,30 +594,23 @@ impl ProjectFiles {
             }
             if depth < max_depth {
                 queue.extend(entries.into_iter().filter(|(name, kind)| {
-                    *kind == FileType::Directory && !name.starts_with('.') && !ignored.contains(&name.as_str())
+                    *kind == Kind::Dir && !name.starts_with('.') && !ignored.contains(&name.as_str())
                 }).map(|(name, _)| (join(&rel, &name), depth + 1)));
             }
         }
     }
 }
 
-fn open_dirs(base: &OwnedFd, path: &Path) -> Option<OwnedFd> {
-    let mut dir = rustix::io::fcntl_dupfd_cloexec(base, 0).ok()?;
+fn open_dirs(base: &Dir, path: &Path) -> Option<Dir> {
+    let mut dir = base.try_clone().ok()?;
     for component in path.components() {
         match component {
-            Component::Normal(name) if !name.eq_ignore_ascii_case(".git") => {
-                dir = fs_at::openat(&dir, name, DIRECTORY, Mode::empty()).ok()?;
-            }
+            Component::Normal(name) if !nofollow::is_git(name) => dir = dir.open_dir(name).ok()?,
             Component::CurDir => {}
             _ => return None,
         }
     }
     Some(dir)
-}
-
-fn file_type(dir: &OwnedFd, name: &OsStr) -> Option<FileType> {
-    let stat = fs_at::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
-    Some(FileType::from_raw_mode(stat.st_mode))
 }
 
 /// Sugestão com comando e pasta validados pelo perfil, ainda sem configuração salva.
@@ -776,8 +757,11 @@ mod tests {
         assert_eq!(resolve("node", "", root.join("api/server.js").to_str().unwrap()).as_deref(), Some("api/server.js"));
         assert_eq!(resolve("go", "api", "./app.go").as_deref(), Some("api/app.go"));
         assert_eq!(resolve("python", "api", "../main.py"), None);
-        std::os::unix::fs::symlink("api", root.join("link")).unwrap();
-        assert_eq!(resolve("go", "", "link/app.go"), None);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("api", root.join("link")).unwrap();
+            assert_eq!(resolve("go", "", "link/app.go"), None);
+        }
         let outside = dir.path().join("fora.py");
         fs::write(&outside, "x").unwrap();
         assert_eq!(resolve("python", "", outside.to_str().unwrap()), None);
@@ -803,6 +787,8 @@ mod tests {
         assert_eq!(profiles, ["node", "python", "go"]);
     }
 
+    // No Windows a raiz aberta não pode ser renomeada (ver `nofollow`).
+    #[cfg(unix)]
     #[test]
     fn pasta_aberta_permanece_confinada_apos_troca_da_raiz_por_link() {
         let dir = tempfile::tempdir().unwrap();

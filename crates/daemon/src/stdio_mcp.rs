@@ -177,8 +177,10 @@ async fn start(server: Arc<Server>, label: String) {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0);
+        .kill_on_drop(true);
+    // Grupo próprio, como as outras CLIs abertas pelo daemon (no Windows, Job Object na fase dos processos).
+    #[cfg(unix)]
+    command.process_group(0);
     if let Some((var, value)) = &spec.secret {
         command.env(var, value);
     }

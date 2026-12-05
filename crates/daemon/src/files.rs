@@ -1,7 +1,6 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -10,8 +9,7 @@ use axum::Json;
 use axum::extract::{Path as RoutePath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use rustix::fd::OwnedFd;
-use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
+use av_core::nofollow::{self, Dir, Kind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -20,10 +18,6 @@ use crate::routes::{error, manager_error};
 
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 2000;
-const DIRECTORY: OFlags = OFlags::RDONLY
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::CLOEXEC);
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
@@ -61,16 +55,17 @@ enum FileError {
     #[error("caminho de arquivo inválido")]
     Path,
     #[error("arquivo indisponível: {0}")]
-    Io(#[from] io::Error),
+    Io(io::Error),
     #[error("apenas arquivos de texto UTF-8 de até 256 KiB podem ser abertos")]
     Text,
     #[error("o arquivo mudou no disco")]
     Conflict,
 }
 
-impl From<rustix::io::Errno> for FileError {
-    fn from(value: rustix::io::Errno) -> Self {
-        Self::Io(value.into())
+impl From<io::Error> for FileError {
+    /// `InvalidInput` é o [`nofollow`] recusando um nome que é caminho (`\` ou `:` no Windows).
+    fn from(value: io::Error) -> Self {
+        if value.kind() == io::ErrorKind::InvalidInput { Self::Path } else { Self::Io(value) }
     }
 }
 
@@ -181,25 +176,27 @@ async fn run<T: Serialize + Send + 'static>(
     }
 }
 
-fn directory(root: &Path, path: &str) -> Result<OwnedFd, FileError> {
-    // Abre cada nível por descritor e sem seguir links, mesmo se um agent trocar uma pasta.
-    let root = root.strip_prefix("/").map_err(|_| FileError::Path)?;
-    let mut dir = fs::open("/", DIRECTORY, Mode::empty())?;
-    for component in root.components().chain(Path::new(path).components()) {
+fn directory(root: &Path, path: &str) -> Result<Dir, FileError> {
+    // Abre cada nível sem seguir links (`nofollow`), mesmo se um agent trocar uma pasta.
+    if root.components().chain(Path::new(path).components()).any(|c| nofollow::is_git(c.as_os_str())) {
+        return Err(FileError::Path);
+    }
+    let mut dir = Dir::open(root).map_err(|err| match err.kind() {
+        io::ErrorKind::InvalidInput => FileError::Path,
+        _ => FileError::Io(err),
+    })?;
+    for component in Path::new(path).components() {
         let Component::Normal(name) = component else {
             return Err(FileError::Path);
         };
-        if name.eq_ignore_ascii_case(".git") {
-            return Err(FileError::Path);
-        }
-        dir = fs::openat(&dir, name, DIRECTORY, Mode::empty())?;
+        dir = dir.open_dir(name)?;
     }
     Ok(dir)
 }
 
-fn parent<'a>(root: &Path, path: &'a str) -> Result<(OwnedFd, &'a OsStr), FileError> {
+fn parent<'a>(root: &Path, path: &'a str) -> Result<(Dir, &'a OsStr), FileError> {
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
-    if path.starts_with('/') || matches!(name, "" | "." | "..") || name.eq_ignore_ascii_case(".git") {
+    if path.starts_with('/') || matches!(name, "" | "." | "..") || nofollow::is_git(OsStr::new(name)) {
         return Err(FileError::Path);
     }
     Ok((directory(root, dir)?, OsStr::new(name)))
@@ -209,23 +206,15 @@ fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
     let dir = directory(root, path)?;
     let mut entries = Vec::new();
     let mut truncated = false;
-    for entry in Dir::read_from(&dir)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().to_str() else {
+    for entry in dir.entries()? {
+        let (name, kind) = entry?;
+        let Some(name) = name.to_str() else {
             continue;
         };
-        if matches!(name, "." | "..") || name.eq_ignore_ascii_case(".git") || name.starts_with(".av-save-") {
+        if nofollow::is_git(OsStr::new(name)) || name.starts_with(".av-save-") {
             continue;
         }
-        let kind = match entry.file_type() {
-            FileType::Unknown => match fs::statat(&dir, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW) {
-                Ok(stat) => FileType::from_raw_mode(stat.st_mode),
-                Err(rustix::io::Errno::NOENT) => continue,
-                Err(err) => return Err(err.into()),
-            },
-            kind => kind,
-        };
-        if !matches!(kind, FileType::RegularFile | FileType::Directory) {
+        if !matches!(kind, Kind::File | Kind::Dir) {
             continue;
         }
         if entries.len() == MAX_ENTRIES {
@@ -234,23 +223,21 @@ fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
         }
         entries.push(Entry {
             name: name.to_owned(),
-            directory: kind == FileType::Directory,
+            directory: kind == Kind::Dir,
         });
     }
     entries.sort_unstable_by(|a, b| b.directory.cmp(&a.directory).then_with(|| a.name.cmp(&b.name)));
     Ok(Listing { entries, truncated })
 }
 
-fn open_file(dir: &OwnedFd, name: &OsStr) -> Result<File, FileError> {
-    let stat = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-        return Err(FileError::Text);
-    }
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-    Ok(fs::openat(dir, name, flags, Mode::empty())?.into())
+fn open_file(dir: &Dir, name: &OsStr) -> Result<File, FileError> {
+    dir.open_regular(name)?.ok_or(FileError::Text)
 }
 
+/// Muda sempre que o arquivo (ou o que está no nome) muda no disco.
+#[cfg(unix)]
 fn revision(meta: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt;
     format!(
         "{}:{}:{}:{}:{}:{}:{}",
         meta.dev(),
@@ -263,10 +250,18 @@ fn revision(meta: &std::fs::Metadata) -> String {
     )
 }
 
-fn read_text(dir: &OwnedFd, name: &OsStr) -> Result<Document, FileError> {
+/// Muda sempre que o arquivo (ou o que está no nome) muda no disco. Sem inode estável na biblioteca
+/// padrão do Windows: a criação muda quando o salvamento troca o arquivo pelo temporário.
+#[cfg(windows)]
+fn revision(meta: &std::fs::Metadata) -> String {
+    use std::os::windows::fs::MetadataExt;
+    format!("{}:{}:{}", meta.file_size(), meta.last_write_time(), meta.creation_time())
+}
+
+fn read_text(dir: &Dir, name: &OsStr) -> Result<Document, FileError> {
     let mut file = open_file(dir, name)?;
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.size() > MAX_TEXT as u64 {
+    if !meta.is_file() || meta.len() > MAX_TEXT as u64 {
         return Err(FileError::Text);
     }
     let version = revision(&meta);
@@ -282,7 +277,7 @@ fn read_text(dir: &OwnedFd, name: &OsStr) -> Result<Document, FileError> {
     Ok(Document { text, revision: version })
 }
 
-fn current_revision(dir: &OwnedFd, name: &OsStr) -> Result<String, FileError> {
+fn current_revision(dir: &Dir, name: &OsStr) -> Result<String, FileError> {
     match open_file(dir, name) {
         Ok(file) => Ok(revision(&file.metadata()?)),
         Err(FileError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(FileError::Conflict),
@@ -306,26 +301,23 @@ fn save_text(root: &Path, path: &str, body: SaveBody) -> Result<Document, FileEr
     if current.text == body.text {
         return Ok(current);
     }
-    fs::accessat(&dir, name, fs::Access::WRITE_OK, AtFlags::SYMLINK_NOFOLLOW)?;
+    dir.check_writable(name)?;
     let meta = open_file(&dir, name)?.metadata()?;
     let temp = format!(".av-save-{}", Uuid::new_v4());
-    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-    let mut file = File::from(fs::openat(&dir, temp.as_str(), flags, Mode::RUSR | Mode::WUSR)?);
+    let temp = OsStr::new(&temp);
+    let mut file = dir.create_new(temp)?;
     let result = (|| {
         file.write_all(body.text.as_bytes())?;
-        // `RawMode` é u32 no Linux e u16 no macOS; as permissões (0o777) cabem nos dois.
-        #[allow(clippy::unnecessary_cast)]
-        let mode = (meta.mode() & 0o777) as fs::RawMode;
-        fs::fchmod(&file, Mode::from_raw_mode(mode))?;
+        Dir::copy_permissions(&file, &meta)?;
         file.sync_all()?;
         if current_revision(&dir, name)? != body.revision {
             return Err(FileError::Conflict);
         }
-        fs::renameat(&dir, temp.as_str(), &dir, name)?;
+        dir.rename(temp, name)?;
         Ok(Document { text: body.text, revision: revision(&file.metadata()?) })
     })();
     if result.is_err() {
-        let _ = fs::unlinkat(&dir, temp.as_str(), AtFlags::empty());
+        let _ = dir.remove_file(temp);
     }
     result
 }
@@ -339,6 +331,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("segredo"), "fora").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(outside.path(), root.path().join("link")).unwrap();
         std::fs::create_dir(root.path().join(".git")).unwrap();
         std::fs::write(root.path().join("texto"), "dentro").unwrap();
@@ -348,9 +341,16 @@ mod tests {
         for caminho in ["/etc/passwd", "../fora", "link/segredo", ".git/config"] {
             assert!(parent(root.path(), caminho).is_err());
         }
-        std::os::unix::fs::symlink(outside.path().join("segredo"), root.path().join("arquivo")).unwrap();
-        let (dir, name) = parent(root.path(), "arquivo").unwrap();
-        assert!(read_text(&dir, name).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path().join("segredo"), root.path().join("arquivo")).unwrap();
+            let (dir, name) = parent(root.path(), "arquivo").unwrap();
+            assert!(read_text(&dir, name).is_err());
+        }
+        #[cfg(windows)]
+        for caminho in ["texto:fluxo", "a\\..\\texto", "C:texto"] {
+            assert!(matches!(parent(root.path(), caminho).and_then(|(d, n)| read_text(&d, n)), Err(FileError::Path)), "{caminho}");
+        }
     }
 
     #[test]

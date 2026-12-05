@@ -311,6 +311,8 @@ impl Drop for KeyGuard<'_> {
 }
 
 /// Quanto o desligamento espera as CLIs saírem com `SIGTERM` antes do `SIGKILL`.
+// PENDENTE (Windows nativo): o desligamento por Job Object ainda não existe, e a espera fica sem uso.
+#[cfg_attr(not(unix), allow(dead_code))]
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// Janela do laço quente do indexador: sessões com o arquivo mexido nos últimos 10 min.

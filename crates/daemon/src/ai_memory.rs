@@ -124,13 +124,24 @@ async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::
     let mut attempt = 0;
     loop {
         match command.spawn() {
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempt < BUSY_RETRIES => {
+            Err(e) if text_busy(&e) && attempt < BUSY_RETRIES => {
                 attempt += 1;
                 tokio::time::sleep(Duration::from_millis(10 << attempt)).await;
             }
             result => return result,
         }
     }
+}
+
+#[cfg(unix)]
+fn text_busy(e: &std::io::Error) -> bool {
+    e.raw_os_error() == Some(libc::ETXTBSY)
+}
+
+/// `ETXTBSY` é do Unix: o filho que herda o descritor entre o `fork` e o `exec` não existe no Windows.
+#[cfg(not(unix))]
+fn text_busy(_: &std::io::Error) -> bool {
+    false
 }
 
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.

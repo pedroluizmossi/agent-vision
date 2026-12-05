@@ -54,6 +54,24 @@ jobs:
           git status --porcelain app/src/bindings
           test -z "$(git status --porcelain app/src/bindings)"
 
+  # Windows nativo (em andamento): core, daemon e CLI precisam compilar sem warnings. Os testes ainda
+  # dependem de shell POSIX (CLI falsa em `#!/bin/sh`) e ficam para a fase deles; por enquanto, só o
+  # código de produção e os testes do módulo `nofollow`, que têm caso próprio do Windows.
+  rust-windows:
+    name: Rust (core, daemon, cli, Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rust-windows
+      - run: cargo clippy --locked
+      - run: cargo test --locked -p av-core --test nofollow
+
   app:
     name: App (typecheck, testes, build)
     runs-on: ubuntu-latest
