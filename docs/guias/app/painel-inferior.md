@@ -20,7 +20,9 @@ em abas, abaixo de qualquer tela.
   baixo é uma tarefa com `chat: true`: tem custo, busca e continuação como as outras, mas fica **fora do
   quadro, das listas e das contagens** (`GET /api/tasks` só traz os chats com `?chat=true`, ou tudo com
   `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`) a põe no quadro; **Chats recentes**
-  reabre uma conversa. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e na lista).
+  reabre uma conversa. Na lateral, cada projeto lista os chats abertos na pasta dele em **Conversas**; clicar
+  abre o chat aqui, e o que está na aba ativa fica marcado. Um chat que já está aberto na tela principal (pela
+  rota da tarefa) não se repete no painel, que só avisa isso; em tela cheia ele aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e na lista).
   Já na primeira mensagem dá para anexar arquivos, citar arquivos do projeto com **@**, escolher modelo
   e esforço (botão ao lado de **Enviar**; o menu traz também os modelos dos outros agents, e escolher um
   deles troca o agent; com vários providers, cada um vira um submenu) e usar **↑** para trazer pedidos dos chats recentes. Depois, o

@@ -26,7 +26,8 @@ import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
 import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
-import { useAddProject, useLabels, useModels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { useAddProject, useChats, useLabels, useModels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { panel, usePanel } from "@/lib/bottom-panel";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -591,10 +592,52 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
   const { project } = group;
   return (
     <>
+      {project && <ChatItems project={project} label={label} stateKey={`${group.key}:chats`} />}
       <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
       {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
+  );
+}
+
+/**
+ * As conversas avulsas (chats do painel) abertas na pasta do projeto. Ficam fora do quadro e da lista de tarefas,
+ * e antes só se achavam pelas abas do painel; clicar abre a conversa lá. Some sem conversas.
+ */
+function ChatItems({ project, label, stateKey }: { project: Project; label: string; stateKey: string }) {
+  const { t } = useTranslation();
+  const chats = useChats().data;
+  const projects = useProjects().data;
+  const { tabs, active, open } = usePanel();
+  const mine = useMemo(
+    () => (chats ?? []).filter((chat) => chat.chat && projectOf(chat.cwd, projects ?? [])?.id === project.id),
+    [chats, projects, project.id],
+  );
+  const page = useLimited(mine, -1);
+  if (mine.length === 0) return null;
+  const current = open ? tabs.find((tab) => tab.id === active) : undefined;
+  const shown = current?.kind === "chat" ? current.taskId : undefined;
+  return (
+    <Section title={t("sidebar.chatCount", { count: mine.length })} stateKey={stateKey} reveal={false}>
+      <ul aria-label={t("sidebar.projectChats", { name: label })} className="flex flex-col gap-1">
+        {page.visible.map((chat) => (
+          <li key={chat.id}>
+            <Button
+              onClick={() => panel.openChat(chat.id)}
+              aria-current={chat.id === shown ? "true" : undefined}
+              title={chat.prompt}
+              className="aria-current:border-primary h-auto w-full justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal"
+            >
+              <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
+              <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
+              <span className="min-w-0 flex-1 truncate text-sm">{taskName(chat)}</span>
+              <span className="text-muted-fg shrink-0 text-xs">{AGENT_SHORT_LABEL[chat.agent]}</span>
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <ShowMore {...page} />
+    </Section>
   );
 }
 

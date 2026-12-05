@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useRouterState } from "@tanstack/react-router";
+import { useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDownIcon,
@@ -438,7 +438,18 @@ function NewChat({ tabId }: { tabId: string }) {
 function ChatConversation({ taskId }: { taskId: string }) {
   const { t } = useTranslation();
   const task = useTask(taskId);
+  // A mesma conversa já aberta na tela não se repete aqui (dois campos com o mesmo rascunho). Em tela cheia o
+  // painel cobre a tela, e aí ela aparece.
+  const onScreen = useParams({ strict: false }).taskId === taskId;
+  const { maximized } = usePanel();
   if (task.isPending) return null;
+  if (onScreen && !maximized) {
+    return (
+      <p role="status" className="text-muted-fg p-4 text-sm">
+        {t("panel.chatOnScreen")}
+      </p>
+    );
+  }
   if (!task.data) {
     return (
       <p role="status" className="text-muted-fg p-4 text-sm">
