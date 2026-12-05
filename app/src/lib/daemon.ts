@@ -12,7 +12,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
+import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
 import {
   ApiError,
   api,
@@ -33,6 +33,7 @@ import {
   type TaskEvent,
   type TaskPartial,
   type MessageOptions,
+  type PermissionAnswer,
   type TaskSubmission,
   type UsageSource,
   type UsageForecastParams,
@@ -823,6 +824,8 @@ export function useDaemonSync(): Connection {
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
+          // O pedido de permissão que este cliente viu abrir (ADR 0028): o agent está parado esperando o usuário.
+          if (before && before.waiting !== "permission" && bus.data.waiting === "permission") notifyApproval(bus.data);
         }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data, recover);
         else if (bus.kind === "task_partial") setPartial(qc, bus.data);
@@ -1139,6 +1142,26 @@ export function useUnqueueMessage() {
     mutationFn: ({ id, item }: { id: string; item: string }) => api.unqueueMessage(id, item),
     onSuccess: (task) => upsertTask(qc, task),
   });
+}
+
+/**
+ * Responde um pedido de permissão. Não mexe no cache: a decisão volta pelo barramento como `permission_decision`,
+ * e é ela que fecha o cartão na conversa.
+ */
+export function useAnswerPermission() {
+  return useMutation({
+    mutationFn: ({ id, requestId, answer }: { id: string; requestId: string; answer: PermissionAnswer }) =>
+      api.answerPermission(id, requestId, answer),
+  });
+}
+
+/**
+ * Os limites da sessão viva do Claude Code (`limits` de `GET /api/system`): o teto de processos (0: desligada) e o
+ * prazo de um pedido de permissão. Lidos uma vez; `undefined` enquanto não chegam ou num daemon antigo.
+ */
+export function useLiveLimits(enabled = true) {
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity, enabled });
+  return { sessions: data?.limits?.live_sessions, permissionTimeoutSecs: data?.limits?.permission_timeout_secs };
 }
 
 /** Entregas de subtarefas da tarefa; releem a cada mudança dela. Só a tarefa aberta pede, sem polling. */

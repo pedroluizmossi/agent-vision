@@ -43,6 +43,9 @@ impl Manager {
         if input.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
             return invalid("o teto de custo precisa ser maior que zero");
         }
+        if input.autonomy == crate::model::Autonomy::Ask && input.agent != crate::model::AgentKind::ClaudeCode {
+            return invalid("`ask` só existe no Claude Code");
+        }
         let mut delegates_to = input.delegates_to;
         delegates_to.dedup();
         if delegates_to.iter().any(|target| Some(*target) == id || !all.iter().any(|p| p.id == *target)) {

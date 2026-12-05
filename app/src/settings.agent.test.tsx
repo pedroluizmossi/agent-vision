@@ -499,6 +499,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     limits: {
       max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3,
       prune_days: 60, resume_interrupted: true, github_status_secs: 120,
+      live_sessions: 4, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800,
     },
     session_scan_secs: 60,
     session_watch_secs: 3,
@@ -557,6 +558,10 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
   expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");
   expect(await value("Retomar interrompidas (AV_RESUME_INTERRUPTED)")).toBe("sim");
+  expect(await value("Sessões vivas do Claude Code (AV_LIVE_SESSIONS)")).toBe("até 4 processos ao mesmo tempo");
+  expect(await value("Fechar a sessão viva ociosa depois de (AV_LIVE_IDLE_SECS)")).toBe("10 min");
+  expect(await value("Esperar comandos em segundo plano até (AV_LIVE_BACKGROUND_SECS)")).toBe("150 min");
+  expect(await value("Negar o pedido de permissão sem resposta depois de (AV_PERMISSION_TIMEOUT_SECS)")).toBe("30 min");
   expect(await value("Tarefas ativas")).toBe("2 rodando, 1 na fila");
   expect(await value("Clientes conectados")).toBe("2");
   expect(await value("Atualizações perdidas")).toBe("0");
@@ -635,6 +640,8 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   expect(toggle(subtasks).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(box("É cancelada"));
   fireEvent.click(box("Termina"));
+  expect(box("Espera você aprovar uma ferramenta").getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(box("Espera você aprovar uma ferramenta"));
   fireEvent.click(toggle(subtasks));
   fireEvent.click(toggle(jobs));
   fireEvent.click(toggle("Tocar um som curto"));
@@ -654,6 +661,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
     notifyFailed: true,
     notifyCancelled: true,
     notifyReview: true,
+    notifyApproval: false,
     notifySubtasks: true,
     notifyJobs: false,
     notifyWorkItems: false,

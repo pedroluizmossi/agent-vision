@@ -227,7 +227,7 @@ export const SETTINGS: readonly SettingDef[] = [
 
   onOff("notifications", { section: "notifications", block: "tasks", label: "settings.notifications", description: "settings.notificationsDescription" }),
   {
-    id: "notifyEvents", kind: "custom", keys: ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview"], layout: "stacked",
+    id: "notifyEvents", kind: "custom", keys: ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview", "notifyApproval"], layout: "stacked",
     section: "notifications", block: "tasks", label: "settings.notifyEvents", disabledWhen: notificationsOff,
   },
   onOff("notifySubtasks", { section: "notifications", block: "tasks", label: "settings.notifySubtasks", disabledWhen: notificationsOff }),

@@ -3130,6 +3130,36 @@ esac"#
     }
 
     #[tokio::test]
+    async fn so_o_token_mestre_responde_um_pedido_de_permissao() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager_with_fake_claude(dir.path());
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec =
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit" })).unwrap();
+        let task = manager.submit(spec).unwrap();
+        let uri = format!("/api/tasks/{}/permissions/pedido-1", task.id);
+        let allow = json!({ "decision": "allow" });
+
+        // O mestre alcança a rota: sem pedido aberto, `409` com o código próprio.
+        let (status, body) = call(&app, Method::POST, &uri, Some(allow.clone())).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("permission_not_open")), "{body}");
+        let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/permissions/x", Uuid::new_v4()), Some(allow.clone())).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::NOT_FOUND, Some("task_not_found")), "{body}");
+        // Corpo fora do formato e combinações sem sentido: `400`.
+        for bad in [json!({ "decision": "talvez" }), json!({ "decision": "deny", "suggestion": 0 }), json!({ "decision": "allow", "message": "x" })] {
+            let (status, body) = call(&app, Method::POST, &uri, Some(bad.clone())).await;
+            assert!(status.is_client_error() && status != StatusCode::CONFLICT, "{bad}: {status} {body}");
+        }
+
+        // Um token com todos os escopos não aprova: a recusa de sempre.
+        let all: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, token) = scoped_token(&app, &all).await;
+        let (status, body) = call_with(&app, Method::POST, &uri, Some(allow), Some(&token)).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{body}");
+        assert!(scopes::required(&Method::POST, "/api/tasks/{id}/permissions/{request_id}").is_none());
+    }
+
+    #[tokio::test]
     async fn anexos_e_fila_da_conversa_pela_api() {
         let dir = tempfile::tempdir().unwrap();
         let manager = manager_with_fake_claude(dir.path());

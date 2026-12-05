@@ -21,7 +21,8 @@ import { AGENT_LABEL, api, isIdle, type AgentKind, type Autonomy, type Task } fr
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
-import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { askBlock } from "@/lib/autonomy";
+import { useAgents, useChats, useLiveLimits, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
@@ -328,6 +329,7 @@ function NewChat({ tabId }: { tabId: string }) {
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
   const mention = useFileMention(project?.id, prompt, setPrompt);
   const agentOk = agents.some((a) => a.kind === agent);
+  const liveSessions = useLiveLimits(agent === "claude_code").sessions;
   const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
 
   const send = async () => {
@@ -427,7 +429,7 @@ function NewChat({ tabId }: { tabId: string }) {
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
         />
-        <LineAutonomy value={autonomy} onChange={setAutonomy} />
+        <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />
       </ComposerLine>
     </form>
   );

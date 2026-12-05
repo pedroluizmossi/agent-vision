@@ -112,6 +112,9 @@ daemon para garantir isso.
 - **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
   qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
   autonomia.
+- **Aprovar uma ferramenta é só do mestre** (`POST /api/tasks/{id}/permissions/{request_id}`, tarefas
+  [`ask`](../referencia/autonomia.md#ask-perguntar)): a rota não tem linha na tabela de escopos, e um token com
+  todos os escopos ou um plugin recebem `403`. Quem aprova é você, pelo app ou pela CLI com o token mestre.
 - **`meta`**: um token externo grava em qualquer namespace, menos no de um plugin instalado (o namespace
   de um plugin é o id dele, e vale para todo plugin na pasta, ligado ou não); um plugin só grava no
   próprio, menos a marca de origem `<id>.by`, que só o daemon grava.
@@ -330,3 +333,20 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa nunca passa da do pai.
 Uma tarefa que só lê não recebe as ferramentas de delegação nem consegue chamá-las pelo nome. Ver
 [Orquestração](../guias/orquestracao.md) e [MCP](../referencia/mcp.md).
+
+### Aprovação de ferramentas
+
+Numa tarefa `ask` ([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md#aprovação-de-ferramentas)),
+o Claude Code pergunta antes de cada ferramenta, e só o token mestre responde (acima). O que protege:
+
+- **"Permitir sempre" vale só na sessão do processo.** A CLI sugere gravar a regra em `.claude/settings.local.json`
+  da pasta da tarefa (`destination: "localSettings"`); o daemon reescreve o destino de toda sugestão para `session`
+  antes de devolvê-la e só oferece trocar o modo para `default` ou `acceptEdits`. Nada é gravado na pasta, que os
+  agents editam, e a regra some quando o processo fecha.
+- **Ninguém aprova por uma subtarefa.** `ask` só vale na tarefa do usuário sem pai; o que chega a uma subtarefa ou
+  a um terminal vira `edit`, e no teto dos terminais `ask` conta como `full`.
+- **Todo pedido tem fim**: a resposta, o prazo (`AV_PERMISSION_TIMEOUT_SECS`, negado), o cancelamento da CLI ou a
+  queda do processo, cada um com um evento no log. Os pedidos abertos ficam só em memória.
+- **Pedido que o daemon não mostra é negado na hora**, com o motivo: o de um processo que não é de uma tarefa
+  `ask` (inclusive `full`, que ainda pede a remoção de um caminho crítico) e o que chega sem turno para mostrá-lo.
+- As ferramentas de orquestração não passam por pergunta: continuam liberadas por `--allowedTools`.

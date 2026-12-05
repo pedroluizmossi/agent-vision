@@ -142,6 +142,7 @@ impl Manager {
             if self.get_task(task.id).is_ok_and(|t| !t.status.is_idle()) || self.engaged(task.id) {
                 return Err(ManagerError::Busy(task.id));
             }
+            self.close_live(task.id, super::live::Close::Deleted);
             // O que não foi mesclado vai embora junto com a tarefa.
             if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
                 git::remove_worktree(wt)?;

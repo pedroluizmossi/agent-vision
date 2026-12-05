@@ -4,7 +4,8 @@ import { ListPlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, isIdle, type Attachment, type Autonomy, type Task } from "@/api";
-import { useModels, useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { askBlock } from "@/lib/autonomy";
+import { useLiveLimits, useModels, useProjects, useUnqueueMessage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { basename, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
@@ -194,6 +195,8 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
 }) {
   const { t } = useTranslation();
   const known = useModels(task.agent, false).data ?? [];
+  const liveSessions = useLiveLimits(task.agent === "claude_code").sessions;
+  const askBlocked = askBlock({ agent: task.agent, subtask: task.parent_id != null, terminal: task.terminal != null, liveSessions });
   const { used, window } = task.context ?? {};
   const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
   const context = used == null ? null : percent == null
@@ -206,7 +209,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
     <ComposerLine>
       <span>{AGENT_LABEL[task.agent]}</span>
       <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
+      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} askBlocked={askBlocked} />
       {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
       {context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>}
     </ComposerLine>

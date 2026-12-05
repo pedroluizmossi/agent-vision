@@ -182,9 +182,11 @@ mime: string, };
 
 /**
  * Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
- * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+ * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou. `Ask` fica entre
+ * `Edit` e `Full`: com a aprovação do usuário roda qualquer coisa, mas nada sem ela. Onde a regra é outra, use
+ * [`Autonomy::unattended`] (comparação com o pai) ou [`Autonomy::reach`] (teto por projeto).
  */
-export type Autonomy = "read_only" | "edit" | "full";
+export type Autonomy = "read_only" | "edit" | "ask" | "full";
 
 export type AzureSettings = { enabled: boolean, 
 /**
@@ -566,7 +568,35 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+/**
+ * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
+ */
+summary?: string, } | { "type": "notice", text: string, } | { "type": "permission_request", 
+/**
+ * O id do pedido: é o que `POST /api/tasks/{id}/permissions/{request_id}` responde.
+ */
+request_id: string, tool: string, input: unknown, 
+/**
+ * O que dá para liberar junto, só nesta sessão do processo. A resposta escolhe uma pelo índice.
+ */
+suggestions?: Array<PermissionSuggestion>, 
+/**
+ * A chamada da ferramenta no log (`ToolCall.id`), quando a CLI informa.
+ */
+tool_use_id?: string, 
+/**
+ * O que a ferramenta vai fazer, nas palavras da CLI.
+ */
+description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+/**
+ * O motivo que foi ao modelo, numa negação.
+ */
+message?: string, 
+/**
+ * O índice da sugestão liberada junto (só na sessão), numa permissão.
+ */
+suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1127,6 +1157,17 @@ export type OverviewFailure = { target: JournalTarget, title: string, error: str
  */
 export type OverviewFormat = "standup" | "changelog" | "report";
 
+/**
+ * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
+ */
+export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
+
+/**
+ * Uma permissão que pode ser liberada junto com a ferramenta, sempre só na sessão do processo vivo: nunca grava
+ * `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
+ */
+export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>, behavior: RuleBehavior, } | { "type": "set_mode", mode: SuggestedMode, } | { "type": "add_directories", directories: Array<string>, };
+
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
@@ -1356,6 +1397,8 @@ export type RepoStatus = { project_id: string, repo: string, url: string, defaul
  * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
  */
 ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
+
+export type RuleBehavior = "allow" | "deny" | "ask";
 
 export type SearchHit = { 
 /**
@@ -1689,6 +1732,11 @@ export type StatuslineState = "none" | "other" | "installed";
 export type StopReason = "budget" | "max_turns" | "aborted" | "error";
 
 /**
+ * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
+ */
+export type SuggestedMode = "default" | "accept_edits";
+
+/**
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
@@ -1986,7 +2034,35 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+/**
+ * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
+ */
+summary?: string, } | { "type": "notice", text: string, } | { "type": "permission_request", 
+/**
+ * O id do pedido: é o que `POST /api/tasks/{id}/permissions/{request_id}` responde.
+ */
+request_id: string, tool: string, input: unknown, 
+/**
+ * O que dá para liberar junto, só nesta sessão do processo. A resposta escolhe uma pelo índice.
+ */
+suggestions?: Array<PermissionSuggestion>, 
+/**
+ * A chamada da ferramenta no log (`ToolCall.id`), quando a CLI informa.
+ */
+tool_use_id?: string, 
+/**
+ * O que a ferramenta vai fazer, nas palavras da CLI.
+ */
+description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+/**
+ * O motivo que foi ao modelo, numa negação.
+ */
+message?: string, 
+/**
+ * O índice da sugestão liberada junto (só na sessão), numa permissão.
+ */
+suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -2294,6 +2370,11 @@ account: string | null,
 extension: string | null, error: string | null, };
 
 /**
+ * Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).
+ */
+export type ToolRule = { tool: string, content?: string, };
+
+/**
  * Quantas vezes um agent chamou uma ferramenta (`GET /api/stats/tools`).
  */
 export type ToolUsage = { agent: AgentKind, tool: string, calls: number, 
@@ -2473,7 +2554,7 @@ export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: num
 /**
  * Motivo da espera de uma tarefa na fila.
  */
-export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask";
+export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask" | "background" | "permission";
 
 /**
  * Issue do GitHub ou work item do Azure DevOps.

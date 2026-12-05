@@ -9,6 +9,7 @@ opções saem de `build_invocation` em `crates/core/src/adapters/`.
 | --------------- | -------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
 | `read-only`     | `--permission-mode plan`         | `-s read-only`                               | `--tools=read,grep,glob --no-extensions --approval-mode=always-ask`: só ferramentas de leitura, extensões desativadas |
 | `edit` (padrão) | `--permission-mode acceptEdits`  | `-s workspace-write`                         | `--approval-mode=write`: escrita **sem sandbox**                         |
+| `ask`           | `--permission-mode default --permission-prompt-tool stdio` (só na sessão viva; ver [abaixo](#ask-perguntar)) | recusado no envio | recusado no envio |
 | `full`          | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-mode=yolo`                                                   |
 
 - No Codex, ao retomar uma sessão (`exec resume`, que não aceita `-s`), a sandbox vai por config:
@@ -39,6 +40,43 @@ negado; o mesmo vale para o `agent-vision` do [terminal](../guias/conexoes.md#te
 [code-index](../guias/integracoes/code-index.md), [ai-memory](../guias/integracoes/ai-memory.md) e
 [Conexões e skills](../guias/conexoes.md).
 
+No modo `plan` (o `read-only` sem MCP), o Claude Code 2.1.334 responde com o Sonnet mesmo com `--model haiku`: o
+`system/init` diz `haiku`, mas o uso do turno sai no Sonnet.
+
+## `ask`: perguntar
+
+O nível `ask` ([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md#aprovação-de-ferramentas)) faz
+o Claude Code perguntar antes de cada ferramenta que a configuração dele não libera sozinha (um comando do Bash, uma
+escrita), e o usuário aprova ou nega na conversa (`POST /api/tasks/{id}/permissions/{request_id}`, só o token
+mestre). Com a aprovação ele roda qualquer coisa, sem ela nada.
+
+- **Só no Claude Code, na sessão viva.** O processo abre com `--permission-mode default --permission-prompt-tool
+  stdio`, e cada pedido chega ao daemon como `can_use_tool`. Codex e Oh My Pi com `ask`, ou o daemon com
+  `AV_LIVE_SESSIONS=0`: o envio é recusado com o motivo.
+- **Só onde alguém responde:** a tarefa do usuário sem pai. Escolhido pelo usuário numa tarefa agendada (`--at`) ou
+  repetida, o envio é recusado; numa subtarefa, pela conversa, também. O que chega a uma subtarefa, a uma revisão ou
+  a uma tarefa delegada por um terminal sem escolha do usuário (pedido no `delegate`, herdado do pai, do preset ou
+  do reenvio de uma subtarefa) vira `edit`. Na comparação com o pai, `ask` conta como `edit`: a subtarefa de uma
+  tarefa `ask` vai até `edit`.
+- **No teto dos terminais** ([ADR 0020](../contribuir/decisoes/0020-delegacao-pelas-sessoes-do-terminal.md)) `ask`
+  conta como `full` e não pode ser o teto.
+- As ferramentas de orquestração (`mcp__agent_vision`) continuam liberadas por `--allowedTools`, sem pergunta
+  ([ADR 0007](../contribuir/decisoes/0007-orquestracao-por-mcp-e-nao-acp.md)).
+- **Turno sem a sessão viva** (todas ocupadas, ou o `initialize` recusado): roda no modo por turno com
+  `--permission-mode default`, sem `--permission-prompt-tool`. Ninguém pergunta: a CLI nega o que não está
+  liberado, e o log da tarefa ganha um aviso (`notice`).
+- **"Permitir sempre" vale só para a sessão do processo:** a sugestão escolhida volta à CLI com destino `session`,
+  e nada é gravado em `.claude/settings*.json` da pasta da tarefa. Quando o processo fecha (ociosidade, reabertura),
+  a regra vai junto, e o Claude Code volta a perguntar.
+- **O pedido tem prazo:** sem resposta em `AV_PERMISSION_TIMEOUT_SECS` (padrão 30 min), a ferramenta é negada com
+  "sem resposta do usuário". O tempo máximo da tarefa (`--timeout`) não corre enquanto ela espera.
+- Uma tarefa `full` também recebe pedidos (a remoção de um caminho crítico, como a pasta do usuário): eles são
+  negados na hora, com o motivo, como em toda autonomia que não é `ask`.
+
+A espera e os eventos estão em [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#esperando-uma-aprovação); o que
+você vê e responde no app, em [Aprovar ferramentas](../guias/app/tarefa.md#aprovar-ferramentas). No app o nível se
+chama **Perguntar**, e onde ele não vale a opção aparece desabilitada, com o motivo.
+
 ## Função e instruções
 
 A função (`--role`) e as instruções (do preset e do projeto) viram um texto de sistema:
@@ -66,4 +104,9 @@ vai como `--max-budget-usd` no Claude Code e `--max-cost` no Oh My Pi. O Codex n
 - Oh My Pi: `--resume=<id>`, com o novo prompt pelo stdin. Um prompt que começa com `/` vai prefixado por
   `Instrução:` para não ser tratado como comando local da CLI.
 
-Cada turno é um processo novo; o custo exibido é a soma dos turnos.
+No Codex e no Oh My Pi, cada turno é um processo novo. No Claude Code, o processo fica aberto entre os turnos
+([sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code)): a autonomia vai nos argumentos da abertura;
+trocar só o modo de permissão (por exemplo de `edit` para `read_only` sem MCP) vale por controle, sem reabrir, e a
+troca que muda as ferramentas (`full`, ou só leitura com MCP) fecha o processo e abre outro com `--resume`. Sem
+`--permission-prompt-tool`, o que a autonomia não libera continua negado, como no modo por turno. O custo exibido é a
+soma dos turnos.

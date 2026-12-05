@@ -168,6 +168,8 @@ import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core"
 export type { HealthGroup, HealthNumbers, ProjectHealth };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
+import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
+export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
@@ -356,6 +358,14 @@ export interface AnnotateBody {
   title?: string;
 }
 
+/**
+ * Resposta a um pedido de permissão (`POST /tasks/{id}/permissions/{request_id}`). `message` só ao negar (vai
+ * ao agent); `suggestion`, só ao permitir: o índice em `suggestions` liberado junto, nesta sessão.
+ */
+export type PermissionAnswer =
+  | { decision: "allow"; suggestion?: number }
+  | { decision: "deny"; message?: string };
+
 /** O que acompanha uma mensagem (`POST /tasks/{id}/messages`). */
 export interface MessageOptions {
   /** Nomes devolvidos por `uploadAttachment`. */
@@ -435,6 +445,14 @@ export interface SystemInfo {
     resume_interrupted?: boolean;
     /** Validade do cache de estado do GitHub, em segundos. */
     github_status_secs?: number;
+    /** Processos vivos do Claude Code ao mesmo tempo (`AV_LIVE_SESSIONS`); 0 volta ao processo por turno. */
+    live_sessions?: number;
+    /** Segundos sem turno até o processo vivo fechar (`AV_LIVE_IDLE_SECS`). */
+    live_idle_secs?: number;
+    /** Prazo da espera pelos comandos em segundo plano, em segundos (`AV_LIVE_BACKGROUND_SECS`). */
+    live_background_secs?: number;
+    /** Quanto um pedido de permissão espera o usuário, em segundos (`AV_PERMISSION_TIMEOUT_SECS`). */
+    permission_timeout_secs?: number;
   };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
@@ -1064,6 +1082,7 @@ const ERROR_CODES = new Set([
   "task_not_found",
   "task_not_running",
   "task_busy",
+  "permission_not_open",
   "project_not_found",
   "preset_not_found",
   "template_not_found",
@@ -1572,6 +1591,12 @@ export const api = {
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
   unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
+  /**
+   * Responde um pedido de permissão aberto (ADR 0028). A decisão chega depois pelo barramento
+   * (`permission_decision`); `409 permission_not_open` se o pedido já foi decidido.
+   */
+  answerPermission: (id: string, requestId: string, answer: PermissionAnswer) =>
+    request<void>(`/tasks/${id}/permissions/${encodeURIComponent(requestId)}`, { method: "POST", body: JSON.stringify(answer) }),
   uploadAttachment,
   uploadPendingAttachment,
   attachmentBlob,

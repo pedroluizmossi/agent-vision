@@ -25,6 +25,9 @@ export function SystemPanel({ active }: { active: boolean }) {
   // Só o app desktop sabe se subiu o daemon; no navegador a linha não aparece.
   const desktop = tauri() !== undefined;
   const embedded = useDaemonEmbedded();
+  // Prazos em minutos quando são redondos (o padrão de todos); senão, em segundos.
+  const span = (secs: number) =>
+    secs > 0 && secs % 60 === 0 ? t("timeout.minutes", { count: secs / 60 }) : t("settings.system.secondsPlain", { count: secs });
 
   return (
     <>
@@ -114,6 +117,22 @@ export function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.resumeInterrupted")}>
               {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
             </Row>
+            {limits.live_sessions != null && (
+              <Row label={t("settings.system.liveSessions")}>
+                {limits.live_sessions > 0
+                  ? t("settings.system.liveSessionsValue", { count: limits.live_sessions })
+                  : t("settings.system.liveSessionsOff")}
+              </Row>
+            )}
+            {limits.live_sessions !== 0 && limits.live_idle_secs != null && (
+              <Row label={t("settings.system.liveIdle")}>{span(limits.live_idle_secs)}</Row>
+            )}
+            {limits.live_sessions !== 0 && limits.live_background_secs != null && (
+              <Row label={t("settings.system.liveBackground")}>{span(limits.live_background_secs)}</Row>
+            )}
+            {limits.permission_timeout_secs != null && (
+              <Row label={t("settings.system.permissionTimeout")}>{span(limits.permission_timeout_secs)}</Row>
+            )}
             {info.session_scan_secs != null && (
               <Row label={t("settings.system.sessionScan")}>
                 {info.session_scan_secs > 0

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangleIcon,
+  BellIcon,
   BotIcon,
   BrainIcon,
   ChevronRightIcon,
@@ -33,10 +34,11 @@ import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import { cost, count, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
-import { messageText, metadataOf, turnOf, type TechnicalLine } from "@/lib/transcript";
+import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment } from "@/api";
 import { CodeBlock, Markdown } from "./Content";
 import { CopyButton } from "./CopyButton";
+import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -108,6 +110,7 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
         <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
           {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
           {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} />}
+          {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
           {m.role === "user" ? (
             <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
           ) : (
@@ -119,6 +122,8 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
               showTechnical={showTechnical}
               turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
               agentLink={agentLink}
+              // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
+              answerTask={running && taskId && hasOpenPermission(m) ? taskId : undefined}
               result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
             />
           )}
@@ -204,6 +209,48 @@ function DeliveryRow({ items, taskLabel }: { items: DeliveryItem[]; taskLabel?: 
         </ul>
       </CollapsiblePanel>
     </Collapsible>
+  );
+}
+
+/**
+ * O agent voltou a falar sem ninguém mandar mensagem: um comando em segundo plano terminou e a CLI abriu o turno
+ * (ADR 0028). O aviso da CLI fica a um clique.
+ */
+function CliTurnRow({ summary }: { summary?: string }) {
+  const { t } = useTranslation();
+  if (!summary) {
+    return (
+      <p className="text-muted-fg mb-3 flex items-center gap-2 text-xs">
+        <BellIcon aria-hidden className="size-3.5 shrink-0" /> {t("transcript.cliTurn")}
+      </p>
+    );
+  }
+  return (
+    <Collapsible className="border-line mb-3 rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <BellIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{t("transcript.cliTurn")}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="border-line border-t px-3 py-2">
+          <Markdown text={summary} className="text-muted-fg text-sm" />
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
+function NoticeRow({ notice }: { notice: NoticeLine }) {
+  const { t } = useTranslation();
+  return (
+    <p className="text-muted-fg flex items-start gap-2 text-xs">
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        <span className="text-fg/80 font-medium">{t("transcript.notice")}</span> · {notice.text}
+      </span>
+    </p>
   );
 }
 
@@ -436,8 +483,11 @@ const AssistantMessage = memo(function AssistantMessage({
   turnCard,
   result,
   agentLink,
+  answerTask,
 }: {
   message: UIMessage;
+  /** A tarefa que roda, quando a mensagem tem pedido de permissão aberto: o cartão responde por ela. */
+  answerTask?: string;
   running: boolean;
   /** A mensagem chegou com a conversa aberta: todas as partes são novas. */
   arrived: boolean;
@@ -458,7 +508,17 @@ const AssistantMessage = memo(function AssistantMessage({
   const streaming = metadataOf(message)?.streaming;
   const replyPart = turnCard ? message.parts.findLastIndex((p) => p.type === "text") : -1;
   const copyText = messageText(message);
-  const { parents = {}, fullChars = {} } = metadataOf(message) ?? {};
+  const { parents = {}, fullChars = {}, permissions = [], notices = [] } = metadataOf(message) ?? {};
+  // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.
+  const permissionOf = new Map<string, PermissionEntry>();
+  for (const p of permissions) if (p.toolUseId && calls.has(p.toolUseId)) permissionOf.set(p.toolUseId, p);
+  const loose = new Map<number, PartItem[]>();
+  const place = (at: number, item: PartItem) => loose.set(at, [...(loose.get(at) ?? []), item]);
+  for (const p of permissions) {
+    if (p.toolUseId && permissionOf.get(p.toolUseId) === p) continue;
+    place(p.at, { key: `permission-${p.requestId}`, node: <PermissionBlock key={`permission-${p.requestId}`} entry={p} taskId={answerTask} attached={false} /> });
+  }
+  for (const n of notices) place(n.at, { key: `notice-${n.seq}`, node: <NoticeRow key={`notice-${n.seq}`} notice={n} /> });
   // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
   const firstNew = useRef(arrived ? 0 : message.parts.length);
   const isNew = (index: number) => animateNew && index >= firstNew.current;
@@ -493,6 +553,19 @@ const AssistantMessage = memo(function AssistantMessage({
           ),
         };
       case "tool-call": {
+        const permission = permissionOf.get(part.id);
+        if (permission) {
+          // Fora dos grupos de ferramentas: o cartão (ou quem decidiu) fica à vista, com a chamada logo abaixo.
+          const done = results.get(part.id);
+          return {
+            key,
+            node: (
+              <PermissionBlock key={key} entry={permission} taskId={answerTask} attached>
+                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} />
+              </PermissionBlock>
+            ),
+          };
+        }
         const comms = agentToolCall(part.name, part.input);
         if (comms?.kind === "send") {
           return { key, node: <SentMessage key={key} send={comms} result={results.get(part.id)} agentLink={agentLink} /> };
@@ -516,6 +589,11 @@ const AssistantMessage = memo(function AssistantMessage({
         return { key };
     }
   });
+
+  if (loose.size > 0) {
+    const placed = drawn.flatMap((item, i) => [...(loose.get(i) ?? []), item]);
+    drawn.splice(0, drawn.length, ...placed, ...(loose.get(message.parts.length) ?? []));
+  }
 
   // O trabalho de um subagente fica dentro do bloco que o abriu; sem esse bloco na mensagem, fica solto.
   const spawns = new Set(drawn.flatMap((item) => (item.spawn ? [item.key] : [])));

@@ -75,7 +75,8 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
             }.into());
             "always-ask"
         }
-        Autonomy::Edit => "write",
+        // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`.
+        Autonomy::Edit | Autonomy::Ask => "write",
         Autonomy::Full => "yolo",
     };
     args.push(format!("--approval-mode={approval}"));

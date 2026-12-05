@@ -103,7 +103,8 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     };
     let sandbox = match spec.autonomy {
         Autonomy::ReadOnly => Some("read-only"),
-        Autonomy::Edit => Some("workspace-write"),
+        // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`.
+        Autonomy::Edit | Autonomy::Ask => Some("workspace-write"),
         Autonomy::Full => None,
     };
     match (sandbox, &turn.resume) {

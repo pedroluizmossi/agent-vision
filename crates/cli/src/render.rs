@@ -468,6 +468,7 @@ pub fn preset(p: &av_core::Preset) {
     let autonomy = match p.autonomy {
         av_core::Autonomy::ReadOnly => "read-only",
         av_core::Autonomy::Edit => "edit",
+        av_core::Autonomy::Ask => "ask",
         av_core::Autonomy::Full => "full",
     };
     let mut config = vec![p.agent.label().to_string(), autonomy.to_string()];
@@ -493,12 +494,32 @@ pub fn failure_hint(kind: av_core::FailureKind) -> &'static str {
     }
 }
 
-pub fn task_detail(t: &Task, model_name: Option<&str>) {
+/// O que uma tarefa parada antes de abrir a CLI, ou rodando sem a CLI trabalhar, espera.
+pub fn waiting_text(w: av_core::WaitReason) -> &'static str {
+    match w {
+        av_core::WaitReason::Schedule => "o horário agendado",
+        av_core::WaitReason::Dependency => "a tarefa anterior terminar bem",
+        av_core::WaitReason::Slot => "uma vaga no projeto",
+        av_core::WaitReason::Paused => "o projeto sair da pausa",
+        av_core::WaitReason::Subtask => "uma vaga na fila de subtarefas",
+        av_core::WaitReason::Background => "os comandos em segundo plano",
+        av_core::WaitReason::Permission => "você aprovar ou negar uma ferramenta (responda no app)",
+    }
+}
+
+/// O detalhe de `av show`. `asks`: os pedidos de permissão abertos ([`open_permissions`]).
+pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
     let row = |k: &str, v: String| println!("{:<11} {v}", format!("{k}:").dimmed());
     row("id", t.id.to_string());
     row("agent", t.spec.agent.label().to_string());
     row("função", t.spec.role.clone().unwrap_or("-".into()));
     row("status", status_label(t.status));
+    if let Some(w) = t.waiting {
+        row("esperando", waiting_text(w).to_owned());
+    }
+    for ask in asks {
+        row("pede", ask.yellow().to_string());
+    }
     row("diretório", t.spec.cwd.clone());
     if let Some(w) = &t.worktree {
         let state = match w.state {
@@ -563,6 +584,33 @@ fn tool_summary(name: &str, input: &serde_json::Value) -> String {
         None if input.is_null() => name.to_string(),
         None => format!("{name} {}", one_line(&input.to_string(), 100)),
     }
+}
+
+/// A decisão de um pedido de permissão, numa linha.
+fn permission_decision(allow: bool, by: av_core::PermissionBy, message: Option<&str>) -> String {
+    let text = match (allow, by) {
+        (true, _) => "permitido por você".to_owned(),
+        (false, av_core::PermissionBy::User) => "negado por você".to_owned(),
+        (false, av_core::PermissionBy::Timeout) => "negado: sem resposta no prazo".to_owned(),
+        (false, av_core::PermissionBy::Cancelled) => "pedido retirado pela CLI".to_owned(),
+        (false, av_core::PermissionBy::Shutdown) => "pedido perdido: o processo fechou".to_owned(),
+    };
+    let why = message.filter(|_| by == av_core::PermissionBy::User).map(|m| format!(" ({})", one_line(m, 120))).unwrap_or_default();
+    format!("permissão: {text}{why}")
+}
+
+/// Os pedidos de permissão ainda sem decisão no log (`av show` de uma tarefa esperando você), na ordem: a
+/// ferramenta e o que ela vai fazer.
+pub fn open_permissions(events: &[TaskEvent]) -> Vec<String> {
+    let mut open: Vec<(&str, String)> = Vec::new();
+    for e in events {
+        match &e.kind {
+            EventKind::PermissionRequest { request_id, tool, input, .. } => open.push((request_id, tool_summary(tool, input))),
+            EventKind::PermissionDecision { request_id, .. } => open.retain(|(id, _)| id != request_id),
+            _ => {}
+        }
+    }
+    open.into_iter().map(|(_, text)| text).collect()
 }
 
 fn delivery_line(i: &av_core::model::DeliveryItem) -> String {
@@ -641,6 +689,15 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Terminal { open } => {
             println!("{time} {}", if *open { "── continuado no terminal ──" } else { "── de volta à conversa ──" }.dimmed());
         }
+        EventKind::CliTurn { summary } => {
+            let why = summary.as_deref().map(|s| format!(": {}", one_line(s, 160))).unwrap_or_default();
+            println!("{time} {}", format!("── a CLI voltou sozinha{why} ──").dimmed());
+        }
+        EventKind::Notice { text } => println!("{time} {}", format!("aviso: {text}").yellow()),
+        EventKind::PermissionRequest { tool, input, .. } => {
+            println!("{time} {} {} {}", "? pede permissão:".yellow().bold(), tool_summary(tool, input), "(responda no app)".dimmed());
+        }
+        EventKind::PermissionDecision { allow, by, message, .. } => println!("{time} {}", permission_decision(*allow, *by, message.as_deref())),
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
@@ -1373,6 +1430,9 @@ pub fn activity(kind: &EventKind) -> Option<String> {
         EventKind::Message { text } if !text.trim().is_empty() => Some(one_line(text, 200)),
         EventKind::Thinking { .. } => Some("pensando…".into()),
         EventKind::Error { message } => Some(format!("erro: {}", one_line(message, 200))),
+        // Esperando você: o `av watch` mostra o que a CLI pede até a decisão.
+        EventKind::PermissionRequest { tool, input, .. } => Some(format!("? pede permissão: {}", tool_summary(tool, input))),
+        EventKind::PermissionDecision { allow, by, message, .. } => Some(permission_decision(*allow, *by, message.as_deref())),
         _ => None,
     }
 }
@@ -1743,6 +1803,27 @@ mod cli_tests {
         assert_eq!(activity(&tool).as_deref(), Some("→ Read src/a.rs"));
         assert_eq!(activity(&EventKind::Message { text: "feito\n\nok".into() }).as_deref(), Some("feito ok"));
         assert_eq!(activity(&EventKind::Status { status: TaskStatus::Running }), None);
+    }
+
+    #[test]
+    fn pedido_de_permissao_aberto_aparece_ate_a_decisao() {
+        let ev = |seq: u64, kind: serde_json::Value| TaskEvent {
+            task_id: Uuid::nil(), seq, ts: Utc::now(), kind: serde_json::from_value(kind).unwrap(),
+        };
+        let ask = |id: &str, command: &str| {
+            serde_json::json!({ "type": "permission_request", "request_id": id, "tool": "Bash", "input": { "command": command } })
+        };
+        let events = vec![
+            ev(1, ask("a", "npm test")),
+            ev(2, ask("b", "rm -rf build")),
+            ev(3, serde_json::json!({ "type": "permission_decision", "request_id": "a", "allow": true, "by": "user" })),
+        ];
+        assert_eq!(open_permissions(&events), ["Bash rm -rf build"]);
+        assert_eq!(activity(&events[0].kind).as_deref(), Some("? pede permissão: Bash npm test"));
+        assert_eq!(activity(&events[2].kind).as_deref(), Some("permissão: permitido por você"));
+        assert_eq!(permission_decision(false, av_core::PermissionBy::Timeout, Some("sem resposta do usuário")), "permissão: negado: sem resposta no prazo");
+        assert_eq!(permission_decision(false, av_core::PermissionBy::User, Some("não")), "permissão: negado por você (não)");
+        assert_eq!(waiting_text(av_core::WaitReason::Permission), "você aprovar ou negar uma ferramenta (responda no app)");
     }
 
     #[test]

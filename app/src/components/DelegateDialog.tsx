@@ -17,6 +17,8 @@ import {
 import { cx } from "@/lib/cx";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
+import { askBlock } from "@/lib/autonomy";
+import { useLiveLimits } from "@/lib/daemon";
 import { isDelegatePlannedWork } from "@/lib/planned-work";
 import { isDelegateWorkItem } from "@/lib/work-items";
 import type { UserSettings } from "@/lib/user-settings";
@@ -56,6 +58,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const unavailable = disabled || projects.length === 0;
   const autonomyLabel = t(`delegate.autonomy.${fields.autonomy}`);
   const ompEdit = fields.agent === "omp" && fields.autonomy === "edit";
+  const liveSessions = useLiveLimits(open && fields.agent === "claude_code").sessions;
+  const askBlocked = askBlock({ agent: fields.agent, scheduled: fields.schedule != null, compareWith: fields.alsoTo, liveSessions });
 
   useCommand("delegate", (payload) => {
     if (disabled || projects.length === 0) return;
@@ -162,6 +166,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                     onAutonomyChange={set.autonomy}
                     account={fields.account}
                     onAccountChange={set.account}
+                    askBlocked={askBlocked}
                   />
                   <RunSection
                     planned={!!form.planned}

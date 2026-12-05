@@ -2,7 +2,7 @@
 //! persiste eventos e publica tudo no barramento.
 //!
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
-//! turno), `tasks` (ciclo de vida), `task_data` (consulta e manutenção), `delegation`, `projects` (e
+//! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
 //! `login` (login das CLIs, a pedido do assistente), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
@@ -43,14 +43,15 @@
 //! - **Eventos:** `Runner::emit` junta em `pending` e `flush_events` grava numa transação e só depois
 //!   publica no bus; as linhas já prontas no stdout (até `EVENT_BATCH`) entram na mesma transação, e `save`
 //!   grava os pendentes antes.
-//! - **Estado:** `Task.status` é o estado do trabalho, e não da CLI (ADR 0021). `is_idle` (a CLI está fechada)
-//!   decide o que mexe na conversa; `is_settled` (o trabalho acabou), o que depende do fim: `after`, revisão,
+//! - **Estado:** `Task.status` é o estado do trabalho, e não da CLI (ADR 0021). `is_idle` (nenhum turno em
+//!   andamento, com ou sem o processo vivo do Claude Code aberto) decide o que mexe na conversa; `is_settled` (o trabalho acabou), o que depende do fim: `after`, revisão,
 //!   `wait`, avisos, webhook, mesclar e descartar; `succeeded`, quem terminou bem. Todo fim de turno passa por
 //!   `Manager::close_turn` (`review` com a worktree própria aberta, `waiting`/`blocked` com entregas abertas), e mesclar ou descartar grava a worktree e o
 //!   `completed` juntos (`close_worktree`). Vagas (`max_active`, `slots`, ADR 0023) contam só as subtarefas
 //!   rodando fora de `wait`; as outras invocadas esperam na fila, por ordem de chegada.
 //! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
-//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Em `review` e com `review_with`,
+//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`); na sessão viva, vale por turno e começa pelo
+//!   `interrupt`. Em `review` e com `review_with`,
 //!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
 //!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
 //!   tentativa a menos).
@@ -61,11 +62,22 @@
 //!   mensagem é sobre o que espera (`task_changed`, `projects_changed`), não a cada evento.
 //! - **Ordem das travas** (`Inner.claims`, não reentrante): projeto do terminal ou `client_ref`, depois a
 //!   tarefa de cima (a raiz, o pai), depois a filha, por fim o item planejado. Quem cancela ou entrega segura
-//!   uma tarefa de cada vez. `running` e `merging` são folhas: ninguém pega `claims` com uma delas na mão.
+//!   uma tarefa de cada vez. `running`, `merging` e `live` são folhas: ninguém pega `claims` com uma delas na
+//!   mão. Quem fecha um processo vivo segurando `claims` (terminal, mesclar, apagar) espera a árvore sair; o dono
+//!   do processo (`live::Actor`) nunca espera `claims` no laço dele: abrir o turno da CLI roda à parte.
+//! - **Sessão viva do Claude Code** (`live`, ADR 0028): um processo por tarefa, aberto no primeiro turno e
+//!   mantido entre os turnos, no mapa `live`, separado de `running`. Só o `Manager` escreve no stdin, e nunca duas
+//!   mensagens sem um `result` entre elas. Todo turno, pedido pelo daemon ou aberto pela CLI
+//!   (`open_cli_turn`), passa por `Store::start_turn` e por `close_turn`, que acontece uma vez, com a CLI quieta
+//!   (um `result` sem comando em segundo plano vivo); até lá a tarefa fica `running`, com `WaitReason::Background`
+//!   enquanto só o segundo plano roda. A entrega do turno é confirmada pelo `command_lifecycle` (ou o eco) da
+//!   mensagem. Com o processo vivo, o `cancel` manda `interrupt`, e o token do MCP é o do processo, não o do
+//!   turno. O processo fecha por ociosidade, por excesso, ao abrir o terminal, ao mesclar ou descartar, ao apagar,
+//!   ao reabrir e no desligamento. As regras estão no `//!` de `live.rs`.
 //! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
 //!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
-//! - **Desligamento:** `Manager::shutdown` encerra as CLIs pela árvore de processos (`process::Tree`: o
-//!   grupo no Unix, o Job Object no Windows) e liga `stopping`; o
+//! - **Desligamento:** `Manager::shutdown` pede `end_session` aos processos vivos, encerra as CLIs pela árvore de
+//!   processos (`process::Tree`: o grupo no Unix, o Job Object no Windows) e liga `stopping`; o
 //!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
 //! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
 //!   agendadas que não começaram; `serve` chama `resume_scheduled`, `resume_deliveries` e, com `Limits.resume_interrupted`,
@@ -83,6 +95,7 @@ mod forecast;
 mod jobs;
 mod journal;
 mod limits;
+mod live;
 mod login;
 mod presets;
 mod projects;
@@ -98,6 +111,7 @@ mod terminal;
 mod work;
 
 pub use deliveries::Reader;
+pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
@@ -151,6 +165,10 @@ pub enum ManagerError {
     Refused(DeliveryReason, String),
     #[error("{0}")]
     Conflict(String),
+    /// O pedido de permissão não está aberto: já foi decidido (pelo usuário, pelo prazo, pela CLI) ou nunca existiu
+    /// nesta tarefa (ADR 0028).
+    #[error("{0}")]
+    PermissionNotOpen(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -172,6 +190,7 @@ impl ManagerError {
             ManagerError::SkillNotFound(_) => "skill_not_found",
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::Conflict(_) => "conflict",
+            ManagerError::PermissionNotOpen(_) => "permission_not_open",
             ManagerError::Internal(_) => "internal",
         }
     }
@@ -199,6 +218,9 @@ struct Inner {
     bus: broadcast::Sender<BusMessage>,
     local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
+    /// Processo vivo do Claude Code de cada tarefa (ADR 0028), com ou sem turno: separado de `running`, que é o
+    /// turno. Trava folha, como `running` ([`live`]).
+    live: Mutex<live::LiveMap>,
     /// Tarefas com um turno aberto no terminal (ADR 0019); também estão em `running`.
     terminal_turns: Mutex<HashMap<Uuid, terminal::SharedMark>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
@@ -388,7 +410,23 @@ pub struct Limits {
     pub resume_interrupted: bool,
     /// Validade do estado remoto do GitHub (`AV_GITHUB_STATUS_SECS`, em segundos).
     pub github_status_secs: u64,
+    /// Processos vivos do Claude Code abertos ao mesmo tempo (`AV_LIVE_SESSIONS`, ADR 0028); `0` volta ao
+    /// processo por turno. `Limits::default()`, o dos testes, deixa desligada: as CLIs falsas que não falam o
+    /// protocolo continuam no modo por turno. Sem a variável, [`Limits::from_env`] liga com
+    /// [`LIVE_SESSIONS`].
+    pub live_sessions: usize,
+    /// Segundos sem turno até o processo vivo de uma tarefa fechar (`AV_LIVE_IDLE_SECS`).
+    pub live_idle_secs: u64,
+    /// Prazo, em segundos, da espera pelos comandos em segundo plano depois do fim do turno da CLI
+    /// (`AV_LIVE_BACKGROUND_SECS`): passado, o daemon os encerra e assenta o turno.
+    pub live_background_secs: u64,
+    /// Segundos que um pedido de permissão de uma tarefa `ask` espera o usuário (`AV_PERMISSION_TIMEOUT_SECS`,
+    /// ADR 0028): passado, a ferramenta é negada com "sem resposta do usuário".
+    pub permission_timeout_secs: u64,
 }
+
+/// Processos vivos do Claude Code sem `AV_LIVE_SESSIONS`.
+pub const LIVE_SESSIONS: usize = 4;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -403,6 +441,11 @@ impl Default for Limits {
             prune_days: None,
             resume_interrupted: false,
             github_status_secs: 180,
+            live_sessions: 0,
+            live_idle_secs: 600,
+            // Acima do máximo do próprio CLI (2 h por comando): é só a rede de segurança.
+            live_background_secs: 9000,
+            permission_timeout_secs: 1800,
         }
     }
 }
@@ -426,6 +469,11 @@ impl Limits {
             resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
                 .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
             github_status_secs: var("AV_GITHUB_STATUS_SECS").unwrap_or(default.github_status_secs),
+            live_sessions: var("AV_LIVE_SESSIONS").unwrap_or(LIVE_SESSIONS),
+            // Com 0 o processo fecharia no fim de todo turno: o mínimo é 1 s.
+            live_idle_secs: var("AV_LIVE_IDLE_SECS").unwrap_or(default.live_idle_secs).max(1),
+            live_background_secs: var("AV_LIVE_BACKGROUND_SECS").unwrap_or(default.live_background_secs).max(1),
+            permission_timeout_secs: var("AV_PERMISSION_TIMEOUT_SECS").unwrap_or(default.permission_timeout_secs).max(1),
         }
     }
 }
@@ -478,7 +526,9 @@ impl Manager {
         Self::with_binaries(store, env_binaries())
     }
 
-    /// As worktrees ficam em `AV_WORKTREES` ou numa pasta temporária; `open` usa a pasta do banco.
+    /// As worktrees ficam em `AV_WORKTREES` ou numa pasta temporária; `open` usa a pasta do banco. Os limites
+    /// vêm do ambiente, menos a sessão viva (ADR 0028), que fica desligada: este construtor é o dos testes, com
+    /// CLIs falsas que não falam o protocolo. O daemon abre por [`Manager::open_with_limits`].
     pub fn with_binaries(
         store: Store,
         binaries: HashMap<AgentKind, PathBuf>,
@@ -486,7 +536,8 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("agent-vision-worktrees"));
-        Self::build(store, binaries, worktrees, Limits::from_env(), Integrations::default())
+        let limits = Limits { live_sessions: 0, ..Limits::from_env() };
+        Self::build(store, binaries, worktrees, limits, Integrations::default())
     }
 
     /// Como [`Manager::with_binaries`], com limites explícitos em vez dos do ambiente.
@@ -562,6 +613,7 @@ impl Manager {
                 bus,
                 local_session_events: broadcast::channel(1024).0,
                 running: Mutex::new(HashMap::new()),
+                live: Mutex::default(),
                 terminal_turns: Mutex::new(HashMap::new()),
                 forced: Mutex::new(Default::default()),
                 activity: Mutex::new(HashMap::new()),
@@ -770,13 +822,21 @@ impl Manager {
     /// próxima subida as marca como interrompidas, e quem tem sessão pode continuar de onde parou.
     pub async fn shutdown(&self) {
         self.inner.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Os processos vivos (ADR 0028) recebem `end_session` primeiro; o que não sair no prazo cai com os outros.
+        let live = self.close_all_live(live::Close::Shutdown);
         self.inner.task_tokens.lock().unwrap().clear();
         let trees: Vec<crate::process::Tree> = self.inner.children.lock().unwrap().values().cloned().collect();
-        if trees.is_empty() {
+        if trees.is_empty() && live.is_empty() {
             return;
         }
-        tracing::info!("encerrando {} CLI(s) de tarefas em andamento", trees.len());
+        tracing::info!("encerrando {} CLI(s) de tarefas em andamento e {} sessão(ões) viva(s)", trees.len(), live.len());
+        let deadline = tokio::time::Instant::now() + SHUTDOWN_GRACE;
         crate::process::stop_trees(&trees, SHUTDOWN_GRACE).await;
+        while live.iter().any(crate::process::Tree::alive) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let left: Vec<crate::process::Tree> = live.into_iter().filter(crate::process::Tree::alive).collect();
+        crate::process::stop_trees(&left, Duration::from_millis(500)).await;
     }
 
     pub(super) fn stopping(&self) -> bool {

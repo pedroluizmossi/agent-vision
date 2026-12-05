@@ -286,7 +286,7 @@ function CoordinatorPreset({ settings, update, disabled, label, description }: C
   );
 }
 
-const NOTIFY_EVENTS = ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview"] as const;
+const NOTIFY_EVENTS = ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview", "notifyApproval"] as const;
 
 function NotifyEvents({ settings, update, disabled, label }: CustomProps) {
   const { t } = useTranslation();

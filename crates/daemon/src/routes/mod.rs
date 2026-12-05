@@ -127,7 +127,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,
-        ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) => {
+        ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) | ManagerError::PermissionNotOpen(_) => {
             StatusCode::CONFLICT
         }
         ManagerError::Internal(err) => {

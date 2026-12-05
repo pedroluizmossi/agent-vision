@@ -9,19 +9,20 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 import { useAgents } from "@/lib/daemon";
+import { AUTONOMIES, type AskBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "@/components/ModelFields";
 import { BrandDot } from "@/components/StatusBadge";
 import { Section } from "./Section";
 
-const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
-
 /** Agent, conta do Claude Code, modelo e autonomia. */
 export const AgentSection = memo(function AgentSection({
   agent, onAgentChange, catalogEnabled, model, effort, autonomy, onModelChange, onEffortChange, onAutonomyChange,
-  account, onAccountChange,
+  account, onAccountChange, askBlocked = null,
 }: {
+  /** Por que "Perguntar" não vale para este envio: a opção fica desabilitada, com o motivo escrito. */
+  askBlocked?: AskBlock | null;
   agent: AgentKind;
   onAgentChange: (agent: AgentKind) => void;
   catalogEnabled: boolean;
@@ -41,6 +42,9 @@ export const AgentSection = memo(function AgentSection({
   const names = accounts.map((a) => a.name);
   const currentAccount = account && names.includes(account) ? account : names[0];
   const ompEdit = agent === "omp" && autonomy === "edit";
+  // "Perguntar" escolhido onde não vale: o daemon recusa o envio, e o aviso diz por quê antes.
+  const blockedAsk = autonomy === "ask" && askBlocked != null;
+  const warn = autonomy === "full" || ompEdit || blockedAsk;
   return (
     <Section title={t("delegate.section.agent")}>
       <FieldSet>
@@ -110,18 +114,32 @@ export const AgentSection = memo(function AgentSection({
           className="w-full"
         >
           <SegmentedControlIndicator />
-          {AUTONOMY.map((id) => (
-            <SegmentedControlItem key={id} value={id} className="flex-1">
+          {AUTONOMIES.map((id) => (
+            <SegmentedControlItem
+              key={id}
+              value={id}
+              disabled={id === "ask" && askBlocked != null}
+              title={id === "ask" && askBlocked ? t(`autonomy.askBlocked.${askBlocked}`) : undefined}
+              className="flex-1"
+            >
               {t(`delegate.autonomy.${id}`)}
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
         <FieldDescription
-          className={autonomy === "full" || ompEdit ? "text-cancelled flex items-center gap-1.5" : undefined}
+          className={warn ? "text-cancelled flex items-center gap-1.5" : undefined}
         >
-          {(autonomy === "full" || ompEdit) && <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />}
-          {t(ompEdit ? "delegate.ompEditHint" : `delegate.autonomyHint.${autonomy}`)}
+          {warn && <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />}
+          {blockedAsk
+            ? t(`autonomy.askBlocked.${askBlocked}`)
+            : t(ompEdit ? "delegate.ompEditHint" : `delegate.autonomyHint.${autonomy}`)}
         </FieldDescription>
+        {/* A opção desabilitada não recebe foco: o motivo fica escrito, não só no `title`. */}
+        {askBlocked && !blockedAsk && (
+          <p className="text-muted-fg text-xs">
+            {t("autonomy.askUnavailable", { reason: t(`autonomy.askBlocked.${askBlocked}`) })}
+          </p>
+        )}
       </FieldSet>
     </Section>
   );

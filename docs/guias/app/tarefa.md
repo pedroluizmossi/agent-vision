@@ -28,6 +28,10 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
   a tarefa acaba. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
   Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
   mostra o motivo e **Tentar de novo**; com subtarefas ativas, **Cancelar tudo** interrompe todas.
+  Quando o Claude Code volta a falar sem mensagem sua (um comando que ele deixou em
+  [segundo plano](../../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code) terminou), a resposta abre com a
+  linha **O agent voltou a falar sozinho**, que mostra o aviso da CLI. Os avisos do agent-vision no meio de um
+  turno (o turno rodou sem a sessão viva, um comando foi encerrado) aparecem como **Aviso do agent-vision**.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
@@ -55,7 +59,9 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
   destacado.
 - Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
   a CLI informa o tamanho da janela. Com o agent parado, a autonomia é um menu que vale da próxima mensagem em
-  diante; a **total** aparece em destaque, com o aviso. Numa subtarefa, ela não passa da de quem a delegou. O
+  diante; a **total** aparece em destaque, com o aviso. Numa subtarefa, ela não passa da de quem a delegou.
+  **Perguntar** fica entre **Pode editar** e **Total** e só vale numa tarefa sua do Claude Code, com a sessão viva
+  ligada; nas outras ela aparece desabilitada, com o motivo (ver [Aprovar ferramentas](#aprovar-ferramentas)). O
   modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
 - O que um subagente faz aparece dentro do bloco que o abriu. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
   tamanho que tinha, e um turno que parou antes de acabar diz por quê.
@@ -66,6 +72,30 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
+
+## Aprovar ferramentas
+
+Com a autonomia **Perguntar** ([`ask`](../../referencia/autonomia.md#ask-perguntar)), o Claude Code para antes de
+cada comando ou escrita que não libera sozinho e espera você. O cabeçalho da tarefa, o painel inferior e os
+cartões do quadro e do Ao vivo dizem **esperando você aprovar uma ferramenta**, e o app
+[avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela.
+
+Na conversa, o pedido vira um cartão no lugar da chamada da ferramenta, com o que o agent quer fazer: o comando,
+para o Bash; o arquivo e o começo do conteúdo, para uma escrita; as linhas trocadas, para uma edição; a entrada da
+ferramenta, para o resto. As respostas:
+
+- **Permitir uma vez**: só esta chamada.
+- As sugestões da CLI, quando vêm: **Permitir sempre `npm test` nesta sessão**, **Permitir e aceitar edições nesta
+  sessão**, **Permitir e liberar a pasta X nesta sessão**. "Nesta sessão" é a do processo do Claude Code: quando ele
+  fecha (por ociosidade, ou ao reabrir), a liberação vai junto e o agent volta a perguntar. Nada é gravado nas
+  configurações do projeto.
+- **Negar**, ou **Negar com uma mensagem…** para dizer ao agent o que fazer no lugar (até 2000 caracteres).
+
+O cartão diz até que horas espera; sem resposta, a ferramenta é negada sozinha (`AV_PERMISSION_TIMEOUT_SECS`,
+padrão 30 min). Respondido, ele vira uma linha do histórico com o resultado e quem decidiu (**Você permitiu**,
+**Você negou** com a sua mensagem, **o prazo para responder acabou**, **cancelado pela CLI** ou **a sessão do agent
+fechou**), e a chamada da ferramenta segue embaixo, com a saída. Se outra janela respondeu antes, o cartão só avisa
+isso. O que acontece no daemon está em [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#esperando-uma-aprovação).
 
 ## Resultado
 

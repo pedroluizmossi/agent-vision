@@ -75,7 +75,8 @@ enum Command {
         /// Esforço de raciocínio (low, medium, high...; veja `av models`).
         #[arg(short, long)]
         effort: Option<String>,
-        /// read-only, edit ou full. Padrão: a do preset, ou edit.
+        /// read-only, edit, ask ou full. Padrão: a do preset, ou edit. `ask` (só Claude Code) pergunta antes de cada
+        /// ferramenta que a CLI não libera, e a resposta é dada no app.
         #[arg(short, long)]
         autonomy: Option<Autonomy>,
         /// Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto.
@@ -922,7 +923,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     .map(|m| m.name),
                 None => None,
             };
-            render::task_detail(&task, name.as_deref());
+            // Esperando você: os pedidos de permissão abertos, para saber o que responder no app.
+            let asks = if task.waiting == Some(av_core::WaitReason::Permission) {
+                render::open_permissions(&client.tail_events(id, 200).await.unwrap_or_default())
+            } else {
+                Vec::new()
+            };
+            render::task_detail(&task, name.as_deref(), &asks);
         }
         Command::Wait { ids, timeout } => {
             let mut resolved = Vec::new();

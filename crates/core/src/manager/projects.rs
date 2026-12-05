@@ -232,6 +232,8 @@ impl Manager {
             return Err(ManagerError::Invalid("a worktree desta tarefa já foi encerrada".into()));
         }
         self.inner.merging.lock().unwrap().insert(id);
+        // A worktree vai embora: o processo vivo que roda nela (ADR 0028) fecha antes.
+        self.close_live(id, super::live::Close::Worktree);
         Ok((task, wt, Merging { mgr: self, id }))
     }
 

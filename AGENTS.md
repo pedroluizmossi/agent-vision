@@ -46,7 +46,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
   seguem à mão no `app/src/api.ts`.
-- `adapters/`: um arquivo por CLI, atrás do trait `Adapter` (regras no `//!` de `mod.rs`): o que é particular de um
+- `adapters/`: um arquivo por CLI (o Claude Code é a pasta `adapters/claude/`, com o protocolo da sessão viva em
+  `session.rs`), atrás do trait `Adapter` (regras no `//!` de `mod.rs`): o que é particular de um
   provider fica nele, e `Runner`, banco e app não perguntam qual é. Medida acumulada na sessão sai marcada em
   `Result.cumulative` e o `Runner` desconta pela `Task.meter`. Por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
   CLI em `EventKind`), com testes de linhas JSONL reais no fim do arquivo.
@@ -57,13 +58,25 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `commented_at`, `closed_at`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
-  - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (CLI fechada) e `is_settled`
+  - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (nenhum turno em andamento) e `is_settled`
     (trabalho acabou), e use `succeeded` em vez de comparar com `Completed`.
   - Todo fim de turno passa por `Manager::close_turn`, e toda invocação de subtarefa por `Store::start_turn`
     (ADR 0022): fora deles a entrega ao pai se perde. A ordem das travas está no `//!` de `manager/mod.rs`.
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.
+- `manager/live.rs` (ADR 0028): a sessão viva do Claude Code, um processo por tarefa mantido entre os turnos, no
+  mapa `live` (trava folha, como `running`). **Só o `Manager` escreve no stdin, e nunca duas mensagens sem um
+  `result` entre elas**; todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
+  acontece uma vez, com a CLI quieta. O terminal da tarefa fecha o processo vivo antes do PTY; o token do MCP vive
+  com o processo; a resposta do `initialize` (com a conta) nunca vai para log, evento ou banco.
+  - **Aprovação (`Autonomy::Ask`):** só tarefa do usuário sem pai, do Claude Code, com a sessão viva; o envio recusa
+    o resto com o motivo (`check_ask`) e o que é herdado vira `edit` (`Autonomy::unattended`, também na comparação
+    com o pai; no teto dos terminais vale `Autonomy::reach`, como `full`). Os pedidos abertos ficam só no
+    `live::Actor`, que é quem escreve a resposta (`Manager::answer_permission`, rota só do token mestre). **Todo
+    pedido tem fim** (usuário, prazo, `control_cancel_request`, queda), sempre com um `PermissionDecision` gravado
+    pelo turno, e **nenhuma resposta grava configuração na pasta da tarefa** (sugestões só com destino `session`).
+    Esperando, a tarefa fica `running` com `WaitReason::Permission`, e o `timeout_secs` não corre.
 - `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
   `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`** e abre por `process::spawn_agent` (no Windows,
   o job das tarefas, que o `av mcp` consulta), senão
@@ -121,7 +134,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `spawn`/`spawn_agent` e `Tree`: todo processo que o daemon abre, encerrado com a árvore, pelo grupo no Unix e
   por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
   `store.rs` (ver **Armazenamento**).
-- `tests/manager.rs`: integração com uma CLI falsa via `Manager::with_binaries` e `Store::in_memory()`.
+- `tests/manager.rs`: integração com uma CLI falsa via `Manager::with_binaries` e `Store::in_memory()`. Esse
+  construtor e `Limits::default()` deixam a sessão viva desligada; a dela fica em `tests/live.rs`, com uma CLI falsa
+  que fala o `stream-json` nos dois sentidos.
   A CLI falsa é um script sh gravado por `av_fake_cli::sh` (crate `crates/fake-cli`, só de teste): no
   Unix com `#!/bin/sh`, no Windows com um lançador `.exe` que o roda pelo `sh` do Git. Abra pelo
   `av_fake_cli::program` e use `av_fake_cli::sh_path` para pôr caminhos dentro do script.

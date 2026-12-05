@@ -180,6 +180,8 @@ export type UserSettings = {
   notifyCancelled: boolean;
   /** Concluída com a worktree aberta, à espera de revisão. */
   notifyReview: boolean;
+  /** Parou num pedido de permissão de ferramenta (autonomia `ask`, ADR 0028). */
+  notifyApproval: boolean;
   /** Subtarefas delegadas por outros agents. */
   notifySubtasks: boolean;
   /** Fim de um job em segundo plano (resumo, panorama, benchmarks...), concluído ou com falha. */
@@ -314,6 +316,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifyFailed: true,
   notifyCancelled: false,
   notifyReview: true,
+  notifyApproval: true,
   notifySubtasks: false,
   notifyJobs: true,
   notifyWorkItems: true,
@@ -442,6 +445,7 @@ export function loadUserSettings(): UserSettings {
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),
     notifyCancelled: bool(values.notifyCancelled, d.notifyCancelled),
     notifyReview: bool(values.notifyReview, d.notifyReview),
+    notifyApproval: bool(values.notifyApproval, d.notifyApproval),
     notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
     notifyJobs: bool(values.notifyJobs, d.notifyJobs),
     notifyWorkItems: bool(values.notifyWorkItems, d.notifyWorkItems),
