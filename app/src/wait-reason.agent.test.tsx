@@ -38,3 +38,28 @@ test("o quadro e a tarefa dizem por que a tarefa está na fila", async () => {
   expect((await screen.findAllByText("esperando vaga no projeto")).length).toBeGreaterThan(0);
   expect((await screen.findAllByText("esperando a tarefa cccccccc terminar")).length).toBeGreaterThan(0);
 });
+
+test("a tarefa rodando diz que espera o segundo plano, sem o botão de começar agora", async () => {
+  const background: Task = {
+    ...base, id: "dddddddd-2222-3333-4444-555555555555", agent: "claude_code", prompt: "suba o servidor",
+    status: "running", started_at: new Date().toISOString(), session_id: "s", waiting: "background",
+  };
+  vi.spyOn(api, "tasks").mockResolvedValue([background]);
+  vi.spyOn(api, "task").mockResolvedValue(background);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([background]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 1 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${background.id}`] }))} /></QueryClientProvider>);
+  expect((await screen.findAllByText("esperando um comando em segundo plano")).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Começar agora" })).toBeNull();
+});

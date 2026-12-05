@@ -182,9 +182,11 @@ mime: string, };
 
 /**
  * Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
- * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+ * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou. `Ask` fica entre
+ * `Edit` e `Full`: com a aprovação do usuário roda qualquer coisa, mas nada sem ela. Onde a regra é outra, use
+ * [`Autonomy::unattended`] (comparação com o pai) ou [`Autonomy::reach`] (teto por projeto).
  */
-export type Autonomy = "read_only" | "edit" | "full";
+export type Autonomy = "read_only" | "edit" | "ask" | "full";
 
 export type AzureSettings = { enabled: boolean, 
 /**
@@ -244,6 +246,12 @@ export type BuiltinProvider = "github" | "azure_devops";
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
 
 /**
+ * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
+ * `CLAUDE_CODE_PROMPT_CACHE_TTL`. A gravação de uma hora custa mais que a de cinco minutos.
+ */
+export type CacheTtl = "5m" | "1h";
+
+/**
  * Uma candidata comparada com a biblioteca.
  */
 export type CandidateStatus = "new" | "same" | "updated" | "different";
@@ -273,7 +281,23 @@ statusline: StatuslineState,
 /**
  * Última leitura de limites que o statusline gravou.
  */
-limits_at?: string, };
+limits_at?: string, 
+/**
+ * O prazo do cache de prompt escolhido para a conta (`PUT /api/accounts/claude/{account}/cache-ttl`); sem ele,
+ * o daemon não mexe e vale o padrão do Claude Code.
+ */
+cache_ttl?: CacheTtl, 
+/**
+ * O prazo em vigor: o escolhido ou, sem escolha, o padrão do Claude Code: 1 h numa assinatura (reconhecida
+ * pelos limites do plano que a conta já registrou), 5 min senão (chave de API). É o que o app usa para avisar
+ * que trocar de modelo relê a conversa sem cache.
+ */
+cache_ttl_effective: CacheTtl, 
+/**
+ * O que o Claude Code usaria sem escolha, haja escolha ou não: 1 h numa assinatura, 5 min senão. É o rótulo da
+ * opção "padrão do Claude Code" nas Configurações.
+ */
+cache_ttl_default: CacheTtl, };
 
 /**
  * Contas do Claude Code em uso (`GET /api/accounts/claude`).
@@ -566,7 +590,35 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+/**
+ * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
+ */
+summary?: string, } | { "type": "notice", text: string, } | { "type": "permission_request", 
+/**
+ * O id do pedido: é o que `POST /api/tasks/{id}/permissions/{request_id}` responde.
+ */
+request_id: string, tool: string, input: unknown, 
+/**
+ * O que dá para liberar junto, só nesta sessão do processo. A resposta escolhe uma pelo índice.
+ */
+suggestions?: Array<PermissionSuggestion>, 
+/**
+ * A chamada da ferramenta no log (`ToolCall.id`), quando a CLI informa.
+ */
+tool_use_id?: string, 
+/**
+ * O que a ferramenta vai fazer, nas palavras da CLI.
+ */
+description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+/**
+ * O motivo que foi ao modelo, numa negação.
+ */
+message?: string, 
+/**
+ * O índice da sugestão liberada junto (só na sessão), numa permissão.
+ */
+suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1127,6 +1179,17 @@ export type OverviewFailure = { target: JournalTarget, title: string, error: str
  */
 export type OverviewFormat = "standup" | "changelog" | "report";
 
+/**
+ * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
+ */
+export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
+
+/**
+ * Uma permissão que pode ser liberada junto com a ferramenta, sempre só na sessão do processo vivo: nunca grava
+ * `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
+ */
+export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>, behavior: RuleBehavior, } | { "type": "set_mode", mode: SuggestedMode, } | { "type": "add_directories", directories: Array<string>, };
+
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
@@ -1356,6 +1419,8 @@ export type RepoStatus = { project_id: string, repo: string, url: string, defaul
  * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
  */
 ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
+
+export type RuleBehavior = "allow" | "deny" | "ask";
 
 export type SearchHit = { 
 /**
@@ -1689,6 +1754,11 @@ export type StatuslineState = "none" | "other" | "installed";
 export type StopReason = "budget" | "max_turns" | "aborted" | "error";
 
 /**
+ * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
+ */
+export type SuggestedMode = "default" | "accept_edits";
+
+/**
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
@@ -1986,7 +2056,35 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+/**
+ * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
+ */
+summary?: string, } | { "type": "notice", text: string, } | { "type": "permission_request", 
+/**
+ * O id do pedido: é o que `POST /api/tasks/{id}/permissions/{request_id}` responde.
+ */
+request_id: string, tool: string, input: unknown, 
+/**
+ * O que dá para liberar junto, só nesta sessão do processo. A resposta escolhe uma pelo índice.
+ */
+suggestions?: Array<PermissionSuggestion>, 
+/**
+ * A chamada da ferramenta no log (`ToolCall.id`), quando a CLI informa.
+ */
+tool_use_id?: string, 
+/**
+ * O que a ferramenta vai fazer, nas palavras da CLI.
+ */
+description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+/**
+ * O motivo que foi ao modelo, numa negação.
+ */
+message?: string, 
+/**
+ * O índice da sugestão liberada junto (só na sessão), numa permissão.
+ */
+suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -2294,6 +2392,11 @@ account: string | null,
 extension: string | null, error: string | null, };
 
 /**
+ * Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).
+ */
+export type ToolRule = { tool: string, content?: string, };
+
+/**
  * Quantas vezes um agent chamou uma ferramenta (`GET /api/stats/tools`).
  */
 export type ToolUsage = { agent: AgentKind, tool: string, calls: number, 
@@ -2473,7 +2576,12 @@ export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: num
 /**
  * Motivo da espera de uma tarefa na fila.
  */
-export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask";
+export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask" | "background" | "permission";
+
+/**
+ * O que `POST /api/tasks/{id}/warm` fez: abrir a sessão viva antes da primeira mensagem (ADR 0028).
+ */
+export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
  * Issue do GitHub ou work item do Azure DevOps.

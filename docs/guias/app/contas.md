@@ -35,3 +35,23 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
   statusline (ver [Statusline](../statusline.md)).
 
 As pastas em uso aparecem em **Configurações → Sistema**.
+
+## Prazo do cache de prompt
+
+O Claude Code guarda o começo de cada conversa num cache do servidor, e a resposta seguinte lê dali em vez de
+reprocessar tudo. O cache vence depois de um tempo sem uso: por padrão, **1 hora** numa assinatura dentro do uso do
+plano e **5 minutos** com chave de API (ou com a assinatura gastando créditos). Passado o prazo, a mensagem seguinte
+relê a conversa inteira.
+
+Cada conta pode escolher o prazo em **Configurações → Contas**, em **Prazo do cache de prompt**: **Padrão do Claude
+Code** (a escolha inicial, que mostra entre parênteses o prazo em vigor), **5 minutos** ou **1 hora**. A troca vale na
+hora, sem **Salvar contas**. Pela API: `PUT /api/accounts/claude/{account}/cache-ttl` com `5m`, `1h` ou `null` (o
+padrão). Com um prazo escolhido, o daemon abre a CLI das tarefas da conta com
+`CLAUDE_CODE_PROMPT_CACHE_TTL`; a tarefa sem conta usa a escolha da conta principal. A gravação de uma hora custa mais
+que a de cinco minutos, mas sobrevive a pausas maiores (esperar uma aprovação, uma subtarefa). A troca vale do
+próximo turno em diante: o processo vivo da tarefa reabre retomando a sessão.
+
+`GET /api/accounts/claude` traz o prazo de cada conta em `cache_ttl` (o escolhido) e `cache_ttl_effective` (o que
+vale). Trocar de modelo no meio da conversa relê a conversa sem cache, porque cada modelo tem o seu; o app avisa
+antes quando a última atividade da tarefa ainda está dentro desse prazo (ver
+[Tela da tarefa](tarefa.md#campo-da-conversa)).

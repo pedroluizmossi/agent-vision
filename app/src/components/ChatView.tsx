@@ -23,6 +23,7 @@ import { AgentChip } from "./StatusBadge";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { Transcript } from "./Transcript";
+import { WaitReason } from "./WaitReason";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -55,6 +56,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
         {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
         {spent && <span className="tabular-nums">{spent}</span>}
+        <WaitReason task={task} />
         <div className="ms-auto flex items-center gap-1">
           {running && (
             <Button className={cx(ghost, "text-failed text-xs")} onClick={() => cancel.mutate(task.id)}>

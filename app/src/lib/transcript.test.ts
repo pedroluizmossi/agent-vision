@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
 import type { Task, TaskEvent } from "@/api";
-import { createTranscript, eventsToMessages, messageText, metadataOf, turnOf, updateTranscript, userHistory, withPartial } from "./transcript";
+import {
+  createTranscript,
+  eventsToMessages,
+  hasOpenPermission,
+  messageText,
+  metadataOf,
+  turnOf,
+  updateTranscript,
+  userHistory,
+  withPartial,
+} from "./transcript";
 import { taskDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
@@ -162,6 +172,52 @@ describe("userHistory", () => {
       ev({ type: "user_message", text: "a" }),
     ]);
     expect(userHistory(messages)).toEqual(["a", "b"]);
+  });
+});
+
+describe("sessão viva: pedidos de permissão, turno da CLI e avisos", () => {
+  test("o pedido fica no turno, aberto até a decisão, que só renova a mensagem dele", () => {
+    seq = 0;
+    const transcript = createTranscript();
+    const opened = [
+      ev({ type: "user_message", text: "rode os testes" }),
+      ev({ type: "tool_call", id: "c1", name: "Bash", input: { command: "npm test" } }),
+      ev({ type: "permission_request", request_id: "r1", tool: "Bash", input: { command: "npm test" }, tool_use_id: "c1",
+        suggestions: [{ type: "add_rules", rules: [{ tool: "Bash", content: "npm test:*" }], behavior: "allow" }] }),
+    ];
+    const first = transcript.update(opened);
+    const [request] = metadataOf(first[1])!.permissions!;
+    expect(request).toMatchObject({ requestId: "r1", tool: "Bash", toolUseId: "c1", at: 1 });
+    expect(request.decision).toBeUndefined();
+    expect(hasOpenPermission(first[1])).toBe(true);
+
+    const decided = [...opened, ev({ type: "permission_decision", request_id: "r1", allow: false, by: "user", message: "use pnpm" })];
+    const second = transcript.update(decided);
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+    expect(metadataOf(second[1])!.permissions![0].decision).toMatchObject({ allow: false, by: "user", message: "use pnpm" });
+    expect(hasOpenPermission(second[1])).toBe(false);
+    // O que já foi publicado não muda por baixo: a decisão entra numa lista nova.
+    expect(metadataOf(first[1])!.permissions![0].decision).toBeUndefined();
+    // Uma segunda decisão para o mesmo pedido não muda nada: vale a primeira.
+    const third = transcript.update([...decided, ev({ type: "permission_decision", request_id: "r1", allow: true, by: "timeout" })]);
+    expect(metadataOf(third[1])!.permissions![0].decision?.by).toBe("user");
+  });
+
+  test("o turno aberto pela CLI vira uma resposta nova com o aviso, e o aviso do daemon fica onde chegou", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [
+      ev({ type: "user_message", text: "suba o servidor" }),
+      ev({ type: "notice", text: "este turno rodou sem sessão viva" }),
+      ev({ type: "message", text: "subi em segundo plano" }),
+      ev({ type: "cli_turn", summary: "o servidor parou" }),
+      ev({ type: "message", text: "o servidor caiu" }),
+    ]);
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(metadataOf(messages[1])?.notices).toEqual([expect.objectContaining({ text: "este turno rodou sem sessão viva", at: 0 })]);
+    expect(metadataOf(messages[2])?.cliTurn).toEqual({ summary: "o servidor parou" });
+    expect(messages.map((m) => metadataOf(m)?.turn?.number)).toEqual([undefined, 1, 2]);
+    expect(userHistory(messages)).toEqual(["suba o servidor"]);
   });
 });
 

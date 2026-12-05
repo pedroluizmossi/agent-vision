@@ -100,11 +100,14 @@ impl Manager {
         if request.review.is_some() && request.work_item.is_some() {
             return Err(ManagerError::Invalid("uma revisão não responde por um item planejado: use `review` ou `work_item`".into()));
         }
+        // A subtarefa não tem quem responda: `ask` (pedido, do preset ou herdado do pai) vira `edit`, e na comparação
+        // com o pai `ask` conta como `edit` (ADR 0028).
         let autonomy = request
             .autonomy
             .or(preset.map(|p| p.autonomy))
             .unwrap_or(parent.spec.autonomy)
-            .min(parent.spec.autonomy);
+            .unattended()
+            .min(parent.spec.autonomy.unattended());
         // Revisão: só leitura, na worktree da subtarefa revisada (`submit_inner_with` confere e aplica).
         let autonomy = if request.review.is_some() { Autonomy::ReadOnly } else { autonomy };
         let spec = |isolated| TaskSpec {
@@ -339,12 +342,13 @@ impl Manager {
         {
             return None;
         }
-        // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou.
-        let token = self.issue_task_token(task.id);
+        // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou. Com o processo vivo
+        // do Claude Code (ADR 0028), o token é o dele, fixado na `--mcp-config` da abertura.
+        let token = self.live_token(task.id).unwrap_or_else(|| self.issue_task_token(task.id));
         Some(Orchestration { url: format!("{}/{}", base.url, task.id), token, delegate, ..base.clone() })
     }
 
-    fn issue_task_token(&self, id: Uuid) -> String {
+    pub(super) fn issue_task_token(&self, id: Uuid) -> String {
         let token = crate::secret::random_token();
         self.inner.task_tokens.lock().unwrap().insert(id, token.clone());
         token
@@ -356,8 +360,9 @@ impl Manager {
         self.issue_task_token(id)
     }
 
-    /// O token confere com o da tarefa `id` no turno aberto agora. Tarefa sem turno aberto (terminada,
-    /// ou sem orquestração) não tem token, e nada confere.
+    /// O token confere com o da tarefa `id` no turno aberto agora, ou no processo vivo dela (ADR 0028), que
+    /// também fala entre os turnos. Tarefa sem turno nem processo (terminada, ou sem orquestração) não tem
+    /// token, e nada confere.
     pub fn task_token_matches(&self, id: Uuid, token: &str) -> bool {
         self.inner
             .task_tokens

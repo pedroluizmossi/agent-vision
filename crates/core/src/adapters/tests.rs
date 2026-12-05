@@ -3,7 +3,7 @@ use crate::model::{Autonomy, Cumulative, LimitStatus, StopReason};
 use super::claude::claude_tokens;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -38,7 +38,7 @@ mod tests {
         assert!(!claude.iter().any(|a| a == "--strict-mcp-config" || a == "-p"), "o terminal mantém os MCP do usuário");
     }
 
-    pub(super) fn spec(agent: AgentKind) -> TaskSpec {
+    pub(crate) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
             agent,
             prompt: "--faça algo".into(),

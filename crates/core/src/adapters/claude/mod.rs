@@ -1,4 +1,7 @@
-//! Claude Code.
+//! Claude Code: a invocação por turno, o parser do `stream-json` e, em [`session`], o protocolo da sessão viva
+//! (ADR 0028), que usa o mesmo parser.
+
+pub mod session;
 
 use super::*;
 use crate::model::{Autonomy, LimitStatus, ModelTurn, StopReason, Cumulative};
@@ -60,20 +63,48 @@ const CLAUDE_IGNORED: &[&str] = &[
     "system/*",
     // Sinal de vida do `-p` enquanto espera comandos em segundo plano (2.1.333): sem conteúdo.
     "keep_alive",
+    // Protocolo da sessão viva (ADR 0028): não é log da conversa, quem lê é `session::frame`.
+    "command_lifecycle",
+    "control_request",
+    "control_response",
+    "control_cancel_request",
 ];
 
 
+/// O prazo do cache de prompt da CLI (`5m` ou `1h`; sem a variável, o padrão dela: 1 h na assinatura, 5 min com
+/// chave de API). Conferido no binário do 2.1.334, que dá à variável precedência sobre a configuração.
+pub const CACHE_TTL_ENV: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+
+/// A invocação com o prazo do cache escolhido para a conta da tarefa (ADR 0028), no modo por turno e na sessão viva.
+/// Vai no ambiente da invocação, que a [`session::reconcile`] compara: trocar o prazo reabre o processo vivo.
+pub fn with_cache_ttl(mut inv: Invocation, ttl: Option<crate::model::CacheTtl>) -> Invocation {
+    if let Some(ttl) = ttl {
+        inv.env.push((CACHE_TTL_ENV.to_owned(), ttl.as_str().to_owned()));
+    }
+    inv
+}
+
 fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    invocation_for(spec, program, turn, false)
+}
+
+/// A invocação por turno ou, com `live`, a da sessão viva ([`session::invocation`]): os mesmos argumentos, mais
+/// a entrada em `stream-json` e o eco das mensagens, sem prompt no stdin.
+fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) -> Invocation {
     // `--include-partial-messages`: os pedaços da resposta enquanto ela é gerada (`stream_event`),
     // que o app mostra ao vivo; a resposta completa continua vindo em `assistant`.
     let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         .map(String::from)
         .to_vec();
+    if live {
+        args.extend(["--input-format", "stream-json", "--replay-user-messages"].map(String::from));
+    }
     if let Some(session) = &turn.resume {
         args.extend(["--resume".into(), session.clone()]);
     }
     // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
-    args.extend(["--settings".into(), code_mode_settings(turn.code_mode)]);
+    let settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
+    args.extend(["--settings".into(), settings]);
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
     }
@@ -91,6 +122,10 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
         ),
         Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
         Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
+        // Perguntar (ADR 0028): na sessão viva, cada pedido chega ao host como `can_use_tool` no stdout. No modo
+        // por turno ninguém responde, e a CLI nega o que a configuração dela não libera.
+        Autonomy::Ask if live => args.extend(["--permission-mode", "default", session::PROMPT_TOOL_FLAG, "stdio"].map(String::from)),
+        Autonomy::Ask => args.extend(["--permission-mode".into(), "default".into()]),
         Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
     }
     if let Some(model) = non_empty(&spec.model) {
@@ -117,10 +152,14 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
             args.push("--strict-mcp-config".into());
         }
     }
+    if live {
+        env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
+    }
     Invocation {
         program,
         args,
-        stdin: turn.prompt_with_paths(false),
+        // Na sessão viva o prompt vai como mensagem (`session::turn_message`), com o stdin aberto.
+        stdin: if live { String::new() } else { turn.prompt_with_paths(false) },
         env,
     }
 }
@@ -198,9 +237,14 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             if let Some(window) = model.as_deref().and_then(|m| context_window(v, m)) {
                 out.push(EventKind::Context { used: None, window: Some(window) });
             }
-            // Um turno que parou por teto ou erro vem sem `result`: o motivo está em `errors`.
+            // Interrompido (`interrupt`, SIGINT): `terminal_reason` diz `aborted_streaming` ou `aborted_tools`
+            // (2.1.334), com `subtype` `error_during_execution`.
+            let aborted = session::TerminalReason::of(v).is_some_and(|r| r.is_aborted());
+            // Um turno que parou por teto ou erro vem sem `result`: o motivo está em `errors`. No interrompido,
+            // `errors` só traz um diagnóstico interno da CLI.
             let errors: Vec<&str> = v["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            let text = v["result"].as_str().map(String::from).or_else(|| (!errors.is_empty()).then(|| errors.join("\n")));
+            let text = v["result"].as_str().map(String::from)
+                .or_else(|| (!aborted && !errors.is_empty()).then(|| errors.join("\n")));
             let subtype = v["subtype"].as_str().unwrap_or("success");
             let is_error = v["is_error"].as_bool().unwrap_or(false) || subtype != "success";
             out.push(EventKind::Result {
@@ -210,6 +254,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 stop: match subtype {
                     "error_max_budget_usd" => Some(StopReason::Budget),
                     "error_max_turns" => Some(StopReason::MaxTurns),
+                    _ if aborted => Some(StopReason::Aborted),
                     _ => is_error.then_some(StopReason::Error),
                 },
                 // Sem o uso só deste turno, vale `total_cost_usd`, que acumula na sessão; `usage` é do turno.

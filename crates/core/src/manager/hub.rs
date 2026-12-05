@@ -7,7 +7,8 @@
 //!   é total, e desligar é uma escolha gravada. Não mora em `ProjectDefaults`: tokens `projects:write`, plugins e bundles mexem ali.
 //! - **O teto é do daemon.** A autonomia pedida nunca passa da do projeto, e sem pedido nem preset vale
 //!   no máximo `edit`: `full` só quando alguém o pede e o projeto deixa. Baixar o teto vale também para
-//!   as tarefas que já existem (`send` e `merge`).
+//!   as tarefas que já existem (`send` e `merge`). `ask` (ADR 0028) não é teto nem nível de quem um terminal
+//!   delega (vira `edit`: ninguém aprova pelo app o que a sessão pediu); na conferência do teto, conta como `full`.
 //! - **A sessão não é uma tarefa.** O que ela delega é tarefa de topo com `Task::terminal`, então os tetos
 //!   diários, a fila e a pausa do projeto valem. Ela só alcança as tarefas da própria sessão.
 //! - `max_active` conta as tarefas de todos os terminais do projeto (abrir outra sessão não fura o limite; as
@@ -59,6 +60,9 @@ impl Manager {
         if !projects.iter().any(|p| p.id == project) {
             return Err(ManagerError::ProjectNotFound(project));
         }
+        if ceiling == Some(Autonomy::Ask) {
+            return Err(ManagerError::Invalid("o teto dos terminais é read-only, edit ou full: ninguém aprova o que eles delegam".into()));
+        }
         {
             let _claim = self.inner.claims.lock(project);
             let mut saved: BTreeMap<Uuid, Option<Autonomy>> = self.load_setting(KEY)?;
@@ -94,7 +98,8 @@ impl Manager {
 
     /// Confere se a sessão ainda pode agir numa tarefa dela: o teto pode ter baixado depois do envio.
     pub fn check_terminal_ceiling(&self, caller: &TerminalCaller, task: &Task) -> Result<()> {
-        if task.spec.autonomy > caller.ceiling {
+        // Com a aprovação do usuário, `ask` roda qualquer coisa: no teto conta como `full` (ADR 0028).
+        if task.spec.autonomy.reach() > caller.ceiling.reach() {
             return Err(ManagerError::Invalid("o projeto não permite mais essa autonomia aos terminais; use o app".into()));
         }
         Ok(())
@@ -133,10 +138,12 @@ impl Manager {
         self.program_for(agent)?;
         let autonomy = match request.review {
             Some(_) => Autonomy::ReadOnly,
-            // `full` só vale pedido na chamada: nem o teto nem um preset o ligam sozinhos.
+            // `full` só vale pedido na chamada: nem o teto nem um preset o ligam sozinhos. `ask` vira `edit`: o que
+            // um terminal delega não tem quem aprove no app (ADR 0028).
             None => request
                 .autonomy
                 .unwrap_or_else(|| preset.map_or(Autonomy::Edit, |p| p.autonomy).min(Autonomy::Edit))
+                .unattended()
                 .min(caller.ceiling),
         };
         let same = preset.is_none_or(|p| p.agent == agent);

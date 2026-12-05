@@ -4,9 +4,10 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { FolderOpenIcon, GaugeIcon, PlusIcon, TrashIcon } from "lucide-react";
-import type { ClaudeAccount, ClaudeAccounts, ClaudeAccountsSetting } from "@/api";
-import { useClaudeAccounts, useSetClaudeAccounts, useSetClaudeStatusline } from "@/lib/daemon";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { FolderOpenIcon, GaugeIcon, PlusIcon, TimerIcon, TrashIcon } from "lucide-react";
+import type { CacheTtl, ClaudeAccount, ClaudeAccounts, ClaudeAccountsSetting } from "@/api";
+import { useClaudeAccounts, useSetClaudeAccounts, useSetClaudeCacheTtl, useSetClaudeStatusline } from "@/lib/daemon";
 import { basename, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
@@ -133,7 +134,12 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
               {/* Só para contas já salvas: o daemon escreve no settings.json da pasta conhecida. */}
               {(() => {
                 const account = saved.data.accounts.find((a) => a.path === row.path);
-                return account && !compact && <StatuslineControl account={account} />;
+                return account && !compact && (
+                  <>
+                    <StatuslineControl account={account} />
+                    <CacheTtlControl account={account} />
+                  </>
+                );
               })()}
             </li>
           );
@@ -180,6 +186,53 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
         )}
       </div>
     </section>
+  );
+}
+
+type TtlChoice = "default" | CacheTtl;
+
+/**
+ * Prazo do cache de prompt da conta (ADR 0028): o padrão do Claude Code (que o daemon não mexe), 5 minutos ou 1
+ * hora. Vale a partir da mensagem seguinte de cada tarefa, que reabre a sessão viva.
+ */
+function CacheTtlControl({ account }: { account: ClaudeAccount }) {
+  const { t } = useTranslation();
+  const choose = useSetClaudeCacheTtl();
+  const [error, setError] = useState<string | null>(null);
+  const value: TtlChoice = account.cache_ttl ?? "default";
+  const ttlName = (ttl: CacheTtl) => t(`claudeAccounts.cacheTtl.${ttl}`);
+  const run = async (next: TtlChoice) => {
+    if (next === value) return;
+    setError(null);
+    try {
+      await choose.mutateAsync({ account: account.name, ttl: next === "default" ? null : next });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("claudeAccounts.cacheTtl.error"));
+    }
+  };
+  return (
+    <div className="border-line flex flex-col gap-1.5 border-t pt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <TimerIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 text-sm">{t("claudeAccounts.cacheTtl.label")}</span>
+        <SegmentedControl
+          aria-label={t("claudeAccounts.cacheTtl.labelOf", { name: account.name })}
+          value={value}
+          disabled={choose.isPending}
+          onValueChange={(next) => next && void run(next as TtlChoice)}
+          className="text-xs"
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="default">
+            {t("claudeAccounts.cacheTtl.default", { ttl: ttlName(account.cache_ttl_default) })}
+          </SegmentedControlItem>
+          <SegmentedControlItem value="5m">{ttlName("5m")}</SegmentedControlItem>
+          <SegmentedControlItem value="1h">{ttlName("1h")}</SegmentedControlItem>
+        </SegmentedControl>
+      </div>
+      <p className="text-muted-fg text-xs">{t("claudeAccounts.cacheTtl.hint")}</p>
+      {error && <p role="alert" className="text-failed text-xs">{error}</p>}
+    </div>
   );
 }
 

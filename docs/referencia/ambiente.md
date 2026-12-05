@@ -48,6 +48,19 @@ ausente, salvo quando a tabela diz outra coisa.
 Os limites da orquestração estão explicados em [Orquestração](../guias/orquestracao.md) e os de
 custo em [Custos e limites](../conceitos/custos-e-limites.md).
 
+### Sessão viva do Claude Code
+
+O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
+[Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code) e o
+[ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md)).
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_LIVE_SESSIONS` | `4` | Processos vivos do Claude Code abertos ao mesmo tempo. Cheio, o processo ocioso mais antigo fecha; com todos ocupados, o turno novo abre um processo só para ele, como no modo por turno. `0` desliga a sessão viva: cada turno abre um processo. | sim |
+| `AV_LIVE_IDLE_SECS` | `600` | Segundos sem turno até o processo vivo de uma tarefa fechar; o próximo turno abre outro com `--resume`. Mínimo 1. | sim |
+| `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. Mínimo 1. | sim |
+| `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que um pedido de permissão de uma tarefa [`ask`](autonomia.md#ask-perguntar) espera você responder. Passado o prazo, a ferramenta é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |
+
 ### Sessões locais e contas
 
 | Variável | Padrão | Descrição | Na aba Sistema |

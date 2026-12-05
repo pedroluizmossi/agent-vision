@@ -71,7 +71,9 @@ original: criam uma tarefa nova, ligada à anterior por `retry_of`.
 Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting` (`WaitReason`):
 `schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado), `subtask` (fila de subtarefas) ou
 `slot` (vaga). O campo
-é limpo quando a CLI abre.
+é limpo quando a CLI abre. Em `running`, `background` diz que o turno da CLI acabou mas um comando que ela
+deixou em segundo plano continua vivo, e a tarefa só assenta quando ele acabar ([sessão viva](#sessão-viva-do-claude-code));
+`permission` diz que a CLI espera você aprovar ou negar uma ferramenta ([aprovação](#esperando-uma-aprovação)).
 
 ## Envio
 
@@ -173,7 +175,8 @@ num Job Object). O fim do turno decide o estado:
 | Cancelada | `cancelled` |
 
 Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
-se ela não sair em 5 s, `SIGKILL`. No Windows, o Job Object é encerrado na hora (`TerminateJobObject`: o
+se ela não sair em 5 s, `SIGKILL`. Na [sessão viva do Claude Code](#sessão-viva-do-claude-code), ele primeiro
+pede para a CLI interromper o turno, e o processo continua aberto. No Windows, o Job Object é encerrado na hora (`TerminateJobObject`: o
 Windows não tem um aviso equivalente ao `SIGTERM`).
 
 O que a CLI deixou rodando em segundo plano (um servidor que o agent subiu, por exemplo) tem destino
@@ -253,7 +256,8 @@ mensagem no chat da tarefa). O daemon:
    dependência é conferida de novo (se a tarefa anterior foi apagada, a continuação é cancelada), e
    pausa e vaga valem como no envio.
 
-Cada turno é um processo novo; custo e tokens são somados.
+No Codex e no Oh My Pi, cada turno é um processo novo; no Claude Code, o turno usa o processo que ficou
+aberto ([sessão viva](#sessão-viva-do-claude-code)). Custo e tokens são somados por turno.
 
 A mensagem pode levar:
 
@@ -275,6 +279,63 @@ Duas variações:
 - **Continuar em tarefa nova** (no app) abre o Delegar com um prompt que resume a tarefa anterior; o
   envio é uma tarefa comum.
 
+## Sessão viva do Claude Code
+
+No Claude Code, o processo da CLI fica aberto entre os turnos da tarefa
+([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md)). O daemon fala com ele pelo
+`stream-json` nos dois sentidos (`--input-format stream-json`): a mensagem de cada turno vai pelo stdin, e o
+começo e o fim do turno saem do que a CLI escreve. Para o usuário, nada muda na conversa: a segunda mensagem em
+diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/core/src/manager/live.rs`.
+
+- **Abertura.** O primeiro turno abre o processo (com `--resume` se a tarefa já tem sessão) e confere a CLI
+  pelo controle `initialize`. Se ela recusar ou não responder, o turno roda no modo por turno e o log da tarefa
+  diz por quê (evento `notice`).
+- **O trabalho só assenta com a CLI quieta**: um `result` sem comando em segundo plano vivo. Se a CLI deixou um
+  comando rodando, a tarefa segue `running` com `waiting = background`; quando ele acaba, a CLI volta a falar
+  sozinha (evento `cli_turn`, com o aviso do comando) e o turno da tarefa continua até ela ficar quieta. Revisão
+  automática, `after`, entrega ao pai, webhook e mesclar só disparam depois, uma vez. A espera tem fim: o tempo
+  máximo da tarefa vale sobre o turno inteiro, e `AV_LIVE_BACKGROUND_SECS` (padrão 2 h 30 min) encerra o que
+  sobrou.
+- **Turno que a CLI abre sozinha** com a tarefa parada (um comando em segundo plano que sobreviveu ao turno)
+  vira um turno da tarefa, com o evento `cli_turn` no lugar da mensagem.
+- **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
+  depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`); a que traz
+  um anexo numa pasta que o processo não liberou espera o fim do turno.
+- **Cancelar interrompe:** o daemon pede à CLI para parar o turno (e os comandos em segundo plano), o turno
+  assenta como `cancelled` e o processo continua aberto para a próxima mensagem. Sem resposta em 5 s, a árvore
+  de processos é encerrada como no modo por turno. O tempo máximo da tarefa vale por turno, do mesmo jeito.
+- **O que muda sem reabrir:** modo de permissão e modelo vão por controle. Conta, esforço, persona, MCP, uma
+  autonomia que troca as ferramentas e um anexo numa pasta nova fecham o processo, e o turno abre outro com
+  `--resume`.
+- **Quando o processo fecha:** sem turno por `AV_LIVE_IDLE_SECS` (padrão 10 min); quando há mais de
+  `AV_LIVE_SESSIONS` (padrão 4; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
+  ao abrir o terminal da tarefa (antes do PTY: nunca duas CLIs na mesma sessão); ao mesclar ou descartar a
+  worktree; ao apagar a tarefa; e no desligamento do daemon. O fechamento pede `end_session`, fecha o stdin e
+  encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.
+- **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
+  que ela mesma abriu.
+
+### Esperando uma aprovação
+
+Numa tarefa com a autonomia [`ask`](../referencia/autonomia.md#ask-perguntar), o Claude Code pergunta antes de
+cada ferramenta que não libera sozinho. O pedido vira o evento `permission_request` (ferramenta, entrada e as
+sugestões do que dá para liberar junto), e a tarefa segue `running` com `waiting = permission`: o quadro a mostra
+esperando você. A resposta (`POST /api/tasks/{id}/permissions/{request_id}`, só o token mestre) aprova, com ou sem
+uma sugestão, ou nega, com o motivo que vai ao modelo; o modelo segue o turno nos dois casos.
+
+Todo pedido tem fim, sempre com um `permission_decision` no log, e a espera sai com ele:
+
+| `by` | Quando | O que a CLI recebe |
+| --- | --- | --- |
+| `user` | Você respondeu. Vale a primeira resposta; a seguinte recebe `409` | a resposta |
+| `timeout` | Ninguém respondeu em `AV_PERMISSION_TIMEOUT_SECS` (padrão 30 min) | negação com "sem resposta do usuário" |
+| `cancelled` | A CLI desistiu do pedido: o turno foi cancelado (o `interrupt` cancela o pedido aberto) ou um hook `PermissionRequest` seu respondeu antes | nada |
+| `shutdown` | O processo caiu ou fechou com o pedido aberto | nada |
+
+Os pedidos abertos ficam só na memória do daemon, junto do processo: não sobrevivem a um reinício. O tempo máximo
+da tarefa (`--timeout`) para enquanto ela espera uma aprovação e volta a correr depois da decisão. Cancelar a
+tarefa com um pedido aberto funciona como sempre: o turno assenta `cancelled` e o processo segue vivo.
+
 ## Entregas de subtarefas
 
 O resultado de toda subtarefa que uma tarefa invoca (`delegate` ou `send`) chega a ela assim que a subtarefa
@@ -286,7 +347,7 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 | `pending` | a subtarefa não assentou (em `waiting` ou `blocked` ela ainda trabalha) |
 | `ready` | assentou; espera a CLI de quem a invocou fechar, ou o projeto ser retomado |
 | `sending` | o turno que a leva foi aberto, e a CLI ainda não escreveu nada |
-| `delivered` | a CLI confirmou com o primeiro evento |
+| `delivered` | a CLI confirmou com o primeiro evento (na sessão viva do Claude Code, com o `command_lifecycle` ou o eco da mensagem que leva a entrega) |
 | `read` | quem a invocou leu o fim antes, por `wait` ou `result` |
 | `held` | não deu para abrir o turno; o motivo fica em `reason` (texto) e `reason_code` |
 | `dropped` | não será entregue: quem invocou foi cancelado, cancelou a subtarefa ou mandou outra instrução a ela |

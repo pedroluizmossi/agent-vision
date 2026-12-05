@@ -114,6 +114,8 @@ impl Manager {
             return Err(ManagerError::Invalid("sessão sem id".into()));
         }
         crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        // A sessão pode ser a de uma tarefa com o processo vivo aberto (ADR 0028): ele fecha antes.
+        self.close_live_session(spec.agent, session_id.trim());
         spec.isolated = false;
         self.submit_inner_with(spec, None, None, Some(session_id), SubmitOptions { client_ref: None, ..options })
     }
@@ -493,6 +495,42 @@ impl Manager {
         Ok(spec)
     }
 
+    /// O nível `ask` (ADR 0028) só vale onde alguém responde. Herdado ou derivado (subtarefa, revisão, reenvio de
+    /// subtarefa, delegação de um terminal), vira `edit`. Escolhido pelo usuário onde não pode valer, é recusado com
+    /// o motivo: fora do Claude Code, sem a sessão viva (`AV_LIVE_SESSIONS=0`) e na tarefa agendada ou repetida.
+    pub(super) fn check_ask(&self, mut spec: TaskSpec, delegated: bool) -> Result<TaskSpec> {
+        if spec.autonomy != Autonomy::Ask {
+            return Ok(spec);
+        }
+        if delegated {
+            spec.autonomy = Autonomy::Edit;
+            return Ok(spec);
+        }
+        if spec.start_at.is_some() || spec.repeat_daily {
+            return Err(ManagerError::Invalid(
+                "uma tarefa agendada ou repetida roda sem ninguém para aprovar: escolha read-only, edit ou full".into(),
+            ));
+        }
+        self.ask_available(spec.agent)?;
+        Ok(spec)
+    }
+
+    /// O nível `ask` existe para o agent: só o Claude Code, com a sessão viva ligada.
+    pub(super) fn ask_available(&self, agent: AgentKind) -> Result<()> {
+        if agent != AgentKind::ClaudeCode {
+            return Err(ManagerError::Invalid(format!(
+                "o {} não pergunta antes das ferramentas: `ask` só existe no Claude Code",
+                agent.label()
+            )));
+        }
+        if !self.live_enabled(agent) {
+            return Err(ManagerError::Invalid(
+                "`ask` precisa da sessão viva do Claude Code, desligada neste daemon (AV_LIVE_SESSIONS=0)".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Só para os testes: o que o envio faria com o pedido.
     #[doc(hidden)]
     pub fn prepare_spec_for_tests(&self, spec: TaskSpec) -> Result<TaskSpec> {
@@ -582,7 +620,7 @@ impl Manager {
             }
             Some((project, work))
         } else { None };
-        let spec = self.prepare_spec(spec)?;
+        let spec = self.check_ask(self.prepare_spec(spec)?, parent.is_some() || options.terminal.is_some())?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
             && let Some(max) = self.inner.limits.max_daily_cost

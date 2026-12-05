@@ -20,8 +20,8 @@ const reviewer: Preset = {
 const accounts: ClaudeAccounts = {
   automatic: true,
   accounts: [
-    { name: "claude", path: "/home/ana/.claude", primary: true, detected: true, has_sessions: true, statusline: "none" },
-    { name: "claude-work", path: "/home/ana/.claude-work", label: "Trabalho", primary: false, detected: true, has_sessions: true, statusline: "none" },
+    { name: "claude", path: "/home/ana/.claude", primary: true, detected: true, has_sessions: true, statusline: "none", cache_ttl_effective: "5m", cache_ttl_default: "5m" },
+    { name: "claude-work", path: "/home/ana/.claude-work", label: "Trabalho", primary: false, detected: true, has_sessions: true, statusline: "none", cache_ttl_effective: "5m", cache_ttl_default: "5m" },
   ],
 };
 

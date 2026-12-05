@@ -5,7 +5,10 @@
 //! - **A fila é do daemon.** Uma mensagem enviada com a tarefa rodando entra em `Task.queue` (campo do
 //!   usuário, gravado só por `Store::update_task`) e sai no fim de um turno que acabou **bem**, uma por turno,
 //!   na ordem ([`Manager::deliver_queued`], chamado pelo `Runner`). Turno que falha ou é cancelado
-//!   segura a fila: o usuário decide (enviar outra mensagem, que destrava, ou tirar da fila).
+//!   segura a fila: o usuário decide (enviar outra mensagem, que destrava, ou tirar da fila). Na sessão viva do
+//!   Claude Code (ADR 0028) a mensagem vai pelo stdin do mesmo processo; e, com um comando em segundo plano vivo
+//!   depois de um `result` que acabou bem, já vai dentro do turno em andamento (`Runner::pull_queue`), sem
+//!   somar em `turns`.
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
 //! - **Anexos** ficam em `<dados>/attachments/<tarefa>/`, até [`MAX_ATTACHMENT_BYTES`]: imagens, PDF e
 //!   texto (código, logs, dados: qualquer UTF-8 sem byte nulo). O nome é `<32 hex>-<nome do cliente limpo>`
@@ -329,8 +332,18 @@ impl Manager {
             ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into())
         })?;
         if let Some(autonomy) = options.autonomy {
+            // Perguntar só vale onde alguém responde: na tarefa do usuário sem pai (ADR 0028).
+            if autonomy == Autonomy::Ask {
+                if task.parent_id.is_some() || task.terminal.is_some() {
+                    return Err(ManagerError::Invalid(
+                        "só a tarefa do usuário pergunta antes das ferramentas: uma subtarefa ou delegada de um terminal vai até edit".into(),
+                    ));
+                }
+                self.ask_available(task.spec.agent)?;
+            }
+            // Na comparação com o pai, `ask` conta como `edit`.
             if let Some(parent) = task.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten())
-                && autonomy > parent.spec.autonomy
+                && autonomy.unattended() > parent.spec.autonomy.unattended()
             {
                 return Err(ManagerError::Invalid(
                     "a autonomia de uma subtarefa não passa da de quem a delegou".into(),
@@ -390,6 +403,37 @@ impl Manager {
         Ok(self.start(task, program, turn, seq, start)?)
     }
 
+    /// A CLI da sessão viva abriu um turno sozinha (um comando em segundo plano acabou) com a tarefa sem turno
+    /// (ADR 0028): abre um turno da tarefa para ele, por `Store::start_turn` como todo turno, que só lê o que ela
+    /// escreve. `Busy`: um turno do daemon está abrindo e é ele quem lê.
+    pub(super) fn open_cli_turn(&self, id: Uuid) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let mut task = self.get_task(id)?;
+        if !task.status.is_idle() || self.engaged(id) {
+            return Err(ManagerError::Busy(id));
+        }
+        let session = task.session_id.clone().ok_or_else(|| ManagerError::Invalid("a tarefa não registrou sessão".into()))?;
+        let program = self.program_for(task.spec.agent)?;
+        task.status = TaskStatus::Queued;
+        task.finished_at = None;
+        task.exit_code = None;
+        task.summary = None;
+        task.interrupted = false;
+        task.turns += 1;
+        let seq = self.inner.store.last_seq(id)?;
+        let turn = Turn {
+            prompt: String::new(),
+            resume: Some(session),
+            orchestration: None,
+            budget_usd: None,
+            attachments: Vec::new(),
+            deliveries: Vec::new(),
+            code_mode: false,
+            subtask: false,
+        };
+        Ok(self.start_runner(task, program, turn, seq, TurnStart::default(), true)?)
+    }
+
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
     /// [`Manager::send_message_with`]); rodando, entra na fila e sai no fim do turno.
     pub fn queue_message(&self, id: Uuid, text: String, attachments: Vec<Attachment>) -> Result<Task> {
@@ -417,6 +461,32 @@ impl Manager {
         }
         self.publish(BusMessage::TaskUpdated(task.clone()));
         Ok(task)
+    }
+
+    /// A primeira mensagem da fila, se `fits` a aceita, entregue por `send` e só então tirada da fila: se `send`
+    /// falha, ela continua lá. Sob `claims`, como quem mexe na fila. Na sessão viva, `send` escreve no processo.
+    pub(super) fn send_first_queued(
+        &self,
+        id: Uuid,
+        fits: impl Fn(&QueuedMessage) -> bool,
+        send: impl FnOnce(&QueuedMessage) -> bool,
+    ) -> Option<QueuedMessage> {
+        let _claim = self.inner.claims.lock(id);
+        let first = self.get_task(id).ok()?.queue.first().filter(|q| fits(q))?.clone();
+        if !send(&first) {
+            tracing::warn!(task = %id, "a mensagem da fila não foi entregue e continua na fila");
+            return None;
+        }
+        match self.inner.store.update_task(id, |task| {
+            let before = task.queue.len();
+            task.queue.retain(|q| q.id != first.id);
+            task.queue.len() != before
+        }) {
+            Ok(Some((task, true))) => self.publish(BusMessage::TaskUpdated(task)),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(task = %id, "não deu para tirar a mensagem da fila: {e:#}"),
+        }
+        Some(first)
     }
 
     /// Tira uma mensagem da fila (ela não é enviada).
@@ -531,6 +601,28 @@ mod tests {
             let after = mgr.get_task(task.id).unwrap();
             assert_eq!((after.turns, after.queue.len()), if sent { (2, 0) } else { (1, 1) }, "{status:?}");
         }
+    }
+
+    #[test]
+    fn mensagem_da_fila_so_sai_depois_de_entregue() {
+        use crate::store::Store;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": "2026-12-05T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+            "queue": [{ "id": Uuid::new_v4(), "text": "segue", "created_at": "2026-12-05T10:00:00Z" }],
+        }))
+        .unwrap();
+        mgr.inner.store.save_task(&task).unwrap();
+        // O processo fechou: a escrita falha e a mensagem continua na fila.
+        assert!(mgr.send_first_queued(task.id, |_| true, |_| false).is_none());
+        assert_eq!(mgr.get_task(task.id).unwrap().queue.len(), 1);
+        // A que não cabe no processo (pede outra invocação) nem é tentada.
+        assert!(mgr.send_first_queued(task.id, |_| false, |_| panic!("não devia escrever")).is_none());
+        let sent = mgr.send_first_queued(task.id, |_| true, |q| q.text == "segue").unwrap();
+        assert_eq!(sent.text, "segue");
+        assert!(mgr.get_task(task.id).unwrap().queue.is_empty());
     }
 
     #[test]

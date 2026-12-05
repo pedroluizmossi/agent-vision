@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { HourglassIcon, PlayIcon } from "lucide-react";
+import { HourglassIcon, PlayIcon, ShieldQuestionIcon } from "lucide-react";
 import { api, type Task } from "@/api";
 import type { WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
@@ -16,18 +16,35 @@ const WAIT_TEXT: Record<WaitReasonKind, (task: Task, t: TFunction) => string | n
   slot: (_, t) => t("wait.slot"),
   paused: (_, t) => t("wait.paused"),
   subtask: (_, t) => t("wait.subtask"),
+  background: (_, t) => t("wait.background"),
+  permission: (_, t) => t("wait.permission"),
 };
 
-/** Por que a tarefa na fila ainda não começou: horário, tarefa anterior ou vaga no projeto. */
+/** Esperas de uma tarefa rodando: o segundo plano (a CLI trabalha) e a aprovação de uma ferramenta (o usuário). */
+const RUNNING_WAITS: ReadonlySet<WaitReasonKind> = new Set(["background", "permission"]);
+
+/** Por que a tarefa na fila ainda não começou (horário, tarefa anterior, vaga no projeto) ou, rodando, por que ainda
+ * não terminou: um comando em segundo plano segue vivo, ou o agent espera o usuário aprovar uma ferramenta. */
 export function waitText(task: Task, t: TFunction): string | null {
-  if (task.status !== "queued" || !task.waiting) return null;
+  const waits = task.status === "queued" || (task.status === "running" && task.waiting != null && RUNNING_WAITS.has(task.waiting));
+  if (!waits || !task.waiting) return null;
   return WAIT_TEXT[task.waiting]?.(task, t) ?? null;
 }
+
+/** A tarefa está parada esperando o usuário responder um pedido de permissão (ADR 0028). */
+export const waitsForYou = (task: Pick<Task, "status" | "waiting">) => task.status === "running" && task.waiting === "permission";
 
 export function WaitReason({ task, className }: { task: Task; className?: string }) {
   const { t } = useTranslation();
   const text = waitText(task, t);
   if (!text) return null;
+  if (waitsForYou(task)) {
+    return (
+      <span role="status" className={cx("text-waiting inline-flex items-center gap-1 text-xs font-medium", className)}>
+        <ShieldQuestionIcon aria-hidden className="size-3" /> {text}
+      </span>
+    );
+  }
   return (
     <span className={cx("text-queued inline-flex items-center gap-1 text-xs", className)}>
       <HourglassIcon aria-hidden className="size-3" /> {text}
@@ -39,7 +56,8 @@ export function WaitReason({ task, className }: { task: Task; className?: string
 export function StartNowButton({ task }: { task: Task }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
-  if (!waitText(task, t)) return null;
+  // Só a fila pode ser furada; o segundo plano é trabalho da CLI.
+  if (task.status !== "queued" || !waitText(task, t)) return null;
   const start = async () => {
     setBusy(true);
     try {

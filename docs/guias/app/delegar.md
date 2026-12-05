@@ -60,6 +60,9 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - O agent e a autonomia padrão vêm de **Configurações → Tarefas** (**Agent padrão**, **Autonomia
   padrão**). Autonomia total só pode ser escolhida por tarefa. Os níveis estão em
   [Autonomia](../../referencia/autonomia.md).
+- **Perguntar** (o Claude Code pede sua aprovação na conversa, ver
+  [Aprovar ferramentas](tarefa.md#aprovar-ferramentas)) fica desabilitado, com o motivo escrito embaixo, para outro
+  agent, numa tarefa agendada ou repetida, numa comparação com outro agent ou com a sessão viva desligada no daemon.
 - **Configurações → Tarefas → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
   preenchido para cada CLI; vazio usa o padrão da própria CLI.
 - Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia e

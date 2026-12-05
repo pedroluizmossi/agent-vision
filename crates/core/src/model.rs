@@ -54,7 +54,9 @@ impl std::str::FromStr for AgentKind {
 }
 
 /// Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
-/// A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+/// A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou. `Ask` fica entre
+/// `Edit` e `Full`: com a aprovação do usuário roda qualquer coisa, mas nada sem ela. Onde a regra é outra, use
+/// [`Autonomy::unattended`] (comparação com o pai) ou [`Autonomy::reach`] (teto por projeto).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
@@ -64,8 +66,24 @@ pub enum Autonomy {
     /// Pode editar arquivos dentro do diretório de trabalho.
     #[default]
     Edit,
+    /// Pergunta ao usuário antes de cada ferramenta que a CLI não libera sozinha (ADR 0028). Só no Claude Code, com
+    /// a sessão viva, e só em tarefa do usuário sem pai: subtarefas, revisões, agendadas e repetições não recebem.
+    Ask,
     /// Sem sandbox nem aprovações. Use com cuidado.
     Full,
+}
+
+impl Autonomy {
+    /// O nível sem ninguém para aprovar: `ask` vira `edit`. É o que vale na comparação com o pai (a subtarefa de
+    /// uma tarefa `ask` vai até `edit`) e o que uma subtarefa recebe no lugar de `ask` (ADR 0028).
+    pub fn unattended(self) -> Self {
+        if self == Autonomy::Ask { Autonomy::Edit } else { self }
+    }
+
+    /// O alcance com tudo aprovado: `ask` conta como `full`. É o que vale no teto por projeto (ADR 0020).
+    pub fn reach(self) -> Self {
+        if self == Autonomy::Ask { Autonomy::Full } else { self }
+    }
 }
 
 impl std::str::FromStr for Autonomy {
@@ -75,8 +93,9 @@ impl std::str::FromStr for Autonomy {
         match s.to_ascii_lowercase().replace('-', "_").as_str() {
             "read_only" | "readonly" | "ro" => Ok(Autonomy::ReadOnly),
             "edit" => Ok(Autonomy::Edit),
+            "ask" => Ok(Autonomy::Ask),
             "full" => Ok(Autonomy::Full),
-            other => Err(format!("autonomia desconhecida: {other} (use read-only, edit ou full)")),
+            other => Err(format!("autonomia desconhecida: {other} (use read-only, edit, ask ou full)")),
         }
     }
 }
@@ -1043,6 +1062,54 @@ pub enum EventKind {
     Terminal {
         open: bool,
     },
+    /// A CLI abriu um turno sozinha, sem mensagem (ADR 0028): um comando em segundo plano acabou e ela voltou
+    /// a falar. Vai no lugar do `UserMessage`.
+    CliTurn {
+        /// O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        summary: Option<String>,
+    },
+    /// Aviso do daemon sobre o processo da sessão viva (ADR 0028): o turno rodou no modo por turno, ou um
+    /// comando em segundo plano foi encerrado.
+    Notice {
+        text: String,
+    },
+    /// A CLI pediu permissão para rodar uma ferramenta (tarefa `ask`, ADR 0028). A tarefa fica `running` com
+    /// `waiting = permission` até o [`EventKind::PermissionDecision`] do mesmo `request_id`, que sempre vem.
+    PermissionRequest {
+        /// O id do pedido: é o que `POST /api/tasks/{id}/permissions/{request_id}` responde.
+        request_id: String,
+        tool: String,
+        #[ts(type = "unknown")]
+        input: serde_json::Value,
+        /// O que dá para liberar junto, só nesta sessão do processo. A resposta escolhe uma pelo índice.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<PermissionSuggestion>>")]
+        suggestions: Vec<PermissionSuggestion>,
+        /// A chamada da ferramenta no log (`ToolCall.id`), quando a CLI informa.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tool_use_id: Option<String>,
+        /// O que a ferramenta vai fazer, nas palavras da CLI.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        description: Option<String>,
+    },
+    /// O fim de um [`EventKind::PermissionRequest`].
+    PermissionDecision {
+        request_id: String,
+        allow: bool,
+        by: PermissionBy,
+        /// O motivo que foi ao modelo, numa negação.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        message: Option<String>,
+        /// O índice da sugestão liberada junto (só na sessão), numa permissão.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        suggestion: Option<u32>,
+    },
     SessionStarted {
         session_id: String,
         #[serde(default)]
@@ -1132,6 +1199,64 @@ pub enum EventKind {
         thinking: bool,
         text: String,
     },
+}
+
+/// Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionBy {
+    /// O usuário respondeu (`POST /api/tasks/{id}/permissions/{request_id}`).
+    User,
+    /// Ninguém respondeu em `AV_PERMISSION_TIMEOUT_SECS`: negado.
+    Timeout,
+    /// A CLI desistiu do pedido (`control_cancel_request`): o turno foi interrompido ou um hook do usuário
+    /// respondeu antes. Nada foi respondido à CLI.
+    Cancelled,
+    /// O processo caiu ou fechou com o pedido aberto.
+    Shutdown,
+}
+
+/// Uma permissão que pode ser liberada junto com a ferramenta, sempre só na sessão do processo vivo: nunca grava
+/// `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PermissionSuggestion {
+    /// Regras como `Bash(npm test)`, aplicadas sem perguntar daí em diante.
+    AddRules { rules: Vec<ToolRule>, behavior: RuleBehavior },
+    /// Troca o modo de permissão da sessão (`accept_edits`: aceitar edições).
+    SetMode { mode: SuggestedMode },
+    /// Libera pastas fora da de trabalho.
+    AddDirectories { directories: Vec<String> },
+}
+
+/// Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ToolRule {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub content: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum RuleBehavior {
+    Allow,
+    Deny,
+    Ask,
+}
+
+/// Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestedMode {
+    Default,
+    AcceptEdits,
 }
 
 /// Por que um turno parou antes de acabar.
@@ -1798,6 +1923,12 @@ pub enum WaitReason {
     Paused,
     /// Subtarefa esperando vaga na árvore, ou tarefa de terminal no projeto (`AV_MAX_SUBTASKS`).
     Subtask,
+    /// Rodando: o turno da CLI acabou, mas um comando em segundo plano que ela abriu continua vivo, e o
+    /// trabalho só assenta quando ele acabar (sessão viva do Claude Code, ADR 0028).
+    Background,
+    /// Rodando: a CLI espera o usuário aprovar ou negar uma ferramenta (tarefa `ask`, ADR 0028). O tempo máximo do
+    /// turno (`timeout_secs`) não corre enquanto isso.
+    Permission,
 }
 
 /// Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).
@@ -2069,6 +2200,60 @@ pub struct ClaudeAccount {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limits_at: Option<DateTime<Utc>>,
+    /// O prazo do cache de prompt escolhido para a conta (`PUT /api/accounts/claude/{account}/cache-ttl`); sem ele,
+    /// o daemon não mexe e vale o padrão do Claude Code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cache_ttl: Option<CacheTtl>,
+    /// O prazo em vigor: o escolhido ou, sem escolha, o padrão do Claude Code: 1 h numa assinatura (reconhecida
+    /// pelos limites do plano que a conta já registrou), 5 min senão (chave de API). É o que o app usa para avisar
+    /// que trocar de modelo relê a conversa sem cache.
+    pub cache_ttl_effective: CacheTtl,
+    /// O que o Claude Code usaria sem escolha, haja escolha ou não: 1 h numa assinatura, 5 min senão. É o rótulo da
+    /// opção "padrão do Claude Code" nas Configurações.
+    pub cache_ttl_default: CacheTtl,
+}
+
+/// Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
+/// `CLAUDE_CODE_PROMPT_CACHE_TTL`. A gravação de uma hora custa mais que a de cinco minutos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub enum CacheTtl {
+    #[serde(rename = "5m")]
+    FiveMinutes,
+    #[serde(rename = "1h")]
+    OneHour,
+}
+
+impl CacheTtl {
+    /// O valor que a CLI aceita (`5m` ou `1h`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CacheTtl::FiveMinutes => "5m",
+            CacheTtl::OneHour => "1h",
+        }
+    }
+}
+
+/// O que `POST /api/tasks/{id}/warm` fez: abrir a sessão viva antes da primeira mensagem (ADR 0028).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum WarmOutcome {
+    /// O processo abriu e espera a mensagem, ocioso.
+    Opened,
+    /// Já havia um processo vivo da tarefa.
+    AlreadyOpen,
+    /// O teto de sessões vivas está cheio: aquecer não despeja ninguém.
+    NoSlot,
+    /// A tarefa tem um turno em andamento (ou a worktree sendo mesclada).
+    Busy,
+    /// Não há o que retomar: sem sessão da CLI, ou com a worktree encerrada.
+    NoSession,
+    /// Não é do Claude Code, ou a sessão viva está desligada (`AV_LIVE_SESSIONS=0`).
+    Unsupported,
+    /// A CLI não abriu ou recusou o `initialize` (o motivo vai para o log do daemon).
+    Failed,
 }
 
 #[cfg(test)]

@@ -121,6 +121,8 @@ impl Manager {
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
+        // Duas CLIs na mesma sessão, nunca: o processo vivo da tarefa (ADR 0028) fecha antes do PTY abrir.
+        self.close_live(id, super::live::Close::Terminal);
         let Some(session) = task.session_id.clone() else { return Ok(None) };
         if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
             return Ok(None);

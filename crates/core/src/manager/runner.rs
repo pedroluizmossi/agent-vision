@@ -1,20 +1,23 @@
 //! Execução de um turno de uma tarefa ([`Runner`]).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use chrono::Utc;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::adapters::{self, ParseState, Turn};
+use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcile};
+use crate::adapters::claude;
+use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason};
+use crate::model::{Autonomy, BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
 
 use super::Manager;
+use super::live::{self, Close, LiveHandle, Out, Reserve};
 use crate::store::deliveries::TurnStart;
 use crate::store::off_runtime;
 
@@ -45,6 +48,12 @@ struct Runner {
     work_done: bool,
     /// O turno leva entregas e a CLI ainda não escreveu nada.
     unconfirmed: bool,
+    /// O turno foi aberto pela CLI da sessão viva, sem mensagem (`Manager::open_cli_turn`): não espera nada, só lê.
+    cli_turn: bool,
+    /// O turno rodou num processo vivo: o token do MCP é do processo e não cai com o turno.
+    keeps_token: bool,
+    /// O prazo do cache de prompt da conta (ADR 0028), lido no começo do turno: vai no ambiente de toda invocação.
+    cache_ttl: Option<crate::model::CacheTtl>,
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -52,10 +61,11 @@ const EVENT_BATCH: usize = 64;
 
 /// Maior linha que o `Runner` guarda da saída de uma CLI. O que passa disso é lido e descartado, sem
 /// ficar na memória; nenhum evento legítimo chega perto (uma imagem em base64 fica em poucos MB).
-const MAX_LINE_BYTES: usize = 32 << 20;
+pub(super) const MAX_LINE_BYTES: usize = 32 << 20;
 
-/// Prazo entre o `SIGTERM` e o `SIGKILL` ao encerrar a CLI.
-const TERMINATE_GRACE: Duration = Duration::from_secs(5);
+/// Prazo entre o `SIGTERM` e o `SIGKILL` ao encerrar a CLI. Na sessão viva, também o prazo do `result` depois do
+/// `interrupt` e o da saída depois do `end_session`.
+pub(super) const TERMINATE_GRACE: Duration = Duration::from_secs(5);
 
 /// Espera o barramento dizer que a tarefa `id` mudou (ou sumiu). Os eventos das outras tarefas passam
 /// direto: quem espera não relê o banco a cada linha que um agent qualquer escreve.
@@ -93,8 +103,147 @@ async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
     .await
 }
 
+/// Linha acima de [`MAX_LINE_BYTES`], descartada.
+fn too_long(bytes: usize) -> EventKind {
+    EventKind::Raw { line: format!("linha de {bytes} bytes descartada (o limite é {MAX_LINE_BYTES})") }
+}
+
+/// O fim de um turno que passou de `timeout_secs`.
+fn timed_out(secs: u32) -> (TaskStatus, Option<i32>, Option<String>) {
+    let span = if secs.is_multiple_of(60) { format!("{} min", secs / 60) } else { format!("{secs} s") };
+    (TaskStatus::Failed, None, Some(format!("{} {span} atingido; a CLI foi encerrada", crate::model::TIMEOUT_MARK)))
+}
+
+/// Como o turno rodou na sessão viva.
+enum Live {
+    Done(anyhow::Result<(TaskStatus, Option<i32>, Option<String>)>),
+    /// Roda no modo por turno, com o aviso para o log quando o usuário precisa saber por quê.
+    PerTurn(Option<String>),
+}
+
+/// Por que o daemon pede o fim de um turno na sessão viva.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Cancel,
+    Timeout,
+    /// O segundo plano passou de `Limits.live_background_secs`.
+    Background,
+}
+
+/// O que o `Runner` acompanha de um turno na sessão viva.
+#[derive(Default)]
+struct LiveTurn {
+    /// `uuid` da última mensagem escrita: o `command_lifecycle` e o eco dela confirmam a entrega.
+    mine: Option<String>,
+    /// A mensagem foi escrita e o turno dela ainda não começou.
+    awaiting: bool,
+    /// Chegou o `command_lifecycle` `started` da mensagem: o próximo `system/init` é dela.
+    started: bool,
+    /// Esta CLI manda `command_lifecycle`; sem ele, o `init` depois da mensagem é o dela.
+    lifecycle: bool,
+    /// Entre o começo de um turno da CLI e o `result` dele.
+    in_turn: bool,
+    /// Um turno que a CLI abriu sozinha, cujo `system/init` este turno ainda não leu (o turno da tarefa foi aberto
+    /// para ele): a CLI já trabalha.
+    cli_open: bool,
+    /// O último `result` disse que a CLI tem mensagem na fila: outro turno vem sem o daemon escrever.
+    more_queued: bool,
+    /// Os comandos em segundo plano vivos, pelo último `background_tasks_changed`.
+    background: Vec<session::BackgroundTask>,
+    /// O aviso da última tarefa em segundo plano que acabou: a origem do turno que a CLI abre.
+    note: Option<String>,
+    /// `is_error` e a parada do último `result`.
+    last: Option<(bool, Option<crate::model::StopReason>)>,
+    /// O fim que o daemon pediu, e até quando ele espera a CLI.
+    ending: Option<(Ending, tokio::time::Instant)>,
+    /// O `result` que chegou depois do pedido de fim.
+    after_end: Option<(bool, Option<crate::model::StopReason>)>,
+    /// Até quando a tarefa espera o segundo plano.
+    bg_deadline: Option<tokio::time::Instant>,
+    /// O processo saiu no meio, com o motivo.
+    exited: Option<String>,
+    /// Os pedidos de permissão abertos (tarefa `ask`): a tarefa espera o usuário, e o tempo máximo não corre.
+    asking: Vec<String>,
+    /// Desde quando a tarefa espera uma aprovação.
+    asked_at: Option<tokio::time::Instant>,
+    /// O tempo esperando aprovações que ainda não foi devolvido ao prazo do turno.
+    credit: Duration,
+}
+
+/// O que um evento muda nos pedidos de permissão do turno.
+enum Asking {
+    Opened(String),
+    Closed(String),
+}
+
+impl Asking {
+    fn of(ev: &EventKind) -> Option<Self> {
+        match ev {
+            EventKind::PermissionRequest { request_id, .. } => Some(Asking::Opened(request_id.clone())),
+            EventKind::PermissionDecision { request_id, .. } => Some(Asking::Closed(request_id.clone())),
+            _ => None,
+        }
+    }
+}
+
+impl LiveTurn {
+    /// O turno que começa: o aberto pela CLI já está em andamento, mesmo antes de o `system/init` guardado ser lido.
+    fn new(cli_turn: bool) -> Self {
+        Self { cli_open: cli_turn, ..Self::default() }
+    }
+
+    /// A CLI está num turno, ou vai entrar no da mensagem que escrevemos: cancelar manda `interrupt`.
+    fn busy(&self) -> bool {
+        self.in_turn || self.awaiting || self.cli_open
+    }
+
+    /// A nossa mensagem foi atendida. `true` se ela ainda esperava.
+    fn answer(&mut self) -> bool {
+        self.started = false;
+        std::mem::take(&mut self.awaiting)
+    }
+
+    /// Só o segundo plano roda: a CLI fechou o turno e não há mensagem nossa esperando.
+    fn waits_background(&self) -> bool {
+        self.ending.is_none() && !self.busy() && !self.background.is_empty()
+    }
+}
+
 impl Manager {
-    pub(super) fn start(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart) -> anyhow::Result<Task> {
+    /// O comando da CLI de uma tarefa, no modo por turno e na sessão viva: argumentos e ambiente da invocação, a
+    /// marca [`adapters::TASK_ENV`], a pasta, as três saídas em pipe e a conta da tarefa. Abra com
+    /// `process::spawn_agent`.
+    pub(super) fn agent_command(&self, spec: &TaskSpec, inv: &Invocation) -> Command {
+        let mut cmd = Command::new(&inv.program);
+        cmd.args(&inv.args)
+            .envs(inv.env.iter().map(|(k, v)| (k, v)))
+            .env(adapters::TASK_ENV, "1")
+            .current_dir(&spec.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT");
+        // A conta da tarefa: a CLI lê login e histórico da pasta dela.
+        if let Some(home) = spec.account.as_deref().and_then(|a| self.claude_home_for(a)) {
+            for (name, value) in adapters::of(spec.agent).account_env(&home) {
+                match value {
+                    Some(value) => cmd.env(name, value),
+                    None => cmd.env_remove(name),
+                };
+            }
+        }
+        cmd
+    }
+
+    pub(super) fn start(&self, task: Task, program: PathBuf, turn: Turn, seq: u64, start: TurnStart) -> anyhow::Result<Task> {
+        self.start_runner(task, program, turn, seq, start, false)
+    }
+
+    /// [`Manager::start`]; com `cli_turn`, o turno é um que a CLI da sessão viva já abriu sozinha.
+    pub(super) fn start_runner(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart, cli_turn: bool) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.subtask = Self::reports_to_parent(&task);
         turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
@@ -125,6 +274,9 @@ impl Manager {
             gated: start.gated,
             work_done: false,
             unconfirmed: !start.deliveries.is_empty(),
+            cli_turn,
+            keeps_token: false,
+            cache_ttl: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -160,8 +312,10 @@ impl Runner {
     async fn run(mut self, program: PathBuf, cancel: oneshot::Receiver<()>) {
         self.turn(program, cancel).await;
         // Qualquer que seja o fim do turno (concluído, cancelado, desligamento), a CLI não está mais
-        // aberta e o token do MCP desta tarefa deixa de valer.
-        if let Some(o) = &self.turn.orchestration {
+        // aberta e o token do MCP desta tarefa deixa de valer. Na sessão viva, o token cai com o processo.
+        if let Some(o) = &self.turn.orchestration
+            && !self.keeps_token
+        {
             self.mgr.drop_task_token(self.task.id, &o.token);
         }
         if self.mgr.stopping() || !self.task.status.is_idle() {
@@ -171,6 +325,34 @@ impl Runner {
     }
 
     async fn turn(&mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
+        let id = self.task.id;
+        // O turno que a CLI da sessão viva abriu sozinha já está rodando: não espera nada.
+        let _permit = if self.cli_turn {
+            None
+        } else {
+            match self.wait_turn(&mut cancel).await {
+                Some(permit) => permit,
+                None => return,
+            }
+        };
+        self.task.failure = None;
+        if let Err(error) = self.mgr.begin_work(id) {
+            tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
+        }
+        self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
+        let outcome = self.execute(program, &mut cancel).await;
+        self.mgr.inner.children.lock().unwrap().remove(&id);
+        if let Some(o) = &self.turn.orchestration
+            && !self.keeps_token
+        {
+            self.mgr.drop_task_token(id, &o.token);
+        }
+        self.after_execute(outcome).await;
+    }
+
+    /// As esperas antes de abrir a CLI, na ordem do `//!` de `manager/mod.rs`. `None`: a tarefa terminou sem abrir
+    /// (cancelada ou com falha numa delas); senão, a vaga do projeto, se ela ocupa uma.
+    async fn wait_turn(&mut self, cancel: &mut oneshot::Receiver<()>) -> Option<Option<tokio::sync::OwnedSemaphorePermit>> {
         let id = self.task.id;
         // Agendada: espera o horário (relendo o relógio a cada minuto, por causa de suspensões).
         if let Some(at) = self.task.spec.start_at.filter(|at| *at > Utc::now()) {
@@ -183,9 +365,9 @@ impl Runner {
                 tokio::select! {
                     _ = tokio::time::sleep(left.min(Duration::from_secs(60))) => {}
                     _ = self.mgr.inner.force_wake.notified() => {}
-                    _ = &mut cancel => {
+                    _ = &mut *cancel => {
                         self.end_waiting(TaskStatus::Cancelled, Some("cancelada antes do horário agendado".into()));
-                        return;
+                        return None;
                     }
                 }
             }
@@ -201,10 +383,10 @@ impl Runner {
             self.set_waiting(Some(WaitReason::Dependency));
         }
         if let Some(dep) = after
-            && let Err(reason) = self.wait_dependency(dep, &mut cancel).await
+            && let Err(reason) = self.wait_dependency(dep, cancel).await
         {
             self.end_waiting(TaskStatus::Cancelled, Some(reason));
-            return;
+            return None;
         }
         loop {
             match off_runtime(|| self.mgr.work_dependencies_ready(id)) {
@@ -215,14 +397,14 @@ impl Runner {
                 }
                 Err(error) => {
                     self.end_waiting(TaskStatus::Failed, Some(error.to_string()));
-                    return;
+                    return None;
                 }
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {}
-                _ = &mut cancel => {
+                _ = &mut *cancel => {
                     self.end_waiting(TaskStatus::Cancelled, None);
-                    return;
+                    return None;
                 }
             }
         }
@@ -237,9 +419,9 @@ impl Runner {
                     _ = projects_changed(&mut bus) => {}
                     _ = self.mgr.inner.force_wake.notified() => {}
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
-                    _ = &mut cancel => {
+                    _ = &mut *cancel => {
                         self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto o projeto estava pausado".into()));
-                        return;
+                        return None;
                     }
                 }
                 if self.forced() || !off_runtime(|| self.mgr.paused_for(&self.task)) {
@@ -263,20 +445,24 @@ impl Runner {
                     if self.forced() {
                         break;
                     }
+                    // O cancelamento vem antes da vaga: parar uma árvore cancela a que roda e as da fila juntas, e a
+                    // vaga que a primeira solta não pode abrir a que já foi cancelada (o `select!` sem ordem escolhia
+                    // ao acaso quando as duas chegavam juntas).
                     tokio::select! {
-                        _ = ticket.acquire(limit) => break,
-                        _ = &mut forced => {}
-                        _ = &mut cancel => {
+                        biased;
+                        _ = &mut *cancel => {
                             drop(ticket);
                             self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila de subtarefas".into()));
-                            return;
+                            return None;
                         }
+                        _ = ticket.acquire(limit) => break,
+                        _ = &mut forced => {}
                     }
                 }
             }
             // Desligando: quem parou soltou a vaga, mas nada novo abre. Continua na fila para a próxima subida.
             if self.mgr.stopping() {
-                return;
+                return None;
             }
             // Mandada começar já: roda fora da fila, sem vaga.
             if !self.forced() || ticket.try_acquire(limit) {
@@ -284,11 +470,17 @@ impl Runner {
             }
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
-        let _permit = match off_runtime(|| self.mgr.slot_for(&self.task)).filter(|_| !wake && !self.forced()) {
+        let permit = match off_runtime(|| self.mgr.slot_for(&self.task)).filter(|_| !wake && !self.forced()) {
             Some(slot) if slot.available_permits() == 0 => {
                 self.set_waiting(Some(WaitReason::Slot));
                 loop {
+                    // Como na fila de subtarefas: o cancelamento vem antes da vaga.
                     tokio::select! {
+                        biased;
+                        _ = &mut *cancel => {
+                            self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila".into()));
+                            return None;
+                        }
                         permit = slot.clone().acquire_owned() => break permit.ok(),
                         // Mandada começar já: roda fora da fila, sem vaga.
                         _ = self.mgr.inner.force_wake.notified() => {
@@ -296,37 +488,30 @@ impl Runner {
                                 break None;
                             }
                         }
-                        _ = &mut cancel => {
-                            self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila".into()));
-                            return;
-                        }
                     }
                 }
             }
             Some(slot) => tokio::select! {
-                permit = slot.acquire_owned() => permit.ok(),
-                _ = &mut cancel => {
+                biased;
+                _ = &mut *cancel => {
                     self.end_waiting(TaskStatus::Cancelled, Some("cancelada enquanto esperava na fila".into()));
-                    return;
+                    return None;
                 }
+                permit = slot.acquire_owned() => permit.ok(),
             },
             None => None,
         };
         self.mgr.inner.forced.lock().unwrap().remove(&id);
         if let Err((status, reason)) = self.open_subtask().await {
             self.end_waiting(status, Some(reason));
-            return;
+            return None;
         }
-        self.task.failure = None;
-        if let Err(error) = self.mgr.begin_work(id) {
-            tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
-        }
-        self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
-        let outcome = self.execute(program, &mut cancel).await;
-        self.mgr.inner.children.lock().unwrap().remove(&id);
-        if let Some(o) = &self.turn.orchestration {
-            self.mgr.drop_task_token(id, &o.token);
-        }
+        Some(permit)
+    }
+
+    /// O fim do turno, depois da CLI: grava o uso, o estado e o que vem depois.
+    async fn after_execute(&mut self, outcome: anyhow::Result<(TaskStatus, Option<i32>, Option<String>)>) {
+        let id = self.task.id;
         // O daemon está desligando e matou a CLI: a tarefa fica `running` no banco, e a próxima
         // subida a marca como interrompida (em vez de falha comum, revisão ou nova tentativa).
         if self.mgr.stopping() {
@@ -471,31 +656,10 @@ impl Runner {
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
+        self.cache_ttl = off_runtime(|| self.mgr.cache_ttl_for(&spec));
         if let Some(session) = self.turn.resume.clone() {
             let home = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a));
             self.turn.code_mode = off_runtime(|| self.mgr.session_code_mode(spec.agent, &session, home.as_deref()));
-        }
-        let inv = adapters::build_invocation(&spec, program, &self.turn);
-        let mut cmd = Command::new(&inv.program);
-        cmd.args(&inv.args)
-            .envs(inv.env.iter().map(|(k, v)| (k, v)))
-            .env(adapters::TASK_ENV, "1")
-            .current_dir(&spec.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
-            .env_remove("CLAUDECODE")
-            .env_remove("CLAUDE_CODE_ENTRYPOINT");
-        // A conta da tarefa: a CLI lê login e histórico da pasta dela.
-        if let Some(home) = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a)) {
-            for (name, value) in adapters::of(spec.agent).account_env(&home) {
-                match value {
-                    Some(value) => cmd.env(name, value),
-                    None => cmd.env_remove(name),
-                };
-            }
         }
         // Sessão retomada sem marca: pergunta à CLI o que ela já acumulava, antes de abrir.
         if self.turn.resume.is_some()
@@ -509,10 +673,47 @@ impl Runner {
                 self.task.meter = Some(crate::model::SessionMeter { session, cost_usd, tokens });
             }
         }
-        self.emit(match self.turn.deliveries.clone() {
-            items if !items.is_empty() => EventKind::Delivery { items },
-            _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
-        });
+        // Sem turno preso, o processo vivo grava a saída atrasada com a numeração do banco: a deste turno segue dali.
+        if self.mgr.live_enabled(spec.agent)
+            && let Ok(last) = off_runtime(|| self.mgr.inner.store.last_seq(self.task.id))
+        {
+            self.seq = self.seq.max(last);
+        }
+        // O turno aberto pela CLI não tem mensagem: o `CliTurn` sai quando ela anuncia o começo.
+        if !self.cli_turn {
+            self.emit(match self.turn.deliveries.clone() {
+                items if !items.is_empty() => EventKind::Delivery { items },
+                _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
+            });
+        }
+        let mut notice = None;
+        if self.mgr.live_enabled(spec.agent) {
+            match self.live(&spec, &program, cancel).await {
+                Live::Done(outcome) => return outcome,
+                Live::PerTurn(text) => {
+                    notice = text;
+                    // O token do processo que não abriu (ou fechou para reabrir) já caiu: este turno leva outro.
+                    if let Some(o) = self.turn.orchestration.as_mut().filter(|o| !self.mgr.task_token_matches(self.task.id, &o.token)) {
+                        o.token = self.mgr.issue_task_token(self.task.id);
+                    }
+                }
+            }
+        }
+        // Uma tarefa `ask` no modo por turno não tem quem responda: a CLI nega o que não está liberado, sem travar.
+        if spec.autonomy == Autonomy::Ask {
+            let why = notice.take().unwrap_or_else(|| {
+                "a sessão viva do Claude Code não estava disponível (todas ocupadas ou desligada); este turno rodou no modo por turno".into()
+            });
+            notice = Some(format!(
+                "{why}. Sem ela ninguém aprova ferramentas: o que o Claude Code não libera sozinho fica negado neste turno"
+            ));
+        }
+        if let Some(text) = notice {
+            tracing::warn!(task = %self.task.id, "{text}");
+            self.emit(EventKind::Notice { text });
+        }
+        let inv = claude::with_cache_ttl(adapters::build_invocation(&spec, program, &self.turn), self.cache_ttl);
+        let mut cmd = self.mgr.agent_command(&spec, &inv);
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
         self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
@@ -529,9 +730,6 @@ impl Runner {
 
         let mut stdout = CappedLines::new(child.stdout.take().expect("stdout piped"), MAX_LINE_BYTES);
         let mut stderr = CappedLines::new(child.stderr.take().expect("stderr piped"), MAX_LINE_BYTES);
-        let too_long = |bytes: usize| EventKind::Raw {
-            line: format!("linha de {bytes} bytes descartada (o limite é {MAX_LINE_BYTES})"),
-        };
         let agent = self.task.spec.agent;
         let mut state = ParseState::default();
         let (mut out_open, mut err_open) = (true, true);
@@ -539,10 +737,6 @@ impl Runner {
         let limit = self.task.spec.timeout_secs;
         let deadline = tokio::time::sleep(Duration::from_secs(u64::from(limit.unwrap_or(0))));
         tokio::pin!(deadline);
-        let timed_out = |secs: u32| {
-            let span = if secs.is_multiple_of(60) { format!("{} min", secs / 60) } else { format!("{secs} s") };
-            Ok((TaskStatus::Failed, None, Some(format!("{} {span} atingido; a CLI foi encerrada", crate::model::TIMEOUT_MARK))))
-        };
 
         while out_open || err_open {
             tokio::select! {
@@ -552,7 +746,7 @@ impl Runner {
                 }
                 _ = &mut deadline, if limit.is_some() => {
                     terminate(&mut child).await;
-                    return timed_out(limit.unwrap_or_default());
+                    return Ok(timed_out(limit.unwrap_or_default()));
                 }
                 line = stdout.next_line(), if out_open => match line? {
                     Some(line) => {
@@ -629,7 +823,7 @@ impl Runner {
             }
             _ = &mut deadline, if limit.is_some() => {
                 terminate(&mut child).await;
-                return timed_out(limit.unwrap_or_default());
+                return Ok(timed_out(limit.unwrap_or_default()));
             }
             s = child.wait() => s?,
         };
@@ -643,6 +837,419 @@ impl Runner {
                 Some(format!("processo terminou com {status}")),
             ),
         })
+    }
+
+    /// O turno num processo vivo do Claude Code (ADR 0028). [`Live::PerTurn`]: este turno roda no modo por turno,
+    /// com o motivo quando o usuário precisa saber.
+    async fn live(&mut self, spec: &TaskSpec, program: &Path, cancel: &mut oneshot::Receiver<()>) -> Live {
+        let id = self.task.id;
+        let attached = if self.cli_turn {
+            // O processo que abriu o turno, sem conferir a invocação: a CLI já está no meio dele.
+            let handle = self.mgr.live_claim(id);
+            match handle {
+                Some((handle, claim)) => handle.attach().await.map(|rx| (handle, rx, claim)),
+                None => None,
+            }
+            .ok_or(None)
+        } else {
+            self.live_session(spec, program).await
+        };
+        let (handle, mut rx, claim) = match attached {
+            Ok(attached) => attached,
+            Err(_) if self.cli_turn => {
+                return Live::Done(Ok((TaskStatus::Failed, None, Some("a sessão viva fechou antes de o turno que ela abriu ser lido".into()))));
+            }
+            Err(notice) => return Live::PerTurn(notice),
+        };
+        self.keeps_token = true;
+        let outcome = self.live_turn(&handle, &mut rx, spec, program, cancel).await;
+        // O processo segue vivo para a próxima mensagem, com o que ele escreveu depois do fim e este turno não leu;
+        // se caiu ou foi encerrado, nada acontece.
+        handle.detach(rx, claim);
+        // Ocioso já, e não só quando o dono do processo tratar o `Detach`: quando a tarefa assentar, o processo dela
+        // pode sair pelo teto. O número impede que isto solte um turno seguinte.
+        self.mgr.live_release(id, handle.serial(), claim);
+        Live::Done(outcome)
+    }
+
+    /// O processo vivo da tarefa, preso a este turno: o que já está aberto, se a invocação dele serve (com os
+    /// controles que ela pede), ou um novo, com `--resume` quando a tarefa já tem sessão. `Err`: modo por turno.
+    async fn live_session(&mut self, spec: &TaskSpec, program: &Path) -> std::result::Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), Option<String>> {
+        let id = self.task.id;
+        if let Some((handle, claim)) = self.mgr.live_claim(id) {
+            let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
+            // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
+            if let Reconcile::Keep(controls) = session::reconcile(&handle.current(), &next)
+                && let Some(rx) = handle.attach().await
+            {
+                let mut kept = true;
+                for control in controls {
+                    match handle.control(control.clone(), live::CONTROL_TIMEOUT).await {
+                        Ok(()) => handle.applied(&control),
+                        Err(reason) => {
+                            tracing::info!(task = %id, "a sessão viva não aceitou {control:?} ({reason}); reabrindo");
+                            kept = false;
+                            break;
+                        }
+                    }
+                }
+                if kept {
+                    return Ok((handle, rx, claim));
+                }
+                handle.detach(rx, claim);
+            }
+            // Reabre: o processo fecha antes de outro abrir na mesma sessão (`--resume`).
+            if let Some(old) = self.mgr.live_retire(id, Some(handle.serial())) {
+                old.close(Close::Reopen);
+                old.closed().await;
+            }
+        }
+        // Um processo desta tarefa que ainda fecha (por ociosidade, por exemplo) sai antes de outro abrir na sessão.
+        self.mgr.live_wait_closing(id).await;
+        match self.mgr.live_reserve() {
+            Reserve::Open => {}
+            Reserve::Evict(old) => old.close(Close::Excess),
+            Reserve::Full => {
+                tracing::info!(task = %id, "todas as sessões vivas estão ocupadas; este turno roda no modo por turno");
+                return Err(None);
+            }
+        }
+        // O token do MCP vive com o processo: um novo na abertura.
+        if let Some(o) = &mut self.turn.orchestration {
+            o.token = self.mgr.issue_task_token(id);
+        }
+        let inv = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
+        let cmd = self.mgr.agent_command(spec, &inv);
+        self.mgr.live_open(id, cmd, inv).await.map_err(|reason| {
+            Some(format!("a sessão viva do Claude Code não abriu ({reason}); este turno rodou no modo por turno"))
+        })
+    }
+
+    /// Escreve a mensagem e lê até a CLI ficar quieta: um `result` sem mensagem na fila dela e sem comando em
+    /// segundo plano vivo. Os turnos que a CLI abre sozinha no meio (um comando em segundo plano acabou) fazem
+    /// parte deste; até o fim a tarefa fica `running`, com `WaitReason::Background` enquanto só o segundo plano
+    /// roda.
+    async fn live_turn(
+        &mut self,
+        handle: &LiveHandle,
+        rx: &mut mpsc::UnboundedReceiver<Out>,
+        spec: &TaskSpec,
+        program: &Path,
+        cancel: &mut oneshot::Receiver<()>,
+    ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
+        let id = self.task.id;
+        // Sem turno preso, o processo grava a saída atrasada com a numeração do banco.
+        if let Ok(last) = off_runtime(|| self.mgr.inner.store.last_seq(id)) {
+            self.seq = self.seq.max(last);
+        }
+        self.task.started_at = Some(Utc::now());
+        self.task.waiting = None;
+        self.set_status(TaskStatus::Running);
+        // O turno que a CLI abriu já está aberto, mesmo antes de o `system/init` guardado ser lido: cancelar interrompe.
+        let mut lt = LiveTurn::new(self.cli_turn);
+        if !self.cli_turn {
+            let uuid = Uuid::new_v4().to_string();
+            if !handle.write(session::turn_message(&self.turn, &uuid)) {
+                return Ok((TaskStatus::Failed, None, Some("a sessão viva fechou antes de receber a mensagem".into())));
+            }
+            lt.mine = Some(uuid);
+            lt.awaiting = true;
+        }
+        let mut bus = self.mgr.subscribe();
+        let limit = self.task.spec.timeout_secs;
+        let deadline = tokio::time::sleep(Duration::from_secs(u64::from(limit.unwrap_or(0))));
+        tokio::pin!(deadline);
+        let never = || tokio::time::Instant::now() + Duration::from_secs(365 * 24 * 3600);
+        loop {
+            let grace = lt.ending.map(|(_, at)| at);
+            let waits = lt.waits_background();
+            // O prazo do segundo plano só corta a espera: com a CLI no meio de um turno, ele espera o `result`.
+            let background = lt.bg_deadline.filter(|_| waits);
+            tokio::select! {
+                // Cancelar vale também com o daemon encerrando o segundo plano ou com o prazo estourado.
+                _ = &mut *cancel, if !matches!(lt.ending, Some((Ending::Cancel, _))) => {
+                    if self.end_live(handle, &mut lt, Ending::Cancel) { break }
+                }
+                // Esperando uma aprovação, o relógio para (o tempo volta ao prazo quando o último pedido acaba).
+                _ = &mut deadline, if limit.is_some() && lt.ending.is_none() && lt.asking.is_empty() => {
+                    if self.end_live(handle, &mut lt, Ending::Timeout) { break }
+                }
+                _ = tokio::time::sleep_until(grace.unwrap_or_else(never)), if grace.is_some() => {
+                    // Nem `result` nem o fim do segundo plano no prazo: a árvore, como no modo por turno.
+                    self.mgr.live_retire(id, Some(handle.serial()));
+                    handle.kill();
+                    // O que o dono do processo ainda decidiria se perde com ele: os pedidos abertos acabam aqui.
+                    for request_id in std::mem::take(&mut lt.asking) {
+                        self.emit(EventKind::PermissionDecision { request_id, allow: false, by: PermissionBy::Shutdown, message: None, suggestion: None });
+                    }
+                    break;
+                }
+                _ = tokio::time::sleep_until(background.unwrap_or_else(never)), if background.is_some() => {
+                    if self.end_live(handle, &mut lt, Ending::Background) { break }
+                }
+                _ = task_changed(&mut bus, id), if waits => self.pull_queue(handle, &mut lt, spec, program),
+                out = rx.recv() => {
+                    let Some(out) = out else {
+                        lt.exited.get_or_insert_with(|| "a sessão viva fechou".into());
+                        break;
+                    };
+                    // Sob carga a CLI manda várias linhas de uma vez: grava todas numa transação.
+                    self.batching = true;
+                    let mut done = self.live_out(out, &mut lt, handle, spec, program);
+                    let mut taken = 1;
+                    while !done && taken < EVENT_BATCH {
+                        let Ok(out) = rx.try_recv() else { break };
+                        done = self.live_out(out, &mut lt, handle, spec, program);
+                        taken += 1;
+                    }
+                    self.batching = false;
+                    self.flush_events();
+                    if done { break }
+                    // O tempo esperando aprovações não conta no prazo do turno.
+                    if !lt.credit.is_zero() {
+                        let at = deadline.deadline() + std::mem::take(&mut lt.credit);
+                        deadline.as_mut().reset(at);
+                    }
+                }
+            }
+        }
+        Ok(self.live_outcome(&lt, limit))
+    }
+
+    /// Uma saída do processo no turno. `true`: o turno acabou (a CLI ficou quieta, o fim pedido chegou ou o
+    /// processo saiu).
+    fn live_out(&mut self, out: Out, lt: &mut LiveTurn, handle: &LiveHandle, spec: &TaskSpec, program: &Path) -> bool {
+        let session::Line { events, frame } = match out {
+            Out::Line(line) => line,
+            Out::Stderr(line) => {
+                self.emit(adapters::of(self.task.spec.agent).parse_stderr(line));
+                return false;
+            }
+            Out::TooLong(bytes) => {
+                self.emit(too_long(bytes));
+                return false;
+            }
+            Out::Notice(text) => {
+                self.emit(EventKind::Notice { text });
+                return false;
+            }
+            Out::Event(event) => {
+                self.emit_asking(event, lt);
+                return false;
+            }
+            Out::Exited(reason) => {
+                lt.exited = Some(reason);
+                return true;
+            }
+        };
+        // O começo vem antes dos eventos da linha (o `CliTurn` antes do `SessionStarted` do `init`).
+        let mut answered = false;
+        match &frame {
+            Some(Frame::Lifecycle { uuid, state }) => {
+                lt.lifecycle = true;
+                if lt.mine.as_ref() == Some(uuid) {
+                    match state {
+                        Lifecycle::Queued => {}
+                        // A CLI recebeu e começou: as entregas que o turno leva chegaram (ADR 0022).
+                        Lifecycle::Started => {
+                            lt.started = true;
+                            self.confirm_deliveries();
+                        }
+                        // A mensagem foi atendida (ou interrompida), com ou sem um `system/init` próprio.
+                        Lifecycle::Completed | Lifecycle::Cancelled => {
+                            self.confirm_deliveries();
+                            answered = lt.answer();
+                        }
+                    }
+                }
+            }
+            Some(Frame::Replay { uuid }) if lt.mine.as_ref() == Some(uuid) => self.confirm_deliveries(),
+            Some(Frame::BackgroundTasks(list)) => {
+                lt.background = list.clone();
+                // Sem nada em segundo plano, o prazo recomeça na próxima espera.
+                if list.is_empty() {
+                    lt.bg_deadline = None;
+                }
+            }
+            Some(Frame::TaskNotification(note)) => lt.note = note.summary.clone(),
+            Some(Frame::TurnStarted { .. }) if !lt.in_turn => {
+                // É o da nossa mensagem só depois do `started` dela. A CLI fala sozinha quando nada nosso espera, ou
+                // depois do aviso de uma tarefa que acabou (o que a faz voltar); sem `command_lifecycle` (CLI antiga)
+                // e sem aviso, é o nosso.
+                let cli = lt.cli_open || (!lt.started && (!lt.awaiting || lt.note.is_some()));
+                lt.cli_open = false;
+                if cli {
+                    self.emit(EventKind::CliTurn { summary: lt.note.take() });
+                } else {
+                    lt.started = false;
+                }
+                lt.in_turn = true;
+                if self.task.waiting == Some(WaitReason::Background) {
+                    self.set_waiting(None);
+                }
+            }
+            _ => {}
+        }
+        for ev in events {
+            if let EventKind::Result { is_error, stop, .. } = &ev {
+                lt.last = Some((*is_error, *stop));
+                if lt.ending.is_some() {
+                    lt.after_end = lt.last;
+                }
+            }
+            self.emit_asking(ev, lt);
+        }
+        if let Some(Frame::TurnEnded(end)) = frame {
+            lt.in_turn = false;
+            lt.cli_open = false;
+            lt.more_queued = end.more_queued();
+            // O `result` diz que mensagens atendeu: a nossa pode ter entrado num turno que a CLI abriu sozinha.
+            // Numa CLI sem `command_lifecycle` nem a lista, o `result` que não veio de um aviso é o dela.
+            if lt.mine.as_ref().is_some_and(|mine| end.messages.contains(mine))
+                || (!lt.lifecycle && end.messages.is_empty() && end.origin.is_none())
+            {
+                lt.answer();
+            }
+            // O turno interrompido fechou.
+            if matches!(lt.ending, Some((Ending::Cancel | Ending::Timeout, _))) {
+                return true;
+            }
+            return self.after_cli_turn(lt, handle, spec, program);
+        }
+        // O `completed` da mensagem chega depois do `result`: pode ser ele que deixa a CLI quieta.
+        if answered && !lt.in_turn && lt.ending.is_none() {
+            return self.after_cli_turn(lt, handle, spec, program);
+        }
+        // O daemon encerrou o segundo plano e a lista esvaziou.
+        matches!(lt.ending, Some((Ending::Background, _))) && lt.background.is_empty() && !lt.in_turn && !lt.awaiting
+    }
+
+    /// Um turno da CLI acabou. `true`: ela está quieta (sem mensagem nossa nem dela na fila e sem segundo plano) e o
+    /// trabalho assenta. Com o segundo plano vivo, a tarefa passa a esperá-lo, e a fila pode andar.
+    fn after_cli_turn(&mut self, lt: &mut LiveTurn, handle: &LiveHandle, spec: &TaskSpec, program: &Path) -> bool {
+        if lt.in_turn || lt.awaiting || lt.more_queued {
+            return false;
+        }
+        if lt.background.is_empty() {
+            return true;
+        }
+        if lt.ending.is_none() {
+            self.set_waiting(Some(WaitReason::Background));
+            let secs = self.mgr.inner.limits.live_background_secs;
+            lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
+            self.pull_queue(handle, lt, spec, program);
+        }
+        false
+    }
+
+    /// Grava o evento e acompanha os pedidos de permissão: com um aberto, a tarefa espera o usuário
+    /// (`WaitReason::Permission`) e o relógio do turno para; com o último decidido, a espera sai e o tempo parado
+    /// volta ao prazo. O evento vai antes do estado, para quem recebe a tarefa achar o pedido no log.
+    fn emit_asking(&mut self, ev: EventKind, lt: &mut LiveTurn) {
+        let asking = Asking::of(&ev);
+        self.emit(ev);
+        match asking {
+            Some(Asking::Opened(request_id)) => {
+                if lt.asking.is_empty() {
+                    lt.asked_at = Some(tokio::time::Instant::now());
+                }
+                lt.asking.push(request_id);
+                self.set_waiting(Some(WaitReason::Permission));
+            }
+            Some(Asking::Closed(request_id)) => {
+                lt.asking.retain(|r| *r != request_id);
+                if lt.asking.is_empty() {
+                    if let Some(at) = lt.asked_at.take() {
+                        lt.credit += at.elapsed();
+                    }
+                    if self.task.waiting == Some(WaitReason::Permission) {
+                        self.set_waiting(None);
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// O daemon pede o fim do turno: `interrupt` se a CLI está no meio de um, `stop_task` para cada comando em
+    /// segundo plano. `true`: não há o que esperar. Cancelar passa por cima do fim que já corria (prazo, segundo
+    /// plano), sem dar mais tempo à CLI.
+    fn end_live(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, why: Ending) -> bool {
+        let busy = lt.busy();
+        if busy && why != Ending::Background {
+            handle.send_control(Control::Interrupt);
+        }
+        for task in &lt.background {
+            handle.send_control(Control::StopTask(task.task_id.clone()));
+        }
+        if why == Ending::Background && !lt.background.is_empty() {
+            let list: Vec<String> = lt.background.iter().map(|t| t.description.clone().unwrap_or_else(|| t.task_id.clone())).collect();
+            self.emit(EventKind::Notice {
+                text: format!(
+                    "os comandos em segundo plano passaram de {} s e foram encerrados: {}",
+                    self.mgr.inner.limits.live_background_secs,
+                    list.join("; ")
+                ),
+            });
+        }
+        let until = lt.ending.map(|(_, at)| at).unwrap_or_else(|| tokio::time::Instant::now() + TERMINATE_GRACE);
+        lt.ending = Some((why, until));
+        lt.after_end = None;
+        match why {
+            Ending::Background => lt.background.is_empty(),
+            Ending::Cancel | Ending::Timeout => !busy,
+        }
+    }
+
+    /// Esperando o segundo plano depois de um `result` que acabou bem, a próxima mensagem da fila vai pelo stdin:
+    /// no mesmo processo e no mesmo turno da tarefa, nunca duas sem um `result` entre elas. A que pede outra
+    /// invocação (anexo numa pasta que o processo não liberou) espera o fim do turno, como hoje. Ela só sai da fila
+    /// depois de entregue ao processo ([`Manager::send_first_queued`]).
+    fn pull_queue(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
+        if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
+            return;
+        }
+        let current = handle.current();
+        let base = self.turn.clone();
+        let ttl = self.cache_ttl;
+        let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), ..base.clone() };
+        let fits = |item: &QueuedMessage| {
+            let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &turn_of(item)), ttl);
+            matches!(session::reconcile(&current, &next), Reconcile::Keep(c) if c.is_empty())
+        };
+        let uuid = Uuid::new_v4().to_string();
+        let send = |item: &QueuedMessage| handle.write(session::turn_message(&turn_of(item), &uuid));
+        let Some(item) = off_runtime(|| self.mgr.send_first_queued(self.task.id, fits, send)) else { return };
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments });
+        lt.mine = Some(uuid);
+        lt.awaiting = true;
+        lt.started = false;
+        self.set_waiting(None);
+    }
+
+    /// O estado em que o turno na sessão viva assenta.
+    fn live_outcome(&self, lt: &LiveTurn, limit: Option<u32>) -> (TaskStatus, Option<i32>, Option<String>) {
+        match lt.ending.map(|(why, _)| why) {
+            // Um `result` de sucesso que chega depois do pedido vale como sucesso.
+            Some(Ending::Cancel) => match lt.after_end {
+                Some((false, None)) => (TaskStatus::Completed, None, None),
+                _ => (TaskStatus::Cancelled, None, None),
+            },
+            Some(Ending::Timeout) => timed_out(limit.unwrap_or_default()),
+            Some(Ending::Background) | None => {
+                if let Some(reason) = &lt.exited
+                    && (lt.busy() || lt.last.is_none())
+                {
+                    return (TaskStatus::Failed, None, Some(format!("a sessão viva do Claude Code terminou no meio do turno ({reason})")));
+                }
+                match lt.last {
+                    None => (TaskStatus::Failed, None, Some("a CLI não respondeu".into())),
+                    Some((_, Some(crate::model::StopReason::Aborted))) => (TaskStatus::Cancelled, None, None),
+                    Some((true, _)) => (TaskStatus::Failed, None, None),
+                    Some((false, _)) => (TaskStatus::Completed, None, None),
+                }
+            }
+        }
     }
 
     /// Troca o que a CLI informou como total da sessão pelo valor deste turno.
@@ -905,6 +1512,16 @@ async fn terminate(child: &mut Spawned) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turno_aberto_pela_cli_ja_conta_como_em_andamento() {
+        // Cancelar antes de o `system/init` guardado ser lido ainda manda `interrupt`.
+        let cli = LiveTurn::new(true);
+        assert!(cli.busy() && !cli.waits_background());
+        // O `init` dele é o turno da CLI, e o `result` fecha.
+        let daemon = LiveTurn::new(false);
+        assert!(!daemon.busy());
+    }
 
     #[tokio::test]
     async fn quem_espera_uma_tarefa_ignora_os_eventos_das_outras() {

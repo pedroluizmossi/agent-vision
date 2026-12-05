@@ -124,7 +124,7 @@ av run [opções] <AGENT> <PROMPT>...
 | `-r, --role <ROLE>` | - | Função atribuída ao agent (ex.: revisor, implementador). |
 | `-m, --model <MODEL>` | - | Modelo da CLI (veja `av models`). Padrão: o do preset, ou o da CLI. |
 | `-e, --effort <EFFORT>` | - | Esforço de raciocínio (low, medium, high...; veja `av models`). |
-| `-a, --autonomy <AUTONOMY>` | - | read-only, edit ou full. Padrão: a do preset, ou edit. |
+| `-a, --autonomy <AUTONOMY>` | - | read-only, edit, ask ou full. Padrão: a do preset, ou edit. `ask` (só Claude Code) pergunta antes de cada ferramenta que a CLI não libera, e a resposta é dada no app. |
 | `-w, --worktree` | - | Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto. |
 | `--mode <MODO>` | - | Como trabalhar: direct (na pasta), review (worktree e revisão ao concluir) ou coordinated (o Tech lead divide e delega). Sem ele, valem só as outras opções. Valores: `direct`, `review`, `coordinated`. |
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |

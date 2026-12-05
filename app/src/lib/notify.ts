@@ -10,7 +10,7 @@ import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
 export type NotifyEvent = "completed" | "failed" | "cancelled" | "review";
 
 /** Como avisar: notificação do sistema, toast no app e/ou bipe. */
-export type Delivery = { event: NotifyEvent | "cost"; system: boolean; toast: boolean; sound: boolean };
+export type Delivery = { event: NotifyEvent | "cost" | "approval"; system: boolean; toast: boolean; sound: boolean };
 
 /** Onde o usuário está: janela em foco e se a tela aberta é a da própria tarefa. */
 export type ViewState = { focused: boolean; viewing: boolean };
@@ -114,7 +114,7 @@ function deliver(delivery: Delivery, title: string, body: string) {
   if (delivery.system) void systemNotification(title, body).catch(() => {});
   if (delivery.toast) {
     const show = delivery.event === "failed" ? toast.error
-      : delivery.event === "cancelled" || delivery.event === "cost" ? toast.info
+      : delivery.event === "cancelled" || delivery.event === "cost" || delivery.event === "approval" ? toast.info
       : toast.success;
     show(title, { description: body });
   }
@@ -168,6 +168,33 @@ export function notifyTaskFinished(task: Task) {
   const what = task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
   const body = task.status === "failed" && task.failure ? `${i18next.t(`failure.${task.failure}.title`)} ${what}` : what;
   deliver(delivery, title, body);
+}
+
+/**
+ * Decide se e como avisar que uma tarefa parou num pedido de permissão (ADR 0028). Pura, como
+ * `planNotification`; quem está olhando a tarefa já vê o cartão na conversa.
+ */
+export function planApprovalNotification(settings: UserSettings, view: ViewState): Delivery | null {
+  if (!settings.notifications || !settings.notifyApproval) return null;
+  if (view.focused && view.viewing) return null;
+  const channel = settings.notifyChannel;
+  return {
+    event: "approval",
+    system: channel === "system" || (channel === "both" && !view.focused),
+    toast: channel === "app" || (channel === "both" && view.focused),
+    sound: settings.notifySound,
+  };
+}
+
+/** Avisa que o agent espera o usuário aprovar uma ferramenta, conforme Configurações → Notificações. */
+export function notifyApproval(task: Task) {
+  if (dndUntil()) return;
+  const delivery = planApprovalNotification(loadUserSettings(), {
+    focused: document.hasFocus(),
+    viewing: location.hash.includes(task.id),
+  });
+  if (!delivery) return;
+  deliver(delivery, i18next.t("notify.approval", { agent: AGENT_LABEL[task.agent] }), task.role || task.prompt.split("\n", 1)[0].slice(0, 120));
 }
 
 /** Dispara um aviso de exemplo com as escolhas do rascunho, ainda não salvas. */

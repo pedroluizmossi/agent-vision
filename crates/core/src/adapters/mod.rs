@@ -11,8 +11,10 @@
 //! - O que a CLI só grava em arquivo sai de [`Adapter::after_turn`] e [`Adapter::session_tokens`].
 //! - O login sai do comando de status da própria CLI ([`Adapter::login_status_args`]), nunca de arquivo de
 //!   credencial; o parser guarda só o estado e o tipo.
+//! - A sessão viva (ADR 0028) só existe no Claude Code: o protocolo fica em [`claude::session`], que o `Manager`
+//!   chama direto, e a leitura dos eventos continua sendo a deste trait.
 
-mod claude;
+pub mod claude;
 mod codex;
 mod omp;
 
@@ -280,9 +282,15 @@ pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<E
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return vec![EventKind::Raw { line: line.to_string() }];
     };
+    parse_value(agent, &value, state)
+}
+
+/// [`parse_line`] de uma linha já lida como JSON: para quem também olha a linha por outro motivo (a sessão viva
+/// do Claude Code, [`claude::session::read_line`]) e não quer ler o JSON duas vezes.
+pub fn parse_value(agent: AgentKind, value: &Value, state: &mut ParseState) -> Vec<EventKind> {
     let adapter = of(agent);
-    let events = adapter.parse(&value, state);
-    let unhandled = events.is_none().then(|| adapter.stream_name(&value));
+    let events = adapter.parse(value, state);
+    let unhandled = events.is_none().then(|| adapter.stream_name(value));
     state.tally.line(unhandled, adapter.ignored());
     events.unwrap_or_default()
 }

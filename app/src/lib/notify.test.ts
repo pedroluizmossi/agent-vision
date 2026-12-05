@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { toast } from "@ui-sdk/react/toast";
 import type { Task } from "@/api";
-import { beep, notifyTest, planJobNotification, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
+import { beep, notifyTest, planApprovalNotification, planJobNotification, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
 import { DEFAULT_SETTINGS, loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
 type Finished = Pick<Task, "status" | "parent_id">;
@@ -115,6 +115,16 @@ describe("aviso de teste", () => {
   test("o bipe não quebra sem AudioContext", () => {
     vi.stubGlobal("AudioContext", undefined);
     expect(() => beep()).not.toThrow();
+  });
+});
+
+describe("planApprovalNotification", () => {
+  test("avisa do pedido de permissão pelo canal escolhido, menos para quem já olha a tarefa", () => {
+    expect(planApprovalNotification(settings(), away)).toEqual({ event: "approval", system: true, toast: false, sound: false });
+    expect(planApprovalNotification(settings(), elsewhere)).toMatchObject({ system: false, toast: true });
+    expect(planApprovalNotification(settings(), { focused: true, viewing: true })).toBeNull();
+    expect(planApprovalNotification(settings({ notifyApproval: false }), away)).toBeNull();
+    expect(planApprovalNotification(settings({ notifications: false }), away)).toBeNull();
   });
 });
 

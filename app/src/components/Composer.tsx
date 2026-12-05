@@ -3,8 +3,19 @@ import { useTranslation } from "react-i18next";
 import { ListPlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, type Attachment, type Autonomy, type Task } from "@/api";
-import { useModels, useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { askBlock } from "@/lib/autonomy";
+import { useClaudeAccounts, useLiveLimits, useModels, useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
+import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
 import { basename, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
@@ -62,6 +73,16 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
   const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0);
+  const warm = useWarmOnTyping(task, !blocked);
+  const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;
+  // A troca de modelo que relê a conversa sem cache espera a confirmação aqui (ADR 0028, fase 3).
+  const [rereading, setRereading] = useState<TurnOptions | null>(null);
+  const chooseOptions = (next: TurnOptions) => {
+    const model = next.model;
+    const switching = model !== undefined && model !== (options.model ?? task.model ?? "");
+    if (switching && modelSwitchRereads(task, model, taskCacheTtl(task, accounts), Date.now())) setRereading(next);
+    else setOptions(next);
+  };
 
   const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void) => {
     setSending(true);
@@ -142,7 +163,7 @@ export function Composer({
           end={
             <>
               {!running && !blocked && (
-                <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={setOptions} />
+                <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={chooseOptions} />
               )}
               <SendButton
                 disabled={!canSubmit}
@@ -162,6 +183,7 @@ export function Composer({
             onValueChange={(value) => {
               mention.detect(value);
               keys.onChange(value);
+              if (value.trim()) warm();
             }}
             onBlur={mention.onBlur}
             onKeyDown={keys.onKeyDown}
@@ -178,7 +200,34 @@ export function Composer({
           onAutonomy={running || blocked ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
         />
       </div>
+      <ModelSwitchConfirm
+        open={rereading != null}
+        onClose={(confirmed) => {
+          if (confirmed && rereading) setOptions(rereading);
+          setRereading(null);
+        }}
+      />
     </form>
+  );
+}
+
+/** Trocar de modelo com o cache quente: a próxima resposta relê a conversa inteira, mais lenta e mais cara. */
+function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confirmed: boolean) => void }) {
+  const { t } = useTranslation();
+  return (
+    <AlertDialog open={open} onOpenChange={(next, details) => {
+      if (!next) onClose(details.returnValue === "confirm");
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{t("task.composer.modelSwitch.title")}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm">{t("task.composer.modelSwitch.description")}</AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("task.composer.modelSwitch.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" data-variant="solid">{t("task.composer.modelSwitch.confirm")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -194,6 +243,8 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
 }) {
   const { t } = useTranslation();
   const known = useModels(task.agent, false).data ?? [];
+  const liveSessions = useLiveLimits(task.agent === "claude_code").sessions;
+  const askBlocked = askBlock({ agent: task.agent, subtask: task.parent_id != null, terminal: task.terminal != null, liveSessions });
   const { used, window } = task.context ?? {};
   const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
   const context = used == null ? null : percent == null
@@ -206,7 +257,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
     <ComposerLine>
       <span>{AGENT_LABEL[task.agent]}</span>
       <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
+      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} askBlocked={askBlocked} />
       {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
       {context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>}
     </ComposerLine>

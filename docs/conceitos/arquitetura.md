@@ -101,7 +101,9 @@ flowchart LR
 - **WebSocket (`/api/ws`):** repassa as mensagens do barramento do `Manager` (`BusMessage`: tarefa
   atualizada, evento novo, tarefa apagada, projetos, presets, limites, sessões e serviços que mudaram).
   Formato em [WebSocket](../referencia/websocket.md).
-- **stdio das CLIs:** cada turno de uma tarefa é um processo novo da CLI. O prompt vai pelo stdin (para
+- **stdio das CLIs:** cada turno de uma tarefa é um processo novo da CLI, menos no Claude Code, cujo processo
+  fica aberto entre os turnos e recebe as mensagens pelo stdin em `stream-json`
+  ([sessão viva](ciclo-da-tarefa.md#sessão-viva-do-claude-code)). O prompt vai pelo stdin (para
   não depender de escape de argumentos, e para prompts que começam com `-`), o stdout traz JSONL e o
   stderr vira eventos `stderr`.
 - **PTY:** terminais interativos (a TUI do agent retomando a sessão, ou um shell solto) e os serviços
@@ -207,7 +209,8 @@ Do outro lado, o `Runner` (`crates/core/src/manager/runner.rs`) trata os eventos
   eventos são gravados **antes** de ir para o barramento, para que um cliente que busque
   `events?after=` ao receber o aviso já ache o evento no banco.
 
-Cada turno é um processo novo da CLI. Continuar a conversa (`POST /tasks/{id}/messages`) abre a CLI
+Cada turno é um processo novo da CLI (no Claude Code, o processo vivo da tarefa, quando há:
+[sessão viva](ciclo-da-tarefa.md#sessão-viva-do-claude-code)). Continuar a conversa (`POST /tasks/{id}/messages`) abre a CLI
 de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex); o custo exibido
 é a soma dos turnos. Para acrescentar uma CLI, veja [Adicionar um agent](../contribuir/adicionar-agent.md).
 

@@ -1,5 +1,38 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
-import type { Attachment, DeliveryItem, EventKind, StopReason, Task, TaskEvent, TaskPartial } from "@/api";
+import type {
+  Attachment,
+  DeliveryItem,
+  EventKind,
+  PermissionBy,
+  PermissionSuggestion,
+  StopReason,
+  Task,
+  TaskEvent,
+  TaskPartial,
+} from "@/api";
+
+/** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
+export interface PermissionEntry {
+  requestId: string;
+  tool: string;
+  input: unknown;
+  suggestions: PermissionSuggestion[];
+  /** A chamada da ferramenta no log, quando a CLI informa: o cartão fica no lugar dela. */
+  toolUseId?: string;
+  description?: string;
+  ts: string;
+  /** Quantas partes a mensagem tinha quando o pedido chegou: onde ele aparece se não houver chamada para ele. */
+  at: number;
+  decision?: { allow: boolean; by: PermissionBy; message?: string; suggestion?: number; ts: string };
+}
+
+/** Aviso do daemon no meio da conversa (`notice`), na posição em que chegou. */
+export interface NoticeLine {
+  seq: number;
+  ts: string;
+  text: string;
+  at: number;
+}
 
 export interface TurnOutcome {
   isError: boolean;
@@ -39,6 +72,12 @@ export interface TranscriptMetadata {
   fullChars?: Record<string, number>;
   /** Resposta parcial do agent, mostrada no fim da mensagem até a completa chegar. */
   streaming?: { thinking: boolean; text: string };
+  /** O turno foi aberto pela própria CLI (um comando em segundo plano terminou), não por uma mensagem. */
+  cliTurn?: { summary?: string };
+  /** Pedidos de permissão do turno, na ordem em que chegaram. */
+  permissions?: PermissionEntry[];
+  /** Avisos do daemon no turno. */
+  notices?: NoticeLine[];
 }
 
 export type TranscriptMessage = UIMessage & { metadata?: TranscriptMetadata };
@@ -67,6 +106,8 @@ export function createTranscript() {
   // A troca só aparece se houver mensagem depois dela: abrir e fechar o terminal sem usar não deixa rastro.
   let shownIn: "terminal" | "app" = "app";
   const touched = new Set<TranscriptMessage>();
+  // A mensagem de cada pedido de permissão: a decisão pode chegar com outra mensagem já aberta depois dela.
+  const requests = new Map<string, TranscriptMessage>();
 
   const reset = () => {
     messages = [];
@@ -81,6 +122,7 @@ export function createTranscript() {
     terminal = false;
     shownIn = "app";
     touched.clear();
+    requests.clear();
   };
 
   const push = (message: TranscriptMessage) => {
@@ -125,6 +167,57 @@ export function createTranscript() {
         pendingWithoutId = [];
         const { message } = ensureAssistant(e);
         message.metadata = { ...message.metadata, deliveries: e.items };
+        break;
+      }
+      case "cli_turn": {
+        // Abre a resposta como uma entrega: quem chamou o agent foi a CLI, não o usuário.
+        turns++;
+        assistant = null;
+        turn = null;
+        pendingWithoutId = [];
+        const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, cliTurn: e.summary ? { summary: e.summary } : {} };
+        break;
+      }
+      case "notice": {
+        const { message } = ensureAssistant(e);
+        const notice: NoticeLine = { seq: e.seq, ts: e.ts, text: e.text, at: message.parts.length };
+        message.metadata = { ...message.metadata, notices: [...(message.metadata?.notices ?? []), notice] };
+        break;
+      }
+      case "permission_request": {
+        const { message } = ensureAssistant(e);
+        const entry: PermissionEntry = {
+          requestId: e.request_id,
+          tool: e.tool,
+          input: e.input,
+          suggestions: e.suggestions ?? [],
+          ...(e.tool_use_id ? { toolUseId: e.tool_use_id } : {}),
+          ...(e.description ? { description: e.description } : {}),
+          ts: e.ts,
+          at: message.parts.length,
+        };
+        message.metadata = { ...message.metadata, permissions: [...(message.metadata?.permissions ?? []), entry] };
+        requests.set(e.request_id, message);
+        break;
+      }
+      case "permission_decision": {
+        // Vale a primeira decisão, como no daemon.
+        const message = requests.get(e.request_id);
+        const permissions = message?.metadata?.permissions;
+        if (!message || !permissions) break;
+        const decision: NonNullable<PermissionEntry["decision"]> = {
+          allow: e.allow,
+          by: e.by,
+          ...(e.message ? { message: e.message } : {}),
+          ...(e.suggestion != null ? { suggestion: e.suggestion } : {}),
+          ts: e.ts,
+        };
+        message.metadata = {
+          ...message.metadata,
+          permissions: permissions.map((p) => (p.requestId === e.request_id && !p.decision ? { ...p, decision } : p)),
+        };
+        touched.add(message);
         break;
       }
       case "terminal":
@@ -288,6 +381,11 @@ export function turnOf(message: UIMessage): TurnMetadata | undefined {
 
 export function metadataOf(message: UIMessage): TranscriptMetadata | undefined {
   return (message as TranscriptMessage).metadata;
+}
+
+/** A mensagem tem um pedido de permissão ainda sem decisão. */
+export function hasOpenPermission(message: UIMessage): boolean {
+  return metadataOf(message)?.permissions?.some((p) => !p.decision) ?? false;
 }
 
 /** O texto das partes de texto de uma mensagem. */

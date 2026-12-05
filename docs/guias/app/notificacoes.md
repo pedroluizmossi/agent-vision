@@ -6,13 +6,15 @@ O webhook, que avisa mesmo com o app fechado, está em [Webhook](../integracoes/
 
 ## Fim de tarefa
 
-O app avisa quando uma tarefa termina ou falha: notificação do sistema se a janela estiver fora de foco,
-ou um aviso dentro do app se você estiver em outra tela. Em **Configurações → Notificações**:
+O app avisa quando uma tarefa termina ou falha, e quando ela para esperando você aprovar uma ferramenta:
+notificação do sistema se a janela estiver fora de foco, ou um aviso dentro do app se você estiver em outra
+tela. Com a tarefa aberta e a janela em foco, não avisa: o cartão já está na conversa. Em
+**Configurações → Notificações**:
 
 | Opção | Padrão |
 | --- | --- |
 | **Avisar quando uma tarefa termina**: liga ou desliga tudo | ligado |
-| **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge) | todas menos **É cancelada** |
+| **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge), **Espera você aprovar uma ferramenta** ([pedido de permissão](tarefa.md#aprovar-ferramentas)) | todas menos **É cancelada** |
 | **Avisar também de subtarefas delegadas por outros agents** | desligado |
 | **Avisar quando um job em segundo plano terminar**: resumo, panorama, benchmarks e as outras operações da [Atividade](atividade.md), quando terminam ou falham (não quando você cancela) | ligado |
 | **Onde avisar**: **Sistema + app**, **Só no app** ou **Só do sistema** | **Sistema + app** |
