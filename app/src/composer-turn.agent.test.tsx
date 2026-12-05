@@ -144,4 +144,22 @@ test("o pedido de permissão aberto fica no lugar do campo; na conversa, só a l
 
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(answer).toHaveBeenCalledWith(task.id, "r1", { decision: "deny" }));
+  // Com a resposta pendente, outro Esc não manda uma segunda.
+  fireEvent.keyDown(card, { key: "Escape" });
+  expect(answer).toHaveBeenCalledTimes(1);
+});
+
+test("um pedido sem decisão de um turno anterior não toma o lugar do campo", async () => {
+  const stale = [
+    ...working,
+    { type: "permission_request", request_id: "r0", tool: "Bash", input: { command: "cargo test" }, tool_use_id: "c1", suggestions: [], task_id: base.id, seq: 4, ts },
+    { type: "result", text: "", is_error: true, cost_usd: null, duration_ms: 10 },
+    { type: "user_message", text: "tente de novo" },
+    { type: "message", text: "Rodando de novo." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+  setup(base, stale);
+  renderTask(base);
+  expect(await screen.findByText("Rodando de novo.")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Continuar a conversa" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "O agent quer usar Bash" })).toBeNull();
 });
