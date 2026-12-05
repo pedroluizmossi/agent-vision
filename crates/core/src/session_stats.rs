@@ -1128,7 +1128,8 @@ mod tests {
         assert_eq!(store.hot_session_files(i64::MAX).unwrap(), []);
         // A sessão principal ganha só um pedaço de linha (a CLI ainda está escrevendo).
         let main = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
-        std::fs::OpenOptions::new().append(true).open(&main).unwrap().set_len(std::fs::metadata(&main).unwrap().len() + 1).unwrap();
+        // `write` e não `append`: no Windows, só acrescentar não deixa mudar o tamanho.
+        std::fs::OpenOptions::new().write(true).open(&main).unwrap().set_len(std::fs::metadata(&main).unwrap().len() + 1).unwrap();
         let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos"), None).unwrap();
         assert!(hot.changed.is_empty());
         let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone()), None).unwrap();

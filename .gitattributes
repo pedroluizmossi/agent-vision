@@ -1,3 +1,8 @@
+# Fim de linha LF no checkout, também no Windows (onde o Git costuma vir com `core.autocrlf=true`): os testes
+# comparam arquivos do repositório byte a byte (`docs/referencia/`, `app/src/bindings/core.ts`) e o
+# `include_str!` embute textos (a skill das CLIs) que viram CRLF no binário com o checkout do Windows.
+* text=auto eol=lf
+
 # Diagramas interativos gerados pelo archify (excluídos das estatísticas de
 # linguagem do GitHub e recolhidos por padrão em diffs de PR).
 docs/diagramas/*.html linguist-generated=true linguist-documentation=true

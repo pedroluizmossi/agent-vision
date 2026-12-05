@@ -139,7 +139,9 @@ mod tests {
         let (skills, other) = (dir.path().join("skills"), dir.path().join("dotfiles"));
         std::fs::create_dir_all(&skills).unwrap();
         std::fs::create_dir_all(&other).unwrap();
-        std::os::unix::fs::symlink(&other, skills.join(NAME)).unwrap();
+        if !av_fake_cli::symlink(&other, &skills.join(NAME)) {
+            return;
+        }
         assert_eq!(state(&skills), SkillState::Foreign);
         assert!(install(&skills).is_err());
         assert!(std::fs::read_dir(&other).unwrap().next().is_none());

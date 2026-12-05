@@ -218,7 +218,8 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/cli.md");
         let page = render();
-        if std::fs::read_to_string(&path).ok().as_deref() == Some(page.as_str()) {
+        // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.
+        if std::fs::read_to_string(&path).ok().map(|text| text.replace("\r\n", "\n")).as_deref() == Some(page.as_str()) {
             return;
         }
         assert_eq!(

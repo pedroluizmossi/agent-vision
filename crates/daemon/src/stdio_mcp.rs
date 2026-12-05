@@ -385,11 +385,9 @@ pub(crate) mod tests {
 
     /// Um servidor MCP stdio de mentira em shell: responde `initialize`, `tools/list` e ecoa o `tools/call`.
     pub(crate) fn fake_server_script(dir: &std::path::Path) -> PathBuf {
-        let path = dir.join("srv.sh");
-        std::fs::write(
-            &path,
-            r#"#!/bin/sh
-echo "subindo" >&2
+        av_fake_cli::sh(
+            &dir.join("srv"),
+            r#"echo "subindo" >&2
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
@@ -397,13 +395,16 @@ while IFS= read -r line; do
     *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"ler","annotations":{"readOnlyHint":true}},{"name":"gravar"}]}}\n' "$id" ;;
     *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"segredo=%s"}]}}\n' "$id" "$MEU_SEGREDO" ;;
   esac
-done
-"#,
+done"#,
         )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+    }
+
+    /// Um comando de credencial que imprime `s3`, na pasta `dir` (o `echo s3`, que no Windows não é programa).
+    pub(crate) fn fake_credential(dir: &std::path::Path) -> String {
+        let path = dir.join("credencial");
+        let program = av_fake_cli::program(&path);
+        let program = if program.exists() { program } else { av_fake_cli::sh(&path, "echo s3") };
+        program.display().to_string()
     }
 
     fn spec(script: &std::path::Path, secret: &str) -> Spec {
@@ -439,10 +440,7 @@ done
         let error = pool.catalog("ruim", bad.clone(), Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("não deu para abrir"), "{error}");
         let dir = tempfile::tempdir().unwrap();
-        let quits = dir.path().join("sai.sh");
-        std::fs::write(&quits, "#!/bin/sh\necho 'falta a chave' >&2\nexit 1\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&quits, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let quits = av_fake_cli::sh(&dir.path().join("sai"), "echo 'falta a chave' >&2\nexit 1");
         let spec = Spec { command: vec![quits.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None };
         let error = pool.catalog("sai", spec, Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("não subiu"), "{error}");

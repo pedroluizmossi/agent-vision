@@ -82,7 +82,7 @@ mod tests {
 
         let names: Vec<&str> = listing.dirs.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["alfa", "Zeta"]);
-        assert_eq!(listing.path, root.path().canonicalize().unwrap().display().to_string());
+        assert_eq!(listing.path, crate::paths::canonicalize(root.path()).unwrap().display().to_string());
         assert!(listing.parent.is_some());
     }
 

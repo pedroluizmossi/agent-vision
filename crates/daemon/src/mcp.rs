@@ -647,7 +647,7 @@ mod tests {
         let connection = json!({
             "name": "fake",
             "transport": { "kind": "stdio", "command": [script.display().to_string()] },
-            "credential": { "source": { "from": "command", "command": ["echo", "s3"] }, "target": { "to": "env", "var": "MEU_SEGREDO" } },
+            "credential": { "source": { "from": "command", "command": [crate::stdio_mcp::tests::fake_credential(dir.path())] }, "target": { "to": "env", "var": "MEU_SEGREDO" } },
             "terminal": true,
         });
         let (status, created) = api(&app, "POST", "/api/connections", Some(connection)).await;

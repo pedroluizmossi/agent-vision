@@ -1,5 +1,5 @@
 //! Sandbox obrigatório dos processos de plugin (ADR 0011): bubblewrap no Linux ([`linux`]). Em outro
-//! sistema não há sandbox, e os plugins ficam bloqueados (ADR 0012).
+//! sistema não há sandbox, e os plugins ficam bloqueados (ADR 0027).
 //!
 //! Regras:
 //!
@@ -670,9 +670,10 @@ mod tests {
         let spec = plugin.spec(exe.to_str().unwrap(), "", &[]);
         let err = command(&spec).unwrap_err().to_string();
         assert!(err.contains("precisa ser do sistema"), "{err}");
-        // Caminho não canônico também é recusado.
+        // Caminho não canônico também é recusado. Sem a forma estendida do Windows (`\\?\`), que não resolve o
+        // `..` e daria "não existe".
         let mut spec = plugin.spec("/bin/sh", "true", &[]);
-        spec.data_dir = plugin.plugin.join("data/../data");
+        spec.data_dir = av_core::paths::native(&plugin.plugin).join("data/../data");
         assert!(command(&spec).unwrap_err().to_string().contains("canônico"));
     }
 }

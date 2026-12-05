@@ -54,9 +54,11 @@ jobs:
           git status --porcelain app/src/bindings
           test -z "$(git status --porcelain app/src/bindings)"
 
-  # Windows nativo (em andamento): core, daemon e CLI precisam compilar sem warnings. Os testes ainda
-  # dependem de shell POSIX (CLI falsa em `#!/bin/sh`) e ficam para a fase deles; por enquanto, só o
-  # código de produção e os testes do módulo `nofollow`, que têm caso próprio do Windows.
+  # Windows nativo: os mesmos comandos do job `rust`. As CLIs falsas dos testes (`crates/fake-cli`) são
+  # scripts `sh` rodados pelo `sh` do Git, que o runner já tem no PATH. O fim de linha do checkout é LF
+  # (`.gitattributes`): os testes comparam arquivos do repositório byte a byte. Sem `AV_REQUIRE_SANDBOX`:
+  # o sandbox dos plugins só existe no Linux, e os testes dele pulam aqui.
+  # O nome do job é o check que o `release.yml` espera; não mude.
   rust-windows:
     name: Rust (core, daemon, cli, Windows)
     runs-on: windows-latest
@@ -69,12 +71,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: rust-windows
-      - run: cargo clippy --locked
-      - run: cargo test --locked -p av-core --test nofollow
-      - run: cargo test --locked -p av-core --test process_tree
-      - run: cargo test --locked -p av-core --test paths
-      - run: cargo test --locked -p av-core --test shell
-      - run: cargo test --locked -p av-daemon --test shell_windows
+      - run: cargo clippy --locked --all-targets
+      - run: cargo test --locked
 
   app:
     name: App (typecheck, testes, build)

@@ -331,8 +331,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("segredo"), "fora").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(outside.path(), root.path().join("link")).unwrap();
+        let linked = av_fake_cli::symlink(outside.path(), &root.path().join("link"));
         std::fs::create_dir(root.path().join(".git")).unwrap();
         std::fs::write(root.path().join("texto"), "dentro").unwrap();
         let lista = list_dir(root.path(), "").unwrap();
@@ -341,9 +340,7 @@ mod tests {
         for caminho in ["/etc/passwd", "../fora", "link/segredo", ".git/config"] {
             assert!(parent(root.path(), caminho).is_err());
         }
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(outside.path().join("segredo"), root.path().join("arquivo")).unwrap();
+        if linked && av_fake_cli::symlink(&outside.path().join("segredo"), &root.path().join("arquivo")) {
             let (dir, name) = parent(root.path(), "arquivo").unwrap();
             assert!(read_text(&dir, name).is_err());
         }

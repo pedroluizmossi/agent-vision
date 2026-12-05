@@ -438,13 +438,16 @@ mod tests {
     use std::path::PathBuf;
 
     fn manager() -> Manager {
-        let bins = HashMap::from([(AgentKind::Codex, PathBuf::from("/bin/true"))]);
+        let dir = std::env::temp_dir().join(format!("av-entregas-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Uma CLI que sai bem sem escrever nada (o `/bin/true`, que o Windows não tem).
+        let bins = HashMap::from([(AgentKind::Codex, av_fake_cli::sh(&dir.join("codex"), "exit 0"))]);
         Manager::with_limits(Store::in_memory().unwrap(), bins, Default::default()).unwrap()
     }
 
     fn task(status: TaskStatus, parent: Option<Uuid>) -> Task {
         serde_json::from_value(serde_json::json!({
-            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": status,
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": std::env::temp_dir(), "status": status,
             "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
             "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
             "parent_id": parent, "root_id": parent,

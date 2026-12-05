@@ -165,7 +165,7 @@ fn identifier(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::service_profiles::suggestions;
+    use crate::service_profiles::suggestions_posix as suggestions;
 
     #[test]
     fn django_e_asgi_com_ambientes_e_sem_importar_codigo() {

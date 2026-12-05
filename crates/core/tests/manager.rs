@@ -1,7 +1,4 @@
-#![cfg(unix)]
-
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -15,10 +12,13 @@ use uuid::Uuid;
 fn fake_claude(body: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("claude");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    av_fake_cli::sh(&dir.join("claude"), body)
+}
+
+/// Apaga a pasta do teste no fim. No Windows, a pasta em que um processo cancelado ainda está saindo não se
+/// apaga; não é isso que os testes conferem, e a pasta fica no temporário.
+fn cleanup(dir: impl AsRef<std::path::Path>) {
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn manager(bin: PathBuf) -> Manager {
@@ -198,7 +198,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
     // Reabrir uma tarefa tira a feature da revisão.
     mgr.transition_work_item(project.id, second.id, WorkAction::Reopen, false).unwrap();
     assert_eq!(status(feature.id), WorkStatus::InProgress);
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 /// Coordenadora rodando numa feature do projeto git `dir`; cada execução espera o `liberar` da própria pasta.
@@ -261,7 +261,7 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     // O merge levou o `liberar` da subtarefa para a raiz: a coordenadora e a nova tentativa terminam.
     wait_terminal(&mgr, again.id).await;
     wait_terminal(&mgr, lead.id).await;
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -284,7 +284,7 @@ async fn coordenadora_devolve_tarefa_em_revisao_mas_nao_desfaz_aceite_do_usuario
     assert_eq!(mgr.work_item(project, tasks[1]).unwrap().status, WorkStatus::Accepted);
     std::fs::write(dir.join("liberar"), "").unwrap();
     wait_terminal(&mgr, lead.id).await;
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -366,7 +366,7 @@ async fn terminal_abre_turno_com_a_feature_em_revisao_sem_desfazer_o_aceite_do_u
     assert!(mgr.send_to_child(lead.id, &child, "ajuste".into()).is_err());
     mgr.end_terminal_turn(lead.id, Some(0), false).await;
     assert_eq!((status(feature), status(tasks[0])), (WorkStatus::Accepted, WorkStatus::Accepted));
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 fn issue(number: u32) -> av_core::integrations::WorkItem {
@@ -428,7 +428,7 @@ async fn execucao_de_item_vinculado_leva_a_origem() {
     let retried = mgr.retry(before.id).unwrap();
     assert_eq!(source(&retried), expected(8, "Depois"));
     wait_terminal(&mgr, retried.id).await;
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -497,7 +497,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
     let refused = mgr.send_message(task.id, "mais".into()).unwrap_err().to_string();
     assert!(refused.contains("abra uma nova execução do item"), "{refused}");
     assert_eq!(get().status, WorkStatus::InProgress);
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -555,7 +555,7 @@ async fn execucao_recusada_pelo_item_nao_deixa_worktree_nem_branch() {
     let repo = git2::Repository::open(&dir).unwrap();
     assert_eq!(repo.branches(Some(git2::BranchType::Local)).unwrap().count(), 1, "só a main");
     assert!(repo.worktrees().unwrap().is_empty());
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -692,7 +692,7 @@ async fn send_message_resumes_the_session() {
     let bin = fake_claude(
         r#"read prompt
 echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
-echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}]}}"
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}]}}"
 case "$*" in *--resume*) total=0.75 ;; *) total=0.25 ;; esac
 echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":$total}""#,
     );
@@ -790,6 +790,8 @@ async fn deletes_only_stopped_tasks_with_their_events() {
     assert!(matches!(mgr.delete_task(task.id), Err(av_core::ManagerError::NotFound(_))));
 }
 
+// Só no Unix: o Windows tira o espaço do fim do nome da pasta (`repo ` vira `repo`).
+#[cfg(unix)]
 #[tokio::test]
 async fn mantém_o_caminho_exato_da_pasta_listada_ao_cadastrar_e_enviar_tarefa() {
     let mgr = manager(fake_claude("true"));
@@ -802,7 +804,7 @@ async fn mantém_o_caminho_exato_da_pasta_listada_ao_cadastrar_e_enviar_tarefa()
     let entry = listing.dirs.iter().find(|dir| dir.name == "repo ").unwrap();
     let listing = mgr.browse_dirs(Some(&entry.path)).unwrap();
     let project = mgr.add_project(&listing.path, None).unwrap();
-    let expected = chosen.canonicalize().unwrap();
+    let expected = av_core::paths::canonicalize(&chosen).unwrap();
     assert_eq!(listing.path, expected.to_str().unwrap());
     assert_eq!(project.path, listing.path);
 
@@ -820,7 +822,7 @@ async fn registers_projects_once_by_canonical_path() {
 
     let project = mgr.add_project(&dir.join("sub/..").display().to_string(), None).unwrap();
     assert!(matches!(rx.recv().await.unwrap(), BusMessage::ProjectsChanged));
-    assert_eq!(project.path, dir.canonicalize().unwrap().display().to_string());
+    assert_eq!(project.path, av_core::paths::canonicalize(&dir).unwrap().display().to_string());
     assert_eq!(project.name, dir.file_name().unwrap().to_string_lossy());
     assert!(matches!(
         mgr.add_project(&project.path, Some("outro".into())),
@@ -835,15 +837,18 @@ async fn registers_projects_once_by_canonical_path() {
         mgr.remove_project(project.id),
         Err(av_core::ManagerError::ProjectNotFound(_))
     ));
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 /// Repositório com um commit, para as tarefas isoladas.
 fn git_project() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("av-proj-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = av_core::paths::canonicalize(&dir).unwrap();
     let repo = git2::Repository::init(&dir).unwrap();
+    // Checkout igual em todo sistema: sem isto, o `core.autocrlf=true` global do Git do Windows (que o libgit2
+    // lê) poria CRLF no que o merge escreve na pasta do projeto.
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
     repo.set_head("refs/heads/main").unwrap();
     std::fs::write(dir.join("a.txt"), "original\n").unwrap();
     let mut index = repo.index().unwrap();
@@ -905,7 +910,7 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
         Err(av_core::ManagerError::Refused(av_core::model::DeliveryReason::WorktreeClosed, _))
     ));
     assert!(matches!(mgr.merge_worktree(task.id).await, Err(av_core::ManagerError::Invalid(_))));
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
 }
 
 #[tokio::test]
@@ -930,7 +935,7 @@ async fn descartar_ou_apagar_a_tarefa_remove_a_worktree() {
     assert!(!std::path::Path::new(&path).exists());
     assert!(!project.join("feito.txt").exists());
     assert_eq!(git2::Repository::open(&project).unwrap().branches(None).unwrap().count(), 1);
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
 }
 
 #[tokio::test]
@@ -940,7 +945,7 @@ async fn tarefa_isolada_fora_de_repositorio_e_recusada() {
     let mgr = manager(fake_claude(WRITES_FILE));
     let err = mgr.submit(TaskSpec { cwd: dir.display().to_string(), isolated: true, ..spec() });
     assert!(matches!(err, Err(av_core::ManagerError::Invalid(_))));
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -950,7 +955,7 @@ async fn filtra_tarefas_por_projeto_coluna_agent_e_texto() {
     std::fs::create_dir_all(&nested).unwrap();
     let outside = std::env::temp_dir().join(format!("av-fora-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&outside).unwrap();
-    let outside = outside.canonicalize().unwrap();
+    let outside = av_core::paths::canonicalize(&outside).unwrap();
 
     let mgr = manager(fake_claude(WRITES_FILE));
     let root = mgr.add_project(&project.display().to_string(), None).unwrap();
@@ -1016,7 +1021,7 @@ async fn filtra_tarefas_por_projeto_coluna_agent_e_texto() {
     let tail = mgr.tail_events(login, 2).unwrap();
     assert_eq!(tail.iter().map(|e| e.seq).collect::<Vec<_>>(), events[events.len() - 2..].iter().map(|e| e.seq).collect::<Vec<_>>());
 
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
     std::fs::remove_dir_all(outside).unwrap();
 }
 
@@ -1049,7 +1054,7 @@ fn delegation(prompt: &str) -> av_core::Delegation {
 fn plain_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("av-plain-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    av_core::paths::canonicalize(&dir).unwrap()
 }
 
 #[tokio::test]
@@ -1089,7 +1094,7 @@ async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
 
     mgr.delete_task(parent.id).unwrap();
     assert!(mgr.list_tasks(10, None, &all()).unwrap().is_empty());
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1119,7 +1124,7 @@ async fn limite_de_subtarefas_simultaneas() {
 
     mgr.cancel(parent.id).unwrap();
     wait_terminal(&mgr, parent.id).await;
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1178,7 +1183,7 @@ async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
         wait_terminal(&mgr, id).await;
     }
     mgr.delete_task(parent.id).unwrap();
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
 }
 
 #[tokio::test]
@@ -1243,7 +1248,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
     })
     .await
     .expect("o token continuou valendo depois do fim do turno");
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1623,7 +1628,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","tot
         mgr.cancel(id).unwrap();
         wait_terminal(&mgr, id).await;
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1680,7 +1685,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     mgr.delete_template(template.id).unwrap();
     assert!(mgr.templates().unwrap().is_empty());
     assert!(matches!(mgr.run_template(template.id, None, &HashMap::new()), Err(av_core::ManagerError::TemplateNotFound(_))));
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1721,7 +1726,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert_eq!(done_b.status, TaskStatus::Completed);
     assert!(done_b.started_at.unwrap() >= done_a.finished_at.unwrap());
     wait_terminal(&mgr, elsewhere.id).await;
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
     std::fs::remove_dir_all(other).ok();
 }
 
@@ -1777,7 +1782,7 @@ async fn encadeada_roda_depois_de_uma_anterior_em_revisao() {
     let second = mgr.submit(TaskSpec { after: Some(first.id), ..spec() }).unwrap();
     assert_eq!(wait_terminal(&mgr, first.id).await.status, TaskStatus::Review);
     assert_eq!(wait_terminal(&mgr, second.id).await.status, TaskStatus::Completed);
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
 }
 
 #[tokio::test]
@@ -1787,7 +1792,7 @@ async fn falha_com_worktree_aberta_continua_falha_ao_descartar() {
     let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
     assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Failed);
     assert_eq!(mgr.discard_worktree(task.id).await.unwrap().status, TaskStatus::Failed);
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
 }
 
 #[tokio::test]
@@ -1822,7 +1827,7 @@ async fn tarefa_esperando_subtarefas_aceita_mensagem_mas_nao_conta_como_terminad
     assert_eq!((sent.status, sent.turns), (TaskStatus::Queued, 2));
     assert_eq!(wait_turns(&mgr, waiting, 2).await.status, TaskStatus::Review);
     assert_eq!(wait_terminal(&mgr, next.id).await.status, TaskStatus::Completed);
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1848,7 +1853,7 @@ async fn subtarefa_esperando_nao_ocupa_vaga_da_arvore() {
     wait_terminal(&mgr, child.id).await;
     mgr.cancel(parent).unwrap();
     wait_terminal(&mgr, parent).await;
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1860,7 +1865,7 @@ async fn continuar_sessao_do_code_mode_retoma_com_o_modo_ligado() {
     std::fs::write(dir.join("sess-comum.jsonl"), "{\"type\":\"user\",\"sessionId\":\"sess-comum\"}\n").unwrap();
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
     );
     let mgr = manager(bin);
     mgr.set_session_homes(av_core::sessions::Homes {
@@ -1880,7 +1885,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
 async fn continuar_sessao_local_retoma_no_primeiro_turno() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
     );
     let mgr = manager(bin);
     let task = mgr
@@ -1964,7 +1969,7 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     std::fs::write(plain.join("leia.md"), "x").unwrap();
     let other = mgr.add_project(&plain.display().to_string(), None).unwrap();
     assert_eq!(mgr.project_file_index(other.id).await.unwrap().0, vec!["leia.md"]);
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
     std::fs::remove_dir_all(plain).ok();
 }
 
@@ -2001,14 +2006,23 @@ async fn delegacoes_em_paralelo_respeitam_o_limite_da_arvore() {
         call.await.unwrap();
     }
     let count = |status| mgr.children(parent.id).unwrap().iter().filter(|t| t.status == status).count();
-    for _ in 0..50 {
+    // Até as `limit` abrirem (abrir processo é lento no Windows com os testes em paralelo) e mais um pouco,
+    // nunca acima do limite.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut settled = 0;
+    while settled < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
-        assert!(count(TaskStatus::Running) <= limit);
+        let running = count(TaskStatus::Running);
+        assert!(running <= limit);
+        if running == limit {
+            settled += 1;
+        }
+        assert!(std::time::Instant::now() < deadline, "as subtarefas não abriram a tempo");
     }
     assert_eq!((count(TaskStatus::Running), count(TaskStatus::Queued)), (limit, limit * 3));
     mgr.cancel(parent.id).unwrap();
     wait_terminal(&mgr, parent.id).await;
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2374,7 +2388,7 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     let bundle = av_core::bundle::export(&source).unwrap();
     let json = serde_json::to_string(&bundle).unwrap();
     assert!(json.contains("\"delegates_to_names\":[\"Operário\"]"));
-    assert!(json.contains(&format!("\"project_path\":\"{}\"", project.path)));
+    assert!(json.contains(&format!("\"project_path\":{}", serde_json::to_string(&project.path).unwrap())));
 
     // Outra máquina: sem o projeto; o Gerente chega antes do Operário no arquivo.
     let target = manager(fake_claude("true"));
@@ -2403,7 +2417,7 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     // Os presets de exemplo de um banco novo vêm no arquivo e já existem no destino.
     assert_eq!((again.presets_updated, again.templates_updated, again.presets_created), (total, 1, 0));
     assert_eq!(target.presets().unwrap().len(), presets.len());
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2451,7 +2465,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"deu certo
 async fn instrucoes_do_projeto_vao_para_as_tarefas_novas() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
     );
     let mgr = manager(bin);
     let dir = std::env::temp_dir().join(format!("av-instr-{}", Uuid::new_v4()));
@@ -2471,7 +2485,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     // Fora do projeto, nada muda.
     assert_eq!(mgr.submit(spec()).unwrap().spec.instructions, None);
     assert!(matches!(mgr.update_project(project.id, Some(" ".into()), None, None), Err(av_core::ManagerError::Invalid(_))));
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2489,7 +2503,7 @@ async fn parar_tudo_cancela_as_ativas_do_projeto_e_deixa_as_outras() {
     assert_eq!(mgr.cancel_all(None).unwrap(), 1);
     assert_eq!(wait_terminal(&mgr, outside.id).await.status, TaskStatus::Cancelled);
     assert_eq!(mgr.cancel_all(None).unwrap(), 0);
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 fn parked(status: TaskStatus, parent: Option<Uuid>, cwd: &str) -> av_core::Task {
@@ -2556,7 +2570,7 @@ async fn cancelar_pai_esperando_cancela_a_arvore_e_nao_abre_turno_novo() {
         assert_eq!((task.status, task.turns), (TaskStatus::Cancelled, 1));
     }
     assert_eq!(mgr.get_task(finished.id).unwrap().status, TaskStatus::Completed);
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2713,7 +2727,7 @@ async fn estimativa_relaxa_do_preset_ao_agent() {
     let missing = EstimateQuery { preset_id: Some(Uuid::new_v4()), ..query(None) };
     assert!(matches!(mgr.estimate(&missing), Err(av_core::ManagerError::PresetNotFound(_))));
     assert!(matches!(mgr.estimate(&EstimateQuery::default()), Err(av_core::ManagerError::Invalid(_))));
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2806,7 +2820,7 @@ async fn padroes_do_projeto_sao_salvos_e_validados() {
     assert!(matches!(mgr.update_project(project.id, None, None, Some(full)), Err(av_core::ManagerError::Invalid(_))));
     let cleared = mgr.update_project(project.id, None, None, Some(Default::default())).unwrap();
     assert!(cleared.defaults.is_empty());
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2848,7 +2862,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     let done = wait_terminal(&mgr, held.id).await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.waiting, None);
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2876,7 +2890,7 @@ async fn modelo_com_variaveis_pede_os_valores_ao_rodar() {
     let vars = HashMap::from([("arquivo".to_owned(), "src/a.rs".to_owned()), ("foco".to_owned(), "erros".to_owned())]);
     let task = mgr.run_template(template.id, None, &vars).unwrap();
     assert_eq!(task.spec.prompt, "Revise src/a.rs com foco em erros");
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2928,7 +2942,7 @@ async fn pacote_leva_instrucoes_e_padroes_dos_projetos() {
     let mine = target.presets().unwrap().into_iter().find(|p| p.name == "Do projeto").unwrap();
     assert_eq!(updated.defaults.preset_id, Some(mine.id));
     assert_eq!(updated.defaults.isolated, Some(true));
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -2969,10 +2983,11 @@ async fn previa_mostra_instrucoes_finais_e_comando_sem_criar_tarefa() {
     let instructions = preview.instructions.unwrap();
     assert!(instructions.contains("testes passam") && instructions.contains("Use pnpm."), "{instructions}");
     assert!(preview.args.iter().any(|a| a == "--permission-mode"), "{:?}", preview.args);
-    assert!(preview.program.ends_with("claude") || preview.program.contains("fake"), "{}", preview.program);
+    let program = std::path::Path::new(&preview.program);
+    assert!(program.file_stem().is_some_and(|s| s == "claude") || preview.program.contains("fake"), "{}", preview.program);
     assert!(mgr.list_tasks(10, None, &all()).unwrap().is_empty());
     assert!(matches!(mgr.preview(TaskSpec { prompt: " ".into(), ..spec() }), Err(av_core::ManagerError::Invalid(_))));
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -3041,10 +3056,11 @@ async fn teto_diario_do_projeto_so_conta_as_tarefas_dele() {
     let (app, other) = (root.join("app"), root.join("outro"));
     std::fs::create_dir_all(app.join("sub")).unwrap();
     std::fs::create_dir_all(&other).unwrap();
-    let app = app.canonicalize().unwrap().display().to_string();
-    let other = other.canonicalize().unwrap().display().to_string();
+    let app = av_core::paths::canonicalize(&app).unwrap().display().to_string();
+    let other = av_core::paths::canonicalize(&other).unwrap().display().to_string();
     let store = Store::in_memory().unwrap();
-    for (cwd, cost) in [(format!("{app}/sub"), 2.0), (other.clone(), 50.0), (format!("{app}-irmao"), 50.0)] {
+    let sub = std::path::Path::new(&app).join("sub").display().to_string();
+    for (cwd, cost) in [(sub, 2.0), (other.clone(), 50.0), (format!("{app}-irmao"), 50.0)] {
         let task: av_core::Task = serde_json::from_value(serde_json::json!({
             "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "x", "cwd": cwd, "status": "completed",
             "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
@@ -3074,7 +3090,7 @@ async fn diario_entra_no_uso_e_nos_tetos_diarios_sem_contar_os_trechos() {
     use av_core::journal::{JournalEntry, JournalLevel, JournalTarget};
     let root = std::env::temp_dir().join(format!("av-teto-diario-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
-    let app = root.canonicalize().unwrap().display().to_string();
+    let app = av_core::paths::canonicalize(&root).unwrap().display().to_string();
     let limits = av_core::Limits { max_daily_cost: Some(10.0), ..av_core::Limits::default() };
     let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))]), limits).unwrap();
     let project = mgr.add_project(&app, None).unwrap();
@@ -3209,7 +3225,7 @@ async fn patch_da_worktree_aplica_com_git_apply_antes_e_depois_do_merge() {
     mgr.merge_worktree(task.id).await.unwrap();
     assert_eq!(mgr.task_patch(task.id).await.unwrap(), patch);
     assert!(mgr.task_patch(Uuid::new_v4()).await.is_err());
-    std::fs::remove_dir_all(project).unwrap();
+    cleanup(project);
 }
 
 #[tokio::test]
@@ -3319,7 +3335,7 @@ async fn pacote_leva_regras_de_etiqueta_e_favoritos_sem_repetir() {
     let source = manager(fake_claude("true"));
     let dir = std::env::temp_dir().join(format!("av-pacote-regras-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.canonicalize().unwrap().display().to_string();
+    let path = av_core::paths::canonicalize(&dir).unwrap().display().to_string();
     let rule = |label: &str, project: Option<String>| av_core::model::LabelRule {
         label: label.into(),
         prompt_contains: Some("teste".into()),
@@ -3350,7 +3366,7 @@ async fn pacote_leva_regras_de_etiqueta_e_favoritos_sem_repetir() {
     // Pacote antigo, sem os campos novos, continua importando.
     let old: av_core::bundle::Bundle = serde_json::from_str(r#"{"version":1}"#).unwrap();
     assert!(old.label_rules.is_empty() && old.favorite_prompts.is_empty());
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -3475,13 +3491,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     );
     let codex_dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&codex_dir).unwrap();
-    let codex = codex_dir.join("codex");
-    std::fs::write(
-        &codex,
-        "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1000000,\"cached_input_tokens\":800000,\"output_tokens\":100000}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let codex = av_fake_cli::sh(
+        &codex_dir.join("codex"),
+        "cat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1000000,\"cached_input_tokens\":800000,\"output_tokens\":100000}}'",
+    );
     let home = codex_dir.join("home");
     let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
     std::fs::create_dir_all(&day).unwrap();
@@ -3540,13 +3553,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
 async fn codex_com_chave_de_api_tem_custo_estimado_pelo_preco_do_modelo() {
     let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let codex = dir.join("codex");
-    std::fs::write(
-        &codex,
-        "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-api\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2000000,\"cached_input_tokens\":0,\"output_tokens\":0}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let codex = av_fake_cli::sh(
+        &dir.join("codex"),
+        "cat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-api\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2000000,\"cached_input_tokens\":0,\"output_tokens\":0}}'",
+    );
     let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
     // Sem sessão para ler (nem plano): o preço vem do que o usuário definiu para o modelo escolhido.
     mgr.save_setting("model_prices", &serde_json::json!({"meu-modelo": {"input": 1.5, "output": 6.0}})).unwrap();
@@ -3598,8 +3608,10 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
     let root = std::env::temp_dir().join(format!("av-sessions-{}", Uuid::new_v4()));
     let project_dir = root.join("proj");
     std::fs::create_dir_all(&project_dir).unwrap();
-    let project_dir = project_dir.canonicalize().unwrap();
+    let project_dir = av_core::paths::canonicalize(&project_dir).unwrap();
     let project = project_dir.display().to_string();
+    // No JSON, escapado (as `\` do Windows).
+    let project_json = serde_json::to_string(&project).unwrap();
     let homes = av_core::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
 
     // Claude: uma sessão do usuário e uma de tarefa do av (mesmo id da sessão da tarefa).
@@ -3607,17 +3619,17 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
     let claude_dir = homes.claude[0].join("projects").join(&encoded);
     std::fs::create_dir_all(&claude_dir).unwrap();
     let claude_line = |id: &str, msg: &str, ts: &str| {
-        format!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"id":"{msg}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}],"usage":{{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}}}}}"#)
+        format!(r#"{{"type":"assistant","sessionId":"{id}","cwd":{project_json},"timestamp":"{ts}","message":{{"id":"{msg}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}],"usage":{{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}}}}}"#)
     };
     let user_session = claude_dir.join("sess-user.jsonl");
     std::fs::write(&user_session, format!(
         "{}\n{}\n",
-        format_args!(r#"{{"type":"user","sessionId":"sess-user","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
+        format_args!(r#"{{"type":"user","sessionId":"sess-user","cwd":{project_json},"timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
         claude_line("sess-user", "m1", "2026-11-24T10:00:01Z"),
     )).unwrap();
     std::fs::write(claude_dir.join("sess-task.jsonl"), format!(
         "{}\n{}\n",
-        format_args!(r#"{{"type":"user","sessionId":"sess-task","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"tarefa"}}}}"#),
+        format_args!(r#"{{"type":"user","sessionId":"sess-task","cwd":{project_json},"timestamp":"2026-11-24T10:00:00Z","message":{{"content":"tarefa"}}}}"#),
         claude_line("sess-task", "m9", "2026-11-24T10:00:01Z"),
     )).unwrap();
 
@@ -3625,7 +3637,7 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
     let codex_day = homes.codex.join("sessions/2026/11/24");
     std::fs::create_dir_all(&codex_day).unwrap();
     std::fs::write(codex_day.join("rollout-2026-11-24T10-00-00-cx-1.jsonl"), [
-        format!(r#"{{"timestamp":"2026-11-24T10:00:00Z","type":"session_meta","payload":{{"id":"cx-1","cwd":"{project}"}}}}"#),
+        format!(r#"{{"timestamp":"2026-11-24T10:00:00Z","type":"session_meta","payload":{{"id":"cx-1","cwd":{project_json}}}}}"#),
         r#"{"timestamp":"2026-11-24T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#.to_owned(),
         r#"{"timestamp":"2026-11-24T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000000,"cached_input_tokens":800000,"output_tokens":100000}},"rate_limits":{"primary":{"used_percent":55.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#.to_owned(),
         String::new(),
@@ -3635,7 +3647,7 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
     let omp_dir = homes.omp.join("sessions/-proj");
     std::fs::create_dir_all(&omp_dir).unwrap();
     std::fs::write(omp_dir.join("2026-11-24T10-00-00-000Z_omp-1.jsonl"), [
-        format!(r#"{{"type":"session","id":"omp-1","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z"}}"#),
+        format!(r#"{{"type":"session","id":"omp-1","cwd":{project_json},"timestamp":"2026-11-24T10:00:00Z"}}"#),
         r#"{"type":"message","timestamp":"2026-11-24T10:00:01Z","message":{"role":"assistant","provider":"anthropic","model":"claude-opus-5-5","content":[],"usage":{"input":2,"output":145,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.25}}}}"#.to_owned(),
         String::new(),
     ].join("\n")).unwrap();
@@ -3741,7 +3753,9 @@ async fn limites_do_claude_ficam_separados_por_conta() {
     let root = std::env::temp_dir().join(format!("av-contas-{}", Uuid::new_v4()));
     let project_dir = root.join("proj");
     std::fs::create_dir_all(&project_dir).unwrap();
-    let project = project_dir.canonicalize().unwrap().display().to_string();
+    let project = av_core::paths::canonicalize(&project_dir).unwrap().display().to_string();
+    // No JSON, escapado (as `\` do Windows).
+    let project_json = serde_json::to_string(&project).unwrap();
     let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     let (main, work) = (root.join(".claude"), root.join(".claude-work"));
     // Cada conta bloqueou uma janela diferente; uma não pode apagar nem misturar a da outra.
@@ -3750,8 +3764,8 @@ async fn limites_do_claude_ficam_separados_por_conta() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{id}.jsonl")), format!(
             "{}\n{}\n",
-            format_args!(r#"{{"type":"user","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"content":"oi"}}}}"#),
-            format_args!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"id":"m","model":"<synthetic>","content":[]}},"quotaLimits":{{"status":"rejected","resetsAt":1795511400,"rateLimitType":"{window}"}}}}"#),
+            format_args!(r#"{{"type":"user","sessionId":"{id}","cwd":{project_json},"timestamp":"{ts}","message":{{"content":"oi"}}}}"#),
+            format_args!(r#"{{"type":"assistant","sessionId":"{id}","cwd":{project_json},"timestamp":"{ts}","message":{{"id":"m","model":"<synthetic>","content":[]}},"quotaLimits":{{"status":"rejected","resetsAt":1795511400,"rateLimitType":"{window}"}}}}"#),
         )).unwrap();
     }
 
@@ -3816,7 +3830,8 @@ async fn tarefa_de_outra_conta_roda_com_a_pasta_dela() {
         r#"cat >/dev/null
 echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1795584600,"status":"allowed"}}}}'
-printf '{"type":"result","subtype":"success","is_error":false,"result":"config=%s"}\n' "$CLAUDE_CONFIG_DIR""#,
+config=$(printf '%s' "$CLAUDE_CONFIG_DIR" | sed 's/\\/\\\\/g')
+printf '{"type":"result","subtype":"success","is_error":false,"result":"config=%s"}\n' "$config""#,
     );
     let mgr = manager(claude);
     mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp") });
@@ -3840,7 +3855,9 @@ async fn contas_do_claude_escolhidas_nas_configuracoes() {
     let root = std::env::temp_dir().join(format!("av-contas-cfg-{}", Uuid::new_v4()));
     let project_dir = root.join("proj");
     std::fs::create_dir_all(&project_dir).unwrap();
-    let project = project_dir.canonicalize().unwrap().display().to_string();
+    let project = av_core::paths::canonicalize(&project_dir).unwrap().display().to_string();
+    // No JSON, escapado (as `\` do Windows).
+    let project_json = serde_json::to_string(&project).unwrap();
     let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     let (main, work, other) = (root.join(".claude"), root.join(".claude-work"), root.join("contas/claude2"));
     for (home, id) in [(&main, "s-main"), (&work, "s-work"), (&other, "s-other")] {
@@ -3848,8 +3865,8 @@ async fn contas_do_claude_escolhidas_nas_configuracoes() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{id}.jsonl")), format!(
             "{}\n{}\n",
-            format_args!(r#"{{"type":"user","sessionId":"{id}","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
-            format_args!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"2026-11-24T10:00:01Z","message":{{"id":"m","model":"claude-opus-5-5","content":[],"usage":{{"input_tokens":1,"output_tokens":1}}}},"quotaLimits":{{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}}}"#),
+            format_args!(r#"{{"type":"user","sessionId":"{id}","cwd":{project_json},"timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
+            format_args!(r#"{{"type":"assistant","sessionId":"{id}","cwd":{project_json},"timestamp":"2026-11-24T10:00:01Z","message":{{"id":"m","model":"claude-opus-5-5","content":[],"usage":{{"input_tokens":1,"output_tokens":1}}}},"quotaLimits":{{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}}}"#),
         )).unwrap();
     }
     let store = Store::in_memory().unwrap();
@@ -3910,6 +3927,12 @@ async fn botao_do_statusline_so_mexe_em_conta_conhecida() {
     mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp") });
     mgr.set_limits_dir(root.join("limits"));
     assert!(mgr.set_claude_statusline("outra", true).is_err());
+    // No Windows o statusline não é instalado (`av_core::statusline`): recusa sem gravar nada.
+    if cfg!(windows) {
+        assert!(mgr.set_claude_statusline("claude-work", true).is_err());
+        assert!(!work.join("settings.json").exists());
+        return;
+    }
 
     let accounts = mgr.set_claude_statusline("claude-work", true).unwrap();
     let state = |list: &av_core::model::ClaudeAccounts, name: &str| list.accounts.iter().find(|a| a.name == name).unwrap().statusline;
@@ -3995,7 +4018,7 @@ async fn servicos_sao_validados_avisam_o_barramento_e_somem_com_o_projeto() {
     assert!(matches!(rx.recv().await.unwrap(), BusMessage::ServicesChanged));
     assert!(matches!(mgr.service(other.id), Err(av_core::ManagerError::ServiceNotFound(_))));
     assert!(mgr.services(None).unwrap().is_empty());
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -4023,7 +4046,7 @@ async fn sugestoes_de_servico_omitem_o_que_ja_esta_cadastrado() {
     assert_eq!(saved.input.health_url.as_deref(), Some("http://localhost:8080/actuator/health"));
     assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
     assert!(matches!(mgr.service_suggestions(Uuid::new_v4()), Err(av_core::ManagerError::ProjectNotFound(_))));
-    std::fs::remove_dir_all(dir).ok();
+    cleanup(dir);
 }
 
 fn meta(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
@@ -4319,12 +4342,13 @@ fn bundle_nao_liga_servidor_antigo_nem_skill_nova_e_nao_apaga_lista_do_projeto()
 }
 
 /// CLI falsa que responde ecoando o prompt e os argumentos; o turno demora `pausa` segundos.
+/// Responde com os argumentos que recebeu (sem aspas, e com as `\` dos caminhos do Windows escapadas no JSON).
 fn eco_lento(pausa: &str) -> PathBuf {
     fake_claude(&format!(
         r#"read prompt
 echo '{{"type":"system","subtype":"init","session_id":"sess-1"}}'
 sleep {pausa}
-echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}}]}}}}"
+echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}}]}}}}"
 echo "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}}""#
     ))
 }
@@ -4441,7 +4465,7 @@ async fn imagem_na_primeira_mensagem_passa_para_a_pasta_da_tarefa() {
     let dir = tempfile::tempdir().unwrap();
     mgr.set_attachments_dir(dir.path().to_path_buf());
     let png = mgr.save_pending_attachment(Some("tela.png"), "image/png", b"\x89PNG").unwrap();
-    assert!(png.path.contains("/pending/"));
+    assert!(std::path::Path::new(&png.path).components().any(|c| c.as_os_str() == "pending"), "{}", png.path);
 
     // Nome que não existe (ou fora da regra) recusa o envio inteiro.
     let missing = av_core::SubmitOptions { attachments: vec![format!("{}.png", "0".repeat(32))], ..Default::default() };
@@ -4523,7 +4547,7 @@ async fn anexos_da_primeira_mensagem_acompanham_agendamento_repeticao_e_reenvio(
 #[tokio::test]
 async fn limite_de_tarefas_dos_terminais_conta_so_fila_e_rodando() {
     let dir = plain_dir();
-    let cwd = dir.canonicalize().unwrap().display().to_string();
+    let cwd = av_core::paths::canonicalize(&dir).unwrap().display().to_string();
     let store = Store::in_memory().unwrap();
     let project: av_core::Project = serde_json::from_value(serde_json::json!({
         "id": Uuid::new_v4(), "name": "p", "path": cwd, "created_at": "2026-11-24T10:00:00Z"
@@ -4550,7 +4574,7 @@ async fn limite_de_tarefas_dos_terminais_conta_so_fila_e_rodando() {
         mgr.cancel(id).unwrap();
         wait_terminal(&mgr, id).await;
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -4558,7 +4582,7 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
     use av_core::{Autonomy, orchestration::call_from_terminal};
     let mgr = manager(eco_lento("0"));
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().canonicalize().unwrap().display().to_string();
+    let path = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
     let project = mgr.add_project(&path, None).unwrap();
     let caller = |session: &str| mgr.terminal_caller(session, "kiro-cli", &path).unwrap();
 
@@ -4724,14 +4748,10 @@ async fn panorama_do_planejamento_liga_a_execucao_ao_item() {
 #[tokio::test]
 async fn tokens_acumulados_do_codex_contam_uma_vez_e_o_contexto_vem_da_sessao() {
     let dir = tempfile::tempdir().unwrap();
-    let codex = dir.path().join("codex");
-    std::fs::write(&codex, r#"#!/bin/sh
-cat >/dev/null
+    let codex = av_fake_cli::sh(&dir.path().join("codex"), r#"cat >/dev/null
 case "$*" in *resume*) total=150 ;; *) total=100 ;; esac
 echo '{"type":"thread.started","thread_id":"thread-acumula"}'
-echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_input_tokens\":0,\"output_tokens\":10}}"
-"#).unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_input_tokens\":0,\"output_tokens\":10}}""#);
     let home = dir.path().join("home");
     let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
     std::fs::create_dir_all(&day).unwrap();

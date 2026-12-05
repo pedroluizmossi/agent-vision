@@ -494,7 +494,8 @@ fn list_files(dir: &Path) -> Vec<String> {
             } else if kind.is_file()
                 && let Ok(rel) = path.strip_prefix(dir)
             {
-                let rel = rel.to_string_lossy().into_owned();
+                // Com `/` também no Windows: o app e a importação escrevem assim (`refs/guia.md`).
+                let rel = crate::paths::to_slash(rel);
                 if rel != "SKILL.md" && !rel.starts_with('.') {
                     out.push(rel);
                 }
@@ -528,7 +529,8 @@ fn tree_files(source: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
                 bytes += entry.metadata()?.len();
                 anyhow::ensure!(out.len() < MAX_IMPORT_FILES, "a skill passa de {MAX_IMPORT_FILES} arquivos");
                 anyhow::ensure!(bytes <= MAX_IMPORT_BYTES, "a skill passa de {} MiB", MAX_IMPORT_BYTES / 1024 / 1024);
-                let rel = entry.path().strip_prefix(source)?.to_string_lossy().into_owned();
+                // Com `/` também no Windows: o hash da skill sai igual nos dois sistemas.
+                let rel = crate::paths::to_slash(entry.path().strip_prefix(source)?);
                 out.push((rel, entry.path()));
             }
             // Links simbólicos ficam de fora: poderiam apontar para fora da skill.
@@ -597,7 +599,7 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("skills/revisar/refs")).unwrap();
         std::fs::write(dir.path().join("skills/revisar/refs/guia.md"), "guia").unwrap();
         std::fs::write(dir.path().join("segredo.txt"), "não").unwrap();
-        std::os::unix::fs::symlink(dir.path().join("segredo.txt"), dir.path().join("skills/revisar/link.txt")).unwrap();
+        av_fake_cli::symlink(&dir.path().join("segredo.txt"), &dir.path().join("skills/revisar/link.txt"));
 
         let list = library.list().unwrap();
         assert_eq!(list.len(), 1);
@@ -620,7 +622,7 @@ mod tests {
         std::fs::create_dir_all(cli.join("revisar/scripts")).unwrap();
         std::fs::write(cli.join("revisar/SKILL.md"), SKILL).unwrap();
         std::fs::write(cli.join("revisar/scripts/rodar.sh"), "echo").unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", cli.join("revisar/fora")).unwrap();
+        av_fake_cli::symlink(Path::new("/etc/passwd"), &cli.join("revisar/fora"));
         std::fs::create_dir_all(cli.join("sem-skill")).unwrap();
         let library = SkillLibrary::new(dir.path().join("skills"));
 

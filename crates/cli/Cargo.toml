@@ -21,5 +21,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = "1"
 
 [dev-dependencies]
+av-fake-cli = { workspace = true }
 axum = { version = "0.8", features = ["ws"] }
 tempfile = "3"

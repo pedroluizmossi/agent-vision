@@ -629,7 +629,6 @@ max_autonomy = "edit"
         assert_eq!(list[0].runtime, RuntimeState::NotStarted);
     }
 
-    #[cfg(unix)]
     #[test]
     fn link_simbolico_na_pasta_dos_plugins_e_ignorado() {
         let tmp = tempfile::tempdir().unwrap();
@@ -637,7 +636,9 @@ max_autonomy = "edit"
         escrever(fora.path(), "fora", MANIFESTO);
         let plugins = tmp.path().join("plugins");
         std::fs::create_dir(&plugins).unwrap();
-        std::os::unix::fs::symlink(fora.path().join("fora"), plugins.join("fora")).unwrap();
+        if !av_fake_cli::symlink(&fora.path().join("fora"), &plugins.join("fora")) {
+            return;
+        }
         let registry = Registry::new(Some(plugins));
         assert!(registry.list(&manager()).unwrap().is_empty());
         assert!(matches!(registry.get(&manager(), "fora"), Err(PluginError::NotFound(_))));

@@ -1,7 +1,4 @@
-#![cfg(unix)]
-
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use av_core::integrations::{
@@ -13,7 +10,7 @@ use uuid::Uuid;
 fn temp_dir(prefix: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    av_core::paths::canonicalize(&dir).unwrap()
 }
 
 /// Repositório sem commits com o remote `origin` dado.
@@ -27,10 +24,8 @@ fn repo_with_origin(url: &str) -> PathBuf {
 /// `gh` de mentira: registra os argumentos e responde como o de verdade.
 fn fake_gh(log: &std::path::Path) -> PathBuf {
     let dir = temp_dir("av-gh");
-    let path = dir.join("gh");
     let script = format!(
-        r#"#!/bin/sh
-echo "$@" >> {log}
+        r#"echo "$@" >> {log}
 case "$2" in
   list) echo '[{{"number":12,"title":"Login quebra","url":"https://github.com/dono/app/issues/12","state":"OPEN","labels":[{{"name":"bug"}}],"assignees":[],"updatedAt":"2026-11-20T10:00:00Z"}}]' ;;
   view)
@@ -40,13 +35,10 @@ case "$2" in
   comment) echo "https://github.com/dono/app/issues/$3#issuecomment-1" ;;
   close|reopen) echo "✓ $2 issue dono/app#$3" ;;
   *) echo "comando inesperado" >&2; exit 1 ;;
-esac
-"#,
-        log = log.display()
+esac"#,
+        log = av_fake_cli::sh_path(log)
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    av_fake_cli::sh(&dir.join("gh"), &script)
 }
 
 #[tokio::test]
@@ -129,10 +121,8 @@ async fn sem_remote_reconhecido_ou_sem_cli() {
 /// `az` de mentira: áreas do time, consulta do board e um work item.
 fn fake_az(log: &std::path::Path) -> PathBuf {
     let dir = temp_dir("av-az");
-    let path = dir.join("az");
     let script = format!(
-        r#"#!/bin/sh
-printf '%s\n' "$*" >> {log}
+        r#"printf '%s\n' "$*" >> {log}
 case "$1 $2 $3" in
   # printf, não echo: o echo do dash (sh do Ubuntu) transforma \\ em \.
   "boards area team") printf '%s\n' '{{"field":{{"referenceName":"System.AreaPath"}},"values":[{{"value":"Projeto Exemplo\\EQUIPE","includeChildren":true}}]}}' ;;
@@ -152,13 +142,10 @@ case "$1 $2 $3" in
       *) echo '{{"comments":[]}}' ;;
     esac ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
-esac
-"#,
-        log = log.display()
+esac"#,
+        log = av_fake_cli::sh_path(log)
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    av_fake_cli::sh(&dir.join("az"), &script)
 }
 
 #[tokio::test]
@@ -271,9 +258,7 @@ async fn comenta_o_resultado_na_issue_pelo_gh() {
 }
 
 fn script(name: &str, body: &str) -> PathBuf {
-    let path = temp_dir("av-tool").join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = av_fake_cli::sh(&temp_dir("av-tool").join(name), body);
     wait_until_runnable(&path);
     path
 }

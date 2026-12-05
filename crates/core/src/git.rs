@@ -982,13 +982,18 @@ mod tests {
         assert_eq!((info.ahead, info.behind), (2, 1));
         assert_eq!(info.head.as_ref().unwrap().summary, "local 2");
         assert_eq!((info.staged, info.unstaged, info.untracked), (1, 1, 1));
+        // No Windows, a pasta de um repositório aberto (o libgit2 segura os packs) não se apaga.
+        drop((index, repo, origin));
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(origin_dir).unwrap();
     }
 
     fn repo_with_commit(name: &str) -> (std::path::PathBuf, Repository) {
-        let dir = temp_dir(name).canonicalize().unwrap();
+        let dir = crate::paths::canonicalize(temp_dir(name)).unwrap();
         let repo = Repository::init(&dir).unwrap();
+        // Checkout igual em todo sistema: sem isto, o `core.autocrlf=true` global do Git do Windows (que o libgit2
+        // lê) poria CRLF nos arquivos que o merge escreve.
+        repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
         repo.set_head("refs/heads/main").unwrap();
         commit(&repo, "a.txt", "um\ndois\n", "primeiro");
         (dir, repo)
@@ -1008,7 +1013,7 @@ mod tests {
         // `sub` não tem arquivo rastreado, então não existe na worktree; a pasta do agent é criada à parte.
         let wt = wt.unwrap();
         assert_eq!((wt.name.as_str(), wt.branch.as_str()), ("av-1", "av/1"));
-        assert!(wt.dir.ends_with("av-1/sub"));
+        assert!(Path::new(&wt.dir).ends_with("av-1/sub"), "{}", wt.dir);
         assert_eq!(wt.base, repo.head().unwrap().target().unwrap().to_string());
 
         let root = Path::new(&wt.path);

@@ -33,4 +33,5 @@ which = "8"
 libc = "0.2"
 
 [dev-dependencies]
+av-fake-cli = { workspace = true }
 tempfile = "3"

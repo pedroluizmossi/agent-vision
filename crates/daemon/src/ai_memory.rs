@@ -273,7 +273,6 @@ impl ToolSource for AiMemorySource {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::os::unix::fs::PermissionsExt;
 
     /// Uma CLI falsa: lista as ferramentas, e cada chamada ecoa a pasta, a ferramenta e os argumentos.
     fn fake_cli(dir: &Path) -> PathBuf {
@@ -287,22 +286,20 @@ mod tests {
             { "name": "memory_delete_page", "inputSchema": { "type": "object" } },
             { "name": "memory_nova", "inputSchema": { "type": "object" } },
         ]);
-        let script = dir.join("ai-memory");
-        std::fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\n\
-                 echo 'INFO ai-memory starting' >&2\n\
+        av_fake_cli::sh(
+            &dir.join("ai-memory"),
+            &format!(
+                "echo 'INFO ai-memory starting' >&2\n\
                  if [ $# -eq 1 ]; then echo '{tools}'; exit 0; fi\n\
                  if [ \"$2\" = memory_status ]; then echo 'Error: Mcp error: -32602: page x not found' >&2; exit 1; fi\n\
-                 printf '%s|%s|%s' \"$(pwd)\" \"$2\" \"$3\"\n"
+                 printf '%s|%s|%s' \"$(pwd)\" \"$2\" \"$3\""
             ),
         )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        script
     }
 
+    /// Só no Unix: o `ETXTBSY` (o filho que herda o descritor de escrita entre o `fork` e o `exec`) não existe no
+    /// Windows.
+    #[cfg(unix)]
     #[tokio::test]
     async fn spawn_tenta_de_novo_enquanto_o_executavel_esta_aberto_para_escrita() {
         let dir = temp_dir("ocupado");
@@ -324,7 +321,7 @@ mod tests {
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("av-ai-memory-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        av_core::paths::canonicalize(&dir).unwrap()
     }
 
     fn names(catalog: &SourceCatalog) -> Vec<&str> {
@@ -364,7 +361,7 @@ mod tests {
         assert_eq!(result["isError"], false);
         let text = result["content"][0]["text"].as_str().unwrap();
         let mut parts = text.splitn(3, '|');
-        assert_eq!(parts.next().unwrap(), project.display().to_string());
+        assert_eq!(parts.next().unwrap(), av_fake_cli::sh_path(&project));
         assert_eq!(parts.next().unwrap(), "memory_query");
         let arguments: Value = serde_json::from_str(parts.next().unwrap()).unwrap();
         assert_eq!(arguments, json!({ "query": "wal", "global": true }), "o projeto pedido pelo agent some");

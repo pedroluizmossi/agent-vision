@@ -282,7 +282,8 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// Só no Unix: no Windows o `install` recusa (ver o topo do módulo; o teste de lá fica em `instalacao_windows`).
+#[cfg(all(test, unix))]
 mod instalacao {
     use super::*;
 
@@ -367,7 +368,9 @@ mod instalacao {
         std::fs::create_dir_all(&main).unwrap();
         std::fs::create_dir_all(&work).unwrap();
         std::fs::write(main.join("settings.json"), "{}").unwrap();
-        std::os::unix::fs::symlink(main.join("settings.json"), work.join("settings.json")).unwrap();
+        if !av_fake_cli::symlink(&main.join("settings.json"), &work.join("settings.json")) {
+            return;
+        }
         install(&work, &dir).unwrap();
         assert!(std::fs::symlink_metadata(work.join("settings.json")).unwrap().file_type().is_symlink());
         // As duas contas veem o mesmo statusline, e o script descobre a conta na hora.
@@ -378,5 +381,20 @@ mod instalacao {
         run(command, &[], r#"{"rate_limits":{"five_hour":{"used_percentage":9}}}"#, &work);
         let read = read(&dir);
         assert_eq!(read.len(), 2);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod instalacao_windows {
+    use super::*;
+
+    #[test]
+    fn no_windows_recusa_instalar_e_nao_grava_nada() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, limits) = (dir.path().join(".claude"), dir.path().join("limits"));
+        let error = install(&home, &limits).unwrap_err().to_string();
+        assert!(error.contains("Windows"), "{error}");
+        assert!(!home.exists() && !limits.exists());
+        assert_eq!(state(&home, &limits), StatuslineState::None);
     }
 }

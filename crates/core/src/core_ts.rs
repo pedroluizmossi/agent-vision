@@ -54,7 +54,8 @@ fn core_ts_em_dia() {
     let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
     let destino = Path::new(&crate_dir).join("../../app/src/bindings").join(ARQUIVO);
     let gerado = exportacao_completa();
-    let atual = std::fs::read_to_string(&destino).unwrap_or_default();
+    // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.
+    let atual = std::fs::read_to_string(&destino).unwrap_or_default().replace("\r\n", "\n");
     if gerado == atual {
         return;
     }

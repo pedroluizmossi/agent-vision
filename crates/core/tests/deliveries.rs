@@ -2,7 +2,6 @@
 
 mod scene;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use av_core::manager::{Limits, Manager, Reader};
@@ -145,7 +144,7 @@ async fn reinicio_com_entrega_pronta_abre_o_turno() {
     let s = Scene::new();
     let parent = s.submit("pai").await;
     let a = s.delegate(parent.id, "a");
-    let cli = s.dir.path().join("cli");
+    let cli = s.cli();
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Waiting).await;
     s.opened(a).await;
@@ -172,7 +171,7 @@ async fn entrega_retida_bloqueia_o_pai_e_sai_quando_o_usuario_pede() {
     let parent = s.submit("pai").await;
     let a = s.delegate(parent.id, "a");
     let b = s.delegate(parent.id, "b");
-    let cli = s.dir.path().join("cli");
+    let cli = s.cli();
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Waiting).await;
     s.opened(a).await;
@@ -283,7 +282,7 @@ async fn filha_cancelada_pelo_proprio_pai_nao_o_acorda() {
 #[tokio::test]
 async fn filha_apagada_chega_com_o_motivo() {
     let s = Scene::new();
-    let cli = s.dir.path().join("cli");
+    let cli = s.cli();
     let parent = s.submit("pai").await;
     let a = s.delegate(parent.id, "a");
     s.go("pai");
@@ -530,11 +529,7 @@ async fn cli_muda_confirma_no_fim_e_nao_abre_turno_atras_de_turno() {
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Waiting).await;
     s.until(a, |t| t.status == TaskStatus::Running).await;
-    let cli = s.dir.path().join("cli");
-    let temp = s.dir.path().join("cli-muda");
-    std::fs::write(&temp, "#!/bin/sh\ncat >/dev/null\n").unwrap();
-    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(temp, cli).unwrap();
+    av_fake_cli::sh(&s.dir.path().join("cli"), "cat >/dev/null");
     s.go("a");
     s.at(parent.id, 2, TaskStatus::Completed).await;
     s.quiet().await;
@@ -638,7 +633,9 @@ async fn comunicacao_mostra_a_entrega_como_relatorio_da_filha() {
     assert_eq!((got.body.as_deref(), got.status, got.confidence), (Some("feito: a"), MessageStatus::Read, Confidence::Exact));
     // As instruções do pai também são mensagens: uma para cada filha.
     let instructions: Vec<_> = view.messages.iter().filter(|m| m.tag == Some(av_core::comms::MessageTag::Instruction)).map(|m| m.to.clone()).collect();
-    assert_eq!(instructions, [Some(NodeRef::Task { id: a }), Some(NodeRef::Task { id: quiet })]);
+    // Em qualquer ordem: as duas delegações podem sair no mesmo instante do relógio.
+    assert_eq!(instructions.len(), 2, "{instructions:?}");
+    assert!(instructions.contains(&Some(NodeRef::Task { id: a })) && instructions.contains(&Some(NodeRef::Task { id: quiet })));
     // A filha vê o que passou por ela; a irmã, só a instrução que recebeu.
     let with = |id| view.messages.iter().filter(|m| [&m.from, &m.to].contains(&&Some(NodeRef::Task { id }))).cloned().collect::<Vec<_>>();
     assert_eq!(s.mgr.task_comms(a).unwrap().messages, with(a));

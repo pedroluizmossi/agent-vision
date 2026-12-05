@@ -1,9 +1,7 @@
-#![cfg(unix)]
 //! A tarefa aberta no terminal (ADR 0019): conversa, custo, troca de sessão e queda do daemon.
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use av_core::{AgentKind, EventKind, Manager, Store, Task, TaskSpec, TaskStatus};
@@ -41,9 +39,7 @@ fn exchange(agent: AgentKind, session: &str, ask: &str, answer: &str, total: u64
 
 async fn setup(agent: AgentKind, store: Store) -> Setup {
     let root = tempfile::tempdir().unwrap();
-    let bin = root.path().join("cli");
-    std::fs::write(&bin, "#!/bin/sh\ncat >/dev/null\nexit 0\n").unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bin = av_fake_cli::sh(&root.path().join("cli"), "cat >/dev/null\nexit 0");
     let id = "11111111-1111-1111-1111-111111111111";
     let file = match agent {
         AgentKind::ClaudeCode => root.path().join(format!(".claude/projects/-p/{id}.jsonl")),

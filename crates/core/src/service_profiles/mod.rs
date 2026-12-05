@@ -239,6 +239,13 @@ pub fn suggestions(root: &Path) -> Vec<ServiceSuggestion> {
     suggestions_with(root, &SuggestContext::from_env())
 }
 
+/// Como [`suggestions`], na sintaxe POSIX do Unix em qualquer sistema: os testes que conferem o comando escrito
+/// para o `sh` (os da sintaxe do Windows montam o contexto com `with_syntax`).
+#[cfg(test)]
+pub(crate) fn suggestions_posix(root: &Path) -> Vec<ServiceSuggestion> {
+    suggestions_with(root, &SuggestContext::from_env().with_syntax(Syntax::UNIX))
+}
+
 /// Sugestões de todos os perfis para a pasta, sem repetir comando e pasta.
 pub fn suggestions_with(root: &Path, ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
     let Some(files) = ProjectFiles::new(root) else { return Vec::new() };
@@ -694,8 +701,10 @@ fn resolve_reported(files: &ProjectFiles, cwd: &str, reported: &str) -> Option<S
             _ => return None,
         }
     }
-    let relative = clean.to_str()?;
-    files.is_file(relative).then(|| relative.to_owned())
+    clean.to_str()?;
+    // Com `/` também no Windows, como o resto das respostas daqui (`resolve_suffix`, `ProjectFiles`).
+    let relative = crate::paths::to_slash(&clean);
+    files.is_file(&relative).then_some(relative)
 }
 
 fn resolve_suffix(files: &ProjectFiles, suffix: &str, preferred: &[&str]) -> Option<String> {
@@ -774,9 +783,7 @@ mod tests {
         assert_eq!(resolve("node", "", root.join("api/server.js").to_str().unwrap()).as_deref(), Some("api/server.js"));
         assert_eq!(resolve("go", "api", "./app.go").as_deref(), Some("api/app.go"));
         assert_eq!(resolve("python", "api", "../main.py"), None);
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("api", root.join("link")).unwrap();
+        if av_fake_cli::symlink(&root.join("api"), &root.join("link")) {
             assert_eq!(resolve("go", "", "link/app.go"), None);
         }
         let outside = dir.path().join("fora.py");
@@ -936,13 +943,12 @@ mod tests {
         assert_eq!(resolve("com.x.Pedido", "Pedido.java"), resolve_source(&root, "", "java-spring", "com.x.Pedido", "Pedido.java"));
         assert_eq!(resolve_source(&root, "", "desconhecido", "com.x.Pedido", "Pedido.java"), None);
         // Link para fora do projeto não é seguido.
-        #[cfg(unix)]
+        let fora = dir.path().join("fora/com/y");
+        fs::create_dir_all(&fora).unwrap();
+        fs::write(fora.join("Segredo.java"), "x").unwrap();
+        if av_fake_cli::symlink(&dir.path().join("fora"), &root.join("api/src/main/java/link"))
+            && av_fake_cli::symlink(&fora, &root.join("api/src/main/java/com/y"))
         {
-            let fora = dir.path().join("fora/com/y");
-            fs::create_dir_all(&fora).unwrap();
-            fs::write(fora.join("Segredo.java"), "x").unwrap();
-            std::os::unix::fs::symlink(dir.path().join("fora"), root.join("api/src/main/java/link")).unwrap();
-            std::os::unix::fs::symlink(dir.path().join("fora/com/y"), root.join("api/src/main/java/com/y")).unwrap();
             assert_eq!(resolve("com.y.Segredo", "Segredo.java"), None);
         }
     }
@@ -955,8 +961,8 @@ mod tests {
         fs::write(root.join("pequeno"), "oi").unwrap();
         fs::write(root.join("grande"), vec![b'a'; MAX_FILE_BYTES as usize + 1]).unwrap();
         fs::write(dir.path().join("fora"), "segredo").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(dir.path().join("fora"), root.join("link")).unwrap();
+        // Sem o privilégio de link no Windows, `link` não existe e a leitura dá `None` do mesmo jeito.
+        av_fake_cli::symlink(&dir.path().join("fora"), &root.join("link"));
         let files = ProjectFiles::new(&root).unwrap();
         assert_eq!(files.read("pequeno").as_deref(), Some("oi"));
         assert_eq!(files.read("grande"), None);

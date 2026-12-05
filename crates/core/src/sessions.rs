@@ -1695,25 +1695,27 @@ mod folder_tests {
         let sumiu = root.join("sumiu").display().to_string();
         let homes = Homes { claude: vec![root.join(".claude")], codex: root.join(".codex"), omp: root.join(".omp") };
         fs::create_dir_all(&homes.claude[0]).unwrap();
+        // Os caminhos entram no JSON escapados (as `\` do Windows).
+        let j = |path: &str| serde_json::to_string(path).unwrap();
         let history = [
-            format!(r#"{{"display":"segredo do pedido","project":"{app}","timestamp":1000}}"#),
-            format!(r#"{{"display":"x","project":"{cadastrado}","timestamp":9000}}"#),
-            format!(r#"{{"display":"x","project":"{sumiu}","timestamp":9000}}"#),
-            format!(r#"{{"display":"x","project":"{home}","timestamp":9000}}"#),
+            format!(r#"{{"display":"segredo do pedido","project":{},"timestamp":1000}}"#, j(&app)),
+            format!(r#"{{"display":"x","project":{},"timestamp":9000}}"#, j(&cadastrado)),
+            format!(r#"{{"display":"x","project":{},"timestamp":9000}}"#, j(&sumiu)),
+            format!(r#"{{"display":"x","project":{},"timestamp":9000}}"#, j(&home)),
         ];
         fs::write(homes.claude[0].join("history.jsonl"), history.join("\n")).unwrap();
         let codex_day = homes.codex.join("sessions/2026/12/01");
         fs::create_dir_all(&codex_day).unwrap();
         fs::write(
             codex_day.join("rollout-2026-12-01T10-00-00-abc.jsonl"),
-            format!(r#"{{"type":"session_meta","payload":{{"id":"abc","cwd":"{sub}","base_instructions":"longo"}}}}"#),
+            format!(r#"{{"type":"session_meta","payload":{{"id":"abc","cwd":{},"base_instructions":"longo"}}}}"#, j(&sub)),
         ).unwrap();
         let omp_dir = homes.omp.join("sessions/-x");
         fs::create_dir_all(&omp_dir).unwrap();
         let outra = dir("outra");
         fs::write(
             omp_dir.join("2026-12-01_id1.jsonl"),
-            format!("{{\"type\":\"title\",\"title\":\"oi\"}}\n{{\"type\":\"session\",\"id\":\"id1\",\"cwd\":\"{outra}\"}}"),
+            format!("{{\"type\":\"title\",\"title\":\"oi\"}}\n{{\"type\":\"session\",\"id\":\"id1\",\"cwd\":{}}}", j(&outra)),
         ).unwrap();
 
         let folders = session_folders(&homes, std::slice::from_ref(&cadastrado), Some(Path::new(&home)), 10);

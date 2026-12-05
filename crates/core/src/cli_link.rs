@@ -287,13 +287,9 @@ mod tests {
     use super::*;
 
     fn fake_cli(dir: &Path, name: &str) -> PathBuf {
-        let path = dir.join(name);
-        let log = dir.join(format!("{name}.log"));
+        let log = av_fake_cli::sh_path(&dir.join(format!("{name}.log")));
         // Grava a pasta da conta antes dos argumentos: `-` quando a variável não chega.
-        std::fs::write(&path, format!("#!/bin/sh\necho \"${{CLAUDE_CONFIG_DIR:--}} $@\" >> {}\n", log.display())).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        av_fake_cli::sh(&dir.join(name), &format!("echo \"${{CLAUDE_CONFIG_DIR:--}} $@\" >> '{log}'"))
     }
 
     #[test]

@@ -195,6 +195,12 @@ mod tests {
                 write_atomic(&path, &serde_json::to_vec(&foreign).unwrap()).unwrap();
             }
             assert!(!installed(&places, agent));
+            // No Windows só o Oh My Pi (ver o topo do módulo): as outras recusam sem mexer no arquivo.
+            if cfg!(windows) && agent != AgentKind::Omp {
+                assert!(set(&places, agent, target).is_err());
+                assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap(), foreign);
+                continue;
+            }
             set(&places, agent, target).unwrap();
             assert!(installed(&places, agent));
             let first = std::fs::read(&path).unwrap();

@@ -2692,6 +2692,7 @@ mod tests {
         Store::open(&path).unwrap();
     }
 
+    // Só no Unix: o filho do `fork` herda o descritor da trava POSIX (`fcntl`); no Windows a trava é outra (`lock_db`).
     #[cfg(unix)]
     #[test]
     fn trava_sai_com_o_store_mesmo_com_um_filho_criado_enquanto_ele_estava_aberto() {
@@ -3204,29 +3205,32 @@ mod tests {
     #[test]
     fn filtro_de_pasta_pega_a_pasta_e_as_de_dentro_e_usa_o_indice() {
         let store = Store::in_memory().unwrap();
+        // O caminho como o daemon grava neste sistema (no Windows, `C:\proj\sub`).
+        let p = |path: &str| if cfg!(windows) { format!("C:{}", path.replace('/', "\\")) } else { path.to_owned() };
+        let ps = |paths: &[&str]| paths.iter().map(|path| p(path)).collect::<Vec<_>>();
         let mut ids = Vec::new();
         for (i, cwd) in ["/proj", "/proj/sub", "/proj-b", "/proj0", "/projeto", "/outra/proj", "/proj/50%_x"].into_iter().enumerate() {
             let mut t = task(&format!("2026-11-24T10:0{i}:00Z"), "codex", None, "completed", 0.0);
-            t.spec.cwd = cwd.into();
+            t.spec.cwd = p(cwd);
             store.save_task(&t).unwrap();
             ids.push((cwd, t.id));
         }
         let within = |path: &str| {
-            let filter = StoreFilter { within: Some(path.into()), ..StoreFilter::default() };
+            let filter = StoreFilter { within: Some(p(path)), ..StoreFilter::default() };
             let mut cwds: Vec<String> = store.list_tasks(50, None, &filter).unwrap().into_iter().map(|t| t.spec.cwd).collect();
             cwds.sort();
             cwds
         };
-        assert_eq!(within("/proj"), vec!["/proj", "/proj/50%_x", "/proj/sub"]);
-        assert_eq!(within("/proj/"), vec!["/proj", "/proj/50%_x", "/proj/sub"]);
-        assert_eq!(within("/proj/50%_x"), vec!["/proj/50%_x"]);
-        let outside = StoreFilter { exclude: vec!["/proj".into()], ..StoreFilter::default() };
+        assert_eq!(within("/proj"), ps(&["/proj", "/proj/50%_x", "/proj/sub"]));
+        assert_eq!(within("/proj/"), ps(&["/proj", "/proj/50%_x", "/proj/sub"]));
+        assert_eq!(within("/proj/50%_x"), ps(&["/proj/50%_x"]));
+        let outside = StoreFilter { exclude: vec![p("/proj")], ..StoreFilter::default() };
         assert_eq!(store.task_counts(&outside).unwrap().completed, 4);
 
         let conn = store.read();
         let mut sql = String::from("SELECT data FROM tasks WHERE 1");
         let mut args = Vec::new();
-        StoreFilter { within: Some("/proj".into()), ..StoreFilter::default() }.push_where(&mut sql, &mut args, true);
+        StoreFilter { within: Some(p("/proj")), ..StoreFilter::default() }.push_where(&mut sql, &mut args, true);
         let plan: Vec<String> = conn
             .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
             .unwrap()

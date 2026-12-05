@@ -507,7 +507,10 @@ mod tests {
     async fn fila_sai_com_a_tarefa_esperando_mas_nao_depois_de_falha() {
         use crate::model::AgentKind;
         use crate::store::Store;
-        let bin = std::collections::HashMap::from([(AgentKind::Codex, PathBuf::from("/bin/true"))]);
+        let dir = std::env::temp_dir().join(format!("av-chat-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Uma CLI que sai bem sem escrever nada (o `/bin/true`, que o Windows não tem).
+        let bin = std::collections::HashMap::from([(AgentKind::Codex, av_fake_cli::sh(&dir.join("codex"), "exit 0"))]);
         for (status, sent) in [
             (TaskStatus::Waiting, true),
             (TaskStatus::Blocked, true),
@@ -518,7 +521,7 @@ mod tests {
         ] {
             let mgr = Manager::with_limits(Store::in_memory().unwrap(), bin.clone(), Default::default()).unwrap();
             let task: Task = serde_json::from_value(serde_json::json!({
-                "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": status,
+                "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": std::env::temp_dir(), "status": status,
                 "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
                 "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
                 "queue": [{ "id": Uuid::new_v4(), "text": "segue", "created_at": "2026-11-24T10:00:00Z" }],

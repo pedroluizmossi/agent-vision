@@ -799,15 +799,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("projeto");
         std::fs::create_dir_all(project.join("api")).unwrap();
-        let root = project.canonicalize().unwrap();
+        let root = av_core::paths::canonicalize(&project).unwrap();
         assert_eq!(inside_project(&project, "").unwrap(), root);
         assert_eq!(inside_project(&project, "api").unwrap(), root.join("api"));
         assert!(inside_project(&project, "..").is_err());
         assert!(inside_project(&project, "/tmp").is_err());
         assert!(inside_project(&project, "nao-existe").is_err());
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(dir.path(), project.join("fora")).unwrap();
+        if av_fake_cli::symlink(dir.path(), &project.join("fora")) {
             assert!(inside_project(&project, "fora").is_err());
         }
     }

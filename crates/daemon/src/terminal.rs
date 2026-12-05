@@ -482,6 +482,13 @@ fn size(cols: u16, rows: u16) -> PtySize {
 mod tests {
     use super::*;
 
+    /// Um `echo` dos argumentos, nos dois sistemas (no Windows não há `/bin/echo`).
+    fn echo() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("av-term-echo-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        av_fake_cli::sh(&dir.join("echo"), "echo \"$@\"")
+    }
+
     #[test]
     fn a_pergunta_do_conpty_no_comeco_e_respondida_e_some_da_saida() {
         let pass = |s: Startup| match s {
@@ -518,7 +525,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let info = terms
             .spawn(
-                PathBuf::from("/bin/echo"),
+                echo(),
                 TerminalSpec {
                     agent: Some(AgentKind::ClaudeCode),
                     cwd: dir.display().to_string(),
@@ -552,10 +559,8 @@ mod tests {
         let terms = Terminals::default();
         let dir = std::env::temp_dir().join(format!("av-term-padrao-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("claude");
-        std::fs::write(&script, "#!/bin/sh\necho \"config=${CLAUDE_CONFIG_DIR-nenhuma}\"\n").unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let home = std::env::var_os("HOME").expect("HOME");
+        let script = av_fake_cli::sh(&dir.join("claude"), "echo \"config=${CLAUDE_CONFIG_DIR-nenhuma}\"");
+        let home = av_core::paths::home().expect("pasta do usuário");
         let info = terms
             .spawn(script, TerminalSpec {
                 agent: Some(AgentKind::ClaudeCode),
@@ -563,7 +568,7 @@ mod tests {
                 session_id: Some("abc".into()),
                 cols: 80,
                 rows: 24,
-                config_dir: Some(PathBuf::from(home).join(".claude")),
+                config_dir: Some(home.join(".claude")),
                 task_id: None,
                 extra_args: Vec::new(),
                 extra_env: Vec::new(),
@@ -590,9 +595,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("av-term-conta-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         // CLI falsa: mostra a pasta de configuração que recebeu.
-        let script = dir.join("claude");
-        std::fs::write(&script, "#!/bin/sh\necho \"config=$CLAUDE_CONFIG_DIR\"\n").unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let script = av_fake_cli::sh(&dir.join("claude"), "echo \"config=$CLAUDE_CONFIG_DIR\"");
         let info = terms
             .spawn(
                 script,
@@ -626,7 +629,7 @@ mod tests {
         let terms = Terminals::default();
         let info = terms
             .spawn(
-                PathBuf::from("/bin/echo"),
+                echo(),
                 TerminalSpec {
                     agent: None,
                     cwd: std::env::temp_dir().display().to_string(),
@@ -645,8 +648,15 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             if let Attach::Exited(scrollback, _) = term.attach() {
-                let out = String::from_utf8_lossy(&scrollback).trim().to_owned();
-                assert_eq!(out, "-l");
+                // Os argumentos de shell de login da sintaxe do shell do daemon (`-l` no Unix), numa linha só. No
+                // Windows, o ConPTY põe sequências de controle e o título da janela em volta.
+                let out = String::from_utf8_lossy(&scrollback).into_owned();
+                let expected = Shell::current().interactive_args().join(" ");
+                if cfg!(unix) {
+                    assert_eq!(out.trim(), expected);
+                } else {
+                    assert!(out.lines().any(|line| line.trim().ends_with(&expected)) && !out.contains("ignorada"), "{out:?}");
+                }
                 break;
             }
             assert!(std::time::Instant::now() < deadline, "processo não terminou");

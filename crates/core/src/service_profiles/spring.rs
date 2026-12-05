@@ -671,7 +671,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::service_profiles::suggestions;
+    use crate::service_profiles::suggestions_posix as suggestions;
 
     const BOOT_POM: &str = r#"<project>
   <parent><artifactId>spring-boot-starter-parent</artifactId></parent>

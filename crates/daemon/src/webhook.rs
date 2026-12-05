@@ -553,7 +553,6 @@ mod tests {
 
     /// Servidor de webhook de teste: responde cada pedido com o próximo status da lista (depois, 200)
     /// e manda o pedido inteiro pelo canal.
-    #[cfg(unix)]
     async fn hook_server(statuses: Vec<u16>) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -591,16 +590,11 @@ mod tests {
     }
 
     /// Manager com uma CLI falsa do Claude que conclui na hora, e o webhook ligado para `url`.
-    #[cfg(unix)]
     fn hooked_manager(dir: &std::path::Path, url: &str) -> Manager {
-        use std::os::unix::fs::PermissionsExt;
-        let bin = dir.join("claude");
-        std::fs::write(
-            &bin,
-            "#!/bin/sh\nread prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = av_fake_cli::sh(
+            &dir.join("claude"),
+            "read prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'",
+        );
         let manager =
             Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
         let settings = WebhookSettings { enabled: true, url: url.into(), format: Format::Text, ..WebhookSettings::default() };
@@ -609,7 +603,6 @@ mod tests {
     }
 
     /// Envia uma tarefa e espera ela terminar.
-    #[cfg(unix)]
     async fn run_task(manager: &Manager, dir: &std::path::Path, prompt: &str) -> Task {
         let spec: av_core::TaskSpec =
             serde_json::from_value(json!({ "agent": "claude_code", "prompt": prompt, "cwd": dir, "autonomy": "read_only" })).unwrap();
@@ -624,13 +617,11 @@ mod tests {
         panic!("a tarefa {prompt} não terminou");
     }
 
-    #[cfg(unix)]
     fn fast() -> Follow {
         Follow { retry_delays: [Duration::from_millis(10), Duration::from_millis(20)], poll: Duration::from_millis(20), max_age: MAX_AGE }
     }
 
     /// Espera o cursor do seguidor chegar ao fim do feed.
-    #[cfg(unix)]
     async fn caught_up(manager: &Manager) {
         let end = manager.last_change_seq().unwrap();
         for _ in 0..500 {
@@ -642,7 +633,6 @@ mod tests {
         panic!("o seguidor não chegou ao fim do feed ({end})");
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn avisa_o_que_terminou_com_o_seguidor_parado_e_comeca_no_fim_na_primeira_vez() {
         let dir = tempfile::tempdir().unwrap();
@@ -675,7 +665,6 @@ mod tests {
         follower.abort();
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn tenta_de_novo_em_500_ate_tres_vezes() {
         let dir = tempfile::tempdir().unwrap();
@@ -711,7 +700,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn descarta_mudanca_velha_e_anda_com_o_webhook_desligado() {
         let dir = tempfile::tempdir().unwrap();

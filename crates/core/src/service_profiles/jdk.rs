@@ -244,10 +244,9 @@ pub(crate) mod tests {
         fake_jdk(&jvm.join("jdk-21"), "21.0.1");
         // Um JRE (sem javac) não conta; nem pasta sem `release`.
         fake_jdk(&jvm.join("jre-11"), "11.0.1");
-        fs::remove_file(jvm.join("jre-11/bin/javac")).unwrap();
+        fs::remove_file(jvm.join(format!("jre-11/bin/javac{EXE}"))).unwrap();
         fs::create_dir_all(jvm.join("vazio")).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(jvm.join("jdk-21"), jvm.join("default")).unwrap();
+        av_fake_cli::symlink(&jvm.join("jdk-21"), &jvm.join("default"));
         // Um item de `AV_JDK_DIRS` que já é um JDK.
         let solto = dir.path().join("solto");
         fake_jdk(&solto, "1.8.0_392");
@@ -267,15 +266,13 @@ pub(crate) mod tests {
         fake_jdk(&jdk, "21.0.1");
         let by_home = JdkLocations { java_home: Some(jdk.clone()), ..Default::default() };
         assert_eq!(by_home.current().map(|j| j.major), Some(21));
-        #[cfg(unix)]
-        {
-            let bin = dir.path().join("bin");
-            fs::create_dir_all(&bin).unwrap();
-            std::os::unix::fs::symlink(jdk.join("bin/java"), bin.join("java")).unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        if av_fake_cli::symlink(&jdk.join(format!("bin/java{EXE}")), &bin.join(format!("java{EXE}"))) {
             let by_path = JdkLocations { path: Some(bin.into_os_string()), ..Default::default() };
             assert_eq!(by_path.current().map(|j| j.major), Some(21));
         }
         assert_eq!(JdkLocations::default().current(), None);
-        assert!(split_dirs(std::ffi::OsStr::new("/a::/b")).len() == 2);
+        assert!(split_dirs(&std::env::join_paths(["/a", "", "/b"]).unwrap()).len() == 2);
     }
 }

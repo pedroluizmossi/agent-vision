@@ -154,8 +154,10 @@ async fn run(command: &[String]) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    fn sh(script: &str) -> CredentialSource {
-        CredentialSource::Command { command: vec!["sh".into(), "-c".into(), script.into()] }
+    /// Um comando de credencial que roda `script` (sh POSIX) como programa próprio, em `dir`.
+    fn sh(dir: &std::path::Path, script: &str) -> CredentialSource {
+        let name = format!("credencial-{}", uuid::Uuid::new_v4());
+        CredentialSource::Command { command: vec![av_fake_cli::sh(&dir.join(name), script).display().to_string()] }
     }
 
     #[tokio::test]
@@ -166,9 +168,9 @@ mod tests {
         assert!(missing.contains("FALTA"));
 
         let dir = tempfile::tempdir().unwrap();
-        let counter = dir.path().join("n");
-        let script = format!("echo x >> {0}; wc -l < {0}", counter.display());
-        let source = sh(&script);
+        let counter = av_fake_cli::sh_path(&dir.path().join("n"));
+        let script = format!("echo x >> '{counter}'; wc -l < '{counter}'");
+        let source = sh(dir.path(), &script);
         assert_eq!(credentials.get(&source).await.unwrap(), "1");
         assert_eq!(credentials.get(&source).await.unwrap(), "1", "guardado: não roda de novo");
         credentials.invalidate(&source);
@@ -178,10 +180,11 @@ mod tests {
     #[tokio::test]
     async fn comando_que_falha_nao_vaza_a_saida() {
         let credentials = Credentials::new(Duration::from_secs(60));
-        let error = credentials.get(&sh("echo segredo; echo 'sem login' >&2; exit 3")).await.unwrap_err();
+        let dir = tempfile::tempdir().unwrap();
+        let error = credentials.get(&sh(dir.path(), "echo segredo; echo 'sem login' >&2; exit 3")).await.unwrap_err();
         assert!(error.contains("código 3") && error.contains("sem login"), "{error}");
         assert!(!error.contains("segredo"));
-        assert!(credentials.get(&sh("true")).await.unwrap_err().contains("não imprimiu nada"));
+        assert!(credentials.get(&sh(dir.path(), "true")).await.unwrap_err().contains("não imprimiu nada"));
         let missing = CredentialSource::Command { command: vec!["/nao/existe".into()] };
         assert!(credentials.get(&missing).await.is_err());
     }

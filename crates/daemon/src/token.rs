@@ -159,6 +159,7 @@ mod tests {
         assert_eq!(names, [std::ffi::OsString::from(FILE_NAME)]);
     }
 
+    // Só no Unix: permissões 0600 (no Windows o arquivo fica no perfil do usuário, com a ACL dele).
     #[cfg(unix)]
     #[test]
     fn arquivo_com_modo_0600_e_modo_corrigido() {
