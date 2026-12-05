@@ -825,8 +825,8 @@ mod tests {
         });
         manager.add_project(project.to_str().unwrap(), None).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
-        // No Windows, só o Oh My Pi tem hooks de sessão (as outras recusam: `av_core::cli_hooks`).
-        for agent in av_core::AgentKind::ALL.into_iter().filter(|a| cfg!(unix) || *a == av_core::AgentKind::Omp) {
+        // No Windows o Codex recusa os hooks de sessão (`av_core::cli_hooks`).
+        for agent in av_core::AgentKind::ALL.into_iter().filter(|a| cfg!(unix) || *a != av_core::AgentKind::Codex) {
             let id = format!("sessao-{}", agent.as_str());
             let signal = |event, cwd: &std::path::Path| {
                 Some(json!({ "agent": agent, "event": event, "cwd": cwd, "session_id": id }))

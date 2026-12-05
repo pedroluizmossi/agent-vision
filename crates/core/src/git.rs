@@ -868,7 +868,8 @@ mod tests {
     fn temp_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("av-git-{name}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
-        dir
+        // No Windows a pasta temporária pode vir com nome curto (`RUNNER~1`); o git devolve o longo.
+        crate::paths::canonicalize(&dir).unwrap()
     }
 
     #[test]

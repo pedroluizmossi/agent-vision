@@ -54,10 +54,11 @@ projeto no disco do Windows (`C:\...`).
 
 ## Pendentes conhecidos
 
-- O **statusline** do Claude Code ([Statusline](../guias/statusline.md)) e os **hooks de sessão** do Claude
-  Code e do Codex ([Estado das sessões do terminal](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal))
-  não são instalados: o comando deles é de shell POSIX. O hook do Oh My Pi funciona. Os limites do plano
-  continuam vindo das tarefas.
+- O **statusline** do Claude Code ([Statusline](../guias/statusline.md)) e os **hooks de sessão** do Codex
+  ([Estado das sessões do terminal](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal)) não são
+  instalados: o comando deles é de shell POSIX. Os hooks do Oh My Pi e do Claude Code funcionam (o do Claude
+  Code abre o `av.exe` direto, pela forma `args`, sem shell; precisa de uma versão do Claude Code que a
+  conheça). Os limites do plano continuam vindo das tarefas.
 - **Memória e CPU** dos serviços e do daemon ([Consumo de memória e CPU](../referencia/consumo-de-recursos.md))
   saem vazios.
 - No **terminal de uma tarefa** do Codex ou do Oh My Pi, uma sessão nova aberta dentro da CLI não é seguida:

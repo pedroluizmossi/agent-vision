@@ -61,8 +61,8 @@ sem como testar.
   - os `cwd` gravados pelas CLIs nas formas `/c/...` e `file:///C:/...` não são convertidos, e uma sessão
     assim pode não casar com o projeto;
   - memória e CPU dos processos (`GET /api/usage`) saem vazias: a medição lê o `/proc`;
-  - o statusline do Claude Code e os hooks de sessão do Claude Code e do Codex não são instalados (o
-    comando deles é de shell POSIX);
+  - o statusline do Claude Code e os hooks de sessão do Codex não são instalados (o comando deles é de
+    shell POSIX); os hooks do Claude Code abrem o `av.exe` pela forma `args`, sem shell;
   - ligar as CLIs e as integrações por `gh`/`az` ainda podem abrir uma janela de console;
   - o terminal de uma tarefa com uma CLI instalada como `.cmd` (o que o `npm` instala) é recusado, porque o
     MCP da tarefa vai em JSON nos argumentos e o `cmd.exe` os interpretaria.
