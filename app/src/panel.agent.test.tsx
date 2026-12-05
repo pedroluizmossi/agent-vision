@@ -100,9 +100,11 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
   );
   expect(await within(region).findByRole("tab", { name: /Onde fica a autenticação\?/ })).toBeTruthy();
   expect(await within(region).findByText("Em src/auth.")).toBeTruthy();
-  // Fora do painel, o chat não entra na lista de tarefas.
+  // Fora do painel, o chat não entra na lista de tarefas: fica em Conversas, marcado como o aberto no painel.
   const sidebar = screen.getByRole("complementary", { name: "Projetos" });
-  expect(within(sidebar).queryByText(chat.prompt)).toBeNull();
+  expect(within(sidebar).queryByRole("listbox", { name: "Tarefas — meu app" })).toBeNull();
+  const chats = await within(sidebar).findByRole("list", { name: "Conversas — meu app" });
+  expect(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
 
   fireEvent.click(within(region).getByRole("button", { name: "Virar tarefa" }));
   await waitFor(() => expect(promote).toHaveBeenCalledWith(chat.id));
@@ -113,6 +115,27 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
   await waitFor(() => expect(screen.queryByRole("region", { name: "Painel" })).toBeNull());
   const again = await openPanel();
   expect(await within(again).findByRole("tab", { name: /Onde fica a autenticação\?/ })).toBeTruthy();
+});
+
+test("as conversas do projeto aparecem na lateral e abrem no painel", async () => {
+  setup();
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _cursor, filter) => (filter?.chat ? [chat] : []));
+  const sidebar = await screen.findByRole("complementary", { name: "Projetos" });
+  const chats = await within(sidebar).findByRole("list", { name: "Conversas — meu app" });
+  expect(within(sidebar).getByText("Conversas · 1")).toBeTruthy();
+  fireEvent.click(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }));
+  const region = await screen.findByRole("region", { name: "Painel" });
+  expect(await within(region).findByText("Em src/auth.")).toBeTruthy();
+});
+
+test("o painel não repete a conversa que já está aberta na tela", async () => {
+  setup({ route: `/tasks/${chat.id}` });
+  vi.spyOn(api, "taskTree").mockResolvedValue([chat]);
+  await screen.findByRole("heading", { name: /Onde fica a autenticação\?/ });
+  panel.openChat(chat.id);
+  const region = await screen.findByRole("region", { name: "Painel" });
+  expect(await within(region).findByText("Este chat já está aberto na tela.")).toBeTruthy();
+  expect(within(region).queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull();
 });
 
 test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos chats recentes", async () => {

@@ -1,0 +1,33 @@
+import type { MessagePart, UIMessage } from "@tanstack/ai";
+import type { Task } from "@/api";
+import { toolSummary } from "@/lib/format";
+import { metadataOf } from "@/lib/transcript";
+
+/**
+ * O que o turno faz agora, para a linha acima do campo da conversa: uma coisa por vez, da que mais pede atenção
+ * (o agent espera você) à mais genérica (trabalhando). `null` com a tarefa parada ou ainda na fila.
+ */
+export type TurnStatus =
+  | { kind: "permission" }
+  | { kind: "background" }
+  | { kind: "thinking" }
+  | { kind: "writing" }
+  | { kind: "tool"; name: string; detail: string }
+  | { kind: "working" };
+
+type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
+
+export function turnStatus(task: Pick<Task, "status" | "waiting">, messages: ReadonlyArray<UIMessage>): TurnStatus | null {
+  if (task.status !== "running") return null;
+  if (task.waiting === "permission") return { kind: "permission" };
+  if (task.waiting === "background") return { kind: "background" };
+  const last = messages.at(-1);
+  if (!last || last.role !== "assistant") return { kind: "working" };
+  const streaming = metadataOf(last)?.streaming;
+  if (streaming?.thinking) return { kind: "thinking" };
+  if (streaming) return { kind: "writing" };
+  const answered = new Set(last.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
+  const pending = last.parts.findLast((p): p is ToolCall => p.type === "tool-call" && !answered.has(p.id));
+  if (pending) return { kind: "tool", name: pending.name, detail: toolSummary(pending.input) };
+  return { kind: "working" };
+}

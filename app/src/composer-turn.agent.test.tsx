@@ -1,0 +1,165 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ApiError, api, type AgentInfo, type SystemInfo, type Task, type TaskEvent } from "@/api";
+import { createAppRouter } from "@/router";
+import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
+
+const ts = new Date().toISOString();
+
+const base: Task = { ...taskDefaults,
+  id: "22222222-3333-4444-5555-666666666666",
+  agent: "claude_code",
+  prompt: "rode os testes",
+  cwd: "/home/dev/projeto",
+  autonomy: "edit",
+  status: "running",
+  created_at: ts,
+  started_at: ts,
+  finished_at: null,
+  exit_code: null,
+  session_id: "s1",
+  cost_usd: null,
+  summary: null,
+  retry_of: null,
+  turns: 1,
+};
+
+const working = [
+  { type: "user_message", text: "rode os testes" },
+  { type: "message", text: "Vou rodar." },
+  { type: "tool_call", id: "c1", name: "Bash", input: { command: "cargo test" } },
+].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+
+const queue = [
+  { id: "q1", text: "depois rode o clippy", created_at: ts },
+  { id: "q2", text: "veja este log", attachments: [{ name: "log.txt", path: "/tmp/log.txt", mime: "text/plain" }], created_at: ts },
+];
+
+const agents: AgentInfo[] = [{ kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true }];
+
+function setup(task: Task, events: TaskEvent[], tree: Task[] = [task]) {
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockImplementation(async (id) => {
+    if (id === task.id) return task;
+    throw new ApiError("tarefa não encontrada", 404);
+  });
+  vi.spyOn(api, "taskTree").mockResolvedValue(tree);
+  vi.spyOn(api, "events").mockResolvedValue(events);
+}
+
+beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  localStorage.removeItem("av.workspace");
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    send() {}
+    close() {}
+  });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 1 });
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue(agents);
+  vi.spyOn(api, "system").mockResolvedValue({ limits: { max_depth: 2, max_active: 3, max_tree_tasks: 10, max_cost: null, max_running: null, live_sessions: 4, permission_timeout_secs: 1800 } } as SystemInfo);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderTask(task: Task) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }))} />
+    </QueryClientProvider>,
+  );
+}
+
+const field = () => screen.getByRole("textbox", { name: "Continuar a conversa" }) as HTMLTextAreaElement;
+
+test("a linha de estado diz o que o turno faz, e Parar devolve a fila à caixa antes de parar", async () => {
+  const task = { ...base, queue };
+  setup(task, working);
+  const unqueue = vi.spyOn(api, "unqueueMessage").mockImplementation(async (_id, item) => ({ ...task, queue: queue.filter((q) => q.id !== item) }));
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  renderTask(task);
+
+  const status = await screen.findByText("Rodando Bash");
+  expect(status.parentElement!.textContent).toContain("cargo test");
+  // Parar fica ao lado de Enviar; o cabeçalho não repete o botão quando não há subtarefas.
+  expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Parar" }));
+
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
+  // Só a mensagem sem anexo volta: o anexo não cabe no campo.
+  expect(unqueue).toHaveBeenCalledTimes(1);
+  expect(unqueue).toHaveBeenCalledWith(task.id, "q1");
+  expect(field().value).toBe("depois rode o clippy");
+});
+
+test("Esc no campo para o turno; Editar traz a mensagem da fila de volta para a caixa", async () => {
+  const task = { ...base, queue: [queue[0]!] };
+  setup(task, working);
+  const unqueue = vi.spyOn(api, "unqueueMessage").mockResolvedValue({ ...task, queue: [] });
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  renderTask(task);
+
+  const strip = await screen.findByRole("region", { name: "1 mensagem esperando para sair" });
+  fireEvent.click(within(strip).getByRole("button", { name: "Editar (volta para a caixa)" }));
+  await waitFor(() => expect(field().value).toBe("depois rode o clippy"));
+  expect(unqueue).toHaveBeenCalledWith(task.id, "q1");
+
+  field().focus();
+  await act(async () => {
+    fireEvent.keyDown(field(), { key: "Escape" });
+  });
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
+});
+
+test("com subtarefas ativas, o campo não oferece Parar e o cabeçalho cancela tudo", async () => {
+  const child: Task = { ...base, id: "33333333-3333-4444-5555-666666666666", parent_id: base.id, root_id: base.id, prompt: "filha" };
+  setup(base, working, [base, child]);
+  renderTask(base);
+  expect(await screen.findByRole("button", { name: "Cancelar tudo" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Parar" })).toBeNull();
+});
+
+test("o pedido de permissão aberto fica no lugar do campo; na conversa, só a linha; Esc nega", async () => {
+  const task = { ...base, autonomy: "ask" as const, waiting: "permission" as const };
+  setup(task, [
+    ...working,
+    { type: "permission_request", request_id: "r1", tool: "Bash", input: { command: "cargo test" }, tool_use_id: "c1", suggestions: [], task_id: base.id, seq: 4, ts } as TaskEvent,
+  ]);
+  const answer = vi.spyOn(api, "answerPermission").mockResolvedValue(undefined);
+  renderTask(task);
+
+  const card = await screen.findByRole("region", { name: "O agent quer usar Bash" });
+  expect(screen.queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull();
+  expect(screen.getByText("Esperando você responder aqui embaixo: Bash")).toBeTruthy();
+  expect(screen.getByText("Esperando você aprovar uma ferramenta")).toBeTruthy();
+  // O foco vai para o cartão, porque o campo sumiu.
+  await waitFor(() => expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Permitir uma vez" })));
+
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(task.id, "r1", { decision: "deny" }));
+  // Com a resposta pendente, outro Esc não manda uma segunda.
+  fireEvent.keyDown(card, { key: "Escape" });
+  expect(answer).toHaveBeenCalledTimes(1);
+});
+
+test("um pedido sem decisão de um turno anterior não toma o lugar do campo", async () => {
+  const stale = [
+    ...working,
+    { type: "permission_request", request_id: "r0", tool: "Bash", input: { command: "cargo test" }, tool_use_id: "c1", suggestions: [], task_id: base.id, seq: 4, ts },
+    { type: "result", text: "", is_error: true, cost_usd: null, duration_ms: 10 },
+    { type: "user_message", text: "tente de novo" },
+    { type: "message", text: "Rodando de novo." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+  setup(base, stale);
+  renderTask(base);
+  expect(await screen.findByText("Rodando de novo.")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Continuar a conversa" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "O agent quer usar Bash" })).toBeNull();
+});

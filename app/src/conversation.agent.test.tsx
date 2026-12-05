@@ -354,8 +354,8 @@ test("chamadas de ferramenta seguidas viram um bloco fechado e o texto do agent 
   renderTask(base);
 
   expect(await screen.findByText("Vou olhar os arquivos.")).toBeTruthy();
-  // As três chamadas viram uma linha: quantas, quais e quantas falharam, sem o embrulho do shell.
-  const group = await screen.findByRole("button", { name: /3 ações/ });
+  // As três chamadas viram uma linha: o que fizeram, quais e quantas falharam, sem o embrulho do shell.
+  const group = await screen.findByRole("button", { name: /Rodou 2 comandos, editou 1 arquivo/ });
   expect(group.textContent).toContain("shell ×2 · file_change");
   expect(group.textContent).toContain("1 com erro");
   expect(group.getAttribute("aria-expanded")).toBe("false");
@@ -366,4 +366,55 @@ test("chamadas de ferramenta seguidas viram um bloco fechado e o texto do agent 
   expect(screen.getByText("README.md")).toBeTruthy();
   // O erro fica discreto: uma marca na linha da chamada.
   expect(screen.getByText("rg -n tema app").closest("button")!.textContent).toContain("erro");
+});
+
+test("o fim do turno diz quanto durou e quais arquivos mudaram, com as linhas a mais e a menos", async () => {
+  const work = [
+    { type: "user_message", text: "troque o título" },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: "/repo/src/titulo.ts", old_string: "a", new_string: "b\nc" } },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false },
+    { type: "tool_call", id: "e2", name: "Write", input: { file_path: "/repo/src/novo.ts", content: "x" } },
+    { type: "tool_result", id: "e2", output: "", is_error: true },
+    { type: "message", text: "Título trocado." },
+    { type: "result", text: "Título trocado.", is_error: false, cost_usd: 0.1, duration_ms: 65_000 },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  renderTask(base);
+
+  // Só a edição que deu certo conta.
+  const changed = await screen.findByRole("button", { name: /Mudou 1 arquivo/ });
+  expect(changed.textContent).toContain("+2");
+  expect(changed.textContent).toContain("−1");
+  expect(screen.getByText(/1\s*min/)).toBeTruthy();
+  fireEvent.click(changed);
+  const list = await screen.findByRole("list", { name: "Arquivos mudados" });
+  expect(within(list).getByText("titulo.ts")).toBeTruthy();
+  expect(within(list).queryByText("novo.ts")).toBeNull();
+});
+
+test("o detalhe da conversa esconde ou mostra o raciocínio e as linhas técnicas, e vale para as próximas", async () => {
+  const work = [
+    { type: "user_message", text: "pense" },
+    { type: "session_started", session_id: "s1", model: "haiku" },
+    { type: "thinking", text: "Vou conferir o teste antes." },
+    { type: "message", text: "Pronto." },
+    { type: "result", text: "Pronto.", is_error: false, cost_usd: 0.01, duration_ms: 900 },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  renderTask(base);
+
+  // Padrão: Pensamento. O raciocínio aparece; as linhas técnicas, não.
+  await screen.findByRole("button", { name: /Raciocínio/ });
+  expect(screen.queryByText(/sessão s1/)).toBeNull();
+
+  const choose = async (level: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Detalhe da conversa" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: level }));
+  };
+  await choose("Detalhado");
+  expect(await screen.findByText(/sessão s1/)).toBeTruthy();
+  await choose("Normal");
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Raciocínio/ })).toBeNull());
+  expect(screen.queryByText(/sessão s1/)).toBeNull();
+  expect(JSON.parse(localStorage.getItem("av.settings")!).transcriptLevel).toBe("normal");
 });

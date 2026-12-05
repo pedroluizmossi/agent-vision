@@ -856,6 +856,26 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
   expect(loadUserSettings().toolGroups).toBe("collapsed");
 });
 
+test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e validado na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().transcriptLevel).toBe("thinking");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Detalhe da conversa", action: "setValue", args: ["Detalhado"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().transcriptLevel).toBe("detailed"));
+  localStorage.setItem("av.settings", JSON.stringify({ transcriptLevel: "tudo" }));
+  expect(loadUserSettings().transcriptLevel).toBe("thinking");
+});
+
 test("preset que executa features: Tech lead por padrão, escolhido entre os presets na aba Tarefas e validado na leitura", async () => {
   setupDaemon();
   const preset = (id: string, name: string) => ({

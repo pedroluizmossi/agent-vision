@@ -20,17 +20,34 @@ const MESSAGE_MAX = 2000;
  * uma linha do histórico com quem decidiu, e a chamada da ferramenta (`children`) segue logo abaixo.
  * `taskId`: a tarefa ainda roda e o pedido pode ser respondido daqui.
  */
-export function PermissionBlock({ entry, taskId, attached, children }: {
+export function PermissionBlock({ entry, taskId, attached, docked = false, children }: {
   entry: PermissionEntry;
   taskId?: string;
   /** O pedido está no lugar da chamada da ferramenta (`children`), que já diz o que foi pedido. */
   attached: boolean;
+  /** O cartão aberto fica no lugar do campo da conversa; aqui, só a linha que diz isso. */
+  docked?: boolean;
   children?: ReactNode;
 }) {
+  if (!entry.decision && taskId && docked) return <PermissionWaiting entry={entry}>{children}</PermissionWaiting>;
   if (!entry.decision && taskId) return <PermissionCard entry={entry} taskId={taskId} />;
   return (
     <div className="flex flex-col gap-1">
       <PermissionOutcome entry={entry} attached={attached} />
+      {children}
+    </div>
+  );
+}
+
+/** O pedido aberto na conversa, quando o cartão está no lugar do campo: uma linha com a ferramenta e a chamada. */
+function PermissionWaiting({ entry, children }: { entry: PermissionEntry; children?: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-waiting flex min-w-0 items-center gap-2 text-xs font-medium">
+        <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+        {t("permission.waitingBelow", { tool: entry.tool })}
+      </p>
       {children}
     </div>
   );
@@ -77,8 +94,16 @@ function previewSummary(preview: PermissionPreview): string {
   }
 }
 
-/** O cartão de um pedido aberto: o que o agent quer fazer e as respostas. A decisão de verdade chega pelo barramento. */
-function PermissionCard({ entry, taskId }: { entry: PermissionEntry; taskId: string }) {
+/**
+ * O cartão de um pedido aberto: o que o agent quer fazer e as respostas. A decisão de verdade chega pelo barramento.
+ * Vai no lugar do campo da conversa (`Composer`), ou na conversa quando não há campo.
+ */
+export function PermissionCard({ entry, taskId, docked = false }: {
+  entry: PermissionEntry;
+  taskId: string;
+  /** No lugar do campo: o foco vem para o cartão (o campo sumiu) e Esc nega, como no campo Esc parava. */
+  docked?: boolean;
+}) {
   const { t } = useTranslation();
   const titleId = useId();
   const answer = useAnswerPermission();
@@ -116,6 +141,12 @@ function PermissionCard({ entry, taskId }: { entry: PermissionEntry; taskId: str
       aria-labelledby={titleId}
       data-permission={entry.requestId}
       className="border-waiting/60 bg-waiting/5 flex flex-col gap-3 rounded-lg border p-4"
+      onKeyDown={docked ? (e) => {
+        // Esc nega; no campo do motivo, Esc só sai dele (o motivo escrito vai junto no botão).
+        if (e.key !== "Escape" || e.defaultPrevented || closed || e.target instanceof HTMLTextAreaElement) return;
+        e.preventDefault();
+        void send({ decision: "deny" });
+      } : undefined}
     >
       <header className="text-waiting flex items-center gap-2 text-sm font-semibold">
         <ShieldQuestionIcon aria-hidden className="size-4 shrink-0" />
@@ -125,7 +156,7 @@ function PermissionCard({ entry, taskId }: { entry: PermissionEntry; taskId: str
       <PreviewView preview={preview} tool={entry.tool} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" disabled={closed} onClick={() => send({ decision: "allow" })}>
+        <Button data-variant="solid" autoFocus={docked} disabled={closed} onClick={() => send({ decision: "allow" })}>
           {t("permission.allow")}
         </Button>
         {offered.map(({ index, label }) => (
@@ -137,6 +168,7 @@ function PermissionCard({ entry, taskId }: { entry: PermissionEntry; taskId: str
           className="text-failed"
           disabled={closed}
           onClick={() => send(reason ? { decision: "deny", message: reason } : { decision: "deny" })}
+          title={docked && !reason ? t("permission.denyEsc") : undefined}
         >
           {t(reason ? "permission.denyWithMessage" : "permission.deny")}
         </Button>

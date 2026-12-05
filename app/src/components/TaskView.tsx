@@ -42,7 +42,6 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
@@ -93,13 +92,15 @@ import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TaskTimeline } from "./TaskTimeline";
+import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { SummaryPanel } from "./SummaryPanel";
 import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
 import { pluginOrigin } from "@/lib/task-origin";
 
-type TaskViewMode = "conversation" | "timeline" | "comms" | "summary";
-const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms", "summary"];
+/** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
+type TaskPanelView = "details" | "timeline" | "comms" | "summary";
+const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms", "summary"];
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -122,10 +123,10 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   };
   const files = useTaskFiles(task, referenceFile);
 
-  const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
-  const [storedView, setView] = usePersistentState<TaskViewMode>("av.taskView", "conversation");
-  const view: TaskViewMode = VIEW_MODES.includes(storedView) ? storedView : "conversation";
-  // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
+  // "conversation", de antes de a conversa ficar sempre no centro, vira "details".
+  const [storedView, setView] = usePersistentState<TaskPanelView>("av.taskView", "details");
+  const view: TaskPanelView = PANEL_VIEWS.includes(storedView) ? storedView : "details";
+  // Recolher o painel deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   // O que respondeu vale mais que o pedido: a CLI pode trocar de modelo.
   const model = task.model_used ?? task.model;
@@ -165,11 +166,15 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const labels = useMemo(() => new Map(tree.map((other) => [other.id, taskName(other)])), [tree]);
   const activeBelow = below.filter((other) => !isSettled(other.status)).length;
   const showResult = () => {
-    if (view !== "conversation") setView("conversation");
     const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     requestAnimationFrame(() =>
       document.getElementById(RESULT_ID)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }),
     );
+  };
+  // Escolher o que o painel mostra também o abre.
+  const showPanel = (next: TaskPanelView) => {
+    setView(next);
+    if (!detailsOpen) setDetailsOpen(true);
   };
   const cancelTask = () =>
     cancel.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.cancelError"), { description: e.message }));
@@ -195,110 +200,46 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     </Button>
   );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
+  const iconButton = "text-muted-fg hover:text-fg size-8 border-transparent bg-transparent p-0 shadow-none aria-expanded:text-fg";
 
   return (
     <section className="relative flex min-h-0 min-w-0">
-      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
-      <header className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-y-contain border-b px-4 py-3 md:px-8">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
-            <TaskWorkTrail task={task} />
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 title={task.prompt} className="line-clamp-2 max-w-full min-w-0 text-xl font-semibold break-words">
-                {taskHeading(task)}
-              </h1>
-              <RenameTaskButton task={task} />
-              <span className="inline-flex items-center gap-1.5">
-                {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
-                {task.status === "waiting" && progress && (
-                  <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
-                )}
-              </span>
-              <ClosedBadge task={task} />
-              <PinButton task={task} />
-              {task.chat && <ChatBadge task={task} />}
-              <WaitReason task={task} className="text-sm" />
-              <StartNowButton task={task} />
-              <StallBadge task={task} className="text-sm" />
-              <QuestionBadge task={task} className="text-sm" />
-            </div>
-            <div className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-sm">
-              <AgentChip agent={task.agent} />
-              {task.role && (
-                <span className="capitalize">
-                  <span className="sr-only">{t("task.role")}: </span>
-                  {task.role}
-                </span>
+      {/* Coluna `minmax(0,1fr)`: o campo mede a largura do transcript, e com a coluna `auto` ela nunca encolheria. */}
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+      {/*
+        Uma linha só: título, estado e ações. Quem é o agent, o id e de onde veio a tarefa ficam no painel de
+        detalhes; linha do tempo, comunicação e resumo, nas abas dele. A conversa ganha a altura.
+      */}
+      <header className="border-line flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-y-contain border-b px-4 py-2 md:px-6">
+        <TaskWorkTrail task={task} />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {/* O título guarda uma largura mínima: sem espaço, as ações descem para a linha de baixo. */}
+          <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+              {taskHeading(task)}
+            </h1>
+            <RenameTaskButton task={task} />
+            <span className="inline-flex items-center gap-1.5">
+              {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
+              {task.status === "waiting" && progress && (
+                <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
               )}
-              <code className="font-mono text-xs">{shortId(task.id)}</code>
-              <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
-              {task.retry_of && (
-                <Link
-                  to="/tasks/$taskId"
-                  params={{ taskId: task.retry_of }}
-                  search={(s) => s}
-                  className="text-primary text-xs underline-offset-2 hover:underline"
-                >
-                  {t("task.retryOf", { id: shortId(task.retry_of) })}
-                </Link>
-              )}
-              {task.parent_id && (
-                <Link
-                  to="/tasks/$taskId"
-                  params={{ taskId: task.parent_id }}
-                  search={(s) => s}
-                  className="text-primary text-xs underline-offset-2 hover:underline"
-                >
-                  {t("task.delegatedBy", { id: shortId(task.parent_id) })}
-                </Link>
-              )}
-              {result && !result.reply && (
-                <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
-                  <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
-                </Button>
-              )}
-              <Button
-                ref={filesTrigger}
-                aria-expanded={filesOpen}
-                aria-controls="task-files"
-                onClick={() => setFilesOpen(!filesOpen)}
-                className={ghost}
-              >
-                <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
+            </span>
+            <ClosedBadge task={task} />
+            <PinButton task={task} />
+            {task.chat && <ChatBadge task={task} />}
+            <WaitReason task={task} className="text-sm" />
+            <StartNowButton task={task} />
+            <StallBadge task={task} className="text-sm" />
+            <QuestionBadge task={task} className="text-sm" />
+            {result && !result.reply && (
+              <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
+                <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
               </Button>
-              <Button
-                ref={detailsTrigger}
-                aria-expanded={detailsOpen}
-                aria-controls="task-details"
-                onClick={() => setDetailsOpen(!detailsOpen)}
-                className={ghost}
-              >
-                <PanelRightIcon aria-hidden />
-                {t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
-              </Button>
-              {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
-              <SegmentedControl
-                aria-label={t("task.view")}
-                value={view}
-                onValueChange={(value) => value && setView(value as TaskViewMode)}
-                className="text-xs"
-              >
-                <SegmentedControlIndicator />
-                <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
-                <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
-                <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
-                <SegmentedControlItem value="summary">{t("task.view.summary")}</SegmentedControlItem>
-              </SegmentedControl>
-              {view === "conversation" && (
-                <label className="flex items-center gap-2 text-xs">
-                  <Switch checked={technical} onCheckedChange={setTechnical}>
-                    <SwitchThumb />
-                  </Switch>
-                  {t("task.technicalDetails")}
-                </label>
-              )}
-            </div>
+            )}
           </div>
+          {/* Ações e botões de exibição num grupo só: quebram juntos, sem uma linha a mais para os três botões. */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
           {running ? (
             <div className="flex flex-wrap items-center gap-2">
               {inTerminal && (
@@ -312,7 +253,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               <ExportMenu task={task} />
               <CloseTaskButton key={task.id} task={task} />
-              {cancelButton}
+              {/* Sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
+              {activeBelow > 0 && cancelButton}
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -343,6 +285,33 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <MoreActions task={task} compareWith={compareWith} subtasks={below.length} />
             </div>
           )}
+          {/* O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado. */}
+          <div className="flex items-center gap-0.5">
+            <TranscriptLevelMenu />
+            <Button
+              ref={filesTrigger}
+              aria-expanded={filesOpen}
+              aria-controls="task-files"
+              aria-label={t("taskFiles.title")}
+              title={t("taskFiles.title")}
+              onClick={() => setFilesOpen(!filesOpen)}
+              className={iconButton}
+            >
+              <FolderOpenIcon aria-hidden />
+            </Button>
+            <Button
+              ref={detailsTrigger}
+              aria-expanded={detailsOpen}
+              aria-controls="task-details"
+              aria-label={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
+              title={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
+              onClick={() => setDetailsOpen(!detailsOpen)}
+              className={iconButton}
+            >
+              <PanelRightIcon aria-hidden />
+            </Button>
+          </div>
+          </div>
         </div>
 
         {task.status === "blocked" && <HeldDelivery task={task} />}
@@ -354,7 +323,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       <FilesSplit
         open={filesOpen}
         main={<EditorSplit files={files}>
-          <ScrollArea stickToEnd aria-label={t(`task.view.${view}`)} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
+          <ScrollArea stickToEnd aria-label={t("task.view.conversation")} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
             {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
             <ScrollAreaViewport
               ref={transcriptViewport}
@@ -362,17 +331,10 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {...pointerFocusProps}
             >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
-                <h2 className="sr-only">{t(`task.view.${view}`)}</h2>
-                {view === "summary" ? (
-                  <SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} />
-                ) : view === "comms" ? (
-                  <CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} />
-                ) : view === "timeline" ? (
-                  <TaskTimeline task={task} events={events} />
-                ) : (
-                  <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} taskId={task.id}
-                    turnCards taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0} />
-                )}
+                <h2 className="sr-only">{t("task.view.conversation")}</h2>
+                <Transcript messages={chat.messages} running={running} result={result} taskId={task.id}
+                  turnCards taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
+                  permissionDock={!archived} />
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
@@ -400,7 +362,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       {archived ? <ClosedNotice /> : <Composer
         task={task}
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
-        columnWidth={view === "conversation" && transcriptWidth > 0 ? transcriptWidth : undefined}
+        columnWidth={transcriptWidth > 0 ? transcriptWidth : undefined}
         text={message}
         setText={(text) => update((state) => ({ ...state, message: text }))}
         inputRef={composer}
@@ -408,6 +370,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}
         onSend={chat.send}
+        messages={chat.messages}
       />}
       </div>
 
@@ -415,11 +378,26 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         <aside
           id="task-details"
           aria-label={t("task.details")}
-          // Em telas estreitas o painel cobre a conversa; a partir de lg fica ao lado.
-          className="border-line bg-bg absolute inset-y-0 end-0 z-10 flex w-[min(22rem,100%)] flex-col overflow-y-auto overscroll-y-contain border-s shadow-lg lg:static lg:w-80 lg:shadow-none xl:w-88"
+          // Em telas estreitas o painel cobre a conversa; a partir de lg fica ao lado. Linha do tempo,
+          // comunicação e resumo pedem mais largura que os detalhes.
+          className={cx(
+            "border-line bg-bg absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:static lg:shadow-none",
+            view === "details" ? "w-[min(24rem,100%)] lg:w-88 xl:w-96" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]",
+          )}
         >
-          <div className="border-line flex items-center justify-between gap-2 border-b px-4 py-2.5">
-            <h2 className="text-sm font-semibold">{t("task.details")}</h2>
+          <div className="border-line flex items-center justify-between gap-2 border-b px-3 py-2">
+            <SegmentedControl
+              aria-label={t("task.view")}
+              value={view}
+              onValueChange={(value) => value && showPanel(value as TaskPanelView)}
+              className="min-w-0 flex-1 text-xs"
+            >
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="details" className="flex-auto px-1.5">{t("task.details")}</SegmentedControlItem>
+              <SegmentedControlItem value="timeline" className="flex-auto px-1.5">{t("task.view.timeline")}</SegmentedControlItem>
+              <SegmentedControlItem value="comms" className="flex-auto px-1.5">{t("task.view.comms")}</SegmentedControlItem>
+              <SegmentedControlItem value="summary" className="flex-auto px-1.5">{t("task.view.summary")}</SegmentedControlItem>
+            </SegmentedControl>
             <Button
               aria-label={t("task.closeDetails")}
               title={t("task.closeDetails")}
@@ -432,7 +410,48 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <XIcon aria-hidden />
             </Button>
           </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+          <h2 className="sr-only">{t(view === "details" ? "task.details" : `task.view.${view}`)}</h2>
+          {view === "summary" ? (
+            <div className="px-4 py-4"><SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} /></div>
+          ) : view === "comms" ? (
+            <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} /></div>
+          ) : view === "timeline" ? (
+            <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>
+          ) : (
           <div className="flex flex-col gap-5 px-4 py-4">
+            {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
+            <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
+              <AgentChip agent={task.agent} />
+              {task.role && (
+                <span className="capitalize">
+                  <span className="sr-only">{t("task.role")}: </span>
+                  {task.role}
+                </span>
+              )}
+              <code className="font-mono text-xs">{shortId(task.id)}</code>
+              <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
+              {task.retry_of && (
+                <Link
+                  to="/tasks/$taskId"
+                  params={{ taskId: task.retry_of }}
+                  search={(s) => s}
+                  className="text-primary text-xs underline-offset-2 hover:underline"
+                >
+                  {t("task.retryOf", { id: shortId(task.retry_of) })}
+                </Link>
+              )}
+              {task.parent_id && (
+                <Link
+                  to="/tasks/$taskId"
+                  params={{ taskId: task.parent_id }}
+                  search={(s) => s}
+                  className="text-primary text-xs underline-offset-2 hover:underline"
+                >
+                  {t("task.delegatedBy", { id: shortId(task.parent_id) })}
+                </Link>
+              )}
+            </div>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <Meta label={t("task.directory")} value={task.cwd} mono wide />
               {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
@@ -504,6 +523,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <TaskCriteria task={task} />
             <TaskTools task={task} />
             <TaskNotes task={task} />
+          </div>
+          )}
           </div>
         </aside>
       )}

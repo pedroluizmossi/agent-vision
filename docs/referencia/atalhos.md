@@ -23,6 +23,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ao vivo | - | Ir para | - | sim | `go.live` |
 | Uso | - | Ir para | - | sim | `go.usage` |
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
+| Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
 | Configurações | - | Exibição | - | sim | `app.settings` |
 | Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
 | Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |
@@ -56,6 +57,14 @@ Escopo `board`. Valem na tela do quadro (`#/board`).
 | Abrir a tarefa em foco | `Enter` | No quadro | - | não | `board.open` |
 | Marcar ou desmarcar a tarefa em foco | `X` | No quadro | - | não | `board.select` |
 | Limpar o foco e a seleção | `Esc` | No quadro | - | não | `board.clear` |
+
+## Campo da conversa
+
+Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa, painel de chats, conversa do projeto).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
 
 ## Janela Serviços
 

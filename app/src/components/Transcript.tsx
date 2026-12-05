@@ -32,7 +32,9 @@ import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
-import { cost, count, shortId, timeOfDay, toolSummary } from "@/lib/format";
+import type { TranscriptLevel } from "@/lib/user-settings";
+import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
+import { basename, cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment } from "@/api";
@@ -67,7 +69,8 @@ export const RESULT_ID = "task-result";
 interface Props {
   messages: ReadonlyArray<UIMessage>;
   running: boolean;
-  showTechnical: boolean;
+  /** Quanto mostrar; sem valor, a preferência "Detalhe da conversa". */
+  level?: TranscriptLevel;
   result?: TaskResult | null;
   /** Sessão ou tarefa de um agent pelo nome que as mensagens usam (`delta`, `team-lead`), para virar link. */
   agentLink?: AgentLink;
@@ -79,6 +82,11 @@ interface Props {
   taskLabel?: (id: string) => string | undefined;
   /** Quantas subtarefas faltam entregar: aparece no fim da conversa. */
   awaiting?: number;
+  /**
+   * O pedido de permissão aberto vai no lugar do campo da conversa (`Composer`); aqui fica só a linha que diz isso.
+   * Sem campo (ou sem esta opção), o cartão aparece na conversa.
+   */
+  permissionDock?: boolean;
   /**
    * Anima o texto que chega com a conversa aberta (`lib/text-motion.ts`). O que já estava na tela ao abrir
    * aparece parado. Padrão: ligado.
@@ -93,8 +101,10 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, showTechnical, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true, permissionDock = false }: Props) {
   const { t } = useTranslation();
+  const preferred = useUserSettings().transcriptLevel;
+  const level = chosen ?? preferred;
   // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
   const opened = useRef<ReadonlySet<string> | null>(null);
   if (animateNew && opened.current === null) opened.current = new Set(messages.map((m) => m.id));
@@ -119,12 +129,13 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
               running={running && m.id === last?.id}
               arrived={openedIds !== null && !openedIds.has(m.id)}
               animateNew={openedIds !== null}
-              showTechnical={showTechnical}
+              level={level}
               turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
               agentLink={agentLink}
               // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
               // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
               answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
+              docked={permissionDock}
               result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
             />
           )}
@@ -480,20 +491,23 @@ const AssistantMessage = memo(function AssistantMessage({
   running,
   arrived,
   animateNew,
-  showTechnical,
+  level,
   turnCard,
   result,
   agentLink,
   answerTask,
+  docked,
 }: {
   message: UIMessage;
   /** A tarefa que roda, quando a mensagem tem pedido de permissão aberto: o cartão responde por ela. */
   answerTask?: string;
+  /** O cartão do pedido aberto está no lugar do campo; aqui, só a linha. */
+  docked: boolean;
   running: boolean;
   /** A mensagem chegou com a conversa aberta: todas as partes são novas. */
   arrived: boolean;
   animateNew: boolean;
-  showTechnical: boolean;
+  level: TranscriptLevel;
   /** O turno acabou: a última fala dele vira cartão. */
   turnCard: boolean;
   result: { part: number; value: TaskResult } | null;
@@ -509,6 +523,11 @@ const AssistantMessage = memo(function AssistantMessage({
   const streaming = metadataOf(message)?.streaming;
   const replyPart = turnCard ? message.parts.findLastIndex((p) => p.type === "text") : -1;
   const copyText = messageText(message);
+  // O que o turno mudou nos arquivos, para a linha de fim de turno; só a chamada que falhou fica de fora.
+  const changes = turn?.outcome
+    ? fileChanges(message.parts.filter((p): p is ToolCall => p.type === "tool-call")
+      .map((p) => ({ name: p.name, input: p.input, failed: results.get(p.id)?.state === "error" })))
+    : [];
   const { parents = {}, fullChars = {}, permissions = [], notices = [] } = metadataOf(message) ?? {};
   // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.
   const permissionOf = new Map<string, PermissionEntry>();
@@ -517,7 +536,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const place = (at: number, item: PartItem) => loose.set(at, [...(loose.get(at) ?? []), item]);
   for (const p of permissions) {
     if (p.toolUseId && permissionOf.get(p.toolUseId) === p) continue;
-    place(p.at, { key: `permission-${p.requestId}`, node: <PermissionBlock key={`permission-${p.requestId}`} entry={p} taskId={answerTask} attached={false} /> });
+    place(p.at, { key: `permission-${p.requestId}`, node: <PermissionBlock key={`permission-${p.requestId}`} entry={p} taskId={answerTask} attached={false} docked={docked} /> });
   }
   for (const n of notices) place(n.at, { key: `notice-${n.seq}`, node: <NoticeRow key={`notice-${n.seq}`} notice={n} /> });
   // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
@@ -544,9 +563,11 @@ const AssistantMessage = memo(function AssistantMessage({
             : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />,
         };
       case "thinking":
+        // No nível Normal o raciocínio fica de fora; continua no nível Pensamento e no Detalhado.
+        if (level === "normal") return { key };
         return {
           key,
-          work: { name: t("transcript.thinking"), failed: false, pending: false },
+          work: { name: t("transcript.thinking"), kind: "thinking", failed: false, pending: false },
           node: (
             <Activity key={key} icon={<BrainIcon />} title={t("transcript.thinking")} compact>
               <Markdown text={part.content} className="text-muted-fg" />
@@ -561,7 +582,7 @@ const AssistantMessage = memo(function AssistantMessage({
           return {
             key,
             node: (
-              <PermissionBlock key={key} entry={permission} taskId={answerTask} attached>
+              <PermissionBlock key={key} entry={permission} taskId={answerTask} attached docked={docked}>
                 <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} />
               </PermissionBlock>
             ),
@@ -577,7 +598,7 @@ const AssistantMessage = memo(function AssistantMessage({
         const done = results.get(part.id);
         return {
           key,
-          work: { name: part.name, failed: done?.state === "error", pending: running && !done },
+          work: { name: part.name, kind: workKind(part.name), files: inputFiles(part.input), failed: done?.state === "error", pending: running && !done },
           node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} />,
         };
       }
@@ -585,7 +606,7 @@ const AssistantMessage = memo(function AssistantMessage({
         // A saída de uma chamada aparece dentro dela; só a saída sem chamada vira linha.
         return calls.has(part.toolCallId)
           ? { key, work: "skip" }
-          : { key, work: { name: t("transcript.toolResult"), failed: part.state === "error", pending: false }, node: <ToolActivity key={key} result={part} running={false} /> };
+          : { key, work: { name: t("transcript.toolResult"), kind: "other", failed: part.state === "error", pending: false }, node: <ToolActivity key={key} result={part} running={false} /> };
       default:
         return { key };
     }
@@ -617,10 +638,10 @@ const AssistantMessage = memo(function AssistantMessage({
     <div className="group flex flex-col gap-2.5">
       {[...groupWork(items, running && !liveText), liveText]}
 
-      {showTechnical &&
+      {level === "detailed" &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
 
-      {!showTechnical &&
+      {level !== "detailed" &&
         turn?.errors.map((error) => (
           <p key={error} className="text-failed flex items-center gap-2 text-sm">
             <AlertTriangleIcon className="size-4 shrink-0" />
@@ -629,24 +650,30 @@ const AssistantMessage = memo(function AssistantMessage({
         ))}
 
       {turn?.outcome && (
-        <p
-          className={cx(
-            "flex items-center gap-2 text-sm",
-            // No cartão de turno, o verde fica para o resultado da tarefa.
-            turn.outcome.isError ? "text-failed" : turnCard ? "text-muted-fg" : "text-completed",
-          )}
-        >
-          {turn.outcome.isError ? (
-            <XCircleIcon className="size-4" />
-          ) : (
-            <CheckCircle2Icon className="size-4" />
-          )}
-          {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
-          {turn.outcome.stop && <span>{t(`transcript.stop.${turn.outcome.stop}`)}</span>}
-          {turn.outcome.costUsd != null && (
-            <span className="text-muted-fg tabular-nums">{cost(turn.outcome.costUsd)}</span>
-          )}
-        </p>
+        <div className="flex flex-col gap-1.5">
+          <p
+            className={cx(
+              "flex flex-wrap items-center gap-x-2 gap-y-1 text-sm",
+              // No cartão de turno, o verde fica para o resultado da tarefa.
+              turn.outcome.isError ? "text-failed" : turnCard ? "text-muted-fg" : "text-completed",
+            )}
+          >
+            {turn.outcome.isError ? (
+              <XCircleIcon className="size-4" />
+            ) : (
+              <CheckCircle2Icon className="size-4" />
+            )}
+            {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
+            {turn.outcome.stop && <span>{t(`transcript.stop.${turn.outcome.stop}`)}</span>}
+            {turn.outcome.durationMs != null && turn.outcome.durationMs > 0 && (
+              <span className="text-muted-fg tabular-nums">{elapsed(turn.outcome.durationMs)}</span>
+            )}
+            {turn.outcome.costUsd != null && (
+              <span className="text-muted-fg tabular-nums">{cost(turn.outcome.costUsd)}</span>
+            )}
+          </p>
+          <TurnChanges changes={changes} />
+        </div>
       )}
 
       {streaming?.thinking && (
@@ -655,7 +682,7 @@ const AssistantMessage = memo(function AssistantMessage({
             <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
             {t("transcript.thinking")}
           </span>
-          <Markdown text={streaming.text} className="text-muted-fg" live />
+          {level !== "normal" && <Markdown text={streaming.text} className="text-muted-fg" live />}
         </div>
       )}
 
@@ -669,7 +696,58 @@ const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
-type WorkInfo = { name: string; failed: boolean; pending: boolean };
+type WorkInfo = { name: string; kind: WorkKind; files?: string[]; failed: boolean; pending: boolean };
+
+/**
+ * Os arquivos que o turno mudou, numa linha que abre a lista com as linhas a mais e a menos. As contas vêm da
+ * entrada das ferramentas (`fileChanges`), por isso a lista avisa que é estimativa.
+ */
+function TurnChanges({ changes }: { changes: FileChange[] }) {
+  const { t } = useTranslation();
+  if (changes.length === 0) return null;
+  const known = changes.every((c) => c.added != null && c.removed != null);
+  const added = changes.reduce((sum, c) => sum + (c.added ?? 0), 0);
+  const removed = changes.reduce((sum, c) => sum + (c.removed ?? 0), 0);
+  return (
+    <Collapsible className="border-line rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <FilePenIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="text-fg/80 font-medium">{t("transcript.changedFiles", { count: changes.length })}</span>
+        {known && (
+          <span className="font-mono tabular-nums">
+            <span className="text-completed">+{count(added)}</span> <span className="text-failed">−{count(removed)}</span>
+          </span>
+        )}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul aria-label={t("transcript.changedFilesList")} className="border-line divide-line flex flex-col divide-y border-t">
+          {changes.map((change) => (
+            <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 px-3 py-1.5 text-xs">
+              <span className="min-w-0 truncate font-mono">{basename(change.path)}</span>
+              <span className="text-muted-fg min-w-0 flex-1 truncate font-mono">{change.path}</span>
+              {change.added != null && change.removed != null && (
+                <span className="shrink-0 font-mono tabular-nums">
+                  <span className="text-completed">+{count(change.added)}</span> <span className="text-failed">−{count(change.removed)}</span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="text-muted-fg border-line border-t px-3 py-1.5 text-xs">{t("transcript.changedFilesHint")}</p>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** "Rodou 2 comandos, editou 1 arquivo": o que o bloco fez, com a primeira letra maiúscula. */
+function useWorkSummary() {
+  const { t } = useTranslation();
+  return (calls: WorkInfo[]) => {
+    const text = workCounts(calls).map(({ kind, count: n }) => t(`transcript.work.${kind}`, { count: n })).join(", ");
+    return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+  };
+}
 /** Uma parte da mensagem já desenhada; `work` marca ferramentas e raciocínio ("skip": saída já mostrada). */
 type PartItem = {
   key: string;
@@ -712,12 +790,13 @@ function groupWork(items: PartItem[], liveEnd: boolean): React.ReactNode[] {
 }
 
 /**
- * Bloco de chamadas de ferramenta seguidas: uma linha com quantas foram, quais e quantas falharam. Fica
+ * Bloco de chamadas de ferramenta seguidas: uma linha com o que fizeram, quais foram e quantas falharam. Fica
  * fechado (ou aberto, pela preferência "Ferramentas na conversa"); o bloco do trabalho atual abre sozinho
  * enquanto a tarefa roda. Abrir ou fechar à mão vale até sair da tela.
  */
 function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean; children: React.ReactNode }) {
   const { t } = useTranslation();
+  const summary = useWorkSummary();
   const { toolGroups } = useUserSettings();
   const [manual, setManual] = useState<boolean | null>(null);
   const open = manual ?? (live || toolGroups === "expanded");
@@ -733,7 +812,7 @@ function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean
       >
         <ChevronRightIcon aria-hidden className={cx("transition-transform", open && "rotate-90")} />
         <WrenchIcon aria-hidden />
-        <span className="text-fg/80 shrink-0 font-medium">{t("transcript.workGroup", { count: calls.length })}</span>
+        <span className="text-fg/80 shrink-0 font-medium">{summary(calls)}</span>
         <span className="min-w-0 truncate font-mono">{names}</span>
         {failed > 0 && <span className="text-failed shrink-0">{t("transcript.workGroupFailed", { count: failed })}</span>}
         {pending && <LoaderCircleIcon aria-hidden className="text-running shrink-0 animate-spin motion-reduce:animate-none" />}

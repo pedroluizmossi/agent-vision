@@ -67,10 +67,11 @@ test("o resultado é a última resposta do agent em destaque, sem repetir o text
   expect(within(result).getByText(task.summary!)).toBeTruthy();
   expect(screen.getAllByText(task.summary!)).toHaveLength(1);
   expect(within(result).getByRole("button", { name: "Copiar resultado" })).toBeTruthy();
-  // O título é o pedido; a função aparece ao lado, como detalhe.
+  // O título é o pedido; a função fica no painel de detalhes, com a identidade da tarefa.
   const heading = screen.getByRole("heading", { level: 1, name: "revise o PR" });
   expect(screen.getAllByRole("heading", { level: 1 })).toEqual([heading]);
-  expect(within(heading.closest("header")!).getByText("Revisor")).toBeTruthy();
+  expect(within(heading.closest("header")!).queryByText("Revisor")).toBeNull();
+  expect(within(document.getElementById("task-details")!).getByText("Revisor")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Ver resultado" }));
   await waitFor(() => expect(scroll).toHaveBeenCalled());

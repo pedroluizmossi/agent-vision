@@ -17,6 +17,33 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 - **Panorama**: o trabalho do projeto num período, em standup, changelog ou relatório, e a chave que
   recusa provedor externo nos resumos (ver [Diário](diario.md#panorama-do-projeto)).
 
+## Conversa do projeto
+
+**Conversa do projeto** (no topo da visão do projeto, no menu do projeto na lateral, ou **Abrir a conversa do
+projeto** na paleta, com um projeto aberto) abre `#/projects/<id>/conversation`: uma conversa com um coordenador que divide o trabalho e o
+delega a outros agents, como num projeto do Claude Projects.
+
+- **A conversa é uma tarefa comum** na pasta do projeto (sem worktree), com o preset de **Configurações →
+  Tarefas → Preset que executa features** (padrão: Tech lead) e a autonomia dele (a total vira edição; dá
+  para trocar na linha embaixo do campo). Sem esse preset, vai com o agent padrão, que também delega. O app a
+  reconhece pela chave `av.conversation = project` de `meta`, gravada no envio: ela aparece também na
+  lateral e no quadro, como qualquer tarefa.
+- **Sem conversa**, a tela começa com o campo: a primeira mensagem abre a tarefa. Com mais de uma aberta,
+  mostra a mais recente e deixa escolher outra; **Nova conversa** começa mais uma. Uma conversa que você deu
+  por encerrada ([Tela da tarefa](tarefa.md)) sai da escolha.
+- **Subtarefas**, à direita, lista o que o coordenador delegou (filhas e netas), pelo que esperam:
+
+  | Grupo | O que entra |
+  | --- | --- |
+  | **Sua vez** | pergunta aberta no fim do turno, aprovação de ferramenta pendente, entrega retida ou falha |
+  | **Em revisão** | terminou bem com a worktree aberta, para mesclar ou descartar |
+  | **Rodando** | na fila, rodando ou esperando as próprias subtarefas |
+  | **Ociosa** | concluiu sem ser encerrada |
+  | **Encerrada** | cancelada, encerrada por você ou com a worktree mesclada ou descartada |
+
+  Cada linha abre a tela da subtarefa, que tem a própria caixa de mensagem. O resultado de cada uma chega ao
+  coordenador sozinho (ver [Orquestração](../orquestracao.md#o-resultado-chega-sozinho)).
+
 ## Saúde do projeto
 
 O bloco **Saúde do projeto** responde como os agents estão indo ali, em 7, 30 ou 90 dias (a escolha fica

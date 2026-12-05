@@ -388,6 +388,16 @@ export function hasOpenPermission(message: UIMessage): boolean {
   return metadataOf(message)?.permissions?.some((p) => !p.decision) ?? false;
 }
 
+/**
+ * O pedido de permissão mais antigo ainda sem decisão no turno em andamento (a última resposta do agent): é ele que
+ * vai no lugar do campo da conversa. Pedido aberto de um turno anterior ficou sem decisão (o daemon caiu) e não
+ * se responde mais, como no `Transcript`.
+ */
+export function openPermission(messages: ReadonlyArray<UIMessage>): PermissionEntry | null {
+  const last = messages.findLast((m) => m.role === "assistant");
+  return (last && metadataOf(last)?.permissions?.find((p) => !p.decision)) ?? null;
+}
+
 /** O texto das partes de texto de uma mensagem. */
 export function messageText(message: UIMessage): string {
   return message.parts

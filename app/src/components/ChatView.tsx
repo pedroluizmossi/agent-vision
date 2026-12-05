@@ -20,7 +20,7 @@ import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { AgentChip } from "./StatusBadge";
-import { Composer } from "./Composer";
+import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { Transcript } from "./Transcript";
 import { WaitReason } from "./WaitReason";
@@ -42,6 +42,9 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
   const running = !isIdle(task.status);
   const spent = costText(taskParts(task), useCostDisplay());
   const closed = task.worktree != null && task.worktree.state !== "active";
+  // Parar fica no campo (Esc); com subtarefas ativas, o campo não oferece, e o botão daqui cancela tudo.
+  const activeBelow = useActiveSubtasks(task);
+  const cancelAll = running && activeBelow;
 
   return (
     <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)_max-content]">
@@ -58,9 +61,13 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         {spent && <span className="tabular-nums">{spent}</span>}
         <WaitReason task={task} />
         <div className="ms-auto flex items-center gap-1">
-          {running && (
-            <Button className={cx(ghost, "text-failed text-xs")} onClick={() => cancel.mutate(task.id)}>
-              <SquareIcon aria-hidden className="size-3.5" /> {t("panel.stop")}
+          {cancelAll && (
+            <Button
+              className={cx(ghost, "text-failed text-xs")}
+              data-agent-confirm={t("task.cancelAllTitle")}
+              onClick={() => cancel.mutate(task.id)}
+            >
+              <SquareIcon aria-hidden className="size-3.5" /> {t("task.cancelAll")}
             </Button>
           )}
           {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
@@ -79,7 +86,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <Transcript key={task.id} messages={chat.messages} running={running} showTechnical={false} taskId={task.id} animateNew={eventsQuery.isSuccess} />
+            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock />
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>
@@ -100,6 +107,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         lastRequest={chat.lastRequest}
         closed={closed}
         onSend={chat.send}
+        messages={chat.messages}
       />
     </div>
   );

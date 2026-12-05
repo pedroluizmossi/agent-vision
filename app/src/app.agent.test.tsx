@@ -194,17 +194,16 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
     "Novo trabalho",
     "Reenviar como nova",
     "Mais",
-    "Detalhes técnicos",
+    "Detalhe da conversa",
     "Continuar a conversa",
     "Enviar ao agent",
   ]) {
     expect(labels, `${label} não aparece para o agent`).toContain(label);
   }
 
-  const toggled = await agent.act({
-    steps: [{ ref: "Detalhes técnicos", action: "toggle" }],
-  });
-  expect(toggled.ok, toggled.error?.message).toBe(true);
+  // O menu do detalhe é um popover: o clique abre e a opção vem pelo papel.
+  fireEvent.click(screen.getByRole("button", { name: "Detalhe da conversa" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Detalhado" }));
   await screen.findByText(/sessão s1/);
 
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...task, status: "queued" });
