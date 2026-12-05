@@ -173,7 +173,8 @@ turno decide o estado:
 | Cancelada | `cancelled` |
 
 Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
-se ela não sair em 5 s, `SIGKILL`. Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
+se ela não sair em 5 s, `SIGKILL`. No Windows nativo, a CLI roda num Job Object próprio, encerrado na hora
+(`TerminateJobObject`: o Windows não tem um aviso equivalente ao `SIGTERM`). Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
 subtarefas serem encerradas, e o fim de uma filha não abre turno num pai cancelado.
 

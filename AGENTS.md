@@ -59,7 +59,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.
 - `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
-  `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`**, senão
+  `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`** e abre por `process::spawn_agent` (no Windows,
+  o job das tarefas, que o `av mcp` consulta), senão
   a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
   em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
@@ -101,8 +102,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   afrouxe a checagem de endereço público: a URL é de quem escreveu o item). No app,
   `WorkItemMarkdown` mostra esse texto. O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
   `ExternalSources`, e o que devolvem passa por `untrusted`.
-- Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`,
-  `terminate`), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
+- Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`;
+  `spawn`/`spawn_agent` e `Tree`: todo processo que o daemon abre, encerrado com a árvore, pelo grupo no Unix e
+  por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
   `store.rs` (ver **Armazenamento**).
 - `tests/manager.rs`: integração com uma CLI falsa (script shell) via `Manager::with_binaries` e
   `Store::in_memory()`.

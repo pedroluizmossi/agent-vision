@@ -221,6 +221,27 @@ pub struct Terminal {
     session_id: Option<String>,
     task_id: Option<Uuid>,
     pty: Arc<Pty>,
+    /// No Windows, a árvore da CLI de uma tarefa (ver [`task_tree`]); largar o terminal fecha o job.
+    _tree: Option<av_core::process::Tree>,
+}
+
+/// No Windows, a CLI de uma tarefa aberta no terminal (ADR 0019) entra no job das tarefas, como as que o
+/// daemon abre por pipe: o `av mcp` que ela carregar se reconhece dentro de uma tarefa mesmo que a CLI
+/// limpe o ambiente dos servidores MCP. O processo já roda quando entra (o `portable-pty` não deixa
+/// abrir suspenso), e sem entrar o terminal não abre. No Unix a marca é só a variável de ambiente.
+#[cfg(windows)]
+fn task_tree(pty: &Pty, task: bool) -> anyhow::Result<Option<av_core::process::Tree>> {
+    if !task {
+        return Ok(None);
+    }
+    let pid = pty.pid().ok_or_else(|| anyhow::anyhow!("o terminal da tarefa abriu sem processo"))?;
+    let tree = av_core::process::Tree::adopt_agent(pid).map_err(|e| anyhow::anyhow!("o terminal da tarefa não entrou no job das tarefas: {e}"))?;
+    Ok(Some(tree))
+}
+
+#[cfg(not(windows))]
+fn task_tree(_pty: &Pty, _task: bool) -> anyhow::Result<Option<av_core::process::Tree>> {
+    Ok(None)
 }
 
 impl Terminal {
@@ -320,6 +341,13 @@ impl Terminals {
 
         let id = Uuid::new_v4();
         let pty = Pty::spawn(cmd, spec.cols, spec.rows, &id.to_string(), on_exit)?;
+        let tree = match task_tree(&pty, spec.task_id.is_some()) {
+            Ok(tree) => tree,
+            Err(e) => {
+                pty.kill();
+                return Err(TerminalError::Internal(e));
+            }
+        };
         let term = Arc::new(Terminal {
             id,
             agent: spec.agent,
@@ -327,6 +355,7 @@ impl Terminals {
             session_id,
             task_id: spec.task_id,
             pty,
+            _tree: tree,
         });
         let info = term.info();
         self.inner.lock().unwrap().insert(term.id, term);

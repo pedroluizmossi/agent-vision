@@ -244,7 +244,9 @@ configurou:
 - **`/api/hub/mcp`** entrega ferramentas com as credenciais do usuário: só o token mestre, que o `av mcp`
   lê do arquivo como o resto da CLI. **Dentro de uma tarefa**, o `av mcp` que a CLI dela carregar responde
   vazio (reconhece o `AV_TASK` ou o `AV_MCP_TOKEN` no ambiente dele ou no de qualquer processo acima), para as ferramentas da tarefa virem só
-  pelo `agent_vision`, com o filtro de autonomia.
+  pelo `agent_vision`, com o filtro de autonomia. No Windows nativo, em vez dos processos acima, vale o job
+  das tarefas: o daemon abre toda CLI de agent num Job Object de nome conhecido, do qual nenhum descendente
+  sai, e o `av mcp` pergunta se está nele. Na dúvida, fica vazio.
 - **Skills** são instruções para os agents: só as da tarefa são alcançáveis, e `skill_file` só lê arquivo
   de texto dentro da pasta da skill, sem seguir link para fora. As pastas de onde elas são importadas (das
   CLIs, dos plugins do Claude Code e dos projetos cadastrados) só são lidas; uma skill de projeto é

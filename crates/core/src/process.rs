@@ -1,20 +1,44 @@
 //! Utilitários para processos filhos que o daemon abre: ler a saída linha a linha com teto de tamanho
-//! ([`CappedLines`]) e encerrar o processo pelo grupo ([`terminate`]).
+//! ([`CappedLines`]) e abrir e encerrar o processo junto com tudo o que ele abriu ([`spawn`],
+//! [`Spawned`], [`Tree`]).
 //!
 //! O `Runner` das tarefas usa os dois (com 32 MiB por linha e 5 s de prazo); o sandbox dos plugins
 //! (`av-daemon`) também. As regras:
 //!
 //! - **Linha com teto:** o que passa de `max` é lido e descartado sem ficar na memória; sobra só o
 //!   tamanho ([`Line::TooLong`]). UTF-8 inválido vira `U+FFFD`, sem derrubar a leitura.
-//! - **Encerramento pelo grupo:** quem chama [`terminate`] abriu o filho com `process_group(0)`, então o
-//!   id do grupo é o pid do filho. `SIGTERM` ao grupo, espera `grace`, depois `SIGKILL` ao grupo. Um
-//!   processo que saiu do grupo (`setsid`, `setpgid`) não é alcançado: para isso, o sandbox do Linux usa
-//!   o namespace de PID.
+//! - **Árvore de processos** ([`Tree`]): toda CLI, ferramenta ou serviço que o daemon abre vai por
+//!   [`spawn`] (ou [`Tree::adopt`], para o processo de um PTY), e o encerramento alcança os netos.
+//!   - **Unix: o grupo de processos.** [`spawn`] abre com `process_group(0)`, então o id do grupo é o pid
+//!     do filho. Encerrar ([`Spawned::terminate`]): `SIGTERM` ao grupo, espera `grace`, depois `SIGKILL` ao
+//!     grupo. Um processo que saiu do grupo (`setsid`, `setpgid`) não é alcançado: para isso, o sandbox do
+//!     Linux usa o namespace de PID.
+//!   - **Windows: um Job Object por filho**, com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` e sem
+//!     `JOB_OBJECT_LIMIT_BREAKAWAY_OK`. [`spawn`] abre o filho suspenso (`CREATE_SUSPENDED`), põe no job e só
+//!     então solta a thread principal: nada que ele abrir nasce fora do job, e nenhum descendente sai dele
+//!     (`CREATE_BREAKAWAY_FROM_JOB` falha). Também `CREATE_NO_WINDOW`: o daemon roda sem console, e cada CLI
+//!     de console abriria uma janela. Quem chama não define `creation_flags`: [`spawn`] os troca.
+//!   - **Windows não tem aviso gentil geral:** `CTRL_BREAK_EVENT` só alcança quem divide o console com o
+//!     daemon (que roda sem console, e o filho tem o dele, escondido), e `WM_CLOSE` só quem tem janela.
+//!     Então encerrar é `TerminateJobObject` direto, e o `grace` não vale ali. O PTY dos serviços tem o
+//!     próprio aviso (um Ctrl+C escrito no terminal, em `av-daemon`).
+//!   - **Windows: largar a árvore mata o que sobrou.** Fechar o último handle do job (largar o [`Spawned`]
+//!     e as cópias do [`Tree`], ou o daemon cair) encerra o que ainda roda nele. No Unix, o que ficou em
+//!     segundo plano depois de o filho sair continua.
+//!   - **Processo que já roda** ([`Tree::adopt`], o PTY de serviços e terminais, que o `portable-pty` abre):
+//!     no Unix, o grupo dele (o `portable-pty` chama `setsid`); no Windows, o job entra depois da partida, e
+//!     o que o processo abrir antes disso escapa.
+//! - **CLIs de agent** ([`spawn_agent`], [`Tree::adopt_agent`]): toda CLI aberta com `adapters::TASK_ENV`.
+//!   No Unix é o [`spawn`] (a marca é a variável de ambiente, que o `av mcp` procura nos processos acima).
+//!   No Windows o filho entra antes no job das tarefas ([`AGENTS_JOB`], de nome conhecido, sem limites e
+//!   sem saída), e o job próprio fica aninhado nele: todo descendente das CLIs de agent pertence ao job
+//!   das tarefas, e o `av mcp` pergunta por [`inside_agents_job`] (ADR 0020). Sem conseguir pôr a CLI no
+//!   job das tarefas, ela não abre.
 
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Child;
+use tokio::process::{Child, Command};
 
 /// Uma linha da saída de um processo.
 #[derive(Debug, PartialEq, Eq)]
@@ -80,9 +104,193 @@ impl<R: AsyncRead + Unpin> CappedLines<R> {
     }
 }
 
-/// Encerra `child` e o grupo dele: `SIGTERM` ao grupo, espera até `grace` o filho sair e, se não saiu,
-/// `SIGKILL` ao grupo. O filho precisa ter sido aberto com `process_group(0)` (o id do grupo é o pid
-/// dele). Volta com o filho já recolhido. Fora do Unix, só `kill` no filho.
+/// A árvore de processos de um filho: o grupo no Unix, o Job Object no Windows (regras no topo do
+/// módulo). Cópias apontam para a mesma árvore; no Windows, o job fecha (e mata o que sobrou) quando a
+/// última cópia e o [`Spawned`] são largados.
+#[derive(Clone)]
+pub struct Tree {
+    #[cfg(unix)]
+    pgid: i32,
+    #[cfg(windows)]
+    job: std::sync::Arc<win::Handle>,
+}
+
+impl Tree {
+    /// A árvore de um processo que já roda, aberto fora do [`spawn`] (o PTY dos serviços). No Unix, o
+    /// processo precisa liderar o próprio grupo (`setsid`, como o `portable-pty` faz). No Windows, o
+    /// processo entra num job novo agora: o que ele abriu antes disso fica de fora.
+    pub fn adopt(pid: u32) -> std::io::Result<Tree> {
+        Self::adopt_in(pid, false)
+    }
+
+    /// Como [`Tree::adopt`], para uma CLI de agent (a tarefa aberta num terminal): no Windows, entra
+    /// também no job das tarefas.
+    pub fn adopt_agent(pid: u32) -> std::io::Result<Tree> {
+        Self::adopt_in(pid, true)
+    }
+
+    #[cfg(unix)]
+    fn adopt_in(pid: u32, _agent: bool) -> std::io::Result<Tree> {
+        // Nunca 0 nem 1: `kill(0)` e `kill(-1)` atingiriam o próprio daemon ou tudo do usuário.
+        match i32::try_from(pid) {
+            Ok(pgid) if pgid > 1 => Ok(Tree { pgid }),
+            _ => Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("pid inválido para um grupo: {pid}"))),
+        }
+    }
+
+    #[cfg(windows)]
+    fn adopt_in(pid: u32, agent: bool) -> std::io::Result<Tree> {
+        Ok(Tree { job: std::sync::Arc::new(win::adopt(pid, agent)?) })
+    }
+
+    /// Pede para a árvore sair: `SIGTERM` ao grupo. Devolve `false` quando não há como pedir (Windows:
+    /// ver o topo do módulo) e só resta [`Tree::kill`].
+    pub fn ask_to_stop(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.signal(libc::SIGTERM);
+            true
+        }
+        #[cfg(windows)]
+        false
+    }
+
+    /// Encerra a árvore à força: `SIGKILL` ao grupo, ou `TerminateJobObject`.
+    pub fn kill(&self) {
+        #[cfg(unix)]
+        self.signal(libc::SIGKILL);
+        #[cfg(windows)]
+        win::terminate(&self.job);
+    }
+
+    /// Ainda há processo na árvore?
+    pub fn alive(&self) -> bool {
+        #[cfg(unix)]
+        {
+            // Sinal 0 só pergunta se ainda existe alguém no grupo.
+            self.pgid > 1 && self.signal(0)
+        }
+        #[cfg(windows)]
+        win::active(&self.job)
+    }
+
+    #[cfg(unix)]
+    fn signal(&self, signal: i32) -> bool {
+        if self.pgid <= 1 {
+            return false;
+        }
+        // SAFETY: kill(2) só lê os argumentos; o pid negativo é o grupo criado via process_group(0) ou
+        // setsid, nunca 0 nem -1.
+        unsafe { libc::kill(-self.pgid, signal) == 0 }
+    }
+}
+
+/// Encerra várias árvores juntas (o desligamento do daemon): pede para todas saírem, espera até `grace`
+/// e força as que sobraram. No Windows, sem pedido, força na hora e espera até `grace` os processos
+/// sumirem.
+pub async fn stop_trees(trees: &[Tree], grace: Duration) {
+    let alive = || trees.iter().any(Tree::alive);
+    let asked = trees.iter().fold(false, |asked, tree| tree.ask_to_stop() | asked);
+    let deadline = tokio::time::Instant::now() + grace;
+    if asked {
+        while alive() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    if alive() {
+        for tree in trees {
+            tree.kill();
+        }
+    }
+    // `TerminateJobObject` volta antes de os processos acabarem de sair.
+    #[cfg(windows)]
+    while alive() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Um filho aberto por [`spawn`] com a árvore dele. Funciona como o [`Child`] (`Deref`); encerre com
+/// [`Spawned::terminate`], não com o [`terminate`] solto, que no Windows só alcança o filho.
+pub struct Spawned {
+    child: Child,
+    tree: Tree,
+}
+
+impl std::ops::Deref for Spawned {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+
+impl std::ops::DerefMut for Spawned {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
+impl Spawned {
+    /// A árvore do filho, para encerrá-la de fora (o desligamento do daemon).
+    pub fn tree(&self) -> &Tree {
+        &self.tree
+    }
+
+    /// Encerra o filho e a árvore dele e volta com o filho já recolhido. No Unix, `SIGTERM` ao grupo,
+    /// espera até `grace` o filho sair e, se não saiu, `SIGKILL` ao grupo. No Windows, `TerminateJobObject`
+    /// na hora.
+    pub async fn terminate(&mut self, grace: Duration) {
+        #[cfg(unix)]
+        terminate(&mut self.child, grace).await;
+        #[cfg(windows)]
+        {
+            let _ = grace;
+            self.tree.kill();
+            let _ = self.child.kill().await;
+        }
+    }
+}
+
+/// Abre `cmd` numa árvore própria (regras no topo do módulo). Erro se o processo não abre ou, no
+/// Windows, se não entra no job (aí ele é encerrado antes de rodar).
+pub fn spawn(cmd: &mut Command) -> std::io::Result<Spawned> {
+    spawn_in(cmd, false)
+}
+
+/// Como [`spawn`], para uma CLI de agent (com `adapters::TASK_ENV`): no Windows, entra também no job
+/// das tarefas, que o `av mcp` consulta.
+pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<Spawned> {
+    spawn_in(cmd, true)
+}
+
+#[cfg(unix)]
+fn spawn_in(cmd: &mut Command, _agent: bool) -> std::io::Result<Spawned> {
+    cmd.process_group(0);
+    let child = cmd.spawn()?;
+    // Com `process_group(0)`, o id do grupo é o pid do filho.
+    let pgid = child.id().and_then(|pid| i32::try_from(pid).ok()).unwrap_or(0);
+    Ok(Spawned { child, tree: Tree { pgid } })
+}
+
+#[cfg(windows)]
+fn spawn_in(cmd: &mut Command, agent: bool) -> std::io::Result<Spawned> {
+    use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+    cmd.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+    let mut child = cmd.spawn()?;
+    match win::contain(&child, agent) {
+        Ok(job) => Ok(Spawned { child, tree: Tree { job: std::sync::Arc::new(job) } }),
+        Err(e) => {
+            // Ainda suspenso: nada rodou.
+            let _ = child.start_kill();
+            Err(e)
+        }
+    }
+}
+
+/// Encerra um `child` aberto fora do [`spawn`] com `process_group(0)` (o sandbox dos plugins, que só
+/// existe no Linux): `SIGTERM` ao grupo, espera até `grace` o filho sair e, se não saiu, `SIGKILL` ao
+/// grupo. Volta com o filho já recolhido. Fora do Unix, só `kill` no filho: para alcançar os netos, abra
+/// com [`spawn`] e use [`Spawned::terminate`].
 pub async fn terminate(child: &mut Child, grace: Duration) {
     #[cfg(unix)]
     if let Some(pid) = child.id() {
@@ -97,10 +305,262 @@ pub async fn terminate(child: &mut Child, grace: Duration) {
             libc::kill(-(pid as i32), libc::SIGKILL);
         }
     }
-    // PENDENTE (Windows nativo): Job Object para alcançar os processos que o filho abriu.
     #[cfg(not(unix))]
     let _ = grace;
     let _ = child.kill().await;
+}
+
+/// Nome do job das tarefas no Windows: todo descendente de uma CLI de agent pertence a ele. `Local\`
+/// é o espaço de nomes da sessão de logon do usuário.
+#[cfg(windows)]
+pub const AGENTS_JOB: &str = r"Local\agent-vision-agents";
+
+/// Este processo descende de uma CLI de agent aberta pelo daemon (está no job das tarefas)? `Ok(false)`
+/// se o job não existe (nenhum daemon com CLI de agent nesta sessão). Ver o `//!` de `av mcp`.
+#[cfg(windows)]
+pub fn inside_agents_job() -> std::io::Result<bool> {
+    win::inside_agents_job()
+}
+
+/// O processo pai deste e o início dele, em unidades de 100 ns desde 1601 (`FILETIME`, absoluto: muda de
+/// um boot para outro). `None` se o pai já saiu ou se o pid dele foi reaproveitado (o "pai" começou
+/// depois deste processo).
+#[cfg(windows)]
+pub fn parent_process() -> Option<(u32, u64)> {
+    win::parent_process()
+}
+
+#[cfg(windows)]
+mod win {
+    //! As chamadas do Windows: Job Objects, a thread principal do filho suspenso e o pai do processo.
+
+    use std::ffi::c_void;
+    use std::io;
+    use std::sync::OnceLock;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
+        THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+        JobObjectExtendedLimitInformation, OpenJobObjectW, QueryInformationJobObject, SetInformationJobObject,
+        TerminateJobObject,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread, THREAD_SUSPEND_RESUME,
+    };
+
+    /// Direito de consultar um job (`JOB_OBJECT_QUERY`), que o `windows-sys` não traz.
+    const JOB_OBJECT_QUERY: u32 = 0x0004;
+
+    /// Código de saída dos processos encerrados pelo job.
+    const KILLED_EXIT_CODE: u32 = 1;
+
+    /// Um handle do Windows, fechado ao largar.
+    pub(super) struct Handle(HANDLE);
+
+    // SAFETY: um handle de kernel vale em qualquer thread; as chamadas sobre ele são do próprio sistema.
+    unsafe impl Send for Handle {}
+    unsafe impl Sync for Handle {}
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: o handle é nosso e é fechado uma vez só.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    fn owned(handle: HANDLE) -> io::Result<Handle> {
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(Handle(handle))
+        }
+    }
+
+    fn check(ok: i32) -> io::Result<()> {
+        if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// Troca os limites do job por `flags` (e nenhum outro).
+    fn set_limits(job: &Handle, flags: u32) -> io::Result<()> {
+        // SAFETY: estrutura de dados simples, toda em zero é válida.
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = flags;
+        // SAFETY: o ponteiro e o tamanho são da estrutura acima, que vive durante a chamada.
+        check(unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast::<c_void>(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        })
+    }
+
+    /// Um job novo, sem nome, que mata o que tiver dentro quando o último handle fecha.
+    fn new_job() -> io::Result<Handle> {
+        // SAFETY: sem atributos de segurança nem nome.
+        let job = owned(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })?;
+        set_limits(&job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
+        Ok(job)
+    }
+
+    /// O job das tarefas, criado (ou aberto) na primeira CLI de agent e mantido até o daemon sair.
+    fn agents_job() -> io::Result<&'static Handle> {
+        static JOB: OnceLock<Handle> = OnceLock::new();
+        if let Some(job) = JOB.get() {
+            return Ok(job);
+        }
+        let name = wide(super::AGENTS_JOB);
+        // SAFETY: o nome termina em zero e vive durante a chamada.
+        let job = owned(unsafe { CreateJobObjectW(std::ptr::null(), name.as_ptr()) })?;
+        // Pode já existir (outro daemon na sessão, ou quem o criou antes): os limites voltam a zero, e
+        // com isso ninguém tem permissão de sair dele.
+        set_limits(&job, 0)?;
+        Ok(JOB.get_or_init(|| job))
+    }
+
+    fn assign(job: &Handle, process: HANDLE) -> io::Result<()> {
+        // SAFETY: os dois handles estão abertos durante a chamada.
+        check(unsafe { AssignProcessToJobObject(job.0, process) })
+    }
+
+    /// Põe `process` no job das tarefas (com `agent`) e num job próprio, aninhado nele. A ordem importa:
+    /// um processo que já está num job só entra em outro que esteja vazio ou abaixo do dele.
+    fn contain_handle(process: HANDLE, agent: bool) -> io::Result<Handle> {
+        if agent {
+            assign(agents_job()?, process)
+                .map_err(|e| io::Error::new(e.kind(), format!("a CLI não entrou no job das tarefas do agent-vision: {e}")))?;
+        }
+        let job = new_job()?;
+        assign(&job, process)?;
+        Ok(job)
+    }
+
+    /// Põe o filho suspenso no job e solta a thread principal dele.
+    pub(super) fn contain(child: &tokio::process::Child, agent: bool) -> io::Result<Handle> {
+        let (Some(process), Some(pid)) = (child.raw_handle(), child.id()) else {
+            return Err(io::Error::other("o processo saiu antes de entrar no job"));
+        };
+        let job = contain_handle(process, agent)?;
+        resume(pid)?;
+        Ok(job)
+    }
+
+    /// Um processo que já roda (o PTY) entra num job.
+    pub(super) fn adopt(pid: u32, agent: bool) -> io::Result<Handle> {
+        // SAFETY: só abre um handle para o pid; o resultado é conferido.
+        let process = owned(unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) })?;
+        contain_handle(process.0, agent)
+    }
+
+    /// Solta as threads de `pid`, aberto com `CREATE_SUSPENDED` (só a principal existe). O `Child` do tokio
+    /// não guarda o handle da thread, então ela é achada pelo Toolhelp.
+    fn resume(pid: u32) -> io::Result<()> {
+        // SAFETY: a foto das threads é só leitura; as entradas são preenchidas pelo sistema.
+        unsafe {
+            let snapshot = owned(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0))?;
+            let mut entry: THREADENTRY32 = std::mem::zeroed();
+            entry.dwSize = size_of::<THREADENTRY32>() as u32;
+            let mut resumed = 0;
+            let mut more = Thread32First(snapshot.0, &mut entry);
+            while more != 0 {
+                if entry.th32OwnerProcessID == pid {
+                    let thread = owned(OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID))?;
+                    if ResumeThread(thread.0) == u32::MAX {
+                        return Err(io::Error::last_os_error());
+                    }
+                    resumed += 1;
+                }
+                more = Thread32Next(snapshot.0, &mut entry);
+            }
+            if resumed == 0 {
+                return Err(io::Error::other("a thread principal do processo não foi achada"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn terminate(job: &Handle) {
+        // SAFETY: o handle do job está aberto.
+        unsafe { TerminateJobObject(job.0, KILLED_EXIT_CODE) };
+    }
+
+    pub(super) fn active(job: &Handle) -> bool {
+        // SAFETY: estrutura de dados simples, preenchida pela chamada com o tamanho dela.
+        unsafe {
+            let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+            let ok = QueryInformationJobObject(
+                job.0,
+                JobObjectBasicAccountingInformation,
+                (&raw mut info).cast::<c_void>(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            );
+            ok != 0 && info.ActiveProcesses > 0
+        }
+    }
+
+    pub(super) fn inside_agents_job() -> io::Result<bool> {
+        let name = wide(super::AGENTS_JOB);
+        // SAFETY: o nome termina em zero e vive durante a chamada.
+        let job = unsafe { OpenJobObjectW(JOB_OBJECT_QUERY, 0, name.as_ptr()) };
+        if job.is_null() {
+            let error = io::Error::last_os_error();
+            return match error.raw_os_error() {
+                Some(code) if code == ERROR_FILE_NOT_FOUND as i32 => Ok(false),
+                _ => Err(error),
+            };
+        }
+        let job = Handle(job);
+        let mut inside = 0;
+        // SAFETY: o pseudo-handle do próprio processo e o do job valem durante a chamada.
+        check(unsafe { IsProcessInJob(GetCurrentProcess(), job.0, &mut inside) })?;
+        Ok(inside != 0)
+    }
+
+    fn start_time(process: HANDLE) -> Option<u64> {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: o handle está aberto; as estruturas vivem durante a chamada.
+        let ok = unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) };
+        (ok != 0).then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+
+    pub(super) fn parent_process() -> Option<(u32, u64)> {
+        // SAFETY: a foto dos processos é só leitura; as entradas são preenchidas pelo sistema.
+        let parent = unsafe {
+            let me = GetCurrentProcessId();
+            let snapshot = owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)).ok()?;
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot.0, &mut entry);
+            let mut parent = None;
+            while more != 0 {
+                if entry.th32ProcessID == me {
+                    parent = Some(entry.th32ParentProcessID);
+                    break;
+                }
+                more = Process32NextW(snapshot.0, &mut entry);
+            }
+            parent?
+        };
+        // SAFETY: só abre um handle de consulta para o pid; o resultado é conferido.
+        let handle = owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, parent) }).ok()?;
+        let started = start_time(handle.0)?;
+        // SAFETY: pseudo-handle do próprio processo.
+        let own = start_time(unsafe { GetCurrentProcess() })?;
+        (started <= own).then_some((parent, started))
+    }
 }
 
 #[cfg(test)]
@@ -141,24 +601,21 @@ mod tests {
     async fn encerrar_pelo_grupo_alcanca_o_neto_em_segundo_plano() {
         // Um número de segundos único para achar o neto pelo `ps`.
         let marca = format!("3{}", std::process::id());
-        let mut child = tokio::process::Command::new("/bin/sh")
-            .args(["-c", &format!("sleep {marca} & wait")])
-            .process_group(0)
-            .kill_on_drop(true)
-            .spawn()
+        let mut child = spawn(tokio::process::Command::new("/bin/sh").args(["-c", &format!("sleep {marca} & wait")]).kill_on_drop(true))
             .unwrap();
         let ate = std::time::Instant::now() + Duration::from_secs(5);
         while !alive(&format!("sleep {marca}")) {
             assert!(std::time::Instant::now() < ate, "o neto não subiu");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        terminate(&mut child, Duration::from_secs(5)).await;
+        child.terminate(Duration::from_secs(5)).await;
         assert!(child.try_wait().unwrap().is_some(), "o filho foi recolhido");
         let ate = std::time::Instant::now() + Duration::from_secs(5);
         while alive(&format!("sleep {marca}")) {
             assert!(std::time::Instant::now() < ate, "o neto sobreviveu ao encerramento do grupo");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(!child.tree().alive());
     }
 
     #[cfg(unix)]

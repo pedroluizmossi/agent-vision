@@ -120,10 +120,10 @@ const BUSY_RETRIES: u32 = 5;
 /// (`ETXTBSY`). Acontece logo depois de gravar o arquivo: um processo filho criado nesse instante por outra
 /// thread herda o descritor de escrita até o próprio `exec` (a CLI acabou de ser atualizada, ou a CLI falsa
 /// dos testes). Outro erro sai na hora.
-async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<av_core::process::Spawned> {
     let mut attempt = 0;
     loop {
-        match command.spawn() {
+        match av_core::process::spawn(command) {
             Err(e) if text_busy(&e) && attempt < BUSY_RETRIES => {
                 attempt += 1;
                 tokio::time::sleep(Duration::from_millis(10 << attempt)).await;
@@ -148,9 +148,7 @@ fn text_busy(_: &std::io::Error) -> bool {
 async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     let mut command = tokio::process::Command::new(bin);
     command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    // Grupo próprio: no prazo, o encerramento alcança também o que a CLI abriu.
-    #[cfg(unix)]
-    command.process_group(0);
+    // Árvore própria (`av_core::process::spawn`): no prazo, o encerramento alcança também o que a CLI abriu.
     let mut child = spawn_when_not_busy(&mut command)
         .await
         .map_err(|e| format!("não deu para rodar o ai-memory ({}): {e}", bin.display()))?;
@@ -168,7 +166,7 @@ async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<S
         Ok::<_, String>((status, out, err))
     };
     let Ok(outcome) = tokio::time::timeout(limit, work).await else {
-        av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+        child.terminate(Duration::from_secs(2)).await;
         return Err(format!("o ai-memory não respondeu em {} s", limit.as_secs()));
     };
     let (status, out, err) = outcome?;

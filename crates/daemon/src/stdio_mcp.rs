@@ -57,7 +57,7 @@ enum State {
 struct Server {
     spec: Spec,
     peer: Mutex<Option<Peer>>,
-    child: Mutex<Option<tokio::process::Child>>,
+    child: Mutex<Option<av_core::process::Spawned>>,
     state: watch::Sender<State>,
     last_used: Mutex<Instant>,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -83,7 +83,7 @@ impl Server {
         }
         let child = self.child.lock().unwrap().take();
         if let Some(mut child) = child {
-            av_core::process::terminate(&mut child, Duration::from_secs(2)).await;
+            child.terminate(Duration::from_secs(2)).await;
         }
     }
 }
@@ -178,13 +178,11 @@ async fn start(server: Arc<Server>, label: String) {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    // Grupo próprio, como as outras CLIs abertas pelo daemon (no Windows, Job Object na fase dos processos).
-    #[cfg(unix)]
-    command.process_group(0);
     if let Some((var, value)) = &spec.secret {
         command.env(var, value);
     }
-    let mut child = match command.spawn() {
+    // Árvore própria, como as outras CLIs abertas pelo daemon (grupo de processos, ou Job Object no Windows).
+    let mut child = match av_core::process::spawn(&mut command) {
         Ok(child) => child,
         Err(e) => {
             server.state.send_replace(State::Failed(format!("não deu para abrir {label} ({first}): {e}")));

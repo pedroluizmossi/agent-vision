@@ -9,7 +9,18 @@
 //!   configuração do usuário (e com ela este servidor), mas as ferramentas da tarefa já chegam pelo
 //!   `agent_vision` do daemon, com o filtro de autonomia. Sem isso, uma tarefa só leitura delegaria outra
 //!   com mais autonomia (ADR 0020). A tarefa é reconhecida pelo `AV_TASK`, que o daemon põe em toda CLI de
-//!   agent (ou pelo `AV_MCP_TOKEN`), neste processo ou em qualquer um acima dele.
+//!   agent (ou pelo `AV_MCP_TOKEN`), neste processo ou, no Linux, em qualquer um acima dele (`/proc`).
+//! - **No Windows, pelo job das tarefas.** Ler o ambiente de outro processo pede memória dele (PEB), e o
+//!   pid do pai pode ser de outro processo quando o pai já saiu. Em vez disso, o daemon abre toda CLI de
+//!   agent suspensa dentro de um Job Object de nome conhecido (`av_core::process::AGENTS_JOB`, sem
+//!   permissão de sair), e o Windows põe nele todo processo que ela abrir, com qualquer ambiente; o
+//!   `av mcp` pergunta `IsProcessInJob` sobre si mesmo. Só estar num job qualquer não serve: o Windows
+//!   Terminal e as IDEs põem os shells em jobs próprios; por isso o nome. Job inexistente: fora de
+//!   tarefa. Erro ao perguntar: conta como dentro (fica vazio).
+//!   O que não cobre: um processo que a tarefa faz nascer fora da árvore dela (pelo Agendador de
+//!   Tarefas, WMI ou outro serviço) e um processo do mesmo usuário que mexa no job; os dois pedem
+//!   intenção, e a mesma CLI já lê o token mestre (ADR 0020). Também conta como dentro um daemon que uma
+//!   tarefa tenha subido (`av` sem daemon no ar), e com ele os terminais dele.
 //! - Pedidos correm em paralelo (um `tools/call` demorado não segura um `ping`); a escrita na saída é
 //!   uma linha inteira por vez.
 //! - Daemon fora do ar: sobe como o resto da CLI; se não der, cada pedido recebe um erro JSON-RPC com o
@@ -44,8 +55,8 @@ fn stat(pid: u32) -> Option<(u32, u64)> {
     parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
-/// Se este processo roda dentro de uma tarefa do daemon. Olha todos os processos acima: uma CLI pode
-/// limpar o ambiente dos servidores MCP ou abri-los por um shell.
+/// Se este processo roda dentro de uma tarefa do daemon. Olha todos os processos acima (no Windows, o job
+/// das tarefas): uma CLI pode limpar o ambiente dos servidores MCP ou abri-los por um shell.
 fn inside_task() -> bool {
     if TASK_MARKS.iter().any(|name| std::env::var_os(name).is_some()) {
         return true;
@@ -66,20 +77,27 @@ fn ancestor_in_task() -> bool {
     false
 }
 
-/// PENDENTE (Windows nativo): ler o ambiente de outro processo pede a API do sistema; por enquanto só
-/// o deste processo conta, então uma CLI que limpa o ambiente dos servidores MCP escapa da regra.
-#[cfg(not(unix))]
+/// No Windows, pelo job das tarefas (ver o topo do arquivo). Sem conseguir perguntar, conta como dentro:
+/// o `av mcp` fica vazio, que é o lado seguro.
+#[cfg(windows)]
 fn ancestor_in_task() -> bool {
-    false
+    av_core::process::inside_agents_job().unwrap_or_else(|e| {
+        eprintln!("av mcp: não deu para saber se esta sessão é uma tarefa do agent-vision ({e}); as ferramentas ficam desligadas");
+        true
+    })
 }
 
 /// Identifica a sessão pela CLI que abriu este processo (pid, início e boot): reconectar o MCP na mesma
 /// CLI continua a mesma sessão e mantém o alcance sobre o que ela delegou.
 ///
-/// PENDENTE (Windows nativo): sem `/proc`, cada abertura é uma sessão nova.
-#[cfg(not(unix))]
+/// No Windows, pid e início do pai (`GetProcessTimes`). O início é uma data absoluta, não uma contagem
+/// desde o boot como no `/proc/<pid>/stat`, então já separa um boot do outro sem o `boot_id`.
+#[cfg(windows)]
 fn session_id() -> String {
-    uuid::Uuid::new_v4().to_string()
+    match av_core::process::parent_process() {
+        Some((parent, start)) => format!("{parent}-{start}"),
+        None => uuid::Uuid::new_v4().to_string(),
+    }
 }
 
 #[cfg(unix)]

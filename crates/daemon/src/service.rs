@@ -39,10 +39,14 @@
 //!   configuração. Como o shell é de login, o perfil do usuário ainda pode sobrescrever uma variável.
 //! - **Pastas:** `cwd` e `env_file` são resolvidos dentro da pasta do projeto, canonicalizados
 //!   (seguindo links) e recusados se escaparem dela.
-//! - **Parada pelo grupo de processos.** O `portable-pty` chama `setsid` no filho, então o PID do shell é
-//!   o do grupo; os filhos dele (a JVM do `mvn spring-boot:run`) ficam no mesmo grupo, já que o shell não
-//!   é interativo e não cria grupos por job. `stop` manda `SIGTERM` ao grupo e, se ainda houver processo
-//!   depois de `AV_SERVICE_STOP_SECS`, `SIGKILL`. Processo que saiu do grupo de propósito (`setsid`) escapa.
+//! - **Parada pela árvore de processos** (`av_core::process::Tree::adopt`). No Unix, o grupo: o
+//!   `portable-pty` chama `setsid` no filho, então o PID do shell é o do grupo; os filhos dele (a JVM do
+//!   `mvn spring-boot:run`) ficam no mesmo grupo, já que o shell não é interativo e não cria grupos por
+//!   job. `stop` manda `SIGTERM` ao grupo e, se ainda houver processo depois de `AV_SERVICE_STOP_SECS`,
+//!   `SIGKILL`. Processo que saiu do grupo de propósito (`setsid`) escapa. No Windows (ConPTY), o processo
+//!   entra num Job Object logo depois de aberto (o que ele abrir antes disso escapa); o pedido de parada é
+//!   um Ctrl+C escrito no PTY e, depois do prazo, `TerminateJobObject`. Largar a execução (a próxima
+//!   partida a substitui) fecha o job e mata o que sobrou nele.
 //! - **Cada start é um fluxo novo:** o scrollback começa vazio. Um WebSocket da execução anterior recebe
 //!   `exit` quando ela termina; o cliente reconecta para seguir a nova.
 //! - Toda mudança de estado chama `Manager::notify_services_changed` (`ServicesChanged` no barramento).
@@ -55,6 +59,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use av_core::process::Tree;
 use av_core::service_profiles::{self, LogScanner};
 use av_core::{Manager, ServiceConfig, ServicePrepare};
 use chrono::{DateTime, Utc};
@@ -140,6 +145,8 @@ enum Phase {
 /// Uma execução: o processo no PTY e a fase dele.
 struct Run {
     pty: Arc<Pty>,
+    /// A árvore de processos do serviço ([`av_core::process::Tree::adopt`]); sem ela, só o processo do PTY.
+    tree: Option<Tree>,
     started_at: DateTime<Utc>,
     phase: Arc<Mutex<Phase>>,
     port: Arc<Mutex<Option<u16>>>,
@@ -444,7 +451,10 @@ impl Services {
         let pty = tokio::task::spawn_blocking(move || Pty::spawn_observed(cmd, COLS, ROWS, &label, on_exit, Some(observe)))
             .await
             .map_err(|e| anyhow::anyhow!("falha ao abrir o serviço: {e}"))??;
-        let run = Arc::new(Run { pty, started_at: Utc::now(), phase, port });
+        let tree = pty.pid().and_then(|pid| {
+            Tree::adopt(pid).inspect_err(|e| tracing::warn!("serviço {}: sem a árvore de processos ({e}); parar alcança só o processo do PTY", config.id)).ok()
+        });
+        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), phase, port });
         self.inner.runs.lock().unwrap().insert(config.id, run.clone());
         let state = run.state();
 
@@ -477,7 +487,6 @@ impl Services {
 
     async fn stop_locked(&self, id: Uuid) -> bool {
         let Some(run) = self.run(id) else { return true };
-        let pid = run.pty.pid();
         {
             let mut phase = run.phase.lock().unwrap();
             if matches!(*phase, Phase::Stopped(_) | Phase::Exited(_)) {
@@ -486,19 +495,19 @@ impl Services {
             *phase = Phase::Stopping;
         }
         self.inner.manager.notify_services_changed();
-        terminate(&run.pty, pid, false);
+        terminate(&run, false);
         let deadline = tokio::time::Instant::now() + self.inner.stop_timeout;
-        while !(run.finished() && !group_alive(pid)) {
+        while !(run.finished() && !group_alive(&run)) {
             if tokio::time::Instant::now() >= deadline {
-                tracing::warn!("serviço {id} não parou com SIGTERM; mandando SIGKILL");
-                terminate(&run.pty, pid, true);
+                tracing::warn!("serviço {id} não parou com o pedido de parada; encerrando à força");
+                terminate(&run, true);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        // Depois do SIGKILL, espera o fim do grupo e o leitor esvaziar.
+        // Depois de forçar, espera o fim da árvore e o leitor esvaziar.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while !(run.finished() && !group_alive(pid)) {
+        while !(run.finished() && !group_alive(&run)) {
             if tokio::time::Instant::now() >= deadline {
                 return false;
             }
@@ -609,38 +618,24 @@ async fn probe(client: &reqwest::Client, raw: &str) -> bool {
     }
 }
 
-/// Sinaliza o grupo de processos do serviço (`SIGTERM`, ou `SIGKILL` com `force`).
-#[cfg(unix)]
-fn terminate(pty: &Pty, pid: Option<u32>, force: bool) {
-    // Nunca 0 nem 1: `kill(0)` e `kill(-1)` atingiriam o próprio daemon ou tudo do usuário.
-    match pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
-        Some(pgid) => {
-            let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
-            // SAFETY: `kill` só lê os argumentos; o grupo negativo é o do filho (setsid).
-            unsafe { libc::kill(-pgid, signal) };
+/// Pede para a árvore do serviço sair ou, com `force`, encerra à força. No Unix, `SIGTERM` (ou `SIGKILL`)
+/// ao grupo; no Windows, um Ctrl+C escrito no PTY (o ConPTY o entrega aos processos do console) ou
+/// `TerminateJobObject`. Sem árvore, só o processo do PTY.
+fn terminate(run: &Run, force: bool) {
+    match &run.tree {
+        Some(tree) if force => tree.kill(),
+        Some(tree) => {
+            if !tree.ask_to_stop() {
+                let _ = run.pty.write(b"\x03");
+            }
         }
-        None => pty.kill(),
+        None => run.pty.kill(),
     }
 }
 
-#[cfg(not(unix))]
-fn terminate(pty: &Pty, _pid: Option<u32>, _force: bool) {
-    pty.kill();
-}
-
-/// Ainda há processo no grupo?
-#[cfg(unix)]
-fn group_alive(pid: Option<u32>) -> bool {
-    match pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
-        // SAFETY: sinal 0 só confere se o grupo existe.
-        Some(pgid) => unsafe { libc::kill(-pgid, 0) == 0 },
-        None => false,
-    }
-}
-
-#[cfg(not(unix))]
-fn group_alive(_pid: Option<u32>) -> bool {
-    false
+/// Ainda há processo na árvore?
+fn group_alive(run: &Run) -> bool {
+    run.tree.as_ref().is_some_and(Tree::alive)
 }
 
 /// `rel` dentro da pasta do projeto, canonicalizado; recusa o que escapa dela (inclusive por link).

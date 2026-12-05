@@ -64,7 +64,8 @@
 //!   uma tarefa de cada vez. `running` e `merging` são folhas: ninguém pega `claims` com uma delas na mão.
 //! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
 //!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
-//! - **Desligamento:** `Manager::shutdown` encerra as CLIs pelo grupo de processos e liga `stopping`; o
+//! - **Desligamento:** `Manager::shutdown` encerra as CLIs pela árvore de processos (`process::Tree`: o
+//!   grupo no Unix, o Job Object no Windows) e liga `stopping`; o
 //!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
 //! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
 //!   agendadas que não começaram; `serve` chama `resume_scheduled`, `resume_deliveries` e, com `Limits.resume_interrupted`,
@@ -262,8 +263,9 @@ struct Inner {
     merging: Mutex<std::collections::HashSet<Uuid>>,
     /// Vagas das subtarefas ([`slots`]).
     subtask_slots: Arc<slots::Slots>,
-    /// Grupo de processos da CLI de cada tarefa com ela aberta, para o desligamento do daemon.
-    children: Mutex<HashMap<Uuid, i32>>,
+    /// Árvore de processos da CLI de cada tarefa com ela aberta (o grupo, ou o Job Object no Windows),
+    /// para o desligamento do daemon.
+    children: Mutex<HashMap<Uuid, crate::process::Tree>>,
     /// O daemon está desligando: os `Runner` param de gravar e as tarefas ficam como estavam, para a
     /// próxima subida marcá-las como interrompidas.
     stopping: std::sync::atomic::AtomicBool,
@@ -310,9 +312,8 @@ impl Drop for KeyGuard<'_> {
     }
 }
 
-/// Quanto o desligamento espera as CLIs saírem com `SIGTERM` antes do `SIGKILL`.
-// PENDENTE (Windows nativo): o desligamento por Job Object ainda não existe, e a espera fica sem uso.
-#[cfg_attr(not(unix), allow(dead_code))]
+/// Quanto o desligamento espera as CLIs saírem com `SIGTERM` antes do `SIGKILL` (no Windows, quanto
+/// espera os processos sumirem depois do `TerminateJobObject`).
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// Janela do laço quente do indexador: sessões com o arquivo mexido nos últimos 10 min.
@@ -763,37 +764,19 @@ impl Manager {
         }
     }
 
-    /// Desligamento do daemon: encerra as CLIs das tarefas pelo grupo de processos (`SIGTERM`, e
-    /// `SIGKILL` depois de [`SHUTDOWN_GRACE`]), para nenhum agent continuar mexendo nos arquivos sem
-    /// ninguém acompanhando. As tarefas não mudam de estado: a próxima subida as marca como
-    /// interrompidas, e quem tem sessão pode continuar de onde parou.
+    /// Desligamento do daemon: encerra as CLIs das tarefas pela árvore de processos (no Unix, `SIGTERM`
+    /// ao grupo e `SIGKILL` depois de [`SHUTDOWN_GRACE`]; no Windows, `TerminateJobObject`), para nenhum
+    /// agent continuar mexendo nos arquivos sem ninguém acompanhando. As tarefas não mudam de estado: a
+    /// próxima subida as marca como interrompidas, e quem tem sessão pode continuar de onde parou.
     pub async fn shutdown(&self) {
         self.inner.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         self.inner.task_tokens.lock().unwrap().clear();
-        let groups: Vec<i32> = self.inner.children.lock().unwrap().values().copied().collect();
-        if groups.is_empty() {
+        let trees: Vec<crate::process::Tree> = self.inner.children.lock().unwrap().values().cloned().collect();
+        if trees.is_empty() {
             return;
         }
-        tracing::info!("encerrando {} CLI(s) de tarefas em andamento", groups.len());
-        #[cfg(unix)]
-        {
-            let signal = |sig: i32| {
-                for pgid in &groups {
-                    // SAFETY: kill(2) com pid negativo sinaliza o grupo criado via process_group(0).
-                    unsafe { libc::kill(-pgid, sig) };
-                }
-            };
-            // Sinal 0 só pergunta se ainda existe alguém no grupo.
-            let alive = || groups.iter().any(|pgid| unsafe { libc::kill(-pgid, 0) } == 0);
-            signal(libc::SIGTERM);
-            let deadline = tokio::time::Instant::now() + SHUTDOWN_GRACE;
-            while alive() && tokio::time::Instant::now() < deadline {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            if alive() {
-                signal(libc::SIGKILL);
-            }
-        }
+        tracing::info!("encerrando {} CLI(s) de tarefas em andamento", trees.len());
+        crate::process::stop_trees(&trees, SHUTDOWN_GRACE).await;
     }
 
     pub(super) fn stopping(&self) -> bool {

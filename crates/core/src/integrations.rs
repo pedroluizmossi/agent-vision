@@ -1507,9 +1507,7 @@ async fn download(mut command: Command, file: PathBuf) -> Result<Vec<u8>> {
     let failed = |e: std::io::Error| IntegrationError::Other(format!("falha ao baixar a imagem: {e}"));
     let too_big = || IntegrationError::Invalid(format!("a imagem passa de {} MB", IMAGE_BYTES / 1024 / 1024));
     command.stdout(Stdio::null()).stderr(Stdio::piped());
-    #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command.spawn().map_err(failed)?;
+    let mut child = crate::process::spawn(&mut command).map_err(failed)?;
     let stderr = child.stderr.take();
     let stderr = tokio::spawn(async move {
         let mut out = Vec::new();
@@ -1525,7 +1523,7 @@ async fn download(mut command: Command, file: PathBuf) -> Result<Vec<u8>> {
         }
         let big = tokio::fs::symlink_metadata(&file).await.is_ok_and(|m| m.len() > IMAGE_BYTES);
         if big || tokio::time::Instant::now() > deadline {
-            crate::process::terminate(&mut child, Duration::from_secs(1)).await;
+            child.terminate(Duration::from_secs(1)).await;
             return Err(if big {
                 too_big()
             } else {

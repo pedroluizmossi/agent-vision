@@ -71,6 +71,7 @@ jobs:
           key: rust-windows
       - run: cargo clippy --locked
       - run: cargo test --locked -p av-core --test nofollow
+      - run: cargo test --locked -p av-core --test process_tree
 
   app:
     name: App (typecheck, testes, build)

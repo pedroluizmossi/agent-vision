@@ -29,7 +29,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 which = "8"
 
 [target.'cfg(unix)'.dependencies]
-# `kill` no grupo de processos ao parar um serviço (`service.rs`).
+# `ETXTBSY` (`ai_memory.rs`), `sysconf` (`usage.rs`) e `kill` no sandbox e no `lib.rs`.
 libc = "0.2"
 
 [dev-dependencies]

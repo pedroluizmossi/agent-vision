@@ -95,9 +95,7 @@ async fn run_status(
             None => cmd.env_remove(name),
         };
     }
-    #[cfg(unix)]
-    cmd.process_group(0);
-    let mut child = cmd.spawn().map_err(|e| format!("não deu para rodar `{}`: {e}", command_text()))?;
+    let mut child = crate::process::spawn_agent(&mut cmd).map_err(|e| format!("não deu para rodar `{}`: {e}", command_text()))?;
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let finished = tokio::time::timeout(LOGIN_TIMEOUT, async {
         let (out, err) = tokio::join!(read_capped(stdout), read_capped(stderr));
@@ -107,7 +105,7 @@ async fn run_status(
     let (status, out, err) = match finished {
         Ok(result) => result,
         Err(_) => {
-            crate::process::terminate(&mut child, Duration::from_secs(1)).await;
+            child.terminate(Duration::from_secs(1)).await;
             return Err(format!("`{}` não respondeu em {} s", command_text(), LOGIN_TIMEOUT.as_secs()));
         }
     };
