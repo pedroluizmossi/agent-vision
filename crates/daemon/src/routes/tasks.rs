@@ -45,6 +45,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/notes", get(task_notes))
         .route("/api/tasks/{id}/deliveries/retry", post(retry_deliveries))
         .route("/api/tasks/{id}/messages", post(send_message))
+        .route("/api/tasks/{id}/warm", post(warm_session))
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
@@ -673,6 +674,17 @@ async fn send_message(
         s.manager.send_message_with(id, body.text, options)?
     };
     Ok((StatusCode::ACCEPTED, Json(task)).into_response())
+}
+
+/// Abre a sessão viva de uma tarefa ociosa antes da primeira mensagem (ADR 0028), para o app chamar quando o usuário
+/// começa a digitar. Responde `200 {outcome}` mesmo quando não abre nada (teto cheio, tarefa ocupada, sem sessão):
+/// não é erro, é só não aquecer. Um plugin segue o teto dele, como ao mandar mensagem.
+async fn warm_session(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+        return Err(denied.into());
+    }
+    let outcome = s.manager.warm_session(id).await?;
+    Ok(Json(json!({ "outcome": outcome })).into_response())
 }
 
 /// A decisão sobre um pedido de permissão.

@@ -2200,6 +2200,57 @@ pub struct ClaudeAccount {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limits_at: Option<DateTime<Utc>>,
+    /// O prazo do cache de prompt escolhido para a conta (`PUT /api/accounts/claude/{account}/cache-ttl`); sem ele,
+    /// o daemon não mexe e vale o padrão do Claude Code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cache_ttl: Option<CacheTtl>,
+    /// O prazo em vigor: o escolhido ou, sem escolha, o padrão do Claude Code: 1 h numa assinatura (reconhecida
+    /// pelos limites do plano que a conta já registrou), 5 min senão (chave de API). É o que o app usa para avisar
+    /// que trocar de modelo relê a conversa sem cache.
+    pub cache_ttl_effective: CacheTtl,
+}
+
+/// Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
+/// `CLAUDE_CODE_PROMPT_CACHE_TTL`. A gravação de uma hora custa mais que a de cinco minutos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub enum CacheTtl {
+    #[serde(rename = "5m")]
+    FiveMinutes,
+    #[serde(rename = "1h")]
+    OneHour,
+}
+
+impl CacheTtl {
+    /// O valor que a CLI aceita (`5m` ou `1h`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CacheTtl::FiveMinutes => "5m",
+            CacheTtl::OneHour => "1h",
+        }
+    }
+}
+
+/// O que `POST /api/tasks/{id}/warm` fez: abrir a sessão viva antes da primeira mensagem (ADR 0028).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum WarmOutcome {
+    /// O processo abriu e espera a mensagem, ocioso.
+    Opened,
+    /// Já havia um processo vivo da tarefa.
+    AlreadyOpen,
+    /// O teto de sessões vivas está cheio: aquecer não despeja ninguém.
+    NoSlot,
+    /// A tarefa tem um turno em andamento (ou a worktree sendo mesclada).
+    Busy,
+    /// Não há o que retomar: sem sessão da CLI, ou com a worktree encerrada.
+    NoSession,
+    /// Não é do Claude Code, ou a sessão viva está desligada (`AV_LIVE_SESSIONS=0`).
+    Unsupported,
+    /// A CLI não abriu ou recusou o `initialize` (o motivo vai para o log do daemon).
+    Failed,
 }
 
 #[cfg(test)]

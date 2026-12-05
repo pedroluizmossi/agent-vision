@@ -46,6 +46,12 @@
 //!   processos se ele não sair em `TERMINATE_GRACE`. Fechar com comando em segundo plano vivo grava no log da
 //!   tarefa que ele foi encerrado.
 //! - **O token do MCP vive com o processo:** emitido na abertura e derrubado quando ele sai do mapa.
+//! - **Aquecer** (`Manager::warm_session`) abre o processo de uma tarefa ociosa com sessão, sem mensagem, com a mesma
+//!   invocação que o próximo turno montaria (então ele o reaproveita). Só numa vaga livre (não despeja ninguém), sem
+//!   mexer na tarefa, e segurando `claims` dela até o `initialize`: quem confere a tarefa e age espera, e a ordem das
+//!   travas não muda (`claims` antes de `live`). O processo aquecido fecha pela ociosidade de sempre.
+//! - **Prazo do cache** (`CacheTtl` da conta, `adapters::claude::with_cache_ttl`) vai no ambiente da invocação, nos
+//!   dois modos: trocar o prazo reabre o processo vivo pela `session::reconcile`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -59,7 +65,7 @@ use uuid::Uuid;
 
 use crate::adapters::claude::session::{self, BackgroundTask, Control, Frame, PermissionRequest};
 use crate::adapters::{self, Invocation, MCP_TOKEN_ENV, ParseState};
-use crate::model::{AgentKind, BusMessage, EventKind, PermissionBy, TaskEvent};
+use crate::model::{AgentKind, BusMessage, EventKind, PermissionBy, TaskEvent, WarmOutcome};
 use crate::process::{CappedLines, Line, Spawned, Tree};
 use crate::store::off_runtime;
 
@@ -414,6 +420,84 @@ impl Manager {
         }
     }
 
+    /// Reserva um lugar livre no teto, sem despejar ninguém (para aquecer). `false`: cheio.
+    fn live_reserve_free(&self) -> bool {
+        let mut map = self.live_map();
+        let free = map.entries.len() + map.opening < self.inner.limits.live_sessions;
+        if free {
+            map.opening += 1;
+        }
+        free
+    }
+
+    /// Devolve o lugar reservado de um processo que não chegou a abrir.
+    fn live_unreserve(&self) {
+        let mut map = self.live_map();
+        map.opening = map.opening.saturating_sub(1);
+    }
+
+    /// Abre o processo vivo de uma tarefa ociosa do Claude Code que já tem sessão, sem mensagem e sem chamar o
+    /// modelo, para a primeira mensagem não pagar a abertura (o app chama quando o usuário começa a digitar). Não
+    /// despeja ninguém (teto cheio: [`WarmOutcome::NoSlot`]), não mexe na tarefa (estado, turnos, log) e o processo
+    /// fecha pela ociosidade de sempre. A invocação é a mesma que o próximo turno montaria, então ele o reaproveita.
+    /// Segura `claims` da tarefa até o `initialize` responder: uma mensagem, o terminal ou mesclar no meio esperam, e
+    /// a mensagem encontra o processo aberto.
+    pub async fn warm_session(&self, id: Uuid) -> super::Result<WarmOutcome> {
+        let task = off_runtime(|| self.get_task(id))?;
+        if !self.live_enabled(task.spec.agent) {
+            return Ok(WarmOutcome::Unsupported);
+        }
+        let _claim = self.inner.claims.lock(id);
+        let task = off_runtime(|| self.get_task(id))?;
+        if !task.status.is_idle() || self.engaged(id) {
+            return Ok(WarmOutcome::Busy);
+        }
+        let Some(session) = task.session_id.clone() else { return Ok(WarmOutcome::NoSession) };
+        if task.worktree.as_ref().is_some_and(|w| w.state != crate::model::WorktreeState::Active) {
+            return Ok(WarmOutcome::NoSession);
+        }
+        if self.live_map().entries.contains_key(&id) {
+            return Ok(WarmOutcome::AlreadyOpen);
+        }
+        let program = self.program_for(task.spec.agent)?;
+        if !self.live_reserve_free() {
+            return Ok(WarmOutcome::NoSlot);
+        }
+        self.live_wait_closing(id).await;
+        // O que o `Runner` montaria para o turno seguinte (`start_runner` e `execute`), sem mensagem.
+        let mut spec = task.spec.clone();
+        spec.cwd = task.run_dir().to_owned();
+        let home = spec.account.as_deref().and_then(|a| self.claude_home_for(a));
+        let turn = adapters::Turn {
+            prompt: String::new(),
+            resume: Some(session.clone()),
+            orchestration: self.orchestration_for(&task),
+            budget_usd: task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0)),
+            attachments: Vec::new(),
+            deliveries: Vec::new(),
+            code_mode: off_runtime(|| self.session_code_mode(spec.agent, &session, home.as_deref())),
+            subtask: Self::reports_to_parent(&task),
+        };
+        let ttl = off_runtime(|| self.cache_ttl_for(&spec));
+        let inv = adapters::claude::with_cache_ttl(session::invocation(&spec, program, &turn), ttl);
+        let cmd = self.agent_command(&spec, &inv);
+        match self.live_open(id, cmd, inv).await {
+            Ok((handle, rx, claim)) => {
+                // Sem turno: o processo fica ocioso e o relógio da ociosidade começa.
+                handle.detach(rx, claim);
+                self.live_release(id, handle.serial(), claim);
+                Ok(WarmOutcome::Opened)
+            }
+            Err(reason) => {
+                if let Some(o) = &turn.orchestration {
+                    self.drop_task_token(id, &o.token);
+                }
+                tracing::warn!(task = %id, "a sessão viva não abriu para aquecer: {reason}");
+                Ok(WarmOutcome::Failed)
+            }
+        }
+    }
+
     /// Fecha o processo vivo da tarefa, se houver, e espera ele sair. Para quem segura `claims` (abrir o terminal,
     /// mesclar, apagar): depois disto nenhuma CLI roda mais na sessão da tarefa.
     pub(super) fn close_live(&self, id: Uuid, why: Close) {
@@ -468,19 +552,15 @@ impl Manager {
     /// [`Manager::live_reserve`]), já preso ao turno que abre, e confere o `initialize`. `Err` com o motivo, sem
     /// dado da conta: o processo já fechou e o turno roda no modo por turno.
     pub(super) async fn live_open(&self, id: Uuid, mut cmd: Command, inv: Invocation) -> Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), String> {
-        let unreserve = |mgr: &Manager| {
-            let mut map = mgr.live_map();
-            map.opening = map.opening.saturating_sub(1);
-        };
         let mut child = match crate::process::spawn_agent(&mut cmd) {
             Ok(child) => child,
             Err(e) => {
-                unreserve(self);
+                self.live_unreserve();
                 return Err(format!("a CLI não abriu: {}", crate::process::spawn_error(&inv.program, &e)));
             }
         };
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-            unreserve(self);
+            self.live_unreserve();
             child.terminate(TERMINATE_GRACE).await;
             return Err("a CLI abriu sem entrada ou saída".into());
         };

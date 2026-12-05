@@ -69,7 +69,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   mapa `live` (trava folha, como `running`). **Só o `Manager` escreve no stdin, e nunca duas mensagens sem um
   `result` entre elas**; todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
   acontece uma vez, com a CLI quieta. O terminal da tarefa fecha o processo vivo antes do PTY; o token do MCP vive
-  com o processo; a resposta do `initialize` (com a conta) nunca vai para log, evento ou banco.
+  com o processo; a resposta do `initialize` (com a conta) nunca vai para log, evento ou banco. Ocupar e soltar o
+  processo é por número (`live_claim`/`live_release`); aquecer (`warm_session`) só usa vaga livre e não mexe na
+  tarefa; o prazo do cache da conta (`CacheTtl`) vai no ambiente da invocação, que a `reconcile` compara.
   - **Aprovação (`Autonomy::Ask`):** só tarefa do usuário sem pai, do Claude Code, com a sessão viva; o envio recusa
     o resto com o motivo (`check_ask`) e o que é herdado vira `edit` (`Autonomy::unattended`, também na comparação
     com o pai; no teto dos terminais vale `Autonomy::reach`, como `full`). Os pedidos abertos ficam só no

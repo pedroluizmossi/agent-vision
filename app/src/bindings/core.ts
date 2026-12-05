@@ -246,6 +246,12 @@ export type BuiltinProvider = "github" | "azure_devops";
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
 
 /**
+ * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
+ * `CLAUDE_CODE_PROMPT_CACHE_TTL`. A gravação de uma hora custa mais que a de cinco minutos.
+ */
+export type CacheTtl = "5m" | "1h";
+
+/**
  * Uma candidata comparada com a biblioteca.
  */
 export type CandidateStatus = "new" | "same" | "updated" | "different";
@@ -275,7 +281,18 @@ statusline: StatuslineState,
 /**
  * Última leitura de limites que o statusline gravou.
  */
-limits_at?: string, };
+limits_at?: string, 
+/**
+ * O prazo do cache de prompt escolhido para a conta (`PUT /api/accounts/claude/{account}/cache-ttl`); sem ele,
+ * o daemon não mexe e vale o padrão do Claude Code.
+ */
+cache_ttl?: CacheTtl, 
+/**
+ * O prazo em vigor: o escolhido ou, sem escolha, o padrão do Claude Code: 1 h numa assinatura (reconhecida
+ * pelos limites do plano que a conta já registrou), 5 min senão (chave de API). É o que o app usa para avisar
+ * que trocar de modelo relê a conversa sem cache.
+ */
+cache_ttl_effective: CacheTtl, };
 
 /**
  * Contas do Claude Code em uso (`GET /api/accounts/claude`).
@@ -2555,6 +2572,11 @@ export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: num
  * Motivo da espera de uma tarefa na fila.
  */
 export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask" | "background" | "permission";
+
+/**
+ * O que `POST /api/tasks/{id}/warm` fez: abrir a sessão viva antes da primeira mensagem (ADR 0028).
+ */
+export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
  * Issue do GitHub ou work item do Azure DevOps.

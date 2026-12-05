@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 const CLI: &str = r#"ctl="CTL"
 printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "${CLAUDE_CODE_PROMPT_CACHE_TTL:--}" >> "$ctl/ttl"
 case " $* " in
   *" --input-format "*) ;;
   *)
@@ -237,7 +238,12 @@ impl Live {
 
     /// Espera a CLI escrever a mensagem `text` no log da tarefa.
     async fn says(&self, id: Uuid, text: &str) {
-        wait(|| self.events(id).iter().any(|e| matches!(e, EventKind::Message { text: t } if t == text))).await;
+        self.says_times(id, text, 1).await;
+    }
+
+    /// Espera a CLI escrever `text` pela `n`-ésima vez: a CLI falsa repete as mesmas falas a cada turno.
+    async fn says_times(&self, id: Uuid, text: &str, n: usize) {
+        wait(|| self.events(id).iter().filter(|e| matches!(e, EventKind::Message { text: t } if t == text)).count() >= n).await;
     }
 
     /// Uma tarefa `ask` (perguntar antes das ferramentas).
@@ -440,12 +446,13 @@ async fn teto_fecha_o_ocioso_mais_antigo_e_com_todos_ocupados_roda_por_turno() {
     assert_eq!(s.opens(), (2, 0));
     wait(|| s.lines("exits").len() == 1).await;
     assert_eq!(s.mgr.live_sessions(), 1);
-    // `b` ocupa a única vaga: `a` roda no modo por turno.
+    // `b` ocupa a única vaga: `a` roda no modo por turno. O "trabalhando" do primeiro turno de `b` já está no log:
+    // espera o do segundo, senão `a` pode chegar antes de `b` ocupar o processo e despejá-lo, ocioso, com razão.
     s.mgr.send_message(b, "espera".into()).unwrap();
-    s.says(b, "trabalhando").await;
+    s.says_times(b, "trabalhando", 2).await;
     s.mgr.send_message(a, "de novo".into()).unwrap();
     assert_eq!(s.turns(a, 2).await.status, TaskStatus::Completed);
-    assert_eq!(s.opens(), (2, 1));
+    assert_eq!(s.opens(), (2, 1), "{:?}", s.lines("opens"));
     s.mark("go");
     s.turns(b, 2).await;
 }
@@ -821,9 +828,11 @@ async fn tarefa_que_nao_pergunta_continua_negando_na_hora() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tempo_maximo_nao_corre_esperando_a_aprovacao() {
     let s = Live::new(limits(4));
-    let id = s.mgr.submit(TaskSpec { autonomy: Autonomy::Ask, timeout_secs: Some(1), ..s.spec("pede") }).unwrap().id;
+    // O prazo corre antes do pedido (abrir a CLI, a primeira saída) e depois da resposta: sob carga, com a CLI
+    // falsa no `sh`, isso passa de 1 s. Com 4 s de prazo e a espera maior que ele, só o relógio parado salva o turno.
+    let id = s.mgr.submit(TaskSpec { autonomy: Autonomy::Ask, timeout_secs: Some(4), ..s.spec("pede") }).unwrap().id;
     let (rid, _) = s.asked(id).await;
-    tokio::time::sleep(Duration::from_millis(1600)).await;
+    tokio::time::sleep(Duration::from_millis(4500)).await;
     let task = s.mgr.get_task(id).unwrap();
     assert_eq!((task.status, task.waiting), (TaskStatus::Running, Some(WaitReason::Permission)));
     s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
@@ -910,6 +919,127 @@ async fn ask_sem_sessao_viva_livre_roda_por_turno_sem_prompt_e_avisa() {
     assert!(notice.as_deref().is_some_and(|t| t.contains("modo por turno") && t.contains("ninguém aprova")), "{notice:?}");
     s.mark("go");
     s.settled(busy).await;
+}
+
+// ------------------------------------------------------------------------- fase 3: cache, modelo e aquecer
+
+/// Uma conta do Claude Code (a pasta principal) para a tarefa sem conta; devolve o nome dela.
+fn with_account(s: &Live) -> String {
+    let home = s.dir.path().join("claude-home");
+    std::fs::create_dir_all(&home).unwrap();
+    s.mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: s.dir.path().join("codex"), omp: s.dir.path().join("omp") });
+    s.mgr.claude_accounts().accounts[0].name.clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prazo_do_cache_da_conta_vai_no_ambiente_e_trocar_reabre() {
+    use av_core::CacheTtl::{FiveMinutes, OneHour};
+    let s = Live::new(limits(4));
+    let account = with_account(&s);
+    // Sem escolha: o daemon não mexe, e o prazo em vigor é o padrão do CLI (5 min sem limites de plano registrados).
+    let listed = s.mgr.claude_accounts().accounts[0].clone();
+    assert_eq!((listed.cache_ttl, listed.cache_ttl_effective), (None, FiveMinutes));
+    let listed = s.mgr.set_claude_cache_ttl(&account, Some(OneHour)).unwrap().accounts[0].clone();
+    assert_eq!((listed.cache_ttl, listed.cache_ttl_effective), (Some(OneHour), OneHour));
+    assert!(s.mgr.set_claude_cache_ttl("nao-existe", Some(OneHour)).is_err());
+
+    // A tarefa sem conta usa a da pasta principal.
+    let id = s.submit("oi");
+    s.settled(id).await;
+    assert_eq!(s.lines("ttl"), ["1h"]);
+    // Trocar o prazo muda o ambiente: o processo reabre com `--resume`.
+    s.mgr.set_claude_cache_ttl(&account, Some(FiveMinutes)).unwrap();
+    s.mgr.send_message(id, "de novo".into()).unwrap();
+    s.turns(id, 2).await;
+    assert_eq!(s.lines("ttl"), ["1h", "5m"]);
+    assert_eq!(s.lines("exits").len(), 1, "o processo anterior fechou antes");
+    // Sem mudança, o processo fica.
+    s.mgr.send_message(id, "outra".into()).unwrap();
+    s.turns(id, 3).await;
+    assert_eq!(s.opens(), (2, 0));
+    // De volta ao padrão: a variável sai, e reabre de novo.
+    s.mgr.set_claude_cache_ttl(&account, None).unwrap();
+    s.mgr.send_message(id, "padrão".into()).unwrap();
+    s.turns(id, 4).await;
+    assert_eq!(s.lines("ttl"), ["1h", "5m", "-"]);
+
+    // No modo por turno também.
+    let off = Live::new(limits(0));
+    let account = with_account(&off);
+    off.mgr.set_claude_cache_ttl(&account, Some(OneHour)).unwrap();
+    let id = off.submit("oi");
+    off.settled(id).await;
+    assert_eq!((off.opens(), off.lines("ttl")), ((0, 1), vec!["1h".to_owned()]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trocar_o_modelo_pela_mensagem_vai_por_controle() {
+    let s = Live::new(limits(4));
+    let id = s.submit("oi");
+    s.settled(id).await;
+    let model = |m: &str| av_core::MessageOptions { model: Some(m.into()), ..Default::default() };
+    s.mgr.send_message_with(id, "agora com o haiku".into(), model("haiku")).unwrap();
+    s.turns(id, 2).await;
+    assert_eq!(s.opens(), (1, 0), "trocar o modelo não reabre");
+    assert!(s.lines("controls-full").iter().any(|l| l.contains(r#""subtype":"set_model","model":"haiku""#)), "{:?}", s.lines("controls-full"));
+    // De volta ao padrão da conta: o `set_model` sem modelo não foi conferido, então reabre sem `--model`.
+    s.mgr.send_message_with(id, "padrão".into(), model("")).unwrap();
+    s.turns(id, 3).await;
+    let opens = s.lines("opens");
+    assert_eq!(opens.len(), 2);
+    assert!(!opens[1].contains("--model") && opens[1].contains("--resume sessao-viva"), "{}", opens[1]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn aquecer_abre_o_processo_sem_mensagem_e_o_turno_seguinte_o_usa() {
+    use av_core::WarmOutcome::*;
+    let s = Live::new(Limits { live_idle_secs: 3, ..limits(4) });
+    let id = s.submit("oi");
+    let before = s.settled(id).await;
+    assert_eq!(s.mgr.warm_session(id).await.unwrap(), AlreadyOpen);
+    wait(|| s.mgr.live_sessions() == 0).await;
+    let events = s.events(id);
+    assert_eq!(s.mgr.warm_session(id).await.unwrap(), Opened);
+    // Um processo novo, retomando a sessão, sem mensagem nem mudança na tarefa.
+    assert_eq!((s.mgr.live_sessions(), s.opens()), (1, (2, 0)));
+    assert!(s.lines("opens")[1].contains("--resume sessao-viva"));
+    assert_eq!(s.lines("messages").len(), 1);
+    let after = s.mgr.get_task(id).unwrap();
+    assert_eq!((after.status, after.turns, after.finished_at), (before.status, before.turns, before.finished_at));
+    assert_eq!(s.events(id), events, "aquecer não grava evento");
+    // A mensagem usa o processo aquecido.
+    s.mgr.send_message(id, "de novo".into()).unwrap();
+    assert_eq!(s.turns(id, 2).await.status, TaskStatus::Completed);
+    assert_eq!(s.opens(), (2, 0));
+    // E ele fecha pela ociosidade de sempre.
+    wait(|| s.mgr.live_sessions() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn aquecer_nao_despeja_ninguem_nem_mexe_em_tarefa_ocupada() {
+    use av_core::WarmOutcome::*;
+    let s = Live::new(limits(1));
+    let a = s.submit("oi");
+    s.settled(a).await;
+    // `b` tira `a` do teto e fica ocupada.
+    let b = s.submit("espera");
+    s.says(b, "trabalhando").await;
+    assert_eq!(s.mgr.warm_session(b).await.unwrap(), Busy);
+    assert_eq!(s.mgr.warm_session(a).await.unwrap(), NoSlot);
+    s.mark("go");
+    s.settled(b).await;
+    // `b` ociosa ocupa a única vaga: aquecer `a` não a despeja.
+    assert_eq!(s.mgr.warm_session(a).await.unwrap(), NoSlot);
+    // Só o despejo de `a` pela abertura de `b` fechou processo; aquecer não abriu nem fechou nada.
+    wait(|| s.lines("exits").len() == 1).await;
+    assert_eq!((s.mgr.live_sessions(), s.opens()), (1, (2, 0)));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(s.lines("exits").len(), 1);
+    // Sem sessão viva, nada a aquecer.
+    let off = Live::new(limits(0));
+    let id = off.submit("oi");
+    off.settled(id).await;
+    assert_eq!(off.mgr.warm_session(id).await.unwrap(), Unsupported);
 }
 
 /// Os pedidos abertos (sem decisão) no log, com a ferramenta, a entrada e as sugestões.

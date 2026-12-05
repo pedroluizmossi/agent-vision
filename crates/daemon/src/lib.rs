@@ -3160,6 +3160,41 @@ esac"#
     }
 
     #[tokio::test]
+    async fn aquecer_e_de_tasks_write_e_o_prazo_do_cache_so_do_mestre() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager_with_fake_claude(dir.path());
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec =
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit" })).unwrap();
+        let task = manager.submit(spec).unwrap();
+        let warm = format!("/api/tasks/{}/warm", task.id);
+
+        // Sem a sessão viva (o construtor dos testes a desliga), aquecer não faz nada e diz por quê.
+        let (status, body) = call(&app, Method::POST, &warm, None).await;
+        assert_eq!((status, body["outcome"].as_str()), (StatusCode::OK, Some("unsupported")), "{body}");
+        let (status, _) = call(&app, Method::POST, &format!("/api/tasks/{}/warm", Uuid::new_v4()), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // Como mandar mensagem: `tasks:write` alcança, outro escopo não.
+        let (_, writer) = scoped_token(&app, &["tasks:write"]).await;
+        let (status, _) = call_with(&app, Method::POST, &warm, None, Some(&writer)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, reader) = scoped_token(&app, &["tasks:read"]).await;
+        let (status, _) = call_with(&app, Method::POST, &warm, None, Some(&reader)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // O prazo do cache é configuração da conta: só o mestre, e só de conta que o daemon conhece.
+        let ttl = "/api/accounts/claude/nao-existe/cache-ttl";
+        let (status, body) = call(&app, Method::PUT, ttl, Some(json!({ "ttl": "1h" }))).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid")), "{body}");
+        let (status, _) = call(&app, Method::PUT, ttl, Some(json!({ "ttl": "2h" }))).await;
+        assert!(status.is_client_error());
+        let all: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, token) = scoped_token(&app, &all).await;
+        let (status, _) = call_with(&app, Method::PUT, ttl, Some(json!({ "ttl": null })), Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn anexos_e_fila_da_conversa_pela_api() {
         let dir = tempfile::tempdir().unwrap();
         let manager = manager_with_fake_claude(dir.path());

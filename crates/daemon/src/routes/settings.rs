@@ -2,7 +2,7 @@
 
 use axum::extract::{Path, State};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 
 use super::{blocking, respond};
@@ -17,6 +17,19 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/label-rules", get(label_rules).put(set_label_rules))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
+        .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CacheTtlBody {
+    /// `5m`, `1h` ou `null` (o padrão do Claude Code, sem mexer).
+    ttl: Option<av_core::CacheTtl>,
+}
+
+/// Escolhe o prazo do cache de prompt de uma conta do Claude Code (ADR 0028). Vale do próximo turno em diante.
+async fn set_claude_cache_ttl(State(s): State<AppState>, Path(account): Path<String>, Json(body): Json<CacheTtlBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_claude_cache_ttl(&account, body.ttl)).await)
 }
 
 /// Presets e modelos num JSON portátil (referências por nome e caminho).

@@ -71,6 +71,19 @@ const CLAUDE_IGNORED: &[&str] = &[
 ];
 
 
+/// O prazo do cache de prompt da CLI (`5m` ou `1h`; sem a variável, o padrão dela: 1 h na assinatura, 5 min com
+/// chave de API). Conferido no binário do 2.1.334, que dá à variável precedência sobre a configuração.
+pub const CACHE_TTL_ENV: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+
+/// A invocação com o prazo do cache escolhido para a conta da tarefa (ADR 0028), no modo por turno e na sessão viva.
+/// Vai no ambiente da invocação, que a [`session::reconcile`] compara: trocar o prazo reabre o processo vivo.
+pub fn with_cache_ttl(mut inv: Invocation, ttl: Option<crate::model::CacheTtl>) -> Invocation {
+    if let Some(ttl) = ttl {
+        inv.env.push((CACHE_TTL_ENV.to_owned(), ttl.as_str().to_owned()));
+    }
+    inv
+}
+
 fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     invocation_for(spec, program, turn, false)
 }

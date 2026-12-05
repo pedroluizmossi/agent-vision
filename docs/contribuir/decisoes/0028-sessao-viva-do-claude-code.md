@@ -446,9 +446,30 @@ Regras que o código passa a seguir:
    entrada lida do cache do segundo turno em diante.
    - **A fase 2a também corrigiu uma corrida da 1b:** o fim de um turno soltava o processo (`busy = false`) quando o
      dono dele tratava o `Detach`, o que podia cair depois de o turno seguinte já o ter ocupado; o teto podia então
-     despejar um processo no meio de um turno. Agora quem ocupa recebe um número e só ele solta (`Entry::claim`).
+     despejar um processo no meio de um turno. Agora quem ocupa recebe um número e só ele solta (`Entry::claim`), e o
+     `Runner` solta na hora em que o turno acaba, sem esperar o dono do processo tratar o `Detach`.
 3. **Trocas e abertura antecipada.**
-   - Troca de modelo por `set_model` na conversa, com o aviso de releitura do cache.
-   - Opção de prazo do cache por conta, com texto em `en` e `pt` e a linha em `docs/referencia/`.
-   - Abrir a sessão quando o usuário começa a digitar (o Claude Desktop faz isso com `warmSessionOnTyping`).
-   - Imagem como bloco de conteúdo depois de conferida, mantendo o caminho no prompt como alternativa.
+   - Troca de modelo por `set_model` na conversa (feito no backend: o `model` da mensagem chega ao processo vivo por
+     controle, e voltar ao padrão da conta reabre); o aviso de releitura do cache é do app (falta).
+   - Opção de prazo do cache por conta (feito no backend: `CacheTtl`, `PUT /api/accounts/claude/{account}/cache-ttl`,
+     `cache_ttl` e `cache_ttl_effective` em `GET /api/accounts/claude`, `docs/guias/app/contas.md`); textos em `en` e
+     `pt` e o controle nas Configurações (falta, app).
+   - Abrir a sessão quando o usuário começa a digitar (feito no backend: `Manager::warm_session` e
+     `POST /api/tasks/{id}/warm`); chamar ao digitar (falta, app).
+   - Imagem como bloco de conteúdo depois de conferida, mantendo o caminho no prompt como alternativa (falta).
+
+   Onde a fase 3 (backend) ficou diferente do texto acima:
+
+   - **O prazo do cache mora numa chave própria** (`claude_cache_ttl` em `settings`, pelo nome da conta), fora da lista
+     de pastas: salvar pastas e apelidos não o apaga, e bancos antigos abrem sem ela. Vai no ambiente da invocação
+     (não no da conta, `account_env`), para a `reconcile` ver a troca e reabrir. A tarefa sem conta usa a escolha da
+     conta principal, que é a pasta que a CLI dela usa. O terminal da tarefa não recebe o prazo.
+   - **O prazo em vigor que o app mostra** sem escolha é 1 h quando a conta já registrou limites de plano (assinatura) e
+     5 min senão; a assinatura gastando créditos (5 min) não se distingue. A hora da última atividade é o
+     `finished_at` da tarefa, que todo fim de turno grava: nenhum campo novo.
+   - **Aquecer segura `claims` da tarefa até o `initialize` responder**, para uma mensagem, o terminal ou mesclar no
+     meio esperarem e acharem o processo aberto. Responde `200 {outcome}` também quando não abre (teto cheio, tarefa
+     ocupada, sem sessão, fora do Claude Code): não é erro. A rota tem linha em `scopes.rs` (`tasks:write`): abre o
+     processo de uma tarefa que já existe, o que mandar uma mensagem (mesmo escopo) já faz, e menos.
+   - O nome do prazo para a CLI (`CLAUDE_CODE_PROMPT_CACHE_TTL`, `5m` ou `1h`, com precedência sobre a configuração)
+     foi lido no binário do 2.1.334; a troca não foi conferida com a CLI real.

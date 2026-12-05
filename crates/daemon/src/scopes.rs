@@ -77,6 +77,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/tasks/preview", "tasks:write"),
     ("POST", "/api/tasks/cancel-all", "tasks:write"),
     ("POST", "/api/tasks/{id}/messages", "tasks:write"),
+    // Abre o processo da CLI de uma tarefa que já existe, sem mensagem: menos que mandar uma (linha de cima).
+    ("POST", "/api/tasks/{id}/warm", "tasks:write"),
     ("DELETE", "/api/tasks/{id}/queue/{item}", "tasks:write"),
     ("POST", "/api/tasks/{id}/cancel", "tasks:write"),
     ("POST", "/api/tasks/{id}/retry", "tasks:write"),

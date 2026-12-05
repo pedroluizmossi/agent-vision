@@ -170,6 +170,8 @@ import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
+import type { CacheTtl, WarmOutcome } from "@/bindings/core";
+export type { CacheTtl, WarmOutcome };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
@@ -1597,6 +1599,8 @@ export const api = {
    */
   answerPermission: (id: string, requestId: string, answer: PermissionAnswer) =>
     request<void>(`/tasks/${id}/permissions/${encodeURIComponent(requestId)}`, { method: "POST", body: JSON.stringify(answer) }),
+  /** Abre o processo vivo da tarefa antes da mensagem (o usuário está digitando); não muda nada na tarefa. */
+  warmTask: (id: string) => request<{ outcome: WarmOutcome }>(`/tasks/${id}/warm`, { method: "POST" }),
   uploadAttachment,
   uploadPendingAttachment,
   attachmentBlob,
@@ -1715,6 +1719,9 @@ export const api = {
   /** Põe (`on`) ou tira o repasse dos limites do plano no statusline da conta. */
   setClaudeStatusline: (account: string, on: boolean) =>
     request<ClaudeAccounts>(`/accounts/claude/${encodeURIComponent(account)}/statusline`, { method: on ? "POST" : "DELETE" }),
+  /** Escolhe o prazo do cache de prompt da conta; `null` volta ao padrão do Claude Code. */
+  setClaudeCacheTtl: (account: string, ttl: CacheTtl | null) =>
+    request<ClaudeAccounts>(`/accounts/claude/${encodeURIComponent(account)}/cache-ttl`, { method: "PUT", body: JSON.stringify({ ttl }) }),
   /** O teto de autonomia da delegação pelos terminais em cada projeto, por id; `null` é desligada. */
   terminalDelegation: () => request<Record<string, Autonomy | null>>("/hub/delegation"),
   /** Muda o teto ou desliga (`null`) a delegação pelos terminais no projeto. */

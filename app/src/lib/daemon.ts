@@ -52,6 +52,7 @@ import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, ty
 import { upsertLimits } from "@/lib/limits";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
+import type { CacheTtl } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -1306,6 +1307,15 @@ export function useSetClaudeStatusline() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ account, on }: { account: string; on: boolean }) => api.setClaudeStatusline(account, on),
+    onSuccess: (accounts) => qc.setQueryData(["claude-accounts"], accounts),
+  });
+}
+
+/** Escolhe o prazo do cache de prompt de uma conta do Claude Code (`null`: o padrão do Claude Code). */
+export function useSetClaudeCacheTtl() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, ttl }: { account: string; ttl: CacheTtl | null }) => api.setClaudeCacheTtl(account, ttl),
     onSuccess: (accounts) => qc.setQueryData(["claude-accounts"], accounts),
   });
 }
