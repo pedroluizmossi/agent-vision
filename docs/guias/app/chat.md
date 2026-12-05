@@ -40,7 +40,9 @@ O agent usa os mesmos serviços pelas ferramentas `services`, `service_logs`, `s
 `service_stop` ([referência](../../referencia/mcp.md#serviços-do-projeto)): para um servidor de desenvolvimento ele
 sobe o serviço em vez de rodar o comando em segundo plano, lê o log e reinicia depois de mudar o código. Ele só
 opera os serviços que você cadastrou; numa conversa com **Perguntar**, subir, reiniciar e parar pedem a sua
-aprovação. Quando você encerra a conversa, o serviço que ela subiu para, a menos que você o tenha iniciado ou
+aprovação. Para um servidor que não está cadastrado, ele propõe um com `service_propose`: a conversa mostra um
+cartão com o comando, a pasta e o porquê, e **Revisar e salvar** abre o diálogo de serviço preenchido (nada é salvo
+até você salvar). Depois de salvo, o cartão diz **Cadastrado** e leva o serviço à janela Serviços. Quando você encerra a conversa, o serviço que ela subiu para, a menos que você o tenha iniciado ou
 reiniciado pelo app depois (decisão [0032](../../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)).
 
 Etiquetas, critérios, agenda, linha do tempo, comunicação e resumo ficam em **Abrir como tarefa**. Em telas

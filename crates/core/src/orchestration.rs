@@ -633,6 +633,22 @@ pub const SERVICE_TOOLS: &[Tool] = &[
         params: &[SERVICE_NAME],
     },
     Tool { name: "service_stop", doc: "Para um serviço do projeto.", params: &[SERVICE_NAME] },
+    Tool {
+        name: "service_propose",
+        doc: "Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já existe, pelo mesmo nome). Nada é \
+              salvo nem executado: o rascunho aparece na conversa, e o usuário revisa e salva. Use quando o servidor \
+              que você precisa não está em `services`. O comando roda pelo shell do usuário na pasta do serviço.",
+        params: &[
+            param("name", ParamKind::Text, true, "O nome do serviço (até 60 caracteres). O de um serviço existente propõe mudá-lo."),
+            param("command", ParamKind::Text, true, "O comando que sobe o servidor, como `pnpm dev`."),
+            param("cwd", ParamKind::Text, false, "A pasta do serviço, relativa à do projeto (vazia é a raiz)."),
+            param("env", ParamKind::TextList, false, "Variáveis de ambiente, cada uma como `NOME=valor`."),
+            param("env_file", ParamKind::Text, false, "Um arquivo `.env` do projeto, relativo à pasta dele."),
+            param("health_url", ParamKind::Text, false, "Endereço local que responde 2xx quando o serviço está pronto."),
+            param("prepare", ParamKind::Text, false, "Comando de preparação, que roda antes de cada start (como `pnpm install`)."),
+            param("notes", ParamKind::Text, false, "Por que este serviço e estas escolhas, em uma ou duas frases, para o usuário."),
+        ],
+    },
 ];
 
 /// As ferramentas de [`SERVICE_TOOLS`] que mexem no processo: pedem poder editar, e numa tarefa `ask` pedem
@@ -643,8 +659,8 @@ pub const SERVICE_CONTROL: [&str; 3] = ["service_start", "service_restart", "ser
 pub const SERVICE_INSTRUCTIONS: &str = "Os serviços do projeto são os servidores que o usuário cadastrou no \
 agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando \
 em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com \
-`service_logs`. Se o servidor que você precisa não está cadastrado, peça ao usuário para cadastrar; você não cria \
-serviços.";
+`service_logs`. Se o servidor que você precisa não está cadastrado, proponha com `service_propose`: o usuário revisa \
+e salva o rascunho na conversa. Você não cadastra serviços.";
 
 /// Orientação que o servidor MCP entrega a uma subtarefa junto com [`NOTIFY_PARENT`].
 pub const PARENT_INSTRUCTIONS: &str = "Você é uma subtarefa: outra tarefa do agent-vision delegou este trabalho e recebe \
@@ -803,11 +819,14 @@ mod tests {
         out.push_str(
             "## Serviços do projeto\n\n\
              Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent \
-             só opera os que existem: não cria, edita nem apaga um serviço. Claude Code e Codex recebem as cinco \
+             só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o \
+             usuário revisa e salva na conversa. Claude Code e Codex recebem as seis \
              ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, \
              para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
-             - Tarefa só leitura ou isolada numa worktree recebe só `services` e `service_logs`: o serviço roda na \
-             pasta do projeto, não na worktree.\n\
+             - Tarefa só leitura ou isolada numa worktree recebe só `services`, `service_logs` e `service_propose`: o \
+             serviço roda na pasta do projeto, não na worktree.\n\
+             - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, \
+             `service`, `existing`, `notes`); nada é salvo nem executado.\n\
              - Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação \
              do usuário.\n\
              - O log de `service_logs` passa pelo filtro de segredos do diário antes de chegar ao agent.\n\

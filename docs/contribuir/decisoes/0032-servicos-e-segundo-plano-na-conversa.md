@@ -47,16 +47,21 @@ fonte da referência do MCP:
 | `service_start` | Sobe o serviço; se já está de pé, devolve o estado sem reiniciar | `edit` |
 | `service_restart` | Para e sobe de novo (com a preparação, pelas regras de sempre) | `edit` |
 | `service_stop` | Para o serviço | `edit` |
+| `service_propose` | Confere um rascunho de serviço (novo, ou mudança num existente pelo nome) e o devolve normalizado; nada é salvo nem executado | `read_only` |
 
 Regras:
 
 - **O agent só opera o que o usuário cadastrou e nunca cria, edita ou apaga um serviço.** O serviço roda como o
   usuário, fora de sandbox, com o comando do cadastro; deixar a tarefa escrever esse comando seria dar a ela um
-  processo de vida longa fora do controle da autonomia. Para propor um serviço, o agent fala com o usuário, que
-  cadastra pelo diálogo (o "Configurar com IA" continua sendo o caminho).
+  processo de vida longa fora do controle da autonomia. **Para cadastrar, o agent propõe um rascunho**
+  (`service_propose`): o daemon só o confere pelas regras do cadastro (`Manager::normalize_service_input`) e devolve o
+  serviço normalizado em JSON, e a conversa mostra um cartão com **Revisar e salvar**, que abre o diálogo de serviço
+  preenchido. Quem salva é o usuário, pelo diálogo, com o token mestre. No nome de um serviço existente, a proposta é
+  uma mudança nele, e o que o agent não mandou fica como está. Como não mexe em nada, vale também na tarefa só
+  leitura e na worktree.
 - **O serviço é achado pelo nome**, sem diferenciar maiúsculas, dentro do projeto da tarefa. Nome que não existe
   responde com a lista dos que existem.
-- **Tarefa isolada em worktree recebe só `services` e `service_logs`.** O serviço roda na pasta do projeto, não na
+- **Tarefa isolada em worktree recebe só `services`, `service_logs` e `service_propose`.** O serviço roda na pasta do projeto, não na
   worktree: reiniciar não mostraria o trabalho da tarefa e mexeria no que o usuário tem de pé. O motivo fica no
   `GET /api/tasks/{id}/tools`, como as outras ferramentas de fora.
 - **Com `ask`, subir, reiniciar e parar pedem aprovação** pelo cartão de sempre; listar e ler o log, não. Com `edit`
@@ -115,8 +120,8 @@ Regras:
 ## Alternativas consideradas
 
 - **O agent cria serviços.** Daria a experiência do arquivo de servidores do Claude Desktop, que o agent escreve,
-  mas abriria um caminho para rodar comando fora de sandbox e fora do turno sem o usuário ver. A sugestão revisada no
-  diálogo já cobre isso.
+  mas abriria um caminho para rodar comando fora de sandbox e fora do turno sem o usuário ver. O rascunho de
+  `service_propose`, que o usuário revisa e salva no diálogo, dá o mesmo atalho sem esse caminho.
 - **Ler `.claude/launch.json` como fonte de serviços.** Prenderia o cadastro a uma CLI, e o arquivo é conteúdo do
   projeto, que não é confiável. Pode virar uma sugestão dos perfis de serviço, revisada pelo usuário, como as outras.
 - **Deixar o segundo plano solto do turno**, como no Claude Desktop. A CLI abre turno sozinha quando um comando de

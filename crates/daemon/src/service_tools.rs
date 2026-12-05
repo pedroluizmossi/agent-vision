@@ -1,10 +1,14 @@
 //! Os serviços do projeto como ferramentas MCP (ADR 0032): `services`, `service_logs`, `service_start`,
-//! `service_restart` e `service_stop`, da tabela `av_core::orchestration::SERVICE_TOOLS`.
+//! `service_restart`, `service_stop` e `service_propose`, da tabela `av_core::orchestration::SERVICE_TOOLS`.
 //!
 //! # Regras
 //!
 //! - **Só os serviços que o usuário cadastrou, no projeto de quem chama.** Nada aqui cria, edita ou apaga um
 //!   serviço: o comando roda como o usuário, fora de sandbox, e só muda pelo diálogo, com o token mestre.
+//! - `service_propose` só confere o rascunho pelas regras do cadastro (`Manager::normalize_service_input`) e o
+//!   devolve normalizado em JSON; nada é salvo nem executado. O app lê esse resultado na conversa e abre o diálogo
+//!   preenchido, e é o usuário que salva. Num serviço existente (mesmo nome), o que o agent não mandou fica como
+//!   está. Vale também na tarefa só leitura e na worktree: não mexe em nada.
 //! - O serviço é achado pelo nome, sem diferenciar maiúsculas. Nome que não existe responde com os que existem.
 //! - Subir, reiniciar e parar ficam de fora (com o motivo em `skipped`) na tarefa só leitura e na isolada numa
 //!   worktree: o serviço roda na pasta do projeto, não na worktree. Numa tarefa `ask`, a CLI pede a aprovação
@@ -32,6 +36,8 @@ use crate::tool_sources::{SourceCatalog, ToolSource, text_result};
 const DEFAULT_LINES: usize = 200;
 /// Teto de linhas de `service_logs`.
 pub(crate) const MAX_LINES: usize = 1000;
+/// Caracteres das notas de um rascunho de `service_propose`.
+const MAX_NOTES: usize = 1000;
 
 pub(crate) struct ServicesSource {
     pub manager: Manager,
@@ -78,6 +84,7 @@ impl ToolSource for ServicesSource {
                 "services" => self.list().await,
                 "service_logs" => self.logs(arguments).await,
                 "service_start" | "service_restart" | "service_stop" => self.control(tool, arguments).await,
+                "service_propose" => self.propose(arguments).await,
                 other => return Err(format!("ferramenta desconhecida: {other}")),
             };
             let is_error = outcome.is_err();
@@ -108,8 +115,8 @@ impl ServicesSource {
     async fn list(&self) -> Result<String, String> {
         let (configs, _) = self.configs().await?;
         if configs.is_empty() {
-            return Ok("Nenhum serviço cadastrado neste projeto. Peça ao usuário para cadastrar o servidor na janela \
-                       Serviços do agent-vision."
+            return Ok("Nenhum serviço cadastrado neste projeto. Proponha um com `service_propose`: o usuário revisa e \
+                       salva o rascunho na conversa."
                 .into());
         }
         let list: Vec<Value> = configs.iter().map(|c| self.describe(c, &self.services.state(c.id))).collect();
@@ -146,6 +153,50 @@ impl ServicesSource {
             ServiceError::Internal(err) => format!("falha no serviço: {err}"),
         })?;
         Ok(self.describe(&config, &state).to_string())
+    }
+
+    async fn propose(&self, arguments: &Value) -> Result<String, String> {
+        let text = |field: &str| arguments[field].as_str().map(str::to_owned);
+        let name = text("name").map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).ok_or("o argumento `name` é obrigatório")?;
+        let (configs, _) = self.configs().await?;
+        let existing = configs.into_iter().find(|c| c.input.name.eq_ignore_ascii_case(&name));
+        let mut input = existing.as_ref().map(|c| c.input.clone()).unwrap_or_default();
+        input.name = existing.as_ref().map_or(name, |c| c.input.name.clone());
+        if let Some(command) = text("command") {
+            input.command = command;
+        }
+        if let Some(cwd) = text("cwd") {
+            input.cwd = cwd;
+        }
+        if let Some(list) = arguments["env"].as_array() {
+            input.env = list
+                .iter()
+                .map(|item| {
+                    let pair = item.as_str().ok_or("cada item de `env` é um texto `NOME=valor`")?;
+                    let (key, value) = pair.split_once('=').ok_or_else(|| format!("variável sem `=`: {pair}"))?;
+                    Ok((key.trim().to_owned(), value.to_owned()))
+                })
+                .collect::<Result<_, String>>()?;
+        }
+        if let Some(file) = text("env_file") {
+            input.env_file = Some(file);
+        }
+        if let Some(url) = text("health_url") {
+            input.health_url = Some(url);
+        }
+        if let Some(command) = text("prepare") {
+            let cwd = input.prepare.as_ref().map(|p| p.cwd.clone()).unwrap_or_default();
+            input.prepare = Some(av_core::ServicePrepare { command, cwd, every_start: true });
+        }
+        let service = Manager::normalize_service_input(input).map_err(|e| e.to_string())?;
+        let notes: Option<String> = text("notes").map(|n| n.trim().chars().take(MAX_NOTES).collect()).filter(|n: &String| !n.is_empty());
+        Ok(json!({
+            "message": "Rascunho mostrado ao usuário na conversa; nada foi salvo nem executado. Ele revisa e salva.",
+            "service": service,
+            "existing": existing.is_some(),
+            "notes": notes,
+        })
+        .to_string())
     }
 
     fn describe(&self, config: &ServiceConfig, state: &ServiceState) -> Value {
@@ -234,13 +285,53 @@ mod tests {
         let reader = source(&s, Some(Uuid::new_v4()), Some("a tarefa só lê"));
         let catalog = reader.catalog().await.unwrap();
         let names: Vec<&str> = catalog.tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["services", "service_logs"]);
+        assert_eq!(names, ["services", "service_logs", "service_propose"]);
         assert_eq!(catalog.skipped.len(), 3);
         assert!(catalog.skipped.iter().all(|(_, why)| why == "a tarefa só lê"));
         assert!(reader.call("service_start", &json!({ "name": "API" })).await.is_err());
         let (log, _) = call(&reader, "service_logs", json!({ "name": "API" })).await;
         assert!(log.contains("ainda não rodou"), "{log}");
         assert_eq!(s.services.state(s.manager.services(Some(s.project)).unwrap()[0].id).status, crate::service::ServiceStatus::Stopped);
+    }
+
+    #[tokio::test]
+    async fn rascunho_volta_normalizado_e_nada_e_salvo() {
+        let s = setup();
+        let reader = source(&s, Some(Uuid::new_v4()), Some("a tarefa só lê"));
+        let (out, is_error) = call(&reader, "service_propose", json!({
+            "name": "  Front ", "command": " pnpm dev ", "cwd": "web", "env": ["PORT=5173", "MODO=a=b"],
+            "health_url": "http://localhost:5173", "prepare": "pnpm install", "notes": "o front do projeto",
+        }))
+        .await;
+        assert!(!is_error, "{out}");
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["existing"], false);
+        assert_eq!(out["notes"], "o front do projeto");
+        assert_eq!(out["service"]["name"], "Front");
+        assert_eq!(out["service"]["command"], "pnpm dev");
+        assert_eq!(out["service"]["env"], json!({ "MODO": "a=b", "PORT": "5173" }));
+        assert_eq!(out["service"]["prepare"]["command"], "pnpm install");
+        assert!(out["message"].as_str().unwrap().contains("nada foi salvo"));
+        assert_eq!(s.manager.services(Some(s.project)).unwrap().len(), 1, "o rascunho não cadastra");
+
+        // As regras do cadastro valem: pasta fora do projeto, variável inválida, URL de fora.
+        for bad in [
+            json!({ "name": "x", "command": "a", "cwd": "../fora" }),
+            json!({ "name": "x", "command": "a", "env": ["1X=a"] }),
+            json!({ "name": "x", "command": "a", "env": ["SEM_IGUAL"] }),
+            json!({ "name": "x", "command": "a", "health_url": "https://exemplo.com" }),
+            json!({ "name": "x" }),
+        ] {
+            let (out, is_error) = call(&reader, "service_propose", bad.clone()).await;
+            assert!(is_error, "{bad} → {out}");
+        }
+
+        // O nome de um serviço existente propõe a mudança; o que não veio fica como está.
+        let (out, _) = call(&reader, "service_propose", json!({ "name": "api", "command": "pnpm start" })).await;
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!((out["existing"].clone(), out["service"]["name"].clone()), (json!(true), json!("API")));
+        assert_eq!(out["service"]["command"], "pnpm start");
+        assert_eq!(s.manager.services(Some(s.project)).unwrap()[0].input.command, "echo pronto; echo api_key=abc123segredo; sleep 30");
     }
 
     #[tokio::test]

@@ -1,0 +1,80 @@
+// O rascunho de serviço que o agent propôs pelo `service_propose` (ADR 0032), à vista na conversa. Nada foi salvo:
+// o botão abre o diálogo de serviço preenchido, e quem salva é o usuário.
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@ui-sdk/react/button";
+import { CheckIcon, ServerIcon } from "lucide-react";
+import { useProjects, useTask } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
+import type { ServiceProposal as Proposal } from "@/lib/service-proposal";
+import { selectService, useServices } from "@/lib/services";
+import { toolWindows } from "@/lib/tool-windows";
+import { ServiceDialog } from "./ServiceDialog";
+
+const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+
+export function ServiceProposal({ proposal, taskId }: { proposal: Proposal; taskId: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const task = useTask(taskId).data;
+  const projects = useProjects().data ?? [];
+  const project = task ? projectOf(task.cwd, projects) : undefined;
+  const services = (useServices().data ?? []).filter((s) => s.project_id === project?.id);
+  const { service: draft, notes } = proposal;
+  const current = services.find((s) => same(s.name, draft.name));
+  const saved = current && current.command === draft.command && current.cwd === draft.cwd;
+  const meta = [draft.cwd && t("serviceProposal.cwd", { cwd: draft.cwd }), project?.name].filter(Boolean).join(" · ");
+
+  return (
+    <section
+      aria-label={t("serviceProposal.label", { name: draft.name })}
+      className="border-line bg-muted/40 my-1 flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <ServerIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {t(current ? "serviceProposal.titleChange" : "serviceProposal.title", { name: draft.name })}
+        </span>
+        {saved && (
+          <span className="text-completed flex shrink-0 items-center gap-1 text-xs">
+            <CheckIcon aria-hidden className="size-3.5" />
+            {t("serviceProposal.saved")}
+          </span>
+        )}
+      </div>
+      <code className="bg-bg border-line block overflow-x-auto rounded-md border px-2 py-1 font-mono text-xs whitespace-pre">
+        {draft.command}
+      </code>
+      {meta && <p className="text-muted-fg text-xs">{meta}</p>}
+      {notes && <p className="text-muted-fg text-xs">{notes}</p>}
+      <div className="flex flex-wrap gap-2">
+        {saved ? (
+          <Button
+            className="h-7 px-2 text-xs"
+            onClick={() => {
+              selectService(current.id);
+              toolWindows.show("services", { focus: true });
+            }}
+          >
+            {t("serviceProposal.open")}
+          </Button>
+        ) : (
+          <Button className="h-7 px-2 text-xs" disabled={!project} onClick={() => setOpen(true)}>
+            {t(current ? "serviceProposal.reviewChange" : "serviceProposal.review")}
+          </Button>
+        )}
+        {!project && task && <span className="text-muted-fg self-center text-xs">{t("serviceProposal.noProject")}</span>}
+      </div>
+      {open && project && (
+        <ServiceDialog
+          open
+          onOpenChange={setOpen}
+          service={current ? { ...current, ...draft } : null}
+          initial={current ? null : draft}
+          projects={projects}
+          projectId={project.id}
+        />
+      )}
+    </section>
+  );
+}

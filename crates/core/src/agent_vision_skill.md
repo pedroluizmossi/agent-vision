@@ -36,7 +36,8 @@ muda só no app, pelo usuário.
 Para um servidor de desenvolvimento (API, front, worker), prefira um serviço do agent-vision a rodar o comando em
 segundo plano: `services` lista os cadastrados, `service_start`/`service_restart`/`service_stop` operam um pelo nome
 e `service_logs` traz o fim do log. O serviço fica de pé entre as conversas, e o usuário o vê no app. Se o que você
-precisa não está cadastrado, peça ao usuário para cadastrar; você não cria serviços.
+precisa não está cadastrado, proponha com `service_propose`: o usuário revisa e salva o rascunho no app. Você não
+cadastra serviços.
 
 ## Pela CLI `av`
 

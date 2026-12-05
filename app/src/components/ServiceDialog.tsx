@@ -263,6 +263,7 @@ export function ServiceDialog({
   projects,
   projectId,
   suggestion,
+  initial,
   onSaved,
 }: {
   open: boolean;
@@ -274,6 +275,8 @@ export function ServiceDialog({
   projectId?: string | null;
   /** Sugestão escolhida antes de abrir (estado vazio da janela): o formulário nasce dela. */
   suggestion?: ServiceSuggestion | null;
+  /** Rascunho de fora (o `service_propose` de um agent, ADR 0032): o formulário nasce dele. */
+  initial?: ServiceInput | null;
   onSaved?: (service: Service) => void;
 }) {
   const { t } = useTranslation();
@@ -281,12 +284,13 @@ export function ServiceDialog({
   const create = useCreateService();
   const update = useUpdateService();
   const initialProject = service?.project_id ?? projectId ?? projects[0]?.id ?? null;
-  const [draft, setDraft] = useState<Draft>(() => draftOf(service ?? suggestion ?? null, initialProject));
+  const source = service ?? initial ?? suggestion ?? null;
+  const [draft, setDraft] = useState<Draft>(() => draftOf(source, initialProject));
   const [edited, setEdited] = useState<ReadonlySet<FieldGroup>>(() => new Set());
   // Sugestão aplicada e o projeto cujas sugestões já preencheram o formulário.
   const [picked, setPicked] = useState<ServiceSuggestion | null>(suggestion ?? null);
-  const [autoFor, setAutoFor] = useState<string | null>(service || suggestion ? initialProject : null);
-  const [advancedOpen, setAdvancedOpen] = useState(() => hasAdvanced(draftOf(service ?? suggestion ?? null, null)));
+  const [autoFor, setAutoFor] = useState<string | null>(source ? initialProject : null);
+  const [advancedOpen, setAdvancedOpen] = useState(() => hasAdvanced(draftOf(source, null)));
   const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pasting, setPasting] = useState<string | null>(null);

@@ -43,7 +43,9 @@ import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImages } from "./ToolImages";
+import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "./EditPreview";
+import { ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 
@@ -569,6 +571,10 @@ const AssistantMessage = memo(function AssistantMessage({
     // A edição que falhou não mudou nada: fica só dentro da ferramenta.
     const preview = call && !diffsInside && results.get(id)?.state !== "error" ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
     const edit = preview && isEditPreview(preview) ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
+    // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
+    const done = results.get(id);
+    const proposal = call && taskId && isServiceProposal(call.name) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
+    if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId!} />;
     return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
   };
   // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.

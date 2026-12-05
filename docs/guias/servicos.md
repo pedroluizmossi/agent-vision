@@ -249,9 +249,11 @@ projeto. Caminhos relativos são resolvidos pela pasta do serviço.
 As tarefas e conversas do projeto alcançam os serviços pelas ferramentas `services`, `service_logs`,
 `service_start`, `service_restart` e `service_stop` do MCP do daemon ([referência](../referencia/mcp.md#serviços-do-projeto),
 decisão [0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)), e as sessões do terminal pelo
-`av mcp`. O agent só opera o que está cadastrado aqui, pelo nome; não cria nem edita serviço. Uma tarefa só leitura
-ou isolada numa worktree só lista e lê o log, e numa tarefa com **Perguntar** subir, reiniciar e parar pedem
-aprovação. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
+`av mcp`. O agent só opera o que está cadastrado aqui, pelo nome; não cria nem edita serviço. Para um servidor que
+falta, ele propõe um rascunho com `service_propose`: a conversa mostra o serviço proposto com **Revisar e salvar**,
+que abre o diálogo preenchido, e quem salva é você (no nome de um serviço existente, **Revisar a mudança**). Uma
+tarefa só leitura ou isolada numa worktree só lista, lê o log e propõe, e numa tarefa com **Perguntar** subir,
+reiniciar e parar pedem aprovação. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
 de [detalhes](app/chat.md#detalhes-da-conversa).
 
 ## No app
