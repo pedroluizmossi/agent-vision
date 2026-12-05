@@ -322,7 +322,8 @@ export type {
  * faltar no envio, e o daemon preenche o padrão; o `TaskSpec` gerado descreve a resposta, que traz todos.
  */
 export type TaskSpecInput = Pick<TaskSpec, "agent" | "prompt" | "cwd"> & Partial<TaskSpec>;
-export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string };
+/** `meta`: mapa inicial de `Task.meta`, fora do `TaskSpec` (chaves `namespace.nome`). */
+export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string; meta?: Record<string, string> };
 
 export type { PlannedWorkItem, PlannedWorkOverview, PlannedWorkLink, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
 export interface PlannedWorkChildInput {
@@ -409,11 +410,15 @@ export interface TaskFilter {
   source_home?: string;
   /** Também as tarefas que só citam o item como referência. */
   source_related?: boolean;
+  /** Só as tarefas com estes pares de `meta` (`meta.<chave>=<valor>`); só a lista filtra por eles. */
+  meta?: Record<string, string>;
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
   for (const [key, value] of Object.entries(filter)) {
-    if (value !== undefined && value !== "") params.set(key, String(value));
+    if (key === "meta") {
+      for (const [name, wanted] of Object.entries((value ?? {}) as Record<string, string>)) params.set(`meta.${name}`, wanted);
+    } else if (value !== undefined && value !== "") params.set(key, String(value));
   }
   return params;
 }

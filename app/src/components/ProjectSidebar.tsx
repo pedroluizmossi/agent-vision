@@ -20,7 +20,7 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTri
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, MessagesSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
@@ -381,6 +381,8 @@ function ProjectGroup({
   const onAction = (value: unknown) => {
     if (value === "overview" && project) {
       void navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
+    } else if (value === "conversation" && project) {
+      void navigate({ to: "/projects/$projectId/conversation", params: { projectId: project.id } });
     } else if (value === "copy-path") {
       navigator.clipboard.writeText(cwd).then(
         () => toast.success(t("sidebar.pathCopied")),
@@ -423,6 +425,12 @@ function ProjectGroup({
             <MenuItem value="overview">
               <LayoutDashboardIcon aria-hidden className="size-3.5" />
               {t("sidebar.projectOverview")}
+            </MenuItem>
+          )}
+          {project && (
+            <MenuItem value="conversation">
+              <MessagesSquareIcon aria-hidden className="size-3.5" />
+              {t("projectConversation.open")}
             </MenuItem>
           )}
           <MenuItem value="copy-path">

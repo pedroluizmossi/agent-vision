@@ -23,6 +23,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ao vivo | - | Ir para | - | sim | `go.live` |
 | Uso | - | Ir para | - | sim | `go.usage` |
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
+| Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
 | Configurações | - | Exibição | - | sim | `app.settings` |
 | Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
 | Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |

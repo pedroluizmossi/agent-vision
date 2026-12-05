@@ -51,6 +51,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import { upsertLimits } from "@/lib/limits";
 import { forgetWorkspace } from "@/lib/task-workspace";
+import { CONVERSATION_META, isProjectConversation } from "@/lib/project-conversation";
 import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
@@ -111,6 +112,8 @@ export const keys = {
   limits: ["limits"] as const,
   /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
   boardSubtasks: ["board-subtasks"] as const,
+  /** Conversas do projeto com o coordenador (`lib/project-conversation.ts`). */
+  conversations: (projectId: string) => ["project-conversations", projectId] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -551,6 +554,7 @@ function upsertTask(qc: QueryClient, task: Task) {
     qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
   }
   if (task.source || task.related?.length) syncSourceTasks(qc, task);
+  syncConversations(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
   // O estado da execução muda o que o item planejado aceita (`blocked`).
   if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
@@ -586,6 +590,19 @@ function syncSourceTasks(qc: QueryClient, task: Task) {
   }
 }
 
+/**
+ * Troca a conversa nas listas dos projetos, ou a tira de lá se perdeu a marca; uma conversa que a lista não tem
+ * (nova, ou de outro projeto) faz a lista reler.
+ */
+function syncConversations(qc: QueryClient, task: Task) {
+  const marked = isProjectConversation(task);
+  for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["project-conversations"] })) {
+    if (tasks?.some((t) => t.id === task.id)) {
+      qc.setQueryData<Task[]>(key, marked ? tasks.map((t) => (t.id === task.id ? task : t)) : tasks.filter((t) => t.id !== task.id));
+    } else if (marked) void qc.invalidateQueries({ queryKey: key, exact: true });
+  }
+}
+
 function removeTask(qc: QueryClient, id: string) {
   qc.setQueryData<TaskPages>(keys.tasks, (old) =>
     old && {
@@ -597,6 +614,9 @@ function removeTask(qc: QueryClient, id: string) {
   qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
   qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
+    if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
+  }
+  for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["project-conversations"] })) {
     if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
   }
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
@@ -1095,6 +1115,17 @@ export function useSubmitTask() {
       addTask(qc, task);
       if (spec.work_id) void qc.invalidateQueries({ queryKey: ["planned-work"] });
     },
+  });
+}
+
+/** Quantas conversas do projeto a tela lê (as mais recentes); a escolha da mostrada é do app. */
+const CONVERSATIONS = 20;
+
+/** As conversas do projeto com o coordenador, pela marca em `meta`; o WebSocket as mantém em dia. */
+export function useProjectConversations(projectId: string) {
+  return useQuery({
+    queryKey: keys.conversations(projectId),
+    queryFn: () => api.tasks(CONVERSATIONS, undefined, { project: projectId, roots: true, meta: { ...CONVERSATION_META } }),
   });
 }
 

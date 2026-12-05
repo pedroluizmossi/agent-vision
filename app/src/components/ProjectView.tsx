@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
+import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useGithubStatus } from "@/lib/github-status";
@@ -94,6 +94,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
           </Button>
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
             <SquareKanbanIcon aria-hidden /> {t("projectView.board")}
+          </Button>
+          <Button render={<Link to="/projects/$projectId/conversation" params={{ projectId }} search={(s) => s} />}>
+            <MessagesSquareIcon aria-hidden /> {t("projectConversation.open")}
           </Button>
           <Button className="bg-primary text-primary-fg border-primary" onClick={() => runCommand("delegate", { kind: "prefill", prompt: "", cwd: project.path })}>
             <PlusIcon aria-hidden /> {t("projectView.delegate")}

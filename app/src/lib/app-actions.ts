@@ -9,6 +9,7 @@ import {
   LayoutTemplateIcon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
+  MessagesSquareIcon,
   OctagonXIcon,
   PanelBottomIcon,
   PanelLeftIcon,
@@ -43,6 +44,16 @@ export const APP_ACTIONS: ActionDef[] = [
   go("go.live", "/live", { title: "nav.live", icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] }),
   go("go.usage", "/usage", { title: "nav.usage", icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] }),
   go("go.sessions", "/sessions", { title: "palette.sessions", description: "shortcuts.sessions", icon: HistoryIcon, keys: ["g s"] }),
+  {
+    id: "go.projectConversation",
+    title: "projectConversation.action",
+    icon: MessagesSquareIcon,
+    category: "go",
+    keywords: ["conversation", "conversa", "coordinator", "coordenador", "chat", "project", "projeto"],
+    // Vale onde a rota diz o projeto (a página dele, o quadro dele).
+    enabled: (ctx) => !!ctx.params.projectId,
+    run: (ctx) => ctx.navigate(`/projects/${ctx.params.projectId}/conversation`),
+  },
   {
     id: "palette.open",
     title: "shortcuts.palette",
