@@ -161,8 +161,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { StopReason } from "@/bindings/core";
-export type { StopReason };
+import type { StopReason, ToolImage } from "@/bindings/core";
+export type { StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };

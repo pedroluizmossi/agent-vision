@@ -37,6 +37,13 @@ O que cada parte mostra:
   e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
   baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
   e a saída; uma chamada que falhou leva só uma marca de erro.
+  Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
+  mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
+  imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
+  outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Tarefas) as põe só dentro da
+  ferramenta aberta. Valem as imagens em PNG, JPEG, GIF e WebP de até 10 MB, até 8 por chamada (a sobra vira uma
+  nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. Na conversa aberta no terminal, a
+  imagem fica só como `[imagem]` na saída.
   A resposta que fecha cada turno fica num cartão **Resposta · turno N**; o cartão **Resultado** só aparece quando
   a tarefa acaba. O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
   com as linhas a mais e a menos, que abre a lista. As linhas são contadas pelo que o agent mandou a cada

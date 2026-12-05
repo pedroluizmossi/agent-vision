@@ -856,6 +856,26 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
   expect(loadUserSettings().toolGroups).toBe("collapsed");
 });
 
+test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pela aba Tarefas e validadas na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().toolImages).toBe("inline");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Imagens das ferramentas", action: "setValue", args: ["Dentro da ferramenta"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().toolImages).toBe("inside"));
+  localStorage.setItem("av.settings", JSON.stringify({ toolImages: "sim" }));
+  expect(loadUserSettings().toolImages).toBe("inline");
+});
+
 test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e validado na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

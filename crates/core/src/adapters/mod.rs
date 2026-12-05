@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, UsageLimit};
+use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -362,25 +362,63 @@ fn push_text(out: &mut Vec<EventKind>, text: Option<&str>, thinking: bool) {
     });
 }
 
-/// Conteúdo de ferramenta pode vir como string, lista de blocos `{type:text}` ou JSON qualquer.
-fn content_to_string(v: &Value) -> String {
+/// Mais imagens guardadas de uma saída de ferramenta; as outras viram uma nota no texto.
+pub const MAX_TOOL_IMAGES: usize = 8;
+
+/// Conteúdo de ferramenta pode vir como string, lista de blocos `{type:text}` ou JSON qualquer. Os blocos de
+/// imagem saem do texto e voltam à parte, com os bytes ([`tool_image`]); passando de [`MAX_TOOL_IMAGES`], a
+/// sobra vira uma nota no texto, nunca o base64.
+pub(crate) fn tool_content(v: &Value) -> (String, Vec<ToolImage>) {
+    let mut images = Vec::new();
+    let mut dropped = 0;
+    let mut text = content_text(v, &mut |image| {
+        if images.len() < MAX_TOOL_IMAGES { images.push(image) } else { dropped += 1 }
+    });
+    if dropped > 0 {
+        if !text.is_empty() { text.push('\n'); }
+        text.push_str(&format!("[{dropped} imagem(ns) a mais não guardada(s)]"));
+    }
+    (text, images)
+}
+
+fn content_text(v: &Value, image: &mut dyn FnMut(ToolImage)) -> String {
     match v {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
         Value::Array(items) => items
             .iter()
-            .map(|i| match i["text"].as_str() {
-                Some(t) => t.to_string(),
-                None => i.to_string(),
+            .filter_map(|i| match (i["text"].as_str(), tool_image(i)) {
+                (Some(t), _) => Some(t.to_string()),
+                (None, Some(found)) => {
+                    image(found);
+                    None
+                }
+                (None, None) => Some(i.to_string()),
             })
             .collect::<Vec<_>>()
             .join("\n"),
         Value::Object(_) => match v["content"] {
             Value::Null => v.to_string(),
-            ref inner => content_to_string(inner),
+            ref inner => content_text(inner, image),
         },
         other => other.to_string(),
     }
+}
+
+/// Um bloco de imagem em base64: o do Claude Code (`{type:image, source:{type:base64, media_type, data}}`) ou o
+/// do MCP e do Oh My Pi (`{type:image, data, mimeType}`). O tipo dito aqui é só um palpite: quem grava confere
+/// pelos bytes.
+pub(crate) fn tool_image(block: &Value) -> Option<ToolImage> {
+    if block["type"] != "image" {
+        return None;
+    }
+    let (data, mime) = match &block["source"] {
+        Value::Object(_) if block["source"]["type"] == "base64" => (&block["source"]["data"], &block["source"]["media_type"]),
+        Value::Null => (&block["data"], &block["mimeType"]),
+        _ => return None,
+    };
+    let data = data.as_str().filter(|d| !d.is_empty())?;
+    Some(ToolImage { name: String::new(), mime: mime.as_str().unwrap_or_default().to_owned(), data: Some(data.to_owned()) })
 }
 
 /// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.
@@ -394,10 +432,16 @@ pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
     (format!("{cut}\n… [saída truncada]"), Some(total as u64))
 }
 
-/// O resultado de uma ferramenta, já cortado.
-fn tool_result(id: Option<String>, output: &str, is_error: bool, parent: Option<String>) -> EventKind {
+/// O resultado de uma ferramenta, com o texto já cortado.
+fn tool_result(id: Option<String>, output: &str, is_error: bool, parent: Option<String>, images: Vec<ToolImage>) -> EventKind {
     let (output, full_chars) = truncate(output);
-    EventKind::ToolResult { id, output, is_error, full_chars, parent }
+    EventKind::ToolResult { id, output, is_error, full_chars, parent, images }
+}
+
+/// O resultado de uma ferramenta a partir do conteúdo que a CLI mandou, com as imagens à parte.
+fn tool_result_of(id: Option<String>, content: &Value, is_error: bool, parent: Option<String>) -> EventKind {
+    let (output, images) = tool_content(content);
+    tool_result(id, &output, is_error, parent, images)
 }
 
 #[cfg(test)]

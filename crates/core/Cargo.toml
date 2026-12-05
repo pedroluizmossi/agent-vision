@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1"
+# Imagens que as ferramentas devolvem em base64, gravadas como arquivo (`manager/chat.rs`).
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 # Caminho canônico sem a forma estendida do Windows (`\\?\C:\...`), ver `paths.rs`; no Unix é o `fs::canonicalize`.
 dunce = "1"

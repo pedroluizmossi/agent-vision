@@ -18,6 +18,10 @@
 //!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
 //!   A lista deles fica em `first-message.json` na pasta da tarefa: a agendada que o daemon religa, o
 //!   reenvio e a repetição diária levam os mesmos arquivos (as tarefas novas, cópias).
+//! - **Imagens de ferramenta** (`EventKind::ToolResult.images`, ADR 0029) vão para a mesma pasta, gravadas pelo
+//!   `Runner` antes do evento ir ao banco ([`Manager::keep_tool_images`]): nome `<32 hex do SHA-256>-ferramenta.<ext>`,
+//!   tipo pela assinatura dos bytes, até [`MAX_ATTACHMENT_BYTES`]. O banco e o app só veem o nome, e o app as busca
+//!   pela mesma rota dos anexos.
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
@@ -191,7 +195,8 @@ fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes
     let accepted = match kind {
         "application/pdf" => bytes.starts_with(b"%PDF"),
         TEXT_MIME => std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0),
-        _ => true,
+        // Imagem confere pela assinatura: uma extensão de imagem com outro conteúdo não passa.
+        image => crate::integrations::image_mime(bytes) == Some(image),
     };
     if !accepted {
         return Err(ManagerError::Invalid(
@@ -203,6 +208,15 @@ fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes
     let path = dir.join(&name);
     std::fs::write(&path, bytes).map_err(anyhow::Error::from)?;
     Ok(Attachment { name, path: path.display().to_string(), mime: kind.to_owned() })
+}
+
+/// Nome do arquivo de uma imagem de ferramenta: os primeiros 32 hexadecimais do SHA-256 do conteúdo (a mesma
+/// imagem na mesma tarefa vira um arquivo só) e a extensão do tipo.
+fn tool_image_file(bytes: &[u8], mime: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(bytes).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let ext = IMAGE_TYPES.iter().find(|(_, m)| *m == mime).map_or("png", |(e, _)| *e);
+    format!("{hash}-ferramenta.{ext}")
 }
 
 /// O nome do cliente reduzido a letras e números ASCII, `.`, `_` e `-`, sem pasta, até
@@ -279,6 +293,40 @@ impl Manager {
             return Err(ManagerError::Invalid("anexo não encontrado".into()));
         }
         Ok((path, mime))
+    }
+
+    /// Grava na pasta de anexos as imagens que uma ferramenta devolveu (`EventKind::ToolResult.images`) e tira os
+    /// bytes do evento, que vai ao banco só com o nome. O tipo sai da assinatura dos bytes, não do que a ferramenta
+    /// disse; a que não é PNG, JPEG, GIF ou WebP, passa de [`MAX_ATTACHMENT_BYTES`] ou não grava fica de fora.
+    pub(crate) fn keep_tool_images(&self, task: Uuid, images: &mut Vec<crate::model::ToolImage>) {
+        use base64::Engine;
+        if images.iter().all(|i| i.data.is_none()) {
+            return;
+        }
+        let dir = self.attachments_dir(task);
+        images.retain_mut(|image| {
+            let Some(data) = image.data.take() else { return !image.name.is_empty() };
+            // Base64 de mais de MAX_ATTACHMENT_BYTES nem chega a ser decodificado.
+            if data.len() / 4 * 3 > MAX_ATTACHMENT_BYTES + 3 {
+                tracing::debug!(task = %task, "imagem de ferramenta grande demais, fica de fora");
+                return false;
+            }
+            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.trim()) else { return false };
+            let Some(mime) = crate::integrations::image_mime(&bytes) else { return false };
+            if bytes.len() > MAX_ATTACHMENT_BYTES {
+                return false;
+            }
+            let name = tool_image_file(&bytes, mime);
+            let path = dir.join(&name);
+            let written = path.is_file() || std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &bytes)).is_ok();
+            if !written {
+                tracing::warn!(task = %task, "não deu para gravar a imagem de uma ferramenta em {}", path.display());
+                return false;
+            }
+            image.name = name;
+            image.mime = mime.to_owned();
+            true
+        });
     }
 
     /// Os anexos da tarefa pelos nomes que o cliente recebeu ao guardá-los. O cliente nunca manda

@@ -651,8 +651,12 @@ pub fn event(ev: &TaskEvent) {
             println!("{time} {} {}", "→".cyan(), tool_summary(name, input).cyan())
         }
         EventKind::ToolResult {
-            output, is_error, ..
+            output, is_error, images, ..
         } => {
+            if !images.is_empty() {
+                let label = if images.len() == 1 { "1 imagem".to_owned() } else { format!("{} imagens", images.len()) };
+                println!("{time}   {}", format!("[{label}]").dimmed());
+            }
             let lines: Vec<&str> = output.lines().take(4).collect();
             let more = output.lines().count().saturating_sub(4);
             for l in &lines {

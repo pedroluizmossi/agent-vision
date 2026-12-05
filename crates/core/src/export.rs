@@ -122,10 +122,13 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let input = serde_json::to_string_pretty(input).unwrap_or_default();
                 code_block(&mut out, "json", &input);
             }
-            EventKind::ToolResult { output, is_error, .. } if options.tools => {
+            EventKind::ToolResult { output, is_error, images, .. } if options.tools => {
                 let label = if *is_error { "Erro da ferramenta" } else { "Saída" };
                 let _ = writeln!(out, "<details><summary>{label}</summary>\n");
                 code_block(&mut out, "", &cut(output));
+                for image in images {
+                    let _ = writeln!(out, "- imagem: `{}`\n", image.name);
+                }
                 let _ = writeln!(out, "</details>\n");
             }
             EventKind::Error { message } => {

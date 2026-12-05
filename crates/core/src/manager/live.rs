@@ -700,6 +700,12 @@ fn append_late(mgr: &Weak<Inner>, id: Uuid, events: Vec<EventKind>) {
                 let store = &mgr.inner.store;
                 let Ok(last) = store.last_seq(id) else { return };
                 let now = chrono::Utc::now();
+                let mut events = events;
+                for kind in &mut events {
+                    if let EventKind::ToolResult { images, .. } = kind {
+                        mgr.keep_tool_images(id, images);
+                    }
+                }
                 let events: Vec<TaskEvent> = events
                     .into_iter()
                     .enumerate()

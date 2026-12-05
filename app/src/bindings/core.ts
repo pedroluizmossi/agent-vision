@@ -635,7 +635,11 @@ full_chars?: number,
 /**
  * Como em `ToolCall`.
  */
-parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+parent?: string, 
+/**
+ * Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
+ */
+images?: Array<ToolImage>, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -2101,7 +2105,11 @@ full_chars?: number,
 /**
  * Como em `ToolCall`.
  */
-parent?: string, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+parent?: string, 
+/**
+ * Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
+ */
+images?: Array<ToolImage>, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -2390,6 +2398,20 @@ account: string | null,
  * Versão da extensão `azure-devops` do `az`; `None` quando não está instalada.
  */
 extension: string | null, error: string | null, };
+
+/**
+ * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
+ * bytes na pasta de anexos da tarefa (`Manager::keep_tool_images`) e só a referência vai ao banco e ao app.
+ */
+export type ToolImage = { 
+/**
+ * Nome na pasta de anexos da tarefa (`GET /api/tasks/{id}/attachments/{name}`).
+ */
+name: string, 
+/**
+ * Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
+ */
+mime: string, };
 
 /**
  * Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).

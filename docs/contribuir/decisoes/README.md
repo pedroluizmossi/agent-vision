@@ -69,3 +69,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0026](0026-subtarefa-pergunta-e-avisa-quem-delegou.md) | A subtarefa pergunta pelo fim do turno e avisa por notas | 2026-12-02 |
 | [0027](0027-linux-e-windows-nativos.md) | Linux e Windows nativos; sem macOS | 2026-12-05 |
 | [0028](0028-sessao-viva-do-claude-code.md) | Sessão viva do Claude Code pelo protocolo stream-json | 2026-12-05 |
+| [0029](0029-imagens-das-ferramentas.md) | Imagens das ferramentas são arquivos da tarefa, não texto | 2026-12-05 |

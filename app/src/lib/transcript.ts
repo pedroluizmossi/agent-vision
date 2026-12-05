@@ -9,6 +9,7 @@ import type {
   Task,
   TaskEvent,
   TaskPartial,
+  ToolImage,
 } from "@/api";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
@@ -70,6 +71,8 @@ export interface TranscriptMetadata {
   parents?: Record<string, string>;
   /** Tamanho original das saídas cortadas, pela chamada. */
   fullChars?: Record<string, number>;
+  /** Imagens que as ferramentas devolveram, pela chamada (o arquivo fica na pasta de anexos da tarefa). */
+  toolImages?: Record<string, ToolImage[]>;
   /** Resposta parcial do agent, mostrada no fim da mensagem até a completa chegar. */
   streaming?: { thinking: boolean; text: string };
   /** O turno foi aberto pela própria CLI (um comando em segundo plano terminou), não por uma mensagem. */
@@ -259,6 +262,7 @@ export function createTranscript() {
         const { message } = ensureAssistant(e);
         message.parts.push(part);
         if (e.full_chars) message.metadata = { ...message.metadata, fullChars: { ...message.metadata?.fullChars, [toolCallId]: e.full_chars } };
+        if (e.images?.length) message.metadata = { ...message.metadata, toolImages: { ...message.metadata?.toolImages, [toolCallId]: e.images } };
         break;
       }
       case "result":

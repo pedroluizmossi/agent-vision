@@ -225,7 +225,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("user") => {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_result" {
-                    out.push(tool_result(str_field(&block["tool_use_id"]), &content_to_string(&block["content"]),
+                    out.push(tool_result_of(str_field(&block["tool_use_id"]), &block["content"],
                         block["is_error"].as_bool().unwrap_or(false), parent.clone()));
                 }
             }

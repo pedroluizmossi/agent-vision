@@ -250,7 +250,9 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   arquivos anexados à conversa (imagens, PDF e texto; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). As da primeira mensagem esperam o envio em
   `attachments/pending` (as que ninguém usa somem em 24 horas), e a lista
   delas fica em `first-message.json` na subpasta da tarefa, para o agendamento e os reenvios. Apagar a tarefa apaga a subpasta
-  ([API REST](../referencia/api-rest.md)).
+  ([API REST](../referencia/api-rest.md)). As imagens que as ferramentas devolvem ficam na mesma subpasta, com o
+  nome `<32 hex do SHA-256>-ferramenta.<ext>` (a mesma imagem vira um arquivo só); o evento `tool_result` guarda
+  só o nome e o tipo, em `images`, nunca o base64 ([0029](../contribuir/decisoes/0029-imagens-das-ferramentas.md)).
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees

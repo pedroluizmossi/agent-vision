@@ -1147,6 +1147,9 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         parent: Option<String>,
+        /// Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<ToolImage>,
     },
     Result {
         text: Option<String>,
@@ -1343,6 +1346,21 @@ impl Attachment {
     pub fn is_image(&self) -> bool {
         self.mime.starts_with("image/")
     }
+}
+
+/// Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
+/// bytes na pasta de anexos da tarefa (`Manager::keep_tool_images`) e só a referência vai ao banco e ao app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ToolImage {
+    /// Nome na pasta de anexos da tarefa (`GET /api/tasks/{id}/attachments/{name}`).
+    pub name: String,
+    /// Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
+    pub mime: String,
+    /// O conteúdo em base64, só entre o adapter e a gravação: nunca vai ao banco, ao barramento nem ao app.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub data: Option<String>,
 }
 
 /// Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).

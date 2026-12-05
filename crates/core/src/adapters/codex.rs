@@ -212,11 +212,12 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 item["aggregated_output"].as_str().unwrap_or_default(),
                 item["exit_code"].as_i64().is_some_and(|c| c != 0) || item["status"] == "failed",
                 None,
+                Vec::new(),
             )),
             Some("mcp_tool_call") => {
                 let failed = item["status"] == "failed" || !item["error"].is_null();
                 let payload = if failed { &item["error"] } else { &item["result"] };
-                out.push(tool_result(str_field(&item["id"]), &content_to_string(payload), failed, None));
+                out.push(tool_result_of(str_field(&item["id"]), payload, failed, None));
             }
             Some("file_change") => out.push(EventKind::ToolCall {
                 id: None,

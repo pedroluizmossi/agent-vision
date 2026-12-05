@@ -1282,6 +1282,10 @@ impl Runner {
             return;
         }
         self.settle(&mut kind);
+        // Imagem de ferramenta vai para a pasta de anexos; o evento segue só com o nome.
+        if let EventKind::ToolResult { images, .. } = &mut kind && !images.is_empty() {
+            off_runtime(|| self.mgr.keep_tool_images(self.task.id, images));
+        }
         if let EventKind::RateLimit { limits } = kind {
             off_runtime(|| self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None));
             return;
