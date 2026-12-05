@@ -16,7 +16,7 @@ test("o trabalho do subagente fica no bloco que o abriu, e a saída cortada e a 
     { seq: 5, ts, type: "tool_result", id: "a", output: "ok", is_error: false },
     { seq: 6, ts, type: "result", text: null, is_error: true, cost_usd: null, duration_ms: null, stop: "budget" },
   ] as never);
-  render(<Transcript messages={messages} running={false} showTechnical={false} />);
+  render(<Transcript messages={messages} running={false} />);
   const block = screen.getByText(/Ler a\.txt/).closest("div")!;
   const read = within(block).getByRole("button", { name: /Read/ });
   expect(screen.getAllByRole("button", { name: /Read/ })).toHaveLength(1);

@@ -5,11 +5,24 @@ com outros agents, os detalhes e as ações: revisar e mesclar o diff, reenviar,
 abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e editor) estão em
 [Arquivos da tarefa](../arquivos-da-tarefa.md).
 
-## Conversa, Linha do tempo e Comunicação
+## Cabeçalho e painel
 
-**Conversa | Linha do tempo | Comunicação | Resumo** alterna entre o chat, a linha do tempo, a
-comunicação com outros agents e o resumo. A escolha fica em `av.taskView`. O **Resumo** só roda quando você
-pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
+O cabeçalho é uma linha só: o título, o estado e as ações. À direita ficam **Detalhe da conversa**, **Arquivos** e o
+botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro.
+
+O painel ao lado tem quatro abas: **Detalhes | Linha do tempo | Comunicação | Resumo**. Escolher uma aba abre o
+painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedido** e os links para a tarefa
+refeita e para quem delegou ficam no topo de **Detalhes**. O **Resumo** só roda quando você pede, depois da
+estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
+
+**Detalhe da conversa** escolhe quanto a conversa mostra, e a escolha vale para todas as conversas (também em
+Configurações → Tarefas):
+
+- **Normal**: as respostas e as ferramentas, sem o raciocínio do modelo.
+- **Pensamento** (padrão): também o raciocínio.
+- **Detalhado**: também as linhas técnicas da CLI (sessão aberta, stderr, erros).
+
+O que cada parte mostra:
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
@@ -18,14 +31,16 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
-  Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com quantas foram, quais e
-  quantas falharam ("21 ações · shell ×18 · file_change ×3 · 8 com erro"), para o texto do agent se
-  destacar. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Tarefas, abre todos),
+  Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com o que fizeram, quais foram
+  e quantas falharam ("Rodou 18 comandos, editou 3 arquivos · shell ×18 · file_change ×3 · 8 com erro"), para
+  o texto do agent se destacar. Edições e leituras contam arquivos diferentes. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Tarefas, abre todos),
   e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
   baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
   e a saída; uma chamada que falhou leva só uma marca de erro.
   A resposta que fecha cada turno fica num cartão **Resposta · turno N**; o cartão **Resultado** só aparece quando
-  a tarefa acaba. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
+  a tarefa acaba. O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
+  com as linhas a mais e a menos, que abre a lista. As linhas são contadas pelo que o agent mandou a cada
+  ferramenta (o trecho trocado numa edição, o conteúdo numa escrita), não pelo git; o Codex só diz o caminho. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
   Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
   mostra o motivo e **Tentar de novo**; com subtarefas ativas, **Cancelar tudo** interrompe todas.
   Quando o Claude Code volta a falar sem mensagem sua (um comando que ele deixou em
@@ -103,13 +118,15 @@ O **Resultado** (ou o **Motivo** da falha) aparece em destaque no fim da convers
 resposta do agent, essa própria mensagem vira o cartão, sem repetir o texto. **Ver resultado**, no
 cabeçalho, rola até ele.
 
-Os botões de copiar ao lado do id e no cartão **Resultado**/**Motivo** copiam o prompt e o resultado.
+Os botões de copiar ao lado do id (em **Detalhes**) e no cartão **Resultado**/**Motivo** copiam o prompt e o
+resultado.
 
 ## Detalhes
 
-Os detalhes (diretório, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas) ficam
-num painel à direita. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
-conversa. Em telas estreitas o painel abre por cima da conversa.
+Os detalhes (agent, id, diretório, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas) ficam
+na aba **Detalhes** do painel à direita. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
+conversa. Em telas estreitas o painel abre por cima da conversa; nas abas Linha do tempo, Comunicação e Resumo ele
+fica mais largo.
 
 A tela também mostra, quando for o caso: os **Critérios de aceite**, para quando a tarefa está
 agendada, de quem ela depende (**Começar depois de**), quantas tentativas automáticas ainda restam e

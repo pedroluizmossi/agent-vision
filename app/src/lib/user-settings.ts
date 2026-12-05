@@ -26,6 +26,7 @@ export const MOTIONS = ["system", "always", "never"] as const;
 export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 /** Como os blocos de chamadas de ferramenta da conversa começam. */
 export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
+export const TRANSCRIPT_LEVELS = ["normal", "thinking", "detailed"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 /** O que o cartão de uma sessão mostra na lateral. */
 export const SESSION_DETAILS = ["full", "state", "compact"] as const;
@@ -109,6 +110,7 @@ export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
+export type TranscriptLevel = (typeof TRANSCRIPT_LEVELS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
 export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
@@ -139,6 +141,11 @@ export type UserSettings = {
   textCaret: boolean;
   /** Blocos de ferramentas da conversa começam fechados ou abertos. */
   toolGroups: ToolGroups;
+  /**
+   * Quanto a conversa mostra: só falas e ferramentas (`normal`), também o raciocínio (`thinking`) ou também as
+   * linhas técnicas da CLI (`detailed`).
+   */
+  transcriptLevel: TranscriptLevel;
   codeFontSize: CodeFontSize;
   /** Efeitos de pós-processamento do terminal interno, aplicados em cadeia nesta ordem (`lib/terminal-shader.ts`). */
   terminalEffects: TerminalEffect[];
@@ -286,6 +293,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   textAnimation: "fade",
   textCaret: true,
   toolGroups: "collapsed",
+  transcriptLevel: "thinking",
   codeFontSize: "13",
   terminalEffects: [],
   terminalShaderCode: "",
@@ -411,6 +419,7 @@ export function loadUserSettings(): UserSettings {
     textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
     textCaret: bool(values.textCaret, d.textCaret),
     toolGroups: oneOf(TOOL_GROUPS, values.toolGroups, d.toolGroups),
+    transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     // `terminalShader` é o formato antigo, de um efeito só.
     terminalEffects: readEffects(values.terminalEffects ?? [(values as { terminalShader?: unknown }).terminalShader]),

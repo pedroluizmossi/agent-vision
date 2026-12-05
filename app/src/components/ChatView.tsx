@@ -79,7 +79,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <Transcript key={task.id} messages={chat.messages} running={running} showTechnical={false} taskId={task.id} animateNew={eventsQuery.isSuccess} />
+            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} />
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>

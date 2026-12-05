@@ -18,7 +18,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  MOTIONS, TEXT_ANIMATIONS, TOOL_GROUPS,
+  MOTIONS, TEXT_ANIMATIONS, TOOL_GROUPS, TRANSCRIPT_LEVELS,
   NARRATION_INTERVALS,
   NARRATION_MODES,
   NOTIFY_CHANNELS,
@@ -320,6 +320,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }, "select"),
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "tasks", block: "editor", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
+  }),
+  choice("transcriptLevel", TRANSCRIPT_LEVELS, (v, t) => t(`transcript.level.${v}`), {
+    section: "tasks", block: "editor", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",
   }),
   {
     id: "openFiles", kind: "choice", keys: ["openFiles"], section: "tasks", block: "editor",
