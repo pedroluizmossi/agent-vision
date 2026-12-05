@@ -1176,6 +1176,16 @@ export function useUnqueueMessage() {
   });
 }
 
+/** "Enviar agora" e mudar a ordem das mensagens da fila (`to` presente). */
+export function useQueueAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item, to }: { id: string; item: string; to?: number }) =>
+      to === undefined ? api.sendQueuedNow(id, item) : api.moveQueued(id, item, to),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
 /**
  * Responde um pedido de permissão. Não mexe no cache: a decisão volta pelo barramento como `permission_decision`,
  * e é ela que fecha o cartão na conversa.

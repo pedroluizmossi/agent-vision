@@ -1,4 +1,5 @@
-// As imagens que uma ferramenta devolveu (ADR 0029): miniaturas que abrem num visualizador com zoom.
+// As imagens que uma ferramenta devolveu (ADR 0029): miniaturas que abrem num visualizador com zoom. O visualizador
+// também abre as imagens que o usuário anexou (ADR 0030).
 import { useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -28,13 +29,28 @@ export function ToolImages({ taskId, images, tool }: { taskId: string; images: T
           </li>
         ))}
       </ul>
-      <Dialog open={open !== null} onOpenChange={(next) => { if (!next) setOpen(null); }}>
-        <DialogBackdrop />
-        {open !== null && (
-          <Viewer taskId={taskId} images={images} at={Math.min(open, images.length - 1)} onMove={setOpen} />
-        )}
-      </Dialog>
+      <ImageViewer taskId={taskId} names={images.map((i) => i.name)} at={open} onMove={setOpen} />
     </>
+  );
+}
+
+/**
+ * O visualizador de imagens da pasta de anexos da tarefa: aberto com `at`, passa pelas outras e alterna entre caber
+ * na tela e o tamanho real. `onMove(null)` fecha.
+ */
+export function ImageViewer({ taskId, names, at, onMove }: {
+  taskId: string;
+  names: string[];
+  at: number | null;
+  onMove: (at: number | null) => void;
+}) {
+  return (
+    <Dialog open={at !== null} onOpenChange={(next) => { if (!next) onMove(null); }}>
+      <DialogBackdrop />
+      {at !== null && names.length > 0 && (
+        <Viewer taskId={taskId} names={names} at={Math.min(at, names.length - 1)} onMove={onMove} />
+      )}
+    </Dialog>
   );
 }
 
@@ -61,14 +77,14 @@ function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: To
   );
 }
 
-function Viewer({ taskId, images, at, onMove }: { taskId: string; images: ToolImage[]; at: number; onMove: (i: number) => void }) {
+function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]; at: number; onMove: (i: number) => void }) {
   const { t } = useTranslation();
   const [actual, setActual] = useState(false);
-  const { url, failed } = useAttachment(taskId, images[at]!.name);
-  const many = images.length > 1;
+  const { url, failed } = useAttachment(taskId, names[at]!);
+  const many = names.length > 1;
   const go = (step: number) => {
     setActual(false);
-    onMove((at + step + images.length) % images.length);
+    onMove((at + step + names.length) % names.length);
   };
   // Só dentro do visualizador: as setas passam de imagem.
   const onKeyDown = (event: KeyboardEvent) => {
@@ -80,7 +96,7 @@ function Viewer({ taskId, images, at, onMove }: { taskId: string; images: ToolIm
   return (
     <DialogContent className="modal-xl" onKeyDown={onKeyDown}>
       <DialogTitle className="text-sm font-medium">
-        {many ? t("transcript.toolImages.title", { n: at + 1, count: images.length }) : t("transcript.toolImages.titleOne")}
+        {many ? t("transcript.toolImages.title", { n: at + 1, count: names.length }) : t("transcript.toolImages.titleOne")}
       </DialogTitle>
       <div className={cx("bg-muted flex max-h-[75vh] min-h-40 rounded-md", actual ? "overflow-auto" : "items-center justify-center overflow-hidden")}>
         {failed ? (
@@ -91,7 +107,7 @@ function Viewer({ taskId, images, at, onMove }: { taskId: string; images: ToolIm
         ) : url ? (
           <button type="button" aria-label={zoom} title={zoom} onClick={() => setActual(!actual)}
             className={cx("block shrink-0", actual ? "cursor-zoom-out" : "m-auto cursor-zoom-in")}>
-            <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: images.length })}
+            <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })}
               className={cx("block", actual ? "max-w-none" : "max-h-[75vh] max-w-full object-contain")} />
           </button>
         ) : (

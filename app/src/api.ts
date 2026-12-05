@@ -161,8 +161,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { StopReason, ToolImage } from "@/bindings/core";
-export type { StopReason, ToolImage };
+import type { PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
+export type { PlanItem, PlanStatus, StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
 export type { HealthGroup, HealthNumbers, ProjectHealth };
@@ -366,7 +366,7 @@ export interface AnnotateBody {
  * ao agent); `suggestion`, só ao permitir: o índice em `suggestions` liberado junto, nesta sessão.
  */
 export type PermissionAnswer =
-  | { decision: "allow"; suggestion?: number }
+  | { decision: "allow"; suggestion?: number; answers?: Record<string, string> }
   | { decision: "deny"; message?: string };
 
 /** O que acompanha uma mensagem (`POST /tasks/{id}/messages`). */
@@ -515,6 +515,8 @@ export interface SystemInfo {
   stdio_idle_secs?: number;
   /** Caracteres guardados de cada saída de ferramenta (`AV_TOOL_OUTPUT_CHARS`). */
   tool_output_chars?: number;
+  /** O Claude Code recebe as ferramentas de plano, de onde sai o plano à vista (`AV_CLAUDE_PLAN_TOOLS`). */
+  claude_plan_tools?: boolean;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
   skills_dir?: string;
 }
@@ -1198,6 +1200,13 @@ async function workItemImage(projectId: string, provider: IntegrationProvider, i
   return resp.blob();
 }
 
+/** Uma imagem de fora citada numa resposta do agent, baixada pelo daemon (`GET /tasks/{id}/remote-image`). */
+async function taskRemoteImage(id: string, url: string): Promise<Blob> {
+  const resp = await fetch(`${base()}/tasks/${id}/remote-image?${new URLSearchParams({ url })}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
 async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
@@ -1560,6 +1569,7 @@ export const api = {
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
+  taskRemoteImage,
   /** Estados para os quais o item pode ir, com o atual marcado. */
   workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItemState[]>(
@@ -1598,6 +1608,14 @@ export const api = {
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
   unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
+  /**
+   * "Enviar agora" (ADR 0030): parada, a tarefa recebe já; no meio de um turno, a mensagem vai para o começo da fila
+   * e, na sessão viva do Claude Code, entra no turno em andamento.
+   */
+  sendQueuedNow: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}/send`, { method: "POST" }),
+  /** Muda a posição de uma mensagem na fila (`to` do zero). */
+  moveQueued: (id: string, item: string, to: number) =>
+    request<Task>(`/tasks/${id}/queue/${item}/move`, { method: "POST", body: JSON.stringify({ to }) }),
   /**
    * Responde um pedido de permissão aberto (ADR 0028). A decisão chega depois pelo barramento
    * (`permission_decision`); `409 permission_not_open` se o pedido já foi decidido.

@@ -525,16 +525,22 @@ impl Manager {
             tracing::warn!(task = %id, "a mensagem da fila não foi entregue e continua na fila");
             return None;
         }
+        self.remove_queued(id, first.id);
+        Some(first)
+    }
+
+    /// Tira da fila a mensagem que acabou de ser entregue.
+    fn remove_queued(&self, id: Uuid, item: Uuid) {
+        self.inner.send_now.lock().unwrap().remove(&id);
         match self.inner.store.update_task(id, |task| {
             let before = task.queue.len();
-            task.queue.retain(|q| q.id != first.id);
+            task.queue.retain(|q| q.id != item);
             task.queue.len() != before
         }) {
             Ok(Some((task, true))) => self.publish(BusMessage::TaskUpdated(task)),
             Ok(_) => {}
             Err(e) => tracing::warn!(task = %id, "não deu para tirar a mensagem da fila: {e:#}"),
         }
-        Some(first)
     }
 
     /// Tira uma mensagem da fila (ela não é enviada).
@@ -556,12 +562,72 @@ impl Manager {
         Ok(task)
     }
 
+    /// Muda a posição de uma mensagem na fila (`to` conta do zero; além do fim, vai para o fim).
+    pub fn move_queued(&self, id: Uuid, item: Uuid, to: usize) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let (task, changed) = self.move_queued_locked(id, item, to)?;
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        Ok(task)
+    }
+
+    fn move_queued_locked(&self, id: Uuid, item: Uuid, to: usize) -> Result<(Task, bool)> {
+        let mut found = false;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                let Some(from) = task.queue.iter().position(|q| q.id == item) else { return false };
+                found = true;
+                let to = to.min(task.queue.len() - 1);
+                if from == to {
+                    return false;
+                }
+                let moved = task.queue.remove(from);
+                task.queue.insert(to, moved);
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if !found {
+            return Err(ManagerError::Invalid("a mensagem não está mais na fila".into()));
+        }
+        Ok((task, changed))
+    }
+
+    /// "Enviar agora" de uma mensagem da fila (ADR 0030). Com a tarefa parada ela vai na hora, mesmo depois de uma
+    /// falha ou de um cancelamento (quem pediu foi o usuário). Com um turno em andamento ela passa para o começo da
+    /// fila: na sessão viva do Claude Code o `Runner` a entrega no meio do turno (`Control::SendNow`) assim que
+    /// puder; nos outros modos ela sai no fim do turno, a primeira.
+    pub fn send_queued_now(&self, id: Uuid, item: Uuid) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let task = self.get_task(id)?;
+        let queued = task.queue.iter().find(|q| q.id == item).cloned().ok_or_else(|| ManagerError::Invalid("a mensagem não está mais na fila".into()))?;
+        if task.status.is_idle() && !self.engaged(id) {
+            let sent = self.send_locked(id, queued.text, MessageOptions { attachments: queued.attachments, ..Default::default() }, TurnOrigin::User)?;
+            self.remove_queued(id, item);
+            return Ok(self.get_task(id).unwrap_or(sent));
+        }
+        let (task, _) = self.move_queued_locked(id, item, 0)?;
+        self.inner.send_now.lock().unwrap().insert(id, item);
+        // O `Runner` acorda com a tarefa mudando, também quando a fila já estava nessa ordem.
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
+    /// A mensagem que o usuário mandou entregar já, se ela ainda é a primeira da fila.
+    pub(super) fn wants_send_now(&self, id: Uuid) -> Option<Uuid> {
+        self.inner.send_now.lock().unwrap().get(&id).copied()
+    }
+
     /// Fim de um turno: se ele concluiu e há fila, manda a primeira mensagem.
     pub(super) fn deliver_queued(&self, id: Uuid) {
         if self.stopping() {
             return;
         }
         let _claim = self.inner.claims.lock(id);
+        // O pedido de entregar já acaba com o turno: a mensagem, primeira da fila, sai agora ou fica lá.
+        self.inner.send_now.lock().unwrap().remove(&id);
         let Ok(task) = self.get_task(id) else { return };
         let Some(next) = task.queue.first().cloned() else { return };
         // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
@@ -570,17 +636,7 @@ impl Manager {
             return;
         }
         match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }, TurnOrigin::User) {
-            Ok(_) => {
-                match self.inner.store.update_task(id, |task| {
-                    let before = task.queue.len();
-                    task.queue.retain(|q| q.id != next.id);
-                    task.queue.len() != before
-                }) {
-                    Ok(Some((task, true))) => self.publish(BusMessage::TaskUpdated(task)),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!(task = %id, "não deu para tirar a mensagem da fila: {e:#}"),
-                }
-            }
+            Ok(_) => self.remove_queued(id, next.id),
             Err(e) => tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}"),
         }
     }

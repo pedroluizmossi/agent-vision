@@ -10,6 +10,7 @@ import type {
   TaskEvent,
   TaskPartial,
   ToolImage,
+  PlanItem,
 } from "@/api";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
@@ -24,7 +25,7 @@ export interface PermissionEntry {
   ts: string;
   /** Quantas partes a mensagem tinha quando o pedido chegou: onde ele aparece se não houver chamada para ele. */
   at: number;
-  decision?: { allow: boolean; by: PermissionBy; message?: string; suggestion?: number; ts: string };
+  decision?: { allow: boolean; by: PermissionBy; message?: string; suggestion?: number; answers?: Record<string, string>; ts: string };
 }
 
 /** Aviso do daemon no meio da conversa (`notice`), na posição em que chegou. */
@@ -81,6 +82,8 @@ export interface TranscriptMetadata {
   permissions?: PermissionEntry[];
   /** Avisos do daemon no turno. */
   notices?: NoticeLine[];
+  /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
+  plan?: PlanItem[];
 }
 
 export type TranscriptMessage = UIMessage & { metadata?: TranscriptMetadata };
@@ -182,6 +185,11 @@ export function createTranscript() {
         message.metadata = { ...message.metadata, cliTurn: e.summary ? { summary: e.summary } : {} };
         break;
       }
+      case "plan": {
+        const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, plan: e.items };
+        break;
+      }
       case "notice": {
         const { message } = ensureAssistant(e);
         const notice: NoticeLine = { seq: e.seq, ts: e.ts, text: e.text, at: message.parts.length };
@@ -214,6 +222,7 @@ export function createTranscript() {
           by: e.by,
           ...(e.message ? { message: e.message } : {}),
           ...(e.suggestion != null ? { suggestion: e.suggestion } : {}),
+          ...(e.answers && Object.keys(e.answers).length > 0 ? { answers: e.answers as Record<string, string> } : {}),
           ts: e.ts,
         };
         message.metadata = {

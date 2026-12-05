@@ -75,3 +75,50 @@ test("imagem que o daemon não devolve aparece como indisponível", async () => 
   show();
   await waitFor(() => expect(screen.getAllByText("Imagem indisponível")).toHaveLength(2));
 });
+
+test("imagens anexadas pelo usuário abrem no mesmo visualizador; o arquivo de texto continua link", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const tela = { name: `${"c".repeat(32)}-tela.png`, path: "/dados/tela.png", mime: "image/png" };
+  const log = { name: `${"d".repeat(32)}-log.txt`, path: "/dados/log.txt", mime: "text/plain" };
+  const erro = { name: `${"e".repeat(32)}-erro.png`, path: "/dados/erro.png", mime: "image/png" };
+  const sent = [{ seq: 1, ts, type: "user_message", text: "olhe isto", attachments: [tela, log, erro] }];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(sent as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Abrir log.txt" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Ver erro.png" }));
+  // A segunda imagem da mensagem (o texto não conta).
+  const viewer = await screen.findByRole("dialog", { name: "Imagem 2 de 2" });
+  fireEvent.click(within(viewer).getByRole("button", { name: "Próxima imagem" }));
+  expect(await screen.findByRole("dialog", { name: "Imagem 1 de 2" })).toBeTruthy();
+});
+
+test("imagem de fora na resposta do agent só carrega com o clique, pelo daemon", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const remote = vi.spyOn(api, "taskRemoteImage").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const answer = [
+    { seq: 1, ts, type: "user_message", text: "mostre o gráfico" },
+    { seq: 2, ts, type: "message", text: "Veja:\n\n![gráfico](https://exemplo.com/g.png)\n\n![local](./tela.png)" },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(answer as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  const chip = await screen.findByRole("button", { name: "Mostrar imagem de exemplo.com" });
+  // Caminho local fica o texto alternativo; nada sai antes do clique.
+  expect(screen.getByText("local")).toBeTruthy();
+  expect(remote).not.toHaveBeenCalled();
+  fireEvent.click(chip);
+  await waitFor(() => expect(remote).toHaveBeenCalledWith("t1", "https://exemplo.com/g.png"));
+  expect(await screen.findByRole("button", { name: "Ampliar gráfico" })).toBeTruthy();
+});

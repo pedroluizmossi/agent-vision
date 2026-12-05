@@ -1096,6 +1096,11 @@ pub enum EventKind {
         #[ts(optional)]
         description: Option<String>,
     },
+    /// O plano que o agent mantém enquanto trabalha, inteiro a cada mudança (o `todo_list` do Codex, ADR 0030). O do
+    /// Claude Code não vira este evento: o app o monta das chamadas `TaskCreate`, `TaskUpdate` e `TodoWrite` no log.
+    Plan {
+        items: Vec<PlanItem>,
+    },
     /// O fim de um [`EventKind::PermissionRequest`].
     PermissionDecision {
         request_id: String,
@@ -1109,6 +1114,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         suggestion: Option<u32>,
+        /// As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
+        /// escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        answers: std::collections::BTreeMap<String, String>,
     },
     SessionStarted {
         session_id: String,
@@ -1203,6 +1212,27 @@ pub enum EventKind {
         text: String,
     },
 }
+
+/// Um passo do plano do agent ([`EventKind::Plan`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PlanItem {
+    pub text: String,
+    pub status: PlanStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// A ferramenta com que o Claude Code pergunta ao usuário, com opções (ADR 0030). Chega como pedido de permissão
+/// (`can_use_tool`), e a resposta leva as escolhas em `PermissionDecision.answers`.
+pub const QUESTION_TOOL: &str = "AskUserQuestion";
 
 /// Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]

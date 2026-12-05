@@ -949,7 +949,9 @@ impl Runner {
         let mut lt = LiveTurn::new(self.cli_turn);
         if !self.cli_turn {
             let uuid = Uuid::new_v4().to_string();
-            if !handle.write(session::turn_message(&self.turn, &uuid)) {
+            // A mensagem lê as imagens anexadas do disco.
+            let line = off_runtime(|| session::turn_message(&self.turn, &uuid));
+            if !handle.write(line) {
                 return Ok((TaskStatus::Failed, None, Some("a sessão viva fechou antes de receber a mensagem".into())));
             }
             lt.mine = Some(uuid);
@@ -980,14 +982,17 @@ impl Runner {
                     handle.kill();
                     // O que o dono do processo ainda decidiria se perde com ele: os pedidos abertos acabam aqui.
                     for request_id in std::mem::take(&mut lt.asking) {
-                        self.emit(EventKind::PermissionDecision { request_id, allow: false, by: PermissionBy::Shutdown, message: None, suggestion: None });
+                        self.emit(EventKind::PermissionDecision { request_id, allow: false, by: PermissionBy::Shutdown, message: None, suggestion: None, answers: Default::default() });
                     }
                     break;
                 }
                 _ = tokio::time::sleep_until(background.unwrap_or_else(never)), if background.is_some() => {
                     if self.end_live(handle, &mut lt, Ending::Background) { break }
                 }
-                _ = task_changed(&mut bus, id), if waits => self.pull_queue(handle, &mut lt, spec, program),
+                // Quieta com o segundo plano, a fila anda; no meio de um turno, só o "enviar agora" (ADR 0030).
+                _ = task_changed(&mut bus, id), if waits || lt.busy() => {
+                    if waits { self.pull_queue(handle, &mut lt, spec, program) } else { self.pull_now(handle, &mut lt, spec, program) }
+                }
                 out = rx.recv() => {
                     let Some(out) = out else {
                         lt.exited.get_or_insert_with(|| "a sessão viva fechou".into());
@@ -1202,29 +1207,55 @@ impl Runner {
     }
 
     /// Esperando o segundo plano depois de um `result` que acabou bem, a próxima mensagem da fila vai pelo stdin:
-    /// no mesmo processo e no mesmo turno da tarefa, nunca duas sem um `result` entre elas. A que pede outra
+    /// no mesmo processo e no mesmo turno da tarefa, nunca duas sem um `result` entre elas (fora o "enviar agora",
+    /// [`Self::pull_now`]). A que pede outra
     /// invocação (anexo numa pasta que o processo não liberou) espera o fim do turno, como hoje. Ela só sai da fila
     /// depois de entregue ao processo ([`Manager::send_first_queued`]).
     fn pull_queue(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
         if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
             return;
         }
+        if self.write_queued(handle, lt, spec, program, None).is_some() {
+            self.set_waiting(None);
+        }
+    }
+
+    /// O "enviar agora" de uma mensagem da fila no meio de um turno (ADR 0030): ela é escrita e o `Control::SendNow`
+    /// a põe no turno em andamento. Passa a ser a mensagem que o turno espera: se a CLI fechou o turno antes de
+    /// lê-la, ela abre o seguinte, e o trabalho só assenta depois dele. Com um pedido de aprovação aberto ela espera
+    /// a decisão (a interrupção o cancelaria); a que pede outra invocação sai no fim do turno, a primeira da fila.
+    fn pull_now(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
+        if lt.ending.is_some() || !lt.asking.is_empty() {
+            return;
+        }
+        let Some(wanted) = self.mgr.wants_send_now(self.task.id) else { return };
+        if let Some(uuid) = self.write_queued(handle, lt, spec, program, Some(wanted)) {
+            handle.send_control(Control::SendNow(uuid));
+        }
+    }
+
+    /// Escreve no processo a primeira mensagem da fila (só `only`, se dado) quando ela cabe na invocação atual, e a
+    /// marca como a mensagem que o turno espera. Devolve o `uuid` dela.
+    fn write_queued(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path, only: Option<Uuid>) -> Option<String> {
         let current = handle.current();
         let base = self.turn.clone();
         let ttl = self.cache_ttl;
         let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), ..base.clone() };
         let fits = |item: &QueuedMessage| {
+            if only.is_some_and(|only| only != item.id) {
+                return false;
+            }
             let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &turn_of(item)), ttl);
             matches!(session::reconcile(&current, &next), Reconcile::Keep(c) if c.is_empty())
         };
         let uuid = Uuid::new_v4().to_string();
         let send = |item: &QueuedMessage| handle.write(session::turn_message(&turn_of(item), &uuid));
-        let Some(item) = off_runtime(|| self.mgr.send_first_queued(self.task.id, fits, send)) else { return };
+        let item = off_runtime(|| self.mgr.send_first_queued(self.task.id, fits, send))?;
         self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments });
-        lt.mine = Some(uuid);
+        lt.mine = Some(uuid.clone());
         lt.awaiting = true;
         lt.started = false;
-        self.set_waiting(None);
+        Some(uuid)
     }
 
     /// O estado em que o turno na sessão viva assenta.

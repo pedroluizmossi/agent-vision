@@ -3249,6 +3249,18 @@ esac"#
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _) = call_with(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, Uuid::new_v4()), None, Some(&token)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        let item = Uuid::new_v4();
+        let (status, _) = call_with(&app, Method::POST, &format!("/api/tasks/{}/queue/{item}/send", task.id), None, Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = call_with(&app, Method::POST, &format!("/api/tasks/{}/queue/{item}/move", task.id), Some(json!({ "to": 0 })), Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Imagem de fora só se o agent a citou numa resposta, e só com o token mestre.
+        let remote = format!("/api/tasks/{}/remote-image?url=https%3A%2F%2Fexemplo.com%2Fa.png", task.id);
+        let (status, body) = call(&app, Method::GET, &remote, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, _) = call_with(&app, Method::GET, &remote, None, Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
 
         // Imagem antes da tarefa: guardada à parte e citada no envio; só o mestre anexa.
         let (status, body, _) = call_bytes(&app, "/api/attachments", "image/png", b"\x89PNG\r\n\x1a\n", TEST_TOKEN).await;

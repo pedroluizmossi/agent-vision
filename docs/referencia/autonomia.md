@@ -107,6 +107,8 @@ vai como `--max-budget-usd` no Claude Code e `--max-cost` no Oh My Pi. O Codex n
 No Codex e no Oh My Pi, cada turno é um processo novo. No Claude Code, o processo fica aberto entre os turnos
 ([sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code)): a autonomia vai nos argumentos da abertura;
 trocar só o modo de permissão (por exemplo de `edit` para `read_only` sem MCP) vale por controle, sem reabrir, e a
-troca que muda as ferramentas (`full`, ou só leitura com MCP) fecha o processo e abre outro com `--resume`. Sem
-`--permission-prompt-tool`, o que a autonomia não libera continua negado, como no modo por turno. O custo exibido é a
-soma dos turnos.
+troca que muda as ferramentas (`full`, ou só leitura com MCP) fecha o processo e abre outro com `--resume`. Numa
+tarefa do usuário (sem pai, sem revisão, sem agenda ou repetição), a sessão viva abre também com
+`--permission-prompt-tool stdio`, para as [perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent); fora do
+`ask`, o daemon nega na hora o que a autonomia não libera, como no modo por turno. O custo exibido é a soma dos
+turnos.

@@ -70,3 +70,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0027](0027-linux-e-windows-nativos.md) | Linux e Windows nativos; sem macOS | 2026-12-05 |
 | [0028](0028-sessao-viva-do-claude-code.md) | Sessão viva do Claude Code pelo protocolo stream-json | 2026-12-05 |
 | [0029](0029-imagens-das-ferramentas.md) | Imagens das ferramentas são arquivos da tarefa, não texto | 2026-12-05 |
+| [0030](0030-perguntas-plano-e-fila-na-conversa.md) | Perguntas, plano, "enviar agora" e imagens na conversa | 2026-12-05 |

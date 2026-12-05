@@ -610,7 +610,7 @@ tool_use_id?: string,
 /**
  * O que a ferramenta vai fazer, nas palavras da CLI.
  */
-description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
 /**
  * O motivo que foi ao modelo, numa negação.
  */
@@ -618,7 +618,12 @@ message?: string,
 /**
  * O índice da sugestão liberada junto (só na sessão), numa permissão.
  */
-suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+suggestion?: number, 
+/**
+ * As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
+ * escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
+ */
+answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1193,6 +1198,13 @@ export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
  * `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
  */
 export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>, behavior: RuleBehavior, } | { "type": "set_mode", mode: SuggestedMode, } | { "type": "add_directories", directories: Array<string>, };
+
+/**
+ * Um passo do plano do agent ([`EventKind::Plan`]).
+ */
+export type PlanItem = { text: string, status: PlanStatus, };
+
+export type PlanStatus = "pending" | "in_progress" | "completed";
 
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
@@ -2080,7 +2092,7 @@ tool_use_id?: string,
 /**
  * O que a ferramenta vai fazer, nas palavras da CLI.
  */
-description?: string, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
+description?: string, } | { "type": "plan", items: Array<PlanItem>, } | { "type": "permission_decision", request_id: string, allow: boolean, by: PermissionBy, 
 /**
  * O motivo que foi ao modelo, numa negação.
  */
@@ -2088,7 +2100,12 @@ message?: string,
 /**
  * O índice da sugestão liberada junto (só na sessão), numa permissão.
  */
-suggestion?: number, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+suggestion?: number, 
+/**
+ * As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
+ * escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
+ */
+answers?: { [key in string]: string }, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).

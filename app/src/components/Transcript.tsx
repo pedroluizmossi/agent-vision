@@ -38,11 +38,12 @@ import { basename, cost, count, elapsed, shortId, timeOfDay, toolSummary } from 
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
-import { CodeBlock, Markdown } from "./Content";
+import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
 import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
-import { ToolImages } from "./ToolImages";
+import { ImageViewer, ToolImages } from "./ToolImages";
+import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
@@ -116,47 +117,51 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     ? last.parts.findLastIndex((p) => p.type === "text" && normalize(p.content) === normalize(result.text))
     : -1;
   return (
-    <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
-      {messages.map((m) => (
-        <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
-          {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
-          {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} />}
-          {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
-          {m.role === "user" ? (
-            <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
-          ) : (
-            <AssistantMessage
-              message={m}
-              running={running && m.id === last?.id}
-              arrived={openedIds !== null && !openedIds.has(m.id)}
-              animateNew={openedIds !== null}
-              level={level}
-              turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
-              agentLink={agentLink}
-              taskId={taskId}
-              // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
-              // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
-              answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
-              docked={permissionDock}
-              result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
-            />
+    <AgentImageTask value={taskId ?? null}>
+      <MarkdownComponents value={agentMarkdownComponents}>
+        <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
+          {messages.map((m) => (
+            <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
+              {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
+              {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} />}
+              {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
+              {m.role === "user" ? (
+                <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
+              ) : (
+                <AssistantMessage
+                  message={m}
+                  running={running && m.id === last?.id}
+                  arrived={openedIds !== null && !openedIds.has(m.id)}
+                  animateNew={openedIds !== null}
+                  level={level}
+                  turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
+                  agentLink={agentLink}
+                  taskId={taskId}
+                  // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
+                  // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
+                  answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
+                  docked={permissionDock}
+                  result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
+                />
+              )}
+            </li>
+          ))}
+          {result && resultPart < 0 && (
+            <li>
+              {result.reply ? <ReplyCard text={result.text} number={(last && turnOf(last))?.number ?? 1} /> : <ResultCard result={result} />}
+            </li>
           )}
-        </li>
-      ))}
-      {result && resultPart < 0 && (
-        <li>
-          {result.reply ? <ReplyCard text={result.text} number={(last && turnOf(last))?.number ?? 1} /> : <ResultCard result={result} />}
-        </li>
-      )}
-      {awaiting > 0 && (
-        <li role="status" className="text-waiting flex items-center gap-2 text-sm">
-          <HourglassIcon aria-hidden className="size-3.5 shrink-0" /> {t("transcript.awaiting", { count: awaiting })}
-        </li>
-      )}
-      {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
-        <li className="text-running text-sm">{t("transcript.starting")}</li>
-      )}
-    </ol>
+          {awaiting > 0 && (
+            <li role="status" className="text-waiting flex items-center gap-2 text-sm">
+              <HourglassIcon aria-hidden className="size-3.5 shrink-0" /> {t("transcript.awaiting", { count: awaiting })}
+            </li>
+          )}
+          {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
+            <li className="text-running text-sm">{t("transcript.starting")}</li>
+          )}
+        </ol>
+      </MarkdownComponents>
+    </AgentImageTask>
   );
 }
 
@@ -307,11 +312,7 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
   }
   return (
     <div className="group flex flex-col items-end gap-1">
-      {taskId && attachments.length > 0 && (
-        <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
-          {attachments.map((a) => <AttachmentImage key={a.name} taskId={taskId} attachment={a} />)}
-        </ul>
-      )}
+      {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
       {text && (
         <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
           {text}
@@ -330,8 +331,25 @@ function MessageTime({ message }: { message: UIMessage }) {
   return <time dateTime={iso} className="text-muted-fg text-xs tabular-nums">{timeOfDay(iso)}</time>;
 }
 
-/** Arquivo anexado a um pedido: imagem em miniatura, o resto como cartão com o nome. Abre numa aba nova. */
-function AttachmentImage({ taskId, attachment }: { taskId: string; attachment: Attachment }) {
+/** Os anexos de uma mensagem do usuário. As imagens abrem no visualizador, que passa pelas outras da mensagem. */
+function UserAttachments({ taskId, attachments }: { taskId: string; attachments: Attachment[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const images = attachments.filter((a) => isImage(a.mime)).map((a) => a.name);
+  return (
+    <>
+      <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
+        {attachments.map((a) => (
+          <AttachmentImage key={a.name} taskId={taskId} attachment={a} onOpen={() => setOpen(images.indexOf(a.name))} />
+        ))}
+      </ul>
+      <ImageViewer taskId={taskId} names={images} at={open} onMove={setOpen} />
+    </>
+  );
+}
+
+/** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
+ * numa aba nova. */
+function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attachment: Attachment; onOpen: () => void }) {
   const { t } = useTranslation();
   const url = useAttachmentUrl(taskId, attachment.name);
   const label = attachmentLabel(attachment.name);
@@ -348,9 +366,10 @@ function AttachmentImage({ taskId, attachment }: { taskId: string; attachment: A
   return (
     <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
       {url && (
-        <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name: label })}>
+        <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+          aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
           <img src={url} alt={label} className="size-full object-cover" />
-        </a>
+        </button>
       )}
     </li>
   );

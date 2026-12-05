@@ -36,6 +36,13 @@ pub fn tool_output_chars() -> usize {
     })
 }
 
+/// O Claude Code recebe as ferramentas de plano dele (`TaskCreate`, `TaskUpdate`), que a CLI desliga nos modelos
+/// atuais: é delas que o app tira o plano à vista (ADR 0030). `AV_CLAUDE_PLAN_TOOLS=0` desliga.
+pub fn claude_plan_tools() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AV_CLAUDE_PLAN_TOOLS").map_or(true, |v| v.trim() != "0"))
+}
+
 /// Processo a ser executado. O prompt vai por stdin para não depender de
 /// escaping de argumentos (e para prompts que começam com `-`).
 #[derive(Debug, Clone)]
@@ -97,9 +104,9 @@ pub struct Turn {
     pub orchestration: Option<Orchestration>,
     /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
     pub budget_usd: Option<f64>,
-    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image`; o
-    /// resto, e tudo no Claude Code e no Oh My Pi, vai pelo caminho no fim do prompt (lido pela ferramenta
-    /// de leitura da CLI), com a pasta liberada no Claude.
+    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image` e, na sessão viva
+    /// do Claude Code, como bloco `image` da mensagem (ADR 0030); o resto vai pelo caminho no fim do prompt (lido
+    /// pela ferramenta de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
@@ -126,12 +133,12 @@ impl Turn {
     /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
     /// `skip_images`, as imagens ficam de fora (o Codex as recebe por `--image`).
     fn prompt_with_paths(&self, skip_images: bool) -> String {
-        let list: Vec<String> = self
-            .attachments
-            .iter()
-            .filter(|a| !(skip_images && a.is_image()))
-            .map(|a| format!("- {}", a.path))
-            .collect();
+        self.prompt_listing(|a| !(skip_images && a.is_image()))
+    }
+
+    /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim.
+    fn prompt_listing(&self, read: impl Fn(&Attachment) -> bool) -> String {
+        let list: Vec<String> = self.attachments.iter().filter(|a| read(a)).map(|a| format!("- {}", a.path)).collect();
         if list.is_empty() {
             return self.prompt.clone();
         }

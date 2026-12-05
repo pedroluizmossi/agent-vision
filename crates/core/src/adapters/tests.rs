@@ -104,7 +104,9 @@ pub(crate) mod tests {
 
         let s = spec(AgentKind::ClaudeCode);
         let inv = build_invocation(&s, "claude".into(), &turn(&s));
-        assert_eq!(inv.env, token_env);
+        // O token e, no Claude Code, as ferramentas de plano (ADR 0030).
+        let plan = (super::claude::PLAN_TOOLS_ENV.to_string(), "1".to_string());
+        assert_eq!(inv.env, [token_env[0].clone(), plan]);
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
         let args = inv.args;
         let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
@@ -704,5 +706,21 @@ mod login_tests {
         let plain: EventKind = serde_json::from_str(r#"{"type":"tool_result","id":null,"output":"x","is_error":false}"#).unwrap();
         assert!(matches!(plain, EventKind::ToolResult { ref images, .. } if images.is_empty()));
         assert!(!serde_json::to_string(&plain).unwrap().contains("images"));
+    }
+
+    #[test]
+    fn lista_de_tarefas_do_codex_vira_o_plano_inteiro_com_o_passo_em_andamento() {
+        use crate::model::{PlanItem, PlanStatus as S};
+        let plan = |line: &str| match parse_line(AgentKind::Codex, line, &mut ParseState::default()).as_slice() {
+            [EventKind::Plan { items }] => items.clone(),
+            other => panic!("esperava um plano: {other:?}"),
+        };
+        let item = |text: &str, status| PlanItem { text: text.into(), status };
+        let started = r#"{"type":"item.started","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":false},{"text":"mudar","completed":false}]}}"#;
+        assert_eq!(plan(started), [item("ler", S::Pending), item("mudar", S::Pending)]);
+        let updated = r#"{"type":"item.updated","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":true},{"text":"mudar","completed":false},{"text":" ","completed":false},{"text":"testar","completed":false}]}}"#;
+        assert_eq!(plan(updated), [item("ler", S::Completed), item("mudar", S::InProgress), item("testar", S::Pending)]);
+        let done = r#"{"type":"item.completed","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":true}]}}"#;
+        assert_eq!(plan(done), [item("ler", S::Completed)]);
     }
 }

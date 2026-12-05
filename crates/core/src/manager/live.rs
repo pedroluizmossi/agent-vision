@@ -25,9 +25,14 @@
 //!   aceitou depois.
 //! - **Só o `Manager` escreve no stdin**, por [`LiveHandle`]; o `Runner` nunca manda duas mensagens sem um `result`
 //!   entre elas.
-//! - **Pedido da CLI que o host não atende é recusado na hora:** num processo sem `--permission-prompt-tool` (toda
-//!   autonomia menos `ask`, inclusive `full`, que ainda pede a remoção de caminho crítico), um `can_use_tool` recebe
-//!   `deny` com o motivo, e outro `control_request`, erro. Nenhum evento vai ao log.
+//! - **Pedido da CLI que o host não atende é recusado na hora:** num processo sem `--permission-prompt-tool`, ou num
+//!   que o tem só para as perguntas (autonomia que não é `ask`, inclusive `full`, que ainda pede a remoção de caminho
+//!   crítico), um `can_use_tool` de outra ferramenta recebe `deny` com o motivo, e outro `control_request`, erro.
+//!   Nenhum evento vai ao log.
+//! - **Perguntas (`AskUserQuestion`, ADR 0030):** o processo de uma tarefa com alguém para responder abre com
+//!   `--permission-prompt-tool stdio` em qualquer autonomia, e a pergunta é um pedido como os de permissão, aberto até
+//!   a resposta, o prazo, o cancelamento ou a queda. A resposta (`PermissionAnswer.answers`) só passa com uma
+//!   resposta para cada pergunta, conferida contra as do pedido, e volta à CLI em `updatedInput.answers`.
 //! - **Aprovação (`ask`, ADR 0028):** no processo aberto com `--permission-prompt-tool stdio`, o `can_use_tool` vira
 //!   `EventKind::PermissionRequest` na linha entregue ao turno e fica aberto só aqui, no [`Actor`] (pedidos abertos
 //!   não sobrevivem ao processo). Todo pedido tem fim, sempre com um `EventKind::PermissionDecision` entregue como
@@ -91,10 +96,14 @@ const REFUSED: &str = "pedido não atendido pelo agent-vision";
 pub(super) const NO_ANSWER: &str = "sem resposta do usuário";
 /// O que vai ao modelo quando o usuário nega sem escrever o motivo.
 const DENIED_BY_USER: &str = "O usuário negou esta ferramenta.";
+/// O que vai ao modelo quando o usuário fecha as perguntas sem responder.
+const SKIPPED_BY_USER: &str = "O usuário preferiu não responder a estas perguntas; siga pelo seu melhor julgamento ou pergunte na resposta.";
 /// Um pedido de permissão chegou sem turno da tarefa para mostrá-lo.
 const NO_TURN: &str = "O agent-vision não tinha como mostrar este pedido ao usuário: negado.";
 /// Maior motivo de uma negação, em caracteres.
 const MAX_DENY_MESSAGE: usize = 2000;
+/// Maior resposta a uma pergunta, em caracteres (a escolhida ou a escrita pelo usuário).
+const MAX_ANSWER: usize = 2000;
 
 /// A resposta do usuário a um pedido de permissão ([`Manager::answer_permission`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -104,6 +113,9 @@ pub struct PermissionAnswer {
     pub message: Option<String>,
     /// O índice de uma das sugestões do pedido, liberada junto só nesta sessão; só numa permissão.
     pub suggestion: Option<usize>,
+    /// As respostas a um `AskUserQuestion`: o texto de cada pergunta e a escolha (ou o texto escrito). Só numa
+    /// permissão, e só numa pergunta.
+    pub answers: std::collections::BTreeMap<String, String>,
 }
 
 /// O que o processo escreveu, entregue ao turno preso a ele.
@@ -565,7 +577,8 @@ impl Manager {
             return Err("a CLI abriu sem entrada ou saída".into());
         };
         let token = inv.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone());
-        // Só o processo de uma tarefa `ask` manda os pedidos ao host; a troca de autonomia reabre (`reconcile`).
+        // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa `ask` ou o de
+        // uma com alguém para responder às perguntas (ADR 0030). Quem aprova o resto é a autonomia da tarefa.
         let ask = inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
@@ -633,6 +646,9 @@ impl Manager {
         if answer.message.as_ref().is_some_and(|m| m.chars().count() > MAX_DENY_MESSAGE) {
             return Err(ManagerError::Invalid(format!("o motivo passa de {MAX_DENY_MESSAGE} caracteres")));
         }
+        if !answer.allow && !answer.answers.is_empty() {
+            return Err(ManagerError::Invalid("as respostas vão só numa permissão".into()));
+        }
         off_runtime(|| self.get_task(id))?;
         let not_open = || ManagerError::PermissionNotOpen(format!("o pedido de permissão {request_id} não está aberto nesta tarefa"));
         let handle = self.live_map().entries.get(&id).map(|e| e.handle.clone()).ok_or_else(not_open)?;
@@ -668,6 +684,30 @@ impl Manager {
             }
         }
     }
+}
+
+/// O `input` de um `AskUserQuestion` com as respostas do usuário em `answers`, como a CLI espera (ADR 0030): uma
+/// para cada pergunta do pedido, pelo texto dela, sem pergunta a mais, nenhuma vazia nem acima de [`MAX_ANSWER`].
+fn answered(input: &serde_json::Value, answers: &std::collections::BTreeMap<String, String>) -> Result<serde_json::Value, ManagerError> {
+    let asked: Vec<&str> = input["questions"].as_array().into_iter().flatten().filter_map(|q| q["question"].as_str()).collect();
+    if asked.is_empty() {
+        return Err(ManagerError::Invalid("o pedido não traz perguntas".into()));
+    }
+    if let Some(extra) = answers.keys().find(|k| !asked.contains(&k.as_str())) {
+        return Err(ManagerError::Invalid(format!("\"{extra}\" não é uma das perguntas do pedido")));
+    }
+    let mut clean = serde_json::Map::new();
+    for question in asked {
+        let answer = answers.get(question).map(|a| a.trim()).filter(|a| !a.is_empty())
+            .ok_or_else(|| ManagerError::Invalid(format!("falta a resposta de \"{question}\"")))?;
+        if answer.chars().count() > MAX_ANSWER {
+            return Err(ManagerError::Invalid(format!("a resposta de \"{question}\" passa de {MAX_ANSWER} caracteres")));
+        }
+        clean.insert(question.to_owned(), serde_json::Value::String(answer.to_owned()));
+    }
+    let mut input = input.clone();
+    input["answers"] = serde_json::Value::Object(clean);
+    Ok(input)
 }
 
 /// Quanto a saída atrasada espera a tarefa ficar sem turno antes de ser descartada.
@@ -938,21 +978,37 @@ impl Actor {
             })?),
             None => None,
         };
-        let open = self.asks.remove(at);
-        let message = (!answer.allow).then(|| answer.message.unwrap_or_else(|| DENIED_BY_USER.to_owned()));
+        let question = self.asks[at].request.tool == crate::model::QUESTION_TOOL;
+        let input = match (question, answer.allow) {
+            (true, true) => answered(&self.asks[at].request.input, &answer.answers)?,
+            (false, _) if !answer.answers.is_empty() => {
+                return Err(ManagerError::Invalid("as respostas vão só num pedido de pergunta (AskUserQuestion)".into()));
+            }
+            _ => self.asks[at].request.input.clone(),
+        };
+        self.asks.remove(at);
+        let message = (!answer.allow).then(|| answer.message.unwrap_or_else(|| {
+            if question { SKIPPED_BY_USER.to_owned() } else { DENIED_BY_USER.to_owned() }
+        }));
         let line = match &message {
-            None => session::allow(&request_id, &open.request.input, update.as_slice()),
+            None => session::allow(&request_id, &input, update.as_slice()),
             // O motivo chega ao modelo como resultado da ferramenta: sem dizer que é do usuário, o Claude o trata
             // como saída qualquer (conferido com o 2.1.334, que recusou seguir a mensagem crua).
-            Some(message) if message != DENIED_BY_USER => session::deny(&request_id, &format!("{DENIED_BY_USER} Motivo dele: {message}")),
-            Some(message) => session::deny(&request_id, message),
+            Some(message) if message == DENIED_BY_USER || message == SKIPPED_BY_USER => session::deny(&request_id, message),
+            // Fechar as perguntas escrevendo: o texto é a resposta dele, no lugar das opções.
+            Some(message) if question => session::deny(&request_id, &format!("O usuário não escolheu entre as opções e respondeu: {message}")),
+            Some(message) => session::deny(&request_id, &format!("{DENIED_BY_USER} Motivo dele: {message}")),
         };
         if !self.write(&line).await {
             self.decide(request_id.clone(), false, PermissionBy::Shutdown, None, None);
             return Err(ManagerError::PermissionNotOpen(format!("o processo da tarefa fechou antes da resposta ao pedido {request_id}")));
         }
         let suggestion = answer.suggestion.filter(|_| answer.allow).and_then(|i| u32::try_from(i).ok());
-        self.decide(request_id, answer.allow, PermissionBy::User, message, suggestion);
+        // As respostas como foram à CLI (limpas), para a conversa mostrar.
+        let answers = input["answers"].as_object().filter(|_| question && answer.allow).into_iter().flatten()
+            .filter_map(|(q, a)| Some((q.clone(), a.as_str()?.to_owned())))
+            .collect();
+        self.deliver(Out::Event(EventKind::PermissionDecision { request_id, allow: answer.allow, by: PermissionBy::User, message, suggestion, answers }));
         Ok(())
     }
 
@@ -978,20 +1034,28 @@ impl Actor {
 
     /// A decisão de um pedido vai ao turno (ou ao log, sem turno).
     fn decide(&mut self, request_id: String, allow: bool, by: PermissionBy, message: Option<String>, suggestion: Option<u32>) {
-        self.deliver(Out::Event(EventKind::PermissionDecision { request_id, allow, by, message, suggestion }));
+        self.deliver(Out::Event(EventKind::PermissionDecision { request_id, allow, by, message, suggestion, answers: Default::default() }));
     }
 
-    /// Um `can_use_tool`. No processo de uma tarefa `ask`, com um turno para mostrar, o pedido fica aberto e vai ao
-    /// log na linha; senão, `deny` na hora, com o motivo, e nada no log.
+    /// Um `can_use_tool`. No processo com `--permission-prompt-tool`, com um turno para mostrar, a pergunta
+    /// (`AskUserQuestion`) e, numa tarefa `ask`, o pedido de permissão ficam abertos e vão ao log na linha; senão,
+    /// `deny` na hora, com o motivo, e nada no log.
     async fn permission(&mut self, request: PermissionRequest, line: &mut session::Line) {
-        if self.ask && (self.turn.is_some() || self.held.is_some()) {
+        let shown = request.tool == crate::model::QUESTION_TOOL || self.approves();
+        if self.ask && shown && (self.turn.is_some() || self.held.is_some()) {
             line.events.push(request.event());
             self.asks.push(OpenAsk { deadline: Instant::now() + self.permission_timeout, request });
             return;
         }
-        let why = if self.ask { NO_TURN } else { DENIED };
+        let why = if self.ask && shown { NO_TURN } else { DENIED };
         tracing::warn!(task = %self.id, tool = %request.tool, "a CLI pediu permissão sem o host poder aprovar; negado");
         self.write(&session::deny(&request.request_id, why)).await;
+    }
+
+    /// A tarefa aprova ferramentas (autonomia `ask`, lida agora: ela muda por controle, sem reabrir o processo).
+    fn approves(&self) -> bool {
+        let Some(mgr) = self.manager() else { return false };
+        off_runtime(|| mgr.inner.store.get_task(self.id)).ok().flatten().is_some_and(|t| t.spec.autonomy == crate::model::Autonomy::Ask)
     }
 
     async fn write(&mut self, line: &str) -> bool {
