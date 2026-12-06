@@ -90,6 +90,8 @@ spontaneous() {
 }
 absorbed() {
   u="$1"
+  # O turno da mensagem ainda fecha (o `idle` depois do `result`): o turno da CLI só começa depois dele.
+  while [ -f "$st/turning" ]; do sleep 0.02; done
   touch "$st/absorbed"
   say '{"type":"system","subtype":"task_notification","task_id":"bg1","status":"completed","summary":"o servidor terminou"}'
   say '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
@@ -144,7 +146,7 @@ question() {
 turn() {
   u="$1"
   rm -f "$st/interrupt"
-  touch "$st/busy"
+  touch "$st/busy" "$st/turning"
   say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"queued"}'
   say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"started"}'
   say '{"type":"system","subtype":"init","session_id":"sessao-viva","model":"fake"}'
@@ -190,6 +192,7 @@ turn() {
     return
   fi
   say '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+  rm -f "$st/turning"
   case "$2" in *tarde*) late & ;; esac
 }
 reply() { say '{"type":"control_response","response":{"subtype":"success","request_id":"'"$1"'","response":'"$2"'}}'; }
@@ -222,11 +225,14 @@ while IFS= read -r line; do
       esac ;;
     *'"type":"user"'*)
       printf '%s\n' "$line" >> "$ctl/messages"
-      if [ -f "$st/busy" ]; then
+      # A mensagem depois do `result`, com o segundo plano vivo, entra no turno que a CLI abre quando ele acaba. Vem
+      # antes do `busy`: entre o `result` e o fim do turno a CLI falsa ainda se marca ocupada, e numa máquina lenta a
+      # mensagem chega nessa janela (a CLI real já não está ocupada).
+      if [ -f "$st/bg-alive" ] && [ -f "$ctl/absorver" ]; then
+        absorbed "$(field uuid "$line")" &
+      elif [ -f "$st/busy" ]; then
         printf '%s' "$line" > "$st/pending-line"
         say '{"type":"command_lifecycle","command_uuid":"'"$(field uuid "$line")"'","state":"queued"}'
-      elif [ -f "$st/bg-alive" ] && [ -f "$ctl/absorver" ]; then
-        absorbed "$(field uuid "$line")" &
       else
         turn "$(field uuid "$line")" "$line" &
       fi ;;
