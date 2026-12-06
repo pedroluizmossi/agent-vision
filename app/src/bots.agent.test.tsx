@@ -239,6 +239,21 @@ test("a aba Execuções mostra a origem, o estado e o custo de cada tarefa do bo
   expect(screen.queryByRole("tab", { name: "Pedidos de PR" })).toBeNull();
 });
 
+test("a visão geral mostra os números das últimas execuções", async () => {
+  setupDaemon();
+  vi.spyOn(api, "botRuns").mockResolvedValue([
+    run,
+    { ...run, id: "t2", status: "completed", cost_usd: 0.58, parent_id: "conversa", meta: { "bot.id": "b1", "bot.source": "manual" } },
+    { ...run, id: "t3", status: "failed", cost_usd: null, meta: { "bot.id": "b1", "bot.source": "pull_opened" } },
+  ] as Task[]);
+  renderApp("/bots/b1");
+  const block = within((await screen.findByRole("heading", { name: "Números" })).closest("section")!);
+  expect(await block.findByText("Execuções")).toBeTruthy();
+  expect(block.getByText("50%")).toBeTruthy();
+  expect(block.getByText(/0,50/)).toBeTruthy();
+  expect(block.getByText("1 de uma conversa ou tarefa · 1 agendada · 1 por evento")).toBeTruthy();
+});
+
 test("vínculos: as permissões em frases e o apagar desligado num vínculo em uso", async () => {
   setupDaemon();
   const remove = vi.spyOn(api, "deleteLink").mockRejectedValue(new ApiError("vínculo em uso por: Revisor", 409, "link_in_use"));

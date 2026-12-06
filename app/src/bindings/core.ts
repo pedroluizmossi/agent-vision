@@ -428,7 +428,17 @@ pull?: PullRef,
  * A tarefa (ou conversa) que pede: a execução nasce como subtarefa dela, com a autonomia limitada pela dela,
  * conta nos limites da árvore e o resultado é entregue a ela (`Manager::bot_run`, ADR 0022 e 0034).
  */
-parent_id?: string, };
+parent_id?: string, 
+/**
+ * Com `parent_id`: o pedido leva as últimas mensagens da conversa que pede, como referência
+ * (`conversation_context`).
+ */
+context?: boolean, 
+/**
+ * Com `parent_id`: em vez de abrir outra execução, o pedido continua esta, que precisa ser uma execução deste
+ * bot pedida pela mesma tarefa e estar parada. Ela segue a mesma sessão, e o resultado volta à mãe.
+ */
+continue_id?: string, };
 
 /**
  * Um bot com o estado para a lista (`GET /api/bots/summary`).

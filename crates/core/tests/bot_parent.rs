@@ -157,3 +157,91 @@ async fn tarefa_pede_ao_bot_pelo_mcp_e_acompanha_a_execucao() {
     let err = call(&s.mgr, parent.id, "ask_bot", &json!({ "bot": "Revisor" })).await.unwrap_err();
     assert!(err.contains("em execução"), "{err}");
 }
+
+#[tokio::test]
+async fn roda_no_projeto_da_conversa_quando_o_bot_o_alcanca() {
+    use av_core::docbot::{BotLinkInput, LinkEdit, PublishWhen};
+    let s = Scene::new();
+    let conversa = s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), Some("conversa".into())).unwrap();
+    let casa_dir = tempfile::tempdir().unwrap();
+    let casa = s.mgr.add_project(casa_dir.path().to_str().unwrap(), Some("casa".into())).unwrap();
+    let input = BotInput { name: "Revisor".into(), instructions: "Revise.".into(), home_project: Some(casa.id), ..BotInput::default() };
+    let revisor = s.mgr.save_bot(None, input.clone()).unwrap();
+    let parent = s.submit("pai").await;
+
+    // Sem alcançar o projeto da conversa: a casa do bot.
+    let run = s.mgr.bot_run(revisor.id, ask("um", parent.id)).unwrap();
+    assert_eq!(run.spec.cwd, casa.path);
+
+    // Com um vínculo que chega nele: o projeto da conversa. `project_id` explícito ainda manda.
+    let link = s
+        .mgr
+        .save_link(
+            None,
+            BotLinkInput {
+                id: None,
+                name: String::new(),
+                from_project: conversa.id,
+                to_project: casa.id,
+                role: String::new(),
+                read: Vec::new(),
+                surface: Vec::new(),
+                edit: LinkEdit::Off,
+                ceiling: Autonomy::Edit,
+                publish: PublishWhen::OnSourceRelease,
+                instructions: String::new(),
+            },
+        )
+        .unwrap();
+    s.mgr.save_bot(Some(revisor.id), BotInput { link_ids: vec![link.id], ..input }).unwrap();
+    let run = s.mgr.bot_run(revisor.id, ask("dois", parent.id)).unwrap();
+    assert_eq!(run.spec.cwd, conversa.path);
+    let run = s.mgr.bot_run(revisor.id, BotRunInput { project_id: Some(casa.id), ..ask("tres", parent.id) }).unwrap();
+    assert_eq!(run.spec.cwd, casa.path);
+}
+
+#[tokio::test]
+async fn contexto_da_conversa_vai_no_pedido() {
+    let s = Scene::new();
+    let revisor = bot(&s, "Revisor", None);
+    let parent = s.submit("conversa sobre a porta 8080").await;
+    s.go("conversa");
+    s.at(parent.id, 1, TaskStatus::Completed).await;
+
+    let run = s.mgr.bot_run(revisor, BotRunInput { context: true, ..ask("revise", parent.id) }).unwrap();
+    assert!(run.spec.prompt.starts_with("revise\n\n---\n\nContexto da conversa"), "{}", run.spec.prompt);
+    assert!(run.spec.prompt.contains("**Usuário:** conversa sobre a porta 8080"), "{}", run.spec.prompt);
+    let plain = s.mgr.bot_run(revisor, ask("olhe", parent.id)).unwrap();
+    assert_eq!(plain.spec.prompt, "olhe");
+    // Sem tarefa que pede, não há conversa.
+    assert!(s.mgr.bot_run(revisor, BotRunInput { prompt: "x".into(), context: true, ..BotRunInput::default() }).is_err());
+}
+
+#[tokio::test]
+async fn continuar_manda_ao_mesmo_bot_e_o_resultado_volta() {
+    let s = Scene::new();
+    let revisor = bot(&s, "Revisor", None);
+    let outro = bot(&s, "Outro", None);
+    let parent = s.submit("conversa").await;
+    s.go("conversa");
+    s.at(parent.id, 1, TaskStatus::Completed).await;
+    let run = s.mgr.bot_run(revisor, ask("revise", parent.id)).unwrap();
+
+    // Rodando: ainda não dá para continuar.
+    s.until(run.id, |t| t.status == TaskStatus::Running).await;
+    let again = |prompt: &str| BotRunInput { continue_id: Some(run.id), ..ask(prompt, parent.id) };
+    assert!(s.mgr.bot_run(revisor, again("ajuste")).is_err());
+    s.go("revise");
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+
+    // Outro bot, ou outra mãe, não continua a execução.
+    assert!(s.mgr.bot_run(outro, BotRunInput { continue_id: Some(run.id), ..ask("ajuste", parent.id) }).is_err());
+    let other = s.submit("outra").await;
+    assert!(s.mgr.bot_run(revisor, BotRunInput { continue_id: Some(run.id), ..ask("ajuste", other.id) }).is_err());
+
+    let continued = s.mgr.bot_run(revisor, again("ajuste o teste")).unwrap();
+    assert_eq!((continued.id, continued.turns), (run.id, 2));
+    s.go("ajuste");
+    let done = s.at(parent.id, 3, TaskStatus::Completed).await;
+    assert_eq!(s.delivered(done.id), [vec![run.id], vec![run.id]]);
+}

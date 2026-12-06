@@ -40,7 +40,8 @@ import {
   useSchedules,
 } from "@/lib/daemon";
 import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@/lib/docbot";
-import { dateTime, relative } from "@/lib/format";
+import { dateTime, money, percent, relative } from "@/lib/format";
+import { RUN_ORIGINS, botStats } from "@/lib/bot-stats";
 import { targetsBot } from "@/lib/schedules";
 import { validateRootSearch } from "@/router-search";
 
@@ -216,6 +217,9 @@ function Overview({ bot }: { bot: Bot }) {
           {sentences.map((sentence, i) => <li key={`${i}:${sentence}`}>{sentence}</li>)}
         </ul>
       </Block>
+      <Block title={t("bots.overview.stats")}>
+        <BotStatsView botId={bot.id} />
+      </Block>
       <Block title={t("bots.overview.mission")}>
         {bot.instructions?.trim()
           ? <p className="text-sm whitespace-pre-wrap">{bot.instructions}</p>
@@ -277,6 +281,38 @@ function Overview({ bot }: { bot: Bot }) {
           <p className="text-muted-fg mt-2 text-xs">{t("bots.overview.home", { project: projectName(projects, bot.home_project) })}</p>
         )}
       </Block>
+    </div>
+  );
+}
+
+/** Os números das últimas execuções do bot (as que a aba Execuções também lê). */
+function BotStatsView({ botId }: { botId: string }) {
+  const { t } = useTranslation();
+  const runs = useBotRuns(botId).data;
+  if (!runs) return <p className="text-muted-fg text-sm">{t("bots.stats.loading")}</p>;
+  const stats = botStats(runs);
+  if (!stats.runs) return <p className="text-muted-fg text-sm">{t("bots.stats.none")}</p>;
+  const origins = RUN_ORIGINS.filter((origin) => stats.origins[origin] > 0);
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <dl className="grid grid-cols-3 gap-2">
+        <div className="flex flex-col">
+          <dt className="text-muted-fg text-xs">{t("bots.stats.runs")}</dt>
+          <dd className="font-medium tabular-nums">{stats.runs}</dd>
+        </div>
+        <div className="flex flex-col">
+          <dt className="text-muted-fg text-xs">{t("bots.stats.success")}</dt>
+          <dd className="font-medium tabular-nums">{stats.successRate == null ? "—" : percent(stats.successRate * 100)}</dd>
+        </div>
+        <div className="flex flex-col">
+          <dt className="text-muted-fg text-xs">{t("bots.stats.cost")}</dt>
+          <dd className="font-medium tabular-nums">{stats.averageCost == null ? "—" : money(stats.averageCost)}</dd>
+        </div>
+      </dl>
+      <p className="text-muted-fg text-xs">
+        {origins.map((origin) => t(`bots.stats.origin.${origin}`, { count: stats.origins[origin] })).join(" · ")}
+      </p>
+      <p className="text-muted-fg text-xs">{t("bots.stats.window", { count: stats.runs })}</p>
     </div>
   );
 }

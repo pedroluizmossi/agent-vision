@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowDownIcon, ArrowUpIcon, BrainIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, BrainIcon, CheckIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -111,6 +112,12 @@ export function Composer({
   // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
   const bots = useBots(!blocked).data;
   const runBot = useRunBot();
+  const mentioned = useMemo(() => (bots ? botMention(text, bots) : null), [bots, text]);
+  // Levar as últimas mensagens desta conversa no pedido ao bot (o daemon monta o texto).
+  const [botContext, setBotContext] = useState(true);
+  // "Responder" no cartão: o próximo `@bot` daquele bot continua a mesma execução em vez de abrir outra.
+  const [continuing, setContinuing] = useState<{ id: string; botId: string; name: string } | null>(null);
+  const continues = continuing != null && mentioned?.bot.id === continuing.botId;
   const mention = useFileMention(project?.id, text, setText, slash.ref, bots);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -153,8 +160,13 @@ export function Composer({
     setError(null);
     setText("");
     keys.reset();
+    const continueId = continuing?.botId === botId ? continuing.id : undefined;
     try {
-      await runBot.mutateAsync({ botId, input: { prompt, source: "manual", parent_id: task.id } });
+      await runBot.mutateAsync({
+        botId,
+        input: { prompt, source: "manual", parent_id: task.id, context: botContext, continue_id: continueId },
+      });
+      setContinuing(null);
     } catch (e) {
       setText(value);
       setError((e as Error).message);
@@ -218,7 +230,36 @@ export function Composer({
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
         <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
-        <BotRequestCards task={task} />
+        <BotRequestCards
+          task={task}
+          onReply={blocked ? undefined : (run, name) => {
+            const botId = run.meta?.["bot.id"];
+            if (!botId) return;
+            setContinuing({ id: run.id, botId, name });
+            setText(`@${name} `);
+            requestAnimationFrame(() => {
+              const el = formRef.current?.querySelector("textarea");
+              el?.focus();
+              el?.setSelectionRange(el.value.length, el.value.length);
+            });
+          }}
+        />
+        {mentioned && !blocked && (
+          <div className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span>{t(continues ? "bots.mention.continues" : "bots.mention.asks", { bot: mentioned.bot.name })}</span>
+            {continues && (
+              <Button className="h-auto border-transparent bg-transparent px-1 py-0 text-xs underline shadow-none" onClick={() => setContinuing(null)}>
+                {t("bots.mention.newRequest")}
+              </Button>
+            )}
+            <label className="inline-flex items-center gap-1.5">
+              <Checkbox checked={botContext} onCheckedChange={(on) => setBotContext(on === true)}>
+                <CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator>
+              </Checkbox>
+              {t("bots.mention.context")}
+            </label>
+          </div>
+        )}
         {status && <TurnStatusLine status={status} question={permission?.tool === QUESTION_TOOL} />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>

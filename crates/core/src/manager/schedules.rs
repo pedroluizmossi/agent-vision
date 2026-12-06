@@ -408,6 +408,8 @@ impl Manager {
                     client_ref,
                     pull: None,
                     parent_id: None,
+                    context: false,
+                    continue_id: None,
                 },
             ),
             ScheduleTarget::Task { project_id, preset_id, prompt } => {

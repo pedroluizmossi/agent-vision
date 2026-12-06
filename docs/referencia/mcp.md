@@ -206,5 +206,5 @@ Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os
 |---|---|---|---|
 | `bot` | string | sim | Nome do bot, como `list_bots` mostra (ou o começo do id). |
 | `prompt` | string | não | O pedido completo. Vazio: o bot cumpre a missão dele, sem pedido. |
-| `project` | string | não | Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos dele. Padrão: o projeto da casa do bot. |
+| `project` | string | não | Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos dele. Padrão: o seu projeto, se o bot o alcança; senão, o projeto da casa do bot. |
 

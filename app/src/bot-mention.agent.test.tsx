@@ -120,7 +120,7 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
     ],
   });
   expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", { prompt: "revise o diff", source: "manual", parent_id: base.id }));
+  await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", { prompt: "revise o diff", source: "manual", parent_id: base.id, context: true }));
   expect(sent).not.toHaveBeenCalled();
   await waitFor(() => expect(field().value).toBe(""));
 });
@@ -132,4 +132,35 @@ test("o cartão mostra o pedido ao bot com o andamento e o link da tarefa", asyn
   expect(within(cards).getByText("Pedido ao Revisor")).toBeTruthy();
   expect(within(cards).getByText(/revise o diff/)).toBeTruthy();
   expect(within(cards).getByRole("link", { name: "Abrir tarefa" }).getAttribute("href")).toContain(run.id);
+});
+
+test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma execução", async () => {
+  const done: Task = { ...run, id: "88888888-2222-3333-4444-555555555555", status: "completed", summary: "Achei dois problemas no diff.", session_id: "s2", created_at: "2026-11-23T00:00:00Z" };
+  vi.spyOn(api, "taskTree").mockResolvedValue([base, done, run]);
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue(undefined as never);
+  const runBot = vi.spyOn(api, "runBot").mockResolvedValue(done);
+  renderTask();
+  const cards = await screen.findByRole("list", { name: "Pedidos a bots nesta conversa" });
+  const [first, second] = within(cards).getAllByRole("listitem");
+  expect(within(first).getByText("Achei dois problemas no diff.")).toBeTruthy();
+
+  fireEvent.click(within(second).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(run.id));
+
+  fireEvent.click(within(first).getByRole("button", { name: "Responder ao bot" }));
+  await waitFor(() => expect(field().value).toBe("@Revisor "));
+  expect(await screen.findByText("Continua o pedido anterior ao Revisor, na mesma sessão.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Levar o contexto da conversa" }));
+  const result = await agent.act({
+    steps: [
+      { ref: "Continuar a conversa", action: "setValue", args: ["@Revisor corrija o primeiro"] },
+      { ref: "Enviar ao agent", action: "press" },
+    ],
+  });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() =>
+    expect(runBot).toHaveBeenCalledWith("b1", {
+      prompt: "corrija o primeiro", source: "manual", parent_id: base.id, context: false, continue_id: done.id,
+    }),
+  );
 });

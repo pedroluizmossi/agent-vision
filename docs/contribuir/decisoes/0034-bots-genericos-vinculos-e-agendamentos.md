@@ -111,7 +111,9 @@ Sem avatar, o app sorteia uma arte pelo nome, sempre a mesma.
   mãe só leitura deixa a execução só leitura), e o pedido conta nos limites da árvore (`AV_MAX_DEPTH`,
   `AV_MAX_TREE_TASKS`, custo máximo), mas não no teto por hora, que continua só dos eventos. Por ser subtarefa e
   execução de bot, ela nunca dispara `task_failed`. Antes disso as tarefas não recebiam `list_bots`/`ask_bot`, porque
-  a execução não herdava o teto de quem pedia.
+  a execução não herdava o teto de quem pedia. Sem projeto escolhido, ela roda no projeto da mãe quando o bot o
+  alcança; o pedido pode levar as últimas mensagens da mãe (`context`) e continuar uma execução anterior do mesmo bot
+  pedida pela mesma mãe (`continue_id`), na mesma sessão.
 - `repeat_daily` das tarefas continua valendo; agendamentos novos usam a tela de Agendamentos.
 - A imagem enviada como avatar não vai no bundle de configuração: ao importar sem o arquivo, o preset fica
   sem avatar e o app usa a arte sorteada.

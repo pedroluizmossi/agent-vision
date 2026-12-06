@@ -199,7 +199,7 @@ pub const BOT_TOOLS: &[Tool] = &[
                 ParamKind::Text,
                 false,
                 "Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos \
-                 dele. Padrão: o projeto da casa do bot.",
+                 dele. Padrão: o seu projeto, se o bot o alcança; senão, o projeto da casa do bot.",
             ),
         ],
     },
@@ -343,6 +343,9 @@ fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
         ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda só \
             leitura dentro da worktree e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
             conferir."
+            .into(),
+        ("ask_bot", "project") => "Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto \
+            dos vínculos dele. Padrão: o projeto da casa do bot."
             .into(),
         ("wait", "ids") => "Tarefas a esperar. Vazio: todas as desta sessão.".into(),
         ("wait", "timeout_seconds") => format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS})."),

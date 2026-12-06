@@ -230,6 +230,8 @@ impl Manager {
             client_ref: None,
             pull: None,
             parent_id: None,
+            context: false,
+            continue_id: None,
         };
         // Da contagem até a marca da sessão: chamadas em paralelo não furam o limite.
         let _claim = self.inner.claims.lock(caller.origin.project);
