@@ -705,6 +705,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 criteria: Vec::new(),
                 timeout_secs: timeout,
                 chat: false,
+                chat_kind: Default::default(),
                 code_index: false,
                 ai_memory: false,
                 mcp_servers: Vec::new(),

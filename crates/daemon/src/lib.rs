@@ -23,6 +23,7 @@ pub(crate) mod sandbox;
 pub(crate) mod scopes;
 mod service;
 mod service_assist;
+mod service_tools;
 mod stdio_mcp;
 mod terminal;
 pub mod token;
@@ -259,6 +260,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let services = services_for(&manager, &config);
     let (app, plugin_hosts, api_stop, connections, state) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
+    let follow_tasks = services.follow_tasks();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
     let work_watch = work_watch::spawn(state.clone());
@@ -280,6 +283,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         }
         work_sync.abort();
         let _ = work_sync.await;
+        follow_tasks.abort();
+        let _ = follow_tasks.await;
         if let Some(work_watch) = work_watch {
             work_watch.abort();
             let _ = work_watch.await;
@@ -3216,7 +3221,7 @@ esac"#
         assert!(log["name"].as_str().unwrap().ends_with("-build.log"), "{log}");
         let (status, _, _) = call_bytes(&app, &uri, "text/plain", b"\x00\xff", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, body, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG", TEST_TOKEN).await;
+        let (status, body, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG\r\n\x1a\n", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::CREATED);
         let attachment: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let name = attachment["name"].as_str().unwrap().to_owned();
@@ -3232,7 +3237,7 @@ esac"#
             let kind = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
             (resp.status(), axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap(), kind)
         };
-        assert_eq!((status, &bytes[..], kind.as_deref()), (StatusCode::OK, &b"\x89PNG"[..], Some("image/png")));
+        assert_eq!((status, &bytes[..], kind.as_deref()), (StatusCode::OK, &b"\x89PNG\r\n\x1a\n"[..], Some("image/png")));
         let (status, _) = call(&app, Method::GET, &format!("{uri}/..%2F..%2Fetc%2Fpasswd"), None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
@@ -3245,13 +3250,25 @@ esac"#
 
         // Token com escopo de tarefas não guarda anexo (grava arquivo no daemon), mas mexe na fila.
         let (_, token) = scoped_token(&app, &["tasks:write"]).await;
-        let (status, _, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG", &token).await;
+        let (status, _, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG\r\n\x1a\n", &token).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _) = call_with(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, Uuid::new_v4()), None, Some(&token)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        let item = Uuid::new_v4();
+        let (status, _) = call_with(&app, Method::POST, &format!("/api/tasks/{}/queue/{item}/send", task.id), None, Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = call_with(&app, Method::POST, &format!("/api/tasks/{}/queue/{item}/move", task.id), Some(json!({ "to": 0 })), Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Imagem de fora só se o agent a citou numa resposta, e só com o token mestre.
+        let remote = format!("/api/tasks/{}/remote-image?url=https%3A%2F%2Fexemplo.com%2Fa.png", task.id);
+        let (status, body) = call(&app, Method::GET, &remote, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, _) = call_with(&app, Method::GET, &remote, None, Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
 
         // Imagem antes da tarefa: guardada à parte e citada no envio; só o mestre anexa.
-        let (status, body, _) = call_bytes(&app, "/api/attachments", "image/png", b"\x89PNG", TEST_TOKEN).await;
+        let (status, body, _) = call_bytes(&app, "/api/attachments", "image/png", b"\x89PNG\r\n\x1a\n", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::CREATED);
         let pending: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let new_task = json!({ "agent": "claude_code", "prompt": "veja", "cwd": dir.path(), "attachments": [pending["name"]] });

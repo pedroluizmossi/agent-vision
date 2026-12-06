@@ -52,6 +52,7 @@ import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, ty
 import { upsertLimits } from "@/lib/limits";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META, isProjectConversation } from "@/lib/project-conversation";
+import { isUserChat, USER_CHATS } from "@/lib/chats";
 import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
 import type { CacheTtl } from "@/api";
 
@@ -115,6 +116,8 @@ export const keys = {
   boardSubtasks: ["board-subtasks"] as const,
   /** Conversas do projeto com o coordenador (`lib/project-conversation.ts`). */
   conversations: (projectId: string) => ["project-conversations", projectId] as const,
+  /** Chats do usuário abertos na pasta de um projeto (`lib/chats.ts`). */
+  projectChats: (projectId: string) => ["project-chats", projectId] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -516,11 +519,14 @@ export function usePrefetchModels() {
 
 function upsertTask(qc: QueryClient, task: Task) {
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
-  // Chats do painel ficam fora da lista (o daemon também os tira da lista e das contagens).
+  // Chats ficam fora da lista (o daemon também os tira da lista e das contagens); só os do usuário vão às listas
+  // de conversas.
   if (task.chat || before?.chat) {
+    const mine = isUserChat(task);
     qc.setQueryData<Task[]>(keys.chats, (old) =>
-      old && (task.chat ? [task, ...old.filter((t) => t.id !== task.id)] : old.filter((t) => t.id !== task.id)),
+      old && (mine ? [task, ...old.filter((t) => t.id !== task.id)] : old.filter((t) => t.id !== task.id)),
     );
+    syncProjectChats(qc, task, mine);
   }
   qc.setQueryData<TaskPages>(keys.tasks, (old) => {
     if (!old) return old;
@@ -604,6 +610,18 @@ function syncConversations(qc: QueryClient, task: Task) {
   }
 }
 
+/**
+ * As conversas de cada projeto: a que já está numa lista é trocada ou sai dela; uma conversa nova faz a lista
+ * ser relida, porque só o daemon sabe de qual projeto ela é (projetos aninhados ficam de fora do de cima).
+ */
+function syncProjectChats(qc: QueryClient, task: Task, mine: boolean) {
+  for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["project-chats"] })) {
+    if (tasks?.some((t) => t.id === task.id)) {
+      qc.setQueryData<Task[]>(key, mine ? tasks.map((t) => (t.id === task.id ? task : t)) : tasks.filter((t) => t.id !== task.id));
+    } else if (mine) void qc.invalidateQueries({ queryKey: key, exact: true });
+  }
+}
+
 function removeTask(qc: QueryClient, id: string) {
   qc.setQueryData<TaskPages>(keys.tasks, (old) =>
     old && {
@@ -618,6 +636,9 @@ function removeTask(qc: QueryClient, id: string) {
     if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
   }
   for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["project-conversations"] })) {
+    if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
+  }
+  for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["project-chats"] })) {
     if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
   }
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
@@ -1130,9 +1151,20 @@ export function useProjectConversations(projectId: string) {
   });
 }
 
-/** Chats do painel inferior, dos mais recentes. */
+/** Os chats do usuário (`lib/chats.ts`), dos mais recentes, de todos os projetos. */
 export function useChats(enabled = true) {
-  return useQuery({ queryKey: keys.chats, queryFn: () => api.tasks(30, undefined, { chat: true }), enabled });
+  return useQuery({ queryKey: keys.chats, queryFn: () => api.tasks(30, undefined, { ...USER_CHATS }), enabled });
+}
+
+/** Quantos chats a lista de um projeto traz de uma vez. */
+const PROJECT_CHATS = 100;
+
+/** Os chats do usuário na pasta de um projeto, filtrados pelo daemon. */
+export function useProjectChats(projectId: string) {
+  return useQuery({
+    queryKey: keys.projectChats(projectId),
+    queryFn: () => api.tasks(PROJECT_CHATS, undefined, { ...USER_CHATS, project: projectId }),
+  });
 }
 
 export function usePromoteChat() {
@@ -1172,6 +1204,16 @@ export function useUnqueueMessage() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, item }: { id: string; item: string }) => api.unqueueMessage(id, item),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+/** "Enviar agora" e mudar a ordem das mensagens da fila (`to` presente). */
+export function useQueueAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item, to }: { id: string; item: string; to?: number }) =>
+      to === undefined ? api.sendQueuedNow(id, item) : api.moveQueued(id, item, to),
     onSuccess: (task) => upsertTask(qc, task),
   });
 }

@@ -103,7 +103,7 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         args.extend(["--resume".into(), session.clone()]);
     }
     // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
-    let settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
+    let settings = if live { session::settings(turn.code_mode, &[]) } else { code_mode_settings(turn.code_mode) };
     args.extend(["--settings".into(), settings]);
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
@@ -127,6 +127,20 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         Autonomy::Ask if live => args.extend(["--permission-mode", "default", session::PROMPT_TOOL_FLAG, "stdio"].map(String::from)),
         Autonomy::Ask => args.extend(["--permission-mode".into(), "default".into()]),
         Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
+    }
+    // Perguntas (ADR 0030): na sessão viva de uma tarefa com alguém para responder, o `AskUserQuestion` só existe
+    // com os pedidos indo ao host; o `Actor` deixa a pergunta aberta e nega o resto fora do `ask`, como a CLI faria.
+    // O `dontAsk` (só leitura com MCP ou Code Mode) não pergunta nada.
+    let prompts = args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
+    if live && !prompts && answerable(spec, turn) && !args.iter().any(|a| a == "dontAsk") {
+        args.extend([session::PROMPT_TOOL_FLAG, "stdio"].map(String::from));
+    }
+    // Subir, reiniciar e parar um serviço pedem aprovação numa tarefa `ask` (ADR 0032). A regra vai sempre que os
+    // pedidos chegam ao host, também fora do `ask`: o modo muda por controle sem reabrir, e quem aprova é o `Actor`.
+    if live && turn.orchestration.is_some() && args.iter().any(|a| a == session::PROMPT_TOOL_FLAG)
+        && let Some(at) = args.iter().position(|a| a == "--settings")
+    {
+        args[at + 1] = session::settings(turn.code_mode, &session::service_ask_rules());
     }
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["--model".into(), model.to_string()]);
@@ -155,6 +169,9 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     if live {
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
     }
+    if super::claude_plan_tools() {
+        env.push((PLAN_TOOLS_ENV.to_owned(), "1".to_owned()));
+    }
     Invocation {
         program,
         args,
@@ -162,6 +179,15 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         stdin: if live { String::new() } else { turn.prompt_with_paths(false) },
         env,
     }
+}
+
+/// Liga o `TaskCreate` e o `TaskUpdate` do Claude Code, que a CLI só oferece por padrão a modelos antigos.
+pub const PLAN_TOOLS_ENV: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+
+/// Alguém pode responder às perguntas do agent: tarefa do usuário, sem pai, que não é revisão nem agendada ou
+/// repetida (as mesmas que podem ter `ask`, ADR 0028).
+fn answerable(spec: &TaskSpec, turn: &Turn) -> bool {
+    !turn.subtask && spec.review_of.is_none() && spec.start_at.is_none() && !spec.repeat_daily
 }
 
 /// Prazo de uma chamada de ferramenta do MCP da tarefa, igual ao do Codex (`tool_timeout_sec=600`).
@@ -185,6 +211,9 @@ fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, St
 }
 
 
+/// Quantos comandos de barra o `SessionStarted` guarda: a lista vai ao log a cada turno.
+const MAX_COMMANDS: usize = 300;
+
 /// `None` quando a linha não é de um tipo que o parser lê.
 fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
@@ -199,6 +228,16 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 out.push(EventKind::SessionStarted {
                     session_id: id.to_string(),
                     model: v["model"].as_str().map(String::from),
+                    // `terminal_slash_commands` só valem na TUI; os com `__` são internos da CLI.
+                    commands: v["slash_commands"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .filter(|c| !c.is_empty() && !c.starts_with("__"))
+                        .take(MAX_COMMANDS)
+                        .map(String::from)
+                        .collect(),
                 });
             }
         }
@@ -225,7 +264,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("user") => {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_result" {
-                    out.push(tool_result(str_field(&block["tool_use_id"]), &content_to_string(&block["content"]),
+                    out.push(tool_result_of(str_field(&block["tool_use_id"]), &block["content"],
                         block["is_error"].as_bool().unwrap_or(false), parent.clone()));
                 }
             }

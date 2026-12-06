@@ -107,6 +107,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
         effort,
         cwd: project.path,
         chat: true,
+        chat_kind: "planning",
         autonomy: "read_only",
         isolated: false,
         delegates_to: [],

@@ -30,6 +30,7 @@ export const layoutStorage: ResizableStorage = {
 
 export const HOME_BLOCKS = [
   "stats",
+  "chat",
   "quickDelegate",
   "active",
   "attention",
@@ -56,7 +57,7 @@ export interface HomeLayout {
 export const DEFAULT_HOME_LAYOUT: HomeLayout = {
   zones: {
     top: ["stats"],
-    main: ["quickDelegate", "active", "attention", "plannedWork", "recent"],
+    main: ["chat", "quickDelegate", "active", "attention", "plannedWork", "recent"],
     side: ["projects", "repoStatus", "limits", "commsPending", "agentStats", "agents"],
   },
   hidden: [],
@@ -95,4 +96,14 @@ export function useHomeLayout() {
 /** Detalhes da tarefa (diretório, modelo, custo, subtarefas) abertos ou recolhidos. */
 export function useTaskDetailsOpen() {
   return usePersistentState(`${PREFIX}taskDetails`, true);
+}
+
+/** Detalhes da conversa (ambiente, contexto, alterações) abertos ou recolhidos na tela de chat. */
+export function useChatDetailsOpen() {
+  return usePersistentState(`${PREFIX}chatDetails`, true);
+}
+
+/** Detalhes da sessão local (ambiente, uso, alterações, servidores) abertos ou recolhidos. */
+export function useSessionDetailsOpen() {
+  return usePersistentState(`${PREFIX}sessionDetails`, true);
 }

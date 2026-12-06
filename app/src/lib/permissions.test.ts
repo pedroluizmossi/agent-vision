@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PREVIEW_LINES, decisionKey, offeredSuggestions, permissionPreview, ruleText, suggestionLabel } from "@/lib/permissions";
+import { PREVIEW_LINES, decisionKey, languageOf, offeredSuggestions, permissionPreview, ruleText, suggestionLabel } from "@/lib/permissions";
 
 describe("permissionPreview", () => {
   test("Bash mostra o comando e a descrição", () => {
@@ -16,9 +16,24 @@ describe("permissionPreview", () => {
 
   test("Edit e MultiEdit viram as linhas trocadas", () => {
     expect(permissionPreview("Edit", { file_path: "/p/a.ts", old_string: "a", new_string: "b" }))
-      .toEqual({ kind: "edit", path: "/p/a.ts", diff: "-a\n+b", edits: 1, cut: false });
+      .toEqual({ kind: "edit", path: "/p/a.ts", diff: "-a\n+b", edits: 1, added: 1, removed: 1, cut: false });
     expect(permissionPreview("MultiEdit", { file_path: "/p/a.ts", edits: [{ old_string: "a", new_string: "b" }, { old_string: "", new_string: "c" }] }))
-      .toMatchObject({ kind: "edit", diff: "-a\n+b\n…\n+c", edits: 2 });
+      .toMatchObject({ kind: "edit", diff: "-a\n+b\n…\n+c", edits: 2, added: 2, removed: 1 });
+  });
+
+  test("as edições do Oh My Pi e a lista do Codex também viram prévia", () => {
+    expect(permissionPreview("edit", { path: "/p/a.ts", oldText: "x", newText: "y" }))
+      .toMatchObject({ kind: "edit", path: "/p/a.ts", diff: "-x\n+y" });
+    expect(permissionPreview("write", { path: "/p/b.ts", content: "z" })).toMatchObject({ kind: "write", path: "/p/b.ts" });
+    expect(permissionPreview("file_change", [{ path: "/p/a.ts", kind: "update" }, { path: "/p/c.ts", kind: "add" }, { nada: 1 }]))
+      .toEqual({ kind: "files", files: [{ path: "/p/a.ts", change: "update" }, { path: "/p/c.ts", change: "add" }] });
+  });
+
+  test("o limite de linhas vale para a conversa também", () => {
+    const content = Array.from({ length: 50 }, (_, i) => `l${i}`).join("\n");
+    expect(permissionPreview("Write", { file_path: "/p/a.ts", content }, 400)).toMatchObject({ cut: false, lines: 50 });
+    expect(languageOf("/p/a.rs")).toBe("rust");
+    expect(languageOf("/p/LEIAME")).toBe("text");
   });
 
   test("o resto vai como JSON, com o resumo só quando acha um campo conhecido", () => {

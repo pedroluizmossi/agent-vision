@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -59,9 +59,9 @@ import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
-import { modelBrand, type Brand } from "@/lib/brands";
+import { modelBrand } from "@/lib/brands";
 import { TaskDuration, TreeDuration } from "./LiveTime";
-import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
+import { AgentChip, StatusBadge } from "./StatusBadge";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
@@ -75,6 +75,8 @@ import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { TaskModelUsage } from "./TaskModelUsage";
+import { Meta } from "./DetailMeta";
+import { descendants } from "@/lib/task-tree";
 import { PinButton, TaskNotes } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskTools } from "./TaskTools";
@@ -88,6 +90,9 @@ import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
 import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
+import { BranchMeta, ChangesSection, ContextMeter, useFolderGit } from "./DetailSections";
+import { ChatServers } from "./ChatServers";
+import { ChatBackground } from "./ChatBackground";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -140,6 +145,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
   const worktree = task.worktree ?? null;
   const plugin = pluginOrigin(task.meta);
+  const { project, git } = useFolderGit(task.cwd, worktree);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const treeQuery = useTaskTree(task);
@@ -456,13 +462,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <Meta label={t("task.directory")} value={task.cwd} mono wide />
               {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
               <TaskSource key={task.id} task={task} />
-              {worktree && (
+              {worktree ? (
                 <Meta
                   label={t("task.worktree")}
                   value={t(`task.worktree.${worktree.state}`, { branch: worktree.branch })}
                   wide
                 />
-              )}
+              ) : <BranchMeta worktree={null} git={git} />}
+              {task.account && <Meta label={t("chat.account")} value={task.account} wide />}
               <Meta
                 label={t("task.model")}
                 value={modelName
@@ -518,6 +525,10 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               )}
             </dl>
 
+            {task.context && <ContextMeter context={task.context} />}
+            <ChangesSection messages={chat.messages} git={git} />
+            {project && <ChatServers projectId={project.id} taskId={task.id} />}
+            <ChatBackground task={task} />
             <TaskTree task={task} tasks={tree} />
             <TaskLabels task={task} />
             <TaskCriteria task={task} />
@@ -627,11 +638,6 @@ function ChatBadge({ task }: { task: Task }) {
   );
 }
 
-/** Tudo o que foi delegado abaixo de `id`, em qualquer nível. */
-function descendants(tree: Task[], id: string): Task[] {
-  const direct = tree.filter((task) => task.parent_id === id);
-  return direct.flatMap((task) => [task, ...descendants(tree, task.id)]);
-}
 
 const newDeleteController = () => createAlertDialogController();
 
@@ -667,26 +673,3 @@ function DeleteTaskDialog({ task, subtasks, controller }: {
   );
 }
 
-function Meta({
-  label,
-  value,
-  mono,
-  wide,
-  brand,
-}: {
-  label: string;
-  value: ReactNode;
-  mono?: boolean;
-  wide?: boolean;
-  brand?: Brand;
-}) {
-  return (
-    <div className={cx("min-w-0", wide && "col-span-2 sm:max-w-md")}>
-      <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className={cx("mt-0.5 truncate tabular-nums", mono && "font-mono text-xs leading-5")} title={typeof value === "string" ? value : undefined}>
-        {brand && <BrandDot brand={brand} className="mr-1.5 align-middle" />}
-        {value}
-      </dd>
-    </div>
-  );
-}

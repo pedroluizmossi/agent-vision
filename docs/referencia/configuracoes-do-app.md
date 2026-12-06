@@ -45,12 +45,15 @@ projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
-| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio e no Vidro 3D, e a sombra leve nos outros |
 | **Fonte dos títulos** | Do tema, Geist, Geist Mono, Jersey 10, Barlow Semi Condensed, Overpass | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
 | **Fonte dos números** | as mesmas, mais 7 segmentos | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
+| **Fonte da interface** | Geist, Inter, Roboto, IBM Plex Sans, Atkinson Hyperlegible, Do sistema, Instalada | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
+| **Fonte do texto** | Igual à interface, Source Serif 4, Newsreader, Literata, Roboto, Atkinson Hyperlegible, Instalada | Igual à interface | texto de leitura: respostas do agent, Markdown, notas e descrição dos work items. O código dentro do texto continua na fonte do código |
+| **Fonte do código** | Geist Mono, JetBrains Mono, IBM Plex Mono, Do sistema, Instalada | Geist Mono | blocos de código, diffs, editor e terminal |
 | **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
@@ -105,6 +108,7 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Autonomia padrão** | Somente leitura, Pode editar, Total | Pode editar | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais); **Total** mostra o aviso de que o agent roda sem sandbox nem aprovações ([Autonomia](autonomia.md)) |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
 | **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
+| **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 | **Atividade por cartão no Ao vivo** | 12, 24, 40 linhas | 24 | quantas linhas recentes cada cartão do [mural](../guias/app/ao-vivo.md#cartões) mostra; em foco, mais |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo e as que encerraram por hook na mesma janela. Sessões em execução ou aguardando prompt seguem a validade do [hook de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) |
 | **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use av_core::{
-    AgentKind, Autonomy, BusMessage, EventKind, Manager, ProjectScope, Store, TaskFilter, TaskSpec,
+    AgentKind, Autonomy, BusMessage, ChatKind, EventKind, Manager, ProjectScope, Store, TaskFilter, TaskSpec,
     TaskStatus,
 };
 use uuid::Uuid;
@@ -51,6 +51,7 @@ fn spec() -> TaskSpec {
         criteria: Vec::new(),
         timeout_secs: None,
         chat: false,
+        chat_kind: Default::default(),
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),
@@ -3457,6 +3458,37 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"fim"}'"#,
 }
 
 #[tokio::test]
+async fn subtarefa_de_chat_herda_a_marca_e_vira_tarefa_com_ele() {
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let cwd = root.path().to_str().unwrap().to_owned();
+    let chat = mgr.submit(TaskSpec { chat: true, chat_kind: ChatKind::Help, cwd: cwd.clone(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(chat.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+    let child = mgr.delegate(chat.id, av_core::Delegation { isolated: Some(false), ..delegation("ajude") }).unwrap();
+    assert!(child.spec.chat && child.spec.chat_kind == ChatKind::Help, "a filha fica fora do quadro como o pai");
+    let normal = mgr.submit(TaskSpec { cwd, ..spec() }).unwrap();
+    let ids = |filter: TaskFilter| {
+        let mut ids = mgr.list_tasks(50, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();
+        ids.sort();
+        ids
+    };
+    let sorted = |mut v: Vec<Uuid>| { v.sort(); v };
+    assert_eq!(ids(TaskFilter { chat: Some(false), ..all() }), vec![normal.id]);
+    // A origem separa as conversas do usuário das da ajuda.
+    assert_eq!(ids(TaskFilter { chat: Some(true), chat_kind: Some(ChatKind::Help), roots: Some(true), ..all() }), vec![chat.id]);
+    assert!(ids(TaskFilter { chat: Some(true), chat_kind: Some(ChatKind::Panel), ..all() }).is_empty());
+
+    std::fs::write(root.path().join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    mgr.promote_chat(chat.id).unwrap();
+    assert!(!mgr.get_task(child.id).unwrap().spec.chat, "virar tarefa leva as subtarefas junto");
+    assert_eq!(ids(TaskFilter { chat: Some(false), ..all() }), sorted(vec![chat.id, child.id, normal.id]));
+}
+
+#[tokio::test]
 async fn chat_do_painel_fica_fora_do_filtro_comum_ate_virar_tarefa() {
     let mgr = manager(fake_claude(
         r#"read prompt
@@ -4413,7 +4445,9 @@ async fn mensagem_com_anexo_autonomia_e_modelo() {
     // Binário que não é imagem nem PDF fica de fora; o nome do cliente vira parte do nome guardado.
     assert!(mgr.save_attachment(task.id, Some("app.zip"), "application/zip", b"PK\x03\x04\x00").is_err());
     assert!(mgr.save_attachment(task.id, Some("falso.pdf"), "application/pdf", b"nao e pdf").is_err());
-    let png = mgr.save_attachment(task.id, Some("../../tela.png"), "image/png", b"\x89PNG").unwrap();
+    // Imagem confere pela assinatura: a extensão sozinha não basta.
+    assert!(mgr.save_attachment(task.id, Some("tela.png"), "image/png", b"<svg onload=alert(1)>").is_err());
+    let png = mgr.save_attachment(task.id, Some("../../tela.png"), "image/png", b"\x89PNG\r\n\x1a\n").unwrap();
     assert!(png.path.starts_with(&dir.path().display().to_string()) && png.name.ends_with("-tela.png"));
     let log = mgr.save_attachment(task.id, Some("erro do build.log"), "", b"falhou").unwrap();
     assert!(log.name.ends_with("-erro-do-build.log") && log.mime.starts_with("text/plain"));
@@ -4464,7 +4498,7 @@ async fn imagem_na_primeira_mensagem_passa_para_a_pasta_da_tarefa() {
     let mgr = manager(eco_lento("0"));
     let dir = tempfile::tempdir().unwrap();
     mgr.set_attachments_dir(dir.path().to_path_buf());
-    let png = mgr.save_pending_attachment(Some("tela.png"), "image/png", b"\x89PNG").unwrap();
+    let png = mgr.save_pending_attachment(Some("tela.png"), "image/png", b"\x89PNG\r\n\x1a\n").unwrap();
     assert!(std::path::Path::new(&png.path).components().any(|c| c.as_os_str() == "pending"), "{}", png.path);
 
     // Nome que não existe (ou fora da regra) recusa o envio inteiro.
@@ -4769,4 +4803,43 @@ echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_i
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
     assert_eq!(done.usage_by_model.iter().map(|u| u.tokens.input).sum::<u64>(), 150);
+}
+
+#[tokio::test]
+async fn imagem_de_ferramenta_vai_para_a_pasta_de_anexos_e_o_banco_guarda_so_o_nome() {
+    // Um PNG de 1×1 de verdade e um "PNG" que não é imagem: só o primeiro fica.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let fake = "PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+"; // <svg onload=alert(1)>
+    let bin = fake_claude(&format!(
+        r#"read prompt
+echo '{{"type":"system","subtype":"init","session_id":"sess-img"}}'
+echo '{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"Read","input":{{"file_path":"tela.png"}}}}]}}}}'
+echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":[{{"type":"image","source":{{"type":"base64","media_type":"image/png","data":"{png}"}}}},{{"type":"image","source":{{"type":"base64","media_type":"image/png","data":"{fake}"}}}},{{"type":"image","source":{{"type":"base64","media_type":"image/jpeg","data":"{png}"}}}}]}}]}}}}'
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"vi"}}'"#
+    ));
+    let mgr = manager(bin);
+    let dir = tempfile::tempdir().unwrap();
+    mgr.set_attachments_dir(dir.path().to_path_buf());
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let events = mgr.events(task.id, None).unwrap();
+    let images = events
+        .iter()
+        .find_map(|e| match &e.kind {
+            EventKind::ToolResult { images, .. } => Some(images.clone()),
+            _ => None,
+        })
+        .expect("tool_result gravado");
+    // A mesma imagem duas vezes vira um arquivo só, com o tipo dos bytes (não o `image/jpeg` que a ferramenta disse).
+    assert_eq!(images.len(), 2, "{images:?}");
+    assert!(images.iter().all(|i| i.mime == "image/png" && i.data.is_none() && i.name.ends_with("-ferramenta.png")));
+    assert_eq!(images[0].name, images[1].name);
+    let (path, mime) = mgr.attachment_file(task.id, &images[0].name).unwrap();
+    assert_eq!(mime, "image/png");
+    assert!(std::fs::read(path).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+    // Nem o base64 nem o falso ficam no log.
+    let log = serde_json::to_string(&events).unwrap();
+    assert!(!log.contains(png) && !log.contains(fake));
+    assert_eq!(std::fs::read_dir(mgr.attachments_dir(task.id)).unwrap().count(), 1);
 }

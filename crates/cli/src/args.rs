@@ -485,6 +485,7 @@ mod tests {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            chat_kind: Default::default(),
             code_index: false,
             ai_memory: false,
             mcp_servers: Vec::new(),

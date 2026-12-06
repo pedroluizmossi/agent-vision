@@ -8,9 +8,12 @@ import { ApiError, type PermissionAnswer } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { count, timeOfDay } from "@/lib/format";
-import { decisionKey, offeredSuggestions, permissionPreview, suggestionLabel, type PermissionPreview } from "@/lib/permissions";
+import { decisionKey, languageOf, offeredSuggestions, permissionPreview, suggestionLabel, type PermissionPreview } from "@/lib/permissions";
+import { FileList } from "./EditPreview";
+import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 import type { PermissionEntry } from "@/lib/transcript";
 import { CodeBlock } from "./Content";
+import { QuestionAnswers, QuestionCard } from "./QuestionCard";
 
 /** Até onde o motivo de uma negação vai ao agent; o daemon recusa mais que isso. */
 const MESSAGE_MAX = 2000;
@@ -46,7 +49,7 @@ function PermissionWaiting({ entry, children }: { entry: PermissionEntry; childr
     <div className="flex flex-col gap-1">
       <p className="text-waiting flex min-w-0 items-center gap-2 text-xs font-medium">
         <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
-        {t("permission.waitingBelow", { tool: entry.tool })}
+        {entry.tool === QUESTION_TOOL ? t("question.waitingBelow") : t("permission.waitingBelow", { tool: entry.tool })}
       </p>
       {children}
     </div>
@@ -57,6 +60,7 @@ function PermissionWaiting({ entry, children }: { entry: PermissionEntry; childr
 function PermissionOutcome({ entry, attached }: { entry: PermissionEntry; attached: boolean }) {
   const { t } = useTranslation();
   const decision = entry.decision;
+  if (entry.tool === QUESTION_TOOL) return <QuestionOutcome entry={entry} />;
   const Icon = !decision ? ShieldOffIcon : decision.allow ? ShieldCheckIcon : decision.by === "user" ? ShieldXIcon : ShieldOffIcon;
   const freed = decision?.suggestion != null ? entry.suggestions[decision.suggestion] : undefined;
   const freedLabel = freed ? suggestionLabel(freed) : null;
@@ -82,6 +86,26 @@ function PermissionOutcome({ entry, attached }: { entry: PermissionEntry; attach
   );
 }
 
+/** O fim das perguntas: as respostas, ou por que ficaram sem resposta. */
+function QuestionOutcome({ entry }: { entry: PermissionEntry }) {
+  const { t } = useTranslation();
+  const decision = entry.decision;
+  const key = !decision ? "question.unanswered" : decision.allow ? "question.decision.answered" : `question.decision.${decision.by === "user" ? "skipped" : decision.by}`;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+        <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="text-fg/80 font-medium">{t(key)}</span>
+        {decision && <time dateTime={decision.ts} className="tabular-nums opacity-80">{timeOfDay(decision.ts)}</time>}
+      </p>
+      {decision?.answers && <QuestionAnswers answers={decision.answers} />}
+      {decision?.message && (
+        <p className="text-muted-fg border-line ms-1.5 border-s-2 ps-3 text-xs whitespace-pre-wrap">{decision.message}</p>
+      )}
+    </div>
+  );
+}
+
 function previewSummary(preview: PermissionPreview): string {
   switch (preview.kind) {
     case "command":
@@ -89,6 +113,8 @@ function previewSummary(preview: PermissionPreview): string {
     case "write":
     case "edit":
       return preview.path;
+    case "files":
+      return preview.files.map((f) => f.path).join(", ");
     case "other":
       return preview.summary;
   }
@@ -104,6 +130,12 @@ export function PermissionCard({ entry, taskId, docked = false }: {
   /** No lugar do campo: o foco vem para o cartão (o campo sumiu) e Esc nega, como no campo Esc parava. */
   docked?: boolean;
 }) {
+  const questions = entry.tool === QUESTION_TOOL ? questionsOf(entry.input) : null;
+  if (questions) return <QuestionCard entry={entry} questions={questions} taskId={taskId} docked={docked} />;
+  return <ToolPermissionCard entry={entry} taskId={taskId} docked={docked} />;
+}
+
+function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry; taskId: string; docked: boolean }) {
   const { t } = useTranslation();
   const titleId = useId();
   const answer = useAnswerPermission();
@@ -208,13 +240,6 @@ export function PermissionCard({ entry, taskId, docked = false }: {
   );
 }
 
-const EXTENSION_LANGUAGE: Record<string, string> = {
-  css: "css", html: "html", js: "javascript", jsx: "jsx", json: "json", md: "markdown", py: "python", sh: "bash",
-  sql: "sql", ts: "typescript", tsx: "tsx", yaml: "yaml", yml: "yaml",
-};
-
-const languageOf = (path: string) => EXTENSION_LANGUAGE[path.split(".").pop()?.toLowerCase() ?? ""] ?? "text";
-
 function PreviewView({ preview, tool }: { preview: PermissionPreview; tool: string }) {
   const { t } = useTranslation();
   switch (preview.kind) {
@@ -243,6 +268,8 @@ function PreviewView({ preview, tool }: { preview: PermissionPreview; tool: stri
           {preview.cut && <p className="text-muted-fg text-xs">{t("permission.cutDiff")}</p>}
         </div>
       );
+    case "files":
+      return <FileList files={preview.files} />;
     case "other":
       return (
         <div className="flex flex-col gap-1.5">

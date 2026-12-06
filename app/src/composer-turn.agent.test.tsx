@@ -118,6 +118,28 @@ test("Esc no campo para o turno; Editar traz a mensagem da fila de volta para a 
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
 });
 
+test("a fila manda uma mensagem agora e muda a ordem", async () => {
+  const task = { ...base, queue };
+  setup(task, working);
+  const now = vi.spyOn(api, "sendQueuedNow").mockResolvedValue({ ...task, queue: [queue[1]!, queue[0]!] });
+  const move = vi.spyOn(api, "moveQueued").mockResolvedValue({ ...task, queue: [queue[1]!, queue[0]!] });
+  renderTask(task);
+
+  const strip = await screen.findByRole("region", { name: "2 mensagens esperando para sair" });
+  const [first, second] = within(strip).getAllByRole("listitem");
+  // A primeira não sobe e a última não desce.
+  expect((within(first!).getByRole("button", { name: "Subir na fila" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(second!).getByRole("button", { name: "Descer na fila" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(within(second!).getByRole("button", { name: "Subir na fila" }));
+  await waitFor(() => expect(move).toHaveBeenCalledWith(task.id, "q2", 0));
+  await waitFor(() => expect(within(strip).getAllByRole("listitem")[0]!.textContent).toContain("veja este log"));
+
+  // A mensagem com anexo também pode ir agora.
+  fireEvent.click(within(within(strip).getAllByRole("listitem")[0]!).getByRole("button", { name: "Enviar agora" }));
+  await waitFor(() => expect(now).toHaveBeenCalledWith(task.id, "q2"));
+});
+
 test("com subtarefas ativas, o campo não oferece Parar e o cabeçalho cancela tudo", async () => {
   const child: Task = { ...base, id: "33333333-3333-4444-5555-666666666666", parent_id: base.id, root_id: base.id, prompt: "filha" };
   setup(base, working, [base, child]);
@@ -162,4 +184,49 @@ test("um pedido sem decisão de um turno anterior não toma o lugar do campo", a
   expect(await screen.findByText("Rodando de novo.")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Continuar a conversa" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "O agent quer usar Bash" })).toBeNull();
+});
+
+test("o plano do agent fica acima do campo, com o passo de agora na linha fechada", async () => {
+  const planned = [
+    ...working,
+    { type: "tool_call", id: "p1", name: "TaskCreate", input: { subject: "Rodar os testes" } },
+    { type: "tool_result", id: "p1", output: "Task #1 created successfully: Rodar os testes", is_error: false },
+    { type: "tool_call", id: "p2", name: "TaskCreate", input: { subject: "Corrigir o que falhar" } },
+    { type: "tool_result", id: "p2", output: "Task #2 created successfully: Corrigir o que falhar", is_error: false },
+    { type: "tool_call", id: "p3", name: "TaskUpdate", input: { taskId: "1", status: "in_progress" } },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+  setup(base, planned);
+  renderTask(base);
+  const trigger = await screen.findByRole("button", { name: /Plano · 0 de 2 feitos/ });
+  expect(trigger.textContent).toContain("Rodar os testes");
+  const list = screen.getByRole("list", { name: "Plano do agent" });
+  expect(within(list).getByText("Fazendo agora:")).toBeTruthy();
+  expect(within(list).getByText("Corrigir o que falhar")).toBeTruthy();
+});
+
+test("a / no campo vazio abre os comandos da CLI e Alt+M troca o modo da próxima mensagem", async () => {
+  const idle: Task = { ...base, status: "completed" };
+  const events = [
+    { type: "user_message", text: "oi" },
+    { type: "session_started", session_id: "s1", model: "opus", commands: ["compact", "code-review", "context"] },
+    { type: "message", text: "Olá." },
+    { type: "result", text: "Olá.", is_error: false, cost_usd: 0.01, duration_ms: 1000 },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+  setup(idle, events);
+  renderTask(idle);
+
+  await waitFor(() => expect(field().disabled).toBe(false));
+  fireEvent.input(field(), { target: { value: "/" } });
+  const search = await screen.findByRole("combobox", { name: "Buscar comando" });
+  fireEvent.input(search, { target: { value: "rev" } });
+  fireEvent.click(await screen.findByRole("option", { name: "/code-review" }));
+  await waitFor(() => expect(field().value).toBe("/code-review "));
+
+  const mode = () => screen.getByRole("combobox", { name: "Permissões da mensagem" });
+  expect(mode().textContent).toContain("Pode editar");
+  field().focus();
+  await act(async () => {
+    fireEvent.keyDown(field(), { key: "m", code: "KeyM", altKey: true });
+  });
+  await waitFor(() => expect(mode().textContent).toContain("Perguntar"));
 });

@@ -3,7 +3,7 @@ name: agent-vision
 description: Painel de trabalho denso e calmo para acompanhar agents de IA ao vivo.
 source: app/src/index.css
 # Valores do tema padrão (Grafite) convertidos para hex, claro / escuro. A fonte da verdade são os
-# tokens oklch() com light-dark() em app/src/index.css; os outros 14 temas trocam estes valores.
+# tokens oklch() com light-dark() em app/src/index.css; os outros temas trocam estes valores.
 colors:
   background: { light: "#f5f6f8", dark: "#0b0c0e" }
   surface: { light: "#ffffff", dark: "#141518" }
@@ -69,7 +69,7 @@ mesmo tempo, o que cada um está fazendo, quanto custa e o que mudou no código.
 
 Todas as cores são variáveis CSS em `app/src/index.css`, em `oklch()` dentro de `light-dark()`: o mesmo
 token serve aos dois modos. O Tailwind recebe os tokens pelo `@theme inline`. **Use sempre a classe do
-token, nunca uma cor fixa** (`#hex`, `text-blue-500`, `bg-white`): ela quebra os 17 temas e o alto
+token, nunca uma cor fixa** (`#hex`, `text-blue-500`, `bg-white`): ela quebra os outros temas e o alto
 contraste.
 
 ### Neutros (mudam com o tema)
@@ -145,6 +145,11 @@ atributos de aparência) são postos por `app/public/appearance.js` antes da pri
 - **Vidro** e **Vidro 3D**: papel de parede em gradiente, superfícies translúcidas com desfoque; o 3D
   acrescenta relevo nos botões, campos rebaixados e cartões que sobem no hover.
 - **Anime**: rosa e índigo, retícula de mangá no cabeçalho e sombra sólida deslocada.
+- **Gruvbox**, **Catppuccin**, **Nord**, **Rosé Pine**, **Everforest**, **Kanagawa**, **Tokyo Night**: as paletas
+  conhecidas de editor e terminal. O escuro segue a paleta (a mesma do Hyprland/Quickshell do autor); o claro, a
+  variante clara oficial de cada uma (Gruvbox Light, Latte, Snow Storm, Dawn, Everforest Light, Lotus, Day). Só a
+  luminosidade foi ajustada: página e blocos na faixa dos outros temas, para as cores de estado passarem sobre os
+  blocos, e o texto e o destaque acima do contraste.
 - **Pixel** (`styles/pixel.css`): console pastel no claro, fliperama no escuro. Contorno de 2px com canto em
   degrau, botões em relevo que afundam e fonte pixelada (Jersey 10) em títulos e botões. A forma é a "Pixel" de
   `shapes.css`.
@@ -190,14 +195,23 @@ Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois m
 
 ## Tipografia
 
-- **Geist** para a interface, **Geist Mono** para código, ids, caminhos, comandos e números alinhados.
+- **Geist** para a interface, **Geist Mono** para código, ids, caminhos, comandos e números alinhados, por padrão.
+  As preferências **Fonte da interface** (troca `--ui-font-sans`: Geist, Inter, Roboto, IBM Plex Sans, Atkinson
+  Hyperlegible, a do sistema ou uma instalada), **Fonte do texto** (`--av-font-text`, só no Markdown, pela classe
+  `av-markdown` do `components/Content.tsx`: igual à interface, Source Serif 4, Newsreader, Literata, Roboto,
+  Atkinson ou uma instalada) e **Fonte do código** (troca `--ui-font-mono`, também no editor e no terminal: Geist
+  Mono, JetBrains Mono, IBM Plex Mono, a do sistema ou uma instalada) valem em qualquer tema. Use `font-sans` e
+  `font-mono` (ou nada) em vez de nomear uma família. Uma fonte instalada vem pelo nome, só com letras, números,
+  espaço, ponto, hífen e sublinhado (`fontName`), numa variável `--av-installed-*` do `<html>`; o app não distribui
+  fonte sem licença livre (todas as que traz são OFL).
 - **Títulos e botões** usam `--av-font-display`, e os **números grandes** (`data-av-figure`), `--av-font-figure`.
   Tudo fica em `app/src/styles/fonts.css`: as fontes que o app traz (Jersey 10, Barlow Semi Condensed, Overpass
   e o mostrador DSEG7, todas OFL), onde os tokens valem e as preferências **Fonte dos títulos** e **Fonte dos
   números**, que vencem o tema. Um tema diz a fonte dele em `--av-theme-display` e `--av-theme-figure`. Fonte
   nova entra ali com as métricas de linha da Geist (`ascent-override`...), para trocar de fonte não mudar a
-  altura de nada, e na lista `TITLE_FONTS`/`FIGURE_FONTS` (`lib/user-settings.ts`). O texto corrido, o código e
-  o terminal não mudam de fonte.
+  altura de nada, e na lista `TITLE_FONTS`/`FIGURE_FONTS` (`lib/user-settings.ts`). Nenhum tema muda a fonte do
+  texto corrido, do código ou do terminal. As opções **Geist** e **Geist Mono** dos títulos e dos números são
+  sempre a Geist, mesmo com outra fonte na interface.
 - Base de 13px (`--ui-font-size` do ui-sdk). A preferência **Tamanho da fonte** escala o `rem` inteiro
   (87,5% ou 112,5%), então use as classes do Tailwind e não `px` fixo.
 - Escala em uso, da mais comum para a mais rara:

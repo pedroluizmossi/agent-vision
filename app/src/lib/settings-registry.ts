@@ -18,7 +18,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  MOTIONS, TEXT_ANIMATIONS, TOOL_GROUPS, TRANSCRIPT_LEVELS,
+  MOTIONS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NARRATION_INTERVALS,
   NARRATION_MODES,
   NOTIFY_CHANNELS,
@@ -170,6 +170,14 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "figureFont", kind: "custom", keys: ["figureFont"], layout: "stacked",
     section: "appearance", block: "theme", label: "settings.figureFont", description: "settings.figureFontDescription",
   },
+  {
+    id: "uiFont", kind: "custom", keys: ["uiFont", "uiFontName"], layout: "stacked",
+    section: "appearance", block: "text", label: "settings.uiFont", description: "settings.uiFontDescription",
+  },
+  {
+    id: "textFont", kind: "custom", keys: ["textFont", "textFontName"], layout: "stacked",
+    section: "appearance", block: "text", label: "settings.textFont", description: "settings.textFontDescription",
+  },
   choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
     section: "appearance", block: "text", label: "settings.fontSize",
   }),
@@ -190,6 +198,10 @@ export const SETTINGS: readonly SettingDef[] = [
     disabledWhen: (s) => s.reduceMotion === "always",
   }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
+  {
+    id: "codeFont", kind: "custom", keys: ["codeFont", "codeFontName"], layout: "stacked",
+    section: "appearance", block: "terminal", label: "settings.codeFont", description: "settings.codeFontDescription",
+  },
   choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
     section: "appearance", block: "terminal", label: "settings.codeFontSize", description: "settings.pixels",
   }, "select"),
@@ -320,6 +332,12 @@ export const SETTINGS: readonly SettingDef[] = [
   }, "select"),
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "tasks", block: "editor", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
+  }),
+  choice("toolImages", TOOL_IMAGES, (v, t) => t(`settings.toolImages.${v}`), {
+    section: "tasks", block: "editor", label: "settings.toolImages", description: "settings.toolImagesDescription",
+  }),
+  choice("toolDiffs", TOOL_DIFFS, (v, t) => t(`settings.toolDiffs.${v}`), {
+    section: "tasks", block: "editor", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
   }),
   choice("transcriptLevel", TRANSCRIPT_LEVELS, (v, t) => t(`transcript.level.${v}`), {
     section: "tasks", block: "editor", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",

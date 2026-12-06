@@ -523,8 +523,10 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
     let names = |list: &Value| -> Vec<String> {
         list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
     };
+    // A pasta da tarefa é a de um projeto, então os serviços também vêm; aqui só contam as do plugin.
     let list = rpc(com.id, "tools/list", json!({})).await;
-    assert_eq!(names(&list), ["exemplo__eco", "exemplo__contar_tarefas"], "{list}");
+    let from_plugin: Vec<_> = names(&list).into_iter().filter(|n| n.starts_with("exemplo__")).collect();
+    assert_eq!(from_plugin, ["exemplo__eco", "exemplo__contar_tarefas"], "{list}");
     assert!(matches!(d.hosts.runtime("exemplo"), Some(Runtime::Running)), "subiu na primeira chamada");
     let init = rpc(com.id, "initialize", json!({})).await;
     assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas exemplo__* (plugin exemplo;"));

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderOpenIcon } from "lucide-react";
+import type { UIMessage } from "@tanstack/ai";
+import { FolderOpenIcon, PanelRightIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -11,12 +12,14 @@ import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
-import { SessionStatsPanel } from "@/components/SessionStats";
+import { SessionDetails } from "@/components/SessionDetails";
+import { ProposalFolder } from "@/components/ServiceProposal";
 import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
+import { useSessionDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
 import { useLocalSession, useSessionConversation } from "@/lib/sessions";
 
@@ -26,9 +29,10 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
 }
 
 type SessionViewMode = "conversation" | "comms" | "summary";
+const NO_MESSAGES: UIMessage[] = [];
 
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const found = useLocalSession(agent as AgentKind, sessionId);
   const { list, session } = found;
   const conversation = useSessionConversation(session);
@@ -38,6 +42,8 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const files = useProjectFiles(project);
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
+  const detailsTrigger = useRef<HTMLButtonElement>(null);
+  const [detailsOpen, setDetailsOpen] = useSessionDetailsOpen();
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
   const view: SessionViewMode = storedView === "comms" || storedView === "summary" ? storedView : "conversation";
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
@@ -56,7 +62,6 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
     return <p role={list.isError ? "alert" : "status"} className="text-muted-fg p-8 text-sm">{message}</p>;
   }
 
-  const updatedAt = new Date(session.updated_at_ms);
   const conversationView = (
     <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
@@ -76,7 +81,11 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </div>
         )}
         {conversation.data && (conversation.data.length > 0
-          ? <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} />
+          ? (
+            <ProposalFolder value={session.cwd}>
+              <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} />
+            </ProposalFolder>
+          )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
         </>}
       </div>
@@ -118,38 +127,46 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             {session.cwd && (
               <OpenTerminalButton target={{ agent: session.agent, cwd: session.cwd, session_id: session.id }} />
             )}
+            <Button
+              ref={detailsTrigger}
+              aria-expanded={detailsOpen}
+              aria-label={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
+              title={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
+              onClick={() => setDetailsOpen(!detailsOpen)}
+            >
+              <PanelRightIcon aria-hidden />
+            </Button>
           </span>
         </div>
         <h1 id="session-title" className="text-xl font-semibold wrap-break-word">{session.title || t("session.untitled")}</h1>
-        <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-          <div className="min-w-0">
-            <dt className="text-muted-fg text-xs">{t("task.directory")}</dt>
-            <dd className="font-mono wrap-break-word">{session.cwd || t("session.noProject")}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-fg text-xs">{t("session.lastActivity")}</dt>
-            <dd><time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString(i18n.resolvedLanguage, { dateStyle: "short", timeStyle: "short" })}</time></dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-muted-fg text-xs">{t("session.id")}</dt>
-            <dd className="font-mono wrap-break-word">{session.id}</dd>
-          </div>
-        </dl>
-        <SessionStatsPanel agent={session.agent} sessionId={session.id} />
       </header>
-      <FilesSplit
-        open={filesOpen && !!project}
-        main={project ? <EditorSplit files={files}>{conversationView}</EditorSplit> : conversationView}
-        files={project && (
-          <FilesPanel
-            files={files}
+      <div className="relative flex min-h-0 min-w-0">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
+          <FilesSplit
+            open={filesOpen && !!project}
+            main={project ? <EditorSplit files={files}>{conversationView}</EditorSplit> : conversationView}
+            files={project && (
+              <FilesPanel
+                files={files}
+                onClose={() => {
+                  update((state) => ({ ...state, filesOpen: false }));
+                  filesTrigger.current?.focus();
+                }}
+              />
+            )}
+          />
+        </div>
+        {detailsOpen && (
+          <SessionDetails
+            session={session}
+            messages={conversation.data ?? NO_MESSAGES}
             onClose={() => {
-              update((state) => ({ ...state, filesOpen: false }));
-              filesTrigger.current?.focus();
+              setDetailsOpen(false);
+              detailsTrigger.current?.focus();
             }}
           />
         )}
-      />
+      </div>
     </section>
   );
 }

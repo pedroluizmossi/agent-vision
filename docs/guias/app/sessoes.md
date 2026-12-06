@@ -33,6 +33,20 @@ tarefa, dividindo a tela com a conversa da sessão.
 
 Para buscar no texto das sessões, use a [Busca](tarefas.md#sessões-locais).
 
+## Detalhes da sessão
+
+O painel à direita (o botão no cabeçalho abre e fecha; o app lembra a escolha) tem as seções dos
+[detalhes do chat](chat.md#detalhes-da-conversa) no que a sessão tem:
+
+- **Ambiente**: a pasta, o branch da pasta, a última atividade e o id da sessão.
+- **Modelos e custo**: o que o daemon indexou do histórico: modelos, custo (com o gasto e o equivalente em API),
+  tokens, mensagens, chamadas de ferramenta (e os erros), duração e plano.
+- **Alterações**: os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas, e o estado do
+  git da pasta.
+- **Servidores**: os [serviços](../servicos.md) do projeto, com os mesmos controles.
+
+Contexto, ferramentas, subtarefas e notas são de tarefa e não aparecem; **Continuar sessão** cria a tarefa que os tem.
+
 ## Exportar
 
 **Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das

@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowDownIcon, ArrowUpRightIcon, SquareIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpRightIcon, PanelRightIcon, SquareIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import type { UIMessage } from "@tanstack/ai";
 import { Button } from "@ui-sdk/react/button";
 import {
   ScrollArea,
@@ -31,7 +33,12 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o bot de ajuda) tira
  * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false }: { task: Task; compact?: boolean }) {
+export function ChatView({ task, compact = false, details }: {
+  task: Task;
+  compact?: boolean;
+  /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
+  details?: { open: boolean; toggle: () => void; render: (messages: ReadonlyArray<UIMessage>) => ReactNode };
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const eventsQuery = useTaskEvents(task.id);
@@ -46,8 +53,8 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
   const activeBelow = useActiveSubtasks(task);
   const cancelAll = running && activeBelow;
 
-  return (
-    <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)_max-content]">
+  const view = (
+    <div className="grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
       <div className="border-line text-muted-fg flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs">
         <AgentChip agent={task.agent} />
         {!compact && (
@@ -77,6 +84,17 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
           >
             <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
           </Button>
+          {details && (
+            <Button
+              aria-expanded={details.open}
+              aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
+              title={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
+              onClick={details.toggle}
+              className={ghost}
+            >
+              <PanelRightIcon aria-hidden className="size-3.5" />
+            </Button>
+          )}
         </div>
       </div>
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
@@ -109,6 +127,13 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         onSend={chat.send}
         messages={chat.messages}
       />
+    </div>
+  );
+  if (!details) return view;
+  return (
+    <div className="relative flex h-full min-h-0 min-w-0">
+      {view}
+      {details.open && details.render(chat.messages)}
     </div>
   );
 }

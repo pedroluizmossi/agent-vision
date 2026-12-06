@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams, useRouterState } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDownIcon,
@@ -15,23 +15,16 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, api, isIdle, type AgentKind, type Autonomy, type Task } from "@/api";
-import { usePersistentState } from "@/hooks/use-persistent-state";
+import { AGENT_LABEL, api, isIdle, type AgentKind, type Task } from "@/api";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
-import { askBlock } from "@/lib/autonomy";
-import { useAgents, useChats, useLiveLimits, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useChats, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
-import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
-import { ChatView } from "./ChatView";
-import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
-import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
-import { projectOf } from "@/lib/projects";
-import type { TurnOptions } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
+import { ChatView } from "./ChatView";
+import { NewChatForm, useFolders } from "./NewChatForm";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
@@ -41,32 +34,6 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
 export function chatTitle(task: Pick<Task, "prompt" | "title">): string {
   const line = taskName(task);
   return line.length > 40 ? `${line.slice(0, 39)}…` : line;
-}
-
-interface Folder {
-  key: string;
-  label: string;
-  path: string;
-}
-
-/** Onde abrir um terminal: a pasta da tarefa aberta (ou a worktree dela) e as dos projetos. */
-function useFolders(): Folder[] {
-  const { t } = useTranslation();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const taskId = /^\/tasks\/([^/]+)/.exec(pathname)?.[1] ?? "";
-  const task = useTask(taskId).data;
-  const projects = useProjects().data ?? [];
-  const folders: Folder[] = [];
-  if (task) {
-    const dir = task.worktree?.state === "active" ? task.worktree.dir : task.cwd;
-    folders.push({ key: "task", label: t("panel.taskFolder", { name: basename(dir) }), path: dir });
-  }
-  for (const project of projects) {
-    if (!folders.some((f) => f.path === project.path)) {
-      folders.push({ key: project.id, label: project.name, path: project.path });
-    }
-  }
-  return folders;
 }
 
 function useOpenPanelTerminal() {
@@ -300,139 +267,8 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
 }
 
 function ChatTab({ tab }: { tab: Extract<PanelTab, { kind: "chat" }> }) {
-  if (!tab.taskId) return <NewChat tabId={tab.id} />;
+  if (!tab.taskId) return <NewChatForm onStarted={(task) => panel.bindChat(tab.id, task.id)} />;
   return <ChatConversation taskId={tab.taskId} />;
-}
-
-function NewChat({ tabId }: { tabId: string }) {
-  const { t } = useTranslation();
-  const settings = useUserSettings();
-  const folders = useFolders();
-  const agents = (useAgents().data ?? []).filter((agent) => agent.available);
-  const submit = useSubmitTask();
-  const prefetchModels = usePrefetchModels();
-  const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
-  const [chosen, setChosen] = usePersistentState<string | null>("av.chatFolder", null);
-  // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
-  const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
-  const [prompt, setPrompt] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [options, setOptions] = useState<TurnOptions>({});
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
-  // O ↑ traz os pedidos dos chats recentes.
-  const recent = useChats().data ?? [];
-  const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
-  const keys = useHistoryKeys(history, prompt, setPrompt);
-  const folder = folders.find((f) => f.path === chosen) ?? folders[0];
-  const projects = useProjects().data ?? [];
-  const project = folder ? projectOf(folder.path, projects) : null;
-  const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
-  const mention = useFileMention(project?.id, prompt, setPrompt);
-  const agentOk = agents.some((a) => a.kind === agent);
-  const liveSessions = useLiveLimits(agent === "claude_code").sessions;
-  const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
-
-  const send = async () => {
-    if (!canSend || !folder) return;
-    setError(null);
-    try {
-      const task = await submit.mutateAsync({
-        agent,
-        prompt: prompt.trim(),
-        cwd: folder.path,
-        autonomy,
-        chat: true,
-        ...(options.model ? { model: options.model } : {}),
-        ...(options.effort ? { effort: options.effort } : {}),
-        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
-      });
-      panel.bindChat(tabId, task.id);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-  const shownError = error ?? draft.error;
-
-  return (
-    <form
-      aria-label={t("panel.newChat")}
-      className="mx-auto flex h-full w-full max-w-4xl flex-col gap-2 overflow-y-auto p-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-      onDragOver={draft.onDragOver}
-      onDrop={draft.onDrop}
-    >
-      <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>
-      <MessageBox
-        draft={draft}
-        label={t("panel.chatPrompt")}
-        error={shownError}
-        start={
-          <>
-            <AttachButton draft={draft} />
-            {mention.picker}
-          </>
-        }
-        end={
-          <>
-            <TurnOptionsButton
-              agent={agentOk ? agent : null}
-              base={{ autonomy, model: null, effort: null }}
-              options={options}
-              setOptions={setOptions}
-              others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
-              onAgentChange={(next, turn) => {
-                setAgent(next);
-                setOptions(turn);
-              }}
-            />
-            <SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />
-          </>
-        }
-      >
-        <Textarea
-          autoResize
-          submitShortcut="enter"
-          value={prompt}
-          ref={mention.ref}
-          onValueChange={(value) => {
-            mention.detect(value);
-            keys.onChange(value);
-          }}
-          onBlur={mention.onBlur}
-          onKeyDown={keys.onKeyDown}
-          onPaste={draft.onPaste}
-          placeholder={t("panel.chatPlaceholder")}
-          className={MESSAGE_FIELD}
-        />
-      </MessageBox>
-      <ComposerLine>
-        <LineSelect
-          label={t("delegate.agent")}
-          value={agentOk ? agent : null}
-          items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
-          placeholder={t("delegate.agent")}
-          onChange={(value) => {
-            setAgent(value as AgentKind);
-            prefetchModels(value as AgentKind);
-            // Modelo e esforço são do catálogo de cada CLI.
-            setOptions({});
-          }}
-        />
-        <LineSelect
-          label={t("panel.folder")}
-          title={folder?.path}
-          value={folder?.path ?? null}
-          items={folders.map((f) => ({ value: f.path, label: f.label }))}
-          placeholder={t("delegate.chooseProject")}
-          onChange={setChosen}
-        />
-        <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />
-      </ComposerLine>
-    </form>
-  );
 }
 
 function ChatConversation({ taskId }: { taskId: string }) {

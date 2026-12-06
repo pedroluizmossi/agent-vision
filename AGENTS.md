@@ -67,7 +67,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
     entre as duas coisas.
 - `manager/live.rs` (ADR 0028): a sessão viva do Claude Code, um processo por tarefa mantido entre os turnos, no
   mapa `live` (trava folha, como `running`). **Só o `Manager` escreve no stdin, e nunca duas mensagens sem um
-  `result` entre elas**; todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
+  `result` entre elas**, fora o "enviar agora" da fila, que vai com `Control::SendNow` (ADR 0030); todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
   acontece uma vez, com a CLI quieta. O terminal da tarefa fecha o processo vivo antes do PTY; o token do MCP vive
   com o processo; a resposta do `initialize` (com a conta) nunca vai para log, evento ou banco. Ocupar e soltar o
   processo é por número (`live_claim`/`live_release`); aquecer (`warm_session`) só usa vaga livre e não mexe na
@@ -177,6 +177,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees).
 - `service.rs`: execução dos serviços; a URL de saúde só aceita host local.
+- `service_tools.rs` (ADR 0032): os serviços como ferramentas MCP das tarefas e do terminal. **O agent só opera os
+  serviços que o usuário cadastrou**: nada ali cria ou edita um (o `service_propose` só confere e devolve um rascunho,
+  que o usuário salva pelo diálogo), e o log passa pelo filtro de segredos.
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.

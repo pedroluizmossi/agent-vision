@@ -445,6 +445,42 @@ test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reab
   expect(document.documentElement.getAttribute("data-av-theme")).toBe("dark");
 });
 
+test("interface, texto e código têm fontes próprias, também uma instalada no sistema pelo nome", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  const root = document.documentElement;
+  const option = (group: string, name: string) => within(dialog.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+
+  expect([root.getAttribute("data-av-ui-font"), root.getAttribute("data-av-text-font"), root.getAttribute("data-av-code-font")])
+    .toEqual(["geist", "ui", "geist-mono"]);
+  fireEvent.click(option("Fonte do texto", "Source Serif 4"));
+  await waitFor(() => expect(root.getAttribute("data-av-text-font")).toBe("source-serif"));
+  fireEvent.click(option("Fonte do código", "JetBrains Mono"));
+  await waitFor(() => expect(root.getAttribute("data-av-code-font")).toBe("jetbrains-mono"));
+
+  // Instalada: o campo do nome aparece; nome inválido avisa e não vale, o válido entra ao sair do campo.
+  expect(dialog.queryByRole("textbox", { name: "Fonte instalada para Fonte da interface" })).toBeNull();
+  fireEvent.click(option("Fonte da interface", "Instalada"));
+  await waitFor(() => expect(root.getAttribute("data-av-ui-font")).toBe("custom"));
+  const name = dialog.getByRole("textbox", { name: "Fonte instalada para Fonte da interface" });
+  fireEvent.change(name, { target: { value: 'Roboto"; color: red' } });
+  expect(dialog.getByText("Use só letras, números, espaço, ponto, hífen e sublinhado.")).toBeTruthy();
+  fireEvent.blur(name);
+  expect(root.style.getPropertyValue("--av-installed-ui")).toBe("");
+  fireEvent.change(name, { target: { value: "  Anthropic Sans " } });
+  fireEvent.blur(name);
+  await waitFor(() => expect(root.style.getPropertyValue("--av-installed-ui")).toBe('"Anthropic Sans"'));
+  expect(loadUserSettings()).toMatchObject({ uiFont: "custom", uiFontName: "Anthropic Sans", textFont: "source-serif", codeFont: "jetbrains-mono" });
+
+  app.unmount();
+  localStorage.setItem("av.settings", JSON.stringify({ uiFont: "comic", textFont: "newsreader", codeFontName: "a{b}" }));
+  expect(loadUserSettings()).toMatchObject({ uiFont: "geist", textFont: "newsreader", codeFontName: "" });
+});
+
 test("as fontes que o app traz podem ser escolhidas para títulos e números, em qualquer tema", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -854,6 +890,46 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
   await waitFor(() => expect(loadUserSettings().toolGroups).toBe("expanded"));
   localStorage.setItem("av.settings", JSON.stringify({ toolGroups: "sim" }));
   expect(loadUserSettings().toolGroups).toBe("collapsed");
+});
+
+test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pela aba Tarefas e validadas na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().toolImages).toBe("inline");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Imagens das ferramentas", action: "setValue", args: ["Dentro da ferramenta"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().toolImages).toBe("inside"));
+  localStorage.setItem("av.settings", JSON.stringify({ toolImages: "sim" }));
+  expect(loadUserSettings().toolImages).toBe("inline");
+});
+
+test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba Tarefas e validadas na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().toolDiffs).toBe("inline");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Edições do agent", action: "setValue", args: ["Dentro da ferramenta"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().toolDiffs).toBe("inside"));
+  localStorage.setItem("av.settings", JSON.stringify({ toolDiffs: "sim" }));
+  expect(loadUserSettings().toolDiffs).toBe("inline");
 });
 
 test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e validado na leitura", async () => {

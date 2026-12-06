@@ -182,7 +182,8 @@ Windows não tem um aviso equivalente ao `SIGTERM`).
 O que a CLI deixou rodando em segundo plano (um servidor que o agent subiu, por exemplo) tem destino
 diferente em cada sistema quando o turno acaba: no Linux, continua; no Windows, o job fecha com o fim do
 turno e encerra o que sobrou. Para um processo que deve ficar de pé, use os [serviços](../guias/servicos.md)
-([Windows](../comecar/windows.md#o-que-muda-em-relação-ao-linux)).
+([Windows](../comecar/windows.md#o-que-muda-em-relação-ao-linux)), que o agent também sobe e lê pelas ferramentas
+do MCP ([decisão 0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)).
 
 Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
@@ -262,9 +263,10 @@ aberto ([sessão viva](#sessão-viva-do-claude-code)). Custo e tokens são somad
 A mensagem pode levar:
 
 - **arquivos anexados** (`attachments`: imagem, PDF ou texto), guardados antes pelo daemon na pasta de
-  anexos da tarefa: as imagens vão ao Codex por `--image`; o resto, e tudo no Claude Code e no Oh My Pi,
-  vai pelo caminho no fim do prompt e a CLI lê o arquivo (no Claude, com a pasta liberada por
-  `--add-dir`);
+  anexos da tarefa: as imagens vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
+  `image` em base64 dentro da mensagem (ADR 0030; a grande demais vai pelo caminho); o resto, e tudo no Oh My
+  Pi e no modo por turno do Claude Code, vai pelo caminho no fim do prompt e a CLI lê o arquivo (no Claude,
+  com a pasta liberada por `--add-dir`);
 - uma **nova autonomia**, um **novo modelo** ou um **novo esforço**, que ficam no `spec` e valem desse turno em diante.
 
 **Fila.** Com a tarefa rodando, `queue: true` guarda a mensagem em `queue` (campo do usuário, até 20)
@@ -295,7 +297,9 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   sozinha (evento `cli_turn`, com o aviso do comando) e o turno da tarefa continua até ela ficar quieta. Revisão
   automática, `after`, entrega ao pai, webhook e mesclar só disparam depois, uma vez. A espera tem fim: o tempo
   máximo da tarefa vale sobre o turno inteiro, e `AV_LIVE_BACKGROUND_SECS` (padrão 2 h 30 min) encerra o que
-  sobrou.
+  sobrou. A lista do que roda vai ao log a cada mudança (evento `background_tasks`), e o app para um comando pela
+  rota `POST /api/tasks/{id}/background/{task_id}/stop`: a CLI não volta a falar depois de um comando parado, e
+  parado o último, o turno assenta.
 - **Turno que a CLI abre sozinha** com a tarefa parada (um comando em segundo plano que sobreviveu ao turno)
   vira um turno da tarefa, com o evento `cli_turn` no lugar da mensagem.
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
@@ -335,6 +339,24 @@ Todo pedido tem fim, sempre com um `permission_decision` no log, e a espera sai 
 Os pedidos abertos ficam só na memória do daemon, junto do processo: não sobrevivem a um reinício. O tempo máximo
 da tarefa (`--timeout`) para enquanto ela espera uma aprovação e volta a correr depois da decisão. Cancelar a
 tarefa com um pedido aberto funciona como sempre: o turno assenta `cancelled` e o processo segue vivo.
+
+As **perguntas** do agent (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md))
+passam pelo mesmo caminho em qualquer autonomia, numa tarefa do usuário (sem pai, sem revisão, sem agenda ou
+repetição) com a sessão viva: a sessão abre com o canal de pedidos, e o pedido do `AskUserQuestion` vira um
+`permission_request` que espera você. Os pedidos das outras ferramentas, fora do `ask`, são negados na hora, como
+antes. A resposta leva `answers` (pergunta → resposta), que o daemon confere (toda pergunta respondida, nenhuma
+desconhecida, até 2000 caracteres cada) e devolve à CLI em `updatedInput.answers`; negar é **Pular**, e a CLI
+recebe "o usuário preferiu não responder". O `permission_decision` guarda as respostas dadas.
+
+### Enviar agora
+
+"Enviar agora" de uma mensagem da fila (`POST /api/tasks/{id}/queue/{item}/send`) manda na hora com a tarefa
+parada, também depois de falha ou cancelamento. Com um turno em andamento, a mensagem vai para o começo da fila;
+na sessão viva do Claude Code, o `Runner` a escreve no processo e manda o `interrupt` com `send_now`, e a CLI a
+põe no turno em andamento sem abortá-lo (o comando em primeiro plano passa para o segundo plano). O turno acaba
+com um `result` que lista as duas mensagens, e a tarefa assenta uma vez. Com um pedido de aprovação aberto, a
+mensagem espera a decisão; a que pede outra invocação (anexo de uma pasta que o processo não liberou) sai no fim do
+turno, a primeira da fila. Nos outros modos ela também sai no fim do turno.
 
 ## Entregas de subtarefas
 

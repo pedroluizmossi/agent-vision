@@ -12,7 +12,7 @@
 //! - **Pedido que o host não sabe atender é recusado na hora** ([`refuse`]): `can_use_tool` malformado vira `deny`,
 //!   outro `control_request` vira erro. Pedido cancelado pela CLI ([`Frame::RequestCancelled`]) não tem resposta.
 //! - As linhas montadas aqui vão sem o `\n`: quem escreve no stdin põe uma por linha, e nunca duas mensagens sem um
-//!   `result` entre elas.
+//!   `result` entre elas, fora a que vai seguida de [`Control::SendNow`].
 //! - Formatos conferidos com a CLI real (2.1.334); as linhas estão em `fixtures/claude_live_*.jsonl`.
 
 use std::path::PathBuf;
@@ -43,9 +43,20 @@ pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
 }
 
 /// `--settings` da sessão viva: o Code Mode, como no modo por turno, e `idleCompaction: false`, para a CLI não
-/// chamar o modelo sozinha para compactar uma conversa parada.
-pub(super) fn settings(code_mode: bool) -> String {
-    json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false }).to_string()
+/// chamar o modelo sozinha para compactar uma conversa parada. `ask` são regras que pedem permissão mesmo com a
+/// ferramenta liberada no `--allowedTools` (a regra `ask` vence a `allow`, conferido com a CLI real).
+pub(super) fn settings(code_mode: bool, ask: &[String]) -> String {
+    let mut settings = json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false });
+    if !ask.is_empty() {
+        settings["permissions"] = json!({ "ask": ask });
+    }
+    settings.to_string()
+}
+
+/// As ferramentas de serviço que mexem no processo, com o nome que a CLI dá a elas (ADR 0032). Na sessão viva que
+/// manda os pedidos ao host, elas sempre perguntam: o [`crate::manager`] aprova sozinho quando a tarefa não é `ask`.
+pub fn service_ask_rules() -> Vec<String> {
+    crate::orchestration::SERVICE_CONTROL.iter().map(|tool| format!("mcp__{}__{tool}", crate::adapters::MCP_SERVER)).collect()
 }
 
 /// O que fazer quando o próximo turno pede uma invocação diferente da que abriu o processo.
@@ -144,9 +155,13 @@ impl<'a> Args<'a> {
 /// `human` faz a CLI contar a mensagem em `queued_turn_count`; sem ela a contagem fica em 0 mesmo com mensagem na
 /// fila (conferido).
 pub fn user_message(text: &str, uuid: &str) -> String {
+    user_content(json!(text), uuid)
+}
+
+fn user_content(content: Value, uuid: &str) -> String {
     json!({
         "type": "user",
-        "message": { "role": "user", "content": text },
+        "message": { "role": "user", "content": content },
         "uuid": uuid,
         "parent_tool_use_id": null,
         "session_id": "",
@@ -155,9 +170,53 @@ pub fn user_message(text: &str, uuid: &str) -> String {
     .to_string()
 }
 
-/// A mensagem de um turno: o prompt com os caminhos dos anexos no fim, como o modo por turno manda no stdin.
+/// Imagem anexada até este tamanho vai na mensagem como bloco `image` (ADR 0030): em base64 ela fica abaixo dos
+/// 5 MB que a API aceita por imagem. A maior vai pelo caminho, e a ferramenta de leitura da CLI a reduz.
+pub const INLINE_IMAGE_BYTES: u64 = 3_750_000;
+/// O quanto de imagem uma mensagem leva em blocos, somadas: o eco da mensagem (`--replay-user-messages`) cabe na
+/// linha que o daemon lê, e a conversa não cresce demais de uma vez. O que passa vai pelo caminho.
+pub const INLINE_IMAGES_TOTAL: u64 = 12 << 20;
+/// Os tipos de imagem que a API aceita em bloco.
+const INLINE_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// A mensagem de um turno: o prompt com os caminhos dos anexos no fim, como o modo por turno manda no stdin; as
+/// imagens que cabem ([`INLINE_IMAGE_BYTES`], [`INLINE_IMAGES_TOTAL`]) vão como bloco `image` em base64, o modelo as
+/// vê sem chamar ferramenta, e o caminho delas fica no texto para quem quiser usar o arquivo. Lê os anexos do
+/// disco: chame fora do runtime. Um anexo que não dá para ler vai pelo caminho, como antes.
 pub fn turn_message(turn: &Turn, uuid: &str) -> String {
-    user_message(&turn.prompt_with_paths(false), uuid)
+    use base64::Engine;
+    let mut budget = INLINE_IMAGES_TOTAL;
+    let mut blocks = Vec::new();
+    let mut inline = Vec::new();
+    for a in &turn.attachments {
+        let Some(bytes) = inline_image(a, budget) else { continue };
+        budget -= bytes.len() as u64;
+        let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        blocks.push(json!({ "type": "image", "source": { "type": "base64", "media_type": a.mime, "data": data } }));
+        inline.push(a.path.as_str());
+    }
+    if blocks.is_empty() {
+        return user_message(&turn.prompt_with_paths(false), uuid);
+    }
+    let mut text = turn.prompt_listing(|a| !inline.contains(&a.path.as_str()));
+    let list: Vec<String> = inline.iter().map(|p| format!("- {p}")).collect();
+    text.push_str(&format!("\n\nImagens anexadas (já estão nesta mensagem; o arquivo fica em):\n{}", list.join("\n")));
+    let mut content = vec![json!({ "type": "text", "text": text })];
+    content.extend(blocks);
+    user_content(Value::Array(content), uuid)
+}
+
+/// Os bytes da imagem, se ela vai em bloco: tipo aceito e tamanho dentro dos dois limites.
+fn inline_image(a: &crate::model::Attachment, budget: u64) -> Option<Vec<u8>> {
+    if !INLINE_IMAGE_TYPES.contains(&a.mime.as_str()) {
+        return None;
+    }
+    let size = std::fs::metadata(&a.path).ok()?.len();
+    if size == 0 || size > INLINE_IMAGE_BYTES || size > budget {
+        return None;
+    }
+    let bytes = std::fs::read(&a.path).ok()?;
+    (bytes.len() as u64 == size).then_some(bytes)
 }
 
 /// Um controle do host. A CLI responde cada um com um `control_response` do mesmo `request_id`
@@ -169,6 +228,11 @@ pub enum Control {
     /// Para o turno: o `result` vem com `terminal_reason` `aborted_streaming` ou `aborted_tools`, a ferramenta em
     /// andamento morre e o pedido de permissão aberto é cancelado. A resposta traz `still_queued`.
     Interrupt,
+    /// Entrega já a mensagem de usuário com este `uuid`, escrita no meio do turno (ADR 0030): ela entra no turno em
+    /// andamento, que não é abortado (o comando em primeiro plano vai para o segundo plano), e o `result` lista as
+    /// duas. A resposta traz `send_now: "delivering"`. Uma CLI que não conhece o campo só interrompe: a mensagem
+    /// abre o turno seguinte.
+    SendNow(String),
     /// `default`, `acceptEdits`, `plan`, `dontAsk`...: vale a partir da próxima ferramenta.
     SetPermissionMode(String),
     /// O modelo da próxima resposta. Relê a conversa sem cache na primeira.
@@ -185,6 +249,7 @@ impl Control {
         match self {
             Control::Initialize => json!({ "subtype": "initialize" }),
             Control::Interrupt => json!({ "subtype": "interrupt" }),
+            Control::SendNow(uuid) => json!({ "subtype": "interrupt", "send_now": true, "message_uuid": uuid }),
             Control::SetPermissionMode(mode) => json!({ "subtype": "set_permission_mode", "mode": mode }),
             Control::SetModel(model) => json!({ "subtype": "set_model", "model": model }),
             Control::StopTask(task) => json!({ "subtype": "stop_task", "task_id": task }),
@@ -433,13 +498,7 @@ pub struct ControlError {
     pub code: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BackgroundTask {
-    pub task_id: String,
-    /// `local_bash`, `local_agent`...
-    pub kind: Option<String>,
-    pub description: Option<String>,
-}
+pub use crate::model::BackgroundTask;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskNotification {
@@ -809,7 +868,7 @@ mod tests {
             let mut it = args.iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
-                    "--input-format" | "--settings" => { it.next(); }
+                    "--input-format" | "--settings" | PROMPT_TOOL_FLAG => { it.next(); }
                     "--replay-user-messages" => {}
                     _ => out.push(a.clone()),
                 }
@@ -817,6 +876,9 @@ mod tests {
             out
         };
         assert_eq!(strip(&live.args), strip(&per_turn.args));
+        // Tarefa do usuário: os pedidos vão ao host, para as perguntas (ADR 0030); o modo por turno não pergunta.
+        assert!(live.args.windows(2).any(|w| w == [PROMPT_TOOL_FLAG, "stdio"]), "{:?}", live.args);
+        assert!(!per_turn.args.iter().any(|a| a == PROMPT_TOOL_FLAG));
         assert!(!per_turn.args.iter().any(|a| a == "--input-format" || a == "--replay-user-messages"));
         assert_eq!(settings(&per_turn.args), serde_json::json!({"env": {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"}}));
         assert_eq!(per_turn.stdin, "--faça algo");
@@ -825,6 +887,36 @@ mod tests {
         let msg = json(&turn_message(&with_file, "u1"));
         assert_eq!(msg["message"]["content"], crate::adapters::build_invocation(&s, "claude".into(), &with_file).stdin);
         assert_eq!(msg["uuid"], "u1");
+    }
+
+    #[test]
+    fn imagem_pequena_vai_como_bloco_e_a_grande_pelo_caminho() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: usize, mime: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, vec![7u8; bytes]).unwrap();
+            crate::model::Attachment { name: name.into(), path: path.display().to_string(), mime: mime.into() }
+        };
+        let small = file("a.png", 12, "image/png");
+        let big = file("b.jpg", INLINE_IMAGE_BYTES as usize + 1, "image/jpeg");
+        let svg = file("c.svg", 10, "image/svg+xml");
+        let text = file("d.txt", 10, "text/plain");
+        let gone = crate::model::Attachment { name: "e.png".into(), path: dir.path().join("e.png").display().to_string(), mime: "image/png".into() };
+        let turn = Turn { attachments: vec![small.clone(), big.clone(), svg.clone(), text.clone(), gone.clone()], ..Turn::first(&spec(AgentKind::ClaudeCode)) };
+        let msg = json(&turn_message(&turn, "u1"));
+        let content = msg["message"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2, "{content:?}");
+        assert_eq!(content[1], serde_json::json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "BwcHBwcHBwcHBwcH" } }));
+        let text_block = content[0]["text"].as_str().unwrap();
+        // As outras vão pelo caminho para a CLI ler; a do bloco fica citada só como arquivo.
+        let (read, inline) = text_block.split_once("Imagens anexadas").unwrap();
+        for a in [&big, &svg, &text, &gone] {
+            assert!(read.contains(&a.path), "{text_block}");
+        }
+        assert!(!read.contains(&small.path) && inline.contains(&small.path), "{text_block}");
+        // Sem imagem que caiba, a mensagem é o texto de sempre.
+        let plain = Turn { attachments: vec![big, text], ..turn };
+        assert!(json(&turn_message(&plain, "u2"))["message"]["content"].is_string());
     }
 
     #[test]
@@ -860,11 +952,50 @@ mod tests {
         let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &first);
         assert!(per_turn.args.windows(2).any(|w| w == ["--permission-mode", "default"]));
         assert!(!per_turn.args.iter().any(|a| a == PROMPT_TOOL_FLAG));
-        // Entrar ou sair de `ask` troca a flag: reabre.
+        // Numa tarefa do usuário a flag já está lá pelas perguntas (ADR 0030): entrar ou sair de `ask` é só o modo.
         let edit = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &first);
-        assert_eq!(reconcile(&edit, &live), Reconcile::Reopen);
-        assert_eq!(reconcile(&live, &edit), Reconcile::Reopen);
+        assert_eq!(edit.args.iter().filter(|a| *a == PROMPT_TOOL_FLAG).count(), 1);
+        assert_eq!(reconcile(&edit, &live), Reconcile::Keep(vec![Control::SetPermissionMode("default".into())]));
+        assert_eq!(reconcile(&live, &edit), Reconcile::Keep(vec![Control::SetPermissionMode("acceptEdits".into())]));
         assert_eq!(reconcile(&live, &invocation(&s, "claude".into(), &first)), Reconcile::Keep(Vec::new()));
+        // Sem ninguém para responder (subtarefa, revisão, agendada), a flag fica de fora fora do `ask`.
+        let sub = Turn { subtask: true, ..first.clone() };
+        let edit_spec = TaskSpec { autonomy: Autonomy::Edit, ..s.clone() };
+        assert!(!invocation(&edit_spec, "claude".into(), &sub).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
+        let review = TaskSpec { review_of: Some(uuid::Uuid::nil()), ..edit_spec.clone() };
+        assert!(!invocation(&review, "claude".into(), &first).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
+        let daily = TaskSpec { repeat_daily: true, ..edit_spec.clone() };
+        assert!(!invocation(&daily, "claude".into(), &first).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
+        // O `dontAsk` (só leitura com Code Mode) não pergunta nada.
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
+        let code_mode = Turn { code_mode: true, ..first.clone() };
+        assert!(!invocation(&read_only, "claude".into(), &code_mode).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
+    }
+
+    #[test]
+    fn servico_pergunta_na_sessao_que_manda_os_pedidos_ao_host_e_so_nela() {
+        let settings = |inv: &Invocation| -> Value {
+            let at = inv.args.iter().position(|a| a == "--settings").unwrap();
+            serde_json::from_str(&inv.args[at + 1]).unwrap()
+        };
+        let o = crate::adapters::Orchestration { url: "http://x/mcp/a".into(), omp_extension: None, token: "t".into(), delegate: true };
+        let s = TaskSpec { autonomy: Autonomy::Ask, ..spec(AgentKind::ClaudeCode) };
+        let first = Turn { orchestration: Some(o), ..Turn::first(&s) };
+        let ask = invocation(&s, "claude".into(), &first);
+        assert_eq!(
+            settings(&ask)["permissions"]["ask"],
+            serde_json::json!(["mcp__agent_vision__service_start", "mcp__agent_vision__service_restart", "mcp__agent_vision__service_stop"])
+        );
+        // Em `edit` a regra também vai (o `Actor` aprova sozinho): trocar de modo continua sem reabrir.
+        let edit = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &first);
+        assert_eq!(settings(&edit), settings(&ask));
+        assert_eq!(reconcile(&edit, &ask), Reconcile::Keep(vec![Control::SetPermissionMode("default".into())]));
+        // Sem os pedidos indo ao host (subtarefa) ou sem o MCP, nada pergunta: a ferramenta fica liberada.
+        let sub = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &Turn { subtask: true, ..first.clone() });
+        assert!(settings(&sub).get("permissions").is_none());
+        assert!(settings(&invocation(&s, "claude".into(), &Turn::first(&s))).get("permissions").is_none());
+        let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &first);
+        assert!(settings(&per_turn).get("permissions").is_none());
     }
 
     #[test]

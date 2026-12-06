@@ -12,6 +12,13 @@
 //! `acceptEdits` sugeridos para `localSettings`); a resposta do host vai para `answers` e decide o resultado da
 //! ferramenta. Esperando a resposta, `retirar` faz a CLI desistir do pedido (como um hook que respondeu antes), o
 //! `interrupt` também, e `cai` derruba o processo.
+//!
+//! Perguntas (ADR 0030): `pergunta` faz a CLI chamar o `AskUserQuestion` e mandar o `can_use_tool` dele; com `allow`,
+//! o resultado da ferramenta repete as respostas que vieram em `updatedInput.answers`.
+//!
+//! "Enviar agora" (ADR 0030): a mensagem que chega com um turno no meio fica pendente (`queued`); o `interrupt` com
+//! `send_now` a põe no turno em andamento, que acaba com um `result` listando as duas. Sem ele, ela abre o turno
+//! seguinte.
 
 mod scene;
 
@@ -83,6 +90,8 @@ spontaneous() {
 }
 absorbed() {
   u="$1"
+  # O turno da mensagem ainda fecha (o `idle` depois do `result`): o turno da CLI só começa depois dele.
+  while [ -f "$st/turning" ]; do sleep 0.02; done
   touch "$st/absorbed"
   say '{"type":"system","subtype":"task_notification","task_id":"bg1","status":"completed","summary":"o servidor terminou"}'
   say '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
@@ -95,6 +104,13 @@ absorbed() {
 }
 tool_result() {
   say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"'"$1"'","is_error":'"$2"'}]}}'
+}
+service() {
+  rid="svc-$1"
+  say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__agent_vision__service_start","input":{"name":"API"}}]}}'
+  say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"mcp__agent_vision__service_start","input":{"name":"API"},"tool_use_id":"toolu_1"}}'
+  while [ ! -f "$st/answer-$rid" ]; do sleep 0.02; done
+  if grep -q '"behavior":"allow"' "$st/answer-$rid"; then tool_result "subiu" false; else tool_result "negado" true; fi
 }
 ask() {
   rid="pede-$1"
@@ -114,15 +130,31 @@ ask() {
   say '{"type":"control_cancel_request","request_id":"'"$rid"'"}'
   [ -f "$st/interrupt" ] || tool_result "liberado pelo hook" false
 }
+question() {
+  rid="pergunta-$1"
+  q='{"questions":[{"question":"Chá ou café?","header":"Bebida","options":[{"label":"Chá","description":"quente"},{"label":"Café","description":"forte"}],"multiSelect":false}]}'
+  say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"AskUserQuestion","input":'"$q"'}]}}'
+  say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":'"$q"',"tool_use_id":"toolu_1","requires_user_interaction":true}}'
+  while [ ! -f "$st/answer-$rid" ] && [ ! -f "$st/interrupt" ]; do sleep 0.02; done
+  [ -f "$st/answer-$rid" ] || return
+  if grep -q '"behavior":"allow"' "$st/answer-$rid"; then
+    tool_result "respondido: $(sed -n 's/.*"answers":{\([^}]*\)}.*/\1/p' "$st/answer-$rid" | tr -d '"')" false
+  else
+    tool_result "$(sed -n 's/.*"message":"\([^"]*\)".*/\1/p' "$st/answer-$rid")" true
+  fi
+}
 turn() {
   u="$1"
   rm -f "$st/interrupt"
+  touch "$st/busy" "$st/turning"
   say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"queued"}'
   say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"started"}'
   say '{"type":"system","subtype":"init","session_id":"sessao-viva","model":"fake"}'
   say '{"type":"user","isReplay":true,"uuid":"'"$u"'","message":{"role":"user","content":"eco"}}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"trabalhando"}]}}'
   case "$2" in *pede*) ask "$u" ;; esac
+  case "$2" in *servico*) service "$u" ;; esac
+  case "$2" in *pergunta*) question "$u" ;; esac
   case "$2" in *segundo-plano*)
     rm -f "$st/absorbed"
     touch "$st/bg-alive"
@@ -130,9 +162,18 @@ turn() {
     background & ;;
   esac
   case "$2" in *espera*)
-    while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ]; do sleep 0.02; done ;;
+    while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$st/sendnow" ]; do sleep 0.02; done ;;
   esac
-  if [ -f "$st/interrupt" ]; then
+  if [ -f "$st/sendnow" ]; then
+    rm -f "$st/sendnow"
+    p=$(field uuid "$(cat "$st/pending-line")")
+    rm -f "$st/pending-line"
+    say '{"type":"command_lifecycle","command_uuid":"'"$p"'","state":"started"}'
+    say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"junto"}]}}'
+    say '{"type":"result","subtype":"success","is_error":false,"result":"feito","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'","'"$p"'"],"total_cost_usd":0.01}'
+    say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
+    say '{"type":"command_lifecycle","command_uuid":"'"$p"'","state":"completed"}'
+  elif [ -f "$st/interrupt" ]; then
     rm -f "$st/interrupt"
     say '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming","queued_turn_count":0,"errors":["[ede_diagnostic] interrompido"]}'
     say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"cancelled"}'
@@ -141,7 +182,17 @@ turn() {
     say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
   fi
   case "$2" in *rajada*) spontaneous "o teste acabou" "logo depois" ;; esac
+  rm -f "$st/busy"
+  # A mensagem que viu o turno ocupado já gravou a pendência.
+  sleep 0.05
+  if [ -f "$st/pending-line" ]; then
+    pl=$(cat "$st/pending-line")
+    rm -f "$st/pending-line"
+    turn "$(field uuid "$pl")" "$pl"
+    return
+  fi
   say '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+  rm -f "$st/turning"
   case "$2" in *tarde*) late & ;; esac
 }
 reply() { say '{"type":"control_response","response":{"subtype":"success","request_id":"'"$1"'","response":'"$2"'}}'; }
@@ -163,15 +214,25 @@ while IFS= read -r line; do
           else
             reply "$rid" '{"account":{"email":"conta@exemplo.com"}}'
           fi ;;
-        interrupt) touch "$st/interrupt"; reply "$rid" '{"still_queued":[]}' ;;
+        interrupt)
+          case "$line" in
+            *'"send_now":true'*) touch "$st/sendnow"; reply "$rid" '{"still_queued":["'"$(field uuid "$(cat "$st/pending-line")")"'"],"send_now":"delivering"}' ;;
+            *) touch "$st/interrupt"; reply "$rid" '{"still_queued":[]}' ;;
+          esac ;;
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
         end_session) reply "$rid" 'null'; echo fim >> "$ctl/exits"; exit 0 ;;
         *) reply "$rid" '{}' ;;
       esac ;;
     *'"type":"user"'*)
       printf '%s\n' "$line" >> "$ctl/messages"
+      # A mensagem depois do `result`, com o segundo plano vivo, entra no turno que a CLI abre quando ele acaba. Vem
+      # antes do `busy`: entre o `result` e o fim do turno a CLI falsa ainda se marca ocupada, e numa máquina lenta a
+      # mensagem chega nessa janela (a CLI real já não está ocupada).
       if [ -f "$st/bg-alive" ] && [ -f "$ctl/absorver" ]; then
         absorbed "$(field uuid "$line")" &
+      elif [ -f "$st/busy" ]; then
+        printf '%s' "$line" > "$st/pending-line"
+        say '{"type":"command_lifecycle","command_uuid":"'"$(field uuid "$line")"'","state":"queued"}'
       else
         turn "$(field uuid "$line")" "$line" &
       fi ;;
@@ -361,10 +422,31 @@ async fn prazo_do_segundo_plano_encerra_o_comando_e_assenta() {
         _ => None,
     });
     assert!(notice.as_deref().is_some_and(|t| t.contains("servidor")), "{notice:?}");
+    // A lista do segundo plano vai ao log a cada mudança (ADR 0032): o comando entrou e saiu.
+    let lists: Vec<Vec<String>> = s
+        .events(id)
+        .into_iter()
+        .filter_map(|e| match e {
+            EventKind::BackgroundTasks { tasks } => Some(tasks.into_iter().map(|t| t.description.unwrap_or_default()).collect()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists, [vec!["servidor".to_string()], Vec::new()]);
     // O processo continua, e a mensagem seguinte vai nele.
     s.mgr.send_message(id, "oi".into()).unwrap();
     s.turns(id, 2).await;
     assert_eq!(s.opens(), (1, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parar_um_comando_do_segundo_plano_pelo_app_assenta_a_tarefa() {
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    assert!(s.lines("controls").contains(&"stop_task".to_string()));
+    assert!(matches!(s.mgr.stop_background(id, " ").await, Err(av_core::ManagerError::Invalid(_))));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -405,6 +487,59 @@ async fn fila_vai_pelo_stdin_sem_reabrir_o_processo() {
     let messages = s.lines("messages");
     assert_eq!(messages.len(), 4, "{messages:?}");
     assert!(messages[1].contains("segunda") && messages[3].contains("durante"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enviar_agora_entra_no_turno_em_andamento_e_a_fila_segue_depois() {
+    let s = Live::new(limits(4));
+    let id = s.submit("espera");
+    s.says(id, "trabalhando").await;
+    s.mgr.queue_message(id, "primeira".into(), Vec::new()).unwrap();
+    let item = s.mgr.queue_message(id, "agora".into(), Vec::new()).unwrap().queue[1].id;
+    s.mgr.send_queued_now(id, item).unwrap();
+    // Entra no turno em andamento, sem esperar o `go`.
+    s.says(id, "junto").await;
+    assert!(s.lines("controls-full").iter().any(|c| c.contains(r#""send_now":true"#)), "{:?}", s.lines("controls-full"));
+    // O turno acaba uma vez com as duas mensagens; a outra da fila sai depois, no turno seguinte.
+    let task = s.turns(id, 2).await;
+    assert_eq!(task.status, TaskStatus::Completed);
+    assert!(task.queue.is_empty());
+    let messages = s.lines("messages");
+    assert_eq!(messages.len(), 3, "{messages:?}");
+    assert!(messages[1].contains("agora") && messages[2].contains("primeira"), "{messages:?}");
+    assert_eq!(s.opens(), (1, 0));
+    let users: Vec<String> = s.events(id).into_iter().filter_map(|e| match e {
+        EventKind::UserMessage { text, .. } => Some(text),
+        _ => None,
+    }).collect();
+    assert_eq!(users, ["espera", "agora", "primeira"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enviar_agora_com_a_tarefa_parada_manda_na_hora_e_mover_muda_a_ordem() {
+    let s = Live::new(limits(4));
+    let id = s.submit("espera");
+    s.says(id, "trabalhando").await;
+    s.mgr.queue_message(id, "a".into(), Vec::new()).unwrap();
+    s.mgr.queue_message(id, "b".into(), Vec::new()).unwrap();
+    let task = s.mgr.queue_message(id, "c".into(), Vec::new()).unwrap();
+    let c = task.queue[2].id;
+    let task = s.mgr.move_queued(id, c, 0).unwrap();
+    assert_eq!(task.queue.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(), ["c", "a", "b"]);
+    assert!(s.mgr.move_queued(id, Uuid::new_v4(), 0).is_err());
+    // Cancelado o turno, a fila fica; "enviar agora" de uma do meio a manda assim mesmo.
+    s.mgr.cancel(id).unwrap();
+    s.settled(id).await;
+    let b = s.mgr.get_task(id).unwrap().queue[2].id;
+    s.mgr.send_queued_now(id, b).unwrap();
+    // "b" vai primeiro; com o turno dela acabando bem, a fila volta a andar na ordem.
+    let task = s.turns(id, 4).await;
+    assert!(task.queue.is_empty());
+    let users: Vec<String> = s.events(id).into_iter().filter_map(|e| match e {
+        EventKind::UserMessage { text, .. } => Some(text),
+        _ => None,
+    }).collect();
+    assert_eq!(users, ["espera", "b", "c", "a"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -722,7 +857,7 @@ async fn negar_leva_o_motivo_ao_modelo() {
     let s = Live::new(limits(4));
     let id = s.submit_ask("pede");
     let (rid, _) = s.asked(id).await;
-    let deny = PermissionAnswer { allow: false, message: Some("rode só os testes de unidade".into()), suggestion: None };
+    let deny = PermissionAnswer { allow: false, message: Some("rode só os testes de unidade".into()), ..Default::default() };
     s.mgr.answer_permission(id, &rid, deny).await.unwrap();
     assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
     let decision = s.events(id).into_iter().find_map(|e| match e {
@@ -827,8 +962,91 @@ async fn tarefa_que_nao_pergunta_continua_negando_na_hora() {
         assert!(!events.iter().any(|e| matches!(e, EventKind::PermissionRequest { .. } | EventKind::PermissionDecision { .. })), "{events:?}");
         assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: true, .. } if output.contains("não aprova ferramentas"))));
     }
-    assert!(!s.lines("opens").iter().any(|o| o.contains("--permission-prompt-tool")));
+    // Os pedidos vão ao host pelas perguntas (ADR 0030), mas o resto continua negado na hora.
+    assert!(s.lines("opens").iter().all(|o| o.contains("--permission-prompt-tool stdio")), "{:?}", s.lines("opens"));
     assert_eq!(s.lines("answers").len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn servico_pergunta_so_na_tarefa_ask() {
+    let s = Live::new(limits(4));
+    // Fora do `ask`, a regra que faz o serviço perguntar não chega ao usuário: liberado na hora, nada no log.
+    let id = s.submit("servico");
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    let events = s.events(id);
+    assert!(!events.iter().any(|e| matches!(e, EventKind::PermissionRequest { .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: false, .. } if output == "subiu")));
+    // Com `ask`, o pedido espera o usuário (ADR 0032).
+    let id = s.submit_ask("servico");
+    let (rid, _) = s.asked(id).await;
+    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::PermissionRequest { tool, .. } if tool == "mcp__agent_vision__service_start")));
+    s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+}
+
+// --------------------------------------------------------------------------------- perguntas (ADR 0030)
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pergunta_espera_o_usuario_fora_do_ask_e_volta_com_as_respostas() {
+    let s = Live::new(limits(4));
+    let id = s.submit("pergunta");
+    let (rid, _) = s.asked(id).await;
+    let task = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Permission)).await;
+    assert_eq!((task.status, task.spec.autonomy), (TaskStatus::Running, Autonomy::Edit));
+    let answer = |pairs: &[(&str, &str)]| PermissionAnswer {
+        answers: pairs.iter().map(|(q, a)| (q.to_string(), a.to_string())).collect(),
+        ..allow()
+    };
+    // Sem resposta, com pergunta que não é do pedido ou com resposta vazia: recusado, e o pedido segue aberto.
+    for wrong in [answer(&[]), answer(&[("Outra?", "Sim")]), answer(&[("Chá ou café?", "  ")])] {
+        assert_eq!(s.mgr.answer_permission(id, &rid, wrong).await.unwrap_err().code(), "invalid");
+    }
+    let no = PermissionAnswer { allow: false, ..answer(&[("Chá ou café?", "Café")]) };
+    assert_eq!(s.mgr.answer_permission(id, &rid, no).await.unwrap_err().code(), "invalid");
+    s.mgr.answer_permission(id, &rid, answer(&[("Chá ou café?", " Café ")])).await.unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    // A CLI recebeu as perguntas de volta com as respostas; o log guarda a resposta limpa.
+    let sent = &s.answers(&rid)[0];
+    assert!(sent.contains(r#""answers":{"Chá ou café?":"Café"}"#) && sent.contains(r#""questions":"#), "{sent}");
+    let answers = s.events(id).into_iter().find_map(|e| match e {
+        EventKind::PermissionDecision { allow: true, by: PermissionBy::User, answers, .. } => Some(answers),
+        _ => None,
+    });
+    assert_eq!(answers, Some([("Chá ou café?".to_owned(), "Café".to_owned())].into()));
+    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::ToolResult { output, .. } if output == "respondido: Chá ou café?:Café")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fechar_a_pergunta_avisa_o_modelo_e_resposta_escrita_vai_como_dele() {
+    let s = Live::new(limits(4));
+    for (message, said) in [
+        (None, "O usuário preferiu não responder a estas perguntas; siga pelo seu melhor julgamento ou pergunte na resposta."),
+        (Some("nenhum dos dois, água"), "O usuário não escolheu entre as opções e respondeu: nenhum dos dois, água"),
+    ] {
+        let id = s.submit("pergunta");
+        let (rid, _) = s.asked(id).await;
+        let skip = PermissionAnswer { allow: false, message: message.map(String::from), ..Default::default() };
+        s.mgr.answer_permission(id, &rid, skip).await.unwrap();
+        s.settled(id).await;
+        assert!(s.events(id).iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: true, .. } if output == said)), "{:?}", s.events(id));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sem_ninguem_para_responder_a_pergunta_e_negada_na_hora() {
+    let s = Live::new(limits(4));
+    // A subtarefa responde a quem delegou, pelo fim do turno (ADR 0026): o processo dela abre sem a flag.
+    let parent = s.submit("espera");
+    s.says(parent, "trabalhando").await;
+    let child = s.mgr.delegate(parent, scene::delegation("pergunta")).unwrap();
+    assert_eq!(s.settled(child.id).await.status, TaskStatus::Completed);
+    let opens = s.lines("opens");
+    assert!(opens[0].contains("--permission-prompt-tool stdio") && !opens[1].contains("--permission-prompt-tool"), "{opens:?}");
+    let events = s.events(child.id);
+    assert!(!events.iter().any(|e| matches!(e, EventKind::PermissionRequest { .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: true, .. } if output.contains("não aprova ferramentas"))));
+    s.mark("go");
+    s.settled(parent).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -882,8 +1100,9 @@ async fn ask_so_onde_alguem_responde() {
     let (rid, _) = s.asked(id).await;
     s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
     assert_eq!(s.turns(id, 2).await.status, TaskStatus::Completed);
-    // A troca de `edit` para `ask` reabre o processo com a flag que manda os pedidos ao host.
-    assert!(s.lines("opens").iter().any(|o| o.contains("--permission-prompt-tool stdio") && o.contains("--resume sessao-viva")));
+    // A tarefa do usuário já abre com a flag, pelas perguntas (ADR 0030): a troca de `edit` para `ask` é só o modo.
+    assert!(!s.lines("opens").iter().any(|o| o.contains("--resume sessao-viva")), "{:?}", s.lines("opens"));
+    assert!(s.lines("controls-full").iter().any(|c| c.contains(r#""mode":"default""#)), "{:?}", s.lines("controls-full"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1121,7 +1340,7 @@ async fn fumaca_ask_com_o_claude_code_real() {
     let deny: &'static (dyn Fn(&str, &[PermissionSuggestion]) -> PermissionAnswer + Sync) = &|_, _| PermissionAnswer {
         allow: false,
         message: Some("Não rode este comando. Responda só: entendido.".into()),
-        suggestion: None,
+        ..Default::default()
     };
 
     println!("turno 1 (Write):");
@@ -1149,7 +1368,7 @@ async fn fumaca_ask_com_o_claude_code_real() {
                     println!("  {}: {:?} US$ {:?}", m.model, m.tokens, m.cost_usd);
                 }
             }
-            EventKind::PermissionDecision { request_id, allow, by, message, suggestion } => {
+            EventKind::PermissionDecision { request_id, allow, by, message, suggestion, .. } => {
                 println!("decisão {request_id}: allow={allow} by={by:?} message={message:?} suggestion={suggestion:?}")
             }
             EventKind::ToolResult { output, is_error, .. } => println!("tool_result erro={is_error}: {}", output.chars().take(160).collect::<String>()),

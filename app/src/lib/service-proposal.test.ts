@@ -1,0 +1,28 @@
+import { expect, test } from "vitest";
+import { isServiceProposal, proposalOf } from "./service-proposal";
+
+test("reconhece a ferramenta no Claude Code e no Codex, e só ela", () => {
+  expect(isServiceProposal("mcp__agent_vision__service_propose")).toBe(true);
+  expect(isServiceProposal("agent_vision.service_propose")).toBe(true);
+  expect(isServiceProposal("mcp__agent-vision__service_propose")).toBe(true);
+  expect(isServiceProposal("mcp__agent_vision__service_start")).toBe(false);
+  expect(isServiceProposal("mcp__outro__service_propose")).toBe(false);
+});
+
+test("lê o rascunho do resultado do daemon e recusa o que não é o JSON dele", () => {
+  const out = JSON.stringify({
+    message: "Rascunho mostrado ao usuário",
+    service: { name: "Front", command: "pnpm dev", cwd: "web", env: { PORT: "5173" } },
+    existing: false,
+    notes: "o front",
+  });
+  expect(proposalOf(out)).toEqual({
+    service: { name: "Front", command: "pnpm dev", cwd: "web", env: { PORT: "5173" } },
+    existing: false,
+    notes: "o front",
+  });
+  expect(proposalOf(JSON.stringify({ service: { name: "x", command: "a", cwd: "" }, existing: true, notes: null }))?.existing).toBe(true);
+  for (const bad of [undefined, "", "erro: pasta fora do projeto", "[]", "{}", JSON.stringify({ service: { name: 1 } })]) {
+    expect(proposalOf(bad)).toBeNull();
+  }
+});

@@ -15,7 +15,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
@@ -80,6 +80,8 @@ const ProjectView = lazyScreen(() => import("@/components/ProjectView").then((m)
 const ProjectConversation = lazyScreen(() => import("@/components/ProjectConversation").then((m) => m.ProjectConversation));
 const SessionView = lazyScreen(() => import("@/components/SessionView").then((m) => m.SessionView));
 const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => m.UsageView));
+const NewChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.NewChatScreen));
+const ChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.ChatScreen));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -171,6 +173,9 @@ function AppShell() {
             className={NAV_LINK}
           >
             <HouseIcon aria-hidden /> {t("nav.home")}
+          </Button>
+          <Button render={<Link to="/chat" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
+            <MessageSquareIcon aria-hidden /> {t("nav.chat")}
           </Button>
           <Button render={<Link to="/board" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <SquareKanbanIcon aria-hidden /> {t("nav.board")}
@@ -407,6 +412,27 @@ const projectBoardRoute = createRoute({
   },
 });
 
+const newChatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/chat",
+  // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele.
+  validateSearch: (search: Record<string, unknown>): { project?: string } =>
+    typeof search.project === "string" && search.project ? { project: search.project } : {},
+  component: function NewChatPage() {
+    const { project } = newChatRoute.useSearch();
+    return <NewChatScreen key={project ?? ""} projectId={project} />;
+  },
+});
+
+const chatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/chat/$taskId",
+  component: () => {
+    const { taskId } = chatRoute.useParams();
+    return <ChatScreen key={taskId} taskId={taskId} />;
+  },
+});
+
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
@@ -512,6 +538,8 @@ const terminalRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  newChatRoute,
+  chatRoute,
   taskRoute,
   boardRoute,
   projectBoardRoute,

@@ -178,8 +178,8 @@ async fn run_action(s: AppState, id: Uuid, run: Run) -> Response {
             Err(e) => return manager_error(e),
         };
         let started = match run {
-            Run::Start => s.services.start(&config, &dir).await,
-            Run::Restart => s.services.restart(&config, &dir).await,
+            Run::Start => s.services.start(&config, &dir, None).await,
+            Run::Restart => s.services.restart(&config, &dir, None).await,
             Run::Prepare => s.services.prepare(&config, &dir).await,
         };
         match started {

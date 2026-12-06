@@ -1,7 +1,7 @@
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import {
@@ -26,8 +26,8 @@ import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
 import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
-import { useAddProject, useChats, useLabels, useModels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
-import { panel, usePanel } from "@/lib/bottom-panel";
+import { useAddProject, useLabels, useModels, useProjectChats, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { usePanel } from "@/lib/bottom-panel";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -609,29 +609,28 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
 }
 
 /**
- * As conversas avulsas (chats do painel) abertas na pasta do projeto. Ficam fora do quadro e da lista de tarefas,
- * e antes só se achavam pelas abas do painel; clicar abre a conversa lá. Some sem conversas.
+ * As conversas avulsas (os chats do usuário) abertas na pasta do projeto, filtradas pelo daemon. Ficam fora do quadro
+ * e da lista de tarefas; clicar abre a conversa na tela de chat. Some sem conversas.
  */
+const EMPTY_TASKS: Task[] = [];
+
 function ChatItems({ project, label, stateKey }: { project: Project; label: string; stateKey: string }) {
   const { t } = useTranslation();
-  const chats = useChats().data;
-  const projects = useProjects().data;
+  const mine = useProjectChats(project.id).data ?? EMPTY_TASKS;
   const { tabs, active, open } = usePanel();
-  const mine = useMemo(
-    () => (chats ?? []).filter((chat) => chat.chat && projectOf(chat.cwd, projects ?? [])?.id === project.id),
-    [chats, projects, project.id],
-  );
+  const navigate = useNavigate();
+  const routeChat = useRouterState({ select: (s) => /^\/chat\/([^/]+)/.exec(s.location.pathname)?.[1] });
   const page = useLimited(mine, -1);
   if (mine.length === 0) return null;
   const current = open ? tabs.find((tab) => tab.id === active) : undefined;
-  const shown = current?.kind === "chat" ? current.taskId : undefined;
+  const shown = routeChat ?? (current?.kind === "chat" ? current.taskId : undefined);
   return (
     <Section title={t("sidebar.chatCount", { count: mine.length })} stateKey={stateKey} reveal={false}>
       <ul aria-label={t("sidebar.projectChats", { name: label })} className="flex flex-col gap-1">
         {page.visible.map((chat) => (
           <li key={chat.id}>
             <Button
-              onClick={() => panel.openChat(chat.id)}
+              onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
               aria-current={chat.id === shown ? "true" : undefined}
               title={chat.prompt}
               className="aria-current:border-primary h-auto w-full justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal"

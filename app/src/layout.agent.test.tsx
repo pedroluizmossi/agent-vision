@@ -197,7 +197,7 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
 test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que faltam", () => {
   const layout = readHomeLayout({ zones: { top: ["agents", "x", "agents"], side: ["limits"] }, hidden: ["stats", "y"] });
   expect(layout.zones.top).toEqual(["agents", "stats"]);
-  expect(layout.zones.main).toEqual(["quickDelegate", "active", "attention", "plannedWork", "recent"]);
+  expect(layout.zones.main).toEqual(["chat", "quickDelegate", "active", "attention", "plannedWork", "recent"]);
   expect(layout.zones.side).toEqual(["limits", "projects", "repoStatus", "commsPending", "agentStats"]);
   expect(layout.hidden).toEqual(["stats"]);
   expect(readHomeLayout("lixo").zones.top).toEqual(["stats"]);

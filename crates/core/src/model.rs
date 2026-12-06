@@ -179,6 +179,9 @@ pub struct TaskSpec {
     /// peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// De onde veio o chat (só vale com `chat`): as listas de conversas do usuário mostram só as do painel.
+    #[serde(default, skip_serializing_if = "ChatKind::is_panel")]
+    pub chat_kind: ChatKind,
     /// Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
     /// Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1096,6 +1099,16 @@ pub enum EventKind {
         #[ts(optional)]
         description: Option<String>,
     },
+    /// O plano que o agent mantém enquanto trabalha, inteiro a cada mudança (o `todo_list` do Codex, ADR 0030). O do
+    /// Claude Code não vira este evento: o app o monta das chamadas `TaskCreate`, `TaskUpdate` e `TodoWrite` no log.
+    Plan {
+        items: Vec<PlanItem>,
+    },
+    /// Os comandos que a CLI deixou em segundo plano, a lista inteira a cada mudança (ADR 0032). Vazia: nenhum. Só
+    /// vale com a tarefa `running`: o segundo plano segura o turno, e a tarefa assentada não tem nada rodando.
+    BackgroundTasks {
+        tasks: Vec<BackgroundTask>,
+    },
     /// O fim de um [`EventKind::PermissionRequest`].
     PermissionDecision {
         request_id: String,
@@ -1109,11 +1122,19 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         suggestion: Option<u32>,
+        /// As respostas do usuário a um `AskUserQuestion` ([`QUESTION_TOOL`]): o texto de cada pergunta e o que ele
+        /// escolheu ou escreveu (várias escolhas vão juntas, separadas por vírgula).
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        answers: std::collections::BTreeMap<String, String>,
     },
     SessionStarted {
         session_id: String,
         #[serde(default)]
         model: Option<String>,
+        /// Os comandos de barra que a CLI aceita nesta sessão (comandos embutidos, do projeto e skills, sem a
+        /// barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        commands: Vec<String>,
     },
     Message {
         text: String,
@@ -1147,6 +1168,9 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         parent: Option<String>,
+        /// Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<ToolImage>,
     },
     Result {
         text: Option<String>,
@@ -1200,6 +1224,42 @@ pub enum EventKind {
         text: String,
     },
 }
+
+/// Um comando em segundo plano da CLI ([`EventKind::BackgroundTasks`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BackgroundTask {
+    /// O id da CLI: é o que `POST /api/tasks/{id}/background/{task_id}/stop` encerra.
+    pub task_id: String,
+    /// `local_bash`, `local_agent`...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+}
+
+/// Um passo do plano do agent ([`EventKind::Plan`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PlanItem {
+    pub text: String,
+    pub status: PlanStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// A ferramenta com que o Claude Code pergunta ao usuário, com opções (ADR 0030). Chega como pedido de permissão
+/// (`can_use_tool`), e a resposta leva as escolhas em `PermissionDecision.answers`.
+pub const QUESTION_TOOL: &str = "AskUserQuestion";
 
 /// Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -1343,6 +1403,21 @@ impl Attachment {
     pub fn is_image(&self) -> bool {
         self.mime.starts_with("image/")
     }
+}
+
+/// Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
+/// bytes na pasta de anexos da tarefa (`Manager::keep_tool_images`) e só a referência vai ao banco e ao app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ToolImage {
+    /// Nome na pasta de anexos da tarefa (`GET /api/tasks/{id}/attachments/{name}`).
+    pub name: String,
+    /// Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
+    pub mime: String,
+    /// O conteúdo em base64, só entre o adapter e a gravação: nunca vai ao banco, ao barramento nem ao app.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub data: Option<String>,
 }
 
 /// Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -1994,6 +2069,45 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+/// De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
+/// sessões continuadas como chat) são `Panel`; as do bot de ajuda e do assistente do planejamento ficam nas telas
+/// delas. A subtarefa de um chat herda a marca e a origem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum ChatKind {
+    #[default]
+    Panel,
+    Help,
+    Planning,
+}
+
+impl ChatKind {
+    pub fn is_panel(&self) -> bool {
+        *self == ChatKind::Panel
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatKind::Panel => "panel",
+            ChatKind::Help => "help",
+            ChatKind::Planning => "planning",
+        }
+    }
+}
+
+impl std::str::FromStr for ChatKind {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "panel" => Ok(ChatKind::Panel),
+            "help" => Ok(ChatKind::Help),
+            "planning" => Ok(ChatKind::Planning),
+            other => Err(format!("origem de chat desconhecida: {other}")),
+        }
+    }
+}
+
 /// De quais projetos listar tarefas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectScope {
@@ -2018,6 +2132,8 @@ pub struct TaskFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// Só os chats desta origem (com `chat: Some(true)`).
+    pub chat_kind: Option<ChatKind>,
     /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
     /// Só as tarefas cujo trabalho não acabou (o contrário de [`TaskStatus::is_settled`]).

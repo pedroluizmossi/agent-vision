@@ -191,3 +191,9 @@ const DELIVERY_REASON_KEY: Record<DeliveryReason, string | null> = {
 /** Texto do motivo da entrega; `null` quando só o texto do daemon o explica (`other` ou sem código). */
 export const deliveryReasonKey = ({ reason_code }: Pick<Delivery, "reason_code">): string | null =>
   (reason_code && DELIVERY_REASON_KEY[reason_code]) ?? null;
+
+/** Tudo o que foi delegado abaixo de `id`, em qualquer nível. */
+export function descendants(tree: Task[], id: string): Task[] {
+  const direct = tree.filter((task) => task.parent_id === id);
+  return direct.flatMap((task) => [task, ...descendants(tree, task.id)]);
+}

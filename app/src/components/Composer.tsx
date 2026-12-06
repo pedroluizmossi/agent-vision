@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { BrainIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, BrainIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import {
@@ -14,12 +14,17 @@ import {
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
-import { askBlock } from "@/lib/autonomy";
-import { useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
-import { STOP_EVENT } from "@/lib/app-actions";
+import { askBlock, nextMode } from "@/lib/autonomy";
+import { useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
+import { planOf } from "@/lib/plan";
+import { commandsOf } from "@/lib/slash-commands";
+import { useSlashCommands } from "./SlashCommandPicker";
+import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
 import { turnStatus, type TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
+import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
@@ -30,6 +35,7 @@ import { answeredAsChosen, changedOptions, type LastRequest, type TurnOptions } 
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
+  TOOL_BUTTON,
   MESSAGE_FIELD,
   MessageBox,
   SendButton,
@@ -74,6 +80,9 @@ export function Composer({
   const running = !isIdle(task.status);
   const status = turnStatus(task, messages);
   const permission = task.status === "running" ? openPermission(messages) : null;
+  // O plano fica à vista enquanto o agent trabalha ou falta algum passo.
+  const plan = planOf(messages);
+  const showPlan = plan && (running || plan.some((item) => item.status !== "completed"));
   const stopper = useStop(task, text, setText);
   const formRef = useRef<HTMLFormElement>(null);
   const stopRef = useRef(stopper.stop);
@@ -84,14 +93,20 @@ export function Composer({
     if (!form) return;
     const onStop = () => void stopRef.current();
     form.addEventListener(STOP_EVENT, onStop);
-    return () => form.removeEventListener(STOP_EVENT, onStop);
+    const onMode = () => modeRef.current();
+    form.addEventListener(MODE_EVENT, onMode);
+    return () => {
+      form.removeEventListener(STOP_EVENT, onStop);
+      form.removeEventListener(MODE_EVENT, onMode);
+    };
   }, []);
   const canContinue = task.session_id != null || running;
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.cwd, useProjects().data ?? []);
-  const mention = useFileMention(project?.id, text, setText, inputRef);
+  const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
+  const mention = useFileMention(project?.id, text, setText, slash.ref);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
@@ -100,6 +115,11 @@ export function Composer({
   const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;
   // A troca de modelo que relê a conversa sem cache espera a confirmação aqui (ADR 0028, fase 3).
   const [rereading, setRereading] = useState<TurnOptions | null>(null);
+  // O atalho de modo (`conversation.cycleMode`) troca a autonomia da próxima mensagem, como o menu da linha de baixo.
+  const liveSessions = useLiveLimits(task.agent === "claude_code").sessions;
+  const askAllowed = !askBlock({ agent: task.agent, subtask: task.parent_id != null, terminal: task.terminal != null, liveSessions });
+  const modeRef = useRef(() => {});
+  modeRef.current = () => setOptions((o) => ({ ...o, autonomy: nextMode(o.autonomy ?? task.autonomy, askAllowed) }));
   const chooseOptions = (next: TurnOptions) => {
     const model = next.model;
     const switching = model !== undefined && model !== (options.model ?? task.model ?? "");
@@ -148,11 +168,13 @@ export function Composer({
         ? t("task.composer.queuePlaceholder")
         : t("task.composer.placeholder");
   const shownError = error ?? draft.error;
+  const changeMode = !running && !blocked && !permission;
 
   return (
     <form
       ref={formRef}
       data-scope="conversation"
+      data-conversation-mode={changeMode ? "" : undefined}
       data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
       className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
       style={{ width: columnWidth }}
@@ -164,8 +186,9 @@ export function Composer({
       onDrop={draft.onDrop}
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
+        {showPlan && <PlanBox plan={plan} running={running} />}
         <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
-        {status && <TurnStatusLine status={status} />}
+        {status && <TurnStatusLine status={status} question={permission?.tool === QUESTION_TOOL} />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
@@ -186,6 +209,7 @@ export function Composer({
             <>
               <AttachButton draft={draft} />
               {!blocked && mention.picker}
+              {!blocked && slash.picker}
             </>
           }
           end={
@@ -221,6 +245,7 @@ export function Composer({
             value={text}
             onValueChange={(value) => {
               mention.detect(value);
+              slash.detect(value);
               keys.onChange(value);
               if (value.trim()) warm();
             }}
@@ -297,11 +322,11 @@ function useStop(task: Task, text: string, setText: (text: string) => void) {
 }
 
 /** O que o turno faz agora, numa linha acima do campo; o agent esperando você vem em destaque. */
-function TurnStatusLine({ status }: { status: TurnStatus }) {
+function TurnStatusLine({ status, question = false }: { status: TurnStatus; question?: boolean }) {
   const { t } = useTranslation();
   const spin = "animate-spin motion-reduce:animate-none";
   const [icon, text, detail, tone] =
-    status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t("task.turn.permission"), null, "text-waiting font-medium"]
+    status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t(question ? "task.turn.question" : "task.turn.permission"), null, "text-waiting font-medium"]
     : status.kind === "background" ? [<HourglassIcon key="i" />, t("task.turn.background"), null, "text-running"]
     : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), null, "text-muted-fg"]
     : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), null, "text-muted-fg"]
@@ -376,44 +401,65 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
 function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => void }) {
   const { t } = useTranslation();
   const unqueue = useUnqueueMessage();
+  const act = useQueueAction();
   const flip = useFlip<HTMLOListElement>();
   const queue = task.queue ?? [];
   if (!queue.length) return null;
   const held = task.status === "failed" || task.status === "cancelled";
+  const busy = unqueue.isPending || act.isPending;
   return (
     <section aria-label={t("task.queue.title", { count: queue.length })} className="flex flex-col gap-1.5">
       <h3 className="text-muted-fg text-xs font-medium">{t("task.queue.title", { count: queue.length })}</h3>
       {held && <p className="text-cancelled text-xs">{t("task.queue.held")}</p>}
       <ol ref={flip} className="flex flex-col gap-1">
-        {queue.map((item) => (
+        {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text}</span>
             {!!item.attachments?.length && (
               <span className="text-muted-fg shrink-0 text-xs">{t("task.queue.attachments", { count: item.attachments.length })}</span>
             )}
+            <QueueButton label={t("task.queue.sendNow")} disabled={busy} onClick={() => act.mutate({ id: task.id, item: item.id })}>
+              <SendHorizontalIcon aria-hidden className="size-3.5" />
+            </QueueButton>
+            {queue.length > 1 && (
+              <>
+                <QueueButton label={t("task.queue.up")} disabled={busy || i === 0} onClick={() => act.mutate({ id: task.id, item: item.id, to: i - 1 })}>
+                  <ArrowUpIcon aria-hidden className="size-3.5" />
+                </QueueButton>
+                <QueueButton label={t("task.queue.down")} disabled={busy || i === queue.length - 1} onClick={() => act.mutate({ id: task.id, item: item.id, to: i + 1 })}>
+                  <ArrowDownIcon aria-hidden className="size-3.5" />
+                </QueueButton>
+              </>
+            )}
             {!item.attachments?.length && (
-              <Button
-                className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
-                aria-label={t("task.queue.edit")}
-                title={t("task.queue.edit")}
-                disabled={unqueue.isPending}
+              <QueueButton
+                label={t("task.queue.edit")}
+                disabled={busy}
                 onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(item.text), () => {})}
               >
                 <PencilIcon aria-hidden className="size-3.5" />
-              </Button>
+              </QueueButton>
             )}
-            <Button
-              className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
-              aria-label={t("task.queue.remove")}
-              title={t("task.queue.remove")}
-              disabled={unqueue.isPending}
-              onClick={() => unqueue.mutate({ id: task.id, item: item.id })}
-            >
+            <QueueButton label={t("task.queue.remove")} disabled={busy} onClick={() => unqueue.mutate({ id: task.id, item: item.id })}>
               <XIcon aria-hidden className="size-3.5" />
-            </Button>
+            </QueueButton>
           </li>
         ))}
       </ol>
     </section>
+  );
+}
+
+function QueueButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button
+      className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
   );
 }

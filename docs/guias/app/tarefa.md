@@ -37,6 +37,15 @@ O que cada parte mostra:
   e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
   baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
   e a saída; uma chamada que falhou leva só uma marca de erro.
+  Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
+  mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
+  imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
+  outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Tarefas) as põe só dentro da
+  ferramenta aberta. Valem as imagens em PNG, JPEG, GIF e WebP de até 10 MB, até 8 por chamada (a sobra vira uma
+  nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. Na conversa aberta no terminal, a
+  imagem fica só como `[imagem]` na saída.
+  Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
+  [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Tarefas o põe só dentro dela).
   A resposta que fecha cada turno fica num cartão **Resposta · turno N**; o cartão **Resultado** só aparece quando
   a tarefa acaba. O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
   com as linhas a mais e a menos, que abre a lista. As linhas são contadas pelo que o agent mandou a cada
@@ -58,20 +67,27 @@ O que cada parte mostra:
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
   (e **↓** volta).
 - Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
-  turno acaba bem, uma por turno, na ordem. A fila aparece numa faixa acima do campo: **Editar** traz a mensagem
-  de volta para a caixa (e a tira da fila), o **X** só tira. Se o turno falhar ou for cancelado, a fila para até
-  você mandar outra mensagem (ou tirar as da fila). A fila é do daemon: fechar o app não a perde.
+  turno acaba bem, uma por turno, na ordem. A fila aparece numa faixa acima do campo: **Enviar agora** manda a
+  mensagem sem esperar (com o agent parado, na hora; no meio de um turno do Claude Code com a sessão viva, ela entra
+  no turno em andamento, e um comando que roda em primeiro plano passa para o segundo plano; nos outros casos, ela
+  vai para o começo da fila e sai assim que o turno acabar), as setas mudam a ordem, **Editar** traz a mensagem de
+  volta para a caixa (e a tira da fila), o **X** só tira. Se o turno falhar ou for cancelado, a fila para até você
+  mandar outra mensagem, usar **Enviar agora** ou tirar as da fila. A fila é do daemon: fechar o app não a perde.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando,
-  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, ou **Esperando você aprovar uma
-  ferramenta**.
+  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, **Esperando você aprovar uma
+  ferramenta** ou **Esperando você responder às perguntas do agent**.
+- **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
+  [Chat](chat.md#no-campo-da-conversa)).
+- O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo.
 - **Parar** (o quadrado ao lado de Enviar, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
 - **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP), PDF ou texto
-  (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto; o resto, e tudo no Claude
-  Code e no Oh My Pi, vai pelo caminho e a CLI lê o arquivo. Imagens aparecem em miniatura; os outros,
-  como cartão com o nome.
+  (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto, e a sessão viva do Claude Code
+  também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto, e tudo no Oh My Pi, vai pelo
+  caminho e a CLI lê o arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
+  outros, como cartão com o nome.
 - **@** (ou o botão **Arquivo**) cita um arquivo do projeto, como no Delegar: escolha na lista e o campo
   ganha `@caminho`.
 - **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
@@ -127,6 +143,36 @@ padrão 30 min). Respondido, o campo volta, e o pedido vira uma linha do histór
 fechou**), e a chamada da ferramenta segue embaixo, com a saída. Se outra janela respondeu antes, o cartão só avisa
 isso. O que acontece no daemon está em [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#esperando-uma-aprovação).
 
+## Perguntas do agent
+
+O Claude Code pode parar e perguntar com opções (a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
+tarefa sua (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. As perguntas aparecem num cartão no
+lugar do campo da conversa, como uma aprovação: cada uma com as opções (uma só, ou várias quando ela aceita) e
+**Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)
+avisa o agent que você preferiu não responder, e ele segue sem. O prazo é o mesmo das aprovações
+(`AV_PERMISSION_TIMEOUT_SECS`). Depois, a conversa mostra cada pergunta com a resposta dada.
+
+Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Codex, Oh My Pi e o modo por turno) não há quem
+responda: a pergunta é negada na hora e o agent segue, como antes. Uma subtarefa pergunta a quem a delegou pelo fim do
+turno ([Comunicação entre agents](comunicacao.md)).
+
+## Plano do agent
+
+Quando o agent monta uma lista de passos (o `TodoWrite` ou o `TaskCreate`/`TaskUpdate` do Claude Code, o plano do
+Codex), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
+lista inteira. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
+tarefa, então vale também para conversas antigas.
+
+O Claude Code só oferece as ferramentas de plano por padrão a modelos antigos; o daemon as liga em toda tarefa
+(`AV_CLAUDE_PLAN_TOOLS`, ver [Variáveis de ambiente](../../referencia/ambiente.md)).
+
+## Imagens na resposta do agent
+
+Uma imagem de fora (`https`) que o agent põe na resposta não carrega sozinha: no lugar dela fica o botão **Mostrar
+imagem de exemplo.com**. Com o clique, o daemon baixa a imagem (só endereço público, sem credencial, até 10 MB) e
+ela aparece na conversa; clicar nela amplia. O app nunca fala com o servidor da imagem. Uma imagem com caminho
+local mostra só o texto alternativo.
+
 ## Resultado
 
 O **Resultado** (ou o **Motivo** da falha) aparece em destaque no fim da conversa. Quando é a última
@@ -138,8 +184,9 @@ resultado.
 
 ## Detalhes
 
-Os detalhes (agent, id, diretório, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas) ficam
-na aba **Detalhes** do painel à direita. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
+Os detalhes (agent, id, diretório, branch, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas)
+ficam na aba **Detalhes** do painel à direita. Ela também tem as seções dos [detalhes do chat](chat.md#detalhes-da-conversa):
+a barra do contexto, **Alterações**, **Servidores** e, quando há, **Em segundo plano**. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
 conversa. Em telas estreitas o painel abre por cima da conversa; nas abas Linha do tempo, Comunicação e Resumo ele
 fica mais largo.
 

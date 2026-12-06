@@ -116,3 +116,69 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 | `text` | string | sim | O aviso, curto (até 2.000 caracteres). |
 | `urgent` | boolean | não | Faz quem delegou ver o aviso na hora, se estiver esperando. Só para o que muda o trabalho dela agora; um a cada 5 minutos. |
 
+## Serviços do projeto
+
+Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o usuário revisa e salva na conversa. Claude Code e Codex recebem as seis ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.
+
+- Tarefa só leitura ou isolada numa worktree recebe só `services`, `service_logs` e `service_propose`: o serviço roda na pasta do projeto, não na worktree.
+- `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, `service`, `existing`, `notes`); nada é salvo nem executado.
+- Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação do usuário.
+- O log de `service_logs` passa pelo filtro de segredos do diário antes de chegar ao agent.
+- O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha iniciado ou reiniciado pelo app depois.
+
+> Os serviços do projeto são os servidores que o usuário cadastrou no agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com `service_logs`. Se o servidor que você precisa não está cadastrado, proponha com `service_propose`: o usuário revisa e salva o rascunho na conversa. Você não cadastra serviços.
+
+### `services`
+
+Lista os serviços do projeto (os servidores e processos que o usuário cadastrou no agent-vision para rodar, como `npm run dev`): nome, estado, porta, endereço, código de saída e quem iniciou.
+
+Sem parâmetros.
+
+### `service_logs`
+
+O fim do log da execução atual de um serviço (ou da última), sem cores. Use para ver se ele subiu, o erro de compilação ou o stack trace.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+| `lines` | number | não | Quantas linhas do fim (padrão 200, no máximo 1000). |
+
+### `service_start`
+
+Sobe um serviço do projeto. Se ele já está de pé, devolve o estado sem reiniciar. O serviço fica de pé entre os turnos e as conversas; quando a conversa que o subiu é encerrada, o agent-vision o para.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+
+### `service_restart`
+
+Para e sobe de novo um serviço do projeto (com a preparação dele, se houver): use depois de mudar o código que ele roda.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+
+### `service_stop`
+
+Para um serviço do projeto.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+
+### `service_propose`
+
+Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já existe, pelo mesmo nome). Nada é salvo nem executado: o rascunho aparece na conversa, e o usuário revisa e salva. Use quando o servidor que você precisa não está em `services`. O comando roda pelo shell do usuário na pasta do serviço.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço (até 60 caracteres). O de um serviço existente propõe mudá-lo. |
+| `command` | string | sim | O comando que sobe o servidor, como `pnpm dev`. |
+| `cwd` | string | não | A pasta do serviço, relativa à do projeto (vazia é a raiz). |
+| `env` | array de string | não | Variáveis de ambiente, cada uma como `NOME=valor`. |
+| `env_file` | string | não | Um arquivo `.env` do projeto, relativo à pasta dele. |
+| `health_url` | string | não | Endereço local que responde 2xx quando o serviço está pronto. |
+| `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`). |
+| `notes` | string | não | Por que este serviço e estas escolhas, em uma ou duas frases, para o usuário. |
+

@@ -1,20 +1,22 @@
 // Aparência do app vista por componentes que desenham fora do CSS (terminal, editor de código):
-// tema, cor de destaque e tamanho da fonte de código. Quando mudam, eles se redesenham.
+// tema, cor de destaque, fonte e tamanho da fonte de código. Quando mudam, eles se redesenham.
 
 const DARK = "(prefers-color-scheme: dark)";
-const ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-code-size"];
+const ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-code-size", "data-av-code-font"];
+/** A fonte de código instalada fica numa variável do `style` do `<html>` (`INSTALLED_FONTS`). */
+const INSTALLED_CODE = "--av-installed-code";
 
 export function currentAppearance() {
   const root = document.documentElement;
   const theme = root.dataset.avTheme;
   const scheme = theme === "light" || theme === "dark" ? theme : matchMedia(DARK).matches ? "dark" : "light";
-  return [scheme, ...ATTRIBUTES.map((name) => root.getAttribute(name))].join("|");
+  return [scheme, ...ATTRIBUTES.map((name) => root.getAttribute(name)), root.style.getPropertyValue(INSTALLED_CODE)].join("|");
 }
 
 export function subscribeAppearance(notify: () => void) {
   const media = matchMedia(DARK);
   const observer = new MutationObserver(notify);
-  observer.observe(document.documentElement, { attributeFilter: ["data-av-theme", ...ATTRIBUTES] });
+  observer.observe(document.documentElement, { attributeFilter: ["data-av-theme", "style", ...ATTRIBUTES] });
   media.addEventListener("change", notify);
   return () => {
     observer.disconnect();

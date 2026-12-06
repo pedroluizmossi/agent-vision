@@ -1,8 +1,10 @@
-//! Download de imagem externa de um work item (Zendesk, GitHub...), que o app mostra na descrição.
+//! Download de imagem externa de um work item (Zendesk, GitHub...), que o app mostra na descrição, ou da resposta de
+//! um agent (`GET /api/tasks/{id}/remote-image`, ADR 0030), que o app mostra quando o usuário pede.
 //!
 //! A URL vem de conteúdo não confiável, então o daemon não pode virar ponte para a rede interna (SSRF):
 //!
-//! - só `https` na porta padrão, sem usuário na URL; quem chama confere antes que a URL está no item;
+//! - só `https` na porta padrão, sem usuário na URL; quem chama confere antes que a URL está no item (ou numa
+//!   mensagem do agent da tarefa);
 //! - o nome é resolvido aqui, **todos** os endereços precisam ser públicos, e a conexão usa exatamente eles
 //!   (sem nova consulta de DNS). Cada redirecionamento passa pelas mesmas regras, no máximo [`MAX_HOPS`];
 //! - sem proxy, cookie, credencial ou `Referer`; corpo até [`MAX_BYTES`] e prazo total [`TIMEOUT`];

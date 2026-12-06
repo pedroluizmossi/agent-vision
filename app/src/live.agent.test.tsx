@@ -268,6 +268,7 @@ const service = (patch: Partial<Service>): Service => ({
   id: "s1", project_id: "p1", name: "API", command: "mvn spring-boot:run", cwd: "", env: {},
   created_at: "2026-11-27T10:00:00Z", updated_at: "2026-11-27T10:00:00Z",
   status: "running", exit_code: null, pid: 4242, port: 8080, started_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+  started_by: null,
   ...patch,
 });
 

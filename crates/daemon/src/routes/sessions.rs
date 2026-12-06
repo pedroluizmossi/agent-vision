@@ -271,6 +271,7 @@ async fn continue_session(
         criteria: Vec::new(),
         timeout_secs: None,
         chat: body.chat,
+        chat_kind: Default::default(),
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),

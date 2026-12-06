@@ -15,20 +15,13 @@ em abas, abaixo de qualquer tela.
 
 ## O botão +
 
-- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, com a autonomia padrão do
-  projeto ou, sem ela, a das Configurações (em destaque, com aviso, quando é **Total**). Por
-  baixo é uma tarefa com `chat: true`: tem custo, busca e continuação como as outras, mas fica **fora do
-  quadro, das listas e das contagens** (`GET /api/tasks` só traz os chats com `?chat=true`, ou tudo com
-  `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`) a põe no quadro; **Chats recentes**
-  reabre uma conversa. Na lateral, cada projeto lista os chats abertos na pasta dele em **Conversas**; clicar
-  abre o chat aqui, e o que está na aba ativa fica marcado. Um chat que já está aberto na tela principal (pela
-  rota da tarefa) não se repete no painel, que só avisa isso; em tela cheia ele aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e na lista).
-  Já na primeira mensagem dá para anexar arquivos, citar arquivos do projeto com **@**, escolher modelo
-  e esforço (botão ao lado de **Enviar**; o menu traz também os modelos dos outros agents, e escolher um
-  deles troca o agent; com vários providers, cada um vira um submenu) e usar **↑** para trazer pedidos dos chats recentes. Depois, o
-  campo da conversa é o mesmo da tela da tarefa (fila, arquivos, modelo e esforço; ver
-  [Tela da tarefa](tarefa.md#campo-da-conversa)), e o rascunho também: o que você começou a escrever num
-  lugar continua no outro.
+- **Novo chat no painel**: a mesma conversa da [tela de chat](chat.md), aqui ao lado da tela atual, para uma
+  pergunta rápida sem sair de onde você está. Começa como lá (**Quem responde**, **Onde o chat roda**, autonomia, anexos, `@`,
+  modelo e esforço) e, depois, o campo é o da [tela da tarefa](tarefa.md#campo-da-conversa), com o mesmo rascunho.
+  **Virar tarefa** (`POST /api/tasks/{id}/promote`) põe o chat no quadro, com as subtarefas dele; **Chats recentes**
+  reabre uma das suas conversas (`GET /api/tasks?chat=true&chat_kind=panel`). Um chat que já está aberto na tela
+  principal (pela tela de chat ou pela da tarefa) não se repete no painel, que só avisa isso; em tela cheia ele
+  aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e nas listas).
 - **Terminal**: o shell do daemon (`AV_SHELL`; sem ela, o seu `$SHELL`) num PTY, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.

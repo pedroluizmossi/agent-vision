@@ -25,7 +25,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Todas as tarefas, Busca e Comparar](guias/app/tarefas.md) · [Ao vivo](guias/app/ao-vivo.md) ·
   [Projeto](guias/app/projeto.md) · [Sessões locais](guias/app/sessoes.md) · [Uso](guias/app/uso.md) ·
   [Diário](guias/app/diario.md)
-- [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
+- [Chat](guias/app/chat.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
   [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
   [Manutenção](guias/app/manutencao.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
 

@@ -270,6 +270,107 @@
   --av-preset-ring: var(--av-preset-primary);
 }
 
+/* As paletas do Hyprland/Quickshell do usuário: o escuro é a paleta dele; o claro, a variante clara oficial de cada
+   uma (Gruvbox Light, Catppuccin Latte, Nord Snow Storm, Rosé Pine Dawn, Everforest Light, Kanagawa Lotus, Tokyo
+   Night Day). Só a luminosidade foi ajustada, onde o texto ou o destaque não passavam do contraste. */
+:root[data-av-preset="gruvbox"],
+[data-av-preview="gruvbox"] {
+  --ui-background: light-dark(oklch(0.945 0.055 93), oklch(0.277 0 0));
+  --ui-foreground: light-dark(oklch(0.344 0.007 49), oklch(0.894 0.057 89));
+  --ui-muted: light-dark(oklch(0.917 0.057 89), oklch(0.344 0.007 49));
+  --ui-muted-foreground: light-dark(oklch(0.467 0.018 61), oklch(0.795 0.035 76));
+  --ui-border: light-dark(oklch(0.848 0.051 85), oklch(0.411 0.012 52));
+  --ui-input: light-dark(oklch(0.589 0.029 67), oklch(0.624 0.029 67));
+  --av-surface: light-dark(oklch(0.988 0.039 101), oklch(0.311 0.003 49));
+  --av-preset-primary: light-dark(oklch(0.513 0.162 39), oklch(0.736 0.182 52));
+  --av-preset-primary-foreground: light-dark(oklch(0.965 0.039 101), oklch(0.241 0.005 220));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="catppuccin"],
+[data-av-preview="catppuccin"] {
+  --ui-background: light-dark(oklch(0.945 0.009 265), oklch(0.216 0.025 284));
+  --ui-foreground: light-dark(oklch(0.405 0.043 279), oklch(0.879 0.043 272));
+  --ui-muted: light-dark(oklch(0.918 0.012 265), oklch(0.324 0.032 282));
+  --ui-muted-foreground: light-dark(oklch(0.467 0.038 279), oklch(0.817 0.04 273));
+  --ui-border: light-dark(oklch(0.869 0.014 268), oklch(0.404 0.032 280));
+  --ui-input: light-dark(oklch(0.589 0.027 278), oklch(0.618 0.037 276));
+  --av-surface: light-dark(oklch(0.975 0.006 265), oklch(0.243 0.03 284));
+  --av-preset-primary: light-dark(oklch(0.535 0.25 297), oklch(0.787 0.119 305));
+  --av-preset-primary-foreground: light-dark(oklch(0.958 0.006 265), oklch(0.183 0.02 284));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="nord"],
+[data-av-preview="nord"] {
+  --ui-background: light-dark(oklch(0.945 0.01 262), oklch(0.29 0.023 264));
+  --ui-foreground: light-dark(oklch(0.324 0.023 264), oklch(0.951 0.007 261));
+  --ui-muted: light-dark(oklch(0.911 0.016 263), oklch(0.345 0.029 266));
+  --ui-muted-foreground: light-dark(oklch(0.452 0.035 264), oklch(0.899 0.016 263));
+  --ui-border: light-dark(oklch(0.868 0.018 261), oklch(0.381 0.032 264));
+  --ui-input: light-dark(oklch(0.585 0.041 263), oklch(0.625 0.041 263));
+  --av-surface: light-dark(oklch(0.975 0.007 261), oklch(0.306 0.024 266));
+  --av-preset-primary: light-dark(oklch(0.499 0.077 254), oklch(0.775 0.062 217));
+  --av-preset-primary-foreground: light-dark(oklch(0.951 0.007 261), oklch(0.28 0.02 264));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="rosepine"],
+[data-av-preview="rosepine"] {
+  --ui-background: light-dark(oklch(0.97 0.011 72), oklch(0.213 0.025 291));
+  --ui-foreground: light-dark(oklch(0.425 0.063 290), oklch(0.909 0.03 290));
+  --ui-muted: light-dark(oklch(0.939 0.015 64), oklch(0.271 0.042 289));
+  --ui-muted-foreground: light-dark(oklch(0.482 0.046 291), oklch(0.734 0.044 291));
+  --ui-border: light-dark(oklch(0.892 0.006 31), oklch(0.372 0.036 291));
+  --ui-input: light-dark(oklch(0.608 0.027 298), oklch(0.563 0.044 291));
+  --av-surface: light-dark(oklch(0.987 0.011 77), oklch(0.241 0.032 289));
+  --av-preset-primary: light-dark(oklch(0.529 0.107 3), oklch(0.836 0.054 21));
+  --av-preset-primary-foreground: light-dark(oklch(0.987 0.011 77), oklch(0.181 0.02 293));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="everforest"],
+[data-av-preview="everforest"] {
+  --ui-background: light-dark(oklch(0.952 0.031 99), oklch(0.29 0.015 240));
+  --ui-foreground: light-dark(oklch(0.42 0.021 233), oklch(0.86 0.041 86));
+  --ui-muted: light-dark(oklch(0.937 0.031 99), oklch(0.36 0.017 227));
+  --ui-muted-foreground: light-dark(oklch(0.475 0.029 144), oklch(0.808 0.019 153));
+  --ui-border: light-dark(oklch(0.892 0.028 98), oklch(0.397 0.017 232));
+  --ui-input: light-dark(oklch(0.604 0.024 141), oklch(0.647 0.02 156));
+  --av-surface: light-dark(oklch(0.974 0.026 90), oklch(0.326 0.017 227));
+  --av-preset-primary: light-dark(oklch(0.51 0.156 118), oklch(0.773 0.091 126));
+  --av-preset-primary-foreground: light-dark(oklch(0.974 0.026 90), oklch(0.28 0.012 233));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="kanagawa"],
+[data-av-preview="kanagawa"] {
+  --ui-background: light-dark(oklch(0.945 0.06 99), oklch(0.243 0.017 285));
+  --ui-foreground: light-dark(oklch(0.422 0.026 285), oklch(0.876 0.039 99));
+  --ui-muted: light-dark(oklch(0.939 0.077 98), oklch(0.291 0.024 285));
+  --ui-muted-foreground: light-dark(oklch(0.482 0.02 96), oklch(0.803 0.061 99));
+  --ui-border: light-dark(oklch(0.899 0.058 100), oklch(0.34 0.028 285));
+  --ui-input: light-dark(oklch(0.608 0.013 102), oklch(0.572 0.012 101));
+  --av-surface: light-dark(oklch(0.988 0.063 102), oklch(0.269 0.02 285));
+  --av-preset-primary: light-dark(oklch(0.516 0.152 57), oklch(0.791 0.135 51));
+  --av-preset-primary-foreground: light-dark(oklch(0.936 0.063 102), oklch(0.203 0.014 285));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="tokyonight"],
+[data-av-preview="tokyonight"] {
+  --ui-background: light-dark(oklch(0.945 0.02 270), oklch(0.226 0.021 280));
+  --ui-foreground: light-dark(oklch(0.402 0.156 264), oklch(0.846 0.061 275));
+  --ui-muted: light-dark(oklch(0.907 0.025 276), oklch(0.306 0.037 273));
+  --ui-muted-foreground: light-dark(oklch(0.46 0.098 271), oklch(0.767 0.054 275));
+  --ui-border: light-dark(oklch(0.827 0.042 276), oklch(0.409 0.055 274));
+  --ui-input: light-dark(oklch(0.584 0.062 276), oklch(0.591 0.068 274));
+  --av-surface: light-dark(oklch(0.985 0.007 277), oklch(0.261 0.034 274));
+  --av-preset-primary: light-dark(oklch(0.495 0.18 258), oklch(0.719 0.132 264));
+  --av-preset-primary-foreground: light-dark(oklch(0.913 0.007 277), oklch(0.204 0.016 285));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
 :root[data-av-preset="anime"],
 [data-av-preview="anime"] {
   --ui-background: light-dark(oklch(0.958 0.027 308), oklch(0.19 0.043 283));

@@ -195,6 +195,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         autonomy: preset.autonomy,
         preset_id: preset.id,
         chat: true,
+        chat_kind: "help",
         cwd: project?.path ?? cwd,
         prompt: text.trim(),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),

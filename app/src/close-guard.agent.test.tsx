@@ -83,7 +83,7 @@ test("com o daemon embutido e tarefas rodando, pergunta antes de fechar", async 
 test("com o daemon embutido, conta os serviços com processo", async () => {
   vi.spyOn(api, "taskCounts").mockResolvedValue(counts(0));
   const base = {
-    project_id: "p1", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "", exit_code: null, port: null,
+    project_id: "p1", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "", exit_code: null, port: null, started_by: null,
   };
   vi.mocked(api.services).mockResolvedValue([
     { ...base, id: "s1", name: "API", status: "running", pid: 1, started_at: "2026-11-27T10:00:00Z" },

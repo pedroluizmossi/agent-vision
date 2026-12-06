@@ -110,7 +110,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     match v["type"].as_str() {
         Some("session") => {
             if let Some(id) = str_field(&v["id"]) {
-                out.push(EventKind::SessionStarted { session_id: id, model: None });
+                out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new() });
             }
         }
         // Pedaços da resposta do assistente enquanto ela é gerada.
@@ -172,9 +172,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 });
             }
         }
-        Some("tool_execution_end") => out.push(tool_result(
-            str_field(&v["toolCallId"]), &content_to_string(&v["result"]), v["isError"] == true, None,
-        )),
+        Some("tool_execution_end") => out.push(tool_result_of(str_field(&v["toolCallId"]), &v["result"], v["isError"] == true, None)),
         // Fim de um laço intermediário (o agent continua): o resultado vem no último.
         Some("agent_end") if v["isTerminal"] == false => {}
         Some("agent_end") => {

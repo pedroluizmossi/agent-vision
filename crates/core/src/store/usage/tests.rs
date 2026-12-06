@@ -404,7 +404,7 @@ fn recalculo_do_acumulado_so_muda_o_que_os_eventos_provam() {
     let add = |terminal: bool, totals: [f64; 2]| {
         let mut t = task(Utc::now(), TaskStatus::Completed);
         t.session_id = Some(format!("s-{}", t.id));
-        let mut events = vec![EventKind::SessionStarted { session_id: t.session_id.clone().unwrap(), model: None }];
+        let mut events = vec![EventKind::SessionStarted { session_id: t.session_id.clone().unwrap(), model: None, commands: Vec::new() }];
         for (i, total) in totals.into_iter().enumerate() {
             if terminal && i == 1 { events.push(EventKind::Terminal { open: true }); }
             events.push(EventKind::Result { text: None, is_error: false, cost_usd: Some(total), duration_ms: None, tokens: Some(tokens),

@@ -1,7 +1,7 @@
 //! Codex.
 
 use super::*;
-use crate::model::{Autonomy, Cumulative, StopReason};
+use crate::model::{Autonomy, Cumulative, PlanItem, PlanStatus, StopReason};
 
 pub(super) struct Codex;
 
@@ -75,12 +75,31 @@ impl Adapter for Codex {
 const CODEX_IGNORED: &[&str] = &[
     // Começo do turno: sem dados; o fim (`turn.completed`) traz o uso.
     "turn.started",
-    // Itens que só interessam quando terminam (`item.completed`), e o andamento da lista de tarefas.
+    // Itens que só interessam quando terminam (`item.completed`); a lista de tarefas vira `Plan` em qualquer fase.
     "item.started/*",
     "item.updated/*",
-    // Lista de tarefas que o agent mantém: plano dele, não uma ação.
-    "item.completed/todo_list",
 ];
+
+/// A lista de tarefas que o Codex mantém (`todo_list`), inteira: o plano dele. Ele só diz feito ou não; o primeiro
+/// não feito depois de um feito é o passo em andamento.
+fn codex_plan(item: &Value) -> EventKind {
+    let mut items: Vec<PlanItem> = item["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| {
+            let text = i["text"].as_str().map(str::trim).filter(|t| !t.is_empty())?.to_owned();
+            let status = if i["completed"] == true { PlanStatus::Completed } else { PlanStatus::Pending };
+            Some(PlanItem { text, status })
+        })
+        .collect();
+    if items.iter().any(|i| i.status == PlanStatus::Completed)
+        && let Some(next) = items.iter_mut().find(|i| i.status == PlanStatus::Pending)
+    {
+        next.status = PlanStatus::InProgress;
+    }
+    EventKind::Plan { items }
+}
 
 
 fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -171,12 +190,16 @@ fn mcp_args(o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
 fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
     let item = &v["item"];
+    if item["type"] == "todo_list" && matches!(v["type"].as_str(), Some("item.started" | "item.updated" | "item.completed")) {
+        return Some(vec![codex_plan(item)]);
+    }
     match v["type"].as_str() {
         Some("thread.started") => {
             if let Some(id) = v["thread_id"].as_str() {
                 out.push(EventKind::SessionStarted {
                     session_id: id.to_string(),
                     model: None,
+                    commands: Vec::new(),
                 });
             }
         }
@@ -212,11 +235,12 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 item["aggregated_output"].as_str().unwrap_or_default(),
                 item["exit_code"].as_i64().is_some_and(|c| c != 0) || item["status"] == "failed",
                 None,
+                Vec::new(),
             )),
             Some("mcp_tool_call") => {
                 let failed = item["status"] == "failed" || !item["error"].is_null();
                 let payload = if failed { &item["error"] } else { &item["result"] };
-                out.push(tool_result(str_field(&item["id"]), &content_to_string(payload), failed, None));
+                out.push(tool_result_of(str_field(&item["id"]), payload, failed, None));
             }
             Some("file_change") => out.push(EventKind::ToolCall {
                 id: None,
