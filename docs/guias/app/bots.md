@@ -11,9 +11,31 @@ Um bot tem quatro partes:
 | Parte | O que é |
 | --- | --- |
 | **Identidade** | nome, descrição e avatar (arte do app, ícone com cor ou imagem sua) |
-| **Agent e missão** | o preset que roda (agent, modelo, esforço) e as instruções que valem em toda execução |
+| **Agent e missão** | o [agent](#agents) que roda (CLI, modelo, autonomia, comandos e ferramentas) e as instruções que valem em toda execução |
 | **Alcance** | o projeto onde as execuções rodam e os [vínculos](#vínculos) com outros projetos |
 | **Gatilhos** | o pedido direto, os [eventos](#eventos) (PR, tarefa que falhou, item novo) e os [agendamentos](agendamentos.md) |
+
+## A área de Bots
+
+**Bots**, na barra do cabeçalho, tem três abas:
+
+- **Bots**: os cartões dos bots, cada um com o agent com que roda (o nome leva à aba Agents), os gatilhos ligados
+  e as últimas execuções.
+- **Agents**: o cadastro dos agents (os [presets](../presets-e-modelos.md#presets-de-agent)), que antes era um
+  diálogo do cabeçalho. O agent aberto fica na URL (`#/agents?preset=<id>`). Cada agent mostra **Bots com este
+  agent** (e em que papel: execuções, analista ou editor) e **Criar bot com este agent**, que abre o assistente
+  com ele já escolhido.
+- **Vínculos**: os [vínculos](#vínculos) entre projetos.
+
+Os agendamentos ficam na [Agenda](agendamentos.md), item próprio do cabeçalho, porque valem para o app inteiro (um
+agendamento também abre tarefa comum, sem bot). O **Como funciona** da área de Bots mostra o fluxo em cinco
+passos (agent, bot, vínculos, quando age, acompanhar), cada um com o atalho para o lugar.
+
+### Agents
+
+A tela do bot tem o bloco **Agent**, com o rosto, a CLI, o modelo, a autonomia, os comandos liberados e as
+ferramentas (code-index, ai-memory) do agent, e o atalho **Abrir em Agents**. Mudar o agent muda as próximas
+execuções de todos os bots que o usam.
 
 ## Criar um bot
 
@@ -28,8 +50,11 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
 2. **Identidade**: nome (único), descrição e avatar.
-3. **Agent e missão**: o preset do bot (sem preset, o agent padrão do app), a missão e o projeto onde o bot roda. A
-   missão vai para toda execução, depois das instruções do preset e do projeto.
+3. **Agent e missão**: o agent do bot (sem agent, o agent padrão do app), a missão e o projeto onde o bot roda.
+   Logo abaixo, um cartão resume o agent escolhido; **Editar agent** e **Novo agent** abrem o editor de agents por
+   cima do assistente, sem perder o que já foi preenchido, e um agent novo salvo ali já vira o agent do bot. Um
+   agent **Só leitura** não roda comandos como `git log`, `gh` ou testes, e o assistente avisa. A missão vai para
+   toda execução, depois das instruções do agent e do projeto.
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
 5. **Gatilhos**: ligue os [eventos](#eventos) e escolha a ação de cada um. **Rodar** abre uma tarefa com o pedido
    do gatilho, que aceita `{{bot.name}}`, `{{project.name}}` e as variáveis do evento (na tabela). **Revisão de
@@ -133,7 +158,7 @@ bots o usam.
 | **Nome** | opcional; sem nome, aparece como "origem → destino" |
 | **Origem e destino** | projetos cadastrados; iguais quer dizer a documentação do próprio repositório |
 | **Papel** | texto livre (`portal`, `sdk`, `readme`) que vai para o prompt e para a tela |
-| **O que pode ler no destino** | padrões (`**`, `*`, `?`); vazio vale os `.md` e `.mdx` |
+| **O que pode ler no destino** | padrões (`**`, `*`, `?`). Vazio: nas execuções comuns, nenhum limite; na revisão de documentação, os `.md` e `.mdx` |
 | **Superfície pública da origem** | os arquivos da origem cuja mudança importa; vazio vale todo arquivo alterado |
 | **Edição** | **Desligada**, **Propor** (você inicia) ou **Permitida** (o daemon inicia) |
 | **Teto de autonomia** | o máximo das tarefas de edição no destino, nunca `full` |

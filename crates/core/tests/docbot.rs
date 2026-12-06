@@ -98,6 +98,7 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -1353,8 +1354,15 @@ async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedid
     let order = ["Escreva em português claro.", "Confira se a documentação acompanha a API.", "### Projetos vinculados", "Use o glossário da API."];
     let at: Vec<usize> = order.iter().map(|text| instructions.find(text).unwrap_or_else(|| panic!("sem {text}: {instructions}"))).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "preset, missão, vínculos e projeto, nessa ordem: {instructions}");
-    assert!(instructions.contains(&docs.path) && instructions.contains("Pode ler: `content/**/*.md`"), "{instructions}");
+    assert!(instructions.contains(&docs.path) && instructions.contains("leia só: `content/**/*.md`"), "{instructions}");
     assert!(instructions.contains("propor a edição"), "{instructions}");
+    // Vínculo sem padrões não restringe a execução comum (os `.md`/`.mdx` são só da revisão de documentação).
+    let link = bot.links[0].clone();
+    let open = BotLinkInput { id: Some(link.id), read: Vec::new(), ..link_input_of(&link) };
+    mgr.save_link(Some(link.id), open).unwrap();
+    let free_run = mgr.bot_run(bot.id, scheduled.clone()).unwrap();
+    let free = free_run.spec.instructions.clone().unwrap();
+    assert!(free.contains(&docs.path) && !free.contains("leia só") && !free.contains(".mdx"), "{free}");
     // Reenviar com o preset recompõe as instruções e mantém o bloco do bot, uma vez.
     let again = mgr.prepare_spec_for_tests(task.spec.clone()).unwrap().instructions.unwrap();
     assert_eq!(again.matches(av_core::docbot::BOT_BLOCK_START).count(), 1, "{again}");
@@ -1382,7 +1390,7 @@ async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedid
     assert_eq!(mgr.bot_run(bot.id, manual).unwrap().id, first.id, "o mesmo client_ref devolve a mesma tarefa");
 
     let runs: Vec<Uuid> = mgr.bot_runs(bot.id, 10).unwrap().iter().map(|t| t.id).collect();
-    assert_eq!(runs, vec![first.id, task.id], "mais recentes primeiro");
+    assert_eq!(runs, vec![first.id, free_run.id, task.id], "mais recentes primeiro");
     assert!(matches!(mgr.bot_runs(Uuid::new_v4(), 10), Err(ManagerError::DocbotNotFound(_))));
     let summary = mgr.bot_summaries().unwrap();
     assert_eq!(summary[0].last_run, Some(first.created_at));
@@ -1878,4 +1886,21 @@ async fn resumo_traz_as_cinco_execucoes_mais_novas_de_cada_bot() {
     let busy_now = summaries.iter().find(|s| s.bot.id == busy.id).unwrap();
     assert_eq!(busy_now.running, 0);
     assert!(busy_now.recent.iter().all(|r| r.status.is_settled()));
+}
+
+/// O que o usuário editaria num vínculo que já existe.
+fn link_input_of(link: &av_core::docbot::BotLink) -> BotLinkInput {
+    BotLinkInput {
+        id: Some(link.id),
+        name: link.name.clone(),
+        from_project: link.from_project,
+        to_project: link.to_project,
+        role: link.role.clone(),
+        read: link.read.clone(),
+        surface: link.surface.clone(),
+        edit: link.edit,
+        ceiling: link.ceiling,
+        publish: link.publish,
+        instructions: link.instructions.clone(),
+    }
 }

@@ -624,6 +624,7 @@ mod tests {
                 ai_memory: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],
                 plugin_tools: Vec::new(),
+                commands: Vec::new(),
                 connections: Vec::new(),
                 skills: Vec::new(),
                 avatar: None,

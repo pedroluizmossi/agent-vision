@@ -249,6 +249,33 @@ pub fn upcoming(r: &Recurrence, after: DateTime<Utc>, tz: &impl TimeZone, n: usi
     out
 }
 
+/// Quantos dias a agenda alcança (`GET /api/schedules/agenda`).
+pub const MAX_AGENDA_DAYS: u32 = 31;
+
+/// Uma execução marcada na agenda (`GET /api/schedules/agenda`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct AgendaEntry {
+    pub schedule_id: Uuid,
+    pub at: DateTime<Utc>,
+}
+
+/// As execuções dos agendamentos ligados até `until`, em ordem de data. A primeira de cada um é a `next_run` que a
+/// leitura já preencheu (com a grade do intervalo e o `once` que ainda não rodou); as seguintes saem da recorrência.
+/// O intervalo mínimo de 15 min dá no máximo 96 por dia, então a lista é finita sem teto à parte.
+pub fn agenda(schedules: &[Schedule], until: DateTime<Utc>, tz: &impl TimeZone) -> Vec<AgendaEntry> {
+    let mut out = Vec::new();
+    for schedule in schedules.iter().filter(|s| s.enabled) {
+        let mut next = schedule.next_run;
+        while let Some(at) = next.filter(|at| *at < until) {
+            out.push(AgendaEntry { schedule_id: schedule.id, at });
+            next = next_after(&schedule.recurrence, at, tz);
+        }
+    }
+    out.sort_by_key(|entry| entry.at);
+    out
+}
+
 /// A próxima execução depois de `now` para quem rodou (ou perdeu) a marcada em `due`: o intervalo segue a grade de
 /// `due` (`due + k × minutos`), as outras recorrências contam a partir de `now`.
 pub fn following(r: &Recurrence, due: Option<DateTime<Utc>>, now: DateTime<Utc>, tz: &impl TimeZone) -> Option<DateTime<Utc>> {
@@ -275,6 +302,41 @@ mod tests {
     /// São Paulo sem horário de verão (-03:00).
     fn sp() -> FixedOffset {
         FixedOffset::west_opt(3 * 3600).unwrap()
+    }
+
+    #[test]
+    fn agenda_junta_os_ligados_em_ordem_ate_o_limite() {
+        let now = utc("2026-12-07T12:00:00Z");
+        let schedule = |name: &str, recurrence: Recurrence, next: Option<&str>, enabled: bool| Schedule {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            enabled,
+            recurrence,
+            target: ScheduleTarget::Bot { bot_id: Uuid::new_v4(), prompt: String::new() },
+            catch_up: false,
+            skip_if_running: true,
+            next_run: next.map(utc),
+            last_run: None,
+            last_task: None,
+            last_status: None,
+            last_error: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let report = schedule("Relatório", daily("09:00", &[]), Some("2026-12-08T12:00:00Z"), true);
+        let poll = schedule("Vigia", Recurrence::Interval { minutes: 360 }, Some("2026-12-07T13:00:00Z"), true);
+        let off = schedule("Desligado", daily("10:00", &[]), Some("2026-12-07T13:00:00Z"), false);
+        let gone = schedule("Já rodou", Recurrence::Once { at: utc("2026-12-01T00:00:00Z") }, None, true);
+        let until = now + Duration::days(2);
+        let entries = agenda(&[report.clone(), poll.clone(), off, gone], until, &sp());
+        let of = |id: Uuid| entries.iter().filter(|e| e.schedule_id == id).count();
+        // Diário: amanhã às 09:00 (12:00 UTC); o depois de amanhã cai no limite e fica de fora.
+        assert_eq!(of(report.id), 1);
+        // A cada 6 h desde 13:00 UTC até 12:00 de daqui a dois dias: 13, 19, 1, 7, 13, 19, 1, 7.
+        assert_eq!(of(poll.id), 8);
+        assert_eq!(entries.len(), 9);
+        assert!(entries.windows(2).all(|w| w[0].at <= w[1].at));
+        assert!(entries.iter().all(|e| e.at < until));
     }
 
     fn daily(time: &str, weekdays: &[u8]) -> Recurrence {

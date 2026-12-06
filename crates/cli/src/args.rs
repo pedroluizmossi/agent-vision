@@ -544,6 +544,7 @@ mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { AgentCard } from "@/components/bots/AgentCard";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
@@ -215,6 +216,16 @@ function Overview({ bot }: { bot: Bot }) {
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm">
           {sentences.map((sentence, i) => <li key={`${i}:${sentence}`}>{sentence}</li>)}
         </ul>
+      </Block>
+      <Block
+        title={t("bots.overview.agent")}
+        action={bot.preset_id ? (
+          <Link to="/agents" search={(s) => ({ ...validateRootSearch(s), preset: bot.preset_id ?? undefined })} className="text-muted-fg hover:text-fg text-xs">
+            {t("bots.overview.manageAgent")}
+          </Link>
+        ) : undefined}
+      >
+        <AgentCard preset={presets?.find((p) => p.id === bot.preset_id)} />
       </Block>
       <Block title={t("bots.overview.mission")}>
         {bot.instructions?.trim()

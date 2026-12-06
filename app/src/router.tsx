@@ -15,12 +15,11 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
-import { PresetsDialog } from "@/components/PresetsDialog";
 import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
@@ -89,6 +88,7 @@ const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((
 const BotsScreen = lazyScreen(() => import("@/components/bots/BotsScreen").then((m) => m.BotsScreen));
 const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m) => m.BotScreen));
 const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
+const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -148,7 +148,10 @@ function AppShell() {
   );
   useShortcutDispatcher();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const botsArea = pathname === "/links" || pathname === "/schedules";
+  const botsArea = pathname === "/links" || pathname === "/agents";
+  const navigate = useNavigate();
+  // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
+  useCommand("presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
   const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
   const failed = counts?.failed ?? 0;
   const ongoingHint = (["waiting", "blocked"] as const)
@@ -192,15 +195,18 @@ function AppShell() {
           <Button render={<Link to="/live" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <RadioIcon aria-hidden /> {t("nav.live")}
           </Button>
-          <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <ChartColumnIcon aria-hidden /> {t("nav.usage")}
-          </Button>
-          {/* Vínculos e Agendamentos são parte da área dos bots: o botão fica marcado nelas também. */}
+          {/* Agents e Vínculos são parte da área dos bots: o botão fica marcado nelas também. */}
           <Button
             render={<Link to="/bots" search={(s) => validateRootSearch(s)} />}
             className={cx(NAV_LINK, botsArea && "bg-muted text-fg")}
           >
             <BotMessageSquareIcon aria-hidden /> {t("nav.bots")}
+          </Button>
+          <Button render={<Link to="/schedules" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
+            <CalendarClockIcon aria-hidden /> {t("nav.agenda")}
+          </Button>
+          <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
+            <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
         </nav>
         <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
@@ -239,7 +245,6 @@ function AppShell() {
           <DndButton />
           <CommandPalette />
           <SettingsDialog settings={settings} onChange={updateSettings} />
-          <PresetsDialog disabled={connection !== "online"} defaults={settings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
           <AnalyzePullDialog />
           <BotDialogs />
@@ -588,6 +593,26 @@ const botRoute = createRoute({
   },
 });
 
+const agentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/agents",
+  // O agent aberto fica na URL; `new` é um agent novo, ainda sem id. `preset`, e não `agent`: um link que leve a
+  // busca adiante cairia no filtro de CLI da tabela de tarefas.
+  validateSearch: (search: Record<string, unknown>): { preset?: string } =>
+    typeof search.preset === "string" && search.preset ? { preset: search.preset } : {},
+  component: function AgentsPage() {
+    const search = agentsRoute.useSearch();
+    const navigate = agentsRoute.useNavigate();
+    return (
+      <AgentsScreen
+        agentId={search.preset}
+        onSelect={(id) =>
+          void navigate({ replace: true, search: (s) => ({ ...validateRootSearch(s), preset: id ?? "new" }) })}
+      />
+    );
+  },
+});
+
 const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/links", component: () => <LinksScreen /> });
 
 const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/schedules", component: () => <SchedulesScreen /> });
@@ -612,6 +637,7 @@ const routeTree = rootRoute.addChildren([
   terminalRoute,
   botsRoute,
   botRoute,
+  agentsRoute,
   linksRoute,
   schedulesRoute,
 ]);

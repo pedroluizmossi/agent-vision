@@ -68,6 +68,7 @@ pub(crate) mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
@@ -188,6 +189,118 @@ pub(crate) mod tests {
         let args = build_invocation(&read_only, "claude".into(), &on).args;
         assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
         assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+    }
+
+    #[test]
+    fn comandos_liberados_viram_regras_do_claude_e_rede_na_sandbox_do_codex() {
+        let commands = |agent, autonomy, list: &[&str]| TaskSpec {
+            autonomy,
+            commands: list.iter().map(|c| c.to_string()).collect(),
+            ..spec(agent)
+        };
+        let orchestration = Orchestration {
+            url: "http://127.0.0.1:7317/mcp/t".into(),
+            token: "t".into(),
+            omp_extension: None,
+            delegate: false,
+        };
+        let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
+
+        // Claude Code em `edit`: sem MCP, uma regra por comando; com MCP, junto das ferramentas do daemon.
+        let s = commands(AgentKind::ClaudeCode, Autonomy::Edit, &["gh", "az"]);
+        let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "Bash(gh:*),Bash(az:*)"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
+        let args = build_invocation(&s, "claude".into(), &with_mcp(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision,Bash(gh:*),Bash(az:*)"]), "{args:?}");
+        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
+        // `*` libera o shell inteiro.
+        let any = commands(AgentKind::ClaudeCode, Autonomy::Edit, &["*"]);
+        let args = build_invocation(&any, "claude".into(), &Turn::first(&any)).args;
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "Bash"]), "{args:?}");
+        // Só leitura não ganha shell, e `full` já roda tudo.
+        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
+            let s = commands(AgentKind::ClaudeCode, autonomy, &["gh"]);
+            let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+            assert!(!args.iter().any(|a| a.contains("Bash")), "{autonomy:?}: {args:?}");
+        }
+
+        // Codex: a sandbox já roda comandos; a lista liga a rede, e o `az` ganha a pasta do login.
+        let s = commands(AgentKind::Codex, Autonomy::Edit, &["gh"]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]), "{args:?}");
+        assert!(!args.iter().any(|a| a.contains("writable_roots")));
+        let s = commands(AgentKind::Codex, Autonomy::Edit, &["az"]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.iter().any(|a| a.starts_with("sandbox_workspace_write.writable_roots=[") && a.contains(".azure")), "{args:?}");
+        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
+            let s = commands(AgentKind::Codex, autonomy, &["gh"]);
+            let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+            assert!(!args.iter().any(|a| a.contains("network_access")), "{autonomy:?}: {args:?}");
+        }
+        let plain = spec(AgentKind::Codex);
+        assert!(!build_invocation(&plain, "codex".into(), &Turn::first(&plain)).args.iter().any(|a| a.contains("network_access")));
+    }
+
+    #[test]
+    fn revisao_com_comandos_roda_o_shell_sem_as_ferramentas_de_edicao() {
+        let review = |agent, list: &[&str]| TaskSpec {
+            autonomy: Autonomy::ReadOnly,
+            review_of: Some(uuid::Uuid::nil()),
+            commands: list.iter().map(|c| c.to_string()).collect(),
+            ..spec(agent)
+        };
+        let orchestration = Orchestration {
+            url: "http://127.0.0.1:7317/mcp/t".into(),
+            token: "t".into(),
+            omp_extension: None,
+            delegate: false,
+        };
+        let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
+        let pair = |args: &[String], flag: &str| args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone());
+
+        // Claude Code com o MCP do daemon: leitura + Bash, e as regras junto das ferramentas do daemon.
+        let s = review(AgentKind::ClaudeCode, &["cargo"]);
+        let args = build_invocation(&s, "claude".into(), &with_mcp(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");
+        assert_eq!(pair(&args, "--tools").as_deref(), Some("Read,Grep,Glob,Bash"));
+        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("mcp__agent_vision,Read,Grep,Glob,Bash(cargo:*)"));
+        // Sem o MCP: sai do `plan`, que não roda comando, e libera a leitura com as regras.
+        let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+        assert!(!args.iter().any(|a| a == "plan"), "{args:?}");
+        assert_eq!(pair(&args, "--tools").as_deref(), Some("Read,Grep,Glob,Bash"));
+        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("Read,Grep,Glob,Bash(cargo:*)"));
+        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
+        // No Code Mode, uma lista só.
+        let args = build_invocation(&s, "claude".into(), &Turn { code_mode: true, ..Turn::first(&s) }).args;
+        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("Read,Grep,Glob,Bash(cargo:*)"), "{args:?}");
+        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
+        // Revisão sem comandos e só leitura comum com comandos continuam sem shell.
+        for s in [review(AgentKind::ClaudeCode, &[]), TaskSpec { review_of: None, ..review(AgentKind::ClaudeCode, &["cargo"]) }] {
+            let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+            assert!(args.windows(2).any(|w| w == ["--permission-mode", "plan"]), "{args:?}");
+            assert!(!args.iter().any(|a| a.contains("Bash")), "{args:?}");
+        }
+
+        // Codex: a revisão com comandos grava o que os testes gravam e tem rede; sem comandos, só leitura.
+        let s = review(AgentKind::Codex, &["cargo"]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-s", "workspace-write"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]), "{args:?}");
+        let s = review(AgentKind::Codex, &[]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-s", "read-only"]), "{args:?}");
+    }
+
+    #[test]
+    fn writable_roots_do_codex_somam_as_do_usuario() {
+        use crate::adapters::codex::writable_roots;
+        assert_eq!(writable_roots(None, "/h/.azure"), r#"["/h/.azure"]"#);
+        assert_eq!(writable_roots(Some("isto não é toml ["), "/h/.azure"), r#"["/h/.azure"]"#);
+        let user = "model = \"x\"\n[sandbox_workspace_write]\nwritable_roots = [\"/dados\", \"/h/.azure\"]\n";
+        assert_eq!(writable_roots(Some(user), "/h/.azure"), r#"["/dados","/h/.azure"]"#);
+        let user = "[sandbox_workspace_write]\nwritable_roots = [\"C:\\\\dados\"]\n";
+        assert_eq!(writable_roots(Some(user), r"C:\Users\p\.azure"), r#"["C:\\dados","C:\\Users\\p\\.azure"]"#);
     }
 
     #[test]

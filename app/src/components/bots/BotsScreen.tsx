@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { BugIcon, CalendarClockIcon, FileTextIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import type { BotSummary, Schedule } from "@/api";
+import type { BotSummary, Preset, Schedule } from "@/api";
 import { RecentRuns } from "@/components/bots/BotRuns";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
 import { EntityAvatar } from "@/components/EntityAvatar";
@@ -10,7 +10,8 @@ import { BOT_TEMPLATES, type BotTemplateId } from "@/lib/bots";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
 import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
-import { useBotSummaries, useSchedules } from "@/lib/daemon";
+import { useBotSummaries, usePresets, useSchedules } from "@/lib/daemon";
+import { validateRootSearch } from "@/router-search";
 import { targetsBot } from "@/lib/schedules";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
@@ -38,6 +39,7 @@ export function BotsScreen() {
   const { t } = useTranslation();
   const summaries = useBotSummaries();
   const schedules = useSchedules().data ?? [];
+  const presets = usePresets().data ?? [];
   const list = summaries.data ?? [];
   return (
     <BotsArea
@@ -57,14 +59,14 @@ export function BotsScreen() {
         <EmptyBots />
       ) : (
         <ul aria-label={t("bots.screen.list")} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr))]">
-          {list.map((summary) => <BotCard key={summary.bot.id} summary={summary} schedules={schedules} />)}
+          {list.map((summary) => <BotCard key={summary.bot.id} summary={summary} schedules={schedules} presets={presets} />)}
         </ul>
       )}
     </BotsArea>
   );
 }
 
-function BotCard({ summary, schedules }: { summary: BotSummary; schedules: readonly Schedule[] }) {
+function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedules: readonly Schedule[]; presets: readonly Preset[] }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
   // Campos novos do resumo podem faltar num daemon mais antigo.
@@ -73,6 +75,7 @@ function BotCard({ summary, schedules }: { summary: BotSummary; schedules: reado
   const pending = summary.pending ?? 0;
   const recent = summary.recent ?? [];
   const chips = triggerChips(t, bot, schedules);
+  const agent = presets.find((p) => p.id === bot.preset_id);
   // Nenhum ligado, mas há gatilhos ou agendamentos desligados: dizer isso, não "só quando você pede".
   const allOff = (bot.triggers ?? []).length > 0 || schedules.some((s) => targetsBot(s, bot.id));
   return (
@@ -84,6 +87,17 @@ function BotCard({ summary, schedules }: { summary: BotSummary; schedules: reado
             {bot.name}
           </Link>
           <BotState paused={bot.paused} running={running} pending={pending} />
+          {/* O agent com que o bot roda, com o caminho até ele em Agents. */}
+          <span className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
+            <span>{t("bots.overview.agent")}:</span>
+            {agent ? (
+              <Link to="/agents" search={(s) => ({ ...validateRootSearch(s), preset: agent.id })}
+                className="text-fg flex min-w-0 items-center gap-1 no-underline hover:underline">
+                <EntityAvatar avatar={agent.avatar} name={agent.name} size="xs" />
+                <span className="truncate">{agent.name}</span>
+              </Link>
+            ) : <span>{t("bots.overview.agentNone")}</span>}
+          </span>
           {bot.description && <p className="text-muted-fg line-clamp-3 text-sm">{bot.description}</p>}
         </div>
       </div>

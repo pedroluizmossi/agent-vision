@@ -145,8 +145,9 @@ impl Manager {
         // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
         if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
             original.spec.preset_id = None;
-            // As ferramentas de plugin só valem por um preset.
+            // As ferramentas de plugin e os comandos liberados só valem por um preset.
             original.spec.plugin_tools.clear();
+            original.spec.commands.clear();
         }
         self.forget_missing_tools(&mut original.spec)?;
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
@@ -194,8 +195,11 @@ impl Manager {
             format!("\n\nConfira cada critério de aceite (cumprido ou não, e por quê):\n{}", list.join("\n"))
         };
         let prompt = format!(
-            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; não edite arquivos.{}",
-            wt.branch, task.spec.prompt, diff, criteria
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}",
+            wt.branch, task.spec.prompt, diff,
+            // Com comandos no preset, a revisão roda o shell (`adapters::review_shell`).
+            if preset.commands.is_empty() { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },
+            criteria
         );
         let spec = TaskSpec {
             agent: preset.agent,
@@ -226,6 +230,7 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
@@ -451,13 +456,18 @@ impl Manager {
             spec.ai_memory = preset.ai_memory;
             spec.mcp_servers = preset.mcp_servers;
             spec.plugin_tools = preset.plugin_tools;
+            spec.commands = preset.commands;
         } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
             // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
             return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
         } else if !spec.plugin_tools.is_empty() {
             // Quem lista os plugins de uma tarefa é o preset (decisão do usuário), não o envio.
             return Err(ManagerError::Invalid("as ferramentas de plugin só valem num preset".into()));
+        } else if !spec.commands.is_empty() {
+            // Quem libera comandos é o preset (decisão do usuário), não quem envia a tarefa.
+            return Err(ManagerError::Invalid("os comandos liberados só valem num preset".into()));
         }
+        spec.commands = crate::model::validate_commands(&spec.commands).map_err(ManagerError::Invalid)?;
         spec.plugin_tools = crate::model::validate_plugin_tools(&spec.plugin_tools).map_err(ManagerError::Invalid)?;
         spec.mcp_servers = crate::model::validate_mcp_servers(&spec.mcp_servers).map_err(ManagerError::Invalid)?;
         if !spec.criteria.is_empty() {

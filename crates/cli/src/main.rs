@@ -772,6 +772,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 ai_memory: false,
                 mcp_servers: Vec::new(),
                 plugin_tools: Vec::new(),
+                commands: Vec::new(),
                 connections: None,
                 skills: None,
                 account: None,

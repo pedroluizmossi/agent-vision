@@ -42,7 +42,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Delegar tarefa | `N` | Tarefas | - | sim | `tasks.delegate` |
 | Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
 | Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
-| Presets de agent | - | Tarefas | - | sim | `tasks.presets` |
+| Agents | - | Tarefas | - | sim | `tasks.presets` |
 | Novo bot | - | Tarefas | - | sim | `bots.new` |
 | Pedir ao bot… | - | Tarefas | - | sim | `bots.run` |
 | Novo agendamento | - | Tarefas | - | sim | `schedules.new` |

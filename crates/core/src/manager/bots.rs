@@ -145,16 +145,15 @@ fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&P
         out.push_str(&format!("### Missão\n\n{}\n\n", bot.instructions));
     }
     if !bot.links.is_empty() {
-        out.push_str("### Projetos vinculados\n\nMudanças em uma origem podem afetar o destino. Leia só o que cada vínculo permite.\n\n");
+        // Os padrões de leitura de um vínculo vazio só valem na revisão de documentação (ali, os `.md`/`.mdx`); numa
+        // execução comum, vínculo sem padrão não restringe nada, e dizer o contrário faz o agent se limitar sozinho.
+        out.push_str("### Projetos vinculados\n\nMudanças em uma origem podem afetar o destino.\n\n");
         for link in &bot.links {
             let (from, to) = (name_of(link.from_project), name_of(link.to_project));
             let to_name = to.map_or_else(|| link.to_project.to_string(), |p| p.name.clone());
             let from_name = from.map_or_else(|| link.from_project.to_string(), |p| p.name.clone());
-            let read = if link.read.is_empty() {
-                "os arquivos .md e .mdx".to_owned()
-            } else {
-                link.read.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ")
-            };
+            let read = (!link.read.is_empty())
+                .then(|| link.read.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", "));
             out.push_str(&format!("- **{to_name}**"));
             if let Some(path) = to.map(|p| p.path.as_str()) {
                 out.push_str(&format!(" (`{path}`)"));
@@ -166,8 +165,9 @@ fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&P
                 out.push_str(&format!(", vínculo «{}»", link.name));
             }
             out.push_str(&format!(
-                "; origem: {from_name}{}. Pode ler: {read}. Edição: {}.\n",
+                "; origem: {from_name}{}.{} Edição: {}.\n",
                 from.map(|p| format!(" (`{}`)", p.path)).unwrap_or_default(),
+                read.map(|read| format!(" No destino, leia só: {read}.")).unwrap_or_default(),
                 edit_text(link.edit)
             ));
             if !link.instructions.is_empty() {
@@ -426,6 +426,7 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
