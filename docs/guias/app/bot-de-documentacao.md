@@ -1,38 +1,44 @@
-# Bot de documentação
+# Revisão de documentação
+
+A revisão de documentação é uma das ações que um [bot](bots.md) pode tomar quando um PR é aberto ou ganha
+commit novo; o modelo **Revisor de documentação** do assistente de novo bot já vem com ela ligada.
 
 Uma mudança num repositório pode deixar errada uma promessa feita em outro: o PR da API muda a validade do
-token de 24 horas para 1 hora, e o portal continua dizendo 24 horas. O bot de documentação lê um PR do
+token de 24 horas para 1 hora, e o portal continua dizendo 24 horas. A revisão lê um PR do
 GitHub, consulta a documentação dos projetos vinculados e aponta, com citação, cada passagem que ficou errada.
 Depois prepara a edição no projeto de destino, e você publica. As razões do desenho estão na
 [decisão 0033](../../contribuir/decisoes/0033-bot-de-documentacao.md); as rotas, em
-[API REST](../../referencia/api-rest.md#bot-de-documentação).
+[API REST](../../referencia/api-rest.md#bots-e-vínculos).
 
-O bot trabalha em três fases separadas, e só a primeira é automática:
+A revisão trabalha em três fases separadas, e só a primeira é automática:
 
 | Fase | O que acontece | Quem inicia |
 | --- | --- | --- |
-| **Analisar** | um agent só leitura confere o PR contra a documentação e dá o parecer | você, ou a vigia num commit novo |
+| **Analisar** | um agent só leitura confere o PR contra a documentação e dá o parecer | você (**Analisar PR** na tela do bot), ou o gatilho de PR do bot |
 | **Preparar** | a lacuna vira um item planejado no projeto de destino, executado numa worktree de lá | você (ou o daemon, se o vínculo permitir) |
 | **Publicar** | a edição pronta vira um PR no repositório de destino | sempre você |
 
 Precisa do [`gh`](../integracoes/github.md) com login: o daemon lê o PR, o branch padrão e as releases por
 ele, e publica com ele. Só GitHub.
 
-## Cadastrar um bot
+## Ligar no bot
 
-Em **Configurações → Bots**, **Novo bot**:
+Crie o bot pelo modelo **Revisor de documentação** ou, num bot que já existe, em **Editar → Gatilhos**, ponha
+os eventos **PR aberto** e **Commit novo no PR** com a ação **Revisão de documentação** (ver [Bots](bots.md)).
+No passo **Agent e missão** do assistente, um bot que revisa documentação tem dois presets a mais:
 
-- **Nome**: único, até 40 caracteres.
 - **Preset do analista**: o agent, o modelo e o esforço da análise. Roda sempre só leitura, sem as ferramentas
-  de orquestração, qualquer que seja a autonomia do preset. Sem preset, vale o agent padrão do app.
+  de orquestração, qualquer que seja a autonomia do preset. Sem ele, vale o preset do bot; sem os dois, o agent
+  padrão do app.
 - **Preset do editor**: o das tarefas de edição no projeto de destino.
-- **Pausado**: o bot não aceita pedidos novos e a vigia deixa de acompanhar os PRs dele.
 
-O bot não tem conversa nem memória: o que passa de um PR para outro são as lacunas abertas, como dado.
+Um bot pausado não abre pedidos novos e a vigia deixa de acompanhar os PRs dele; **Analisar PR** continua.
+A revisão não tem conversa nem memória: o que passa de um PR para outro são as lacunas abertas, como dado.
 
 ## Vínculos
 
-Um vínculo diz "mudanças públicas no projeto de origem podem afetar o projeto de destino". Os dois precisam
+Os vínculos são cadastrados em **Bots → Vínculos** e valem para todos os bots que os usam (ver
+[Bots](bots.md#vínculos)). Na revisão, o vínculo diz "mudanças públicas no projeto de origem podem afetar o projeto de destino". Os dois precisam
 estar cadastrados como projetos, e a origem precisa ter o remote do GitHub do PR. Origem e destino iguais é a
 documentação do próprio repositório. Cada vínculo tem:
 
@@ -51,7 +57,7 @@ lacunas pendentes daquele destino **Sem vínculo**.
 
 ## Pedir uma análise
 
-Na tela do bot (**Bots** na barra lateral), **Analisar PR**, ou **Analisar documentação de um PR** na
+Com o gatilho de PR ligado, a vigia pede a análise sozinha. Para pedir à mão: na tela do bot, **Analisar PR**, ou **Analisar documentação de um PR** na
 [paleta](atalhos-e-paleta.md). Cole o endereço do PR (`https://github.com/dono/repo/pull/42` ou
 `dono/repo#42`). O daemon lê o PR pelo `gh`, abre um **pedido** para ele e roda a análise em segundo plano,
 na janela [Atividade](atividade.md) como **Análise de documentação**. Pedir de novo o mesmo PR abre o mesmo

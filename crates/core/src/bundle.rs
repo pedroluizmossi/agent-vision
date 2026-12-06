@@ -4,14 +4,35 @@
 //! Conexões e skills (decisão 0013) vão junto, sem segredo (a credencial é só a referência). **O que vem
 //! de um arquivo nunca liga sozinho:** conexão importada fica desligada (ela roda um comando ou manda uma
 //! variável do daemon para uma URL) e skill importada não vale em lugar nenhum até o usuário marcar.
+//!
+//! O avatar do preset vai junto. Uma imagem enviada (`Avatar::Image`) vai só pelo id, sem os bytes: ao importar
+//! onde o arquivo não existe, o preset fica sem avatar (o app mostra a arte padrão).
+//!
+//! Vínculos, bots e agendamentos (decisão 0034) também vão, com as mesmas referências portáteis: projeto pela
+//! pasta, preset pelo nome, e vínculo pela `key` que só vale dentro do arquivo ([`BundleLink::key`]), nunca pelo
+//! id desta máquina. Ao importar:
+//!
+//! - **Vínculo** com a origem ou o destino não cadastrado aqui fica de fora, com aviso, e sai dos bots que o
+//!   citam. O mesmo par origem → destino com o mesmo nome é atualizado (mantém o id, e as lacunas e pedidos
+//!   continuam apontando para ele).
+//! - **Bot** de mesmo nome (sem diferenciar maiúsculas) é atualizado, mantendo id, pedidos e lacunas, como os
+//!   presets. Preset ou projeto da casa que não existe aqui vira aviso e fica vazio. O avatar segue a regra do
+//!   preset.
+//! - **Nada importado começa a agir sozinho:** gatilho de PR novo chega desligado (o que já existia no bot daqui,
+//!   com o mesmo evento e ação, mantém o id e o estado), e agendamento novo chega desligado. Agendamento de mesmo
+//!   nome é atualizado e mantém o liga/desliga daqui.
 
 use serde::{Deserialize, Serialize};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use uuid::Uuid;
 
 use crate::connections::ConnectionInput;
+use crate::docbot::{BotInput, BotKind, BotLinkInput, BotTriggerInput, LinkEdit, PublishWhen, TriggerAction, TriggerEvent};
 use crate::manager::{Manager, ManagerError, Result};
-use crate::model::{AgentKind, Autonomy, LabelRule, PresetInput, TemplateInput};
+use crate::model::{AgentKind, Autonomy, Avatar, LabelRule, PresetInput, Project, TemplateInput};
+use crate::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
 
 /// Limites que o `Manager` aplica às listas guardadas em `settings`.
 const MAX_LABEL_RULES: usize = 50;
@@ -42,6 +63,120 @@ pub struct Bundle {
     /// Skills da biblioteca, com os arquivos de texto.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<BundleSkill>,
+    /// Vínculos entre projetos, pelas pastas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<BundleLink>,
+    /// Bots, com os vínculos pela `key` e os presets pelo nome.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bots: Vec<BundleBot>,
+    /// Agendamentos, com o alvo pelo nome do bot ou pela pasta do projeto.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schedules: Vec<BundleSchedule>,
+}
+
+/// Um vínculo, com os projetos pela pasta.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BundleLink {
+    /// Chave do vínculo dentro do arquivo (o nome, ou "origem → destino"), citada por [`BundleBot::links`].
+    pub key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub from_path: String,
+    pub to_path: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub read: Vec<String>,
+    #[serde(default)]
+    pub surface: Vec<String>,
+    #[serde(default)]
+    pub edit: LinkEdit,
+    #[serde(default = "default_ceiling")]
+    pub ceiling: Autonomy,
+    #[serde(default)]
+    pub publish: PublishWhen,
+    #[serde(default)]
+    pub instructions: String,
+}
+
+fn default_ceiling() -> Autonomy {
+    Autonomy::Edit
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Um bot, sem ids desta máquina.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BundleBot {
+    pub name: String,
+    #[serde(default)]
+    pub kind: BotKind,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
+    /// Nomes dos presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analyst_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_preset: Option<String>,
+    /// A missão.
+    #[serde(default)]
+    pub instructions: String,
+    /// Pasta do projeto da casa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_project: Option<String>,
+    #[serde(default)]
+    pub paused: bool,
+    /// As `key` dos vínculos do arquivo.
+    #[serde(default)]
+    pub links: Vec<String>,
+    #[serde(default)]
+    pub triggers: Vec<BundleTrigger>,
+}
+
+/// Um gatilho de PR. `enabled` diz como estava na origem; ao importar, gatilho novo chega desligado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BundleTrigger {
+    pub event: TriggerEvent,
+    pub action: TriggerAction,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub prompt: String,
+}
+
+/// Um agendamento; sem `enabled`: o importado novo chega desligado.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BundleSchedule {
+    pub name: String,
+    pub recurrence: Recurrence,
+    pub target: BundleScheduleTarget,
+    #[serde(default)]
+    pub catch_up: bool,
+    #[serde(default = "yes")]
+    pub skip_if_running: bool,
+}
+
+/// O alvo de um agendamento: o bot pelo nome, ou o projeto pela pasta e o preset pelo nome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BundleScheduleTarget {
+    Bot {
+        bot: String,
+        #[serde(default)]
+        prompt: String,
+    },
+    Task {
+        project_path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<String>,
+        prompt: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -124,6 +259,19 @@ pub struct ImportReport {
     pub connections_created: usize,
     #[serde(default)]
     pub skills_created: usize,
+    #[serde(default)]
+    pub links_created: usize,
+    #[serde(default)]
+    pub links_updated: usize,
+    #[serde(default)]
+    pub bots_created: usize,
+    #[serde(default)]
+    pub bots_updated: usize,
+    /// Os novos chegam desligados.
+    #[serde(default)]
+    pub schedules_created: usize,
+    #[serde(default)]
+    pub schedules_updated: usize,
     /// Avisos (projeto que não existe aqui, preset desconhecido...).
     pub warnings: Vec<String>,
 }
@@ -155,6 +303,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     plugin_tools: p.plugin_tools.clone(),
                     connections: p.connections.clone(),
                     skills: p.skills.clone(),
+                    avatar: p.avatar.clone(),
                 },
                 delegates_to_names: p.delegates_to.iter().filter_map(name_of).collect(),
             })
@@ -194,7 +343,105 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
         favorite_prompts: mgr.favorite_prompts()?,
         connections: mgr.connections()?.iter().map(|c| ConnectionInput { note: None, ..c.input() }).collect(),
         skills: export_skills(mgr)?,
+        ..export_bots(mgr, &projects, &presets)?
     })
+}
+
+/// Vínculos, bots e agendamentos, sem ids desta máquina. O que cita um projeto ou bot que não existe mais fica de
+/// fora.
+fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Preset]) -> Result<Bundle> {
+    let path_of = |id: Uuid| projects.iter().find(|p| p.id == id).map(|p| p.path.clone());
+    let preset_name = |id: Option<Uuid>| id.and_then(|id| presets.iter().find(|p| p.id == id).map(|p| p.name.clone()));
+    let mut keys: HashMap<Uuid, String> = HashMap::new();
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut links = Vec::new();
+    for link in mgr.links()?.into_iter().map(|s| s.link) {
+        let (Some(from_path), Some(to_path)) = (path_of(link.from_project), path_of(link.to_project)) else { continue };
+        let base = if link.name.is_empty() { format!("{from_path} → {to_path}") } else { link.name.clone() };
+        let mut key = base.clone();
+        let mut n = 2;
+        while !taken.insert(key.to_lowercase()) {
+            key = format!("{base} ({n})");
+            n += 1;
+        }
+        keys.insert(link.id, key.clone());
+        links.push(BundleLink {
+            key,
+            name: link.name,
+            from_path,
+            to_path,
+            role: link.role,
+            read: link.read,
+            surface: link.surface,
+            edit: link.edit,
+            ceiling: link.ceiling,
+            publish: link.publish,
+            instructions: link.instructions,
+        });
+    }
+    let bots = mgr.bots()?;
+    let schedules = mgr
+        .schedules()?
+        .into_iter()
+        .filter_map(|s| {
+            let target = match s.target {
+                ScheduleTarget::Bot { bot_id, prompt } => {
+                    BundleScheduleTarget::Bot { bot: bots.iter().find(|b| b.id == bot_id)?.name.clone(), prompt }
+                }
+                ScheduleTarget::Task { project_id, preset_id, prompt } => {
+                    BundleScheduleTarget::Task { project_path: path_of(project_id)?, preset: preset_name(preset_id), prompt }
+                }
+            };
+            Some(BundleSchedule {
+                name: s.name,
+                recurrence: s.recurrence,
+                target,
+                catch_up: s.catch_up,
+                skip_if_running: s.skip_if_running,
+            })
+        })
+        .collect();
+    let bots = bots
+        .into_iter()
+        .map(|b| BundleBot {
+            name: b.name,
+            kind: b.kind,
+            description: b.description,
+            avatar: b.avatar,
+            preset: preset_name(b.preset_id),
+            analyst_preset: preset_name(b.analyst_preset_id),
+            editor_preset: preset_name(b.editor_preset_id),
+            instructions: b.instructions,
+            home_project: b.home_project.and_then(path_of),
+            paused: b.paused,
+            links: b.link_ids.iter().filter_map(|id| keys.get(id).cloned()).collect(),
+            triggers: b
+                .triggers
+                .into_iter()
+                .map(|t| BundleTrigger { event: t.event, action: t.action, enabled: t.enabled, prompt: t.prompt })
+                .collect(),
+        })
+        .collect();
+    Ok(Bundle { links, bots, schedules, ..Bundle::empty() })
+}
+
+impl Bundle {
+    /// Um pacote sem nada, na versão atual.
+    pub fn empty() -> Self {
+        Self {
+            version: VERSION,
+            presets: Vec::new(),
+            templates: Vec::new(),
+            projects: Vec::new(),
+            label_rules: Vec::new(),
+            favorite_prompts: Vec::new(),
+            connections: Vec::new(),
+            skills: Vec::new(),
+            links: Vec::new(),
+            bots: Vec::new(),
+            schedules: Vec::new(),
+        }
+    }
 }
 
 /// As skills com os arquivos de texto (o que não é texto ou passa do teto fica de fora).
@@ -292,6 +539,13 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             }
         }
         drop_new_skills(&mut input.skills, &new_skills, &format!("preset {}", input.name), &mut report);
+        // A imagem enviada não viaja no arquivo, só o id: em outra máquina ela não existe, e o preset fica com
+        // a arte padrão.
+        if let Some(Avatar::Image { id }) = &input.avatar
+            && mgr.avatar_file(*id).is_none()
+        {
+            input.avatar = None;
+        }
         match existing {
             Some(p) => {
                 let keep = PresetInput { delegates_to: p.delegates_to.clone(), ..input };
@@ -336,6 +590,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             plugin_tools: target.plugin_tools.clone(),
             connections: target.connections.clone(),
             skills: target.skills.clone(),
+            avatar: target.avatar.clone(),
         };
         mgr.update_preset(target.id, input)?;
     }
@@ -413,9 +668,226 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         }
         report.projects_updated += 1;
     }
+    let links = import_links(mgr, bundle.links, &projects, &mut report)?;
+    import_bots(mgr, bundle.bots, &links, &projects, &all, &mut report)?;
+    import_schedules(mgr, bundle.schedules, &projects, &all, &mut report)?;
     import_label_rules(mgr, bundle.label_rules, &projects, &mut report)?;
     import_favorites(mgr, bundle.favorite_prompts, &mut report)?;
     Ok(report)
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// O id do preset pelo nome; o que não existe aqui vira aviso e fica vazio.
+fn preset_by_name(presets: &[crate::model::Preset], name: Option<&str>, owner: &str, report: &mut ImportReport) -> Option<Uuid> {
+    let name = name?;
+    let found = presets.iter().find(|p| same_name(&p.name, name)).map(|p| p.id);
+    if found.is_none() {
+        report.warnings.push(format!("{owner}: preset {name} desconhecido; ficou sem"));
+    }
+    found
+}
+
+/// Cria ou atualiza os vínculos do pacote; devolve o id daqui de cada `key` importada.
+fn import_links(
+    mgr: &Manager,
+    links: Vec<BundleLink>,
+    projects: &[Project],
+    report: &mut ImportReport,
+) -> Result<HashMap<String, Uuid>> {
+    let mut ids = HashMap::new();
+    if links.is_empty() {
+        return Ok(ids);
+    }
+    let existing: Vec<_> = mgr.links()?.into_iter().map(|s| s.link).collect();
+    for item in links {
+        let project = |path: &str| projects.iter().find(|p| p.path == path).map(|p| p.id);
+        let (Some(from), Some(to)) = (project(&item.from_path), project(&item.to_path)) else {
+            let missing = if project(&item.from_path).is_none() { &item.from_path } else { &item.to_path };
+            report.warnings.push(format!("vínculo {}: o projeto {missing} não está cadastrado aqui; ficou de fora", item.key));
+            continue;
+        };
+        // O mesmo par com o mesmo nome é o mesmo vínculo: atualizar mantém o id.
+        let here = existing
+            .iter()
+            .find(|l| l.from_project == from && l.to_project == to && same_name(&l.name, &item.name))
+            .map(|l| l.id);
+        let input = BotLinkInput {
+            id: None,
+            name: item.name,
+            from_project: from,
+            to_project: to,
+            role: item.role,
+            read: item.read,
+            surface: item.surface,
+            edit: item.edit,
+            ceiling: item.ceiling,
+            publish: item.publish,
+            instructions: item.instructions,
+        };
+        match mgr.save_link(here, input) {
+            Ok(link) => {
+                if here.is_some() {
+                    report.links_updated += 1;
+                } else {
+                    report.links_created += 1;
+                }
+                ids.insert(item.key, link.id);
+            }
+            Err(e) => report.warnings.push(format!("vínculo {}: {e}", item.key)),
+        }
+    }
+    Ok(ids)
+}
+
+/// Cria ou atualiza (pelo nome) os bots do pacote. Gatilho novo chega desligado; o que já existia aqui, com o mesmo
+/// evento e ação, mantém o id (e o que a vigia já viu) e o liga/desliga daqui.
+fn import_bots(
+    mgr: &Manager,
+    bots: Vec<BundleBot>,
+    links: &HashMap<String, Uuid>,
+    projects: &[Project],
+    presets: &[crate::model::Preset],
+    report: &mut ImportReport,
+) -> Result<()> {
+    if bots.is_empty() {
+        return Ok(());
+    }
+    let here = mgr.bots()?;
+    for item in bots {
+        let owner = format!("bot {}", item.name);
+        let existing = here.iter().find(|b| same_name(&b.name, &item.name));
+        let preset_id = preset_by_name(presets, item.preset.as_deref(), &owner, report);
+        let analyst_preset_id = preset_by_name(presets, item.analyst_preset.as_deref(), &owner, report);
+        let editor_preset_id = preset_by_name(presets, item.editor_preset.as_deref(), &owner, report);
+        let home_project = item.home_project.as_deref().and_then(|path| {
+            let found = projects.iter().find(|p| p.path == path).map(|p| p.id);
+            if found.is_none() {
+                report.warnings.push(format!("{owner}: o projeto da casa {path} não está cadastrado aqui; ficou sem"));
+            }
+            found
+        });
+        let mut link_ids = Vec::new();
+        for key in &item.links {
+            match links.get(key) {
+                Some(id) if !link_ids.contains(id) => link_ids.push(*id),
+                Some(_) => {}
+                None => report.warnings.push(format!("{owner}: o vínculo {key} não foi importado e ficou de fora")),
+            }
+        }
+        let mut used = HashSet::new();
+        let mut switched_off = false;
+        let triggers = item
+            .triggers
+            .iter()
+            .map(|t| {
+                let same = existing.and_then(|b| {
+                    b.triggers.iter().find(|h| h.event == t.event && h.action == t.action && !used.contains(&h.id))
+                });
+                let (id, enabled) = match same {
+                    Some(h) => {
+                        used.insert(h.id);
+                        (Some(h.id), h.enabled)
+                    }
+                    None => {
+                        switched_off |= t.enabled;
+                        (None, false)
+                    }
+                };
+                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action: t.action, prompt: t.prompt.clone() }
+            })
+            .collect();
+        let mut avatar = item.avatar;
+        if let Some(Avatar::Image { id }) = &avatar
+            && mgr.avatar_file(*id).is_none()
+        {
+            avatar = None;
+        }
+        let input = BotInput {
+            name: item.name.clone(),
+            kind: Some(item.kind),
+            description: item.description,
+            avatar,
+            preset_id,
+            instructions: item.instructions,
+            home_project,
+            triggers,
+            analyst_preset_id,
+            editor_preset_id,
+            // O bot daqui mantém o pausado daqui.
+            paused: existing.is_none().then_some(item.paused),
+            link_ids,
+        };
+        match mgr.save_bot(existing.map(|b| b.id), input) {
+            Ok(_) => {
+                if existing.is_some() {
+                    report.bots_updated += 1;
+                } else {
+                    report.bots_created += 1;
+                }
+                if switched_off {
+                    report.warnings.push(format!("{owner}: os gatilhos de PR chegaram desligados; ligue na tela do bot"));
+                }
+            }
+            Err(e) => report.warnings.push(format!("{owner}: {e}")),
+        }
+    }
+    Ok(())
+}
+
+/// Cria ou atualiza (pelo nome) os agendamentos do pacote. O novo chega desligado; o daqui mantém o liga/desliga.
+fn import_schedules(
+    mgr: &Manager,
+    schedules: Vec<BundleSchedule>,
+    projects: &[Project],
+    presets: &[crate::model::Preset],
+    report: &mut ImportReport,
+) -> Result<()> {
+    if schedules.is_empty() {
+        return Ok(());
+    }
+    let bots = mgr.bots()?;
+    let here = mgr.schedules()?;
+    for item in schedules {
+        let owner = format!("agendamento {}", item.name);
+        let target = match item.target {
+            BundleScheduleTarget::Bot { bot, prompt } => match bots.iter().find(|b| same_name(&b.name, &bot)) {
+                Some(b) => ScheduleTarget::Bot { bot_id: b.id, prompt },
+                None => {
+                    report.warnings.push(format!("{owner}: o bot {bot} não existe aqui; ficou de fora"));
+                    continue;
+                }
+            },
+            BundleScheduleTarget::Task { project_path, preset, prompt } => {
+                let Some(project) = projects.iter().find(|p| p.path == project_path) else {
+                    report.warnings.push(format!("{owner}: o projeto {project_path} não está cadastrado aqui; ficou de fora"));
+                    continue;
+                };
+                let preset_id = preset_by_name(presets, preset.as_deref(), &owner, report);
+                ScheduleTarget::Task { project_id: project.id, preset_id, prompt }
+            }
+        };
+        let existing = here.iter().find(|s| same_name(&s.name, &item.name)).map(|s| s.id);
+        let input = ScheduleInput {
+            name: item.name.clone(),
+            enabled: existing.is_none().then_some(false),
+            recurrence: item.recurrence,
+            target,
+            catch_up: Some(item.catch_up),
+            skip_if_running: Some(item.skip_if_running),
+        };
+        match mgr.save_schedule(existing, input) {
+            Ok(_) if existing.is_some() => report.schedules_updated += 1,
+            Ok(_) => {
+                report.schedules_created += 1;
+                report.warnings.push(format!("{owner}: chegou desligado; ligue em Agendamentos"));
+            }
+            Err(e) => report.warnings.push(format!("{owner}: {e}")),
+        }
+    }
+    Ok(())
 }
 
 /// Junta as regras do pacote às daqui, sem repetir. Regra de um projeto que não está cadastrado

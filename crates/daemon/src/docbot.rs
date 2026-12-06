@@ -20,13 +20,19 @@
 //!   uma passada: assim o head visto com um job ativo, ou cujo preparo falhou antes de abrir a análise, ainda é
 //!   analisado. O daemon só não insiste ([`auto_analysis`]): a análise desse head que o usuário cancelou ou que o
 //!   daemon interrompeu ao cair espera o **Reanalisar**, e depois de [`MAX_AUTO_FAILURES`] falhas também.
+//! - **Gatilhos de PR** (ADR 0034): a cada passada, antes dos pedidos, a vigia chama
+//!   `Manager::bot_watch_pulls` para cada bot (também o pausado, que esquece o que viu). O core lista os PRs pelo
+//!   `gh`, decide o que dispara e roda a ação (`run` abre a execução do bot; `docs_review` abre o pedido do PR);
+//!   aqui só se inicia a análise do pedido aberto ([`start_analysis`], idempotente pelo head). O que os gatilhos
+//!   já viram fica no banco: reiniciar não dispara de novo.
 //! - O que a vigia lembra (lacunas já tentadas, último erro de cada pedido) fica **só em
 //!   memória**: reiniciar o daemon tenta de novo.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use av_core::docbot::{Analysis, AnalysisStatus, DocRequest, GapState, LinkEdit, RequestState, state};
+use av_core::docbot::events::FireOutcome;
+use av_core::docbot::{Analysis, AnalysisStatus, Bot, DocRequest, GapState, LinkEdit, RequestState, state};
 use av_core::jobs::{Job, JobSpec, JobStatus};
 use av_core::{Manager, ManagerError};
 use serde_json::json;
@@ -158,12 +164,36 @@ impl Memory {
     }
 }
 
-/// Uma passada: relê os pedidos de cada bot ativo e prepara as lacunas novas dos vínculos `allowed`.
+/// Os gatilhos de PR de cada bot: o core dispara as ações; o pedido de documentação aberto ganha a análise.
+async fn watch_triggers(manager: &Manager, bots: &[Bot]) {
+    for bot in bots {
+        let fires = match manager.bot_watch_pulls(bot.id).await {
+            Ok(fires) => fires,
+            Err(e) => {
+                tracing::warn!(bot = %bot.id, "gatilhos de PR: {e}");
+                continue;
+            }
+        };
+        for fire in fires {
+            match fire.outcome {
+                Ok(FireOutcome::Request(request)) => {
+                    start_analysis(manager, &request, false);
+                }
+                Ok(FireOutcome::Task(task)) => tracing::info!(bot = %bot.id, task = %task.id, "gatilho {:?} de {}", fire.event, fire.pull.label()),
+                Err(e) => tracing::warn!(bot = %bot.id, "gatilho {:?} de {}: {e}", fire.event, fire.pull.label()),
+            }
+        }
+    }
+}
+
+/// Uma passada: os gatilhos de PR, depois relê os pedidos de cada bot ativo e prepara as lacunas novas dos
+/// vínculos `allowed`.
 async fn watch_once(manager: &Manager, memory: &mut Memory) {
     let bots = match blocking(manager, |m| m.bots()).await {
         Ok(bots) => bots,
         Err(e) => return tracing::warn!("vigia do bot de documentação: não deu para ler os bots: {e}"),
     };
+    watch_triggers(manager, &bots).await;
     for bot in bots.into_iter().filter(|bot| !bot.paused) {
         let id = bot.id;
         let read = blocking(manager, move |m| Ok((m.docbot_requests(id)?, m.docbot_pending(id)?))).await;

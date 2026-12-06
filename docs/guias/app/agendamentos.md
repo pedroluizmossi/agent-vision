@@ -1,0 +1,49 @@
+# Agendamentos
+
+Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md) ou abre uma tarefa
+comum num projeto. Ficam em **Bots → Agendamentos** (ou **Abrir agendamentos** na
+[paleta](atalhos-e-paleta.md)), num lugar só para o app inteiro.
+
+## Criar
+
+**Novo agendamento**:
+
+- **Nome**: o que aparece na lista e no título da tarefa.
+- **Quando**: o diálogo mostra a recorrência por extenso ("Dias úteis às 09:00").
+  - **Uma vez**: data e hora.
+  - **A cada N**: minutos, horas ou dias; no mínimo 15 minutos.
+  - **Diário**: hora local do computador, com os dias da semana (atalhos **Todo dia**, **Dias úteis** e
+    **Fins de semana**).
+  - **Mensal**: dia de 1 a 28 e hora.
+- **O que roda**:
+  - **Um bot**: o bot e o pedido. Vazio, vale a missão do bot.
+  - **Uma tarefa**: o projeto, o preset (sem preset, o agent padrão) e o pedido.
+- **Recuperar execução perdida**: se a hora passou com o daemon desligado (ou com o computador suspenso), roda
+  uma vez quando ele voltar. Desligado, a vez que atrasou mais de 2 minutos é perdida: a lista mostra o aviso e o
+  agendamento segue para a próxima.
+- **Pular se a anterior ainda roda** (ligado por padrão): não abre outra execução em cima da anterior; a lista
+  mostra que pulou.
+
+Enquanto você edita, o diálogo mostra as **próximas 5 execuções**, já no seu fuso. No horário de verão, a hora
+que não existe passa para a próxima válida, e a hora repetida roda uma vez.
+
+## Acompanhar
+
+A lista mostra, em cada agendamento, a recorrência em frase ("Dias úteis às 09:00"), o alvo, a próxima execução
+e a última, com o estado e o link da tarefa. Dá para ligar e desligar, **Rodar agora** e editar. A execução de
+um agendamento é uma tarefa como as outras, marcada com o agendamento de origem.
+
+Um agendamento **Uma vez** se desliga depois de rodar. Se o bot ou o projeto do alvo deixar de existir, o
+agendamento mostra o erro na próxima tentativa e não abre nada, até você mudar o alvo.
+
+## O daemon
+
+O daemon confere os agendamentos a cada 15 segundos enquanto está de pé; com o daemon embutido do app, isso só
+acontece com o app aberto. Para que os agendamentos rodem sem o app, deixe o `av daemon` rodando (ver
+[Daemon e app](../../comecar/daemon-e-app.md)). `AV_SCHEDULES=0` desliga os agendamentos (ver
+[Variáveis de ambiente](../../referencia/ambiente.md)).
+
+A agenda simples do diálogo de delegar (**Agendar** com **Repetir todo dia**) continua valendo para uma tarefa
+só; para o que se repete, use os agendamentos.
+
+As rotas estão em [API REST](../../referencia/api-rest.md#agendamentos).

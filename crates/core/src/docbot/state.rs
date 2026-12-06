@@ -641,6 +641,7 @@ mod tests {
     fn link(from: Uuid, to: Uuid, publish: PublishWhen) -> BotLink {
         BotLink {
             id: Uuid::new_v4(),
+            name: String::new(),
             from_project: from,
             to_project: to,
             role: "portal".into(),

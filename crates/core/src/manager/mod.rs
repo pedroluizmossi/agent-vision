@@ -84,6 +84,8 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod avatars;
+mod bots;
 mod browse;
 mod chat;
 mod api_tokens;
@@ -101,6 +103,7 @@ mod login;
 mod presets;
 mod projects;
 mod runner;
+mod schedules;
 mod services;
 mod sessions;
 mod settings;
@@ -117,6 +120,7 @@ pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
+pub use avatars::MAX_AVATAR_BYTES;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
 use std::collections::HashMap;
@@ -164,6 +168,12 @@ pub enum ManagerError {
     /// Bot, pedido, análise ou lacuna do bot de documentação que não existe (ADR 0033).
     #[error("não encontrado no bot de documentação: {0}")]
     DocbotNotFound(Uuid),
+    /// Agendamento que não existe (`crate::schedules`).
+    #[error("agendamento não encontrado: {0}")]
+    ScheduleNotFound(Uuid),
+    /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
+    #[error("{0}")]
+    LinkInUse(String),
     /// Publicar a lacuna antes do que o vínculo pede (`docbot::state::publish_gate`); o motivo vai para o
     /// usuário, que pode confirmar.
     #[error("{0}")]
@@ -199,6 +209,8 @@ impl ManagerError {
             ManagerError::SkillNotFound(_) => "skill_not_found",
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
+            ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::PublishWarn(_) => "publish_warn",
             ManagerError::Conflict(_) => "conflict",
             ManagerError::PermissionNotOpen(_) => "permission_not_open",
@@ -252,6 +264,8 @@ struct Inner {
     skills_dir: std::sync::RwLock<PathBuf>,
     /// Pasta dos anexos das mensagens (uma subpasta por tarefa).
     attachments_dir: std::sync::RwLock<PathBuf>,
+    /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
+    avatars_dir: std::sync::RwLock<PathBuf>,
     /// Pacotes das análises do bot de documentação e o `gh` que ele usa ([`docbot::Paths`]).
     docbot: std::sync::RwLock<docbot::Paths>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
@@ -645,6 +659,9 @@ impl Manager {
                 attachments_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-attachments-{}", Uuid::new_v4())),
                 ),
+                avatars_dir: std::sync::RwLock::new(
+                    std::env::temp_dir().join(format!("agent-vision-avatars-{}", Uuid::new_v4())),
+                ),
                 docbot: std::sync::RwLock::new(docbot::Paths::temporary()),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
@@ -697,6 +714,7 @@ impl Manager {
         });
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
+        manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         manager.set_docbot_dir(db_path.parent().unwrap_or(Path::new(".")).join("docbot"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));

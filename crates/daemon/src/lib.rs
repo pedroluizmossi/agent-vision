@@ -21,6 +21,7 @@ pub(crate) mod plugins;
 mod remote_image;
 mod routes;
 pub(crate) mod sandbox;
+mod scheduler;
 pub(crate) mod scopes;
 mod service;
 mod service_assist;
@@ -95,6 +96,8 @@ pub struct Config {
     pub work_watch_secs: u64,
     /// Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
     pub docbot_watch_secs: u64,
+    /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
+    pub schedules: bool,
     /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
     /// sempre).
     pub journal_speech_days: u32,
@@ -164,6 +167,7 @@ impl Config {
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
             work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
             docbot_watch_secs: docbot::watch_interval_from(std::env::var("AV_DOCBOT_WATCH_SECS").ok().as_deref()),
+            schedules: scheduler::enabled_from(std::env::var("AV_SCHEDULES").ok().as_deref()),
             journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -195,6 +199,7 @@ impl Config {
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
             docbot_watch_secs: 0,
+            schedules: false,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
@@ -276,6 +281,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     plugin_hosts.start();
     let work_watch = work_watch::spawn(state.clone());
     let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
+    let scheduler = scheduler::spawn(manager.clone(), config.schedules);
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -296,7 +302,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch].into_iter().flatten() {
+        for watch in [work_watch, docbot_watch, scheduler].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }
@@ -440,6 +446,7 @@ struct SystemStatic {
     credential_ttl_secs: u64,
     stdio_idle_secs: u64,
     docbot_watch_secs: u64,
+    schedules: bool,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -520,6 +527,7 @@ pub(crate) fn router_parts(
             credential_ttl_secs: config.credential_ttl_secs,
             stdio_idle_secs: config.stdio_idle_secs,
             docbot_watch_secs: config.docbot_watch_secs,
+            schedules: config.schedules,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -563,6 +571,7 @@ pub(crate) fn router_parts(
         .merge(routes::stats::routes())
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
+        .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())
         .merge(routes::terminals::routes())
@@ -584,6 +593,7 @@ pub(crate) fn router_parts(
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
         .merge(routes::docbot::routes())
+        .merge(routes::schedules::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))

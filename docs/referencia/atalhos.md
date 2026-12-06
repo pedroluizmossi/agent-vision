@@ -22,6 +22,9 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Todas as tarefas | - | Ir para | - | sim | `go.table` |
 | Ao vivo | - | Ir para | - | sim | `go.live` |
 | Uso | - | Ir para | - | sim | `go.usage` |
+| Abrir bots | - | Ir para | - | sim | `go.bots` |
+| Abrir vínculos | - | Ir para | - | sim | `go.links` |
+| Abrir agendamentos | - | Ir para | - | sim | `go.schedules` |
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
 | Começar um chat na tela principal, no projeto que você está vendo | `C` ou `Ctrl+Shift+O` | Ir para | - | sim | `go.newChat` |
 | Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
@@ -40,6 +43,9 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
 | Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
 | Presets de agent | - | Tarefas | - | sim | `tasks.presets` |
+| Novo bot | - | Tarefas | - | sim | `bots.new` |
+| Pedir ao bot… | - | Tarefas | - | sim | `bots.run` |
+| Novo agendamento | - | Tarefas | - | sim | `schedules.new` |
 | Analisar documentação de um PR | - | Tarefas | - | sim | `docbot.analyze` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
 | Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |

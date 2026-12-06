@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
-import type { Analysis, BotInput } from "@/api";
+import type { Analysis } from "@/api";
 import {
-  botProblems,
+  botNameProblem,
   canIgnore,
   citationLabel,
   currentAnalysis,
   emptyLink,
+  linkProblems,
   parseGlobs,
   parsePullUrl,
   showsEventText,
@@ -34,18 +35,19 @@ test("um padrão por linha, sem as linhas em branco", () => {
   expect(parseGlobs("content/**/*.md\n\n  README.md  \n")).toEqual(["content/**/*.md", "README.md"]);
 });
 
-test("o bot aponta nome, par repetido, teto e padrões inválidos", () => {
+test("o vínculo aponta projetos que faltam, teto e padrões inválidos", () => {
   const link = { ...emptyLink(), from_project: "api", to_project: "docs", read: ["content/**", "/abs"] };
-  const input: BotInput = { name: "Documentação", links: [link, { ...link, read: [], ceiling: "full" }, emptyLink()] };
-  expect(botProblems(input, ["documentação"])).toEqual([
-    { kind: "nameTaken" },
-    { kind: "glob", link: 0, field: "read", pattern: "/abs", error: "absolute" },
-    { kind: "linkRepeated", link: 1 },
-    { kind: "linkCeiling", link: 1 },
-    { kind: "linkProjects", link: 2 },
-  ]);
-  expect(botProblems({ name: " ", links: [] }, [])).toEqual([{ kind: "name" }]);
-  expect(botProblems({ name: "Docs", links: [{ ...emptyLink(), from_project: "api", to_project: "api" }] }, [])).toEqual([]);
+  expect(linkProblems(link)).toEqual([{ kind: "glob", field: "read", pattern: "/abs", error: "absolute" }]);
+  expect(linkProblems({ ...link, read: [], ceiling: "full" })).toEqual([{ kind: "linkCeiling" }]);
+  expect(linkProblems(emptyLink())).toEqual([{ kind: "linkProjects" }]);
+  expect(linkProblems({ ...emptyLink(), from_project: "api", to_project: "api" })).toEqual([]);
+});
+
+test("o nome do bot não pode ficar vazio nem repetir outro", () => {
+  expect(botNameProblem("Documentação", ["documentação"])).toBe("nameTaken");
+  expect(botNameProblem(" ", [])).toBe("name");
+  expect(botNameProblem("x".repeat(41), [])).toBe("name");
+  expect(botNameProblem("Docs", ["Revisor"])).toBeNull();
 });
 
 test("reconhece o endereço de um PR", () => {

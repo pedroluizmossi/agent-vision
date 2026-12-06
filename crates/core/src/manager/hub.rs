@@ -14,6 +14,11 @@
 //! - `max_active` conta as tarefas de todos os terminais do projeto (abrir outra sessão não fura o limite; as
 //!   que não cabem esperam na fila)
 //!   e `max_cost`, o que a sessão gastou.
+//! - **Pedir a um bot** ([`Manager::ask_bot_from_terminal`], ADR 0034) é o pedido direto do app (`Manager::bot_run`,
+//!   origem `manual`): a execução é do bot, com o preset e o projeto dele, e não uma tarefa de terminal (os limites
+//!   da sessão não contam). O teto vale igual: recusa se a autonomia da execução passa do teto dos terminais no
+//!   projeto da sessão ou no da execução (desligado lá, recusa). A execução leva `meta` [`BOT_TERMINAL_META`] com a
+//!   sessão, e por ela entra em [`Manager::terminal_children`]: `wait`, `result`, `send` e `cancel` a alcançam.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +29,10 @@ use crate::model::{Autonomy, Project, Task, TaskSpec, TerminalOrigin};
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
 const KEY: &str = "terminal_delegation";
+/// A sessão do terminal que pediu a execução de um bot (`ask_bot`).
+pub const BOT_TERMINAL_META: &str = "bot.terminal";
+/// Execuções de bot pedidas por uma sessão que ela ainda alcança.
+const MAX_BOT_RUNS: usize = 200;
 /// O teto de um projeto em que ninguém escolheu (decisão do usuário, ADR 0020).
 const DEFAULT: Autonomy = Autonomy::Full;
 
@@ -45,6 +54,29 @@ pub fn client_name(name: &str) -> String {
     let clean: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ')).take(40).collect();
     let clean = clean.trim();
     if clean.is_empty() { "terminal".into() } else { clean.into() }
+}
+
+/// Um item pelo nome (sem diferenciar maiúsculas) ou pelo começo do id; o erro completa "bot `x` ...".
+fn find_by_name<'a, T>(items: &'a [T], query: &str, key: impl Fn(&T) -> (&str, Uuid)) -> std::result::Result<&'a T, &'static str> {
+    let query = query.trim().to_lowercase();
+    let by_name: Vec<&T> = items.iter().filter(|i| key(i).0.to_lowercase() == query).collect();
+    match by_name.as_slice() {
+        [one] => return Ok(one),
+        [] => {}
+        _ => return Err("tem mais de um com esse nome: use o id"),
+    }
+    let found: Vec<&T> = items
+        .iter()
+        .filter(|i| {
+            let id = key(i).1;
+            !query.is_empty() && (id.to_string().starts_with(&query) || id.simple().to_string().starts_with(&query))
+        })
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => Err("não existe"),
+        _ => Err("é ambíguo: use mais letras do id"),
+    }
 }
 
 impl Manager {
@@ -89,11 +121,70 @@ impl Manager {
         }))
     }
 
-    /// As tarefas que a sessão delegou neste projeto.
+    /// As tarefas que a sessão delegou neste projeto e as execuções de bot que ela pediu (em qualquer projeto).
     pub fn terminal_children(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
         let mut tasks = self.inner.store.terminal_tasks(&caller.origin.project.to_string())?;
         tasks.retain(|t| t.terminal.as_ref().is_some_and(|o| o.session == caller.origin.session));
+        let meta = [(BOT_TERMINAL_META.to_owned(), caller.origin.session.clone())];
+        let mut runs = self.list_tasks_with_meta(MAX_BOT_RUNS, None, &crate::model::TaskFilter::default(), &meta, None)?;
+        runs.retain(|t| t.meta.contains_key("bot.id") && !tasks.iter().any(|own| own.id == t.id));
+        runs.reverse();
+        tasks.extend(runs);
         Ok(tasks)
+    }
+
+    /// Pede ao bot (nome ou começo do id) em nome da sessão: a execução do pedido direto, no `project` (nome ou começo
+    /// do id) ou no da casa do bot. Regras no `//!`.
+    pub fn ask_bot_from_terminal(&self, caller: &TerminalCaller, bot: &str, prompt: &str, project: Option<&str>) -> Result<Task> {
+        let invalid = |message: String| ManagerError::Invalid(message);
+        let bots = self.bots()?;
+        let bot = find_by_name(&bots, bot, |b| (b.name.as_str(), b.id))
+            .map_err(|why| invalid(format!("bot `{}` {why}; veja `list_bots`", bot.trim())))?;
+        let projects = self.projects()?;
+        let project = project
+            .map(|query| {
+                find_by_name(&projects, query, |p| (p.name.as_str(), p.id))
+                    .map_err(|why| invalid(format!("projeto `{}` {why}", query.trim())))
+            })
+            .transpose()?;
+        // O mesmo projeto e a mesma autonomia que `Manager::bot_run` escolhe para o pedido direto.
+        let target = project
+            .map(|p| p.id)
+            .or(bot.home_project)
+            .or_else(|| bot.links.first().map(|l| l.from_project))
+            .ok_or_else(|| invalid(format!("o bot {} não tem projeto: passe `project`", bot.name)))?;
+        let target_project = projects.iter().find(|p| p.id == target).ok_or(ManagerError::ProjectNotFound(target))?;
+        let Some(target_ceiling) = self.terminal_delegation()?.get(&target).copied().flatten() else {
+            return Err(invalid(format!("o projeto {} não deixa os terminais delegarem; peça ao bot pelo app", target_project.name)));
+        };
+        let preset = match bot.preset_id {
+            Some(id) => Some(self.presets()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::PresetNotFound(id))?),
+            None => None,
+        };
+        let autonomy = preset.map(|p| p.autonomy).or(target_project.defaults.autonomy).unwrap_or(Autonomy::Edit);
+        if autonomy.reach() > caller.ceiling.reach().min(target_ceiling.reach()) {
+            return Err(invalid(format!(
+                "o bot {} roda com autonomia {}, acima do que os terminais podem pedir neste projeto; peça pelo app",
+                bot.name,
+                match autonomy {
+                    Autonomy::ReadOnly => "read-only",
+                    Autonomy::Edit => "edit",
+                    Autonomy::Ask => "ask",
+                    Autonomy::Full => "full",
+                }
+            )));
+        }
+        let input = crate::docbot::BotRunInput {
+            prompt: prompt.to_owned(),
+            project_id: project.map(|p| p.id),
+            source: crate::docbot::RunSource::Manual,
+            schedule_id: None,
+            client_ref: None,
+            pull: None,
+        };
+        let task = self.bot_run(bot.id, input)?;
+        let session = BTreeMap::from([(BOT_TERMINAL_META.to_owned(), Some(caller.origin.session.clone()))]);
+        self.set_meta(task.id, session, None)
     }
 
     /// Confere se a sessão ainda pode agir numa tarefa dela: o teto pode ter baixado depois do envio.

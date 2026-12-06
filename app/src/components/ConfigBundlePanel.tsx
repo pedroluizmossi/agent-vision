@@ -5,8 +5,10 @@ import { Button } from "@ui-sdk/react/button";
 import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { DownloadIcon, UploadIcon } from "lucide-react";
 import { api, type ImportReport } from "@/api";
+import { keys } from "@/lib/daemon";
 
-/** Leva presets e modelos de tarefa para outra máquina (JSON com referências por nome). */
+/** Leva presets, modelos de tarefa, bots, vínculos e agendamentos para outra máquina (JSON com referências por
+ * nome e pela pasta). Agendamentos e gatilhos de PR importados chegam desligados (o daemon avisa em `warnings`). */
 export function ConfigBundlePanel() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -43,6 +45,9 @@ export function ConfigBundlePanel() {
       setReport(await api.importConfig(bundle));
       void qc.invalidateQueries({ queryKey: ["presets"] });
       void qc.invalidateQueries({ queryKey: ["templates"] });
+      void qc.invalidateQueries({ queryKey: keys.bots });
+      void qc.invalidateQueries({ queryKey: keys.links });
+      void qc.invalidateQueries({ queryKey: keys.schedules });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     } finally {
@@ -73,6 +78,14 @@ export function ConfigBundlePanel() {
         {report && (report.label_rules_added !== undefined || report.favorites_added !== undefined) && (
           <> {t("bundle.doneExtras", { rules: report.label_rules_added ?? 0, favorites: report.favorites_added ?? 0 })}</>
         )}
+        {report && hasBots(report) && (
+          <> {t("bundle.doneBots", {
+            bots: (report.bots_created ?? 0) + (report.bots_updated ?? 0),
+            links: (report.links_created ?? 0) + (report.links_updated ?? 0),
+            schedules: (report.schedules_created ?? 0) + (report.schedules_updated ?? 0),
+          })}</>
+        )}
+        {report && (report.schedules_created ?? 0) > 0 && <> {t("bundle.schedulesOff", { count: report.schedules_created })}</>}
       </div>
       {report && report.warnings.length > 0 && (
         <ul className="text-muted-fg list-disc ps-5 text-xs">
@@ -82,4 +95,10 @@ export function ConfigBundlePanel() {
       {error !== null && <p role="alert" className="text-failed text-sm">{error || t("bundle.error")}</p>}
     </section>
   );
+}
+
+/** Contadores de quem não conhece bots (daemon antigo) vêm sem os campos. */
+function hasBots(report: ImportReport): boolean {
+  return [report.bots_created, report.bots_updated, report.links_created, report.links_updated, report.schedules_created, report.schedules_updated]
+    .some((n) => (n ?? 0) > 0);
 }

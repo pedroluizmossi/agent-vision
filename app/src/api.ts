@@ -179,13 +179,8 @@ export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoar
 import type {
   Analysis,
   AnalysisStatus,
-  Bot,
   BotEvent,
   BotEventKind,
-  BotInput,
-  BotKind,
-  BotLink,
-  BotLinkInput,
   BotPending,
   Citation,
   CoverageState,
@@ -210,13 +205,8 @@ import type {
 export type {
   Analysis,
   AnalysisStatus,
-  Bot,
   BotEvent,
   BotEventKind,
-  BotInput,
-  BotKind,
-  BotLink,
-  BotLinkInput,
   BotPending,
   Citation,
   CoverageState,
@@ -237,6 +227,49 @@ export type {
   RequestState,
   TargetCoverage,
   Verdict,
+};
+// Bots genéricos, vínculos e agendamentos (ADR 0034).
+import type {
+  Avatar,
+  Bot,
+  BotInput,
+  BotKind,
+  BotLink,
+  BotLinkInput,
+  BotRef,
+  BotRunInput,
+  BotSummary,
+  BotTrigger,
+  BotTriggerInput,
+  LinkSummary,
+  Recurrence,
+  RunSource,
+  Schedule,
+  ScheduleInput,
+  ScheduleTarget,
+  TriggerAction,
+  TriggerEvent,
+} from "@/bindings/core";
+export type {
+  Avatar,
+  Bot,
+  BotInput,
+  BotKind,
+  BotLink,
+  BotLinkInput,
+  BotRef,
+  BotRunInput,
+  BotSummary,
+  BotTrigger,
+  BotTriggerInput,
+  LinkSummary,
+  Recurrence,
+  RunSource,
+  Schedule,
+  ScheduleInput,
+  ScheduleTarget,
+  TriggerAction,
+  TriggerEvent,
 };
 /** `POST /bots/{id}/requests`: o pedido aberto (ou o que já existia) e o job da análise, se começou um. */
 export type DocAnalysisStarted = { request: DocRequest; job: Job | null };
@@ -539,6 +572,8 @@ export interface SystemInfo {
   work_watch_secs?: number;
   /** Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`), em segundos; 0 = desligada. */
   docbot_watch_secs?: number;
+  /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
+  schedules_enabled?: boolean;
   /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
   live_narration?: { base_url: string | null; model: string };
   /** Modelo de resumo do diário e retenção das falas (`AV_JOURNAL_SPEECH_DAYS`; 0 guarda para sempre). */
@@ -1171,6 +1206,8 @@ const ERROR_CODES = new Set([
   "plugin_not_found",
   "approval_mismatch",
   "docbot_not_found",
+  "schedule_not_found",
+  "link_in_use",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
@@ -1252,6 +1289,24 @@ async function uploadPendingAttachment(file: Blob): Promise<Attachment> {
   });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
   return (await resp.json()) as Attachment;
+}
+
+/** Guarda a imagem de um avatar (PNG, JPEG ou WebP, até 1 MiB) e devolve o id (`POST /avatars`). */
+async function uploadAvatar(file: Blob): Promise<{ id: string }> {
+  const resp = await fetch(`${base()}/avatars`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
+  });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return (await resp.json()) as { id: string };
+}
+
+/** A imagem de um avatar enviado (`GET /avatars/{id}`); vem com o token, por isso não vai direto no `src`. */
+async function avatarBlob(id: string): Promise<Blob> {
+  const resp = await fetch(`${base()}/avatars/${encodeURIComponent(id)}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
 }
 
 /** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
@@ -1706,6 +1761,8 @@ export const api = {
   uploadAttachment,
   uploadPendingAttachment,
   attachmentBlob,
+  uploadAvatar,
+  avatarBlob,
   wsUrl: () => `${wsBase()}/ws`,
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
@@ -1864,6 +1921,27 @@ export const api = {
   /** Sem `confirm`, o daemon recusa com 409 `publish_warn` quando a política pede cuidado (o motivo vem no texto). */
   publishGap: (id: string, confirm = false) =>
     request<Gap>(`/bot-gaps/${id}/publish`, { method: "POST", body: JSON.stringify({ confirm }) }),
+  // Bots genéricos (ADR 0034): resumo da lista, pedido direto e execuções.
+  botSummaries: () => request<BotSummary[]>("/bots/summary"),
+  /** Pede ao bot: abre a tarefa da execução e a devolve. */
+  runBot: (id: string, input: BotRunInput) => request<Task>(`/bots/${id}/run`, { method: "POST", body: JSON.stringify(input) }),
+  botRuns: (id: string) => request<Task[]>(`/bots/${id}/runs`),
+  // Vínculos reutilizáveis; apagar um em uso é 409 `link_in_use`.
+  links: () => request<LinkSummary[]>("/links"),
+  createLink: (input: BotLinkInput) => request<BotLink>("/links", { method: "POST", body: JSON.stringify(input) }),
+  updateLink: (id: string, input: BotLinkInput) => request<BotLink>(`/links/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteLink: (id: string) => request<void>(`/links/${id}`, { method: "DELETE" }),
+  // Agendamentos do app (bot ou tarefa comum).
+  schedules: () => request<Schedule[]>("/schedules"),
+  createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),
+  updateSchedule: (id: string, input: ScheduleInput) =>
+    request<Schedule>(`/schedules/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteSchedule: (id: string) => request<void>(`/schedules/${id}`, { method: "DELETE" }),
+  runScheduleNow: (id: string) => request<Task>(`/schedules/${id}/run`, { method: "POST" }),
+  scheduleRuns: (id: string) => request<Task[]>(`/schedules/${id}/runs`),
+  /** As próximas datas de uma recorrência, para a prévia do editor. */
+  schedulePreview: (recurrence: Recurrence) =>
+    request<string[]>("/schedules/preview", { method: "POST", body: JSON.stringify({ recurrence }) }),
 };
 
 export const AGENT_LABEL: Record<AgentKind, string> = {

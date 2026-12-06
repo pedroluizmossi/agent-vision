@@ -6,20 +6,22 @@ import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
-import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, BotMessageSquareIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
 import { AGENT_LABEL } from "@/api";
-import { useProjects, useTasks } from "@/lib/daemon";
+import { useBots, useProjects, useTasks } from "@/lib/daemon";
 import { dateTime, duration, shortId } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import {
-  EMPTY_FILTERS, NO_PROJECT, TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES,
-  filterTable, hasFilters, labelOptions, modelOptions, sortTasks, tableCsv, tableCsvName,
+  ANY_BOT, EMPTY_FILTERS, NO_PROJECT, TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES,
+  botOptions, filterTable, hasFilters, labelOptions, modelOptions, sortTasks, tableCsv, tableCsvName,
   type Sort, type SortKey, type TableFilters, type TablePeriod,
 } from "@/lib/task-table";
 import { defaultCsvSeparator } from "@/lib/usage-csv";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
+import { EntityAvatar } from "./EntityAvatar";
+import { BotMark } from "./bots/BotOrigin";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -56,6 +58,9 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
   );
   const models = modelOptions(loaded, filters.model);
   const labels = labelOptions(loaded, filters.label);
+  const botChoices = botOptions(loaded, filters.bot);
+  // Os rostos só quando há tarefa de bot na lista: sem elas, o filtro nem aparece.
+  const botFaces = useBots(botChoices.length > 0).data;
   const update = (patch: Partial<TableFilters>, replace = false) => onFiltersChange({ ...filters, ...patch }, replace);
   const toggle = (key: SortKey) => setSort(sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" });
 
@@ -152,6 +157,34 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
               </SelectContent>
             </Select>
           )}
+          {botChoices.length > 0 && (
+            <Select
+              value={filters.bot ?? ALL}
+              onValueChange={(v) => update({ bot: typeof v === "string" && v !== ALL ? v : undefined })}
+              items={[
+                { value: ALL, label: t("botFollow.filter.all") },
+                { value: ANY_BOT, label: t("botFollow.filter.anyBot") },
+                ...botChoices.map((b) => ({ value: b.id, label: botFaces?.find((f) => f.id === b.id)?.name ?? b.name })),
+              ]}
+            >
+              <SelectTrigger aria-label={t("botFollow.filter")} className="min-w-36 justify-between">
+                <BotMessageSquareIcon aria-hidden className="text-muted-fg size-3.5" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("botFollow.filter.all")}</SelectItem>
+                <SelectItem value={ANY_BOT}>{t("botFollow.filter.anyBot")}</SelectItem>
+                {botChoices.map((b) => {
+                  const face = botFaces?.find((f) => f.id === b.id);
+                  return (
+                    <SelectItem key={b.id} value={b.id}>
+                      <span className="flex items-center gap-2"><EntityAvatar avatar={face?.avatar} name={face?.name ?? b.name} size="xs" /> {face?.name ?? b.name}</span>
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ToggleGroup multiple aria-label={t("table.filter.status")} value={filters.status}
@@ -204,7 +237,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             <tr key={task.id} data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
               <td className="max-w-80 py-1.5">
                 <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block truncate">{taskTitle(task)}</Link>
-                <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
+                <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)} <BotMark task={task} /></span>
               </td>
               <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
               <td className="py-1.5">

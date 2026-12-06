@@ -182,3 +182,27 @@ Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já exis
 | `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`). |
 | `notes` | string | não | Por que este serviço e estas escolhas, em uma ou duas frases, para o usuário. |
 
+## Bots (só nas sessões do terminal)
+
+As sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão 0034); as tarefas não, porque a execução de um bot não herda o teto de autonomia de quem pede.
+
+- `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot e vale mesmo com o bot pausado.
+- Recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde ela roda (com a delegação desligada lá, também recusa).
+- A execução guarda a sessão na `meta` `bot.terminal`, e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou.
+
+### `list_bots`
+
+Lista os bots do agent-vision (agents cadastrados pelo usuário, cada um com uma missão): nome, descrição, a missão resumida, se está pausado, o projeto da casa, os vínculos entre projetos, os gatilhos de PR e os agendamentos. Use antes de `ask_bot` para escolher o bot pelo que ele faz.
+
+Sem parâmetros.
+
+### `ask_bot`
+
+Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) e devolve o id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então `wait`, `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu contexto: escreva um pedido completo. Recusa quando o bot roda com mais autonomia que o teto dos terminais no projeto.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `bot` | string | sim | Nome do bot, como `list_bots` mostra (ou o começo do id). |
+| `prompt` | string | não | O pedido completo. Vazio: o bot cumpre a missão dele, sem pedido. |
+| `project` | string | não | Nome do projeto onde a execução roda (ou o começo do id). Padrão: o projeto da casa do bot. |
+

@@ -161,6 +161,11 @@ export function SystemPanel({ active }: { active: boolean }) {
                   : t("settings.system.off")}
               </Row>
             )}
+            {info.schedules_enabled != null && (
+              <Row label={t("settings.system.schedules")}>
+                {t(info.schedules_enabled ? "settings.system.schedulesOn" : "settings.system.schedulesOff")}
+              </Row>
+            )}
             {info.shell && (
               <Row label={t("settings.system.shell")} mono>{info.shell}</Row>
             )}

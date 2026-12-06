@@ -20,6 +20,7 @@ export interface TaskTableSearch {
   model?: string;
   project?: string;
   label?: string;
+  bot?: string;
   period?: Exclude<TablePeriod, "all">;
   q?: string;
 }
@@ -39,6 +40,7 @@ export function tableFiltersFromSearch(search: Record<string, unknown>): TableFi
     model: text(search.model),
     project: text(search.project),
     label: text(search.label),
+    bot: text(search.bot),
     period,
     text: typeof search.q === "string" ? search.q : "",
   };
@@ -52,6 +54,7 @@ export function tableSearchFromFilters(f: TableFilters): TaskTableSearch {
   if (f.model) out.model = f.model;
   if (f.project) out.project = f.project;
   if (f.label) out.label = f.label;
+  if (f.bot) out.bot = f.bot;
   if (f.period !== "all") out.period = f.period;
   if (f.text) out.q = f.text;
   return out;

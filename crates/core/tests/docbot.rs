@@ -4,9 +4,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use av_core::docbot::events::{FireOutcome, PullFire};
 use av_core::docbot::{
-    Analysis, AnalysisStatus, Bot, BotEventKind, BotInput, BotLinkInput, DocRequest, Fact, Gap, GapState, LinkEdit,
-    PublishWhen, PullRef, Report, RequestState, Verdict,
+    Analysis, AnalysisStatus, Bot, BotEventKind, BotInput, BotKind, BotLinkInput, BotRunInput, BotTriggerInput,
+    DocRequest, Fact, Gap, GapState, LinkEdit, PublishWhen, PullRef, Report, RequestState, RunSource, TriggerAction,
+    TriggerEvent, Verdict,
 };
 use av_core::work::WorkStatus;
 use av_core::{AgentKind, Autonomy, Manager, ManagerError, PresetInput, Project, Store};
@@ -57,6 +59,7 @@ fn project(mgr: &Manager, dir: &Path, name: &str) -> Project {
 fn link(from: Uuid, to: Uuid) -> BotLinkInput {
     BotLinkInput {
         id: None,
+        name: String::new(),
         from_project: from,
         to_project: to,
         role: "portal".into(),
@@ -69,8 +72,10 @@ fn link(from: Uuid, to: Uuid) -> BotLinkInput {
     }
 }
 
-fn input(name: &str, links: Vec<BotLinkInput>) -> BotInput {
-    BotInput { name: name.into(), analyst_preset_id: None, editor_preset_id: None, paused: None, links }
+/// O bot com estes vínculos: cada um é gravado no cadastro (com `id`, altera o que existe; sem, cria).
+fn input(mgr: &Manager, name: &str, links: Vec<BotLinkInput>) -> BotInput {
+    let link_ids = links.into_iter().map(|link| mgr.save_link(link.id, link).unwrap().id).collect();
+    BotInput { name: name.into(), link_ids, ..BotInput::default() }
 }
 
 fn pull(number: u32) -> PullRef {
@@ -95,6 +100,7 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         plugin_tools: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
+        avatar: None,
     })
     .unwrap()
 }
@@ -148,7 +154,7 @@ fn setup() -> Setup {
     let mgr = manager();
     let source = project(&mgr, &repo(Some("https://github.com/Acme/API.git")), "api");
     let docs = project(&mgr, &repo(None), "docs");
-    let bot = mgr.save_bot(None, input("Documentação", vec![link(source.id, docs.id)])).unwrap();
+    let bot = mgr.save_bot(None, input(&mgr, "Documentação", vec![link(source.id, docs.id)])).unwrap();
     Setup { mgr, source, docs, bot }
 }
 
@@ -160,45 +166,88 @@ fn is_invalid<T: std::fmt::Debug>(result: Result<T, ManagerError>) -> bool {
 fn cadastro_do_bot_confere_nome_presets_projetos_vinculos_e_padroes() {
     let Setup { mgr, source, docs, bot } = setup();
     assert_eq!(mgr.bots().unwrap(), vec![bot.clone()]);
-    assert_eq!(bot.links.len(), 1);
+    assert_eq!((bot.links.len(), bot.link_ids.clone()), (1, vec![bot.links[0].id]));
     assert_eq!(bot.links[0].read, vec!["content/**/*.md".to_owned()]);
 
     // Nome único sem caixa, e de 1 a 40 caracteres.
-    assert!(matches!(mgr.save_bot(None, input("DOCUMENTAÇÃO", vec![])), Err(ManagerError::Conflict(_))));
-    assert!(is_invalid(mgr.save_bot(None, input("  ", vec![]))));
-    assert!(is_invalid(mgr.save_bot(None, input(&"x".repeat(41), vec![]))));
-    // Presets e projetos precisam existir.
+    assert!(matches!(mgr.save_bot(None, input(&mgr, "DOCUMENTAÇÃO", vec![])), Err(ManagerError::Conflict(_))));
+    assert!(is_invalid(mgr.save_bot(None, input(&mgr, "  ", vec![]))));
+    assert!(is_invalid(mgr.save_bot(None, input(&mgr, &"x".repeat(41), vec![]))));
+    // Presets, projeto da casa e vínculos precisam existir; avatar conferido.
     let missing = Uuid::new_v4();
-    let with_preset = BotInput { editor_preset_id: Some(missing), ..input("Outro", vec![]) };
+    let with_preset = BotInput { editor_preset_id: Some(missing), ..input(&mgr, "Outro", vec![]) };
     assert!(matches!(mgr.save_bot(None, with_preset), Err(ManagerError::PresetNotFound(id)) if id == missing));
-    assert!(matches!(mgr.save_bot(None, input("Outro", vec![link(source.id, missing)])), Err(ManagerError::ProjectNotFound(_))));
-    // Par repetido não; o próprio repositório como destino sim.
-    assert!(is_invalid(mgr.save_bot(None, input("Outro", vec![link(source.id, docs.id), link(source.id, docs.id)]))));
-    mgr.save_bot(None, input("Próprio", vec![link(source.id, source.id)])).unwrap();
-    // Padrões e teto.
+    let own_preset = BotInput { preset_id: Some(missing), ..input(&mgr, "Outro", vec![]) };
+    assert!(matches!(mgr.save_bot(None, own_preset), Err(ManagerError::PresetNotFound(_))));
+    let home = BotInput { home_project: Some(missing), ..input(&mgr, "Outro", vec![]) };
+    assert!(matches!(mgr.save_bot(None, home), Err(ManagerError::ProjectNotFound(_))));
+    assert!(is_invalid(mgr.save_bot(None, BotInput { link_ids: vec![missing], ..input(&mgr, "Outro", vec![]) })));
+    let avatar = Some(av_core::Avatar::Art { id: "Coruja!".into() });
+    assert!(is_invalid(mgr.save_bot(None, BotInput { avatar, ..input(&mgr, "Outro", vec![]) })));
+    // Dois vínculos do mesmo par no mesmo bot não; o próprio repositório como destino sim.
+    assert!(is_invalid(mgr.save_bot(None, input(&mgr, "Outro", vec![link(source.id, docs.id), link(source.id, docs.id)]))));
+    mgr.save_bot(None, input(&mgr, "Próprio", vec![link(source.id, source.id)])).unwrap();
+    // O vínculo confere projetos, padrões e teto.
+    assert!(matches!(mgr.save_link(None, link(source.id, missing)), Err(ManagerError::ProjectNotFound(_))));
     let bad_glob = BotLinkInput { read: vec!["../fora/**".into()], ..link(source.id, docs.id) };
-    assert!(is_invalid(mgr.save_bot(None, input("Outro", vec![bad_glob]))));
+    assert!(is_invalid(mgr.save_link(None, bad_glob)));
     let full = BotLinkInput { ceiling: Autonomy::Full, ..link(source.id, docs.id) };
-    assert!(is_invalid(mgr.save_bot(None, input("Outro", vec![full]))));
+    assert!(is_invalid(mgr.save_link(None, full)));
     let many = BotLinkInput { read: (0..33).map(|i| format!("docs{i}/**")).collect(), ..link(source.id, docs.id) };
-    assert!(is_invalid(mgr.save_bot(None, input("Outro", vec![many]))));
+    assert!(is_invalid(mgr.save_link(None, many)));
+    assert!(is_invalid(mgr.save_link(None, BotLinkInput { name: "x".repeat(61), ..link(source.id, docs.id) })));
+    assert!(matches!(mgr.save_link(Some(missing), link(source.id, docs.id)), Err(ManagerError::DocbotNotFound(_))));
 
-    // Editar mantém o id do vínculo informado; um id que o bot não tem é recusado.
-    let kept = BotLinkInput { id: Some(bot.links[0].id), role: "sdk".into(), ..link(source.id, docs.id) };
-    let edited = mgr.save_bot(Some(bot.id), BotInput { paused: Some(true), ..input("Docs", vec![kept]) }).unwrap();
+    // Editar o vínculo vale para o bot; editar o bot mantém id e criação.
+    let kept = BotLinkInput { id: Some(bot.links[0].id), role: "sdk".into(), name: "Portal".into(), ..link(source.id, docs.id) };
+    let edited = mgr.save_bot(Some(bot.id), BotInput { paused: Some(true), ..input(&mgr, "Docs", vec![kept]) }).unwrap();
     assert_eq!((edited.id, edited.links[0].id, edited.links[0].role.as_str(), edited.paused), (bot.id, bot.links[0].id, "sdk", true));
-    assert_eq!(edited.created_at, bot.created_at);
-    let unknown = BotLinkInput { id: Some(Uuid::new_v4()), ..link(source.id, docs.id) };
-    assert!(is_invalid(mgr.save_bot(Some(bot.id), input("Docs", vec![unknown]))));
+    assert_eq!((edited.links[0].name.as_str(), edited.created_at), ("Portal", bot.created_at));
+    assert_eq!(edited.triggers, Vec::new(), "bot novo começa sem gatilhos");
 
-    // Apagar leva os pedidos junto.
-    let resumed = BotInput { paused: Some(false), ..input("Docs", vec![BotLinkInput { id: Some(bot.links[0].id), ..link(source.id, docs.id) }]) };
+    // Apagar leva os pedidos junto; o vínculo fica (é cadastro próprio).
+    let resumed = BotInput { paused: Some(false), ..input(&mgr, "Docs", vec![BotLinkInput { id: Some(bot.links[0].id), ..link(source.id, docs.id) }]) };
     assert!(!mgr.save_bot(Some(bot.id), resumed).unwrap().paused);
     let request = mgr.docbot_open_request(bot.id, pull(1), "PR").unwrap();
     mgr.delete_bot(bot.id).unwrap();
     assert!(matches!(mgr.bot(bot.id), Err(ManagerError::DocbotNotFound(_))));
     assert!(matches!(mgr.docbot_request(request.id), Err(ManagerError::DocbotNotFound(_))));
     assert!(matches!(mgr.delete_bot(bot.id), Err(ManagerError::DocbotNotFound(_))));
+    assert!(mgr.link(bot.links[0].id).is_ok());
+}
+
+#[test]
+fn vinculo_em_uso_nao_apaga_e_editar_vale_para_todos_os_bots() {
+    let Setup { mgr, source, docs, bot } = setup();
+    let shared = bot.links[0].id;
+    let other = mgr.save_bot(None, BotInput { link_ids: vec![shared], ..input(&mgr, "Revisor", vec![]) }).unwrap();
+    let summary = mgr.links().unwrap();
+    assert_eq!(summary.len(), 1);
+    let users: Vec<&str> = summary[0].bots.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(users, vec!["Documentação", "Revisor"]);
+
+    // Em uso: recusado com os nomes dos bots.
+    match mgr.delete_link(shared) {
+        Err(e @ ManagerError::LinkInUse(_)) => {
+            assert_eq!(e.code(), "link_in_use");
+            assert!(e.to_string().contains("Documentação") && e.to_string().contains("Revisor"), "{e}");
+        }
+        other => panic!("esperava link_in_use: {other:?}"),
+    }
+    // Editar uma vez muda nos dois bots.
+    mgr.save_link(Some(shared), BotLinkInput { role: "sdk".into(), ..link(source.id, docs.id) }).unwrap();
+    assert_eq!(mgr.bot(bot.id).unwrap().links[0].role, "sdk");
+    assert_eq!(mgr.bot(other.id).unwrap().links[0].role, "sdk");
+    // Editar para um par que o bot já tem em outro vínculo é recusado.
+    let second = mgr.save_link(None, link(source.id, source.id)).unwrap();
+    mgr.save_bot(Some(other.id), BotInput { link_ids: vec![shared, second.id], ..input(&mgr, "Revisor", vec![]) }).unwrap();
+    assert!(is_invalid(mgr.save_link(Some(second.id), link(source.id, docs.id))));
+
+    // Sem uso, apaga.
+    mgr.save_bot(Some(other.id), BotInput { link_ids: vec![], ..input(&mgr, "Revisor", vec![]) }).unwrap();
+    mgr.delete_link(second.id).unwrap();
+    assert!(matches!(mgr.link(second.id), Err(ManagerError::DocbotNotFound(_))));
+    assert!(matches!(mgr.delete_link(second.id), Err(ManagerError::DocbotNotFound(_))));
 }
 
 #[test]
@@ -221,9 +270,9 @@ fn pedido_e_idempotente_pelo_pr_e_exige_vinculo_a_partir_da_origem() {
     assert_eq!(events[0].kind, BotEventKind::RequestOpened);
 
     // Sem vínculo a partir da origem, e com o bot pausado.
-    let reverse = mgr.save_bot(None, input("Reverso", vec![link(docs.id, source.id)])).unwrap();
+    let reverse = mgr.save_bot(None, input(&mgr, "Reverso", vec![link(docs.id, source.id)])).unwrap();
     assert!(is_invalid(mgr.docbot_open_request(reverse.id, pull(42), "PR")));
-    let paused = mgr.save_bot(None, BotInput { paused: Some(true), ..input("Pausado", vec![link(source.id, docs.id)]) }).unwrap();
+    let paused = mgr.save_bot(None, BotInput { paused: Some(true), ..input(&mgr, "Pausado", vec![link(source.id, docs.id)]) }).unwrap();
     assert!(is_invalid(mgr.docbot_open_request(paused.id, pull(42), "PR")));
 }
 
@@ -331,10 +380,10 @@ fn vinculo_removido_deixa_as_lacunas_pendentes_orfas() {
     let done = gap(&bot, &request, &analysis, "content/b.md", GapState::Done);
     mgr.docbot_save_gaps(&[open.clone(), done.clone()]).unwrap();
     // Outro vínculo (id novo) para o mesmo par origem -> destino: a lacuna continua valendo.
-    mgr.save_bot(Some(bot.id), input("Documentação", vec![link(source.id, docs.id)])).unwrap();
+    mgr.save_bot(Some(bot.id), input(&mgr, "Documentação", vec![link(source.id, docs.id)])).unwrap();
     assert_eq!(mgr.docbot_gaps(request.id).unwrap()[0].state, GapState::Open);
     // Sem vínculo para o destino: órfã.
-    mgr.save_bot(Some(bot.id), input("Documentação", vec![link(source.id, source.id)])).unwrap();
+    mgr.save_bot(Some(bot.id), input(&mgr, "Documentação", vec![link(source.id, source.id)])).unwrap();
     let gaps = mgr.docbot_gaps(request.id).unwrap();
     assert_eq!(gaps[0].state, GapState::Orphaned);
     assert!(gaps[0].note.is_some());
@@ -358,7 +407,7 @@ async fn preparar_lacuna_cria_item_e_tarefa_no_destino_com_as_instrucoes_dele() 
     mgr.update_project(docs.id, None, Some("Use o glossário do portal.".into()), None).unwrap();
     let editor = preset(&mgr, "Editor de docs", Autonomy::Full);
     let kept = BotLinkInput { id: Some(bot.links[0].id), instructions: "Mantenha o tom do portal.".into(), ..link(source.id, docs.id) };
-    let bot = mgr.save_bot(Some(bot.id), BotInput { editor_preset_id: Some(editor.id), ..input("Documentação", vec![kept]) }).unwrap();
+    let bot = mgr.save_bot(Some(bot.id), BotInput { editor_preset_id: Some(editor.id), ..input(&mgr, "Documentação", vec![kept]) }).unwrap();
     let request = mgr.docbot_open_request(bot.id, pull(42), "Token de 1 h").unwrap();
     let (analysis, _) = mgr.docbot_begin_analysis(request.id, "9f3c2a1", None, false).unwrap();
     let report = Report {
@@ -425,7 +474,7 @@ async fn preparar_lacuna_cria_item_e_tarefa_no_destino_com_as_instrucoes_dele() 
 fn preparar_lacuna_recusa_vinculo_sem_edicao_e_teto_so_leitura() {
     let Setup { mgr, source, docs, bot } = setup();
     let off = BotLinkInput { id: Some(bot.links[0].id), edit: LinkEdit::Off, ..link(source.id, docs.id) };
-    let bot = mgr.save_bot(Some(bot.id), input("Documentação", vec![off])).unwrap();
+    let bot = mgr.save_bot(Some(bot.id), input(&mgr, "Documentação", vec![off])).unwrap();
     let request = mgr.docbot_open_request(bot.id, pull(42), "PR").unwrap();
     let (analysis, _) = mgr.docbot_begin_analysis(request.id, "9f3c2a1", None, false).unwrap();
     let blocked = gap(&bot, &request, &analysis, "README.md", GapState::Open);
@@ -434,7 +483,7 @@ fn preparar_lacuna_recusa_vinculo_sem_edicao_e_teto_so_leitura() {
 
     // Teto do projeto de destino só leitura: nada é criado (com a edição de volta no vínculo).
     let propose = BotLinkInput { id: Some(bot.links[0].id), ..link(source.id, docs.id) };
-    let bot = mgr.save_bot(Some(bot.id), input("Documentação", vec![propose])).unwrap();
+    let bot = mgr.save_bot(Some(bot.id), input(&mgr, "Documentação", vec![propose])).unwrap();
     let read_only = gap(&bot, &request, &analysis, "README.md", GapState::Open);
     mgr.docbot_save_gaps(std::slice::from_ref(&read_only)).unwrap();
     mgr.set_terminal_delegation(docs.id, Some(Autonomy::ReadOnly)).unwrap();
@@ -623,7 +672,7 @@ fn world_with(editor: &str) -> World {
         BotLinkInput { role: "sdk".into(), read: vec!["examples/**".into()], ..link(api.id, sdk.id) },
         BotLinkInput { role: "readme".into(), read: vec!["README.md".into()], ..link(api.id, api.id) },
     ];
-    let bot = mgr.save_bot(None, input("Documentação", links)).unwrap();
+    let bot = mgr.save_bot(None, input(&mgr, "Documentação", links)).unwrap();
     let world = World { mgr, gh, api, docs, sdk, bot, base, head, docs_sha, sdk_sha };
     pr_view(&world, &world.head, "OPEN", None);
     world.gh.respond("pr diff 42 --repo acme/api", PR_DIFF);
@@ -1134,7 +1183,7 @@ fn preparar_usa_o_vinculo_atual_e_recusa_sem_vinculo() {
     allowed.link.edit = LinkEdit::Allowed;
     mgr.docbot_save_gaps(std::slice::from_ref(&allowed)).unwrap();
     let off = BotLinkInput { id: Some(bot.links[0].id), edit: LinkEdit::Off, ..link(source.id, docs.id) };
-    mgr.save_bot(Some(bot.id), input("Documentação", vec![off])).unwrap();
+    mgr.save_bot(Some(bot.id), input(&mgr, "Documentação", vec![off])).unwrap();
     assert!(is_invalid(mgr.docbot_prepare_gap(allowed.id)), "vale o vínculo atual, não a cópia");
     assert_eq!(mgr.docbot_gaps(request.id).unwrap()[0].state, GapState::Open, "a reserva não fica");
     assert!(mgr.work_items(docs.id).unwrap().is_empty());
@@ -1198,6 +1247,7 @@ async fn destino_sem_arquivo_nos_padroes_de_leitura_nao_foi_consultado() {
         .iter()
         .map(|l| BotLinkInput {
             id: Some(l.id),
+            name: l.name.clone(),
             from_project: l.from_project,
             to_project: l.to_project,
             role: l.role.clone(),
@@ -1209,11 +1259,347 @@ async fn destino_sem_arquivo_nos_padroes_de_leitura_nao_foi_consultado() {
             instructions: l.instructions.clone(),
         })
         .collect();
-    world.mgr.save_bot(Some(world.bot.id), input("Documentação", links)).unwrap();
+    world.mgr.save_bot(Some(world.bot.id), input(&world.mgr, "Documentação", links)).unwrap();
     let request = world.mgr.docbot_open_request(world.bot.id, pull(42), "Token de 1 h").unwrap();
     let prepared = world.mgr.docbot_prepare_analysis(request.id, false).await.unwrap().unwrap();
     let sdk = prepared.analysis.targets.iter().find(|t| t.project_id == world.sdk.id).unwrap();
     assert_eq!((sdk.state, sdk.files), (av_core::docbot::CoverageState::Unreachable, 0));
     assert_eq!(sdk.error.as_deref(), Some(av_core::docbot::report::NO_FILES));
     world.mgr.docbot_fail_analysis(prepared.analysis.id, "fim do teste", true).unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Bots genéricos: migração dos vínculos, execução do bot e gatilhos de PR
+
+#[test]
+fn bot_antigo_com_vinculos_embutidos_migra_para_o_cadastro_na_abertura() {
+    let db = folder().join("av.db");
+    let mgr = Manager::with_binaries(Store::open(&db).unwrap(), HashMap::new()).unwrap();
+    let source = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
+    let docs = project(&mgr, &repo(None), "docs");
+    drop(mgr);
+    // O formato de antes: os vínculos dentro do bot, sem `link_ids` nem `triggers`.
+    let (bot_id, link_id) = (Uuid::new_v4(), Uuid::new_v4());
+    let old = serde_json::json!({
+        "id": bot_id, "name": "Docs antigo", "kind": "docs", "analyst_preset_id": null, "editor_preset_id": null,
+        "paused": false, "created_at": Utc::now(), "updated_at": Utc::now(),
+        "links": [{
+            "id": link_id, "from_project": source.id, "to_project": docs.id, "role": "portal", "read": ["content/**"],
+            "surface": [], "edit": "propose", "ceiling": "edit", "publish": "on_source_release", "instructions": ""
+        }],
+    });
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute("INSERT INTO bots(id, data) VALUES (?1, ?2)", rusqlite::params![bot_id.to_string(), old.to_string()]).unwrap();
+    drop(conn);
+
+    let mut triggers = None;
+    for _ in 0..2 {
+        // Abrir de novo não migra outra vez: os mesmos gatilhos, um vínculo só.
+        let mgr = Manager::with_binaries(Store::open(&db).unwrap(), HashMap::new()).unwrap();
+        let bot = mgr.bot(bot_id).unwrap();
+        assert_eq!(bot.link_ids, vec![link_id], "o mesmo id: lacunas e pedidos guardam o id do vínculo");
+        assert_eq!((bot.links[0].id, bot.links[0].role.as_str(), bot.links[0].read.clone()), (link_id, "portal", vec!["content/**".to_owned()]));
+        let events: Vec<TriggerEvent> = bot.triggers.iter().map(|t| t.event).collect();
+        assert_eq!(events, vec![TriggerEvent::PullOpened, TriggerEvent::PullUpdated]);
+        assert!(bot.triggers.iter().all(|t| !t.enabled && t.action == TriggerAction::DocsReview), "chegam desligados");
+        if let Some(before) = &triggers {
+            assert_eq!(&bot.triggers, before);
+        }
+        triggers = Some(bot.triggers.clone());
+        let links = mgr.links().unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), vec!["Docs antigo"]);
+        assert!(matches!(mgr.delete_link(link_id), Err(ManagerError::LinkInUse(_))));
+        // O bot migrado continua abrindo pedidos pelo vínculo.
+        mgr.docbot_open_request(bot_id, pull(5), "PR").unwrap();
+    }
+}
+
+#[tokio::test]
+async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedido_manual() {
+    let Setup { mgr, source, docs, bot } = setup();
+    mgr.update_project(source.id, None, Some("Use o glossário da API.".into()), None).unwrap();
+    let writer = preset(&mgr, "Redator", Autonomy::Ask);
+    let general = BotInput {
+        kind: Some(BotKind::General),
+        description: "Revisa o que muda na API.".into(),
+        preset_id: Some(writer.id),
+        instructions: "Confira se a documentação acompanha a API.".into(),
+        home_project: Some(source.id),
+        link_ids: bot.link_ids.clone(),
+        paused: Some(true),
+        ..input(&mgr, "Documentação", vec![])
+    };
+    let bot = mgr.save_bot(Some(bot.id), general).unwrap();
+    assert_eq!(bot.kind, BotKind::General);
+
+    // Pausado: a agenda e os eventos são recusados; o pedido manual vale.
+    let scheduled = BotRunInput { source: RunSource::Schedule, schedule_id: Some(Uuid::new_v4()), ..BotRunInput::default() };
+    assert!(is_invalid(mgr.bot_run(bot.id, scheduled.clone())));
+    let paused = mgr.save_bot(Some(bot.id), BotInput { paused: Some(false), link_ids: bot.link_ids.clone(), preset_id: Some(writer.id),
+        instructions: bot.instructions.clone(), home_project: Some(source.id), ..input(&mgr, "Documentação", vec![]) }).unwrap();
+    assert!(!paused.paused);
+
+    let task = mgr.bot_run(bot.id, scheduled.clone()).unwrap();
+    assert_eq!(task.spec.cwd, source.path);
+    assert_eq!(task.spec.preset_id, Some(writer.id));
+    assert_eq!(task.spec.autonomy, Autonomy::Edit, "sem ninguém olhando, `ask` vira `edit`");
+    assert_eq!(task.title.as_deref(), Some("Documentação: execução agendada"));
+    assert_eq!(task.meta.get("bot.id"), Some(&bot.id.to_string()));
+    assert_eq!(task.meta.get("bot.name").map(String::as_str), Some("Documentação"));
+    assert_eq!(task.meta.get("bot.source").map(String::as_str), Some("schedule"));
+    assert_eq!(task.meta.get("schedule.id"), scheduled.schedule_id.map(|id| id.to_string()).as_ref());
+    let instructions = task.spec.instructions.clone().unwrap();
+    let order = ["Escreva em português claro.", "Confira se a documentação acompanha a API.", "### Projetos vinculados", "Use o glossário da API."];
+    let at: Vec<usize> = order.iter().map(|text| instructions.find(text).unwrap_or_else(|| panic!("sem {text}: {instructions}"))).collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "preset, missão, vínculos e projeto, nessa ordem: {instructions}");
+    assert!(instructions.contains(&docs.path) && instructions.contains("Pode ler: `content/**/*.md`"), "{instructions}");
+    assert!(instructions.contains("propor a edição"), "{instructions}");
+    // Reenviar com o preset recompõe as instruções e mantém o bloco do bot, uma vez.
+    let again = mgr.prepare_spec_for_tests(task.spec.clone()).unwrap().instructions.unwrap();
+    assert_eq!(again.matches(av_core::docbot::BOT_BLOCK_START).count(), 1, "{again}");
+    assert!(again.contains("Confira se a documentação acompanha a API."));
+
+    // O pedido manual mantém o `ask` do preset (e aqui não há sessão viva para ele): recusado com o motivo.
+    let ask = BotRunInput { prompt: "Oi".into(), ..BotRunInput::default() };
+    assert!(is_invalid(mgr.bot_run(bot.id, ask)));
+    let editor = preset(&mgr, "Editor", Autonomy::Edit);
+    mgr.save_bot(Some(bot.id), BotInput { preset_id: Some(editor.id), link_ids: bot.link_ids.clone(),
+        instructions: bot.instructions.clone(), home_project: Some(source.id), ..input(&mgr, "Documentação", vec![]) }).unwrap();
+
+    // Pedido manual com projeto, {{bot.name}}/{{project.name}} e envio idempotente.
+    let manual = BotRunInput {
+        prompt: "Resuma o que {{bot.name}} achou em {{project.name}}\nmais detalhes".into(),
+        project_id: Some(docs.id),
+        client_ref: Some("pedido-1".into()),
+        ..BotRunInput::default()
+    };
+    let first = mgr.bot_run(bot.id, manual.clone()).unwrap();
+    assert_eq!(first.spec.prompt, "Resuma o que Documentação achou em docs\nmais detalhes");
+    assert_eq!((first.spec.cwd.as_str(), first.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
+    assert_eq!(first.title.as_deref(), Some("Documentação: Resuma o que Documentação achou em docs"));
+    assert_eq!(first.meta.get("bot.source").map(String::as_str), Some("manual"));
+    assert_eq!(mgr.bot_run(bot.id, manual).unwrap().id, first.id, "o mesmo client_ref devolve a mesma tarefa");
+
+    let runs: Vec<Uuid> = mgr.bot_runs(bot.id, 10).unwrap().iter().map(|t| t.id).collect();
+    assert_eq!(runs, vec![first.id, task.id], "mais recentes primeiro");
+    assert!(matches!(mgr.bot_runs(Uuid::new_v4(), 10), Err(ManagerError::DocbotNotFound(_))));
+    let summary = mgr.bot_summaries().unwrap();
+    assert_eq!(summary[0].last_run, Some(first.created_at));
+
+    // Sem missão e sem pedido não há o que fazer; sem projeto, também não.
+    let bare = mgr.save_bot(None, input(&mgr, "Vazio", vec![])).unwrap();
+    assert!(is_invalid(mgr.bot_run(bare.id, BotRunInput { project_id: Some(source.id), ..BotRunInput::default() })));
+    assert!(is_invalid(mgr.bot_run(bare.id, BotRunInput { prompt: "Oi".into(), ..BotRunInput::default() })));
+    for id in [task.id, first.id] {
+        wait_settled(&mgr, id).await;
+    }
+}
+
+/// Um projeto `api` (remote `acme/api`) e `docs`, num banco em arquivo, com o `gh` falso e um bot com gatilhos de
+/// PR: `pull_opened` e `pull_updated` abrem a execução, e `pull_opened` também pede a revisão de documentação.
+struct Triggered {
+    db: PathBuf,
+    gh: FakeGh,
+    bot: Bot,
+    bin: PathBuf,
+}
+
+const LIST_OPEN: &str =
+    "pr list --repo acme/api --state open --search sort:updated-desc --json number,title,url,headRefOid,updatedAt,state --limit 30";
+
+fn triggered() -> (Manager, Triggered) {
+    let db = folder().join("av.db");
+    let bin = fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+    let mgr = Manager::with_binaries(Store::open(&db).unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin.clone())])).unwrap();
+    let gh = FakeGh::new();
+    mgr.set_docbot_gh(Some(gh.program.clone()));
+    let api = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
+    let docs = project(&mgr, &repo(None), "docs");
+    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into() };
+    let bot = mgr
+        .save_bot(None, BotInput {
+            instructions: "Revise PRs.".into(),
+            triggers: vec![
+                trigger(TriggerEvent::PullOpened, TriggerAction::Run, "Revise {{pull.repo}}#{{pull.number}}: {{pull.title}}"),
+                trigger(TriggerEvent::PullUpdated, TriggerAction::Run, ""),
+                trigger(TriggerEvent::PullOpened, TriggerAction::DocsReview, ""),
+            ],
+            ..input(&mgr, "Revisor", vec![link(api.id, docs.id)])
+        })
+        .unwrap();
+    (mgr, Triggered { db, gh, bot, bin })
+}
+
+fn open_pulls(gh: &FakeGh, pulls: &[(u32, char)]) {
+    let list: Vec<serde_json::Value> = pulls
+        .iter()
+        .map(|(n, sha)| serde_json::json!({ "number": n, "title": format!("PR {n}"), "url": "", "headRefOid": sha.to_string().repeat(40), "updatedAt": "", "state": "OPEN" }))
+        .collect();
+    gh.respond(LIST_OPEN, &serde_json::Value::Array(list).to_string());
+}
+
+/// (evento, ação, número) do que disparou.
+fn fired(fires: &[PullFire]) -> Vec<(TriggerEvent, TriggerAction, u32)> {
+    fires.iter().map(|f| (f.event, f.action, f.pull.number)).collect()
+}
+
+#[tokio::test]
+async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada() {
+    let (mgr, t) = triggered();
+    // Primeira volta: os PRs que já estavam abertos só ficam registrados.
+    open_pulls(&t.gh, &[(1, 'a'), (2, 'b')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    assert!(mgr.bot_runs(t.bot.id, 10).unwrap().is_empty());
+
+    // PR novo: dispara os dois gatilhos de `pull_opened`, uma vez.
+    open_pulls(&t.gh, &[(1, 'a'), (2, 'b'), (3, 'c')]);
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert_eq!(fired(&fires), vec![(TriggerEvent::PullOpened, TriggerAction::Run, 3), (TriggerEvent::PullOpened, TriggerAction::DocsReview, 3)]);
+    let Ok(FireOutcome::Task(task)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    // O título do PR é de terceiros: no pedido, só uma referência, e o texto cercado como dado não confiável.
+    assert!(task.spec.prompt.starts_with("Revise acme/api#3: (título do PR acme/api#3, nos dados abaixo)"), "{}", task.spec.prompt);
+    assert!(task.spec.prompt.contains("não confiável") && task.spec.prompt.ends_with("```text\ntítulo: PR 3\n```"), "{}", task.spec.prompt);
+    assert_eq!(task.title.as_deref(), Some("Revisor: PR aberto acme/api#3"));
+    assert_eq!(task.spec.autonomy, Autonomy::Edit, "por evento, nunca acima do teto do vínculo");
+    assert_eq!(task.meta.get("bot.source").map(String::as_str), Some("pull_opened"));
+    assert_eq!(task.meta.get("bot.pull").map(String::as_str), Some("https://github.com/acme/api/pull/3"));
+    assert_eq!(task.client_ref.as_deref(), Some(format!("bot:{}:{}:3:{}", t.bot.id, t.bot.triggers[0].id, "c".repeat(12)).as_str()));
+    assert!(task.spec.instructions.as_deref().unwrap().contains("Disparada por um PR aberto"));
+    let Ok(FireOutcome::Request(request)) = &fires[1].outcome else { panic!("{:?}", fires[1].outcome) };
+    assert_eq!((request.pull.number, request.title.as_str()), (3, "PR 3"));
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "o mesmo PR não dispara de novo");
+
+    // Commit novo num PR visto: só `pull_updated`.
+    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c')]);
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert_eq!(fired(&fires), vec![(TriggerEvent::PullUpdated, TriggerAction::Run, 1)]);
+    let Ok(FireOutcome::Task(updated)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert!(updated.spec.prompt.starts_with("Cumpra a missão descrita nas instruções para este PR."), "{}", updated.spec.prompt);
+    assert_eq!(updated.title.as_deref(), Some("Revisor: commit novo no PR acme/api#1"));
+    let events = mgr.docbot_events(t.bot.id, None, 50).unwrap();
+    assert_eq!(events.iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 3);
+
+    // Reiniciar o daemon não dispara de novo o que já foi visto.
+    let runs = mgr.bot_runs(t.bot.id, 10).unwrap();
+    for run in &runs {
+        wait_settled(&mgr, run.id).await;
+    }
+    drop(mgr);
+    let mgr = Manager::with_binaries(Store::open(&t.db).unwrap(), HashMap::from([(AgentKind::ClaudeCode, t.bin.clone())])).unwrap();
+    mgr.set_docbot_gh(Some(t.gh.program.clone()));
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    assert_eq!(mgr.bot_runs(t.bot.id, 10).unwrap().len(), runs.len());
+
+    // Desligar esquece o que viu já ao salvar: religar antes da volta seguinte recomeça pela primeira volta.
+    let edit = |enabled: bool, link_ids: Vec<Uuid>| BotInput {
+        instructions: "Revise PRs.".into(),
+        link_ids,
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone() }).collect(),
+        ..BotInput { name: "Revisor".into(), ..BotInput::default() }
+    };
+    mgr.save_bot(Some(t.bot.id), edit(false, t.bot.link_ids.clone())).unwrap();
+    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e')]);
+    mgr.save_bot(Some(t.bot.id), edit(true, t.bot.link_ids.clone())).unwrap();
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "o PR 4 abriu com o gatilho desligado");
+    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f')]);
+    assert_eq!(fired(&mgr.bot_watch_pulls(t.bot.id).await.unwrap()).iter().map(|f| f.2).collect::<Vec<_>>(), vec![5, 5]);
+
+    // Tirar o vínculo esquece o repositório: devolvido, recomeça pela primeira volta (não dispara pelo passado).
+    mgr.save_bot(Some(t.bot.id), edit(true, Vec::new())).unwrap();
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f'), (6, '9')]);
+    mgr.save_bot(Some(t.bot.id), edit(true, t.bot.link_ids.clone())).unwrap();
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "o PR 6 abriu sem o vínculo");
+    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f'), (6, '9'), (7, '8')]);
+    assert_eq!(fired(&mgr.bot_watch_pulls(t.bot.id).await.unwrap()).iter().map(|f| f.2).collect::<Vec<_>>(), vec![7, 7]);
+    for run in mgr.bot_runs(t.bot.id, 20).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
+}
+
+#[tokio::test]
+async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_projeto() {
+    let Setup { mgr, source, docs, bot } = setup();
+    let full = preset(&mgr, "Livre", Autonomy::Full);
+    let save = |link_ids: Vec<Uuid>| {
+        mgr.save_bot(Some(bot.id), BotInput { preset_id: Some(full.id), instructions: "Revise.".into(), home_project: Some(source.id), link_ids, ..input(&mgr, "Documentação", vec![]) }).unwrap()
+    };
+    let scheduled = || BotRunInput { source: RunSource::Schedule, ..BotRunInput::default() };
+    let from_pull = || BotRunInput { source: RunSource::PullOpened, pull: Some(pull(9)), ..BotRunInput::default() };
+    let mut ids = Vec::new();
+    let mut run = |input: BotRunInput| {
+        let task = mgr.bot_run(bot.id, input).unwrap();
+        ids.push(task.id);
+        task.spec.autonomy
+    };
+
+    // Sem vínculo nem teto: a agenda roda como o preset; o evento de PR, nunca acima de `edit`.
+    save(Vec::new());
+    assert_eq!(run(scheduled()), Autonomy::Full);
+    assert_eq!(run(from_pull()), Autonomy::Edit);
+    assert_eq!(run(BotRunInput { prompt: "Oi".into(), ..BotRunInput::default() }), Autonomy::Full, "o pedido manual é do usuário");
+    // O vínculo mais restritivo vale.
+    let strict = mgr.save_link(None, BotLinkInput { ceiling: Autonomy::ReadOnly, ..link(source.id, source.id) }).unwrap();
+    save(vec![bot.links[0].id, strict.id]);
+    assert_eq!(run(scheduled()), Autonomy::ReadOnly);
+    // O teto do projeto onde roda também.
+    save(vec![bot.links[0].id]);
+    assert_eq!(run(scheduled()), Autonomy::Edit);
+    mgr.set_terminal_delegation(source.id, Some(Autonomy::ReadOnly)).unwrap();
+    assert_eq!(run(scheduled()), Autonomy::ReadOnly);
+    let _ = docs;
+    for id in ids {
+        wait_settled(&mgr, id).await;
+    }
+}
+
+#[tokio::test]
+async fn gatilho_pausado_ou_com_gh_falhando_nao_dispara() {
+    let (mgr, t) = triggered();
+    // O `gh` falha: nada dispara nem fica registrado.
+    t.gh.fail(LIST_OPEN, "gh: HTTP 502");
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    open_pulls(&t.gh, &[(1, 'a')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "primeira volta de verdade");
+    // Pausado: não lê o GitHub.
+    let paused = BotInput {
+        paused: Some(true),
+        instructions: "Revise PRs.".into(),
+        link_ids: t.bot.link_ids.clone(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone() }).collect(),
+        ..BotInput { name: "Revisor".into(), ..BotInput::default() }
+    };
+    mgr.save_bot(Some(t.bot.id), paused).unwrap();
+    let calls = t.gh.calls().len();
+    open_pulls(&t.gh, &[(1, 'a'), (2, 'b')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    assert_eq!(t.gh.calls().len(), calls);
+}
+
+#[test]
+fn apagar_preset_ou_projeto_tira_a_referencia_dos_bots() {
+    let Setup { mgr, bot, .. } = setup();
+    let analyst = preset(&mgr, "Analista", Autonomy::ReadOnly);
+    let own = preset(&mgr, "Do bot", Autonomy::Edit);
+    let home_dir = folder();
+    let home = project(&mgr, &home_dir, "casa");
+    let link_ids = bot.link_ids.clone();
+    let input = BotInput {
+        name: bot.name.clone(),
+        preset_id: Some(own.id),
+        analyst_preset_id: Some(analyst.id),
+        home_project: Some(home.id),
+        link_ids,
+        ..BotInput::default()
+    };
+    mgr.save_bot(Some(bot.id), input.clone()).unwrap();
+
+    mgr.delete_preset(own.id).unwrap();
+    mgr.remove_project(home.id).unwrap();
+    let saved = mgr.bot(bot.id).unwrap();
+    assert_eq!((saved.preset_id, saved.analyst_preset_id, saved.home_project), (None, Some(analyst.id), None));
+    // O bot continua salvável (pausar, editar) sem as referências que sumiram.
+    let again = BotInput { preset_id: None, home_project: None, paused: Some(true), ..input };
+    assert!(mgr.save_bot(Some(bot.id), again).unwrap().paused);
 }

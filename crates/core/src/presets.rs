@@ -17,7 +17,7 @@
 
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Autonomy, Preset, PresetInput};
+use crate::model::{AgentKind, Autonomy, Avatar, Preset, PresetInput};
 
 /// Versão das definições abaixo. Mudou uma definição? Suba o número: os bancos existentes são atualizados.
 pub const VERSION: u32 = 1;
@@ -70,10 +70,11 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         plugin_tools: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
+        avatar: None,
     };
     let codex_first: &[AgentKind] = &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp];
     let claude_first: &[AgentKind] = &[AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
-    Some(match key {
+    let mut definition = match key {
         IMPLEMENTER => Definition {
             key: IMPLEMENTER,
             legacy_name: "Implementador",
@@ -189,7 +190,21 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
             }
         }
         _ => return None,
-    })
+    };
+    definition.input.avatar = Some(Avatar::Art { id: art(definition.key).into() });
+    Some(definition)
+}
+
+/// A arte de cada preset padrão (`app/src/assets/avatars/<id>.svg`). Só vale na criação: o avatar é
+/// escolha do usuário, e atualizar a definição ([`apply`]) não mexe nele.
+fn art(key: &str) -> &'static str {
+    match key {
+        IMPLEMENTER => "robot",
+        REVIEWER => "owl",
+        RESEARCHER => "lens",
+        TECH_LEAD => "compass",
+        _ => "bulb",
+    }
 }
 
 /// A primeira CLI instalada na ordem de preferência; nenhuma instalada, a preferida.
@@ -295,6 +310,7 @@ mod tests {
             connections: Vec::new(),
             skills: Vec::new(),
             builtin: None,
+            avatar: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }

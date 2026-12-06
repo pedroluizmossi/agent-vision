@@ -211,6 +211,11 @@ mime: string, };
  */
 export type Autonomy = "read_only" | "edit" | "ask" | "full";
 
+/**
+ * Rosto de um preset ou de um bot. Sem avatar, o app sorteia uma arte pelo nome (sempre a mesma).
+ */
+export type Avatar = { "kind": "art", id: string, } | { "kind": "icon", icon: string, color: string, } | { "kind": "image", id: string, };
+
 export type AzureSettings = { enabled: boolean, 
 /**
  * URL da organização (`https://dev.azure.com/org`). Vazio: usa o remote do git, se for do
@@ -272,21 +277,48 @@ reset_at?: string | null, };
 export type BenchmarkTier = "free" | "pro";
 
 /**
- * Um bot cadastrado uma vez e vinculado a vários projetos.
+ * Um bot: um agent com identidade (nome, descrição, avatar), missão, alcance (os vínculos) e gatilhos. O
+ * pedido direto e os agendamentos estão sempre disponíveis; os gatilhos de PR decidem o que ele faz sozinho.
  */
 export type Bot = { id: string, 
 /**
  * Único, sem diferenciar maiúsculas.
  */
-name: string, kind: BotKind, 
+name: string, 
 /**
- * Preset do analista (roda sempre só leitura). Sem preset: o agent padrão do app, sem instruções.
+ * Só o modelo inicial na tela; o que o bot faz vem dos gatilhos.
+ */
+kind: BotKind, description: string, avatar: Avatar | null, 
+/**
+ * O agent das execuções (`Manager::bot_run`) e o analista, se `analyst_preset_id` estiver vazio. Sem preset:
+ * o agent padrão do projeto.
+ */
+preset_id: string | null, 
+/**
+ * A missão: vai nas instruções de toda execução.
+ */
+instructions: string, 
+/**
+ * Onde as execuções rodam; vazio: a origem do primeiro vínculo.
+ */
+home_project: string | null, triggers: Array<BotTrigger>, 
+/**
+ * Preset do analista (roda sempre só leitura). Sem preset: `preset_id`, senão o agent padrão do app, sem
+ * instruções.
  */
 analyst_preset_id: string | null, 
 /**
  * Preset das tarefas de edição no destino.
  */
-editor_preset_id: string | null, paused: boolean, links: Array<BotLink>, created_at: string, updated_at: string, };
+editor_preset_id: string | null, paused: boolean, 
+/**
+ * Os vínculos que o bot usa (tabela `links`, ver [`BotLink`]).
+ */
+link_ids: Array<string>, 
+/**
+ * Os vínculos de `link_ids`, resolvidos na leitura (o banco guarda só os ids).
+ */
+links: Array<BotLink>, created_at: string, updated_at: string, };
 
 /**
  * Uma linha do histórico do bot (só acréscimo).
@@ -297,19 +329,35 @@ export type BotEvent = { id: number, bot_id: string, request_id: string | null, 
  */
 text: string, };
 
-export type BotEventKind = "request_opened" | "analysis_started" | "analysis_done" | "analysis_failed" | "superseded" | "gap_opened" | "gap_changed" | "pull_merged" | "pull_closed" | "released" | "edit_prepared" | "published";
+export type BotEventKind = "request_opened" | "analysis_started" | "analysis_done" | "analysis_failed" | "superseded" | "gap_opened" | "gap_changed" | "pull_merged" | "pull_closed" | "released" | "edit_prepared" | "published" | "trigger_fired" | "trigger_failed";
 
 /**
- * O que o usuário edita num bot; o daemon cuida de id e datas. Vínculo sem `id` é novo.
+ * O que o usuário edita num bot; o daemon cuida de id e datas.
  */
-export type BotInput = { name: string, analyst_preset_id?: string, editor_preset_id?: string, paused?: boolean, links: Array<BotLinkInput>, };
+export type BotInput = { name: string, 
+/**
+ * Sem ele: o do bot, ou `docs` no bot novo.
+ */
+kind?: BotKind, description: string, avatar?: Avatar, preset_id?: string, instructions: string, home_project?: string, 
+/**
+ * Gatilho sem `id` é novo.
+ */
+triggers: Array<BotTriggerInput>, analyst_preset_id?: string, editor_preset_id?: string, paused?: boolean, 
+/**
+ * Vínculos cadastrados (`/api/links`).
+ */
+link_ids: Array<string>, };
 
-export type BotKind = "docs";
+export type BotKind = "docs" | "general";
 
 /**
  * "Mudanças públicas em `from` podem afetar `to`."
  */
 export type BotLink = { id: string, 
+/**
+ * Nome para a tela; vazio: o app mostra "origem → destino".
+ */
+name: string, 
 /**
  * Projeto de origem (onde nascem os PRs).
  */
@@ -340,12 +388,78 @@ ceiling: Autonomy, publish: PublishWhen,
  */
 instructions: string, };
 
-export type BotLinkInput = { id?: string, from_project: string, to_project: string, role: string, read: Array<string>, surface: Array<string>, edit: LinkEdit, ceiling: Autonomy, publish: PublishWhen, instructions: string, };
+export type BotLinkInput = { 
+/**
+ * Ignorado pelas rotas de vínculo (o id vem do caminho).
+ */
+id?: string, name: string, from_project: string, to_project: string, role: string, read: Array<string>, surface: Array<string>, edit: LinkEdit, ceiling: Autonomy, publish: PublishWhen, instructions: string, };
 
 /**
  * Um pedido com lacunas pendentes, para a aba Pendências.
  */
 export type BotPending = { request: DocRequest, gaps: Array<Gap>, };
+
+/**
+ * Quem usa um vínculo.
+ */
+export type BotRef = { id: string, name: string, };
+
+/**
+ * Um pedido ao bot (`Manager::bot_run`): abre uma tarefa com a missão e os vínculos dele.
+ */
+export type BotRunInput = { 
+/**
+ * O pedido; pode ser vazio se a missão bastar.
+ */
+prompt: string, 
+/**
+ * Onde roda; sem ele, o projeto da casa do bot (ou a origem do primeiro vínculo).
+ */
+project_id?: string, source: RunSource, schedule_id?: string, 
+/**
+ * Envio idempotente (`crate::model::valid_client_ref`): o mesmo devolve a tarefa que já existe.
+ */
+client_ref?: string, 
+/**
+ * O PR que disparou a execução (gatilhos de PR).
+ */
+pull?: PullRef, };
+
+/**
+ * Um bot com o estado para a lista (`GET /api/bots/summary`).
+ */
+export type BotSummary = { bot: Bot, 
+/**
+ * Execuções do bot cujo trabalho não acabou.
+ */
+running: number, 
+/**
+ * Quando a última execução começou.
+ */
+last_run: string | null, 
+/**
+ * Lacunas de documentação pendentes.
+ */
+pending: number, 
+/**
+ * O próximo agendamento ligado que pede ao bot.
+ */
+next_schedule: string | null, };
+
+/**
+ * Um gatilho de evento do bot. O pedido direto e os agendamentos não são gatilhos: estão sempre disponíveis.
+ */
+export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, action: TriggerAction, 
+/**
+ * Pedido da execução (ação `run`); aceita `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`,
+ * `{{pull.repo}}`, `{{bot.name}}` e `{{project.name}}`. Vazio: a missão basta.
+ */
+prompt: string, };
+
+/**
+ * O que o usuário edita num gatilho; sem `id`, um novo.
+ */
+export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, };
 
 /**
  * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
@@ -999,7 +1113,11 @@ weekday: number, hour: number, count: number, };
 /**
  * O que a importação fez.
  */
-export type ImportReport = { presets_created: number, presets_updated: number, templates_created: number, templates_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, 
+export type ImportReport = { presets_created: number, presets_updated: number, templates_created: number, templates_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
+/**
+ * Os novos chegam desligados.
+ */
+schedules_created: number, schedules_updated: number, 
 /**
  * Avisos (projeto que não existe aqui, preset desconhecido...).
  */
@@ -1169,6 +1287,11 @@ export type LinkEdit = "off" | "propose" | "allowed";
  * Tipo da ligação pai → filho.
  */
 export type LinkKind = "subagent" | "delegate" | "worker";
+
+/**
+ * Um vínculo com os bots que o usam (`GET /api/links`).
+ */
+export type LinkSummary = { link: BotLink, bots: Array<BotRef>, };
 
 export type LocalSession = { id: string, agent: AgentKind, title: string | null, cwd: string | null, updated_at_ms: number, archived: boolean, 
 /**
@@ -1529,12 +1652,16 @@ skills?: Array<string>,
  * Preset que veio pronto com o agent-vision: a chave dele em [`crate::presets::BUILTIN`]. É por ela
  * que uma versão nova do app o atualiza; editar o preset não tira a marca, duplicar não a copia.
  */
-builtin?: string | null, created_at: string, updated_at: string, };
+builtin?: string | null, 
+/**
+ * Rosto do preset nas listas. Vazio: o app sorteia uma arte pelo nome.
+ */
+avatar?: Avatar | null, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -1664,6 +1791,11 @@ export type Quantiles = { p10: number, p50: number, p90: number, };
  */
 export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, };
 
+/**
+ * Quando um agendamento roda.
+ */
+export type Recurrence = { "every": "once", at: string, } | { "every": "interval", minutes: number, } | { "every": "daily", time: string, weekdays: Array<number>, } | { "every": "monthly", day: number, time: string, };
+
 export type RejectedCitation = { citation: Citation, reason: string, };
 
 /**
@@ -1700,6 +1832,48 @@ analyses: Array<Analysis>, gaps: Array<Gap>, };
 export type RequestState = "open" | "merged" | "released" | "closed_unmerged";
 
 export type RuleBehavior = "allow" | "deny" | "ask";
+
+/**
+ * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
+ */
+export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged";
+
+/**
+ * Um agendamento: quando ([`Recurrence`]) e o quê ([`ScheduleTarget`]), com o resultado da última vez.
+ */
+export type Schedule = { id: string, name: string, enabled: boolean, recurrence: Recurrence, target: ScheduleTarget, 
+/**
+ * Se a hora passou com o daemon desligado ou o computador suspenso: roda uma vez ao voltar. Sem ele, a vez
+ * atrasada (mais de 2 min) é perdida.
+ */
+catch_up: boolean, 
+/**
+ * Não abre outra se a anterior ainda está rodando.
+ */
+skip_if_running: boolean, 
+/**
+ * A próxima execução; `None` quando desligado ou sem próxima (o `once` que já rodou).
+ */
+next_run: string | null, last_run: string | null, 
+/**
+ * A tarefa aberta da última vez (a execução do bot, no alvo `bot`).
+ */
+last_task: string | null, 
+/**
+ * Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
+ */
+last_error: string | null, created_at: string, updated_at: string, };
+
+/**
+ * O que o usuário manda ao criar ou editar um agendamento. Sem `enabled`, `catch_up` ou `skip_if_running`, vale o
+ * que o agendamento já tinha (ou o padrão, ao criar: ligado, sem recuperar e pulando se a anterior roda).
+ */
+export type ScheduleInput = { name: string, enabled?: boolean, recurrence: Recurrence, target: ScheduleTarget, catch_up?: boolean, skip_if_running?: boolean, };
+
+/**
+ * O que um agendamento abre.
+ */
+export type ScheduleTarget = { "kind": "bot", bot_id: string, prompt: string, } | { "kind": "task", project_id: string, preset_id: string | null, prompt: string, };
 
 export type SearchHit = { 
 /**
@@ -2744,6 +2918,16 @@ export type ToolUsage = { agent: AgentKind, tool: string, calls: number,
  * Tarefas diferentes em que a ferramenta apareceu.
  */
 tasks: number, };
+
+/**
+ * O que um gatilho faz.
+ */
+export type TriggerAction = "run" | "docs_review";
+
+/**
+ * Quando um gatilho dispara.
+ */
+export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged";
 
 /**
  * Um tipo desconhecido e quantas linhas dele apareceram.

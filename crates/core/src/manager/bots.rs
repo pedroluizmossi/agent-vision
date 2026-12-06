@@ -1,0 +1,580 @@
+//! Bots genéricos no `Manager` (regras do bot em `crate::docbot`): os vínculos como cadastro próprio, a execução do
+//! bot e os gatilhos de PR. O que é só do bot de documentação (pedidos, análises, lacunas) fica em `docbot.rs`.
+//!
+//! - **Vínculos** ([`Manager::save_link`]): projetos que existem, padrões conferidos por `evidence::validate_glob`,
+//!   teto de edição abaixo de `full`. Editar vale para todos os bots que usam o vínculo, sem deixar um bot com dois
+//!   vínculos do mesmo par origem → destino; o destino que mudou deixa órfãs as lacunas pendentes de quem o usa.
+//!   Apagar um vínculo em uso é [`ManagerError::LinkInUse`], com os nomes dos bots.
+//! - **Execução** ([`Manager::bot_run`]): uma tarefa comum, enviada por `submit_with` (então `prepare_spec` aplica o
+//!   preset e as instruções do projeto), na pasta do projeto pedido, senão o da casa do bot, senão a origem do
+//!   primeiro vínculo. As instruções levam o bloco do bot (`docbot::bot_block`: missão, vínculos e o PR que
+//!   disparou, se houver), e a tarefa leva `meta` `bot.id`, `bot.name`, `bot.source` (e `schedule.id`/`schedule.name`, `bot.pull`)
+//!   e o título `"{bot}: {primeira linha do pedido}"` (no disparo por PR, `"{bot}: {evento} {dono/repo#n}"`, sem o
+//!   texto do PR). Sem ninguém olhando (`RunSource::unattended`), a autonomia é a menor entre a do preset sem `ask`, o
+//!   `ceiling` de cada vínculo e o teto do projeto onde roda, e por evento de PR nunca passa de `edit`; o bot pausado
+//!   recusa, e o pedido manual vale mesmo pausado. O título do PR vai no pedido só cercado como dado não confiável
+//!   (`events::expand`). `client_ref` torna o envio
+//!   idempotente. O pedido aceita `{{bot.name}}` e `{{project.name}}`.
+//! - **Execuções** ([`Manager::bot_runs`]) são as tarefas com `meta` `bot.id` (também as edições das lacunas).
+//! - **Gatilhos de PR** ([`Manager::bot_watch_pulls`], chamado pela vigia do daemon a cada volta): para o bot não
+//!   pausado com gatilho ligado, lista pelo `gh` os PRs abertos (e os mesclados, se algum gatilho é
+//!   `pull_merged`) de cada repositório de origem dos vínculos e decide por `docbot::events::plan`. A ação roda
+//!   antes de lembrar o PR (uma queda no meio repete, e as duas ações são idempotentes: `run` pelo `client_ref`
+//!   `bot:{bot}:{gatilho}:{número}:{sha}` e `docs_review` pelo pedido do PR); a ação que falha fica lembrada, com o
+//!   evento `trigger_failed`, e não insiste. Gatilho desligado, apagado, com outro evento ou bot pausado esquece o
+//!   que viu já no `save_bot`, e o repositório que saiu dos vínculos é esquecido na volta seguinte: ligar de novo
+//!   (ou devolver o vínculo) recomeça pela primeira volta, que só registra.
+
+use std::collections::{BTreeMap, HashSet};
+
+use chrono::Utc;
+use uuid::Uuid;
+
+use super::docbot::{
+    MAX_LINK_INSTRUCTIONS, MAX_ROLE, clip, event, github_of, globs, invalid, orphan_gaps,
+};
+use super::{Manager, ManagerError, Result, SubmitOptions};
+use crate::docbot::events::{self, FireOutcome, ListedPull, PullFire, Seen};
+use crate::docbot::{
+    BOT_BLOCK_END, BOT_BLOCK_START, Bot, BotEventKind, BotLink, BotLinkInput, BotRef, BotRunInput, BotSummary,
+    BotTrigger, LinkEdit, LinkSummary, PullRef, RunSource, TriggerAction, TriggerEvent,
+};
+use crate::integrations::Provider;
+use crate::model::{AgentKind, Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
+use crate::store::docbot::{self as db, SeenRow};
+use crate::store::off_runtime;
+
+/// Nome de um vínculo, em caracteres.
+const MAX_LINK_NAME: usize = 60;
+/// O pedido de uma execução, em bytes.
+const MAX_RUN_PROMPT: usize = 32_768;
+/// Execuções numa consulta.
+const MAX_RUNS: usize = 200;
+/// O pedido quando só a missão basta.
+const MISSION_ONLY: &str = "Cumpra a missão descrita nas instruções.";
+
+fn event_text(event: TriggerEvent) -> &'static str {
+    match event {
+        TriggerEvent::PullOpened => "PR aberto",
+        TriggerEvent::PullUpdated => "commit novo no PR",
+        TriggerEvent::PullMerged => "PR mesclado",
+    }
+}
+
+fn edit_text(edit: LinkEdit) -> &'static str {
+    match edit {
+        LinkEdit::Off => "não editar: só apontar o que precisa mudar",
+        LinkEdit::Propose => "propor a edição; quem aplica é o usuário",
+        LinkEdit::Allowed => "pode editar (publicar continua sendo do usuário)",
+    }
+}
+
+/// `https://github.com/<owner>/<repo>` em minúsculas, como [`PullRef::home`].
+fn home_of(owner: &str, repo: &str) -> String {
+    format!("https://github.com/{owner}/{repo}").to_lowercase()
+}
+
+/// O bloco do bot nas instruções da execução: missão, vínculos e o PR que disparou.
+fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&PullRef>) -> String {
+    let name_of = |id: Uuid| projects.iter().find(|p| p.id == id);
+    let mut out = format!("{BOT_BLOCK_START}\n## Bot {}\n\n", bot.name);
+    if !bot.description.is_empty() {
+        out.push_str(&format!("{}\n\n", bot.description));
+    }
+    if !bot.instructions.is_empty() {
+        out.push_str(&format!("### Missão\n\n{}\n\n", bot.instructions));
+    }
+    if !bot.links.is_empty() {
+        out.push_str("### Projetos vinculados\n\nMudanças em uma origem podem afetar o destino. Leia só o que cada vínculo permite.\n\n");
+        for link in &bot.links {
+            let (from, to) = (name_of(link.from_project), name_of(link.to_project));
+            let to_name = to.map_or_else(|| link.to_project.to_string(), |p| p.name.clone());
+            let from_name = from.map_or_else(|| link.from_project.to_string(), |p| p.name.clone());
+            let read = if link.read.is_empty() {
+                "os arquivos .md e .mdx".to_owned()
+            } else {
+                link.read.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ")
+            };
+            out.push_str(&format!("- **{to_name}**"));
+            if let Some(path) = to.map(|p| p.path.as_str()) {
+                out.push_str(&format!(" (`{path}`)"));
+            }
+            if !link.role.is_empty() {
+                out.push_str(&format!(", papel {}", link.role));
+            }
+            if !link.name.is_empty() {
+                out.push_str(&format!(", vínculo «{}»", link.name));
+            }
+            out.push_str(&format!(
+                "; origem: {from_name}{}. Pode ler: {read}. Edição: {}.\n",
+                from.map(|p| format!(" (`{}`)", p.path)).unwrap_or_default(),
+                edit_text(link.edit)
+            ));
+            if !link.instructions.is_empty() {
+                let body: String = link.instructions.lines().map(|line| format!("  {line}\n")).collect();
+                out.push_str(&body);
+            }
+        }
+        out.push('\n');
+    }
+    if let Some(pull) = pull {
+        let why = match source {
+            RunSource::PullOpened => "um PR aberto",
+            RunSource::PullUpdated => "um commit novo no PR",
+            RunSource::PullMerged => "o merge do PR",
+            RunSource::Manual | RunSource::Schedule => "o PR",
+        };
+        out.push_str(&format!("### Origem desta execução\n\nDisparada por {why}: [{}]({}).\n\n", pull.label(), pull.url()));
+    }
+    out.push_str(BOT_BLOCK_END);
+    out
+}
+
+impl Manager {
+    // ------------------------------------------------------------------ vínculos
+
+    /// Os vínculos cadastrados, com os bots que usam cada um.
+    pub fn links(&self) -> Result<Vec<LinkSummary>> {
+        let (links, bots) = self.inner.store.read_docbot(|conn| Ok((db::links(conn)?, db::bots(conn)?)))?;
+        Ok(links
+            .into_iter()
+            .map(|link| {
+                let bots = bots
+                    .iter()
+                    .filter(|b| b.link_ids.contains(&link.id))
+                    .map(|b| BotRef { id: b.id, name: b.name.clone() })
+                    .collect();
+                LinkSummary { link, bots }
+            })
+            .collect())
+    }
+
+    pub fn link(&self, id: Uuid) -> Result<BotLink> {
+        self.inner.store.read_docbot(|conn| db::link(conn, id))?.ok_or(ManagerError::DocbotNotFound(id))
+    }
+
+    /// Cria (`id` vazio) ou altera um vínculo; o `id` de `input` é ignorado. A mudança vale para todos os bots que
+    /// usam o vínculo.
+    pub fn save_link(&self, id: Option<Uuid>, input: BotLinkInput) -> Result<BotLink> {
+        let name = input.name.trim().to_owned();
+        if name.chars().count() > MAX_LINK_NAME || name.chars().any(char::is_control) {
+            return Err(invalid(format!("o nome de um vínculo tem no máximo {MAX_LINK_NAME} caracteres")));
+        }
+        let projects: HashSet<Uuid> = self.projects()?.into_iter().map(|p| p.id).collect();
+        for project in [input.from_project, input.to_project] {
+            if !projects.contains(&project) {
+                return Err(ManagerError::ProjectNotFound(project));
+            }
+        }
+        if input.ceiling.reach() == Autonomy::Full {
+            return Err(invalid("o teto de edição de um vínculo é read-only ou edit"));
+        }
+        if input.role.trim().chars().count() > MAX_ROLE {
+            return Err(invalid(format!("o papel de um vínculo tem no máximo {MAX_ROLE} caracteres")));
+        }
+        if input.instructions.len() > MAX_LINK_INSTRUCTIONS {
+            return Err(invalid(format!("as instruções de um vínculo têm no máximo {MAX_LINK_INSTRUCTIONS} bytes")));
+        }
+        let read = globs(&input.read, "read")?;
+        let surface = globs(&input.surface, "surface")?;
+        let now = Utc::now();
+        self.inner.store.write_docbot(|tx| {
+            if let Some(id) = id {
+                db::link(tx, id)?.ok_or(ManagerError::DocbotNotFound(id))?;
+            }
+            let link = BotLink {
+                id: id.unwrap_or_else(Uuid::new_v4),
+                name: name.clone(),
+                from_project: input.from_project,
+                to_project: input.to_project,
+                role: input.role.trim().to_owned(),
+                read: read.clone(),
+                surface: surface.clone(),
+                edit: input.edit,
+                ceiling: input.ceiling,
+                publish: input.publish,
+                instructions: input.instructions.trim().to_owned(),
+            };
+            let users: Vec<Bot> = db::bots(tx)?.into_iter().filter(|b| b.link_ids.contains(&link.id)).collect();
+            for bot in &users {
+                let clash = bot.links.iter().any(|l| {
+                    l.id != link.id && l.from_project == link.from_project && l.to_project == link.to_project
+                });
+                if clash {
+                    return Err(invalid(format!(
+                        "o bot {} já tem outro vínculo da mesma origem para o mesmo destino",
+                        bot.name
+                    )));
+                }
+            }
+            db::save_link(tx, &link)?;
+            for bot in users {
+                let bot = db::bot(tx, bot.id)?.ok_or(ManagerError::DocbotNotFound(bot.id))?;
+                orphan_gaps(tx, &bot, now)?;
+            }
+            Ok(link)
+        })
+    }
+
+    /// Apaga um vínculo que nenhum bot usa; em uso, [`ManagerError::LinkInUse`] com os nomes dos bots.
+    pub fn delete_link(&self, id: Uuid) -> Result<()> {
+        self.inner.store.write_docbot(|tx| {
+            let users: Vec<String> =
+                db::bots(tx)?.into_iter().filter(|b| b.link_ids.contains(&id)).map(|b| b.name).collect();
+            if !users.is_empty() {
+                return Err(ManagerError::LinkInUse(format!(
+                    "o vínculo é usado por {}: tire-o desses bots antes de apagar",
+                    users.join(", ")
+                )));
+            }
+            if db::delete_link(tx, id)? { Ok(()) } else { Err(ManagerError::DocbotNotFound(id)) }
+        })
+    }
+
+    // ---------------------------------------------------------------- execuções
+
+    /// Abre uma tarefa do bot com o pedido: o preset do bot (ou o agent padrão do projeto), a missão e os vínculos
+    /// nas instruções, `meta` do bot e título `"{bot}: {pedido}"`. Regras no `//!`.
+    pub fn bot_run(&self, bot: Uuid, input: BotRunInput) -> Result<Task> {
+        let bot = self.bot(bot)?;
+        if bot.paused && input.source.unattended() {
+            return Err(invalid(format!("o bot {} está pausado: retome-o para ele rodar sozinho", bot.name)));
+        }
+        if input.prompt.len() > MAX_RUN_PROMPT {
+            return Err(invalid(format!("o pedido ao bot tem no máximo {MAX_RUN_PROMPT} bytes")));
+        }
+        if let Some(pull) = &input.pull {
+            super::docbot::check_pull(pull)?;
+        }
+        let project_id = input
+            .project_id
+            .or(bot.home_project)
+            .or_else(|| bot.links.first().map(|l| l.from_project))
+            .ok_or_else(|| invalid(format!("o bot {} não tem projeto: escolha um projeto ou defina o projeto da casa", bot.name)))?;
+        let project = self.project(project_id)?;
+        let preset = match bot.preset_id {
+            Some(id) => Some(self.presets()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::PresetNotFound(id))?),
+            None => None,
+        };
+        let prompt = input.prompt.trim().replace("{{bot.name}}", &bot.name).replace("{{project.name}}", &project.name);
+        if prompt.is_empty() && bot.instructions.is_empty() {
+            return Err(invalid(format!("diga o que o bot {} deve fazer: ele não tem missão", bot.name)));
+        }
+        let mut autonomy =
+            preset.as_ref().map(|p| p.autonomy).or(project.defaults.autonomy).unwrap_or(Autonomy::Edit);
+        if input.source.unattended() {
+            autonomy = self.bot_unattended_autonomy(&bot, &project, autonomy, input.source)?;
+        }
+        // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
+        let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);
+        let projects = self.projects()?;
+        let related = input
+            .pull
+            .iter()
+            .map(|pull| WorkItemRef {
+                provider: Provider::Github.id(),
+                id: pull.number.to_string(),
+                title: pull.label(),
+                url: pull.url(),
+            })
+            .collect();
+        let spec = TaskSpec {
+            agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or(AgentKind::ClaudeCode),
+            prompt: if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() },
+            cwd: project.path.clone(),
+            role: None,
+            model: preset.as_ref().and_then(|p| p.model.clone()),
+            effort: preset.as_ref().and_then(|p| p.effort.clone()),
+            autonomy,
+            isolated: isolated.unwrap_or(autonomy != Autonomy::ReadOnly),
+            // O PR pode ser de outro repositório: vai como referência, nunca como `source`.
+            source: None,
+            related,
+            preset_id: preset.as_ref().map(|p| p.id),
+            instructions: Some(bot_block(&bot, &projects, input.source, input.pull.as_ref())),
+            delegates_to: None,
+            max_cost_usd: None,
+            after: None,
+            start_at: None,
+            repeat_daily: false,
+            auto_retry: 0,
+            review_with: None,
+            review_of: None,
+            criteria: Vec::new(),
+            timeout_secs: None,
+            chat: false,
+            chat_kind: Default::default(),
+            code_index: false,
+            ai_memory: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
+            connections: None,
+            skills: None,
+            account: None,
+        };
+        let mut meta = BTreeMap::from([
+            ("bot.id".to_owned(), bot.id.to_string()),
+            ("bot.name".to_owned(), bot.name.clone()),
+            ("bot.source".to_owned(), input.source.as_str().to_owned()),
+        ]);
+        if let Some(schedule) = input.schedule_id {
+            meta.insert("schedule.id".to_owned(), schedule.to_string());
+            // O nome mostra a origem no app; agendamento que sumiu fica só com o id.
+            if let Ok(found) = self.schedule(schedule) {
+                meta.insert("schedule.name".to_owned(), found.name);
+            }
+        }
+        if let Some(pull) = &input.pull {
+            meta.insert("bot.pull".to_owned(), pull.url());
+        }
+        let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), ..SubmitOptions::default() };
+        let (task, created) = match self.submit_with(spec.clone(), options.clone()) {
+            // Fora de um repositório (ou sem commits) não há worktree: roda na própria pasta.
+            Err(ManagerError::Invalid(_)) if isolated.is_none() && spec.isolated => {
+                self.submit_with(TaskSpec { isolated: false, ..spec }, options)?
+            }
+            other => other?,
+        };
+        if !created {
+            return Ok(task);
+        }
+        let first = prompt.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_owned);
+        // O disparo por PR leva o evento e o PR no título, nunca o texto do PR (é de terceiros).
+        let what = match (input.source, input.pull.as_ref()) {
+            (RunSource::PullOpened | RunSource::PullUpdated | RunSource::PullMerged, Some(pull)) => {
+                let event = match input.source {
+                    RunSource::PullOpened => TriggerEvent::PullOpened,
+                    RunSource::PullUpdated => TriggerEvent::PullUpdated,
+                    _ => TriggerEvent::PullMerged,
+                };
+                format!("{} {}", event_text(event), pull.label())
+            }
+            (RunSource::Schedule, _) if first.is_none() => "execução agendada".to_owned(),
+            _ => first.unwrap_or_else(|| "execução".to_owned()),
+        };
+        let title = clip(&format!("{}: {what}", bot.name), 300);
+        let title: String = title.chars().take(super::chat::MAX_TITLE_CHARS).collect();
+        match self.rename_task(task.id, Some(title)) {
+            Ok(task) => Ok(task),
+            Err(e) => {
+                tracing::warn!(task = %task.id, "não deu para dar nome à execução do bot: {e}");
+                Ok(task)
+            }
+        }
+    }
+
+    /// A autonomia de uma execução sem ninguém olhando: a menor entre a do preset (sem `ask`), o teto (`ceiling`) de
+    /// cada vínculo do bot e o teto do projeto onde roda (`terminal_delegation`), como o editor das lacunas. Por evento
+    /// de PR, nunca passa de `edit`, mesmo sem vínculo.
+    fn bot_unattended_autonomy(&self, bot: &Bot, project: &Project, preset: Autonomy, source: RunSource) -> Result<Autonomy> {
+        let mut autonomy = preset.unattended();
+        for link in &bot.links {
+            autonomy = autonomy.min(link.ceiling.unattended());
+        }
+        if let Some(ceiling) = self.terminal_delegation()?.get(&project.id).copied().flatten() {
+            autonomy = autonomy.min(ceiling.unattended());
+        }
+        if matches!(source, RunSource::PullOpened | RunSource::PullUpdated | RunSource::PullMerged) {
+            autonomy = autonomy.min(Autonomy::Edit);
+        }
+        Ok(autonomy)
+    }
+
+    /// As tarefas do bot (`meta` `bot.id`), das mais recentes para as mais antigas; `limit` vai até 200.
+    pub fn bot_runs(&self, bot: Uuid, limit: usize) -> Result<Vec<Task>> {
+        self.bot(bot)?;
+        let meta = [("bot.id".to_owned(), bot.to_string())];
+        self.list_tasks_with_meta(limit.clamp(1, MAX_RUNS), None, &TaskFilter::default(), &meta, None)
+    }
+
+    /// Os bots com o estado para a lista: execuções em andamento, a última, lacunas pendentes e o próximo
+    /// agendamento ligado que pede ao bot.
+    pub fn bot_summaries(&self) -> Result<Vec<BotSummary>> {
+        let schedules = self.schedules()?;
+        let mut out = Vec::new();
+        for bot in self.bots()? {
+            let meta = [("bot.id".to_owned(), bot.id.to_string())];
+            let active = TaskFilter { active: true, ..TaskFilter::default() };
+            let running = self.list_tasks_with_meta(MAX_RUNS, None, &active, &meta, None)?.len();
+            let last_run = self.list_tasks_with_meta(1, None, &TaskFilter::default(), &meta, None)?.first().map(|t| t.created_at);
+            let pending = self.docbot_bot_gaps(bot.id, true)?.len();
+            let next_schedule = schedules
+                .iter()
+                .filter(|s| s.enabled)
+                .filter(|s| matches!(&s.target, crate::schedules::ScheduleTarget::Bot { bot_id, .. } if *bot_id == bot.id))
+                .filter_map(|s| s.next_run)
+                .min();
+            out.push(BotSummary {
+                running: u32::try_from(running).unwrap_or(u32::MAX),
+                last_run,
+                pending: u32::try_from(pending).unwrap_or(u32::MAX),
+                next_schedule,
+                bot,
+            });
+        }
+        Ok(out)
+    }
+
+    // --------------------------------------------------------------- gatilhos
+
+    /// Uma volta dos gatilhos de PR do bot (regras no `//!`): devolve o que disparou, com o que cada ação abriu.
+    /// A falha do `gh` num repositório fica no log e não impede os outros.
+    pub async fn bot_watch_pulls(&self, bot: Uuid) -> Result<Vec<PullFire>> {
+        let bot = off_runtime(|| self.bot(bot))?;
+        let enabled: Vec<BotTrigger> =
+            if bot.paused { Vec::new() } else { bot.triggers.iter().filter(|t| t.enabled).cloned().collect() };
+        let keep: Vec<Uuid> = enabled.iter().map(|t| t.id).collect();
+        if enabled.is_empty() {
+            off_runtime(|| self.inner.store.write_docbot(|tx| Ok(db::forget_seen(tx, bot.id, &[], None)?)))?;
+            return Ok(Vec::new());
+        }
+        // Os repositórios de origem dos vínculos, sem repetir.
+        let projects = off_runtime(|| self.projects())?;
+        let mut repos: Vec<(Project, String, String)> = Vec::new();
+        for link in &bot.links {
+            let Some(project) = projects.iter().find(|p| p.id == link.from_project) else { continue };
+            match github_of(project) {
+                Ok((owner, repo)) => {
+                    if !repos.iter().any(|(_, o, r)| home_of(o, r) == home_of(&owner, &repo)) {
+                        repos.push((project.clone(), owner, repo));
+                    }
+                }
+                Err(e) => tracing::debug!(bot = %bot.id, "sem gatilhos de PR em {}: {e}", project.name),
+            }
+        }
+        // O repositório que saiu dos vínculos é esquecido: devolvido, recomeça pela primeira volta.
+        let homes: Vec<String> = repos.iter().map(|(_, owner, repo)| home_of(owner, repo)).collect();
+        off_runtime(|| self.inner.store.write_docbot(|tx| Ok(db::forget_seen(tx, bot.id, &keep, Some(&homes))?)))?;
+        let gh = self.docbot_gh();
+        let wants_merged = enabled.iter().any(|t| t.event == TriggerEvent::PullMerged);
+        let mut fires = Vec::new();
+        for (project, owner, repo) in repos {
+            let home = home_of(&owner, &repo);
+            let open = match events::list(&gh, &owner, &repo, false).await {
+                Ok(open) => open,
+                Err(e) => {
+                    tracing::warn!(bot = %bot.id, "gatilhos de PR: não deu para listar os PRs de {owner}/{repo}: {e:#}");
+                    continue;
+                }
+            };
+            let merged = if wants_merged {
+                events::list(&gh, &owner, &repo, true).await.unwrap_or_else(|e| {
+                    tracing::warn!(bot = %bot.id, "gatilhos de PR: não deu para listar os PRs mesclados de {owner}/{repo}: {e:#}");
+                    Vec::new()
+                })
+            } else {
+                Vec::new()
+            };
+            for trigger in &enabled {
+                let rows = off_runtime(|| self.inner.store.read_docbot(|conn| db::seen(conn, bot.id, trigger.id, &home)))?;
+                let primed = rows.iter().any(|r| r.number == 0);
+                let seen: Vec<Seen> = rows
+                    .iter()
+                    .filter(|r| r.number > 0)
+                    .map(|r| Seen { number: r.number, head_sha: r.head_sha.clone(), merged: r.state == "merged" })
+                    .collect();
+                let plan = events::plan(trigger.event, primed, &seen, &open, &merged);
+                for pull in &plan.fire {
+                    let outcome = off_runtime(|| self.bot_fire(&bot, trigger, &project, pull));
+                    fires.push(PullFire {
+                        bot: bot.id,
+                        trigger: trigger.id,
+                        event: trigger.event,
+                        action: trigger.action,
+                        pull: pull.pull.clone(),
+                        outcome,
+                    });
+                }
+                let mut remember: Vec<SeenRow> = plan
+                    .remember
+                    .iter()
+                    .map(|s| SeenRow {
+                        number: s.number,
+                        head_sha: s.head_sha.clone(),
+                        state: if s.merged { "merged" } else { "open" }.to_owned(),
+                    })
+                    .collect();
+                if !primed {
+                    remember.push(SeenRow { number: 0, head_sha: String::new(), state: "primed".to_owned() });
+                }
+                off_runtime(|| {
+                    self.inner.store.write_docbot(|tx| {
+                        for row in &remember {
+                            db::remember(tx, bot.id, trigger.id, &home, row)?;
+                        }
+                        Ok(())
+                    })
+                })?;
+            }
+        }
+        Ok(fires)
+    }
+
+    /// A ação de um gatilho para um PR, com o evento no histórico do bot. O erro vira texto: a vigia não insiste.
+    fn bot_fire(&self, bot: &Bot, trigger: &BotTrigger, project: &Project, pull: &ListedPull) -> std::result::Result<FireOutcome, String> {
+        let label = pull.pull.label();
+        let what = event_text(trigger.event);
+        let result = match trigger.action {
+            TriggerAction::Run => {
+                let sha = &pull.head_sha[..pull.head_sha.len().min(12)];
+                let input = BotRunInput {
+                    prompt: events::expand(&trigger.prompt, pull, &bot.name),
+                    // Sem projeto da casa, a execução roda no repositório do PR.
+                    project_id: Some(bot.home_project.unwrap_or(project.id)),
+                    source: trigger.event.into(),
+                    schedule_id: None,
+                    client_ref: Some(format!("bot:{}:{}:{}:{sha}", bot.id, trigger.id, pull.pull.number)),
+                    pull: Some(pull.pull.clone()),
+                };
+                self.bot_run(bot.id, input).map(|task| FireOutcome::Task(Box::new(task)))
+            }
+            TriggerAction::DocsReview => self
+                .docbot_open_request(bot.id, pull.pull.clone(), &pull.title)
+                .map(|request| FireOutcome::Request(Box::new(request))),
+        };
+        let (request, kind, text) = match &result {
+            Ok(FireOutcome::Task(task)) => {
+                (None, BotEventKind::TriggerFired, format!("{what} ({label}): execução {} aberta", &task.id.to_string()[..8]))
+            }
+            Ok(FireOutcome::Request(request)) => {
+                (Some(request.id), BotEventKind::TriggerFired, format!("{what} ({label}): revisão de documentação pedida"))
+            }
+            Err(e) => (None, BotEventKind::TriggerFailed, format!("{what} ({label}): a ação falhou: {e}")),
+        };
+        if let Err(e) = self.inner.store.write_docbot(|tx| event(tx, bot.id, request, None, kind, &text)) {
+            tracing::warn!(bot = %bot.id, "não deu para gravar o evento do gatilho: {e}");
+        }
+        result.map_err(|e| e.to_string())
+    }
+}
+
+impl Manager {
+    /// Tira dos bots o preset ou o projeto que acabou de ser apagado: sem isso, salvar o bot (pausar, editar)
+    /// seria recusado pela referência que não existe mais. Os vínculos que apontam para o projeto continuam
+    /// cadastrados (o usuário decide o que fazer com eles na tela de Vínculos).
+    pub(super) fn drop_from_bots(&self, preset: Option<Uuid>, project: Option<Uuid>) {
+        let clear = |slot: &mut Option<Uuid>, gone: Option<Uuid>| {
+            let hit = gone.is_some() && *slot == gone;
+            if hit {
+                *slot = None;
+            }
+            hit
+        };
+        let result = self.inner.store.write_docbot(|tx| {
+            for mut bot in db::bots(tx)? {
+                let mut changed = clear(&mut bot.preset_id, preset);
+                changed |= clear(&mut bot.analyst_preset_id, preset);
+                changed |= clear(&mut bot.editor_preset_id, preset);
+                changed |= clear(&mut bot.home_project, project);
+                if changed {
+                    bot.updated_at = Utc::now();
+                    db::save_bot(tx, &bot)?;
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            tracing::warn!("não deu para tirar dos bots o preset ou projeto apagado: {e}");
+        }
+    }
+}

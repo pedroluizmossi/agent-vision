@@ -1,10 +1,22 @@
-//! Bot de documentação: lê um PR de produto, consulta a documentação dos projetos vinculados e diz se
-//! alguma promessa ficou errada (ADR 0033). Regras:
+//! Bots (ADR 0033 e 0034): um bot é um agent com identidade (nome, descrição, avatar), missão, alcance (os
+//! vínculos entre projetos) e gatilhos. O bot de documentação lê um PR de produto, consulta a documentação dos
+//! projetos vinculados e diz se alguma promessa ficou errada; hoje ele é uma das ações de um gatilho de PR
+//! (`docs_review`). Regras:
 //!
-//! - **O bot é configuração** ([`Bot`]): presets do analista e do editor e os vínculos entre projetos. Não
-//!   tem conversa nem memória. O que atravessa os PRs é dado conferido: as lacunas abertas.
-//! - **O PR é a identidade do trabalho** ([`DocRequest`], um por `bot + repositório + número`). Cada commit
-//!   analisado é uma [`Analysis`] imutável; reanalisar cria outra, e a anterior fica `superseded_by`.
+//! - **O bot é configuração** ([`Bot`]): identidade, missão, presets, vínculos e gatilhos. Não tem conversa nem
+//!   memória. O que atravessa os PRs é dado conferido: as lacunas abertas.
+//! - **Vínculo é cadastro próprio** ([`BotLink`], tabela `links`), reaproveitado por vários bots: o bot guarda
+//!   `link_ids`, e `Bot.links` é resolvido na leitura. Editar um vínculo vale para todos os bots que o usam;
+//!   apagar um vínculo em uso é recusado (`ManagerError::LinkInUse`).
+//! - **Execução do bot** (`Manager::bot_run`, [`BotRunInput`]): uma tarefa comum no projeto da casa, com o preset
+//!   do bot, a missão e os vínculos nas instruções (o bloco entre [`BOT_BLOCK_START`] e [`BOT_BLOCK_END`], que o
+//!   reenvio com preset preserva) e `meta` `bot.id`/`bot.name`/`bot.source`. Sem ninguém olhando (agenda,
+//!   evento), a autonomia é `unattended` e o bot pausado recusa.
+//! - **Gatilhos de PR** ([`BotTrigger`], `events`): a vigia lista os PRs das origens dos vínculos e dispara
+//!   `pull_opened`, `pull_updated` e `pull_merged` uma vez cada, lembrando o que viu no banco (sobrevive a
+//!   reinício). A primeira volta depois de ligar só registra os PRs abertos.
+//! - **O PR é a identidade do trabalho de documentação** ([`DocRequest`], um por `bot + repositório + número`).
+//!   Cada commit analisado é uma [`Analysis`] imutável; reanalisar cria outra, e a anterior fica `superseded_by`.
 //! - **Quem diz onde procurar é o vínculo** ([`BotLink`]), nunca o modelo: os destinos, as pastas lidas
 //!   (`read`) e a superfície pública da origem (`surface`).
 //! - **Ler é por construção:** o analista roda só leitura numa pasta montada pelo daemon com o diff e os
@@ -17,6 +29,7 @@
 //! - **Publicar é sempre ação do usuário**, e o bot nunca faz merge.
 //! - Transições de estado (novo commit, PR fechado, release, sobreposição) são funções puras em `state`.
 
+pub mod events;
 pub mod evidence;
 pub mod pr;
 pub mod publish;
@@ -33,19 +46,40 @@ use crate::model::Autonomy;
 pub const MAX_BOT_NAME: usize = 40;
 /// Vínculos por bot.
 pub const MAX_LINKS: usize = 20;
+/// Gatilhos por bot.
+pub const MAX_TRIGGERS: usize = 20;
 /// Padrões de pasta por lista (`read`/`surface`) de um vínculo.
 pub const MAX_GLOBS: usize = 32;
 
-/// Um bot cadastrado uma vez e vinculado a vários projetos.
+/// Um bot: um agent com identidade (nome, descrição, avatar), missão, alcance (os vínculos) e gatilhos. O
+/// pedido direto e os agendamentos estão sempre disponíveis; os gatilhos de PR decidem o que ele faz sozinho.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct Bot {
     pub id: Uuid,
     /// Único, sem diferenciar maiúsculas.
     pub name: String,
+    /// Só o modelo inicial na tela; o que o bot faz vem dos gatilhos.
     #[serde(default)]
     pub kind: BotKind,
-    /// Preset do analista (roda sempre só leitura). Sem preset: o agent padrão do app, sem instruções.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub avatar: Option<crate::model::Avatar>,
+    /// O agent das execuções (`Manager::bot_run`) e o analista, se `analyst_preset_id` estiver vazio. Sem preset:
+    /// o agent padrão do projeto.
+    #[serde(default)]
+    pub preset_id: Option<Uuid>,
+    /// A missão: vai nas instruções de toda execução.
+    #[serde(default)]
+    pub instructions: String,
+    /// Onde as execuções rodam; vazio: a origem do primeiro vínculo.
+    #[serde(default)]
+    pub home_project: Option<Uuid>,
+    #[serde(default)]
+    pub triggers: Vec<BotTrigger>,
+    /// Preset do analista (roda sempre só leitura). Sem preset: `preset_id`, senão o agent padrão do app, sem
+    /// instruções.
     #[serde(default)]
     pub analyst_preset_id: Option<Uuid>,
     /// Preset das tarefas de edição no destino.
@@ -53,6 +87,10 @@ pub struct Bot {
     pub editor_preset_id: Option<Uuid>,
     #[serde(default)]
     pub paused: bool,
+    /// Os vínculos que o bot usa (tabela `links`, ver [`BotLink`]).
+    #[serde(default)]
+    pub link_ids: Vec<Uuid>,
+    /// Os vínculos de `link_ids`, resolvidos na leitura (o banco guarda só os ids).
     #[serde(default)]
     pub links: Vec<BotLink>,
     pub created_at: DateTime<Utc>,
@@ -63,15 +101,37 @@ pub struct Bot {
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum BotKind {
+    /// Revisor de documentação (o padrão dos bots antigos).
     #[default]
     Docs,
+    General,
 }
 
-/// O que o usuário edita num bot; o daemon cuida de id e datas. Vínculo sem `id` é novo.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+/// O que o usuário edita num bot; o daemon cuida de id e datas.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct BotInput {
     pub name: String,
+    /// Sem ele: o do bot, ou `docs` no bot novo.
+    #[serde(default)]
+    #[ts(optional)]
+    pub kind: Option<BotKind>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub avatar: Option<crate::model::Avatar>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub preset_id: Option<Uuid>,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub home_project: Option<Uuid>,
+    /// Gatilho sem `id` é novo.
+    #[serde(default)]
+    pub triggers: Vec<BotTriggerInput>,
     #[serde(default)]
     #[ts(optional)]
     pub analyst_preset_id: Option<Uuid>,
@@ -81,8 +141,9 @@ pub struct BotInput {
     #[serde(default)]
     #[ts(optional)]
     pub paused: Option<bool>,
+    /// Vínculos cadastrados (`/api/links`).
     #[serde(default)]
-    pub links: Vec<BotLinkInput>,
+    pub link_ids: Vec<Uuid>,
 }
 
 /// "Mudanças públicas em `from` podem afetar `to`."
@@ -90,6 +151,9 @@ pub struct BotInput {
 #[ts(export, export_to = "core.ts")]
 pub struct BotLink {
     pub id: Uuid,
+    /// Nome para a tela; vazio: o app mostra "origem → destino".
+    #[serde(default)]
+    pub name: String,
     /// Projeto de origem (onde nascem os PRs).
     pub from_project: Uuid,
     /// Projeto de destino (onde mora a documentação). Igual à origem: a documentação do próprio repositório.
@@ -127,9 +191,12 @@ fn is_zero(n: &u32) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct BotLinkInput {
+    /// Ignorado pelas rotas de vínculo (o id vem do caminho).
     #[serde(default)]
     #[ts(optional)]
     pub id: Option<Uuid>,
+    #[serde(default)]
+    pub name: String,
     pub from_project: Uuid,
     pub to_project: Uuid,
     #[serde(default)]
@@ -195,6 +262,177 @@ impl PublishWhen {
         };
         if rank(other) > rank(self) { other } else { self }
     }
+}
+
+/// De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum RunSource {
+    /// O usuário pediu ("Pedir ao bot").
+    #[default]
+    Manual,
+    /// Um agendamento (`crate::schedules`).
+    Schedule,
+    PullOpened,
+    PullUpdated,
+    PullMerged,
+}
+
+impl RunSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Schedule => "schedule",
+            Self::PullOpened => "pull_opened",
+            Self::PullUpdated => "pull_updated",
+            Self::PullMerged => "pull_merged",
+        }
+    }
+
+    /// Ninguém está olhando: a execução roda com `Autonomy::unattended` e o bot pausado recusa.
+    pub fn unattended(self) -> bool {
+        self != Self::Manual
+    }
+}
+
+impl From<TriggerEvent> for RunSource {
+    fn from(event: TriggerEvent) -> Self {
+        match event {
+            TriggerEvent::PullOpened => Self::PullOpened,
+            TriggerEvent::PullUpdated => Self::PullUpdated,
+            TriggerEvent::PullMerged => Self::PullMerged,
+        }
+    }
+}
+
+/// Um pedido ao bot (`Manager::bot_run`): abre uma tarefa com a missão e os vínculos dele.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BotRunInput {
+    /// O pedido; pode ser vazio se a missão bastar.
+    #[serde(default)]
+    pub prompt: String,
+    /// Onde roda; sem ele, o projeto da casa do bot (ou a origem do primeiro vínculo).
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_id: Option<Uuid>,
+    #[serde(default)]
+    pub source: RunSource,
+    #[serde(default)]
+    #[ts(optional)]
+    pub schedule_id: Option<Uuid>,
+    /// Envio idempotente (`crate::model::valid_client_ref`): o mesmo devolve a tarefa que já existe.
+    #[serde(default)]
+    #[ts(optional)]
+    pub client_ref: Option<String>,
+    /// O PR que disparou a execução (gatilhos de PR).
+    #[serde(default)]
+    #[ts(optional)]
+    pub pull: Option<PullRef>,
+}
+
+/// Quando um gatilho dispara.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerEvent {
+    /// PR novo num projeto de origem de um vínculo do bot.
+    PullOpened,
+    /// Commit novo (head SHA) num PR que o bot já viu.
+    PullUpdated,
+    /// PR acompanhado foi mesclado.
+    PullMerged,
+}
+
+/// O que um gatilho faz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerAction {
+    /// Abre uma tarefa do bot com o pedido (`Manager::bot_run`).
+    Run,
+    /// O parecer conferido de documentação (ADR 0033): abre ou atualiza o pedido do PR e analisa.
+    DocsReview,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Um gatilho de evento do bot. O pedido direto e os agendamentos não são gatilhos: estão sempre disponíveis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BotTrigger {
+    pub id: Uuid,
+    pub event: TriggerEvent,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    pub action: TriggerAction,
+    /// Pedido da execução (ação `run`); aceita `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`,
+    /// `{{pull.repo}}`, `{{bot.name}}` e `{{project.name}}`. Vazio: a missão basta.
+    #[serde(default)]
+    pub prompt: String,
+}
+
+/// O que o usuário edita num gatilho; sem `id`, um novo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BotTriggerInput {
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<Uuid>,
+    pub event: TriggerEvent,
+    #[serde(default)]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    pub action: TriggerAction,
+    #[serde(default)]
+    pub prompt: String,
+}
+
+/// Quem usa um vínculo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BotRef {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// Um vínculo com os bots que o usam (`GET /api/links`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct LinkSummary {
+    pub link: BotLink,
+    pub bots: Vec<BotRef>,
+}
+
+/// Um bot com o estado para a lista (`GET /api/bots/summary`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BotSummary {
+    pub bot: Bot,
+    /// Execuções do bot cujo trabalho não acabou.
+    pub running: u32,
+    /// Quando a última execução começou.
+    pub last_run: Option<DateTime<Utc>>,
+    /// Lacunas de documentação pendentes.
+    pub pending: u32,
+    /// O próximo agendamento ligado que pede ao bot.
+    pub next_schedule: Option<DateTime<Utc>>,
+}
+
+/// Começo do bloco do bot nas instruções de uma execução (`Manager::bot_run`).
+pub const BOT_BLOCK_START: &str = "<!-- av:bot -->";
+/// Fim do bloco do bot.
+pub const BOT_BLOCK_END: &str = "<!-- /av:bot -->";
+
+/// O bloco do bot dentro das instruções (marcas incluídas), se houver: o envio com preset recompõe as instruções
+/// a partir do preset e mantém este bloco.
+pub fn bot_block(instructions: &str) -> Option<&str> {
+    let start = instructions.find(BOT_BLOCK_START)?;
+    let end = instructions[start..].find(BOT_BLOCK_END)? + start + BOT_BLOCK_END.len();
+    Some(&instructions[start..end])
 }
 
 /// Um PR do GitHub, pelo endereço.
@@ -583,6 +821,10 @@ pub enum BotEventKind {
     Released,
     EditPrepared,
     Published,
+    /// Um gatilho de PR disparou (a execução foi aberta ou o pedido de documentação, analisado).
+    TriggerFired,
+    /// Um gatilho de PR disparou e a ação falhou (não tenta de novo).
+    TriggerFailed,
 }
 
 /// O pedido com as análises e as lacunas.

@@ -1,8 +1,9 @@
 //! O bot de documentação no `Manager` (regras em `crate::docbot`). Regras deste arquivo:
 //!
-//! - **Bot é configuração** ([`Manager::save_bot`]): nome único sem caixa, presets e projetos que existem, um
-//!   vínculo por par origem → destino, padrões conferidos por `evidence::validate_glob` e teto de edição abaixo de
-//!   `full`. Vínculo removido (ou com outro destino) deixa as lacunas pendentes dele `orphaned`.
+//! - **Bot é configuração** ([`Manager::save_bot`]): nome único sem caixa, presets, projeto da casa e vínculos que
+//!   existem (`link_ids`, no máximo um por par origem → destino), avatar conferido e gatilhos com id. Os vínculos
+//!   são cadastro próprio (`manager/bots.rs`). Vínculo removido do bot (ou com outro destino) deixa as lacunas
+//!   pendentes dele `orphaned`. O analista é o `analyst_preset_id`, senão o `preset_id` do bot.
 //! - **Pedido e análise são idempotentes:** um pedido por `bot + repositório + número`
 //!   ([`Manager::docbot_open_request`]) e uma análise viva por `pedido + head SHA` ([`Manager::docbot_begin_analysis`]);
 //!   refazer é explícito (`force`) e cria outra geração.
@@ -64,9 +65,10 @@ use crate::docbot::evidence::{BundleTarget, Passage, ReadLimits, RepoSnapshot};
 use crate::docbot::pr::{PullInfo, PullState};
 use crate::docbot::state::{GapPlan, Overlap, PublishGate, PullObservation};
 use crate::docbot::{
-    Analysis, AnalysisStatus, Bot, BotEvent, BotEventKind, BotInput, BotKind, BotLink, BotPending, CoverageState,
-    DocRequest, Fact, Gap, GapState, LinkEdit, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, PublishedPull, PublishedState,
-    PullRef, Report, RequestDetail, RequestState, TargetCoverage, Verdict, evidence, pr, publish, report, state,
+    Analysis, AnalysisStatus, Bot, BotEvent, BotEventKind, BotInput, BotLink, BotPending, BotTrigger, CoverageState,
+    DocRequest, Fact, Gap, GapState, LinkEdit, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PublishedPull,
+    PublishedState, PullRef, Report, RequestDetail, RequestState, TargetCoverage, Verdict, evidence, pr, publish,
+    report, state,
 };
 use crate::integrations::{self, Provider, Remote};
 use crate::model::{AgentKind, Autonomy, Preset, Project, Task, TaskSpec, TaskStatus, WorkItemRef, WorktreeState};
@@ -75,9 +77,15 @@ use crate::store::off_runtime;
 use crate::work::{WorkBlock, WorkFields, WorkKind};
 
 /// Papel de um vínculo, em caracteres.
-const MAX_ROLE: usize = 40;
+pub(super) const MAX_ROLE: usize = 40;
 /// Instruções de um vínculo, em bytes.
-const MAX_LINK_INSTRUCTIONS: usize = 8_192;
+pub(super) const MAX_LINK_INSTRUCTIONS: usize = 8_192;
+/// Descrição de um bot, em caracteres.
+const MAX_BOT_DESCRIPTION: usize = 500;
+/// A missão de um bot, em bytes.
+const MAX_MISSION: usize = 32_768;
+/// O pedido de um gatilho, em bytes.
+const MAX_TRIGGER_PROMPT: usize = 8_192;
 /// Título de um pedido, em bytes (o do PR é texto de fora).
 const MAX_REQUEST_TITLE: usize = 512;
 /// Texto de um evento, em bytes.
@@ -91,16 +99,16 @@ const MAX_ITEM_TITLE: usize = 512;
 const MAX_ITEM_DESCRIPTION: usize = 32_768;
 const MAX_ITEM_CRITERION: usize = 2_048;
 
-fn invalid(message: impl Into<String>) -> ManagerError {
+pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
 }
 
-fn conflict(message: impl Into<String>) -> ManagerError {
+pub(super) fn conflict(message: impl Into<String>) -> ManagerError {
     ManagerError::Conflict(message.into())
 }
 
 /// Corta em `max` bytes, sem partir um caractere, e marca o corte com reticências.
-fn clip(text: &str, max: usize) -> String {
+pub(super) fn clip(text: &str, max: usize) -> String {
     let text = text.trim();
     if text.len() <= max {
         return text.to_owned();
@@ -119,7 +127,7 @@ fn valid_sha(sha: &str) -> bool {
 }
 
 /// O PR é um endereço do GitHub que faz sentido (os nomes vão para o SQL como parâmetro e para a tela).
-fn check_pull(pull: &PullRef) -> Result<()> {
+pub(super) fn check_pull(pull: &PullRef) -> Result<()> {
     let name = |part: &str| {
         !part.is_empty() && part.len() <= 100 && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     };
@@ -139,13 +147,23 @@ fn pending_rank(state: RequestState) -> u8 {
     }
 }
 
-fn event(conn: &rusqlite::Connection, bot: Uuid, request: Option<Uuid>, gap: Option<Uuid>, kind: BotEventKind, text: &str) -> Result<()> {
+pub(super) fn event(conn: &rusqlite::Connection, bot: Uuid, request: Option<Uuid>, gap: Option<Uuid>, kind: BotEventKind, text: &str) -> Result<()> {
     db::add_event(conn, &db::event(bot, request, gap, kind, clip(text, MAX_EVENT_TEXT)))?;
     Ok(())
 }
 
+/// Lacunas pendentes do bot cujo vínculo saiu (ou mudou de destino) ficam `orphaned`, com o evento de cada uma.
+pub(super) fn orphan_gaps(tx: &rusqlite::Connection, bot: &Bot, now: DateTime<Utc>) -> Result<()> {
+    for gap in state::orphan(&db::bot_gaps(tx, bot.id, true)?, &bot.links, now) {
+        let gap = db::save_gap(tx, &gap)?;
+        event(tx, bot.id, Some(gap.request_id), Some(gap.id), BotEventKind::GapChanged,
+            &format!("Lacuna órfã: o vínculo de {} foi removido", gap.path))?;
+    }
+    Ok(())
+}
+
 /// Confere e normaliza uma lista de padrões de um vínculo.
-fn globs(list: &[String], what: &str) -> Result<Vec<String>> {
+pub(super) fn globs(list: &[String], what: &str) -> Result<Vec<String>> {
     if list.len() > MAX_GLOBS {
         return Err(invalid(format!("no máximo {MAX_GLOBS} padrões em {what}")));
     }
@@ -169,45 +187,57 @@ impl Manager {
         self.inner.store.read_docbot(|conn| db::bot(conn, id))?.ok_or(ManagerError::DocbotNotFound(id))
     }
 
-    /// Cria (`id` vazio) ou altera um bot. Vínculo com `id` é um que o bot já tem; sem `id`, um novo.
+    /// Cria (`id` vazio) ou altera um bot. Os vínculos são os do cadastro (`link_ids`); gatilho sem `id` é novo.
     pub fn save_bot(&self, id: Option<Uuid>, input: BotInput) -> Result<Bot> {
         let name = input.name.trim().to_owned();
         let chars = name.chars().count();
         if chars == 0 || chars > MAX_BOT_NAME || name.chars().any(char::is_control) {
             return Err(invalid(format!("o nome do bot precisa ter de 1 a {MAX_BOT_NAME} caracteres")));
         }
+        let description = input.description.trim().to_owned();
+        if description.chars().count() > MAX_BOT_DESCRIPTION {
+            return Err(invalid(format!("a descrição do bot tem no máximo {MAX_BOT_DESCRIPTION} caracteres")));
+        }
+        let mission = input.instructions.trim().to_owned();
+        if mission.len() > MAX_MISSION {
+            return Err(invalid(format!("a missão do bot tem no máximo {MAX_MISSION} bytes")));
+        }
+        if let Some(avatar) = &input.avatar {
+            avatar.validate().map_err(invalid)?;
+        }
         let presets = self.presets()?;
-        for preset in [input.analyst_preset_id, input.editor_preset_id].into_iter().flatten() {
+        for preset in [input.preset_id, input.analyst_preset_id, input.editor_preset_id].into_iter().flatten() {
             if !presets.iter().any(|p| p.id == preset) {
                 return Err(ManagerError::PresetNotFound(preset));
             }
         }
-        if input.links.len() > MAX_LINKS {
+        if let Some(home) = input.home_project {
+            self.project(home)?;
+        }
+        if input.link_ids.len() > MAX_LINKS {
             return Err(invalid(format!("no máximo {MAX_LINKS} vínculos por bot")));
         }
-        let projects: HashSet<Uuid> = self.projects()?.into_iter().map(|p| p.id).collect();
-        let mut pairs = HashSet::new();
-        for link in &input.links {
-            for project in [link.from_project, link.to_project] {
-                if !projects.contains(&project) {
-                    return Err(ManagerError::ProjectNotFound(project));
-                }
-            }
-            if !pairs.insert((link.from_project, link.to_project)) {
-                return Err(invalid("o mesmo par de origem e destino aparece em dois vínculos"));
-            }
-            if link.ceiling.reach() == Autonomy::Full {
-                return Err(invalid("o teto de edição de um vínculo é read-only ou edit"));
-            }
-            if link.role.trim().chars().count() > MAX_ROLE {
-                return Err(invalid(format!("o papel de um vínculo tem no máximo {MAX_ROLE} caracteres")));
-            }
-            if link.instructions.len() > MAX_LINK_INSTRUCTIONS {
-                return Err(invalid(format!("as instruções de um vínculo têm no máximo {MAX_LINK_INSTRUCTIONS} bytes")));
-            }
+        if input.triggers.len() > MAX_TRIGGERS {
+            return Err(invalid(format!("no máximo {MAX_TRIGGERS} gatilhos por bot")));
         }
-        let read: Vec<Vec<String>> = input.links.iter().map(|l| globs(&l.read, "read")).collect::<Result<_>>()?;
-        let surface: Vec<Vec<String>> = input.links.iter().map(|l| globs(&l.surface, "surface")).collect::<Result<_>>()?;
+        let mut trigger_ids = HashSet::new();
+        let mut triggers = Vec::with_capacity(input.triggers.len());
+        for trigger in &input.triggers {
+            if trigger.prompt.len() > MAX_TRIGGER_PROMPT {
+                return Err(invalid(format!("o pedido de um gatilho tem no máximo {MAX_TRIGGER_PROMPT} bytes")));
+            }
+            let trigger_id = trigger.id.unwrap_or_else(Uuid::new_v4);
+            if !trigger_ids.insert(trigger_id) {
+                return Err(invalid("o mesmo gatilho aparece duas vezes"));
+            }
+            triggers.push(BotTrigger {
+                id: trigger_id,
+                event: trigger.event,
+                enabled: trigger.enabled.unwrap_or(true),
+                action: trigger.action,
+                prompt: trigger.prompt.trim().to_owned(),
+            });
+        }
         let now = Utc::now();
         self.inner.store.write_docbot(|tx| {
             let existing = match id {
@@ -218,49 +248,52 @@ impl Manager {
             if db::bots(tx)?.iter().any(|b| Some(b.id) != id && b.name.to_lowercase() == lower) {
                 return Err(conflict(format!("já existe um bot chamado {name}")));
             }
-            let known: HashSet<Uuid> = existing.iter().flat_map(|b| b.links.iter().map(|l| l.id)).collect();
-            let mut seen = HashSet::new();
-            let mut links = Vec::with_capacity(input.links.len());
-            for ((link, read), surface) in input.links.iter().zip(read).zip(surface) {
-                let link_id = match link.id {
-                    Some(link_id) if known.contains(&link_id) => link_id,
-                    Some(_) => return Err(invalid("vínculo desconhecido neste bot")),
-                    None => Uuid::new_v4(),
-                };
-                if !seen.insert(link_id) {
+            let mut pairs = HashSet::new();
+            let mut link_ids = Vec::with_capacity(input.link_ids.len());
+            for link_id in &input.link_ids {
+                if link_ids.contains(link_id) {
                     return Err(invalid("o mesmo vínculo aparece duas vezes"));
                 }
-                links.push(BotLink {
-                    id: link_id,
-                    from_project: link.from_project,
-                    to_project: link.to_project,
-                    role: link.role.trim().to_owned(),
-                    read,
-                    surface,
-                    edit: link.edit,
-                    ceiling: link.ceiling,
-                    publish: link.publish,
-                    instructions: link.instructions.trim().to_owned(),
-                });
+                let link = db::link(tx, *link_id)?.ok_or_else(|| invalid(format!("vínculo desconhecido: {link_id}")))?;
+                if !pairs.insert((link.from_project, link.to_project)) {
+                    return Err(invalid("dois vínculos do bot ligam a mesma origem ao mesmo destino"));
+                }
+                link_ids.push(*link_id);
             }
             let bot = Bot {
                 id: existing.as_ref().map_or_else(Uuid::new_v4, |b| b.id),
                 name: name.clone(),
-                kind: existing.as_ref().map_or(BotKind::Docs, |b| b.kind),
+                kind: input.kind.or(existing.as_ref().map(|b| b.kind)).unwrap_or_default(),
+                description: description.clone(),
+                avatar: input.avatar.clone(),
+                preset_id: input.preset_id,
+                instructions: mission.clone(),
+                home_project: input.home_project,
+                triggers: triggers.clone(),
                 analyst_preset_id: input.analyst_preset_id,
                 editor_preset_id: input.editor_preset_id,
                 paused: input.paused.unwrap_or_else(|| existing.as_ref().is_some_and(|b| b.paused)),
-                links,
+                link_ids,
+                links: Vec::new(),
                 created_at: existing.as_ref().map_or(now, |b| b.created_at),
                 updated_at: now,
             };
             db::save_bot(tx, &bot)?;
+            // O gatilho desligado, apagado ou com outro evento (ou o bot pausado) esquece o que viu agora, não só na
+            // próxima volta da vigia: religar recomeça pela primeira volta, que só registra.
+            let before: HashMap<Uuid, BotTrigger> =
+                existing.iter().flat_map(|b| b.triggers.iter().map(|t| (t.id, t.clone()))).collect();
+            let keep: Vec<Uuid> = bot
+                .triggers
+                .iter()
+                .filter(|t| t.enabled && !bot.paused)
+                .filter(|t| before.get(&t.id).is_some_and(|old| old.enabled && old.event == t.event) && !existing.as_ref().is_some_and(|b| b.paused))
+                .map(|t| t.id)
+                .collect();
+            db::forget_seen(tx, bot.id, &keep, None)?;
+            let bot = db::bot(tx, bot.id)?.ok_or(ManagerError::DocbotNotFound(bot.id))?;
             if existing.is_some() {
-                for gap in state::orphan(&db::bot_gaps(tx, bot.id, true)?, &bot.links, now) {
-                    let gap = db::save_gap(tx, &gap)?;
-                    event(tx, bot.id, Some(gap.request_id), Some(gap.id), BotEventKind::GapChanged,
-                        &format!("Lacuna órfã: o vínculo de {} foi removido", gap.path))?;
-                }
+                orphan_gaps(tx, &bot, now)?;
             }
             Ok(bot)
         })
@@ -922,7 +955,7 @@ fn gh_failed(what: String, e: anyhow::Error) -> ManagerError {
 }
 
 /// O repositório do GitHub de um projeto (pelo remote), ou o erro para o usuário.
-fn github_of(project: &Project) -> Result<(String, String)> {
+pub(super) fn github_of(project: &Project) -> Result<(String, String)> {
     match integrations::detect(std::path::Path::new(&project.path)) {
         Ok(Some(Remote::Github { host, owner, repo })) if host.eq_ignore_ascii_case("github.com") => Ok((owner, repo)),
         Ok(_) => Err(invalid(format!("o projeto {} não tem remote no github.com", project.name))),
@@ -946,7 +979,7 @@ impl Manager {
         self.inner.docbot.write().unwrap_or_else(|p| p.into_inner()).gh = gh;
     }
 
-    fn docbot_gh(&self) -> PathBuf {
+    pub(super) fn docbot_gh(&self) -> PathBuf {
         let configured = self.inner.docbot.read().unwrap_or_else(|p| p.into_inner()).gh.clone();
         configured.unwrap_or_else(pr::gh_program)
     }
@@ -1273,8 +1306,9 @@ impl Manager {
             });
         }
 
-        // O analista: o preset do bot; sem ele (ou se sumiu), o agent padrão do projeto de origem.
-        let preset = match bot.analyst_preset_id {
+        // O analista: o preset analista do bot (ou o do bot); sem ele (ou se sumiu), o agent padrão do projeto de
+        // origem.
+        let preset = match bot.analyst_preset_id.or(bot.preset_id) {
             Some(id) => {
                 let found = off_runtime(|| self.presets())?.into_iter().find(|p| p.id == id);
                 if found.is_none() {

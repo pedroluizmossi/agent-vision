@@ -539,6 +539,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     },
     session_scan_secs: 60,
     session_watch_secs: 3,
+    schedules_enabled: true,
     formats: [
       { agent: "claude_code", source: "stream", lines: 120, unknown_lines: 0, unknown_types: [], last_unknown_at: null },
       {
@@ -619,6 +620,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
   expect(await value("Indexação das sessões locais (AV_SESSION_SCAN_SECS)")).toBe("a cada 60 s");
   expect(await value("Atualização ao vivo das sessões recentes (AV_SESSION_WATCH_SECS)")).toBe("a cada 3 s");
+  expect(await value("Relógio dos agendamentos (AV_SCHEDULES)")).toBe("a cada 15 s");
 
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");

@@ -84,6 +84,7 @@ import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
 import { useFollowUp } from "@/hooks/use-follow-up";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
+import { BotOriginBadge } from "./bots/BotOrigin";
 import { timeoutLabel } from "@/lib/timeout";
 import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
@@ -217,6 +218,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <ClosedBadge task={task} />
             <PinButton task={task} />
             {task.chat && <ChatBadge task={task} />}
+            <BotOriginBadge task={task} />
             <WaitReason task={task} className="text-sm" />
             <StartNowButton task={task} />
             <StallBadge task={task} className="text-sm" />

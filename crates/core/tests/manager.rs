@@ -1310,6 +1310,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         plugin_tools: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
+        avatar: None,
     }
 }
 

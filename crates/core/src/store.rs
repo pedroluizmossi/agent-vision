@@ -18,6 +18,7 @@ use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, T
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
+pub(crate) mod schedules;
 mod usage;
 pub(crate) mod work;
 
@@ -815,6 +816,7 @@ impl Store {
         init_journal(&conn)?;
         work::init(&conn)?;
         docbot::init(&conn)?;
+        schedules::init(&conn)?;
         migrate_review(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;

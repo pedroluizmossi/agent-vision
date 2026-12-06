@@ -15,13 +15,14 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BookCheckIcon, BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
+import { BotDialogs } from "@/components/bots/BotDialogs";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -55,6 +56,7 @@ import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings 
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
+import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
@@ -84,8 +86,10 @@ const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => 
 const NewChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.NewChatScreen));
 const ChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.ChatScreen));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
-const BotsScreen = lazyScreen(() => import("@/components/docbot/BotsScreen").then((m) => m.BotsScreen));
-const BotScreen = lazyScreen(() => import("@/components/docbot/BotScreen").then((m) => m.BotScreen));
+const BotsScreen = lazyScreen(() => import("@/components/bots/BotsScreen").then((m) => m.BotsScreen));
+const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m) => m.BotScreen));
+const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
+const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -143,6 +147,8 @@ function AppShell() {
     [settings.keymap, settings.keyboardShortcuts],
   );
   useShortcutDispatcher();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const botsArea = pathname === "/links" || pathname === "/schedules";
   const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
   const failed = counts?.failed ?? 0;
   const ongoingHint = (["waiting", "blocked"] as const)
@@ -189,8 +195,12 @@ function AppShell() {
           <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
-          <Button render={<Link to="/bots" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <BookCheckIcon aria-hidden /> {t("nav.bots")}
+          {/* Vínculos e Agendamentos são parte da área dos bots: o botão fica marcado nelas também. */}
+          <Button
+            render={<Link to="/bots" search={(s) => validateRootSearch(s)} />}
+            className={cx(NAV_LINK, botsArea && "bg-muted text-fg")}
+          >
+            <BotMessageSquareIcon aria-hidden /> {t("nav.bots")}
           </Button>
         </nav>
         <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
@@ -232,6 +242,7 @@ function AppShell() {
           <PresetsDialog disabled={connection !== "online"} defaults={settings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
           <AnalyzePullDialog />
+          <BotDialogs />
         </div>
       </header>
 
@@ -548,9 +559,9 @@ const botsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/bots", 
 const botRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/bots/$botId",
-  // A aba (padrão: Pedidos) e o pedido aberto ficam na URL.
-  validateSearch: (search: Record<string, unknown>): { tab?: "pending"; request?: string } => ({
-    ...(search.tab === "pending" ? { tab: "pending" as const } : {}),
+  // A aba e o pedido aberto ficam na URL; sem aba, um pedido abre em Pedidos de PR e o resto na Visão geral.
+  validateSearch: (search: Record<string, unknown>): { tab?: BotTab; request?: string } => ({
+    ...(BOT_TABS.some((tab) => tab === search.tab) && search.tab !== "overview" ? { tab: search.tab as BotTab } : {}),
     ...(typeof search.request === "string" && search.request ? { request: search.request } : {}),
   }),
   component: function BotPage() {
@@ -561,13 +572,14 @@ const botRoute = createRoute({
       <BotScreen
         key={botId}
         botId={botId}
-        tab={search.tab ?? "requests"}
+        tab={search.tab ?? (search.request ? "requests" : "overview")}
         requestId={search.request}
         onNavigate={(next) =>
           void navigate({
             search: (s) => ({
               ...validateRootSearch(s),
-              ...(next.tab === "pending" ? { tab: "pending" as const } : {}),
+              // Um pedido aberto já leva a Pedidos de PR: a aba só entra na URL quando diz outra coisa.
+              ...(next.tab && next.tab !== "overview" && !(next.tab === "requests" && next.request) ? { tab: next.tab } : {}),
               ...(next.request ? { request: next.request } : {}),
             }),
           })}
@@ -575,6 +587,10 @@ const botRoute = createRoute({
     );
   },
 });
+
+const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/links", component: () => <LinksScreen /> });
+
+const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/schedules", component: () => <SchedulesScreen /> });
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -596,6 +612,8 @@ const routeTree = rootRoute.addChildren([
   terminalRoute,
   botsRoute,
   botRoute,
+  linksRoute,
+  schedulesRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

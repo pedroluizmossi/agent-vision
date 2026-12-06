@@ -9,9 +9,9 @@ export const en = {
   "docbot.paused": "paused",
   "docbot.markReleased": "Mark as in production",
 
-  "docbot.settings.title": "Documentation bots",
+  "docbot.settings.title": "Bots",
   "docbot.settings.description":
-    "A bot reads a pull request from a project and checks whether the documentation in the linked projects still holds. Each link says where to look and whether the bot may propose edits.",
+    "Bots, links and schedules have their own screens. A bot is an agent with a mission that you ask directly or that acts on pull requests and schedules.",
   "docbot.settings.new": "New bot",
   "docbot.settings.empty": "No bots yet. Create one to check pull requests against your documentation.",
   "docbot.settings.list": "Bots",
@@ -102,8 +102,8 @@ export const en = {
   "docbot.analyze.submit": "Analyze",
   "docbot.analyze.starting": "Starting…",
   "docbot.analyze.error": "Could not start the analysis.",
-  "docbot.analyze.noBots": "There is no documentation bot yet.",
-  "docbot.analyze.createBot": "Create in Settings",
+  "docbot.analyze.noBots": "No bot reviews documentation yet.",
+  "docbot.analyze.createBot": "Create a documentation reviewer",
 
   "docbot.screen.title": "Documentation bots",
   "docbot.screen.subtitle": "Pull requests checked against the documentation of the linked projects.",
@@ -239,6 +239,8 @@ export const en = {
   "docbot.event.released": "Released",
   "docbot.event.edit_prepared": "Edit prepared",
   "docbot.event.published": "Published",
+  "docbot.event.trigger_fired": "Trigger fired",
+  "docbot.event.trigger_failed": "Trigger failed",
 };
 
 export const pt = {
@@ -251,9 +253,9 @@ export const pt = {
   "docbot.paused": "pausado",
   "docbot.markReleased": "Marcar como em produção",
 
-  "docbot.settings.title": "Bots de documentação",
+  "docbot.settings.title": "Bots",
   "docbot.settings.description":
-    "Um bot lê um PR de um projeto e confere se a documentação dos projetos vinculados continua valendo. Cada vínculo diz onde procurar e se o bot pode propor edições.",
+    "Bots, vínculos e agendamentos têm telas próprias. Um bot é um agent com uma missão que você chama direto ou que age nos PRs e nas agendas.",
   "docbot.settings.new": "Novo bot",
   "docbot.settings.empty": "Nenhum bot ainda. Crie um para conferir PRs contra a documentação.",
   "docbot.settings.list": "Bots",
@@ -345,8 +347,8 @@ export const pt = {
   "docbot.analyze.submit": "Analisar",
   "docbot.analyze.starting": "Iniciando…",
   "docbot.analyze.error": "Não foi possível iniciar a análise.",
-  "docbot.analyze.noBots": "Ainda não há bot de documentação.",
-  "docbot.analyze.createBot": "Criar nas Configurações",
+  "docbot.analyze.noBots": "Nenhum bot revisa documentação ainda.",
+  "docbot.analyze.createBot": "Criar um revisor de documentação",
 
   "docbot.screen.title": "Bots de documentação",
   "docbot.screen.subtitle": "PRs conferidos contra a documentação dos projetos vinculados.",
@@ -489,4 +491,6 @@ export const pt = {
   "docbot.event.released": "Em produção",
   "docbot.event.edit_prepared": "Edição preparada",
   "docbot.event.published": "Publicada",
+  "docbot.event.trigger_fired": "Gatilho disparado",
+  "docbot.event.trigger_failed": "Gatilho falhou",
 };

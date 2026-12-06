@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { SettingsIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
@@ -9,6 +9,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { runCommand, useCommand } from "@/lib/commands";
 import { useAnalyzeDocPull, useBots } from "@/lib/daemon";
+import { reviewsDocs } from "@/lib/bots";
 import { parsePullUrl, pullLabel } from "@/lib/docbot";
 
 /**
@@ -33,7 +34,8 @@ export function AnalyzePullDialog() {
     setOpen(true);
   });
 
-  const list = bots.data ?? [];
+  // Só os bots que revisam documentação (o da tela vale sempre, mesmo sem o gatilho ligado).
+  const list = (bots.data ?? []).filter((b) => reviewsDocs(b) || b.id === botId);
   const selected = list.find((b) => b.id === botId) ?? list.find((b) => !b.paused) ?? list[0];
   const pull = parsePullUrl(url);
 
@@ -61,8 +63,8 @@ export function AnalyzePullDialog() {
         {bots.isSuccess && list.length === 0 ? (
           <div className="flex flex-col items-start gap-2">
             <p className="text-muted-fg text-sm">{t("docbot.analyze.noBots")}</p>
-            <DialogClose onClick={() => runCommand("settings", { tab: "bots" })}>
-              <SettingsIcon aria-hidden className="size-4" /> <span>{t("docbot.analyze.createBot")}</span>
+            <DialogClose onClick={() => runCommand("bot-wizard", { template: "docs_review" })}>
+              <PlusIcon aria-hidden className="size-4" /> <span>{t("docbot.analyze.createBot")}</span>
             </DialogClose>
           </div>
         ) : (

@@ -1,0 +1,55 @@
+import { expect, test } from "vitest";
+import type { Bot, BotLink, Schedule } from "@/api";
+import { projectBots, projectSchedules, pullNumber, taskOrigin } from "@/lib/bot-origin";
+
+test("a origem sai só da meta: pedido, agenda, PR e a correção do bot de documentação", () => {
+  expect(taskOrigin({ meta: {} })).toBeNull();
+  expect(taskOrigin({ meta: { "bot.id": "b1", "bot.name": "Revisor", "bot.source": "manual" } })).toMatchObject({ kind: "manual", botName: "Revisor" });
+  expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "schedule", "schedule.id": "s1", "schedule.name": "Diário" } }))
+    .toMatchObject({ kind: "schedule", scheduleName: "Diário" });
+  // Agendamento de tarefa comum: sem bot.
+  expect(taskOrigin({ meta: { "schedule.id": "s2" } })).toMatchObject({ kind: "schedule", botId: undefined });
+  expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "pull_merged", "bot.pull": "https://github.com/o/r/pull/7" } }))
+    .toMatchObject({ kind: "pull_merged", pullNumber: 7 });
+  expect(taskOrigin({ meta: { "bot.id": "b1", "bot.gap": "g1", "bot.pull": "https://github.com/o/r/pull/3" } }))
+    .toMatchObject({ kind: "fix", pullNumber: 3 });
+  // Origem desconhecida (daemon mais novo): vale como pedido.
+  expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "webhook" } })).toMatchObject({ kind: "manual" });
+});
+
+test("o número do PR vem do fim do endereço", () => {
+  expect(pullNumber("https://github.com/o/r/pull/42")).toBe(42);
+  expect(pullNumber("https://github.com/o/r/pull/42/files")).toBe(42);
+  expect(pullNumber("https://github.com/o/r/issues/42")).toBeUndefined();
+  expect(pullNumber(undefined)).toBeUndefined();
+});
+
+const link = (from: string, to: string): BotLink => ({
+  id: `${from}-${to}`, name: "", from_project: from, to_project: to, role: "", read: [], surface: [],
+  edit: "off", ceiling: "edit", publish: "on_source_release", instructions: "",
+});
+
+const bot = (id: string, name: string, home: string | null, links: BotLink[]) =>
+  ({ id, name, home_project: home, links, paused: false }) as unknown as Bot;
+
+test("os bots do projeto: os que rodam aqui primeiro, depois os que só o alcançam por vínculo", () => {
+  const bots = [
+    bot("b1", "Zeta", "api", []),
+    bot("b2", "Docs", null, [link("api", "docs")]),
+    bot("b3", "Alfa", "web", [link("web", "api")]),
+    bot("b4", "Fora", "web", []),
+  ];
+  expect(projectBots(bots, "api").map(({ bot, role }) => `${bot.name}:${role}`)).toEqual(["Docs:home", "Zeta:home", "Alfa:linked"]);
+  expect(projectBots(bots, "docs").map(({ bot }) => bot.name)).toEqual(["Docs"]);
+});
+
+test("os agendamentos do projeto: tarefa com alvo nele e os dos bots dele", () => {
+  const schedule = (id: string, target: Schedule["target"]) => ({ id, target }) as Schedule;
+  const all = [
+    schedule("s1", { kind: "task", project_id: "api", preset_id: null, prompt: "" }),
+    schedule("s2", { kind: "task", project_id: "web", preset_id: null, prompt: "" }),
+    schedule("s3", { kind: "bot", bot_id: "b1", prompt: "" }),
+    schedule("s4", { kind: "bot", bot_id: "b9", prompt: "" }),
+  ];
+  expect(projectSchedules(all, "api", new Set(["b1"])).map((s) => s.id)).toEqual(["s1", "s3"]);
+});

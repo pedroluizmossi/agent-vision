@@ -31,6 +31,13 @@ Servidor `agent-vision`. Os parâmetros estão na descrição de cada ferramenta
 Sem as ferramentas: rode `av mcp status` e `av mcp clis` e diga ao usuário o que falta. A permissão de cada projeto
 muda só no app, pelo usuário.
 
+### Bots
+
+Bots são agents que o usuário cadastrou no app com uma missão (revisar PRs, documentação, relatórios). Quando o
+pedido combina com um deles, ou o usuário cita o bot pelo nome, peça a ele em vez de montar o prompt do zero:
+`list_bots` mostra o que cada um faz, e `ask_bot` (bot, pedido e, se preciso, projeto) abre a execução e devolve o
+id. Acompanhe com `wait` e `result`, como as outras tarefas. O pedido vai sem o seu contexto: escreva-o completo.
+
 ### Serviços do projeto
 
 Para um servidor de desenvolvimento (API, front, worker), prefira um serviço do agent-vision a rodar o comando em
@@ -45,6 +52,8 @@ Para o que o MCP não faz. Veja `av <comando> --help`; não adivinhe opções.
 
 - Ver: `av ps`, `av show`, `av logs`, `av diff`, `av search`, `av usage`, `av presets`.
 - Criar com modo, horário ou dependência: `av run` (`--mode`, `--at`, `--after`).
+- Bots e agendamentos: `av bot ls`, `av bot run <bot> "pedido" --wait`, `av bot runs <bot>`, `av schedule ls`.
+  Rodar, ligar ou desligar um agendamento (`av schedule run|on|off`) só com pedido do usuário.
 
 A CLI alcança **todas** as tarefas do usuário. Só com pedido explícito dele: cancelar, apagar ou limpar tarefas,
 mesclar, descartar, parar o daemon, mudar configuração. Nunca leia, mostre ou use o token.

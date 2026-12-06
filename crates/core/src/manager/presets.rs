@@ -62,6 +62,9 @@ impl Manager {
             }
         }
         let skills = crate::skills::validate_names(&input.skills, "skills do preset").map_err(ManagerError::Invalid)?;
+        if let Some(avatar) = &input.avatar {
+            avatar.validate().map_err(ManagerError::Invalid)?;
+        }
         let now = Utc::now();
         let preset = Preset {
             id: id.unwrap_or_else(Uuid::new_v4),
@@ -83,6 +86,7 @@ impl Manager {
             skills,
             // Editar um preset padrão não tira a marca: uma versão nova do app continua achando ele.
             builtin: existing.and_then(|p| p.builtin.clone()),
+            avatar: input.avatar,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -180,6 +184,7 @@ impl Manager {
                         connections: Vec::new(),
                         skills: Vec::new(),
                         builtin: Some(key.to_owned()),
+                        avatar: input.avatar,
                         created_at: now,
                         updated_at: now,
                     }
@@ -215,6 +220,7 @@ impl Manager {
                 self.inner.store.save_preset(&other)?;
             }
         }
+        self.drop_from_bots(Some(id), None);
         self.publish(BusMessage::PresetsChanged);
         Ok(())
     }
@@ -241,6 +247,7 @@ impl Manager {
             plugin_tools: original.plugin_tools.clone(),
             connections: original.connections.clone(),
             skills: original.skills.clone(),
+            avatar: original.avatar.clone(),
         })
     }
 

@@ -1,0 +1,151 @@
+import { useTranslation } from "react-i18next";
+import { Link } from "@tanstack/react-router";
+import { CalendarClockIcon, FileTextIcon, GitPullRequestIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import type { BotSummary } from "@/api";
+import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
+import { EntityAvatar } from "@/components/EntityAvatar";
+import { BOT_TEMPLATES, type BotTemplateId } from "@/lib/bots";
+import { runCommand } from "@/lib/commands";
+import { cx } from "@/lib/cx";
+import { useBotSummaries } from "@/lib/daemon";
+import { dateTime, fromNow, relative } from "@/lib/format";
+import { useNow } from "@/hooks/use-now";
+
+const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
+  docs_review: FileTextIcon,
+  pr_review: GitPullRequestIcon,
+  daily_report: CalendarClockIcon,
+  blank: SparklesIcon,
+};
+
+/** `#/bots`: os bots em cartões; sem nenhum, explica o que é um bot e oferece os modelos. */
+export function BotsScreen() {
+  const { t } = useTranslation();
+  const summaries = useBotSummaries();
+  const list = summaries.data ?? [];
+  return (
+    <BotsArea
+      title={t("bots.screen.title")}
+      subtitle={t("bots.screen.subtitle")}
+      actions={list.length > 0 && (
+        <Button onClick={() => runCommand("bot-wizard")} className={PRIMARY}>
+          <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
+        </Button>
+      )}
+    >
+      {summaries.isError ? (
+        <p role="alert" className="text-failed text-sm">{summaries.error.message}</p>
+      ) : summaries.isPending ? (
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
+      ) : list.length === 0 ? (
+        <EmptyBots />
+      ) : (
+        <ul aria-label={t("bots.screen.list")} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))]">
+          {list.map((summary) => <BotCard key={summary.bot.id} summary={summary} />)}
+        </ul>
+      )}
+    </BotsArea>
+  );
+}
+
+function BotCard({ summary }: { summary: BotSummary }) {
+  const { t } = useTranslation();
+  const now = useNow(60_000);
+  const { bot, running, pending, last_run, next_schedule } = summary;
+  return (
+    <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
+      <div className="flex items-start gap-3">
+        <EntityAvatar avatar={bot.avatar} name={bot.name} size="lg" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Link to="/bots/$botId" params={{ botId: bot.id }} className="hover:text-primary truncate text-base font-semibold no-underline hover:underline">
+            {bot.name}
+          </Link>
+          <BotState paused={bot.paused} running={running} pending={pending} />
+        </div>
+      </div>
+      {bot.description && <p className="text-muted-fg line-clamp-2 text-sm">{bot.description}</p>}
+      <dl className="text-muted-fg grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+        <dt>{t("bots.card.lastRun")}</dt>
+        <dd className="tabular-nums" title={last_run ? dateTime(last_run) : undefined}>
+          {last_run ? relative(last_run, now) : t("bots.card.never")}
+        </dd>
+        <dt>{t("bots.card.nextSchedule")}</dt>
+        <dd className="tabular-nums" title={next_schedule ? dateTime(next_schedule) : undefined}>
+          {next_schedule ? fromNow(next_schedule, now) : t("bots.card.noSchedule")}
+        </dd>
+      </dl>
+      <div className="mt-auto flex flex-wrap gap-2">
+        <Button onClick={() => runCommand("bot-run", { botId: bot.id })}>
+          <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.card.ask", { name: bot.name })}</span>
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** Pausado, rodando N e pendências, como pílulas pequenas; nada quando está tudo parado. */
+export function BotState({ paused, running, pending }: { paused: boolean; running: number; pending: number }) {
+  const { t } = useTranslation();
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      {paused && <span className="bg-muted rounded-pill px-2 py-0.5">{t("docbot.paused")}</span>}
+      {running > 0 && (
+        <span className="text-running inline-flex items-center gap-1.5 font-medium">
+          <span aria-hidden className="size-2 animate-pulse rounded-pill bg-current motion-reduce:animate-none" />
+          {t("bots.state.running", { count: running })}
+        </span>
+      )}
+      {pending > 0 && <span className="text-cancelled font-medium">{t("bots.state.pending", { count: pending })}</span>}
+      {!paused && running === 0 && pending === 0 && <span className="text-muted-fg">{t("bots.state.idle")}</span>}
+    </span>
+  );
+}
+
+/** O estado vazio: o que é um bot em três passos e os modelos para começar. */
+function EmptyBots() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-5">
+      <ol aria-label={t("bots.empty.steps")} className="grid gap-3 md:grid-cols-3">
+        {(["agent", "links", "triggers"] as const).map((step, i) => (
+          <li key={step} className="border-line flex flex-col gap-1 rounded-lg border p-4">
+            <span className="text-muted-fg text-xs tabular-nums">{t("bots.empty.step", { n: i + 1 })}</span>
+            <span className="text-sm font-semibold">{t(`bots.empty.${step}.title`)}</span>
+            <span className="text-muted-fg text-sm">{t(`bots.empty.${step}.text`)}</span>
+          </li>
+        ))}
+      </ol>
+      <TemplatePicker onPick={(template) => runCommand("bot-wizard", { template })} />
+    </div>
+  );
+}
+
+/** Os modelos do assistente, como botões grandes; também é o primeiro passo do Novo bot. */
+export function TemplatePicker({ selected, onPick }: { selected?: BotTemplateId; onPick: (template: BotTemplateId) => void }) {
+  const { t } = useTranslation();
+  return (
+    <section aria-labelledby="bot-templates" className="flex flex-col gap-2">
+      <h2 id="bot-templates" className="text-sm font-semibold">{t("bots.templates.title")}</h2>
+      <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))]">
+        {BOT_TEMPLATES.map((id) => {
+          const Icon = TEMPLATE_ICON[id];
+          return (
+            <li key={id} className="flex">
+              <Button
+                aria-pressed={selected === undefined ? undefined : selected === id}
+                onClick={() => onPick(id)}
+                className="aria-pressed:border-primary aria-pressed:bg-primary/5 flex h-auto w-full flex-col items-start gap-1 p-3 text-left whitespace-normal"
+              >
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <Icon aria-hidden className="text-muted-fg size-4" /> {t(`bots.templates.${id}.title`)}
+                </span>
+                <span className="text-muted-fg text-xs font-normal">{t(`bots.templates.${id}.text`)}</span>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

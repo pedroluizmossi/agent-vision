@@ -1,0 +1,388 @@
+//! Agendamentos no `Manager` (tipos e cálculo em `crate::schedules`; quem acorda na hora é o `scheduler.rs` do
+//! daemon). Regras deste arquivo:
+//!
+//! - **Agendamento é configuração** ([`Manager::save_schedule`]): nome de 1 a [`MAX_NAME`] caracteres, recorrência
+//!   conferida (`Recurrence::normalized`; o `once` ligado precisa estar no futuro), pedido até [`MAX_PROMPT`] bytes
+//!   (obrigatório na tarefa comum) e alvo que existe (o bot, ou o projeto e o preset). `next_run` é recalculado
+//!   quando a recorrência muda, quando o agendamento é ligado ou quando não tinha; desligado fica sem `next_run`.
+//! - **Uma coisa por agendamento de cada vez:** disparar, "Rodar agora", editar, apagar e a revisão da subida seguram
+//!   `Inner.claims` pelo id do agendamento (antes do `client_ref` do envio, que vem depois na ordem das travas), e
+//!   quem decide lê o agendamento com a trava na mão: `enabled` e a recorrência que valem são os de agora.
+//! - **Disparar** ([`Manager::fire_schedule`], [`Manager::run_schedule_now`]) abre a execução e grava o resultado por
+//!   `Store::update_schedule` (relê na mesma transação). `last_run`, `last_task` e `last_error` são sempre gravados; a
+//!   próxima data e o `enabled`, calculados pela recorrência lida sob a trava, só se o agendamento não mudou desde a
+//!   leitura (`updated_at`). O disparo marcado leva o `client_ref` `schedule:{id}:{hora marcada}`: cair entre abrir a
+//!   tarefa e gravar não abre outra na volta.
+//! - **Alvo `bot`** passa por `Manager::bot_run` (origem `schedule`: sem `ask`, e o bot pausado recusa); **alvo
+//!   `task`** monta a tarefa pelo preset (ou pelos padrões do projeto), na pasta do projeto (as instruções dele
+//!   entram pelo `prepare_spec`), com `Autonomy::unattended`, e leva `meta` `schedule.id` e `schedule.name`.
+//! - **`skip_if_running`:** com a última tarefa ainda sem `is_settled`, o disparo marcado só avança a data e grava o
+//!   aviso em `last_error` ([`SKIPPED`]). O "Rodar agora" é pedido do usuário e não pula.
+//! - **Alvo apagado** (bot, projeto ou preset): o disparo grava o erro e desliga o agendamento; nunca apaga sozinho.
+//!   Outro erro (bot pausado, teto de gasto) só fica em `last_error`. O `once` se desliga depois de rodar.
+//! - **Atrasado** (mais que [`STARTUP_GRACE`] depois da hora marcada: o daemon estava desligado ou o computador
+//!   suspenso): com `catch_up`, roda uma vez; sem ele, não roda, só ganha a próxima data (o `once` se desliga) e grava
+//!   [`MISSED`]. A regra é uma só ([`is_late`]), no disparo e na subida ([`Manager::resume_schedules`]).
+//! - A hora é a do computador (`chrono::Local`).
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Local, Utc};
+use uuid::Uuid;
+
+use super::{Manager, ManagerError, Result, SubmitOptions};
+use crate::docbot::{BotRunInput, RunSource};
+use crate::model::{AgentKind, Task, TaskFilter, TaskSpec};
+use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
+
+/// O aviso do disparo pulado porque a tarefa anterior ainda não terminou.
+pub const SKIPPED: &str = "pulado: a anterior ainda roda";
+/// O aviso da vez perdida: passou da hora com o daemon desligado ou o computador suspenso, sem `catch_up`.
+pub const MISSED: &str = "perdido: a hora passou com o daemon desligado ou o computador suspenso";
+/// Atraso que ainda conta como "na hora" (o daemon reiniciou ou o relógio acordou um pouco depois da hora marcada).
+pub const STARTUP_GRACE: chrono::Duration = chrono::Duration::minutes(2);
+/// Execuções de um agendamento numa consulta.
+const MAX_RUNS: usize = 200;
+
+fn invalid(message: impl Into<String>) -> ManagerError {
+    ManagerError::Invalid(message.into())
+}
+
+/// O erro diz que o alvo não existe mais: o agendamento se desliga.
+fn target_gone(error: &ManagerError) -> bool {
+    matches!(
+        error,
+        ManagerError::DocbotNotFound(_) | ManagerError::ProjectNotFound(_) | ManagerError::PresetNotFound(_)
+    )
+}
+
+/// Passou da hora marcada `due` mais que a folga e o agendamento não recupera: a vez é perdida.
+fn is_late(schedule: &Schedule, due: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    !schedule.catch_up && due + STARTUP_GRACE < now
+}
+
+/// Ligado e próxima data depois de usar (ou perder) a vez marcada em `due`: o `once` se desliga.
+fn after_due(recurrence: &Recurrence, due: DateTime<Utc>, now: DateTime<Utc>) -> (bool, Option<DateTime<Utc>>) {
+    match recurrence {
+        Recurrence::Once { .. } => (false, None),
+        recurrence => (true, schedules::following(recurrence, Some(due), now, &Local)),
+    }
+}
+
+/// `last_run`, `last_task` e `last_error` de uma execução aberta (ou recusada).
+fn record_result(schedule: &mut Schedule, at: DateTime<Utc>, result: &Result<Task>) {
+    schedule.last_run = Some(at);
+    match result {
+        Ok(task) => {
+            schedule.last_task = Some(task.id);
+            schedule.last_error = None;
+        }
+        Err(e) => schedule.last_error = Some(e.to_string()),
+    }
+}
+
+/// O `client_ref` do disparo marcado: o mesmo agendamento na mesma hora acha a mesma tarefa.
+fn fire_ref(schedule: Uuid, due: DateTime<Utc>) -> String {
+    format!("schedule:{}:{}", schedule.simple(), due.timestamp())
+}
+
+impl Manager {
+    /// Todos os agendamentos, na ordem em que nasceram.
+    pub fn schedules(&self) -> Result<Vec<Schedule>> {
+        Ok(self.inner.store.schedules()?)
+    }
+
+    pub fn schedule(&self, id: Uuid) -> Result<Schedule> {
+        self.inner.store.schedule(id)?.ok_or(ManagerError::ScheduleNotFound(id))
+    }
+
+    /// Cria (`id` vazio) ou altera um agendamento.
+    pub fn save_schedule(&self, id: Option<Uuid>, input: ScheduleInput) -> Result<Schedule> {
+        let name = input.name.trim().to_owned();
+        let chars = name.chars().count();
+        if chars == 0 || chars > MAX_NAME || name.chars().any(char::is_control) {
+            return Err(invalid(format!("o nome do agendamento precisa ter de 1 a {MAX_NAME} caracteres")));
+        }
+        let recurrence = input.recurrence.normalized().map_err(ManagerError::Invalid)?;
+        let target = self.check_schedule_target(input.target)?;
+        // Com a trava, ninguém dispara nem grava no meio: `existing` é o estado de agora.
+        let _claim = id.map(|id| self.inner.claims.lock(id));
+        let now = Utc::now();
+        let existing = id.map(|id| self.schedule(id)).transpose()?;
+        let enabled = input.enabled.or(existing.as_ref().map(|s| s.enabled)).unwrap_or(true);
+        if enabled
+            && let Recurrence::Once { at } = &recurrence
+            && *at <= now
+            && existing.as_ref().is_none_or(|s| s.recurrence != recurrence || !s.enabled)
+        {
+            return Err(invalid("a data do agendamento já passou"));
+        }
+        let apply = |schedule: &mut Schedule| {
+            let recalc = schedule.recurrence != recurrence || !schedule.enabled || schedule.next_run.is_none();
+            schedule.name = name.clone();
+            schedule.enabled = enabled;
+            schedule.recurrence = recurrence.clone();
+            if schedule.target != target {
+                schedule.last_error = None;
+            }
+            schedule.target = target.clone();
+            schedule.catch_up = input.catch_up.unwrap_or(schedule.catch_up);
+            schedule.skip_if_running = input.skip_if_running.unwrap_or(schedule.skip_if_running);
+            if !enabled {
+                schedule.next_run = None;
+            } else if recalc {
+                schedule.next_run = schedules::next_after(&schedule.recurrence, now, &Local);
+            }
+        };
+        match id {
+            Some(id) => {
+                let (saved, ()) = self.inner.store.update_schedule(id, apply)?.ok_or(ManagerError::ScheduleNotFound(id))?;
+                Ok(saved)
+            }
+            None => {
+                let mut schedule = Schedule {
+                    id: Uuid::new_v4(),
+                    name: String::new(),
+                    enabled: false,
+                    recurrence: recurrence.clone(),
+                    target: target.clone(),
+                    catch_up: false,
+                    skip_if_running: true,
+                    next_run: None,
+                    last_run: None,
+                    last_task: None,
+                    last_error: None,
+                    created_at: now,
+                    updated_at: now,
+                };
+                apply(&mut schedule);
+                self.inner.store.insert_schedule(&schedule)?;
+                Ok(schedule)
+            }
+        }
+    }
+
+    pub fn delete_schedule(&self, id: Uuid) -> Result<()> {
+        let _claim = self.inner.claims.lock(id);
+        if !self.inner.store.delete_schedule(id)? {
+            return Err(ManagerError::ScheduleNotFound(id));
+        }
+        Ok(())
+    }
+
+    /// As tarefas que o agendamento abriu (`meta` `schedule.id`), das mais recentes para as mais antigas.
+    pub fn schedule_runs(&self, id: Uuid, limit: usize) -> Result<Vec<Task>> {
+        self.schedule(id)?;
+        let meta = [("schedule.id".to_owned(), id.to_string())];
+        self.list_tasks_with_meta(limit.clamp(1, MAX_RUNS), None, &TaskFilter::default(), &meta, None)
+    }
+
+    /// Os agendamentos ligados com a hora marcada em `now` ou antes.
+    pub fn due_schedules(&self, now: DateTime<Utc>) -> Result<Vec<Schedule>> {
+        let mut due: Vec<Schedule> = self
+            .schedules()?
+            .into_iter()
+            .filter(|s| s.enabled && s.next_run.is_some_and(|at| at <= now))
+            .collect();
+        due.sort_by_key(|s| s.next_run);
+        Ok(due)
+    }
+
+    /// Dispara o agendamento se ele ainda estiver ligado e vencido em `now`: abre a execução (ou pula, com
+    /// `skip_if_running` ou atrasado sem `catch_up`) e grava o resultado e a próxima data. Erro do alvo fica em
+    /// `last_error` e não volta como erro; `None` quando nada foi aberto.
+    pub fn fire_schedule(&self, id: Uuid, now: DateTime<Utc>) -> Result<Option<Task>> {
+        let _claim = self.inner.claims.lock(id);
+        let schedule = self.schedule(id)?;
+        let Some(due) = schedule.next_run.filter(|at| schedule.enabled && *at <= now) else {
+            return Ok(None);
+        };
+        let next = after_due(&schedule.recurrence, due, now);
+        if is_late(&schedule, due, now) {
+            self.record_fire(&schedule, next, |s| s.last_error = Some(MISSED.into()))?;
+            return Ok(None);
+        }
+        if schedule.skip_if_running && self.schedule_still_running(&schedule) {
+            self.record_fire(&schedule, next, |s| s.last_error = Some(SKIPPED.into()))?;
+            return Ok(None);
+        }
+        let result = self.launch_schedule(&schedule, Some(fire_ref(id, due)));
+        let next = match &result {
+            Err(e) if target_gone(e) => (false, None),
+            _ => next,
+        };
+        self.record_fire(&schedule, next, |s| record_result(s, now, &result))?;
+        if let Err(e) = &result {
+            tracing::warn!(schedule = %id, "o agendamento não abriu a execução: {e}");
+        }
+        Ok(result.ok())
+    }
+
+    /// "Rodar agora": abre a execução já, ligado ou não, sem mexer na próxima data. O erro do alvo volta (e fica em
+    /// `last_error`).
+    pub fn run_schedule_now(&self, id: Uuid) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let schedule = self.schedule(id)?;
+        let result = self.launch_schedule(&schedule, None);
+        let next = match &result {
+            Err(e) if target_gone(e) => (false, None),
+            _ => (schedule.enabled, schedule.next_run),
+        };
+        self.record_fire(&schedule, next, |s| record_result(s, Utc::now(), &result))?;
+        result
+    }
+
+    /// Na subida do daemon: o que venceu com ele desligado segue a regra do atraso ([`is_late`]: com `catch_up` fica
+    /// vencido para a primeira volta, sem ele perde a vez com [`MISSED`]); ligado sem próxima data ganha uma. Devolve
+    /// quantos mudaram.
+    pub fn resume_schedules(&self, now: DateTime<Utc>) -> Result<usize> {
+        let mut changed = 0;
+        for listed in self.schedules()? {
+            if !listed.enabled {
+                continue;
+            }
+            match listed.next_run {
+                Some(due) if is_late(&listed, due, now) => {
+                    // O disparo relê sob a trava e, atrasado sem `catch_up`, só perde a vez.
+                    self.fire_schedule(listed.id, now)?;
+                    changed += 1;
+                }
+                Some(_) => {}
+                None => {
+                    let _claim = self.inner.claims.lock(listed.id);
+                    let Some(schedule) = self.inner.store.schedule(listed.id)? else { continue };
+                    if schedule.enabled && schedule.next_run.is_none() {
+                        let next = (true, schedules::next_after(&schedule.recurrence, now, &Local));
+                        self.record_fire(&schedule, next, |_| {})?;
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Grava o resultado de um disparo lido como `read`: `last` sempre; `next` (ligado e próxima data) só se o
+    /// agendamento não mudou desde a leitura. Quem chama segura a trava do agendamento.
+    fn record_fire(
+        &self,
+        read: &Schedule,
+        next: (bool, Option<DateTime<Utc>>),
+        last: impl FnOnce(&mut Schedule),
+    ) -> Result<()> {
+        self.inner.store.update_schedule(read.id, |s| {
+            if s.updated_at == read.updated_at {
+                (s.enabled, s.next_run) = next;
+            }
+            last(s);
+        })?;
+        Ok(())
+    }
+
+    /// A última tarefa do agendamento ainda não terminou (apagada conta como terminada).
+    fn schedule_still_running(&self, schedule: &Schedule) -> bool {
+        schedule
+            .last_task
+            .and_then(|id| self.get_task(id).ok())
+            .is_some_and(|task| !task.status.is_settled())
+    }
+
+    /// O alvo conferido: o bot, ou o projeto e o preset, existem; o pedido cabe (e não é vazio na tarefa comum).
+    fn check_schedule_target(&self, target: ScheduleTarget) -> Result<ScheduleTarget> {
+        let prompt = target.prompt().trim().to_owned();
+        if prompt.len() > MAX_PROMPT {
+            return Err(invalid(format!("o pedido do agendamento passa de {MAX_PROMPT} bytes")));
+        }
+        match target {
+            ScheduleTarget::Bot { bot_id, .. } => {
+                self.bot(bot_id)?;
+                Ok(ScheduleTarget::Bot { bot_id, prompt })
+            }
+            ScheduleTarget::Task { project_id, preset_id, .. } => {
+                if prompt.is_empty() {
+                    return Err(invalid("o pedido da tarefa agendada não pode ser vazio"));
+                }
+                if !self.projects()?.iter().any(|p| p.id == project_id) {
+                    return Err(ManagerError::ProjectNotFound(project_id));
+                }
+                if let Some(preset) = preset_id
+                    && !self.presets()?.iter().any(|p| p.id == preset)
+                {
+                    return Err(ManagerError::PresetNotFound(preset));
+                }
+                Ok(ScheduleTarget::Task { project_id, preset_id, prompt })
+            }
+        }
+    }
+
+    /// Abre a execução do agendamento: a do bot ou a tarefa comum.
+    fn launch_schedule(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<Task> {
+        match &schedule.target {
+            ScheduleTarget::Bot { bot_id, prompt } => self.bot_run(
+                *bot_id,
+                BotRunInput {
+                    prompt: prompt.clone(),
+                    project_id: None,
+                    source: RunSource::Schedule,
+                    schedule_id: Some(schedule.id),
+                    client_ref,
+                    pull: None,
+                },
+            ),
+            ScheduleTarget::Task { project_id, preset_id, prompt } => {
+                let project = self
+                    .projects()?
+                    .into_iter()
+                    .find(|p| p.id == *project_id)
+                    .ok_or(ManagerError::ProjectNotFound(*project_id))?;
+                let presets = self.presets()?;
+                let preset = match preset_id {
+                    Some(id) => Some(presets.iter().find(|p| p.id == *id).ok_or(ManagerError::PresetNotFound(*id))?),
+                    // O preset padrão do projeto, se ainda existir.
+                    None => project.defaults.preset_id.and_then(|id| presets.iter().find(|p| p.id == id)),
+                };
+                let defaults = &project.defaults;
+                let spec = TaskSpec {
+                    agent: preset.map(|p| p.agent).or(defaults.agent).unwrap_or(AgentKind::ClaudeCode),
+                    prompt: prompt.clone(),
+                    cwd: project.path.clone(),
+                    role: None,
+                    model: preset.and_then(|p| p.model.clone()),
+                    effort: preset.and_then(|p| p.effort.clone()),
+                    // Ninguém aprova nada numa execução agendada.
+                    autonomy: preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default().unattended(),
+                    isolated: preset.map(|p| p.isolated).or(defaults.isolated).unwrap_or(false),
+                    source: None,
+                    related: Vec::new(),
+                    preset_id: preset.map(|p| p.id),
+                    instructions: None,
+                    delegates_to: None,
+                    max_cost_usd: None,
+                    after: None,
+                    start_at: None,
+                    repeat_daily: false,
+                    auto_retry: 0,
+                    review_with: None,
+                    review_of: None,
+                    criteria: Vec::new(),
+                    timeout_secs: None,
+                    chat: false,
+                    chat_kind: Default::default(),
+                    code_index: false,
+                    ai_memory: false,
+                    mcp_servers: Vec::new(),
+                    plugin_tools: Vec::new(),
+                    connections: None,
+                    skills: None,
+                    account: None,
+                };
+                let meta = BTreeMap::from([
+                    ("schedule.id".to_owned(), schedule.id.to_string()),
+                    ("schedule.name".to_owned(), schedule.name.clone()),
+                ]);
+                let options = SubmitOptions { meta, client_ref, ..SubmitOptions::default() };
+                self.submit_with(spec, options).map(|(task, _)| task)
+            }
+        }
+    }
+}

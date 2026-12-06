@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import i18n from "@/lib/i18n";
-import { bytes, cost, money, percent, toolSummary } from "@/lib/format";
+import { bytes, cost, fromNow, money, percent, toolSummary } from "@/lib/format";
 
 const plain = (text: string | null) => text?.replace(/ /g, " ");
 
@@ -52,4 +52,15 @@ test("resumo da ferramenta: tira o embrulho do shell e lista os arquivos mudados
     { path: "/repo/velho.ts", kind: "delete" },
   ])).toBe("README.md, +novo.ts, −velho.ts");
   expect(toolSummary({ file_path: "/a.ts" })).toBe("/a.ts");
+});
+
+test("quanto falta conta horas e, a partir de um dia, dias de calendário", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const now = new Date(2026, 11, 6, 13, 0).getTime();
+  expect(fromNow(new Date(2026, 11, 6, 13, 20).toISOString(), now)).toBe("em 20 min.");
+  expect(fromNow(new Date(2026, 11, 7, 9, 0).toISOString(), now)).toBe("em 20 h");
+  expect(fromNow(new Date(now + 59 * 60_000 + 30_000).toISOString(), now)).toBe("em 1 h");
+  expect(fromNow(new Date(2026, 11, 8, 9, 0).toISOString(), now)).toBe("depois de amanhã");
+  expect(fromNow(new Date(2026, 11, 10, 9, 0).toISOString(), now)).toBe("em 4 dias");
+  await i18n.changeLanguage("en");
 });

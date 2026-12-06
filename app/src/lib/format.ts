@@ -121,6 +121,31 @@ export function relative(iso: string, now: number): string {
   return date.format(timestamp);
 }
 
+/** Quanto falta até um instante ("em 5 min", "em 3 h", "amanhã"); um instante passado sai como `relative`. */
+export function fromNow(iso: string, now: number): string {
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return "—";
+  const s = Math.floor((timestamp - now) / 1000);
+  if (s < 0) return relative(iso, now);
+  const { relative: format, date } = getFormatters();
+  const minutes = Math.max(1, Math.ceil(s / 60));
+  if (minutes < 60) return format.format(minutes, "minute");
+  if (s < 86400) return format.format(Math.max(1, Math.floor(s / 3600)), "hour");
+  // Em dias de calendário: daqui a 44 h pode ser "depois de amanhã".
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(timestamp) - midnight(now)) / 86_400_000);
+  if (days < 7) return format.format(days, "day");
+  return date.format(timestamp);
+}
+
+/** Data e hora sem segundos, com o mês por extenso curto ("12 de dez. de 2026 09:00"). */
+export function dateTimeShort(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium", timeStyle: "short" }).format(timestamp)
+    : "—";
+}
+
 /** O dia local de um instante ("30/09/2026"); data inválida fica vazia. */
 export function localDay(iso: string): string {
   const timestamp = Date.parse(iso);

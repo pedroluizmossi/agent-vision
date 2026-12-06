@@ -32,6 +32,7 @@ pub mod nofollow;
 pub mod orchestration;
 pub mod paths;
 pub mod process;
+pub mod schedules;
 pub mod service_assist;
 pub mod service_profiles;
 pub mod shell;

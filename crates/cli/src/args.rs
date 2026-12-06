@@ -102,6 +102,38 @@ pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str
     }
 }
 
+/// Acha um item pelo nome (sem diferenciar maiúsculas) ou por um prefixo único do id: bots (`av bot`) e
+/// agendamentos (`av schedule`). `what` nomeia o item nos erros e `list` é o comando que lista.
+pub fn find_named<'a, T>(
+    items: &'a [T],
+    query: &str,
+    key: impl Fn(&T) -> (&str, uuid::Uuid),
+    what: &str,
+    list: &str,
+) -> anyhow::Result<&'a T> {
+    let query = query.trim();
+    let lower = query.to_lowercase();
+    let by_name: Vec<&T> = items.iter().filter(|i| key(i).0.to_lowercase() == lower).collect();
+    match by_name.as_slice() {
+        [one] => return Ok(one),
+        [] => {}
+        _ => anyhow::bail!("há mais de um {what} chamado `{query}`; use o id"),
+    }
+    let prefix = lower;
+    let found: Vec<&T> = items
+        .iter()
+        .filter(|i| {
+            let id = key(i).1;
+            !prefix.is_empty() && (id.to_string().starts_with(&prefix) || id.simple().to_string().starts_with(&prefix))
+        })
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => anyhow::bail!("nenhum {what} chamado `{query}` (veja `{list}`)"),
+        _ => anyhow::bail!("`{query}` casa com mais de um {what}; use mais letras do id"),
+    }
+}
+
 /// Acha o token com escopo pelo id inteiro ou por um prefixo único dele.
 pub fn find_api_token<'a>(tokens: &'a [av_core::store::ApiToken], query: &str) -> anyhow::Result<&'a av_core::store::ApiToken> {
     let query = query.trim().to_lowercase();
@@ -301,6 +333,28 @@ mod tests {
         assert!(super::find_api_token(&tokens, "ab").is_err(), "ambíguo");
         assert!(super::find_api_token(&tokens, "ff").is_err());
         assert!(super::find_api_token(&tokens, "").is_err());
+    }
+
+    #[test]
+    fn bot_e_agendamento_pelo_nome_ou_prefixo_do_id() {
+        let items = [
+            ("Revisor", uuid::Uuid::parse_str("abcdef12-0000-0000-0000-000000000000").unwrap()),
+            ("Relatório", uuid::Uuid::parse_str("abd00000-0000-0000-0000-000000000000").unwrap()),
+            ("abd", uuid::Uuid::parse_str("12000000-0000-0000-0000-000000000000").unwrap()),
+        ];
+        let find = |query: &str| super::find_named(&items, query, |i| (i.0, i.1), "bot", "av bot ls").map(|i| i.0);
+        assert_eq!(find("revisor").unwrap(), "Revisor");
+        assert_eq!(find(" RELATÓRIO ").unwrap(), "Relatório");
+        assert_eq!(find("abcd").unwrap(), "Revisor");
+        // O nome ganha do prefixo do id.
+        assert_eq!(find("abd").unwrap(), "abd");
+        let err = find("ab").unwrap_err().to_string();
+        assert!(err.contains("mais de um bot"), "{err}");
+        let err = find("ff").unwrap_err().to_string();
+        assert!(err.contains("nenhum bot chamado `ff`") && err.contains("av bot ls"), "{err}");
+        assert!(find("").is_err());
+        let twins = [("Igual", uuid::Uuid::from_u128(1)), ("igual", uuid::Uuid::from_u128(2))];
+        assert!(super::find_named(&twins, "igual", |i| (i.0, i.1), "bot", "av bot ls").unwrap_err().to_string().contains("use o id"));
     }
 
     #[test]

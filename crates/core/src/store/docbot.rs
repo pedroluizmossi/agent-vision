@@ -1,7 +1,14 @@
-//! Persistência do bot de documentação: bots, pedidos, análises, lacunas e histórico (regras em
-//! `crate::docbot`). Cada registro é o JSON inteiro em `data` (ADR 0002), com colunas só para o que precisa de
-//! índice ou unicidade:
+//! Persistência dos bots: bots, vínculos, pedidos, análises, lacunas, histórico e os PRs que os gatilhos já viram
+//! (regras em `crate::docbot`). Cada registro é o JSON inteiro em `data` (ADR 0002), com colunas só para o que
+//! precisa de índice ou unicidade:
 //!
+//! - `links` guarda os vínculos, reaproveitados por vários bots. O bot grava só `link_ids`; `links` é resolvido
+//!   na leitura ([`bot`], [`bots`]) e nunca vai para o JSON do bot.
+//! - **Migração na abertura** ([`init`]): bot gravado com `links` embutidos e sem `link_ids` tem cada vínculo
+//!   inserido em `links` com o mesmo `id` (lacunas e pedidos que guardam o id continuam valendo); bot `docs` sem o
+//!   campo `triggers` ganha `pull_opened` e `pull_updated` com `docs_review`, **desligados**.
+//! - `bot_seen` é o que os gatilhos de PR já viram, por `(bot, gatilho, repositório, número)`: o head SHA e o
+//!   estado. A linha de número 0 marca que o gatilho já fez a primeira volta naquele repositório.
 //! - `bot_requests` é único por `(bot_id, home, number)`: o mesmo PR nunca vira dois pedidos do mesmo bot.
 //! - `bot_analyses.client_ref` (`"{pedido}@{head_sha}#{geração}"`) é único: a mesma análise não nasce duas vezes.
 //! - `bot_gaps.state` acompanha o `state` do JSON a cada gravação, para listar as pendências sem ler tudo.
@@ -15,12 +22,23 @@ use uuid::Uuid;
 
 use super::Store;
 use crate::ManagerError;
-use crate::docbot::{Analysis, AnalysisStatus, Bot, BotEvent, BotEventKind, DocRequest, Gap, GapState};
+use crate::docbot::{
+    Analysis, AnalysisStatus, Bot, BotEvent, BotEventKind, BotKind, BotLink, BotTrigger, DocRequest, Gap, GapState,
+    TriggerAction, TriggerEvent,
+};
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS bots (
             id TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS links (
+            id TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS bot_seen (
+            bot_id TEXT NOT NULL, trigger_id TEXT NOT NULL, home TEXT NOT NULL, number INTEGER NOT NULL,
+            head_sha TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
+            PRIMARY KEY(bot_id, trigger_id, home, number)
          );
          CREATE TABLE IF NOT EXISTS bot_requests (
             id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, home TEXT NOT NULL, number INTEGER NOT NULL,
@@ -43,6 +61,47 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS bot_events_bot ON bot_events(bot_id, request_id);",
     )?;
+    migrate_bots(conn)
+}
+
+/// Os bots gravados antes dos vínculos próprios e dos gatilhos (ver o `//!`). Idempotente: o bot migrado não tem
+/// mais `links` no JSON e tem `triggers`.
+fn migrate_bots(conn: &Connection) -> anyhow::Result<()> {
+    let stored: Vec<(String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, data FROM bots
+             WHERE json_array_length(data, '$.links') > 0 OR json_type(data, '$.triggers') IS NULL",
+        )?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?
+    };
+    for (id, data) in stored {
+        let raw: serde_json::Value = serde_json::from_str(&data)?;
+        let mut bot: Bot = serde_json::from_value(raw.clone())?;
+        if raw.get("triggers").is_none() && bot.kind == BotKind::Docs {
+            bot.triggers = [TriggerEvent::PullOpened, TriggerEvent::PullUpdated]
+                .into_iter()
+                .map(|event| BotTrigger {
+                    id: Uuid::new_v4(),
+                    event,
+                    enabled: false,
+                    action: TriggerAction::DocsReview,
+                    prompt: String::new(),
+                })
+                .collect();
+        }
+        for link in std::mem::take(&mut bot.links) {
+            // O mesmo id: lacunas e pedidos guardam o id do vínculo.
+            conn.execute(
+                "INSERT INTO links(id, data) VALUES (?1, ?2) ON CONFLICT(id) DO NOTHING",
+                params![link.id.to_string(), serde_json::to_string(&link)?],
+            )?;
+            if !bot.link_ids.contains(&link.id) {
+                bot.link_ids.push(link.id);
+            }
+        }
+        tracing::info!(bot = %id, "bot migrado para os vínculos próprios e os gatilhos");
+        save_bot(conn, &bot)?;
+    }
     Ok(())
 }
 
@@ -68,23 +127,132 @@ fn one<T: serde::de::DeserializeOwned>(conn: &Connection, sql: &str, args: impl 
 
 // --- bots ---
 
+/// Os bots, com os vínculos resolvidos.
 pub(crate) fn bots(conn: &Connection) -> anyhow::Result<Vec<Bot>> {
-    rows(conn, "SELECT data FROM bots ORDER BY rowid", [])
+    let mut bots: Vec<Bot> = rows(conn, "SELECT data FROM bots ORDER BY rowid", [])?;
+    for bot in &mut bots {
+        resolve_links(conn, bot)?;
+    }
+    Ok(bots)
 }
 
 pub(crate) fn bot(conn: &Connection, id: Uuid) -> anyhow::Result<Option<Bot>> {
-    one(conn, "SELECT data FROM bots WHERE id = ?1", [id.to_string()])
+    let Some(mut bot) = one::<Bot>(conn, "SELECT data FROM bots WHERE id = ?1", [id.to_string()])? else { return Ok(None) };
+    resolve_links(conn, &mut bot)?;
+    Ok(Some(bot))
 }
 
+/// `links` a partir de `link_ids`, na ordem do bot. Um id que não está mais na tabela fica de fora.
+fn resolve_links(conn: &Connection, bot: &mut Bot) -> anyhow::Result<()> {
+    bot.links = Vec::with_capacity(bot.link_ids.len());
+    for id in &bot.link_ids {
+        if let Some(link) = link(conn, *id)? {
+            bot.links.push(link);
+        }
+    }
+    Ok(())
+}
+
+/// Grava o bot sem `links` (só os ids).
 pub(crate) fn save_bot(conn: &Connection, bot: &Bot) -> anyhow::Result<()> {
+    let stored = Bot { links: Vec::new(), ..bot.clone() };
     conn.execute(
         "INSERT INTO bots(id, data) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-        params![bot.id.to_string(), serde_json::to_string(bot)?],
+        params![bot.id.to_string(), serde_json::to_string(&stored)?],
     )?;
     Ok(())
 }
 
-/// Apaga o bot e tudo o que é dele: pedidos, análises, lacunas e histórico. Devolve se existia.
+// --- vínculos ---
+
+pub(crate) fn links(conn: &Connection) -> anyhow::Result<Vec<BotLink>> {
+    rows(conn, "SELECT data FROM links ORDER BY rowid", [])
+}
+
+pub(crate) fn link(conn: &Connection, id: Uuid) -> anyhow::Result<Option<BotLink>> {
+    one(conn, "SELECT data FROM links WHERE id = ?1", [id.to_string()])
+}
+
+pub(crate) fn save_link(conn: &Connection, link: &BotLink) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO links(id, data) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
+        params![link.id.to_string(), serde_json::to_string(link)?],
+    )?;
+    Ok(())
+}
+
+/// Devolve se existia. Quem chama confere antes se algum bot usa o vínculo.
+pub(crate) fn delete_link(conn: &Connection, id: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.execute("DELETE FROM links WHERE id = ?1", [id.to_string()])? > 0)
+}
+
+// --- o que os gatilhos já viram ---
+
+/// Um PR lembrado por um gatilho (`bot_seen`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SeenRow {
+    pub number: u32,
+    pub head_sha: String,
+    /// `open` ou `merged`.
+    pub state: String,
+}
+
+/// As linhas de um gatilho num repositório; a de número 0 é a marca da primeira volta.
+pub(crate) fn seen(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str) -> anyhow::Result<Vec<SeenRow>> {
+    let mut stmt =
+        conn.prepare("SELECT number, head_sha, state FROM bot_seen WHERE bot_id = ?1 AND trigger_id = ?2 AND home = ?3")?;
+    let rows = stmt.query_map(params![bot.to_string(), trigger.to_string(), home], |r| {
+        Ok(SeenRow { number: r.get(0)?, head_sha: r.get(1)?, state: r.get(2)? })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn remember(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str, row: &SeenRow) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO bot_seen(bot_id, trigger_id, home, number, head_sha, state, at) VALUES (?1,?2,?3,?4,?5,?6,?7)
+         ON CONFLICT(bot_id, trigger_id, home, number) DO UPDATE SET
+            head_sha = excluded.head_sha, state = excluded.state, at = excluded.at",
+        params![
+            bot.to_string(),
+            trigger.to_string(),
+            home,
+            row.number,
+            row.head_sha,
+            row.state,
+            chrono::Utc::now().to_rfc3339()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Esquece o que os gatilhos do bot viram, menos os de `keep` (os ligados) e, com `homes`, só nesses repositórios:
+/// ligar de novo, ou devolver o vínculo de um repositório, recomeça pela primeira volta.
+pub(crate) fn forget_seen(conn: &Connection, bot: Uuid, keep: &[Uuid], homes: Option<&[String]>) -> anyhow::Result<()> {
+    let mut sql = "DELETE FROM bot_seen WHERE bot_id = ?".to_owned();
+    let mut args = vec![bot.to_string()];
+    let mut keeps = Vec::new();
+    if !keep.is_empty() {
+        keeps.push(format!("trigger_id IN ({})", vec!["?"; keep.len()].join(",")));
+        args.extend(keep.iter().map(Uuid::to_string));
+    }
+    if let Some(homes) = homes {
+        if homes.is_empty() {
+            keeps.clear();
+            args.truncate(1);
+        } else {
+            keeps.push(format!("home IN ({})", vec!["?"; homes.len()].join(",")));
+            args.extend(homes.iter().cloned());
+        }
+    }
+    if !keep.is_empty() && !keeps.is_empty() {
+        sql.push_str(&format!(" AND NOT ({})", keeps.join(" AND ")));
+    }
+    conn.execute(&sql, rusqlite::params_from_iter(args))?;
+    Ok(())
+}
+
+/// Apaga o bot e tudo o que é dele: pedidos, análises, lacunas, histórico e o que os gatilhos viram (os vínculos
+/// ficam: são cadastro próprio). Devolve se existia.
 pub(crate) fn delete_bot(tx: &Transaction<'_>, id: Uuid) -> anyhow::Result<bool> {
     let id = id.to_string();
     tx.execute(
@@ -94,6 +262,7 @@ pub(crate) fn delete_bot(tx: &Transaction<'_>, id: Uuid) -> anyhow::Result<bool>
     tx.execute("DELETE FROM bot_gaps WHERE bot_id = ?1", [&id])?;
     tx.execute("DELETE FROM bot_events WHERE bot_id = ?1", [&id])?;
     tx.execute("DELETE FROM bot_requests WHERE bot_id = ?1", [&id])?;
+    tx.execute("DELETE FROM bot_seen WHERE bot_id = ?1", [&id])?;
     Ok(tx.execute("DELETE FROM bots WHERE id = ?1", [&id])? > 0)
 }
 

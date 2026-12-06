@@ -310,7 +310,7 @@ pub async fn release_containing(gh: &Path, owner: &str, repo: &str, sha: &str) -
 
 /// Roda o `gh` e devolve `(stdout até cap, passou do teto)`. Passou do teto: o processo é encerrado com a
 /// árvore. Saída diferente de zero: erro com o stderr.
-async fn run_gh(gh: &Path, args: &[&str], cap: usize) -> anyhow::Result<(Vec<u8>, bool)> {
+pub(super) async fn run_gh(gh: &Path, args: &[&str], cap: usize) -> anyhow::Result<(Vec<u8>, bool)> {
     run_gh_input(gh, args, None, cap).await
 }
 

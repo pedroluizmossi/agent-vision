@@ -5,7 +5,6 @@ import type {
   Analysis,
   Bot,
   BotEventKind,
-  BotInput,
   BotLink,
   BotLinkInput,
   Citation,
@@ -51,45 +50,37 @@ export const formatGlobs = (globs: readonly string[]) => globs.join("\n");
 
 export type LinkField = "read" | "surface";
 
-export type BotProblem =
-  | { kind: "name" }
-  | { kind: "nameTaken" }
-  | { kind: "tooManyLinks" }
-  | { kind: "linkProjects"; link: number }
-  | { kind: "linkRepeated"; link: number }
-  | { kind: "linkCeiling"; link: number }
-  | { kind: "tooManyGlobs"; link: number; field: LinkField }
-  | { kind: "glob"; link: number; field: LinkField; pattern: string; error: GlobError };
+export type LinkProblem =
+  | { kind: "linkProjects" }
+  | { kind: "linkCeiling" }
+  | { kind: "tooManyGlobs"; field: LinkField }
+  | { kind: "glob"; field: LinkField; pattern: string; error: GlobError };
 
-/** O que impede salvar, na ordem da tela. `others`: os nomes dos outros bots. */
-export function botProblems(input: BotInput, others: readonly string[]): BotProblem[] {
-  const problems: BotProblem[] = [];
-  const name = input.name.trim();
-  if (name === "" || [...name].length > MAX_BOT_NAME) problems.push({ kind: "name" });
-  else if (others.some((other) => other.trim().toLowerCase() === name.toLowerCase())) problems.push({ kind: "nameTaken" });
-  if (input.links.length > MAX_LINKS) problems.push({ kind: "tooManyLinks" });
-  const pairs = new Set<string>();
-  input.links.forEach((link, index) => {
-    if (!link.from_project || !link.to_project) problems.push({ kind: "linkProjects", link: index });
-    else {
-      const pair = `${link.from_project}>${link.to_project}`;
-      if (pairs.has(pair)) problems.push({ kind: "linkRepeated", link: index });
-      pairs.add(pair);
+/** O que impede salvar um vínculo, na ordem do editor. */
+export function linkProblems(link: BotLinkInput): LinkProblem[] {
+  const problems: LinkProblem[] = [];
+  if (!link.from_project || !link.to_project) problems.push({ kind: "linkProjects" });
+  if (link.ceiling === "full") problems.push({ kind: "linkCeiling" });
+  for (const field of ["read", "surface"] as const) {
+    if (link[field].length > MAX_GLOBS) problems.push({ kind: "tooManyGlobs", field });
+    for (const pattern of link[field]) {
+      const error = validateGlob(pattern);
+      if (error) problems.push({ kind: "glob", field, pattern, error });
     }
-    if (link.ceiling === "full") problems.push({ kind: "linkCeiling", link: index });
-    for (const field of ["read", "surface"] as const) {
-      if (link[field].length > MAX_GLOBS) problems.push({ kind: "tooManyGlobs", link: index, field });
-      for (const pattern of link[field]) {
-        const error = validateGlob(pattern);
-        if (error) problems.push({ kind: "glob", link: index, field, pattern, error });
-      }
-    }
-  });
+  }
   return problems;
+}
+
+/** Nome do bot vazio, longo demais ou repetido (sem diferenciar maiúsculas). `others`: os nomes dos outros bots. */
+export function botNameProblem(name: string, others: readonly string[]): "name" | "nameTaken" | null {
+  const trimmed = name.trim();
+  if (trimmed === "" || [...trimmed].length > MAX_BOT_NAME) return "name";
+  return others.some((other) => other.trim().toLowerCase() === trimmed.toLowerCase()) ? "nameTaken" : null;
 }
 
 export function emptyLink(): BotLinkInput {
   return {
+    name: "",
     from_project: "",
     to_project: "",
     role: "",
@@ -103,18 +94,8 @@ export function emptyLink(): BotLinkInput {
 }
 
 export function linkInputOf(link: BotLink): BotLinkInput {
-  const { id, from_project, to_project, role, read, surface, edit, ceiling, publish, instructions } = link;
-  return { id, from_project, to_project, role, read, surface, edit, ceiling, publish, instructions };
-}
-
-export function botInputOf(bot: Bot | null): BotInput {
-  return {
-    name: bot?.name ?? "",
-    analyst_preset_id: bot?.analyst_preset_id ?? undefined,
-    editor_preset_id: bot?.editor_preset_id ?? undefined,
-    paused: bot?.paused ?? false,
-    links: bot?.links.map(linkInputOf) ?? [],
-  };
+  const { id, name, from_project, to_project, role, read, surface, edit, ceiling, publish, instructions } = link;
+  return { id, name: name ?? "", from_project, to_project, role, read, surface, edit, ceiling, publish, instructions };
 }
 
 export const shortSha = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "");
@@ -240,6 +221,8 @@ export const EVENT_KINDS = Object.keys({
   released: true,
   edit_prepared: true,
   published: true,
+  trigger_fired: true,
+  trigger_failed: true,
 } satisfies Record<BotEventKind, true>) as BotEventKind[];
 
 /**

@@ -91,6 +91,15 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   commit fixado (`evidence.rs`), e o parecer só vale conferido (`report::verify`: citação que não está no blob
   cai). Transições de pedido e lacuna são funções puras em `state.rs`; pedido e lacuna gravam com `version`. A
   edição no destino é um item planejado de lá, nunca `delegate`, e publicar é sempre clique do usuário.
+- `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, por
+  `submit`, com `meta` `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. Vínculos são
+  cadastro próprio (tabela `links`), o bot guarda só os ids, e vínculo em uso não se apaga (`link_in_use`).
+  Eventos de PR nunca disparam pelo passado: a primeira volta só registra o que já estava aberto.
+- `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
+  O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
+  `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
+- `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
+  em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
@@ -196,6 +205,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `docbot.rs` + `routes/docbot.rs` (ADR 0033): o job `docbot_analysis` (o analista só leitura pelo `agent_cli`,
   na pasta do pacote; toda análise aberta termina gravada) e a vigia `AV_DOCBOT_WATCH_SECS`. Rotas só do token
   mestre; publicar fora da política do vínculo sem `confirm` é `409` `publish_warn`.
+- `scheduler.rs` + `routes/schedules.rs` (ADR 0034): o relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`);
+  as regras ficam no core. `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
 - `service_assist.rs` (+ `av_core::service_assist`, pedido e conferência): o "Configurar com IA" do diálogo de
   serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**.
   `agent_cli.rs` roda essa pergunta única (também a do diário).

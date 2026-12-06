@@ -30,6 +30,7 @@ const projects: Project[] = [
 
 const linkDocs: BotLink = {
   id: "l1",
+  name: "",
   from_project: "p-api",
   to_project: "p-docs",
   role: "portal",
@@ -46,9 +47,16 @@ const bot: Bot = {
   id: "b1",
   name: "Documentação",
   kind: "docs",
+  description: "",
+  avatar: null,
+  preset_id: null,
+  instructions: "",
+  home_project: null,
+  triggers: [],
   analyst_preset_id: null,
   editor_preset_id: null,
   paused: false,
+  link_ids: ["l1", "l2"],
   links: [linkDocs, linkSdk],
   created_at: now,
   updated_at: now,
@@ -160,6 +168,9 @@ function setupDaemon() {
   vi.spyOn(api, "botRequests").mockResolvedValue([request]);
   vi.spyOn(api, "botRequest").mockResolvedValue(detail);
   vi.spyOn(api, "botPending").mockResolvedValue([{ request, gaps: [gap] }]);
+  vi.spyOn(api, "botRuns").mockResolvedValue([]);
+  vi.spyOn(api, "schedules").mockResolvedValue([]);
+  vi.spyOn(api, "links").mockResolvedValue([]);
   vi.spyOn(api, "botEvents").mockResolvedValue([
     { id: 1, bot_id: "b1", request_id: "r1", gap_id: null, at: now, kind: "analysis_done", text: "precisa atualizar (1 lugar)" },
   ]);
@@ -184,65 +195,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("Configurações → Bots: cria um bot com vínculo e confere o padrão antes de salvar", async () => {
+test("Configurações → Bots leva às telas de bots, vínculos e agendamentos", async () => {
   setupDaemon();
-  vi.spyOn(api, "bots").mockResolvedValue([]);
-  const create = vi.spyOn(api, "createBot").mockImplementation(async (input) => ({
-    ...bot,
-    name: input.name,
-    links: input.links.map((l, i) => ({ ...l, id: `novo-${i}` })),
-  }));
-  renderApp();
+  const router = renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const settings = await screen.findByRole("dialog", { name: "Configurações" });
   fireEvent.click(within(settings).getByRole("tab", { name: "Bots" }));
-  expect(await within(settings).findByText(/Nenhum bot ainda/)).toBeTruthy();
-
-  fireEvent.click(within(settings).getByRole("button", { name: "Novo bot" }));
-  const form = await screen.findByRole("dialog", { name: "Novo bot" });
-  fireEvent.input(within(form).getByRole("textbox", { name: "Nome" }), { target: { value: "Docs" } });
-  fireEvent.click(within(form).getByRole("button", { name: "Adicionar vínculo" }));
-  const link = within(await within(form).findByRole("group", { name: "Vínculo 1" }));
-  // Espera os projetos chegarem antes de escolher.
-  await waitFor(() => expect(api.projects).toHaveBeenCalled());
-  const chosen = await agent.act({
-    steps: [
-      { ref: "Vínculo 1 > Projeto de origem", action: "setValue", args: ["api"] },
-      { ref: "Vínculo 1 > Projeto de destino", action: "setValue", args: ["docs"] },
-    ],
-  });
-  expect(chosen.ok, chosen.error?.message).toBe(true);
-  fireEvent.input(link.getByRole("textbox", { name: "Papel" }), { target: { value: "portal" } });
-
-  // O padrão inválido aparece enquanto digita, com a regra do daemon.
-  const read = link.getByRole("textbox", { name: "O que o analista lê no destino" });
-  fireEvent.input(read, { target: { value: "content/**/*.md\n/abs/**" } });
-  expect(link.getByText("O padrão é relativo à raiz do repositório, com /: /abs/**")).toBeTruthy();
-  fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
-  expect(create).not.toHaveBeenCalled();
-
-  fireEvent.input(read, { target: { value: "content/**/*.md\n\ncontent/**/*.mdx" } });
-  expect(link.queryByText(/relativo à raiz/)).toBeNull();
-  fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
-  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-  expect(create.mock.calls[0]![0]).toEqual({
-    name: "Docs",
-    analyst_preset_id: undefined,
-    editor_preset_id: undefined,
-    paused: false,
-    links: [{
-      from_project: "p-api",
-      to_project: "p-docs",
-      role: "portal",
-      read: ["content/**/*.md", "content/**/*.mdx"],
-      surface: [],
-      edit: "propose",
-      ceiling: "edit",
-      publish: "on_source_release",
-      instructions: "",
-    }],
-  });
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo bot" })).toBeNull());
+  expect(await within(settings).findByText("1 bot cadastrado.")).toBeTruthy();
+  fireEvent.click(within(settings).getByRole("button", { name: "Vínculos" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/links"));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
 });
 
 test("analisar PR pela paleta abre o parecer com a lacuna e o destino não consultado", async () => {
