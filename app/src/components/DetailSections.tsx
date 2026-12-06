@@ -1,11 +1,13 @@
 // As seções que os painéis de detalhes do chat, da tarefa e da sessão local têm em comum: o git da pasta, o
 // contexto usado e os arquivos que a conversa mudou. Cada painel junta as dele em volta destas.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
+import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import type { GitInfo, Project, Task, TaskWorktree } from "@/api";
-import { useProjectGit, useProjects } from "@/lib/daemon";
+import { useProjectChanges, useProjectGit, useProjects } from "@/lib/daemon";
 import { basename, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { conversationChanges } from "@/lib/work-summary";
@@ -21,11 +23,12 @@ export function useFolderGit(cwd: string | null, worktree: TaskWorktree | null =
   return { project, git };
 }
 
-export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; git: GitInfo | null }) {
+export function BranchMeta({ worktree, git, copyable }: { worktree: TaskWorktree | null; git: GitInfo | null; copyable?: boolean }) {
   const { t } = useTranslation();
-  if (worktree) return <Meta label={t("chat.branch")} value={t(`task.worktree.${worktree.state}`, { branch: worktree.branch })} mono wide />;
-  if (!git?.branch) return null;
-  return <Meta label={t("chat.branch")} value={git.branch} mono wide />;
+  const branch = worktree?.branch ?? git?.branch;
+  if (!branch) return null;
+  const value = worktree ? t(`task.worktree.${worktree.state}`, { branch }) : branch;
+  return <Meta label={t("chat.branch")} value={value} mono wide copy={copyable ? { text: branch, label: t("chat.copyBranch") } : undefined} />;
 }
 
 export function ContextMeter({ context }: { context: Task["context"] }) {
@@ -49,12 +52,17 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
 }
 
 /** Os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas, e o estado do git da pasta. */
-export function ChangesSection({ messages, git }: { messages: ReadonlyArray<UIMessage>; git: GitInfo | null }) {
+export function ChangesSection({ messages, git, projectId }: { messages: ReadonlyArray<UIMessage>; git: GitInfo | null; projectId?: string }) {
   const { t } = useTranslation();
   const changes = useMemo(() => conversationChanges(messages), [messages]);
   const added = changes.reduce((sum, c) => sum + (c.added ?? 0), 0);
   const removed = changes.reduce((sum, c) => sum + (c.removed ?? 0), 0);
-  const pending = git ? git.staged + git.unstaged + git.untracked : 0;
+  const pending = git ? git.staged + git.unstaged + git.untracked + git.conflicted : 0;
+  const gitSummary = git && [
+    pending === 0 ? t("chat.gitClean") : !projectId && t("chat.gitPending", { count: pending }),
+    git.ahead > 0 && t("chat.gitAhead", { count: git.ahead }),
+    git.behind > 0 && t("chat.gitBehind", { count: git.behind }),
+  ].filter(Boolean).join(" · ");
 
   return (
     <section aria-label={t("chat.changes")} className="flex flex-col gap-2">
@@ -84,13 +92,39 @@ export function ChangesSection({ messages, git }: { messages: ReadonlyArray<UIMe
           <p className="text-muted-fg text-xs">{t("transcript.changedFilesHint")}</p>
         </>
       )}
-      {git && (
-        <p className="text-muted-fg text-xs">
-          {pending > 0 ? t("chat.gitPending", { count: pending }) : t("chat.gitClean")}
-          {git.ahead > 0 && <> · {t("chat.gitAhead", { count: git.ahead })}</>}
-          {git.behind > 0 && <> · {t("chat.gitBehind", { count: git.behind })}</>}
-        </p>
-      )}
+      {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
+      {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
     </section>
+  );
+}
+
+function PendingChanges({ projectId, pending }: { projectId: string; pending: number }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const changes = useProjectChanges(projectId, open);
+  const review = changes.data;
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="group hover:bg-muted flex h-auto min-h-7 w-full gap-1.5 border-0 bg-transparent px-1.5 py-1 text-start text-xs shadow-none [&_svg]:size-3.5 [&_svg]:shrink-0">
+        <FileDiffIcon aria-hidden />
+        <span className="min-w-0 flex-1">{t("chat.gitPending", { count: pending })}</span>
+        <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="border-line mt-1 ms-2 border-s ps-2">
+        {changes.isPending && <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>}
+        {changes.isError && <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>}
+        {review === null && <p className="text-muted-fg text-xs">{t("projectFiles.noGit")}</p>}
+        {review && review.files.length === 0 && <p className="text-muted-fg text-xs">{t("projectFiles.none")}</p>}
+        {!!review?.files.length && (
+          <ul aria-label={t("chat.gitChangedList")} className="flex flex-col gap-1">
+            {review.files.map((file) => (
+              <li key={file.path} className="wrap-anywhere font-mono text-xs">{file.path}</li>
+            ))}
+          </ul>
+        )}
+        {!!review?.omitted && <p className="text-muted-fg text-xs">{t("review.omitted", { count: review.omitted })}</p>}
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }

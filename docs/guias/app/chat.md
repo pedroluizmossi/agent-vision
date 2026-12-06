@@ -23,12 +23,14 @@ que serve a quem conversa. As mesmas seções estão nos detalhes da [tarefa](ta
 [sessão local](sessoes.md#detalhes-da-sessão):
 
 - **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta), a conta do Claude Code
-  quando não é a principal, o modelo e o que respondeu de fato.
+  quando não é a principal, o modelo e o que respondeu de fato. Nos detalhes da conversa, os botões ao lado do
+  diretório e do branch copiam esses valores.
 - **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
   quando ela delega) e os tokens.
 - **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
-  commit e commits para enviar ou trazer.
+  commit e commits para enviar ou trazer. Nos detalhes da conversa, selecione a contagem de mudanças fora de
+  commit para expandir a lista de arquivos do projeto.
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
   a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. Sem serviço cadastrado, o botão

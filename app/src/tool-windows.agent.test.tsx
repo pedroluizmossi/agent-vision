@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { createAppRouter } from "@/router";
@@ -13,6 +14,7 @@ vi.mock("@/components/TerminalView", () => ({
 }));
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+const agent = createAgent();
 
 beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -103,8 +105,15 @@ test("atalhos das janelas: Alt+número alterna, Shift+Esc esconde a do foco e Ct
 test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha só flutuando", async () => {
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
-  fireEvent.click(stripe("Direita").getByRole("button", { name: "Perguntar ao assistente" }));
+  const help = stripe("Direita").getByRole("button", { name: "Perguntar ao assistente" });
+  expect(help.getAttribute("aria-pressed")).toBe("false");
+  act(() => help.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toMatch(/Perguntar ao assistente.*Alt\+3/);
+
+  const opened = await agent.act({ steps: [{ ref: "Perguntar ao assistente", action: "press" }] });
+  expect(opened.ok, opened.error?.message).toBe(true);
   const floating = await screen.findByRole("region", { name: "Ajuda" });
+  expect(help.getAttribute("aria-pressed")).toBe("true");
   expect(floating.style.width).toBe("416px");
 
   await menu("Ajuda");
@@ -122,4 +131,5 @@ test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha s
   const again = await screen.findByRole("region", { name: "Ajuda" });
   fireEvent.keyDown(within(again).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("region", { name: "Ajuda" })).toBeNull());
+  expect(help.getAttribute("aria-pressed")).toBe("false");
 });

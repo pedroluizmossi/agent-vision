@@ -49,8 +49,8 @@ export function ChatDetails({ task, messages, onClose }: { task: Task; messages:
         <section aria-label={t("chat.env")} className="flex flex-col gap-2">
           <h3 className={HEADING}>{t("chat.env")}</h3>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-            <Meta label={t("task.directory")} value={task.cwd} mono wide />
-            <BranchMeta worktree={worktree} git={git} />
+            <Meta label={t("task.directory")} value={task.cwd} mono wide copy={{ text: task.cwd, label: t("chat.copyDirectory") }} />
+            <BranchMeta worktree={worktree} git={git} copyable />
             {task.account && <Meta label={t("chat.account")} value={task.account} wide />}
             <Meta
               label={t("task.model")}
@@ -78,7 +78,7 @@ export function ChatDetails({ task, messages, onClose }: { task: Task; messages:
           </dl>
         </section>
 
-        <ChangesSection messages={messages} git={git} />
+        <ChangesSection messages={messages} git={git} projectId={project?.id} />
 
         {project && <ChatServers projectId={project.id} taskId={task.id} />}
         <ChatBackground task={task} />
