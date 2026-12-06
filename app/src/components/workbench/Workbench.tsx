@@ -9,6 +9,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/lib/cx";
 import { useTaskCounts } from "@/lib/daemon";
 import { layoutStorage } from "@/lib/layout";
+import { isUp, useServices } from "@/lib/services";
 import { unseenCount, useWorkWatch } from "@/lib/work-watch";
 import {
   TOOL_WINDOWS,
@@ -97,23 +98,28 @@ function Frame({ id, floating = false, maximized = false, children }: {
   );
 }
 
-/** Quantas tarefas esperam uma decisão, no botão da Revisão; quantos itens mudaram, no dos Work items; 0 nos outros. */
-function usePending(id: string) {
+function useBadgeCount(id: string) {
   const counts = useTaskCounts().data;
   const watch = useWorkWatch(id === "workItems").data;
+  const services = useServices(id === "services").data;
+  if (id === "services") return services?.filter((service) => isUp(service.status)).length ?? 0;
   if (id === "workItems") return unseenCount(watch);
   return id === "review" ? (counts?.review ?? 0) + (counts?.blocked ?? 0) : 0;
 }
 
-const PENDING_LABEL: Record<string, string> = { review: "reviewQueue.pending", workItems: "workWatch.freshCount" };
+const BADGE_LABEL: Record<string, string> = {
+  review: "reviewQueue.pending",
+  services: "live.services",
+  workItems: "workWatch.freshCount",
+};
 
 function StripeButton({ id, layout, anchor }: { id: string; layout: Layout; anchor: Anchor }) {
   const { t } = useTranslation();
   const ui = TOOL_WINDOW_UI[id];
   const keys = useActionKeysLabel(ui?.action ?? "");
-  const pending = usePending(id);
+  const count = useBadgeCount(id);
   if (!ui) return null;
-  const label = pending > 0 ? `${t(ui.label)}: ${t(PENDING_LABEL[id] ?? "reviewQueue.pending", { count: pending })}` : t(ui.label);
+  const label = count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
   const visible = isVisible(layout, id);
   return (
     <Tooltip delay={300}>
@@ -134,9 +140,9 @@ function StripeButton({ id, layout, anchor }: { id: string; layout: Layout; anch
         }
       >
         <ui.icon aria-hidden className="size-[18px]" />
-        {pending > 0 && (
+        {count > 0 && (
           <span aria-hidden className="bg-primary text-primary-fg rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums">
-            {pending > 99 ? "99+" : pending}
+            {count > 99 ? "99+" : count}
           </span>
         )}
       </TooltipTrigger>

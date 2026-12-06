@@ -119,6 +119,7 @@ ferramentas** ficam em volta da tela atual:
 - Cada janela fica numa posição (esquerda, direita ou embaixo), com um botão nas faixas das bordas da
   tela. Clicar no botão abre e fecha. O botão da janela aberta ganha uma borda na cor de destaque.
   Passe o mouse ou navegue até um botão com o teclado para ver o nome da ferramenta e seu atalho.
+  O botão de **Serviços** mostra quantos serviços estão rodando em todos os projetos.
 - Arrastar o botão para outra faixa, ou **Mover para** no menu ⋮ da janela, muda a posição.
 - Uma janela por posição aparece de cada vez, e a largura (ou altura) de cada uma fica salva.
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por

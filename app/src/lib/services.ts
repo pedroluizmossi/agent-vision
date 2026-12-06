@@ -31,8 +31,8 @@ export const servicesQuery = queryOptions({
   staleTime: 5_000,
 });
 
-export function useServices() {
-  return useQuery(servicesQuery);
+export function useServices(enabled = true) {
+  return useQuery({ ...servicesQuery, enabled });
 }
 
 /** Intervalo entre pedidos de `GET /usage` enquanto alguém mostra o consumo. */
