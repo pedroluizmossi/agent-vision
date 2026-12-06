@@ -30,7 +30,8 @@ que serve a quem conversa. As mesmas seções estão nos detalhes da [tarefa](ta
   Passe o mouse sobre o valor para ver a contagem exata.
 - **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
-  commit e commits para enviar ou trazer. Nos detalhes da conversa, selecione a contagem de mudanças fora de
+  commit e commits para enviar ou trazer. A seção começa recolhida com o total de arquivos no título.
+  Nos detalhes da conversa, selecione a contagem de mudanças fora de
   commit para expandir a lista de arquivos do projeto.
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que

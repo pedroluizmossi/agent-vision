@@ -427,7 +427,10 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   expect(await within(details).findByText("main")).toBeTruthy();
   expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
   expect(within(details).getByTitle("50.000 de 200.000 tokens")).toBeTruthy();
-  expect(within(details).getByText(/Mudou 1 arquivo/)).toBeTruthy();
+  const edits = within(details).getByRole("button", { name: /^Alterações.*Mudou 1 arquivo/ });
+  expect(edits.getAttribute("aria-expanded")).toBe("false");
+  expect(within(details).queryByRole("list", { name: "Arquivos que a conversa mudou" })).toBeNull();
+  fireEvent.click(edits);
   expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("auth.ts")).toBeTruthy();
   expect(within(details).getByText(/2 commits para enviar/)).toBeTruthy();
 
@@ -448,6 +451,8 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   expect(pending.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(pending);
   expect(pending.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(edits);
+  expect(within(details).queryByRole("list", { name: "Arquivos que a conversa mudou" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Esconder os detalhes da conversa" }));
   await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhes da conversa" })).toBeNull());
@@ -478,12 +483,14 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
   const details = await screen.findByRole("complementary", { name: "Detalhes" });
   expect(await within(details).findByText("main")).toBeTruthy();
   expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
-  expect(within(details).getAllByText("5,67 mi de entrada")).toHaveLength(2);
+  expect(within(details).getAllByText("5,67 mi ent.")).toHaveLength(2);
   expect(within(details).getAllByTitle("18.927 de saída")).toHaveLength(2);
-  expect(within(details).getByText("5,55 mi do cache")).toBeTruthy();
+  expect(within(details).getByText("5,55 mi cache")).toBeTruthy();
   expect(within(details).getByTitle("1.250 para o cache")).toBeTruthy();
   expect(within(details).getByText("8 turnos")).toBeTruthy();
-  expect(await within(details).findByText(/Mudou 1 arquivo/)).toBeTruthy();
+  const edits = await within(details).findByRole("button", { name: /^Alterações.*Mudou 1 arquivo/ });
+  expect(edits.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(edits);
   expect(within(details).getByText(/A pasta não tem mudanças fora de commit/)).toBeTruthy();
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();

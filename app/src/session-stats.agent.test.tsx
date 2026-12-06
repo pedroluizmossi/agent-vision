@@ -174,7 +174,9 @@ test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alt
   expect(within(details).getByText(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
   expect(within(details).getByLabelText("Estatísticas da sessão")).toBeTruthy();
-  expect(await within(details).findByText(/Mudou 1 arquivo/)).toBeTruthy();
+  const edits = await within(details).findByRole("button", { name: /^Alterações.*Mudou 1 arquivo/ });
+  expect(edits.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(edits);
   expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("login.ts")).toBeTruthy();
   expect(within(details).getByText(/1 mudança fora de commit na pasta/)).toBeTruthy();
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });

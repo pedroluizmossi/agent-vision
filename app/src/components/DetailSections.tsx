@@ -41,16 +41,16 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
   if (!context.window) return <p className="text-sm" title={exact}>{values}</p>;
   return (
     <Meter value={Math.min(100, (context.used / context.window) * 100)} className="flex flex-col gap-1 text-xs">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <MeterLabel>{t("chat.context")}</MeterLabel>
-        <MeterValue className="text-muted-fg tabular-nums" />
+        <span className="text-muted-fg ms-auto inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums" title={exact}>
+          {values}
+          <MeterValue />
+        </span>
       </div>
       <MeterTrack className="bg-muted h-1.5 overflow-hidden rounded-pill">
         <MeterIndicator className="bg-primary h-full rounded-pill" />
       </MeterTrack>
-      <span className="text-muted-fg tabular-nums" title={exact}>
-        {values}
-      </span>
     </Meter>
   );
 }
@@ -59,6 +59,7 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
 export function ChangesSection({ messages, git, projectId }: { messages: ReadonlyArray<UIMessage>; git: GitInfo | null; projectId?: string }) {
   const { t } = useTranslation();
   const changes = useMemo(() => conversationChanges(messages), [messages]);
+  const knownLines = changes.length > 0 && changes.every((change) => change.added != null && change.removed != null);
   const added = changes.reduce((sum, c) => sum + (c.added ?? 0), 0);
   const removed = changes.reduce((sum, c) => sum + (c.removed ?? 0), 0);
   const pending = git ? git.staged + git.unstaged + git.untracked + git.conflicted : 0;
@@ -69,35 +70,46 @@ export function ChangesSection({ messages, git, projectId }: { messages: Readonl
   ].filter(Boolean).join(" · ");
 
   return (
-    <section aria-label={t("chat.changes")} className="flex flex-col gap-2">
-      <h3 className={DETAIL_HEADING}>{t("chat.changes")}</h3>
-      {changes.length === 0 ? (
-        <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
-      ) : (
-        <>
-          <p className="text-sm">
-            {t("chat.changed", { count: changes.length })}{" "}
-            <span className="font-mono text-xs tabular-nums">
-              <span className="text-completed">+{count(added)}</span> <span className="text-failed">−{count(removed)}</span>
-            </span>
-          </p>
-          <ul aria-label={t("chat.changedList")} className="flex flex-col gap-1">
-            {changes.map((change) => (
-              <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 text-xs">
-                <span className="min-w-0 flex-1 truncate font-mono">{basename(change.path)}</span>
-                {change.added != null && change.removed != null && (
-                  <span className="shrink-0 font-mono tabular-nums">
-                    <span className="text-completed">+{count(change.added)}</span> <span className="text-failed">−{count(change.removed)}</span>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="text-muted-fg text-xs">{t("transcript.changedFilesHint")}</p>
-        </>
-      )}
-      {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
-      {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
+    <section aria-label={t("chat.changes")}>
+      <Collapsible>
+        <h3>
+          <CollapsibleTrigger className="group hover:bg-muted flex h-auto min-h-7 w-full flex-wrap justify-start gap-x-1.5 gap-y-0.5 border-0 bg-transparent px-0 py-1 text-start text-xs shadow-none [&_svg]:size-3.5 [&_svg]:shrink-0">
+            <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
+            <span className={DETAIL_HEADING}>{t("chat.changes")}</span>
+            {changes.length > 0 && <span className="text-muted-fg ms-auto">{t("chat.changed", { count: changes.length })}</span>}
+            {knownLines && (
+              <span className="whitespace-nowrap font-mono tabular-nums">
+                <span className="text-completed">+{count(added)}</span> <span className="text-failed">−{count(removed)}</span>
+              </span>
+            )}
+          </CollapsibleTrigger>
+        </h3>
+        <CollapsiblePanel className="flex flex-col gap-2 pt-2">
+          {changes.length === 0 ? (
+            <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
+          ) : (
+            <>
+              <ul aria-label={t("chat.changedList")} className="flex flex-col gap-1">
+                {changes.map((change) => (
+                  <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 text-xs">
+                    <span className="min-w-0 flex-1 truncate font-mono">{basename(change.path)}</span>
+                    {change.added != null && change.removed != null && (
+                      <span className="shrink-0 font-mono tabular-nums">
+                        <span className="text-completed">+{count(change.added)}</span> <span className="text-failed">−{count(change.removed)}</span>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {changes.some((change) => change.added != null && change.removed != null) && (
+                <p className="text-muted-fg text-xs">{t("transcript.changedFilesHint")}</p>
+              )}
+            </>
+          )}
+          {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
+          {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
+        </CollapsiblePanel>
+      </Collapsible>
     </section>
   );
 }

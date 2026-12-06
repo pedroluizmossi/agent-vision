@@ -34,4 +34,11 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+// No Vite, a árvore React pode atualizar sem reinicializar o catálogo usado pelo i18next.
+if (import.meta.hot) {
+  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task"], () => {
+    window.location.reload();
+  });
+}
+
 export default i18n;

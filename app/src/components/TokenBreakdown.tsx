@@ -12,12 +12,12 @@ export function TokenBreakdown({ tokens, showCache = false }: { tokens: TokenUsa
   if (showCache && tokens.cached) metrics.push({ key: "cacheRead", value: tokens.cached, color: "text-fg" });
   if (showCache && tokens.cache_write) metrics.push({ key: "cacheWrite", value: tokens.cache_write, color: "text-fg" });
   return (
-    <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs tabular-nums">
+    <span className="flex items-baseline gap-1.5 overflow-x-auto text-xs tabular-nums">
       {metrics.map(({ key, value, color }) => {
-        const label = t(`task.tokenCount.${key}`, { value: compactCount(value) });
+        const label = t(`task.tokenShort.${key}`, { value: compactCount(value) });
         const exact = t(`task.tokenCount.${key}`, { value: count(value) });
         return (
-          <span key={key} title={exact} className={cx("border-line whitespace-nowrap not-first:border-s not-first:ps-1.5", color)}>
+          <span key={key} title={exact} className={cx("border-line shrink-0 whitespace-nowrap not-first:border-s not-first:ps-1.5", color)}>
             {label === exact ? label : <><span aria-hidden>{label}</span><span className="sr-only">{exact}</span></>}
           </span>
         );
