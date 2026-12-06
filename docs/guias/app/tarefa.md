@@ -8,7 +8,9 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 ## Cabeçalho e painel
 
 O cabeçalho é uma linha só: o título, o estado e as ações. À direita ficam **Detalhe da conversa**, **Arquivos** e o
-botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro.
+botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro. Chat e sessão local usam o mesmo
+cabeçalho, com título, estado e ações nas mesmas posições; em largura estreita as ações descem juntas para a linha
+de baixo. Na tarefa encerrada, **Reenviar como nova** e **Continuar em tarefa nova** ficam no menu **Mais**.
 
 O painel ao lado tem quatro abas: **Detalhes | Linha do tempo | Comunicação | Resumo**. Escolher uma aba abre o
 painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedido** e os links para a tarefa
@@ -46,10 +48,12 @@ O que cada parte mostra:
   imagem fica só como `[imagem]` na saída.
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Tarefas o põe só dentro dela).
-  A resposta que fecha cada turno fica num cartão **Resposta · turno N**; o cartão **Resultado** só aparece quando
-  a tarefa acaba. O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
-  com as linhas a mais e a menos, que abre a lista. As linhas são contadas pelo que o agent mandou a cada
-  ferramenta (o trecho trocado numa edição, o conteúdo numa escrita), não pelo git; o Codex só diz o caminho. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
+  As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
+  O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, um único **Mudou N arquivos**
+  com as linhas a mais e a menos, que abre a lista com os caminhos relativos à worktree ou à pasta da tarefa (ver
+  [Chat](chat.md#no-campo-da-conversa)). As contagens vêm das edições registradas pelas ferramentas.
+  Para o Codex, o daemon consulta os diffs no histórico local da sessão. O resultado de uma subtarefa chega numa
+  linha própria, que abre com o resumo e o link dela.
   Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
   mostra o motivo e **Tentar de novo**; com subtarefas ativas, **Cancelar tudo** interrompe todas.
   Quando o Claude Code volta a falar sem mensagem sua (um comando que ele deixou em
@@ -210,9 +214,10 @@ A tarefa principal vinculada a um item aparece como **#número · título** (um 
 **Nome da tarefa pelo item vinculado** desliga). Os detalhes também listam os itens de referência.
 
 Os tokens de entrada (incluindo cache) e de saída são somados por tarefa e aparecem aqui; o custo e a
-regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md). **Por modelo** separa,
-para cada modelo que a tarefa usou (subagents incluídos), os tokens, os turnos, o que veio e foi gravado
-no cache e o custo que a CLI informou.
+regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md). Com um modelo só, o bloco
+**Tokens** traz também o cache, o modelo, os turnos e o custo que a CLI informou. Com vários (subagents
+incluídos), **Tokens** mostra os totais e **Por modelo (N)**, recolhido, separa para cada modelo os tokens,
+os turnos, o que veio e foi gravado no cache e o custo informado.
 
 ### Anotações
 

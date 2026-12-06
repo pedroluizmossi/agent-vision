@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api } from "@/api";
+import { api, type Service } from "@/api";
+import { SERVICES_KEY } from "@/lib/services";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -13,6 +15,7 @@ vi.mock("@/components/TerminalView", () => ({
 }));
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+const agent = createAgent();
 
 beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -25,6 +28,7 @@ beforeEach(() => {
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "services").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "codeIndex").mockResolvedValue({
     settings: { enabled: true, url: "" },
@@ -45,6 +49,7 @@ function renderApp() {
       <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const stripe = (name: string) => within(screen.getByRole("group", { name }));
@@ -52,6 +57,33 @@ const menu = async (title: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Opções da janela ${title}` }));
   return screen.findByRole("menu");
 };
+
+test("o botão de Serviços mostra a contagem de serviços rodando e acompanha as mudanças", async () => {
+  const service: Service = {
+    id: "s1", project_id: project.id, name: "API", command: "pnpm dev", cwd: "", env: {},
+    created_at: project.created_at, updated_at: project.created_at, status: "running",
+    exit_code: null, pid: 10, port: null, started_at: project.created_at, started_by: null,
+  };
+  const active = [service, { ...service, id: "s2", project_id: "p2", status: "ready" }] satisfies Service[];
+  vi.mocked(api.services).mockResolvedValue([...active,
+    { ...service, id: "s3", status: "starting" },
+    { ...service, id: "s4", status: "stopped", pid: null },
+  ]);
+  const client = renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  const bottom = stripe("Embaixo");
+  const button = await bottom.findByRole("button", { name: "Serviços: 2 serviços rodando" });
+  expect(within(button).getByText("2")).toBeTruthy();
+  const tooltip = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+  expect(tooltip?.textContent).toContain("2 serviços rodando");
+
+  client.setQueryData<Service[]>(SERVICES_KEY, [service]);
+  await bottom.findByRole("button", { name: "Serviços: 1 serviço rodando" });
+  expect(within(button).getByText("1")).toBeTruthy();
+  client.setQueryData<Service[]>(SERVICES_KEY, [{ ...service, status: "stopped", pid: null }]);
+  expect(await bottom.findByRole("button", { name: "Serviços" })).toBe(button);
+  expect(button.textContent).toBe("");
+});
 
 test("as janelas mudam de posição pelo menu e pela faixa, e a tela atual nunca remonta", async () => {
   renderApp();
@@ -103,8 +135,15 @@ test("atalhos das janelas: Alt+número alterna, Shift+Esc esconde a do foco e Ct
 test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha só flutuando", async () => {
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
-  fireEvent.click(stripe("Direita").getByRole("button", { name: "Perguntar ao assistente" }));
+  const help = stripe("Direita").getByRole("button", { name: "Perguntar ao assistente" });
+  expect(help.getAttribute("aria-pressed")).toBe("false");
+  act(() => help.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toMatch(/Perguntar ao assistente.*Alt\+3/);
+
+  const opened = await agent.act({ steps: [{ ref: "Perguntar ao assistente", action: "press" }] });
+  expect(opened.ok, opened.error?.message).toBe(true);
   const floating = await screen.findByRole("region", { name: "Ajuda" });
+  expect(help.getAttribute("aria-pressed")).toBe("true");
   expect(floating.style.width).toBe("416px");
 
   await menu("Ajuda");
@@ -122,4 +161,5 @@ test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha s
   const again = await screen.findByRole("region", { name: "Ajuda" });
   fireEvent.keyDown(within(again).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("region", { name: "Ajuda" })).toBeNull());
+  expect(help.getAttribute("aria-pressed")).toBe("false");
 });

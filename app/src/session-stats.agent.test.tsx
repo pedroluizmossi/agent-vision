@@ -144,7 +144,9 @@ test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e fer
   expect(value("Custo")).toBe("~US$ 1,92");
   expect(value("Gasto")).toBe("~US$ 0,42 (estimado pelos tokens)");
   expect(value("Equivalente em API")).toBe("US$ 1,50 (assinatura, não é gasto)");
-  expect(value("Tokens (entrada / cache / saída)")).toBe("12.000 / 3.000 / 800");
+  expect(panel.getByText("12 mil ent.")).toBeTruthy();
+  expect(panel.getByText("3 mil cache")).toBeTruthy();
+  expect(panel.getByTitle("800 de saída")).toBeTruthy();
   expect(value("Mensagens")).toBe("14");
   expect(value("Chamadas de ferramenta")).toBe("9 · 2 erros");
   expect(value("Duração")).toBe("5 min 0 s");
@@ -158,6 +160,10 @@ test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alt
   vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
   vi.spyOn(api, "projectGit").mockResolvedValue({
     root: project.path, branch: "main", head: null, upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 1, untracked: 0, conflicted: 0,
+  });
+  const projectChanges = vi.spyOn(api, "projectChanges").mockResolvedValue({
+    files: [{ path: "src/login.ts", change: "modified", old_path: null, additions: 2, deletions: 1, binary: false, truncated: false, patch: "" }],
+    omitted: 0, additions: 2, deletions: 1, target_branch: "main",
   });
   vi.spyOn(api, "sessionConversation").mockResolvedValue([
     { type: "user_message", text: "arruma o login", ts: null },
@@ -173,10 +179,17 @@ test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alt
   const details = await screen.findByRole("complementary", { name: "Detalhes da sessão" });
   expect(within(details).getByText(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
+  expect(within(details).getByRole("button", { name: "Copiar diretório" })).toBeTruthy();
+  expect(within(details).getByRole("button", { name: "Copiar branch" })).toBeTruthy();
   expect(within(details).getByLabelText("Estatísticas da sessão")).toBeTruthy();
-  expect(await within(details).findByText(/Mudou 1 arquivo/)).toBeTruthy();
-  expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("login.ts")).toBeTruthy();
-  expect(within(details).getByText(/1 mudança fora de commit na pasta/)).toBeTruthy();
+  const edits = await within(details).findByRole("button", { name: /^Alterações.*Mudou 1 arquivo/ });
+  expect(edits.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(edits);
+  expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("src/login.ts")).toBeTruthy();
+  fireEvent.click(within(details).getByRole("button", { name: "1 mudança fora de commit na pasta" }));
+  const pending = await within(details).findByRole("list", { name: "Arquivos com mudanças fora de commit" });
+  expect(within(pending).getByText("src/login.ts")).toBeTruthy();
+  expect(projectChanges).toHaveBeenCalledWith(project.id);
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText("API")).toBeTruthy();
   expect(within(servers).queryByText(/iniciado por esta conversa/)).toBeNull();

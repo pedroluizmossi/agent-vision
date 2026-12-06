@@ -192,6 +192,7 @@ As etiquetas em si estão em [Tela da tarefa](tarefa.md#etiquetas).
 - **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt, agent,
   preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes de enviar
   como tarefa nova. O **Reenviar** continua mandando igual, sem abrir o diálogo.
-- **Continuar em tarefa nova**, numa tarefa parada, abre o Delegar com um prompt que leva o pedido
+- **Continuar em tarefa nova** (no menu **Mais** do cabeçalho, ao lado de **Reenviar como nova**), numa tarefa
+  parada, abre o Delegar com um prompt que leva o pedido
   anterior, o resultado, a branch da worktree (se ainda aberta) e a lista de arquivos alterados, pronto
   para escrever o próximo passo.

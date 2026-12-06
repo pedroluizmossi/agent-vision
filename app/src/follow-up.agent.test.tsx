@@ -38,7 +38,8 @@ test("continuar em tarefa nova abre o Delegar com o contexto da anterior", async
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${done.id}`] }))} /></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: "Continuar em tarefa nova" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Continuar em tarefa nova" }));
   const dialog = await screen.findByRole("dialog", { name: "Delegar tarefa" });
   const prompt = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
   await waitFor(() => expect(prompt.value).toContain("Pedido anterior:\nrodar a migração"));

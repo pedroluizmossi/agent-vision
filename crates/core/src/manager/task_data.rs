@@ -489,8 +489,16 @@ impl Manager {
     }
 
     pub fn events(&self, id: Uuid, after: Option<u64>) -> Result<Vec<TaskEvent>> {
-        self.get_task(id)?;
-        Ok(self.inner.store.events(id, after)?)
+        let task = self.get_task(id)?;
+        let mut events = self.inner.store.events(id, after)?;
+        if task.spec.agent == crate::AgentKind::Codex
+            && crate::sessions::has_codex_edits(&events)
+            && let (Some(session), Some(homes)) = (task.session_id.as_deref(), self.homes())
+        {
+            let projects = self.projects()?.into_iter().map(|project| project.path).collect::<Vec<_>>();
+            crate::sessions::annotate_codex_edits(&homes, session, &projects, &mut events);
+        }
+        Ok(events)
     }
 
     /// Hora do último evento de cada tarefa com a CLI aberta agora.

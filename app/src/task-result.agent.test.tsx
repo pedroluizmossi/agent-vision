@@ -109,14 +109,36 @@ test("o detalhe da tarefa mostra tokens, turnos, cache e custo informado de cada
       { model: "", tokens: { input: 10, output: 5 }, turns: 1, reported_usd: null },
     ],
   });
-  const label = await screen.findByText("Por modelo");
-  const block = within(label.parentElement!);
+  // Com dois modelos, os totais ficam à vista e o detalhe por modelo abre por baixo.
+  const toggle = await screen.findByRole("button", { name: "Por modelo (2)" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  const block = within(await screen.findByRole("list", { name: "Por modelo" }));
   expect(block.getByText("claude-opus-5-5")).toBeTruthy();
   expect(block.getByText(/3 turnos/)).toBeTruthy();
-  expect(block.getByText(/800 do cache · 50 gravados no cache/)).toBeTruthy();
+  expect(block.getByTitle("800 do cache")).toBeTruthy();
+  expect(block.getByTitle("50 para o cache")).toBeTruthy();
   expect(block.getByTitle("Custo que a CLI informou para este modelo").textContent).toMatch(/0,42/);
   expect(block.getByText("Modelo não informado")).toBeTruthy();
   expect(block.getByText(/1 turno$/)).toBeTruthy();
+});
+
+test("com um modelo só, tokens, cache e turnos ficam num bloco, sem repetir em Por modelo", async () => {
+  renderTask([], {
+    ...task,
+    tokens: { input: 2400, output: 600, cached: 800, cache_write: 50 },
+    usage_by_model: [
+      { model: "claude-opus-5-5", tokens: { input: 1200, output: 300, cached: 800, cache_write: 50 }, turns: 3, reported_usd: 0.42 },
+    ],
+  });
+  const details = within(await screen.findByRole("complementary", { name: "Detalhes" }));
+  const tokens = details.getByText("Tokens", { selector: "dt" }).parentElement!;
+  expect(within(tokens).getByTitle("2.400 de entrada")).toBeTruthy();
+  expect(within(tokens).getByTitle("800 do cache")).toBeTruthy();
+  expect(within(tokens).getByText(/3 turnos/)).toBeTruthy();
+  expect(within(tokens).getByText("claude-opus-5-5")).toBeTruthy();
+  expect(details.queryByText(/Por modelo/)).toBeNull();
+  expect(details.getAllByText(/800 do cache/)).toHaveLength(1);
 });
 
 test("abrir no terminal manda a tarefa ao daemon e, com o turno aberto lá, a tela avisa da fila", async () => {

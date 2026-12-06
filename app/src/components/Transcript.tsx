@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useContext, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -34,7 +34,7 @@ import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
-import { basename, cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
+import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
@@ -45,6 +45,7 @@ import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImages } from "./ToolImages";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "./EditPreview";
+import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { ProposalFolder, ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
@@ -65,8 +66,7 @@ const TOOL_ICONS: Record<string, typeof WrenchIcon> = {
 };
 
 /**
- * O que fecha a conversa em destaque: o resultado (ou o motivo da falha) de uma tarefa encerrada, ou, em
- * `reply`, só a resposta do último turno de uma tarefa que ainda espera subtarefas.
+ * O resultado de uma tarefa encerrada ou, em `reply`, uma resposta de uma tarefa ainda aberta.
  */
 export type TaskResult = { text: string; failed: boolean; reply?: boolean };
 
@@ -82,8 +82,6 @@ interface Props {
   agentLink?: AgentLink;
   /** Tarefa dona da conversa, para mostrar os anexos dos pedidos. */
   taskId?: string;
-  /** Põe a resposta final de cada turno encerrado num cartão "Resposta · turno N" (a tela da tarefa). */
-  turnCards?: boolean;
   /** Nome de uma subtarefa pelo id, para as linhas de entrega. */
   taskLabel?: (id: string) => string | undefined;
   /** Quantas subtarefas faltam entregar: aparece no fim da conversa. */
@@ -98,6 +96,8 @@ interface Props {
    * aparece parado. Padrão: ligado.
    */
   animateNew?: boolean;
+  /** As pastas conhecidas (worktree, repositório, pasta da tarefa ou da sessão): os arquivos mudados aparecem relativos a elas. */
+  roots?: ReadonlyArray<string | null | undefined>;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -107,8 +107,11 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true, permissionDock = false }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList }: Props) {
   const { t } = useTranslation();
+  // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
+  const rootKey = JSON.stringify((rootList ?? []).filter(Boolean));
+  const roots = useMemo(() => JSON.parse(rootKey) as string[], [rootKey]);
   const preferred = useUserSettings().transcriptLevel;
   const level = chosen ?? preferred;
   // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
@@ -122,6 +125,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     : -1;
   return (
     <AgentImageTask value={taskId ?? null}>
+      <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
         <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
           {messages.map((m) => (
@@ -138,7 +142,6 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                   arrived={openedIds !== null && !openedIds.has(m.id)}
                   animateNew={openedIds !== null}
                   level={level}
-                  turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
                   agentLink={agentLink}
                   taskId={taskId}
                   // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
@@ -152,7 +155,12 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           ))}
           {result && resultPart < 0 && (
             <li>
-              {result.reply ? <ReplyCard text={result.text} number={(last && turnOf(last))?.number ?? 1} /> : <ResultCard result={result} />}
+              {result.reply ? (
+                <div className="flex flex-col gap-2.5">
+                  <TextPart text={result.text} live={false} caret={false} busy={false} />
+                  <CopyButton text={result.text} label={t("transcript.copyMessage")} className="self-start" />
+                </div>
+              ) : <ResultCard result={result} />}
             </li>
           )}
           {awaiting > 0 && (
@@ -165,6 +173,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           )}
         </ol>
       </MarkdownComponents>
+      </ChangeRoots>
     </AgentImageTask>
   );
 }
@@ -180,21 +189,6 @@ function SectionDivider({ section }: { section: "terminal" | "app" }) {
       <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden className="size-3.5" /> {label}</span>
       <span aria-hidden className="border-line flex-1 border-t" />
     </div>
-  );
-}
-
-/** A resposta que fechou um turno. Neutra: o verde é só do resultado da tarefa. */
-function ReplyCard({ text, number }: { text: string; number: number }) {
-  const { t } = useTranslation();
-  const title = t("transcript.reply", { number });
-  return (
-    <section aria-label={title} className="border-line flex flex-col gap-3 rounded-lg border p-4">
-      <header className="text-muted-fg flex items-center gap-2 text-sm font-medium">
-        <h3>{title}</h3>
-        <span className="ms-auto"><CopyButton text={text} label={t("transcript.copyReply")} /></span>
-      </header>
-      <Markdown text={text} />
-    </section>
   );
 }
 
@@ -517,7 +511,6 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived,
   animateNew,
   level,
-  turnCard,
   result,
   agentLink,
   answerTask,
@@ -534,8 +527,6 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived: boolean;
   animateNew: boolean;
   level: TranscriptLevel;
-  /** O turno acabou: a última fala dele vira cartão. */
-  turnCard: boolean;
   result: { part: number; value: TaskResult } | null;
   agentLink?: AgentLink;
   /** A tarefa da conversa: as imagens das ferramentas vêm da pasta de anexos dela. */
@@ -551,10 +542,10 @@ const AssistantMessage = memo(function AssistantMessage({
   );
   const turn = turnOf(message);
   const streaming = metadataOf(message)?.streaming;
-  const replyPart = turnCard ? message.parts.findLastIndex((p) => p.type === "text") : -1;
   const copyText = messageText(message);
-  // O que o turno mudou nos arquivos, para a linha de fim de turno; só a chamada que falhou fica de fora.
-  const changes = turn?.outcome
+  // O que o turno mudou nos arquivos, num resumo só no fim do turno (ou da mensagem, quando o histórico não traz o
+  // fim, como em sessões locais); só a chamada que falhou fica de fora.
+  const changes = turn?.outcome || !running
     ? fileChanges(message.parts.filter((p): p is ToolCall => p.type === "tool-call")
       .map((p) => ({ name: p.name, input: p.input, failed: results.get(p.id)?.state === "error" })))
     : [];
@@ -569,9 +560,10 @@ const AssistantMessage = memo(function AssistantMessage({
     const shown = !imagesInside && taskId && images?.length
       ? <ToolImages key={`pictures-${key}`} taskId={taskId} images={images} tool={tool} />
       : undefined;
-    // A edição que falhou não mudou nada: fica só dentro da ferramenta.
+    // A edição que falhou não mudou nada: fica só dentro da ferramenta. A lista de arquivos de um `file_change`
+    // também: o resumo do turno já junta os arquivos, e repetir "Mudou 1 arquivo" a cada edição só polui.
     const preview = call && !diffsInside && results.get(id)?.state !== "error" ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
-    const edit = preview && isEditPreview(preview) ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
+    const edit = preview && isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
     // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
@@ -607,8 +599,6 @@ const AssistantMessage = memo(function AssistantMessage({
           key,
           node: i === result?.part
             ? <ResultCard key={key} result={result.value} />
-            : i === replyPart
-            ? <ReplyCard key={key} text={part.content} number={turn?.number ?? 1} />
             : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />,
         };
       case "thinking":
@@ -710,8 +700,7 @@ const AssistantMessage = memo(function AssistantMessage({
           <p
             className={cx(
               "flex flex-wrap items-center gap-x-2 gap-y-1 text-sm",
-              // No cartão de turno, o verde fica para o resultado da tarefa.
-              turn.outcome.isError ? "text-failed" : turnCard ? "text-muted-fg" : "text-completed",
+              turn.outcome.isError ? "text-failed" : "text-completed",
             )}
           >
             {turn.outcome.isError ? (
@@ -731,6 +720,7 @@ const AssistantMessage = memo(function AssistantMessage({
           <TurnChanges changes={changes} />
         </div>
       )}
+      {!turn?.outcome && <TurnChanges changes={changes} />}
 
       {streaming?.thinking && (
         <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
@@ -755,42 +745,21 @@ const AssistantMessage = memo(function AssistantMessage({
 type WorkInfo = { name: string; kind: WorkKind; files?: string[]; failed: boolean; pending: boolean };
 
 /**
- * Os arquivos que o turno mudou, numa linha que abre a lista com as linhas a mais e a menos. As contas vêm da
- * entrada das ferramentas (`fileChanges`), por isso a lista avisa que é estimativa.
+ * Os arquivos que o turno mudou, num único resumo recolhido por turno (também o do Codex, que manda um
+ * `file_change` por edição): abre a lista com as linhas a mais e a menos de cada arquivo. O diff de cada edição
+ * fica na chamada dela.
  */
 function TurnChanges({ changes }: { changes: FileChange[] }) {
-  const { t } = useTranslation();
   if (changes.length === 0) return null;
-  const known = changes.every((c) => c.added != null && c.removed != null);
-  const added = changes.reduce((sum, c) => sum + (c.added ?? 0), 0);
-  const removed = changes.reduce((sum, c) => sum + (c.removed ?? 0), 0);
   return (
     <Collapsible className="border-line rounded-lg border">
       <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
         <FilePenIcon aria-hidden className="size-3.5 shrink-0" />
-        <span className="text-fg/80 font-medium">{t("transcript.changedFiles", { count: changes.length })}</span>
-        {known && (
-          <span className="font-mono tabular-nums">
-            <span className="text-completed">+{count(added)}</span> <span className="text-failed">−{count(removed)}</span>
-          </span>
-        )}
+        <ChangedFilesTotals changes={changes} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <ul aria-label={t("transcript.changedFilesList")} className="border-line divide-line flex flex-col divide-y border-t">
-          {changes.map((change) => (
-            <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 px-3 py-1.5 text-xs">
-              <span className="min-w-0 truncate font-mono">{basename(change.path)}</span>
-              <span className="text-muted-fg min-w-0 flex-1 truncate font-mono">{change.path}</span>
-              {change.added != null && change.removed != null && (
-                <span className="shrink-0 font-mono tabular-nums">
-                  <span className="text-completed">+{count(change.added)}</span> <span className="text-failed">−{count(change.removed)}</span>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-        <p className="text-muted-fg border-line border-t px-3 py-1.5 text-xs">{t("transcript.changedFilesHint")}</p>
+        <ChangedFilesList changes={changes} className="border-line border-t px-3" />
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -974,7 +943,7 @@ function ToolActivity({
     >
       {edit ? (
         // A falha fica dentro da ferramenta, com o diff que não entrou.
-        (diffInside || failed) && <ToolEdit preview={edit} />
+        (diffInside || failed || edit.kind === "files") && <ToolEdit preview={edit} />
       ) : call && call.input != null && (
         <CodeBlock
           label={t("transcript.toolInput", { name: call.name })}

@@ -4,17 +4,20 @@ import { useTranslation } from "react-i18next";
 import { FilePenIcon, FilePlusIcon, FilesIcon } from "lucide-react";
 import { count } from "@/lib/format";
 import { languageOf, type PermissionPreview } from "@/lib/permissions";
+import { sumFileChangeLines } from "@/lib/work-summary";
 import { CodeBlock } from "./Content";
+import { FileLineCounts } from "./FileLineCounts";
 
 /** Os arquivos que um `file_change` mudou, com o tipo da mudança. */
-export function FileList({ files }: { files: { path: string; change: string }[] }) {
+export function FileList({ files }: { files: Extract<PermissionPreview, { kind: "files" }>["files"] }) {
   const { t } = useTranslation();
   return (
     <ul aria-label={t("transcript.edit.files")} className="flex flex-col gap-0.5 text-xs">
       {files.map((file) => (
         <li key={file.path} className="flex min-w-0 items-center gap-2">
           <span className="text-muted-fg shrink-0">{t(`transcript.edit.change.${file.change}`, { defaultValue: file.change })}</span>
-          <code className="min-w-0 truncate font-mono" title={file.path}>{file.path}</code>
+          <code className="min-w-0 flex-1 truncate font-mono" title={file.path}>{file.path}</code>
+          <FileLineCounts {...file} />
         </li>
       ))}
     </ul>
@@ -33,6 +36,7 @@ export function ToolEdit({ preview }: { preview: Extract<PermissionPreview, { ki
       <section aria-label={t("transcript.edit.files")} className="border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2">
         <p className="text-muted-fg flex items-center gap-2 text-xs">
           <FilesIcon aria-hidden className="size-3.5 shrink-0" /> {t("transcript.edit.changed", { count: preview.files.length })}
+          <FileLineCounts {...sumFileChangeLines(preview.files)} />
         </p>
         <FileList files={preview.files} />
       </section>

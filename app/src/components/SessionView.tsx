@@ -12,6 +12,7 @@ import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
+import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/components/ConversationHeader";
 import { SessionDetails } from "@/components/SessionDetails";
 import { ProposalFolder } from "@/components/ServiceProposal";
 import { SummaryPanel } from "@/components/SummaryPanel";
@@ -83,7 +84,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.data && (conversation.data.length > 0
           ? (
             <ProposalFolder value={session.cwd}>
-              <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} />
+              <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
             </ProposalFolder>
           )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
@@ -93,10 +94,24 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   );
   return (
     <section aria-labelledby="session-title" className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)]">
-      <header className="border-line min-h-0 space-y-3 overflow-y-auto overscroll-y-contain border-b px-4 py-4 md:px-8">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <AgentChip agent={session.agent} />
-          <span className="text-muted-fg">{t(session.archived ? "session.archived" : "session.local")}</span>
+      <ConversationHeader
+        lead={<AgentChip agent={session.agent} />}
+        title={
+          <h1 id="session-title" title={session.title ?? undefined} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+            {session.title || t("session.untitled")}
+          </h1>
+        }
+        status={<span className="text-muted-fg text-sm">{t(session.archived ? "session.archived" : "session.local")}</span>}
+        actions={<>
+          <SessionExport session={session} />
+          {session.cwd && project && (
+            <ContinueSessionDialog agent={session.agent} sessionId={session.id} cwd={session.cwd} />
+          )}
+          {session.cwd && (
+            <OpenTerminalButton target={{ agent: session.agent, cwd: session.cwd, session_id: session.id }} />
+          )}
+        </>}
+        view={<>
           {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
           <SegmentedControl
             aria-label={t("session.view")}
@@ -109,37 +124,31 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
             <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
           </SegmentedControl>
-          <span className="ml-auto flex items-center gap-2">
-            {project && (
-              <Button
-                ref={filesTrigger}
-                aria-expanded={filesOpen}
-                aria-controls="task-files"
-                onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
-              >
-                <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
-              </Button>
-            )}
-            <SessionExport session={session} />
-            {session.cwd && project && (
-              <ContinueSessionDialog agent={session.agent} sessionId={session.id} cwd={session.cwd} />
-            )}
-            {session.cwd && (
-              <OpenTerminalButton target={{ agent: session.agent, cwd: session.cwd, session_id: session.id }} />
-            )}
+          {project && (
             <Button
-              ref={detailsTrigger}
-              aria-expanded={detailsOpen}
-              aria-label={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
-              title={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
-              onClick={() => setDetailsOpen(!detailsOpen)}
+              ref={filesTrigger}
+              aria-expanded={filesOpen}
+              aria-controls="task-files"
+              aria-label={t("taskFiles.title")}
+              title={t("taskFiles.title")}
+              onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
+              className={iconButton}
             >
-              <PanelRightIcon aria-hidden />
+              <FolderOpenIcon aria-hidden />
             </Button>
-          </span>
-        </div>
-        <h1 id="session-title" className="text-xl font-semibold wrap-break-word">{session.title || t("session.untitled")}</h1>
-      </header>
+          )}
+          <Button
+            ref={detailsTrigger}
+            aria-expanded={detailsOpen}
+            aria-label={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
+            title={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
+            onClick={() => setDetailsOpen(!detailsOpen)}
+            className={iconButton}
+          >
+            <PanelRightIcon aria-hidden />
+          </Button>
+        </>}
+      />
       <div className="relative flex min-h-0 min-w-0">
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
           <FilesSplit

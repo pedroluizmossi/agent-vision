@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskCounts } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
-import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
+import { sessionDefaults, taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const app: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
@@ -124,6 +124,38 @@ test("só fixadas e etiqueta combinam, mantêm os projetos e sobrevivem a recarr
   await waitFor(() => expect(roles("Tarefas — meu app")).toHaveLength(3));
   expect(roles("Tarefas — site")).toHaveLength(1);
   expect(JSON.parse(localStorage.getItem("av.sidebar")!)).toMatchObject({ pinnedOnly: false, label: null });
+});
+
+test("a barra mostra o estado e os metadados das tarefas, conversas e sessões do mesmo projeto", async () => {
+  const chat = makeTask("eeeeeeee-1111-3333-4444-555555555555", "chat", app.path, {
+    chat: true, chat_kind: "panel", title: "Conversa de interface", agent: "claude_code",
+  });
+  vi.mocked(api.tasks).mockImplementation(async (_limit, _before, filter) =>
+    filter?.chat ? [chat] : [{ ...login, turns: 3 }, docs, deploy, header],
+  );
+  vi.mocked(api.sessions).mockResolvedValue({
+    sessions: [{
+      ...sessionDefaults, agent: "codex", id: "sessao-local", title: "Sessão local de interface",
+      cwd: app.path, updated_at_ms: Date.now(), archived: false,
+    }],
+    unreadable: 0,
+  });
+  renderApp();
+
+  const tasks = await screen.findByRole("listbox", { name: "Tarefas — meu app" });
+  const task = await within(tasks).findByRole("option", { name: /prompt de login/ });
+  expect(task.querySelector('[data-status="completed"]')).toBeTruthy();
+  expect(within(task).getByText("3 turnos")).toBeTruthy();
+
+  const chats = await screen.findByRole("list", { name: "Conversas — meu app" });
+  const conversation = within(chats).getByRole("button", { name: /Conversa de interface/ });
+  expect(conversation.querySelector('[data-status="completed"]')).toBeTruthy();
+  expect(within(conversation).getByText("Claude")).toBeTruthy();
+
+  const sessions = await screen.findByRole("listbox", { name: "Sessões — meu app" });
+  const session = within(sessions).getByRole("option", { name: /Sessão local de interface/ });
+  expect(within(session).getByText("Codex")).toBeTruthy();
+  expect(session.querySelector("time")).toBeTruthy();
 });
 
 test("o título da janela conta as tarefas rodando e as falhas novas fora de foco", async () => {

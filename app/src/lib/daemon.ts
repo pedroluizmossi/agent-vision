@@ -42,6 +42,7 @@ import { COMMS_KEY } from "@/lib/comms";
 import { itemHome } from "@/lib/work-item-sources";
 import { itemRefs, type ItemSource } from "@/lib/work-items";
 import { invalidateSessions } from "@/lib/session-sync";
+import { codexFileChanges } from "@/lib/work-summary";
 import { JOURNAL_KEY } from "@/lib/journal";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGINS_KEY } from "@/lib/plugins";
@@ -726,6 +727,27 @@ function appendEvent(qc: QueryClient, event: TaskEvent, recover: RecoverConversa
   });
 }
 
+async function refreshCodexEdits(qc: QueryClient, id: string) {
+  const key = keys.events(id);
+  const events = qc.getQueryData<TaskEvent[]>(key);
+  if (!events) return;
+  const start = events.findLastIndex((event) => event.type === "user_message" || event.type === "delivery");
+  const after = start > 0 ? events[start - 1]?.seq : undefined;
+  if (!events.slice(Math.max(0, start)).some((event) =>
+    event.type === "tool_call" && event.name === "file_change"
+    && codexFileChanges(event.input).some((file) => file.added == null || file.removed == null),
+  )) return;
+  const fetched = await api.events(id, after);
+  const counts = new Map(fetched.flatMap((event) =>
+    event.type === "tool_call" && event.name === "file_change"
+    && codexFileChanges(event.input).some((file) => file.added != null && file.removed != null)
+      ? [[event.seq, event] as const] : [],
+  ));
+  if (counts.size) qc.setQueryData<TaskEvent[]>(key, (current) =>
+    current?.map((event) => counts.get(event.seq) ?? event),
+  );
+}
+
 function invalidateBusQueries(qc: QueryClient) {
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
 }
@@ -862,7 +884,12 @@ export function useDaemonSync(): Connection {
         if (bus.kind === "task_updated") {
           const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
           upsertTask(qc, bus.data);
-          if (isIdle(bus.data.status)) clearPartial(qc, bus.data.id);
+          if (isIdle(bus.data.status)) {
+            clearPartial(qc, bus.data.id);
+            if (before && !isIdle(before.status) && bus.data.agent === "codex") {
+              void refreshCodexEdits(qc, bus.data.id).catch(() => {});
+            }
+          }
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);

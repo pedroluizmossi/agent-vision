@@ -1,6 +1,22 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { conversationChanges, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
+import { changePath, conversationChanges, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
+
+test("o arquivo mudado aparece relativo à pasta conhecida mais funda; fora dela, inteiro", () => {
+  const roots = ["/home/dev/.wt/abc", "/home/dev/repo", "/home/dev/repo"];
+  expect(changePath("/home/dev/.wt/abc/src/a.ts", roots)).toBe("src/a.ts");
+  expect(changePath("/home/dev/repo/README.md", roots)).toBe("README.md");
+  expect(changePath("/home/dev/repository/x.ts", roots)).toBe("/home/dev/repository/x.ts");
+  expect(changePath("/etc/hosts", [null, undefined])).toBe("/etc/hosts");
+  // O caminho relativo que a CLI mandou fica como veio, sem `./`.
+  expect(changePath("./src/b.ts", roots)).toBe("src/b.ts");
+  expect(changePath("src\\b.ts", roots)).toBe("src\\b.ts");
+  // Windows: sem diferença de maiúsculas, com `/` no resultado.
+  expect(changePath("C:\\Users\\dev\\Repo\\src\\c.ts", ["c:\\users\\dev\\repo"])).toBe("src/c.ts");
+  expect(changePath("D:\\outro\\c.ts", ["C:\\repo"])).toBe("D:\\outro\\c.ts");
+  // A própria pasta não vira texto vazio.
+  expect(changePath("/home/dev/repo", roots)).toBe("/home/dev/repo");
+});
 
 test("o tipo da ferramenta vem do nome das três CLIs; nome desconhecido é ferramenta", () => {
   expect(workKind("Bash")).toBe("command");
@@ -40,9 +56,17 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
     { path: "a.ts", added: 3, removed: 3 },
     { path: "b.ts", added: 3, removed: 0 },
   ]);
-  // Do Codex só vem o caminho: as linhas ficam sem conta.
+  // Eventos antigos sem diff no histórico ficam sem contagem.
   expect(fileChanges([{ name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false }]))
     .toEqual([{ path: "d.md", added: null, removed: null }]);
+  expect(fileChanges([
+    { name: "file_change", input: [{ path: "d.md", kind: "update", added: 2, removed: 1 }], failed: false },
+    { name: "file_change", input: [{ path: "d.md", kind: "update", added: 3, removed: 0 }], failed: false },
+  ])).toEqual([{ path: "d.md", added: 5, removed: 1 }]);
+  expect(fileChanges([
+    { name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false },
+    { name: "file_change", input: [{ path: "d.md", kind: "update", added: 3, removed: 1 }], failed: false },
+  ])).toEqual([{ path: "d.md", added: 3, removed: 1, partial: true }]);
 });
 
 test("a conversa soma as edições de todos os turnos, sem as que falharam", () => {

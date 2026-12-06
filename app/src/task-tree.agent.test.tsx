@@ -165,7 +165,7 @@ test("o agent lê a árvore e recolhe um ramo", async () => {
   await waitFor(() => expect(within(tree).queryByText("rode os testes")).toBeNull());
 });
 
-test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e Cancelar tudo com confirmação", async () => {
+test("aguardando: respostas no fluxo, entregas recolhidas, rodapé, 3/N e Cancelar tudo com confirmação", async () => {
   const waiting = { ...root, status: "waiting" as const, summary: "Deleguei.", finished_at: "2026-11-24T00:02:00Z" };
   const done = { ...sibling, status: "completed" as const };
   const list = [waiting, { ...child, status: "running" as const }, grandchild, done];
@@ -185,9 +185,10 @@ test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e 
   const deliveries = vi.spyOn(api, "deliveries").mockResolvedValue([delivery("d2", "pending"), delivery("d1", "delivered")]);
   renderAt(waiting.id);
 
-  expect(await screen.findByRole("region", { name: "Resposta · turno 1" })).toBeTruthy();
-  const reply = screen.getByRole("region", { name: "Resposta · turno 2" });
-  expect(within(reply).getByText("Deleguei.")).toBeTruthy();
+  const conversation = await screen.findByRole("list", { name: "Conversa com o agent" });
+  expect(within(conversation).getByText("Primeira parte.")).toBeTruthy();
+  expect(within(conversation).getAllByText("Deleguei.")).toHaveLength(1);
+  expect(within(conversation).queryByRole("heading", { name: /Resposta · turno/ })).toBeNull();
   expect(screen.queryByRole("region", { name: "Resultado" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Ver resultado" })).toBeNull();
   const row = screen.getByRole("button", { name: /O agent-vision entregou o resultado de uma subtarefa/ });

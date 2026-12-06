@@ -25,8 +25,11 @@ describe("permissionPreview", () => {
     expect(permissionPreview("edit", { path: "/p/a.ts", oldText: "x", newText: "y" }))
       .toMatchObject({ kind: "edit", path: "/p/a.ts", diff: "-x\n+y" });
     expect(permissionPreview("write", { path: "/p/b.ts", content: "z" })).toMatchObject({ kind: "write", path: "/p/b.ts" });
-    expect(permissionPreview("file_change", [{ path: "/p/a.ts", kind: "update" }, { path: "/p/c.ts", kind: "add" }, { nada: 1 }]))
-      .toEqual({ kind: "files", files: [{ path: "/p/a.ts", change: "update" }, { path: "/p/c.ts", change: "add" }] });
+    expect(permissionPreview("file_change", [{ path: "/p/a.ts", kind: "update" }, { path: "/p/c.ts", kind: "add", added: 3, removed: 0 }, { nada: 1 }]))
+      .toEqual({ kind: "files", files: [
+        { path: "/p/a.ts", change: "update", added: null, removed: null },
+        { path: "/p/c.ts", change: "add", added: 3, removed: 0 },
+      ] });
   });
 
   test("o limite de linhas vale para a conversa também", () => {
