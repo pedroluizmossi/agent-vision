@@ -363,7 +363,8 @@ test("chamadas de ferramenta seguidas viram um bloco fechado e o texto do agent 
   fireEvent.click(group);
   expect(await screen.findByText("rg -n tema app")).toBeTruthy();
   expect(screen.getByText("pnpm build")).toBeTruthy();
-  expect(screen.getByText("README.md")).toBeTruthy();
+  // Na conversa: o painel de detalhes também lista o arquivo em Alterações.
+  expect(within(screen.getByRole("list", { name: "Conversa com o agent" })).getByText("README.md")).toBeTruthy();
   // O erro fica discreto: uma marca na linha da chamada.
   expect(screen.getByText("rg -n tema app").closest("button")!.textContent).toContain("erro");
 });
