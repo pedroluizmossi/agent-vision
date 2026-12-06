@@ -434,7 +434,8 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   expect(edits.getAttribute("aria-expanded")).toBe("false");
   expect(within(details).queryByRole("list", { name: "Arquivos que a conversa mudou" })).toBeNull();
   fireEvent.click(edits);
-  expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("auth.ts")).toBeTruthy();
+  // Relativo à pasta da conversa.
+  expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("src/auth.ts")).toBeTruthy();
   expect(within(details).getByText(/2 commits para enviar/)).toBeTruthy();
 
   const pending = within(details).getByRole("button", { name: "3 mudanças fora de commit na pasta" });
@@ -490,8 +491,8 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
   expect(within(environment).getByRole("button", { name: "Copiar branch" })).toBeTruthy();
   expect(within(details).getByRole("region", { name: "Contexto e custo" })).toBeTruthy();
   expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
-  expect(within(details).getAllByText("5,67 mi ent.")).toHaveLength(2);
-  expect(within(details).getAllByTitle("18.927 de saída")).toHaveLength(2);
+  expect(within(details).getByText("5,67 mi ent.")).toBeTruthy();
+  expect(within(details).getByTitle("18.927 de saída")).toBeTruthy();
   expect(within(details).getByText("5,55 mi cache")).toBeTruthy();
   expect(within(details).getByTitle("1.250 para o cache")).toBeTruthy();
   expect(within(details).getByText("8 turnos")).toBeTruthy();
@@ -520,13 +521,20 @@ test("as edições do Codex mostram o total e as linhas por arquivo na conversa 
   expect(edits.textContent).toContain("+11 −2");
   fireEvent.click(edits);
   const files = within(details).getByRole("list", { name: "Arquivos que a conversa mudou" });
-  expect(within(files).getByText("a.ts").closest("li")?.textContent).toContain("+7 −2");
-  expect(within(files).getByText("b.ts").closest("li")?.textContent).toContain("+4 −0");
+  expect(within(files).getByText("src/a.ts").closest("li")?.textContent).toContain("+7 −2");
+  expect(within(files).getByText("src/b.ts").closest("li")?.textContent).toContain("+4 −0");
 
+  // Na conversa, um resumo só por turno, recolhido; a lista da edição fica dentro da chamada.
   const transcript = screen.getByRole("list", { name: "Conversa com o agent" });
-  const preview = within(transcript).getByRole("region", { name: "Arquivos que a ferramenta mudou" });
+  expect(within(transcript).queryByRole("region", { name: "Arquivos que a ferramenta mudou" })).toBeNull();
+  const summary = within(transcript).getByRole("button", { name: /Mudou 2 arquivos/ });
+  expect(summary.textContent).toContain("+11 −2");
+  fireEvent.click(summary);
+  const turnFiles = await within(transcript).findByRole("list", { name: "Arquivos mudados" });
+  expect(within(turnFiles).getByText("src/b.ts").closest("li")?.textContent).toContain("+4 −0");
+  fireEvent.click(within(transcript).getByRole("button", { name: /file_change/ }));
+  const preview = await within(transcript).findByRole("region", { name: "Arquivos que a ferramenta mudou" });
   expect(within(preview).getByText("src/a.ts").closest("li")?.textContent).toContain("+7 −2");
-  expect(within(transcript).getByRole("button", { name: /Mudou 2 arquivos/ }).textContent).toContain("+11 −2");
 });
 
 test("os detalhes do chat mostram os servidores do projeto e o que roda em segundo plano, com os controles", async () => {

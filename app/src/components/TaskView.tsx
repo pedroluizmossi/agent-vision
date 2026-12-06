@@ -13,6 +13,7 @@ import {
   PanelRightIcon,
   PencilLineIcon,
   RotateCcwIcon,
+  ForwardIcon,
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -81,11 +82,13 @@ import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
-import { FollowUpButton } from "./FollowUpButton";
+import { useFollowUp } from "@/hooks/use-follow-up";
+import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { timeoutLabel } from "@/lib/timeout";
 import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
+import { taskRoots } from "./ChangedFiles";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TaskTimeline } from "./TaskTimeline";
@@ -186,7 +189,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     </Button>
   );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
-  const iconButton = "text-muted-fg hover:text-fg size-8 border-transparent bg-transparent p-0 shadow-none aria-expanded:text-fg";
+  const iconButton = HEADER_ICON_BUTTON;
 
   return (
     <section className="relative flex min-h-0 min-w-0">
@@ -196,15 +199,15 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         Uma linha só: título, estado e ações. Quem é o agent, o id e de onde veio a tarefa ficam no painel de
         detalhes; linha do tempo, comunicação e resumo, nas abas dele. A conversa ganha a altura.
       */}
-      <header className="border-line flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-y-contain border-b px-4 py-2 md:px-6">
-        <TaskWorkTrail task={task} />
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          {/* O título guarda uma largura mínima: sem espaço, as ações descem para a linha de baixo. */}
-          <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
-              {taskHeading(task)}
-            </h1>
-            <RenameTaskButton task={task} />
+      <ConversationHeader
+        top={<TaskWorkTrail task={task} />}
+        title={<>
+          <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+            {taskHeading(task)}
+          </h1>
+          <RenameTaskButton task={task} />
+        </>}
+        status={<>
             <span className="inline-flex items-center gap-1.5">
               {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
               {task.status === "waiting" && progress && (
@@ -223,11 +226,10 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
               </Button>
             )}
-          </div>
-          {/* Ações e botões de exibição num grupo só: quebram juntos, sem uma linha a mais para os três botões. */}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-          {running ? (
-            <div className="flex flex-wrap items-center gap-2">
+        </>}
+        // Ações e botões de exibição num grupo só (o do cabeçalho): quebram juntos, sem uma linha a mais.
+        actions={running ? (
+            <>
               {inTerminal && (
                 <>
                   <OpenTerminalButton
@@ -241,38 +243,30 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <CloseTaskButton key={task.id} task={task} />
               {/* Sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
               {activeBelow > 0 && cancelButton}
-            </div>
+            </>
           ) : (
-            <div className="flex flex-wrap gap-2">
+            <>
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               {!archived && task.session_id && !worktreeClosed && (
                 <OpenTerminalButton
                   target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
                 />
               )}
-              {archived ? null : settled ? (
-                <Button
-                  onClick={() =>
-                    retry
-                      .mutateAsync(task.id)
-                      .then((t) =>
-                        navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
-                      )
-                      .catch((e: Error) =>
-                        toast.error(t("task.retryError"), { description: e.message }),
-                      )
-                  }
-                >
-                  <RotateCcwIcon /> {t("task.retry")}
-                </Button>
-              ) : cancelButton}
-              {!archived && <FollowUpButton task={task} />}
+              {!archived && !settled && cancelButton}
               <CloseTaskButton key={task.id} task={task} />
-              <MoreActions task={task} compareWith={compareWith} subtasks={below.length} />
-            </div>
+              {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
+              <MoreActions task={task} compareWith={compareWith} subtasks={below.length}
+                onRetry={!archived && settled ? () =>
+                  retry
+                    .mutateAsync(task.id)
+                    .then((t) => navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }))
+                    .catch((e: Error) => toast.error(t("task.retryError"), { description: e.message }))
+                  : undefined}
+                followUp={!archived} />
+            </>
           )}
-          {/* O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado. */}
-          <div className="flex items-center gap-0.5">
+        // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
+        view={<>
             <TranscriptLevelMenu />
             <Button
               ref={filesTrigger}
@@ -296,15 +290,13 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             >
               <PanelRightIcon aria-hidden />
             </Button>
-          </div>
-          </div>
-        </div>
-
+        </>}
+      >
         {task.status === "blocked" && <HeldDelivery task={task} />}
         <SubtaskTalk task={task} />
         <ResumeInterrupted task={task} />
         <FailureHint task={task} />
-      </header>
+      </ConversationHeader>
 
       <FilesSplit
         open={filesOpen}
@@ -318,7 +310,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
-                <Transcript messages={chat.messages} running={running} result={result} taskId={task.id}
+                <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
                   taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
                   permissionDock={!archived} />
               </ScrollAreaContent>
@@ -490,9 +482,18 @@ function HeldDelivery({ task }: { task: Task }) {
 }
 
 /** Ações menos usadas de uma tarefa encerrada, num menu só; os diálogos ficam fora dele. */
-function MoreActions({ task, compareWith, subtasks }: { task: Task; compareWith: Task[]; subtasks: number }) {
+function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
+  task: Task;
+  compareWith: Task[];
+  subtasks: number;
+  /** Reenviar como nova (tarefa encerrada e não arquivada). */
+  onRetry?: () => void;
+  /** Continuar em tarefa nova. */
+  followUp: boolean;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const continueTask = useFollowUp(task);
   const exportTask = useTaskExport(task);
   const openInEditor = useOpenInEditor({ task: task.id });
   const [comment] = useState(() => createDialogController());
@@ -504,6 +505,16 @@ function MoreActions({ task, compareWith, subtasks }: { task: Task; compareWith:
           <EllipsisIcon aria-hidden /> {t("task.more")}
         </MenuTrigger>
         <MenuContent className="min-w-60">
+          {onRetry && (
+            <MenuItem onSelect={onRetry}>
+              <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}
+            </MenuItem>
+          )}
+          {followUp && (
+            <MenuItem disabled={continueTask.busy} onSelect={continueTask.open}>
+              <ForwardIcon aria-hidden className="size-3.5" /> {t("followUp.button")}
+            </MenuItem>
+          )}
           <MenuItem onSelect={() => runCommand("delegate", task)}>
             <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
           </MenuItem>

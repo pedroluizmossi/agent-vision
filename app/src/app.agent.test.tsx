@@ -192,7 +192,6 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
     "Filtrar tarefas",
     "Tarefas — projeto",
     "Novo trabalho",
-    "Reenviar como nova",
     "Mais",
     "Detalhe da conversa",
     "Continuar a conversa",

@@ -1,6 +1,22 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { conversationChanges, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
+import { changePath, conversationChanges, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
+
+test("o arquivo mudado aparece relativo à pasta conhecida mais funda; fora dela, inteiro", () => {
+  const roots = ["/home/dev/.wt/abc", "/home/dev/repo", "/home/dev/repo"];
+  expect(changePath("/home/dev/.wt/abc/src/a.ts", roots)).toBe("src/a.ts");
+  expect(changePath("/home/dev/repo/README.md", roots)).toBe("README.md");
+  expect(changePath("/home/dev/repository/x.ts", roots)).toBe("/home/dev/repository/x.ts");
+  expect(changePath("/etc/hosts", [null, undefined])).toBe("/etc/hosts");
+  // O caminho relativo que a CLI mandou fica como veio, sem `./`.
+  expect(changePath("./src/b.ts", roots)).toBe("src/b.ts");
+  expect(changePath("src\\b.ts", roots)).toBe("src\\b.ts");
+  // Windows: sem diferença de maiúsculas, com `/` no resultado.
+  expect(changePath("C:\\Users\\dev\\Repo\\src\\c.ts", ["c:\\users\\dev\\repo"])).toBe("src/c.ts");
+  expect(changePath("D:\\outro\\c.ts", ["C:\\repo"])).toBe("D:\\outro\\c.ts");
+  // A própria pasta não vira texto vazio.
+  expect(changePath("/home/dev/repo", roots)).toBe("/home/dev/repo");
+});
 
 test("o tipo da ferramenta vem do nome das três CLIs; nome desconhecido é ferramenta", () => {
   expect(workKind("Bash")).toBe("command");

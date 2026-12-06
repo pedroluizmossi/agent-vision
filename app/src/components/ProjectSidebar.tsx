@@ -45,6 +45,7 @@ import { backgroundCount, countPhases, liveSessions, modelLabel, recentSessions,
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { Ago, TaskDuration } from "./LiveTime";
+import { SidebarRow } from "./SidebarRow";
 import { JobItem } from "./JobItem";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
@@ -633,12 +634,18 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
               onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
               aria-current={chat.id === shown ? "true" : undefined}
               title={chat.prompt}
-              className="aria-current:border-primary h-auto w-full justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal"
+              className="aria-current:border-primary h-auto w-full justify-start rounded-lg px-2.5 py-1.5 text-left font-normal"
             >
-              <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
-              <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
-              <span className="min-w-0 flex-1 truncate text-sm">{taskName(chat)}</span>
-              <span className="text-muted-fg shrink-0 text-xs">{AGENT_SHORT_LABEL[chat.agent]}</span>
+              <SidebarRow
+                mark={<><StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} className="mt-1.5" /><span className="sr-only">{t(`task.status.${chat.status}`)}: </span></>}
+                title={taskName(chat)}
+                meta={<>
+                  <span className="shrink-0">{AGENT_SHORT_LABEL[chat.agent]}</span>{" "}
+                  <span className="ml-auto shrink-0 tabular-nums">
+                    {isSettled(chat.status) ? <Ago iso={chat.created_at} /> : <TaskDuration task={chat} />}
+                  </span>
+                </>}
+              />
             </Button>
           </li>
         ))}
@@ -786,10 +793,9 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
         nested && "ms-4",
       )}
     >
-      <span className="flex items-start gap-2">
-        <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} className="mt-1.5" />
-        <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
+      <SidebarRow
+        mark={<><StatusDot status={t.status} title={translate(`task.status.${t.status}`)} className="mt-1.5" /><span className="sr-only">{translate(`task.status.${t.status}`)}: </span></>}
+        title={<>
           {t.pinned && (
             <>
               <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
@@ -797,15 +803,17 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
             </>
           )}
           {taskHeading(t)}
-        </span>
-      </span>{" "}
-      <LabelList labels={t.labels} />{" "}
-      {t.status === "failed" && t.failure && (
-        <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
-      )}
-      {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
-      {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
-      <span className="text-muted-fg flex min-w-0 items-center gap-2 ps-4 text-xs">
+        </>}
+        extra={<>
+          <LabelList labels={t.labels} />{" "}
+          {t.status === "failed" && t.failure && (
+            <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
+          )}
+          {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
+          {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
+        </>}
+        metaClassName="ps-4"
+        meta={<>
         <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
         {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
         {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
@@ -819,7 +827,8 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
         <span className="ml-auto shrink-0 tabular-nums">
           {isSettled(t.status) ? <Ago iso={t.created_at} /> : <TaskDuration task={t} />}
         </span>
-      </span>
+        </>}
+      />
     </ListboxItem>
   );
 }
@@ -929,12 +938,16 @@ function SessionCardBody({ session, live, stats, models }: {
   // Parada, a linha de dados é uma só; o que tem estado ou selo pode quebrar, como sempre.
   const oneLine = detailed && !card.phase && !session.archived && !session.task_id;
   return (
-    <span title={title || undefined} className="flex min-w-0 flex-col gap-1">
-      <span className="flex min-w-0 gap-1">
-        {card.phase && <SessionPhaseMark phase={card.phase} background={backgroundCount(live)} />}
-        <span className="line-clamp-2 min-w-0 text-sm font-medium">{session.title || t("sidebar.untitledSession")}</span>
-      </span>{" "}
-      <span className={cx("text-muted-fg flex min-w-0 items-center gap-x-2 gap-y-1 text-xs", oneLine ? "whitespace-nowrap" : "flex-wrap")}>
+    <span title={title || undefined} className="flex min-w-0 flex-col">
+      <SidebarRow
+        mark={card.phase && <SessionPhaseMark phase={card.phase} background={backgroundCount(live)} />}
+        title={session.title || t("sidebar.untitledSession")}
+        metaClassName={cx("gap-x-2 gap-y-1", oneLine ? "whitespace-nowrap" : "flex-wrap")}
+        after={<>
+          {card.action && <span className="text-muted-fg truncate text-xs" title={card.action}>{card.action}</span>}
+          {tip && <span className="sr-only"> {tip}</span>}
+        </>}
+        meta={<>
         {detailed ? <ShortAgentChip agent={session.agent} /> : <AgentChip agent={session.agent} />}{" "}
         {session.archived && <span>{t("sidebar.archivedSession")}</span>}
         {session.task_id && <TaskSessionBadge taskId={session.task_id} />}
@@ -958,9 +971,8 @@ function SessionCardBody({ session, live, stats, models }: {
           {card.phase === "waiting" && <span className="text-primary" aria-hidden>{t("sidebar.sessionWaiting")}</span>}
           <time dateTime={date}><Ago iso={date} /></time>
         </span>
-      </span>{" "}
-      {card.action && <span className="text-muted-fg truncate text-xs" title={card.action}>{card.action}</span>}
-      {tip && <span className="sr-only"> {tip}</span>}
+        </>}
+      />
     </span>
   );
 }

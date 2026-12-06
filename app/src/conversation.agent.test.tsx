@@ -363,8 +363,10 @@ test("chamadas de ferramenta seguidas viram um bloco fechado e o texto do agent 
   fireEvent.click(group);
   expect(await screen.findByText("rg -n tema app")).toBeTruthy();
   expect(screen.getByText("pnpm build")).toBeTruthy();
-  // Na conversa: o painel de detalhes também lista o arquivo em Alterações.
-  expect(within(screen.getByRole("list", { name: "Conversa com o agent" })).getByText("README.md")).toBeTruthy();
+  // O arquivo do `file_change` entra no resumo único do turno, não num cartão à parte.
+  const transcript = screen.getByRole("list", { name: "Conversa com o agent" });
+  expect(within(transcript).getAllByRole("button", { name: /Mudou 1 arquivo/ })).toHaveLength(1);
+  expect(within(transcript).queryByRole("region", { name: "Arquivos que a ferramenta mudou" })).toBeNull();
   // O erro fica discreto: uma marca na linha da chamada.
   expect(screen.getByText("rg -n tema app").closest("button")!.textContent).toContain("erro");
 });
@@ -390,8 +392,9 @@ test("o fim do turno diz quanto durou e quais arquivos mudaram, com as linhas a 
   expect(screen.getByText(/1\s*min/)).toBeTruthy();
   fireEvent.click(changed);
   const list = await screen.findByRole("list", { name: "Arquivos mudados" });
-  expect(within(list).getByText("titulo.ts")).toBeTruthy();
-  expect(within(list).queryByText("novo.ts")).toBeNull();
+  // Fora da pasta da tarefa, o caminho fica inteiro.
+  expect(within(list).getByText("/repo/src/titulo.ts")).toBeTruthy();
+  expect(within(list).queryByText(/novo\.ts/)).toBeNull();
 });
 
 test("a edição aparece como diff à vista, com o bloco fechado, e a que falhou fica dentro da ferramenta", async () => {

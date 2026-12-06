@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@ui-sdk/react/button";
-import { ForwardIcon } from "lucide-react";
 import { api, type Task } from "@/api";
 import { runCommand } from "@/lib/commands";
 import { followUpPrompt } from "@/lib/follow-up";
 
-/** Abre o Delegar com uma tarefa nova que continua esta (pedido, resultado e arquivos como contexto). */
-export function FollowUpButton({ task }: { task: Task }) {
+/**
+ * "Continuar em tarefa nova": abre o Delegar com uma tarefa nova que continua esta (pedido, resultado e arquivos
+ * como contexto). O cabeçalho da tarefa oferece no menu "Mais".
+ */
+export function useFollowUp(task: Task) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const open = async () => {
@@ -17,9 +18,5 @@ export function FollowUpButton({ task }: { task: Task }) {
     setBusy(false);
     runCommand("delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), cwd: task.cwd });
   };
-  return (
-    <Button disabled={busy} onClick={() => void open()}>
-      <ForwardIcon aria-hidden /> {t("followUp.button")}
-    </Button>
-  );
+  return { busy, open: () => void open() };
 }

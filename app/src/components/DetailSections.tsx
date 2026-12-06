@@ -8,9 +8,10 @@ import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-s
 import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import type { GitInfo, Project, Task, TaskWorktree } from "@/api";
 import { useProjectChanges, useProjectGit, useProjects } from "@/lib/daemon";
-import { basename, compactCount, count } from "@/lib/format";
+import { compactCount, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { conversationChanges, sumFileChangeLines } from "@/lib/work-summary";
+import { conversationChanges } from "@/lib/work-summary";
+import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { FileLineCounts } from "./FileLineCounts";
 import { Meta } from "./DetailMeta";
 
@@ -57,10 +58,15 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
 }
 
 /** Os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas, e o estado do git da pasta. */
-export function ChangesSection({ messages, git, projectId }: { messages: ReadonlyArray<UIMessage>; git: GitInfo | null; projectId?: string }) {
+export function ChangesSection({ messages, git, projectId, roots }: {
+  messages: ReadonlyArray<UIMessage>;
+  git: GitInfo | null;
+  projectId?: string;
+  /** As pastas conhecidas da conversa, para os caminhos relativos (`ChangedFilesList`). */
+  roots: ReadonlyArray<string | null | undefined>;
+}) {
   const { t } = useTranslation();
   const changes = useMemo(() => conversationChanges(messages), [messages]);
-  const totals = sumFileChangeLines(changes);
   const pending = git ? git.staged + git.unstaged + git.untracked + git.conflicted : 0;
   const gitSummary = git && [
     pending === 0 ? t("chat.gitClean") : !projectId && t("chat.gitPending", { count: pending }),
@@ -75,27 +81,17 @@ export function ChangesSection({ messages, git, projectId }: { messages: Readonl
           <CollapsibleTrigger className="group hover:bg-muted flex h-auto min-h-7 w-full flex-wrap justify-start gap-x-1.5 gap-y-0.5 border-0 bg-transparent px-0 py-1 text-start text-xs shadow-none [&_svg]:size-3.5 [&_svg]:shrink-0">
             <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
             <span className={DETAIL_HEADING}>{t("chat.changes")}</span>
-            {changes.length > 0 && <span className="text-muted-fg ms-auto">{t("chat.changed", { count: changes.length })}</span>}
-            {changes.length > 0 && <FileLineCounts {...totals} />}
+            {changes.length > 0 && <span className="ms-auto" />}
+            {changes.length > 0 && <ChangedFilesTotals changes={changes} className="text-muted-fg font-normal" />}
           </CollapsibleTrigger>
         </h3>
         <CollapsiblePanel className="flex flex-col gap-2 pt-2">
           {changes.length === 0 ? (
             <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
           ) : (
-            <>
-              <ul aria-label={t("chat.changedList")} className="flex flex-col gap-1">
-                {changes.map((change) => (
-                  <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 text-xs">
-                    <span className="min-w-0 flex-1 truncate font-mono">{basename(change.path)}</span>
-                    <FileLineCounts {...change} />
-                  </li>
-                ))}
-              </ul>
-              {totals.added != null && (
-                <p className="text-muted-fg text-xs">{t("transcript.changedFilesHint")}</p>
-              )}
-            </>
+            <ChangeRoots value={roots}>
+              <ChangedFilesList changes={changes} label={t("chat.changedList")} />
+            </ChangeRoots>
           )}
           {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
           {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}

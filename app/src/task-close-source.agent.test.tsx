@@ -88,7 +88,9 @@ test("encerrar deixa só reabrir, e reabrir devolve as ações", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Reabrir" }));
   await waitFor(() => expect(close).toHaveBeenLastCalledWith(base.id, false));
   await waitFor(() => expect(screen.queryByText("Encerrada")).toBeNull());
-  expect(screen.getByRole("button", { name: "Reenviar como nova" })).toBeTruthy();
+  // Reabrir devolve o reenviar, agora no menu "Mais".
+  fireEvent.click(screen.getByRole("button", { name: "Mais" }));
+  expect(await screen.findByRole("menuitem", { name: "Reenviar como nova" })).toBeTruthy();
   expect(screen.queryByText("Tarefa encerrada. Reabra para continuar a conversa.")).toBeNull();
 });
 

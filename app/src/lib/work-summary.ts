@@ -1,4 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
+import { isWindowsPath, pathDepth, relativeTo, trimPath } from "./paths";
 
 /**
  * O que um bloco de ferramentas fez, em palavras ("Rodou 2 comandos, editou 1 arquivo"), e o que um turno mudou
@@ -137,6 +138,20 @@ export function fileChanges(calls: { name: string; input: unknown; failed: boole
     }
   }
   return [...byPath.values()];
+}
+
+/**
+ * Como mostrar o caminho de um arquivo mudado: relativo à pasta conhecida mais funda que o contém (a worktree, o
+ * repositório, a pasta da tarefa ou da sessão), com `/`. O caminho já relativo que a CLI mandou fica como veio
+ * (sem `./`); o que cai fora de todas as pastas fica inteiro, para não parecer ser do projeto.
+ */
+export function changePath(path: string, roots: ReadonlyArray<string | null | undefined>): string {
+  if (!path.startsWith("/") && !isWindowsPath(path)) return path.replace(/^\.[\\/]/, "");
+  const root = roots
+    .filter((dir): dir is string => !!dir && relativeTo(path, dir) != null)
+    .sort((a, b) => pathDepth(b) - pathDepth(a))[0];
+  const relative = root == null ? null : relativeTo(path, root);
+  return relative ? relative : trimPath(path);
 }
 
 /** O que a conversa inteira mudou nos arquivos: as edições de todos os turnos, sem as que falharam. */

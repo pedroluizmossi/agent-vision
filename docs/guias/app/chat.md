@@ -26,11 +26,14 @@ usam o mesmo painel para os dados em comum:
   quando não é a principal, o modelo e o que respondeu de fato. Chat e tarefa também mostram a autonomia e a
   duração. Os botões ao lado do diretório e do branch copiam esses valores.
 - **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
-  quando ela delega) e os tokens. Os totais e os valores por modelo abreviam milhares e milhões.
+  quando ela delega) e os tokens. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
+  ficam à vista e **Por modelo (N)** abre o detalhe de cada um. A sessão local mostra o que o índice do histórico
+  traz (ver [Sessões](sessoes.md)). Os totais e os valores por modelo abreviam milhares e milhões.
   Passe o mouse sobre o valor para ver a contagem exata.
 - **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
-  commit e commits para enviar ou trazer. A seção começa recolhida com o total de arquivos no título.
+  commit e commits para enviar ou trazer. A seção começa recolhida com o total de arquivos e de linhas no título,
+  e a lista é a mesma do resumo de fim de turno, com o acumulado da conversa.
   Selecione a contagem de mudanças fora de commit para expandir a lista de arquivos da pasta do projeto.
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
@@ -73,7 +76,11 @@ planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica
   Claude Code (o Shift+Tab continua voltando o foco). **Total** fica fora do ciclo; só pelo menu, com o aviso. O
   atalho muda em Configurações → Atalhos.
 - Cada edição do agent aparece como diff abaixo da ferramenta, mesmo com o bloco fechado: o arquivo, as linhas a
-  mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. Do Codex vem
-  a lista dos arquivos mudados com as contagens recuperadas do histórico local, quando disponíveis. A edição que
-  falhou fica dentro da ferramenta. **Edições do agent**, em
-  Configurações → Tarefas, põe o diff só dentro da ferramenta. No fim do turno, **Mudou N arquivos** resume o turno.
+  mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. A edição que
+  falhou fica dentro da ferramenta. **Edições do agent**, em Configurações → Tarefas, põe o diff só dentro da
+  ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
+  junta todos os arquivos do turno com o total de linhas a mais e a menos; aberto, lista cada arquivo com o caminho
+  relativo à pasta da conversa (a worktree, o repositório ou a pasta da tarefa; fora delas, o caminho inteiro) e as
+  linhas dele. A lista de arquivos de cada edição do Codex (com as contagens recuperadas do histórico local, quando
+  disponíveis) fica dentro da chamada, em qualquer opção, para não repetir o resumo. Quando só parte das edições
+  tem contagem, o total aparece como parcial.

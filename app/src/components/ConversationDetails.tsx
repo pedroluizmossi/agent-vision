@@ -65,7 +65,7 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, environme
         <h3 className={DETAIL_HEADING}>{usageTitle}</h3>
         {usage}
       </section>
-      <ChangesSection messages={messages} git={git} projectId={project?.id} />
+      <ChangesSection messages={messages} git={git} projectId={project?.id} roots={[worktree?.path, worktree?.repo, cwd]} />
       {project && <ChatServers projectId={project.id} taskId={taskId} />}
       {children}
     </div>

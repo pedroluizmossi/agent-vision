@@ -16,7 +16,6 @@ import { TaskModelUsage } from "./TaskModelUsage";
 import { TaskNotes } from "./TaskNotes";
 import { TaskTools } from "./TaskTools";
 import { TaskTree } from "./TaskTree";
-import { TokenBreakdown } from "./TokenBreakdown";
 
 export function TaskDetails({ task, messages, tree, environment, children }: {
   task: Task;
@@ -66,7 +65,6 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
           {below.some((other) => taskCost(other, costMode) != null) && (
             <Meta label={t("task.treeCost")} value={`${treeEstimated ? "~" : ""}${cost(treeCost)}`} />
           )}
-          {task.tokens && <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={task.tokens} />} wide />}
           <TaskModelUsage task={task} />
         </dl>
       </>}

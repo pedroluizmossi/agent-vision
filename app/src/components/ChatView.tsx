@@ -25,6 +25,8 @@ import { AgentChip } from "./StatusBadge";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { Transcript } from "./Transcript";
+import { taskRoots } from "./ChangedFiles";
+import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -55,19 +57,22 @@ export function ChatView({ task, compact = false, details }: {
 
   const view = (
     <div className="grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
-      <div className="border-line text-muted-fg flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs">
-        <AgentChip agent={task.agent} />
-        {!compact && (
+      <ConversationHeader
+        dense
+        lead={<AgentChip agent={task.agent} />}
+        title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
             <span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span>
             <RenameTaskButton task={task} />
           </span>
         )}
-        {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
-        {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
-        {spent && <span className="tabular-nums">{spent}</span>}
-        <WaitReason task={task} />
-        <div className="ms-auto flex items-center gap-1">
+        status={<>
+          {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
+          {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
+          {spent && <span className="tabular-nums">{spent}</span>}
+          <WaitReason task={task} />
+        </>}
+        actions={<>
           {cancelAll && (
             <Button
               className={cx(ghost, "text-failed text-xs")}
@@ -84,7 +89,8 @@ export function ChatView({ task, compact = false, details }: {
           >
             <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
           </Button>
-          {details && (
+        </>}
+        view={details && (
             <Button
               aria-expanded={details.open}
               aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
@@ -95,8 +101,7 @@ export function ChatView({ task, compact = false, details }: {
               <PanelRightIcon aria-hidden className="size-3.5" />
             </Button>
           )}
-        </div>
-      </div>
+      />
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
@@ -104,7 +109,7 @@ export function ChatView({ task, compact = false, details }: {
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock />
+            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} />
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>
