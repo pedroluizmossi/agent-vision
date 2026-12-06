@@ -22,6 +22,20 @@ opções saem de `build_invocation` em `crates/core/src/adapters/`.
   nenhuma. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura
   ([Tarefas só leitura](../guias/conexoes.md#tarefas-só-leitura)).
 
+### Comandos liberados
+
+Os comandos do preset ([Comandos liberados](../guias/presets-e-modelos.md#comandos-liberados), `commands`) só
+valem em `edit` e `ask`; em `read-only` não há shell, e em `full` a CLI já roda tudo.
+
+| CLI         | O que a lista faz                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| Claude Code | `--allowedTools Bash(gh:*),Bash(az:*)` (com o MCP do daemon, na mesma lista de `mcp__agent_vision`); `*` vira `Bash` |
+| Codex       | `-c sandbox_workspace_write.network_access=true`; com `az` ou `*`, também `-c sandbox_workspace_write.writable_roots=["~/.azure"]` (caminho absoluto) |
+| Oh My Pi    | nada: o `--approval-mode=write` decide                                                                  |
+
+No Claude Code, `acceptEdits` não aprova comandos: conferido com a CLI 2.1.337, uma tarefa `edit` sem a lista tem
+todo comando negado (`permission_denials`), a menos que a configuração do usuário o libere.
+
 ### Exceção: Claude Code só leitura com ferramentas do daemon
 
 Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com **Consulta o

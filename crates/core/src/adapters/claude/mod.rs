@@ -155,8 +155,12 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         args.extend(["--max-budget-usd".into(), format!("{budget:.4}")]);
     }
     let mut env = Vec::new();
+    let commands = allowed_commands(spec);
     if let Some(o) = &turn.orchestration {
-        let allowed = if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") };
+        let mut allowed = if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") };
+        if let Some(commands) = &commands {
+            allowed = format!("{allowed},{commands}");
+        }
         let (mcp, token) = mcp_args(o, allowed);
         args.extend(mcp);
         env = token;
@@ -165,6 +169,9 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         if read_only_mcp {
             args.push("--strict-mcp-config".into());
         }
+    }
+    if let Some(commands) = commands.filter(|_| turn.orchestration.is_none()) {
+        args.extend(["--allowedTools".into(), commands]);
     }
     if live {
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
@@ -179,6 +186,20 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         stdin: if live { String::new() } else { turn.prompt_with_paths(false) },
         env,
     }
+}
+
+/// Os comandos do preset ([`TaskSpec::commands`]) como regras do `--allowedTools`: `Bash(gh:*)` libera o `gh` com
+/// qualquer argumento, e `*` libera o `Bash` inteiro. Só de `edit` a `ask`: só leitura não tem shell, e `full` já
+/// roda tudo. O que fica fora da lista continua negado sem ninguém para aprovar (conferido com a CLI 2.1.337: no
+/// `acceptEdits`, todo comando que a configuração do usuário não libera é negado).
+fn allowed_commands(spec: &TaskSpec) -> Option<String> {
+    if spec.commands.is_empty() || !matches!(spec.autonomy, Autonomy::Edit | Autonomy::Ask) {
+        return None;
+    }
+    if spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND) {
+        return Some("Bash".into());
+    }
+    Some(spec.commands.iter().map(|c| format!("Bash({c}:*)")).collect::<Vec<_>>().join(","))
 }
 
 /// Liga o `TaskCreate` e o `TaskUpdate` do Claude Code, que a CLI só oferece por padrão a modelos antigos.

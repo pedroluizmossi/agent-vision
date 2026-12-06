@@ -43,6 +43,7 @@ import { ConnectionChoices, SkillChoices } from "./ToolChoices";
 import { AgentChip, BrandDot } from "./StatusBadge";
 import { AvatarButton } from "./AvatarPicker";
 import { EntityAvatar } from "./EntityAvatar";
+import { PresetCommands } from "./PresetCommands";
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 /** Valor do Listbox para o preset que ainda não foi salvo. */
@@ -63,6 +64,7 @@ function blank(defaults: UserSettings): PresetInput {
     ai_memory: false,
     mcp_servers: [],
     plugin_tools: [],
+    commands: [],
     connections: [],
     skills: [],
   };
@@ -269,6 +271,16 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
               </SegmentedControl>
               <FieldDescription>{t(`delegate.autonomyHint.${draft.autonomy}`)}</FieldDescription>
             </FieldSet>
+
+            <PresetCommands
+              // Um preset por vez: o aviso de autonomia e o campo livre não passam para o próximo.
+              key={selected}
+              commands={draft.commands ?? []}
+              agent={draft.agent}
+              autonomy={draft.autonomy}
+              onChange={(next) => set("commands", next)}
+              onAutonomy={(next) => set("autonomy", next)}
+            />
 
             <Field>
               <div className="flex items-start justify-between gap-4">

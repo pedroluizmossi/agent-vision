@@ -117,6 +117,25 @@ fn codex_plan(item: &Value) -> EventKind {
 }
 
 
+/// Os comandos do preset ([`TaskSpec::commands`]) na sandbox `workspace-write`. O Codex não tem lista de
+/// comandos: a sandbox já roda qualquer um, só que sem rede e sem gravar fora da pasta. Com a lista, a rede liga
+/// (`gh`, `az` e afins falam com a nuvem), e o `az` ganha a pasta `~/.azure`, onde renova o login. Só leitura e
+/// `full` ficam como estão.
+fn sandbox_for_commands(spec: &TaskSpec) -> Vec<String> {
+    if spec.commands.is_empty() || !matches!(spec.autonomy, Autonomy::Edit | Autonomy::Ask) {
+        return Vec::new();
+    }
+    let mut args = vec!["-c".to_owned(), "sandbox_workspace_write.network_access=true".to_owned()];
+    let any = spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND);
+    if (any || spec.commands.iter().any(|c| c == "az"))
+        && let Some(home) = crate::paths::home()
+    {
+        let azure = serde_json::to_string(&home.join(".azure").display().to_string()).unwrap_or_default();
+        args.extend(["-c".to_owned(), format!("sandbox_workspace_write.writable_roots=[{azure}]")]);
+    }
+    args
+}
+
 fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     // `exec resume` não aceita -s nem -C: a sandbox vai por config e o
     // diretório vem do current_dir do processo.
@@ -146,6 +165,7 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         (Some(mode), None) => args.extend(["-s".into(), mode.into()]),
         (Some(mode), Some(_)) => args.extend(["-c".into(), format!("sandbox_mode=\"{mode}\"")]),
     }
+    args.extend(sandbox_for_commands(spec));
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["-m".into(), model.to_string()]);
     }

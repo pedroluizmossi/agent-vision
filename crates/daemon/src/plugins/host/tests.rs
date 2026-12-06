@@ -497,6 +497,7 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: vec!["exemplo".into()],
+            commands: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             avatar: None,

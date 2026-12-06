@@ -1647,6 +1647,11 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
+ * Comandos de terminal liberados às tarefas do preset (ver [`TaskSpec::commands`]). Com algum, a
+ * autonomia do preset é pelo menos `edit` (o daemon sobe ao salvar).
+ */
+commands?: Array<string>, 
+/**
  * Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
  */
 connections?: Array<string>, 
@@ -1667,7 +1672,7 @@ avatar?: Avatar | null, created_at: string, updated_at: string, };
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -2491,6 +2496,12 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
+ * Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
+ * do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
+ * em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
+ */
+commands?: Array<string>, 
+/**
  * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
  * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
  * preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
@@ -2806,6 +2817,12 @@ mcp_servers?: Array<McpServerRef>,
  * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
  */
 plugin_tools?: Array<string>, 
+/**
+ * Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
+ * do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
+ * em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
+ */
+commands?: Array<string>, 
 /**
  * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
  * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,

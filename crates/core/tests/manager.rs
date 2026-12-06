@@ -56,6 +56,7 @@ fn spec() -> TaskSpec {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        commands: Vec::new(),
         connections: None,
         skills: None,
         account: None,
@@ -1308,6 +1309,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -1441,6 +1443,56 @@ async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
 }
 
 #[tokio::test]
+async fn comandos_liberados_vem_do_preset_e_sobem_a_autonomia_para_editar() {
+    let mgr = manager(fake_claude("true"));
+    let bad = |commands: &[&str]| {
+        let commands = commands.iter().map(|s| s.to_string()).collect();
+        mgr.create_preset(av_core::PresetInput { commands, ..preset_input("Ruim") }).unwrap_err().to_string()
+    };
+    // Só o nome do programa: nada de caminho, argumento ou opção.
+    for wrong in ["gh pr list", "/usr/bin/gh", "-rf", "gh;rm", ""] {
+        assert!(bad(&[wrong]).contains("comando inválido"), "{wrong}");
+    }
+    let many: Vec<String> = (0..=av_core::MAX_COMMANDS).map(|i| format!("c{i}")).collect();
+    assert!(bad(&many.iter().map(String::as_str).collect::<Vec<_>>()).contains("até"));
+
+    // Só leitura com comando vira `edit`: comando liberado não roda só lendo.
+    let preset = mgr
+        .create_preset(av_core::PresetInput {
+            autonomy: Autonomy::ReadOnly,
+            commands: vec![" gh ".into(), "az".into(), "gh".into()],
+            ..preset_input("Com gh")
+        })
+        .unwrap();
+    assert_eq!(preset.commands, ["gh", "az"]);
+    assert_eq!(preset.autonomy, Autonomy::Edit);
+    // `*` engole o resto; `full` fica `full`.
+    let any = mgr
+        .create_preset(av_core::PresetInput {
+            autonomy: Autonomy::Full,
+            commands: vec!["gh".into(), "*".into()],
+            ..preset_input("Tudo")
+        })
+        .unwrap();
+    assert_eq!((any.commands.as_slice(), any.autonomy), (["*".to_owned()].as_slice(), Autonomy::Full));
+    // Sem comandos, a autonomia escolhida fica.
+    let reader = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input("Leitor") }).unwrap();
+    assert_eq!(reader.autonomy, Autonomy::ReadOnly);
+
+    let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    assert_eq!(task.spec.commands, ["gh", "az"]);
+    wait_terminal(&mgr, task.id).await;
+    // Editar o preset depois não muda a tarefa, e duplicar leva a lista.
+    mgr.update_preset(preset.id, av_core::PresetInput { commands: Vec::new(), ..preset_input("Com gh") }).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().spec.commands, ["gh", "az"]);
+    assert_eq!(mgr.duplicate_preset(any.id).unwrap().commands, ["*"]);
+
+    // Sem preset, quem envia não libera comandos.
+    let err = mgr.submit(TaskSpec { commands: vec!["gh".into()], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("só valem num preset"), "{err}");
+}
+
+#[tokio::test]
 async fn presets_vem_prontos_e_sao_validados() {
     let mgr = manager(fake_claude("true"));
     let starter = mgr.presets().unwrap();
@@ -1502,11 +1554,12 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap();
     assert_eq!(by_id(lead.id).builtin.as_deref(), Some("tech_lead"));
     assert_eq!(by_id(lead.id).avatar, Some(av_core::Avatar::Art { id: "compass".into() }), "adotado pelo nome, ganha a arte");
-    assert_eq!(by_id(lead.id).max_cost_usd, Some(10.0));
+    assert_eq!(by_id(lead.id).max_cost_usd, None, "os padrões vêm sem teto");
     assert!(by_id(lead.id).instructions.contains(&format!("{{{{preset:{}}}}}", reviewer.id)));
     assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
     assert_eq!(by_id(reviewer.id).model.as_deref(), Some("opus"));
     assert_eq!(by_id(mine.id), &mine);
+    assert!(by_id(reviewer.id).commands.is_empty());
 
     // Editar mantém a marca, duplicar não a copia, e a subida seguinte não desfaz a edição.
     let mut input = preset_input("Líder");

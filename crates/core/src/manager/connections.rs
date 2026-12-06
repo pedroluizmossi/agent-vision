@@ -678,6 +678,7 @@ mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             avatar: None,

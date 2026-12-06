@@ -68,6 +68,7 @@ pub(crate) mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
@@ -188,6 +189,57 @@ pub(crate) mod tests {
         let args = build_invocation(&read_only, "claude".into(), &on).args;
         assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
         assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+    }
+
+    #[test]
+    fn comandos_liberados_viram_regras_do_claude_e_rede_na_sandbox_do_codex() {
+        let commands = |agent, autonomy, list: &[&str]| TaskSpec {
+            autonomy,
+            commands: list.iter().map(|c| c.to_string()).collect(),
+            ..spec(agent)
+        };
+        let orchestration = Orchestration {
+            url: "http://127.0.0.1:7317/mcp/t".into(),
+            token: "t".into(),
+            omp_extension: None,
+            delegate: false,
+        };
+        let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
+
+        // Claude Code em `edit`: sem MCP, uma regra por comando; com MCP, junto das ferramentas do daemon.
+        let s = commands(AgentKind::ClaudeCode, Autonomy::Edit, &["gh", "az"]);
+        let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "Bash(gh:*),Bash(az:*)"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
+        let args = build_invocation(&s, "claude".into(), &with_mcp(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision,Bash(gh:*),Bash(az:*)"]), "{args:?}");
+        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
+        // `*` libera o shell inteiro.
+        let any = commands(AgentKind::ClaudeCode, Autonomy::Edit, &["*"]);
+        let args = build_invocation(&any, "claude".into(), &Turn::first(&any)).args;
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "Bash"]), "{args:?}");
+        // Só leitura não ganha shell, e `full` já roda tudo.
+        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
+            let s = commands(AgentKind::ClaudeCode, autonomy, &["gh"]);
+            let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+            assert!(!args.iter().any(|a| a.contains("Bash")), "{autonomy:?}: {args:?}");
+        }
+
+        // Codex: a sandbox já roda comandos; a lista liga a rede, e o `az` ganha a pasta do login.
+        let s = commands(AgentKind::Codex, Autonomy::Edit, &["gh"]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]), "{args:?}");
+        assert!(!args.iter().any(|a| a.contains("writable_roots")));
+        let s = commands(AgentKind::Codex, Autonomy::Edit, &["az"]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.iter().any(|a| a.starts_with("sandbox_workspace_write.writable_roots=[") && a.contains(".azure")), "{args:?}");
+        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
+            let s = commands(AgentKind::Codex, autonomy, &["gh"]);
+            let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+            assert!(!args.iter().any(|a| a.contains("network_access")), "{autonomy:?}: {args:?}");
+        }
+        let plain = spec(AgentKind::Codex);
+        assert!(!build_invocation(&plain, "codex".into(), &Turn::first(&plain)).args.iter().any(|a| a.contains("network_access")));
     }
 
     #[test]

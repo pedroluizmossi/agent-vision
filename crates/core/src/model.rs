@@ -199,6 +199,12 @@ pub struct TaskSpec {
     /// preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
+    /// Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
+    /// do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
+    /// em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub commands: Vec<String>,
     /// Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
     /// ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
     /// preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
@@ -293,6 +299,10 @@ pub struct Preset {
     /// Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
+    /// Comandos de terminal liberados às tarefas do preset (ver [`TaskSpec::commands`]). Com algum, a
+    /// autonomia do preset é pelo menos `edit` (o daemon sobe ao salvar).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
     /// Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
@@ -341,6 +351,8 @@ pub struct PresetInput {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
@@ -374,6 +386,39 @@ pub fn validate_plugin_tools(ids: &[String]) -> Result<Vec<String>, String> {
         }
         if !out.contains(&id) {
             out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+/// Quantos comandos um preset pode liberar em `commands`.
+pub const MAX_COMMANDS: usize = 32;
+
+/// `*`: qualquer comando.
+pub const ANY_COMMAND: &str = "*";
+
+/// Confere a lista de comandos liberados: cada um é o nome de um programa (`[A-Za-z0-9._+-]`, até 64
+/// caracteres, sem caminho nem argumentos) ou `*`. Tira repetidos e espaços; com `*`, a lista vira só ele.
+pub fn validate_commands(commands: &[String]) -> Result<Vec<String>, String> {
+    if commands.len() > MAX_COMMANDS {
+        return Err(format!("um preset libera até {MAX_COMMANDS} comandos"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(commands.len());
+    for command in commands {
+        let command = command.trim();
+        if command == ANY_COMMAND {
+            return Ok(vec![ANY_COMMAND.to_owned()]);
+        }
+        let ok = (1..=64).contains(&command.len())
+            && !command.starts_with(['-', '.'])
+            && command.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'));
+        if !ok {
+            return Err(format!(
+                "comando inválido: {command:?} (use só o nome do programa, como gh ou cargo, ou * para qualquer um)"
+            ));
+        }
+        if !out.iter().any(|c| c == command) {
+            out.push(command.to_owned());
         }
     }
     Ok(out)
