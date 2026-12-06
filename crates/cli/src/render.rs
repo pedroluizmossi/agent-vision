@@ -2031,6 +2031,7 @@ mod bot_tests {
             last_run: last.map(|m| now() - Duration::minutes(m)),
             pending,
             next_schedule: next.map(|h| now() + Duration::hours(h)),
+            recent: Vec::new(),
         };
         let list = [summary(bot(0xab, "Revisor", false), 2, 5, Some(10), Some(3)), summary(bot(0xcd, "Docs", true), 0, 0, None, None)];
         let text = bots_text(&list, now(), false);

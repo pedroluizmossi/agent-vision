@@ -2,11 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { createTooltipController, Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import type { Task } from "@/api";
+import type { RecentRun, Task } from "@/api";
 import { StatusBadge, StatusDot } from "@/components/StatusBadge";
 import { runSource } from "@/lib/bots";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
-import { useBotRecentRuns } from "@/lib/daemon";
 import { dateTime, relative } from "@/lib/format";
 import { taskName } from "@/lib/task-name";
 import { useNow } from "@/hooks/use-now";
@@ -34,49 +33,45 @@ export function RunRow({ task, showSource = true }: { task: Task; showSource?: b
 
 /**
  * As últimas execuções do bot como bolinhas na cor do estado, da mais antiga à mais nova; cada uma leva à tarefa
- * e diz, no nome e na dica, o título, o estado e quando. Só busca com `enabled` (o cartão à vista que já rodou).
+ * e diz, no nome e na dica, o título, o estado e quando. Vêm do resumo dos bots (`BotSummary.recent`).
  */
-export function RecentRuns({ botId, botName, enabled }: { botId: string; botName: string; enabled: boolean }) {
+export function RecentRuns({ runs, botName }: { runs: readonly RecentRun[]; botName: string }) {
   const { t } = useTranslation();
-  const runs = useBotRecentRuns(botId, enabled);
   const now = useNow(60_000);
   const mode = useCostDisplay();
-  const [tooltip] = useState(() => createTooltipController<Task>());
-  const list = [...(runs.data ?? [])].reverse();
-  const describe = (task: Task) => {
-    const at = task.started_at ?? task.created_at;
-    return t("bots.card.runLabel", { title: taskName(task), status: t(`task.status.${task.status}`), when: relative(at, now) });
-  };
+  const [tooltip] = useState(() => createTooltipController<RecentRun>());
+  const list = [...runs].reverse();
+  const describe = (run: RecentRun) =>
+    t("bots.card.runLabel", { title: run.title, status: t(`task.status.${run.status}`), when: relative(run.created_at, now) });
   if (list.length === 0) return null;
   return (
     <div className="flex items-center gap-2 text-xs">
       <span className="text-muted-fg">{t("bots.card.recent")}</span>
       <ol aria-label={t("bots.card.recentList", { name: botName })} className="flex items-center gap-1">
-        {list.map((task) => (
-          <li key={task.id} className="flex">
+        {list.map((run) => (
+          <li key={run.id} className="flex">
             <TooltipTrigger
               controller={tooltip}
-              payload={task}
-              aria-label={describe(task)}
-              render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} />}
+              payload={run}
+              aria-label={describe(run)}
+              render={<Link to="/tasks/$taskId" params={{ taskId: run.id }} />}
               className="hover:bg-muted focus-visible:bg-muted flex size-5 min-h-0 min-w-0 items-center justify-center rounded-pill border-transparent bg-transparent p-0 shadow-none"
             >
-              <StatusDot status={task.status} />
+              <StatusDot status={run.status} />
             </TooltipTrigger>
           </li>
         ))}
       </ol>
       <Tooltip controller={tooltip}>
-        <TooltipContent<Task> className="max-w-xs text-xs">
+        <TooltipContent<RecentRun> className="max-w-xs text-xs">
           {(state) => {
-            const task = state.payload;
-            if (!task) return null;
-            const cost = costText(taskParts(task), mode);
-            const at = task.started_at ?? task.created_at;
+            const run = state.payload;
+            if (!run) return null;
+            const cost = costText(taskParts(run), mode);
             return (
               <span className="flex flex-col gap-0.5">
-                <span className="font-medium break-words">{taskName(task)}</span>
-                <span>{[t(`task.status.${task.status}`), relative(at, now), dateTime(at), cost].filter(Boolean).join(" · ")}</span>
+                <span className="font-medium break-words">{run.title}</span>
+                <span>{[t(`task.status.${run.status}`), relative(run.created_at, now), dateTime(run.created_at), cost].filter(Boolean).join(" · ")}</span>
               </span>
             );
           }}

@@ -132,8 +132,6 @@ export const keys = {
   botRequest: (id: string) => [...BOTS_KEY, "request", id] as const,
   botSummaries: [...BOTS_KEY, "summary"] as const,
   botRuns: (id: string) => [...BOTS_KEY, id, "runs"] as const,
-  /** As últimas execuções que o cartão do bot mostra (`RECENT_RUNS`). */
-  botRecentRuns: (id: string) => [...BOTS_KEY, id, "runs", "recent"] as const,
   links: LINKS_KEY,
   schedules: SCHEDULES_KEY,
   scheduleRuns: (id: string, limit: number | null = null) => [...SCHEDULES_KEY, id, "runs", limit] as const,
@@ -1607,31 +1605,21 @@ const RUNS_LIVE_MS = 5_000;
 // Só `running` muda sozinho a qualquer momento; `queued`, `waiting` e `blocked` esperam o usuário ou a hora marcada.
 const runsInterval = (tasks: Task[] | undefined) => (tasks?.some((task) => task.status === "running") ? RUNS_LIVE_MS : BOT_POLL_MS);
 
+/** O resumo dos bots, com as execuções recentes de cada um; relê de pouco em pouco enquanto algum tem execução em andamento. */
 export function useBotSummaries(enabled = true) {
-  return useQuery({ queryKey: keys.botSummaries, queryFn: () => api.botSummaries(), enabled, retry: false, refetchInterval: BOT_POLL_MS });
+  return useQuery({
+    queryKey: keys.botSummaries,
+    queryFn: () => api.botSummaries(),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.some((summary) => summary.running > 0) ? RUNS_LIVE_MS : BOT_POLL_MS),
+  });
 }
 
 export function useBotRuns(botId: string, enabled = true) {
   return useQuery({
     queryKey: keys.botRuns(botId),
     queryFn: () => api.botRuns(botId),
-    enabled,
-    retry: false,
-    refetchInterval: (query) => runsInterval(query.state.data),
-  });
-}
-
-/** Quantas execuções o cartão do bot mostra; o daemon corta (`?limit=`), para a lista de bots não pesar. */
-export const RECENT_RUNS = 5;
-
-/**
- * As últimas execuções de um bot, para o cartão; `enabled` só com o cartão à vista. Desligada, a consulta não é
- * ativa: nem o intervalo nem uma invalidação de `keys.bots` a relêem.
- */
-export function useBotRecentRuns(botId: string, enabled = true) {
-  return useQuery({
-    queryKey: keys.botRecentRuns(botId),
-    queryFn: () => api.botRuns(botId, RECENT_RUNS),
     enabled,
     retry: false,
     refetchInterval: (query) => runsInterval(query.state.data),

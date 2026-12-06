@@ -444,7 +444,11 @@ pending: number,
 /**
  * O próximo agendamento ligado que pede ao bot.
  */
-next_schedule: string | null, };
+next_schedule: string | null, 
+/**
+ * As últimas [`MAX_RECENT_RUNS`] execuções, das mais novas às mais antigas.
+ */
+recent: Array<RecentRun>, };
 
 /**
  * Um gatilho de evento do bot. O pedido direto e os agendamentos não são gatilhos: estão sempre disponíveis.
@@ -1792,6 +1796,19 @@ export type Quantiles = { p10: number, p50: number, p90: number, };
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
 export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, };
+
+/**
+ * Uma execução recente de um bot, só o que a lista mostra.
+ */
+export type RecentRun = { id: string, 
+/**
+ * O nome da tarefa, senão a primeira linha do pedido.
+ */
+title: string, status: TaskStatus, created_at: string, 
+/**
+ * Custo como a lista de tarefas mostra (com `api_equivalent_usd` e `cost_estimated`); `None` sem custo.
+ */
+cost_usd: number | null, api_equivalent_usd: number | null, cost_estimated: boolean, };
 
 /**
  * Quando um agendamento roda.

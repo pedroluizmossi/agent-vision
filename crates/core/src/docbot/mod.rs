@@ -474,6 +474,48 @@ pub struct BotSummary {
     pub pending: u32,
     /// O próximo agendamento ligado que pede ao bot.
     pub next_schedule: Option<DateTime<Utc>>,
+    /// As últimas [`MAX_RECENT_RUNS`] execuções, das mais novas às mais antigas.
+    pub recent: Vec<RecentRun>,
+}
+
+/// Execuções em [`BotSummary::recent`].
+pub const MAX_RECENT_RUNS: usize = 5;
+
+/// Uma execução recente de um bot, só o que a lista mostra.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct RecentRun {
+    pub id: Uuid,
+    /// O nome da tarefa, senão a primeira linha do pedido.
+    pub title: String,
+    pub status: crate::model::TaskStatus,
+    pub created_at: DateTime<Utc>,
+    /// Custo como a lista de tarefas mostra (com `api_equivalent_usd` e `cost_estimated`); `None` sem custo.
+    pub cost_usd: Option<f64>,
+    pub api_equivalent_usd: Option<f64>,
+    pub cost_estimated: bool,
+}
+
+impl RecentRun {
+    pub fn of(task: &crate::model::Task) -> Self {
+        let title = task
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .or_else(|| task.spec.prompt.lines().map(str::trim).find(|l| !l.is_empty()))
+            .unwrap_or_default()
+            .to_owned();
+        Self {
+            id: task.id,
+            title,
+            status: task.status,
+            created_at: task.created_at,
+            cost_usd: task.cost_usd,
+            api_equivalent_usd: task.api_equivalent_usd,
+            cost_estimated: task.cost_estimated,
+        }
+    }
 }
 
 /// Começo do bloco do bot nas instruções de uma execução (`Manager::bot_run`).

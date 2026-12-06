@@ -53,7 +53,7 @@ use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::docbot::events::{self, FireOutcome, ListedPull, PullFire, Seen, TriggerFire};
 use crate::docbot::{
     BOT_BLOCK_END, BOT_BLOCK_START, Bot, BotEventKind, BotLink, BotLinkInput, BotRef, BotRunInput, BotSummary,
-    BotTrigger, LinkEdit, LinkSummary, PullRef, RunSource, TriggerAction, TriggerEvent,
+    BotTrigger, LinkEdit, LinkSummary, MAX_RECENT_RUNS, PullRef, RecentRun, RunSource, TriggerAction, TriggerEvent,
 };
 use crate::integrations::Provider;
 use crate::model::{AgentKind, Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
@@ -517,16 +517,16 @@ impl Manager {
         self.list_tasks_with_meta(limit.clamp(1, MAX_RUNS), None, &TaskFilter::default(), &meta, None)
     }
 
-    /// Os bots com o estado para a lista: execuções em andamento, a última, lacunas pendentes e o próximo
-    /// agendamento ligado que pede ao bot.
+    /// Os bots com o estado para a lista: execuções em andamento, a última e as recentes (uma consulta para todos os
+    /// bots, `Store::bot_overview`), lacunas pendentes e o próximo agendamento ligado que pede ao bot.
     pub fn bot_summaries(&self) -> Result<Vec<BotSummary>> {
         let schedules = self.schedules()?;
+        // As execuções de todos os bots de uma vez: as últimas de cada um e quantas não assentaram.
+        let mut runs = self.inner.store.bot_overview(MAX_RECENT_RUNS)?;
         let mut out = Vec::new();
         for bot in self.bots()? {
-            let meta = [("bot.id".to_owned(), bot.id.to_string())];
-            let active = TaskFilter { active: true, ..TaskFilter::default() };
-            let running = self.list_tasks_with_meta(MAX_RUNS, None, &active, &meta, None)?.len();
-            let last_run = self.list_tasks_with_meta(1, None, &TaskFilter::default(), &meta, None)?.first().map(|t| t.created_at);
+            let (running, recent) = runs.remove(&bot.id).unwrap_or_default();
+            let last_run = recent.first().map(|t| t.created_at);
             let pending = self.docbot_bot_gaps(bot.id, true)?.len();
             let next_schedule = schedules
                 .iter()
@@ -535,10 +535,11 @@ impl Manager {
                 .filter_map(|s| s.next_run)
                 .min();
             out.push(BotSummary {
-                running: u32::try_from(running).unwrap_or(u32::MAX),
+                running,
                 last_run,
                 pending: u32::try_from(pending).unwrap_or(u32::MAX),
                 next_schedule,
+                recent: recent.iter().map(RecentRun::of).collect(),
                 bot,
             });
         }

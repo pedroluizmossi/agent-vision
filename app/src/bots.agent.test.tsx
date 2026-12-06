@@ -80,7 +80,7 @@ function setupDaemon({ bots = [bot], links = [{ link, bots: [{ id: "b1", name: "
   vi.spyOn(api, "bots").mockResolvedValue(bots);
   vi.spyOn(api, "bot").mockImplementation(async (id) => bots.find((b) => b.id === id) ?? bot);
   vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
-    bot: b, running: 2, pending: 0, last_run: now, next_schedule: null,
+    bot: b, running: 2, pending: 0, last_run: now, next_schedule: null, recent: [],
   })));
   vi.spyOn(api, "botRuns").mockResolvedValue([run]);
   vi.spyOn(api, "botRequests").mockResolvedValue([]);

@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { BugIcon, CalendarClockIcon, FileTextIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
@@ -13,7 +12,6 @@ import { cx } from "@/lib/cx";
 import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
 import { useBotSummaries, useSchedules } from "@/lib/daemon";
 import { dateTime, fromNow, relative } from "@/lib/format";
-import { useInView } from "@/hooks/use-in-view";
 import { useNow } from "@/hooks/use-now";
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
@@ -68,12 +66,10 @@ export function BotsScreen() {
 function BotCard({ summary, schedules }: { summary: BotSummary; schedules: readonly Schedule[] }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
-  const ref = useRef<HTMLLIElement>(null);
-  const visible = useInView(ref);
-  const { bot, running, pending, last_run, next_schedule } = summary;
+  const { bot, running, pending, last_run, next_schedule, recent } = summary;
   const chips = triggerChips(t, bot, schedules);
   return (
-    <li ref={ref} aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
+    <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
       <div className="flex items-start gap-4">
         <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -99,7 +95,7 @@ function BotCard({ summary, schedules }: { summary: BotSummary; schedules: reado
           );
         })}
       </ul>
-      <RecentRuns botId={bot.id} botName={bot.name} enabled={visible && last_run !== null} />
+      <RecentRuns runs={recent} botName={bot.name} />
       <dl className="text-muted-fg grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt>{t("bots.card.lastRun")}</dt>
         <dd className="tabular-nums" title={last_run ? dateTime(last_run) : undefined}>

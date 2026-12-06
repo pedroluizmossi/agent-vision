@@ -631,6 +631,10 @@ impl Store {
                  WHERE json_extract(data, '$.client_ref') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_terminal ON tasks(json_extract(data, '$.terminal.project'))
                  WHERE json_extract(data, '$.terminal.project') IS NOT NULL;
+             -- As execuções dos bots (`meta` `bot.id`), das mais novas às mais antigas: a mesma expressão do filtro
+             -- por `meta` e de `bot_overview`.
+             CREATE INDEX IF NOT EXISTS tasks_bot ON tasks(json_extract(data, '$.meta.\"bot.id\"'), created_at)
+                 WHERE json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL;
              -- Feed durável de mudanças das tarefas, gravado por `upsert_task`/`delete_task`.
              CREATE TABLE IF NOT EXISTS task_changes (
                  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -943,6 +947,41 @@ impl Store {
             Ok((row.get(0)?, row.get(1)?))
         })?;
         Ok((id.map(|id| id.parse()).transpose()?, count))
+    }
+
+    /// As execuções dos bots para a lista: as `recent` mais novas de cada bot (`meta` `bot.id`), das mais novas às mais
+    /// antigas, numa consulta só, e quantas de cada um não assentaram, em outra. A expressão é a do índice `tasks_bot`.
+    pub fn bot_overview(
+        &self,
+        recent: usize,
+    ) -> anyhow::Result<std::collections::HashMap<Uuid, (u32, Vec<Task>)>> {
+        const BOT: &str = "json_extract(data, '$.meta.\"bot.id\"')";
+        let conn = self.read();
+        let mut out: std::collections::HashMap<Uuid, (u32, Vec<Task>)> = std::collections::HashMap::new();
+        let sql = format!(
+            "SELECT bot, data FROM (
+                 SELECT {BOT} AS bot, data,
+                        ROW_NUMBER() OVER (PARTITION BY {BOT} ORDER BY created_at DESC, id DESC) AS n
+                 FROM tasks WHERE {BOT} IS NOT NULL
+             ) WHERE n <= ?1 ORDER BY bot, n"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([recent as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (bot, data) = row?;
+            // `meta` de fora com um id que não é de bot fica de fora.
+            let Ok(bot) = bot.parse::<Uuid>() else { continue };
+            out.entry(bot).or_default().1.push(serde_json::from_str(&data)?);
+        }
+        let sql = format!("SELECT {BOT}, COUNT(*) FROM tasks WHERE {BOT} IS NOT NULL AND status IN {UNSETTLED} GROUP BY 1");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (bot, count) = row?;
+            let Ok(bot) = bot.parse::<Uuid>() else { continue };
+            out.entry(bot).or_default().0 = u32::try_from(count).unwrap_or(u32::MAX);
+        }
+        Ok(out)
     }
 
     /// As tarefas criadas a partir de `since`, menos os chats do painel.

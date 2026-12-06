@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Bot, type BotSummary, type Project, type Schedule, type Task } from "@/api";
+import { api, type Bot, type BotSummary, type Project, type RecentRun, type Schedule, type Task } from "@/api";
 import { BOTS_GUIDE_KEY } from "@/components/bots/BotsGuide";
 import { BOT_TEMPLATES } from "@/lib/bots";
 import { createAppRouter } from "@/router";
@@ -63,6 +63,12 @@ const runs = [
   task("r1", "completed", "Revisor: PR 42", "2026-12-01T07:00:00Z"),
 ];
 
+/** O que o resumo dos bots traz das execuções (`BotSummary.recent`), das mais novas às mais antigas. */
+const recent: RecentRun[] = runs.map((r) => ({
+  id: r.id, title: r.title ?? "", status: r.status, created_at: r.created_at,
+  cost_usd: r.cost_usd, api_equivalent_usd: r.api_equivalent_usd ?? null, cost_estimated: r.cost_estimated ?? false,
+}));
+
 const schedule = (over: Partial<Schedule> & Pick<Schedule, "id" | "name" | "target">): Schedule => ({
   enabled: true,
   recurrence: { every: "daily", time: "09:00", weekdays: [1, 2, 3, 4, 5] },
@@ -97,6 +103,7 @@ function setupDaemon({ bots = [bot, quiet], list = schedules }: { bots?: Bot[]; 
   vi.spyOn(api, "bots").mockResolvedValue(bots);
   vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
     bot: b, running: b.id === "b1" ? 1 : 0, pending: 0, last_run: b.id === "b1" ? now : null, next_schedule: null,
+    recent: b.id === "b1" ? recent : [],
   })));
   vi.spyOn(api, "botRuns").mockResolvedValue(runs);
   vi.spyOn(api, "links").mockResolvedValue([]);
@@ -177,13 +184,13 @@ test("o cartão do bot mostra os gatilhos ligados e as últimas execuções como
   expect(dots[2]!.getAttribute("aria-label")).toMatch(/^Revisor: PR 44 — Rodando, /);
   expect(dots[1]!.getAttribute("aria-label")).toMatch(/— Falhou, /);
   expect(dots[0]!.getAttribute("href")).toBe("/tasks/r1");
-  expect(api.botRuns).toHaveBeenCalledWith("b1", 5);
+  // As execuções vêm do resumo: o cartão não consulta as execuções de cada bot.
+  expect(api.botRuns).not.toHaveBeenCalled();
 
-  // O bot que nunca rodou não consulta as execuções e diz que só age quando pedem.
+  // O bot que nunca rodou diz que só age quando pedem e não mostra a faixa.
   const other = within(screen.getByRole("listitem", { name: "Calado" }));
   expect(other.getByText("Só quando você pede")).toBeTruthy();
   expect(other.queryByRole("list", { name: "Últimas execuções de Calado" })).toBeNull();
-  expect(api.botRuns).not.toHaveBeenCalledWith("b2", expect.anything());
 });
 
 test("agendamentos: o resumo no alto, os grupos Bots e Tarefas e o histórico recolhível de cada um", async () => {

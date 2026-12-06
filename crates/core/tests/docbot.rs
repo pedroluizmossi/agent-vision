@@ -1846,3 +1846,36 @@ async fn tarefa_com_nova_tentativa_pendente_nao_dispara_e_a_cadeia_abre_uma_inve
     assert_eq!(mgr.bot_runs(bot.id, 10).unwrap().len(), 1);
     wait_settled(&mgr, run.id).await;
 }
+
+#[tokio::test]
+async fn resumo_traz_as_cinco_execucoes_mais_novas_de_cada_bot() {
+    let Setup { mgr, source, bot, .. } = setup();
+    let busy = mgr
+        .save_bot(Some(bot.id), BotInput { home_project: Some(source.id), link_ids: bot.link_ids.clone(), ..BotInput { name: "Ocupado".into(), ..BotInput::default() } })
+        .unwrap();
+    let idle = mgr.save_bot(None, BotInput { name: "Parado".into(), ..BotInput::default() }).unwrap();
+    let mut ids = Vec::new();
+    for n in 1..=7 {
+        let task = mgr.bot_run(busy.id, BotRunInput { prompt: format!("Pedido {n}"), ..BotRunInput::default() }).unwrap();
+        ids.push(task.id);
+    }
+    // Uma tarefa comum não entra no resumo de ninguém.
+    let spec: av_core::TaskSpec =
+        serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "oi", "cwd": source.path, "autonomy": "edit", "isolated": false })).unwrap();
+    let plain = mgr.submit(spec).unwrap();
+    let summaries = mgr.bot_summaries().unwrap();
+    let of = |id: Uuid| summaries.iter().find(|s| s.bot.id == id).unwrap();
+    let recent: Vec<Uuid> = of(busy.id).recent.iter().map(|r| r.id).collect();
+    let newest: Vec<Uuid> = ids.iter().rev().take(5).copied().collect();
+    assert_eq!(recent, newest, "as cinco mais novas, da mais nova à mais antiga");
+    assert_eq!(of(busy.id).recent[0].title, "Ocupado: Pedido 7");
+    assert_eq!(of(busy.id).last_run, Some(of(busy.id).recent[0].created_at));
+    assert!(of(idle.id).recent.is_empty() && of(idle.id).last_run.is_none() && of(idle.id).running == 0);
+    for id in ids.into_iter().chain([plain.id]) {
+        wait_settled(&mgr, id).await;
+    }
+    let summaries = mgr.bot_summaries().unwrap();
+    let busy_now = summaries.iter().find(|s| s.bot.id == busy.id).unwrap();
+    assert_eq!(busy_now.running, 0);
+    assert!(busy_now.recent.iter().all(|r| r.status.is_settled()));
+}

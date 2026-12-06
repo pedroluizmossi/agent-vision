@@ -95,7 +95,7 @@ function setupDaemon({ bots = [bot], list = schedules, all = tasks }: { bots?: B
   ]);
   vi.spyOn(api, "bots").mockResolvedValue(bots);
   vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
-    bot: b, running: 1, pending: 0, last_run: created, next_schedule: null,
+    bot: b, running: 1, pending: 0, last_run: created, next_schedule: null, recent: [],
   })));
   vi.spyOn(api, "schedules").mockResolvedValue(list);
   vi.stubGlobal("WebSocket", class {
@@ -191,7 +191,7 @@ test("enquanto o resumo dos bots carrega, o bloco espera: nem 'nenhum bot' nem '
   await waitFor(() => expect(api.schedules).toHaveBeenCalled());
   expect(await block.findByText("Carregando bots…")).toBeTruthy();
   expect(block.queryByText(/Nenhum bot ou agendamento ainda/)).toBeNull();
-  resolve([{ bot, running: 0, pending: 0, last_run: null, next_schedule: null }]);
+  resolve([{ bot, running: 0, pending: 0, last_run: null, next_schedule: null, recent: [] }]);
   expect(await block.findByRole("button", { name: "Pedir a um bot…" })).toBeTruthy();
   expect(block.queryByText(/Nenhum bot ou agendamento ainda/)).toBeNull();
 });
