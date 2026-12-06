@@ -166,6 +166,44 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
+/// Ferramentas dos bots (ADR 0034), só para as sessões do terminal: ficam fora de `TOOLS` porque uma tarefa não pede
+/// a um bot (a execução não teria como herdar o teto de autonomia de quem pediu). A tabela é a fonte única do JSON
+/// Schema e da referência.
+pub const BOT_TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_bots",
+        doc: "Lista os bots do agent-vision (agents cadastrados pelo usuário, cada um com uma missão): nome, descrição, \
+              a missão resumida, se está pausado, o projeto da casa, os vínculos entre projetos, os gatilhos de PR e os \
+              agendamentos. Use antes de `ask_bot` para escolher o bot pelo que ele faz.",
+        params: &[],
+    },
+    Tool {
+        name: "ask_bot",
+        doc: "Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) e devolve o \
+              id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então `wait`, \
+              `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu \
+              contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot \
+              roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece \
+              no app.",
+        params: &[
+            param("bot", ParamKind::Text, true, "Nome do bot, como `list_bots` mostra (ou o começo do id)."),
+            param(
+                "prompt",
+                ParamKind::Text,
+                false,
+                "O pedido completo. Vazio: o bot cumpre a missão dele, sem pedido.",
+            ),
+            param(
+                "project",
+                ParamKind::Text,
+                false,
+                "Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos \
+                 dele. Padrão: o projeto da casa do bot.",
+            ),
+        ],
+    },
+];
+
 /// JSON Schema dos argumentos, no formato do `tools/list` do MCP.
 pub fn input_schema(tool: &Tool) -> Value {
     let properties: serde_json::Map<String, Value> = tool
@@ -251,9 +289,10 @@ impl Caller<'_> {
 pub const TERMINAL_INSTRUCTIONS: &str = "Ferramentas do agent-vision para delegar trabalho a outros agents a partir \
 desta sessão. Use `list_agents` para ver os presets, `delegate` para criar uma tarefa (roda em paralelo e devolve um \
 id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o \
-trabalho isolado para a pasta do projeto. Você só alcança as tarefas criadas nesta sessão. Delegue só quando o \
-usuário pedir ou quando o ganho for claro: cada tarefa gasta do plano dele. Só peça autonomia `full` se o usuário \
-pedir isso. A tarefa começa sem o seu contexto, então escreva um prompt completo.";
+trabalho isolado para a pasta do projeto. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os \
+mostra e `ask_bot` pede a um deles. Você só alcança as tarefas criadas nesta sessão (e as execuções de bot que ela \
+pediu). Delegue só quando o usuário pedir ou quando o ganho for claro: cada tarefa gasta do plano dele. Só peça \
+autonomia `full` se o usuário pedir isso. A tarefa começa sem o seu contexto, então escreva um prompt completo.";
 
 /// Parâmetros que dependem de um item planejado, que o terminal não tem.
 const TASK_ONLY: [&str; 1] = ["work_item"];
@@ -309,6 +348,7 @@ fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
 pub fn terminal_tools() -> Vec<Value> {
     TOOLS
         .iter()
+        .chain(BOT_TOOLS)
         .map(|tool| {
             let mut schema = input_schema(tool);
             if let Some(properties) = schema["properties"].as_object_mut() {
@@ -330,8 +370,8 @@ pub fn terminal_tools() -> Vec<Value> {
                 "description": terminal_doc(tool.name).unwrap_or(tool.doc),
                 "inputSchema": schema,
                 "annotations": {
-                    "readOnlyHint": matches!(tool.name, "list_agents" | "wait" | "result"),
-                    "destructiveHint": matches!(tool.name, "delegate" | "send" | "cancel" | "merge" | "discard"),
+                    "readOnlyHint": matches!(tool.name, "list_agents" | "wait" | "result" | "list_bots"),
+                    "destructiveHint": matches!(tool.name, "delegate" | "send" | "cancel" | "merge" | "discard" | "ask_bot"),
                 },
             })
         })
@@ -354,7 +394,7 @@ pub async fn call(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Resu
 
 async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Result<String, ManagerError> {
     // Banco e git do `Manager` são síncronos: o que não espera nada roda inteiro fora das threads do runtime.
-    if matches!(name, "list_agents" | "delegate" | "send" | "cancel") {
+    if matches!(name, "list_agents" | "delegate" | "send" | "cancel" | "list_bots" | "ask_bot") {
         return off_runtime(|| run_sync(mgr, caller, name, args));
     }
     let child = || off_runtime(|| required(args, "id").and_then(|id| resolve(mgr, caller, id)));
@@ -416,7 +456,11 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             off_runtime(|| caller.check(mgr, &target))?;
             pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
         }
-        "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
+        "discard" => {
+            let target = child()?;
+            off_runtime(|| caller.check(mgr, &target))?;
+            pretty(&brief(&mgr.discard_worktree(target.id).await?, MAX_SUMMARY))
+        }
         other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
     })
 }
@@ -557,8 +601,82 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
             }
             format!("cancelamento pedido para {}", task.id)
         }
+        // Só o terminal: uma tarefa não as recebe (ver `BOT_TOOLS`).
+        "list_bots" | "ask_bot" if matches!(caller, Caller::Task(_)) => {
+            return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {name}")));
+        }
+        "list_bots" => pretty(&bots_list(mgr)?),
+        "ask_bot" => {
+            let Caller::Terminal(terminal) = caller else { unreachable!("tratado acima") };
+            let bot = required("bot")?;
+            let task = mgr.ask_bot_from_terminal(terminal, bot, text("prompt").unwrap_or_default(), text("project"))?;
+            let mut out = invoked(mgr, caller, &task);
+            out["title"] = task.title.clone().into();
+            out["bot"] = task.meta.get("bot.name").cloned().into();
+            out["note"] = "Acompanhe com `wait` e `result`, como as outras tarefas desta sessão; ela também aparece no app, \
+                na tela do bot."
+                .into();
+            pretty(&out)
+        }
         other => unreachable!("{other} não é síncrona"),
     })
+}
+
+/// A missão de um bot em `list_bots`, em caracteres.
+const MAX_MISSION: usize = 400;
+
+/// `list_bots`: o que cada bot faz e onde, para quem escolhe a quem pedir.
+fn bots_list(mgr: &Manager) -> Result<Value, ManagerError> {
+    let projects = mgr.projects()?;
+    let project = |id: Uuid| projects.iter().find(|p| p.id == id).map_or_else(|| id.to_string(), |p| p.name.clone());
+    let schedules = mgr.schedules()?;
+    let bots: Vec<Value> = mgr
+        .bots()?
+        .into_iter()
+        .map(|bot| {
+            let mission: String = bot.instructions.chars().take(MAX_MISSION).collect();
+            let mission = if mission.len() < bot.instructions.len() { format!("{mission}…") } else { mission };
+            let links: Vec<Value> = bot
+                .links
+                .iter()
+                .map(|l| {
+                    json!({
+                        "name": (!l.name.is_empty()).then_some(&l.name),
+                        "from": project(l.from_project),
+                        "to": project(l.to_project),
+                        "role": (!l.role.is_empty()).then_some(&l.role),
+                        "edit": l.edit,
+                    })
+                })
+                .collect();
+            let triggers: Vec<Value> = bot
+                .triggers
+                .iter()
+                .map(|t| json!({ "event": t.event, "action": t.action, "enabled": t.enabled }))
+                .collect();
+            let agenda: Vec<Value> = schedules
+                .iter()
+                .filter(|s| matches!(&s.target, crate::schedules::ScheduleTarget::Bot { bot_id, .. } if *bot_id == bot.id))
+                .map(|s| json!({ "name": s.name, "enabled": s.enabled, "recurrence": s.recurrence, "next_run": s.next_run }))
+                .collect();
+            json!({
+                "bot": bot.name,
+                "id": bot.id,
+                "description": bot.description,
+                "mission": mission,
+                "paused": bot.paused,
+                "home_project": bot.home_project.map(project),
+                "links": links,
+                "triggers": triggers,
+                "schedules": agenda,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "bots": bots,
+        "note": "Peça com `ask_bot` (o pedido direto vale mesmo com o bot pausado). Gatilhos e agendamentos rodam sozinhos; \
+                 mudar um bot é pelo app.",
+    }))
 }
 
 /// O argumento de texto `field`, sem espaços nas pontas; vazio conta como ausente.
@@ -837,6 +955,25 @@ mod tests {
         for tool in SERVICE_TOOLS {
             out.push_str(&tool_section(tool));
         }
+        out.push_str(
+            "## Bots (só nas sessões do terminal)\n\n\
+             As sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão \
+             0034); as tarefas não, porque a execução de um bot não herda o teto de autonomia de quem pede.\n\n\
+             - `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot \
+             e vale mesmo com o bot pausado. O projeto precisa ser um que o bot alcança: a casa ou uma ponta dos \
+             vínculos dele.\n\
+             - Recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde \
+             ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação (`ask`), porque a \
+             aprovação só aparece no app.\n\
+             - A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, \
+             `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou. `send`, `merge` \
+             e `discard` conferem de novo o teto dos terminais no projeto da execução.\n\
+             - As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e o custo máximo), junto com as \
+             tarefas que ela delegou.\n\n",
+        );
+        for tool in BOT_TOOLS {
+            out.push_str(&tool_section(tool));
+        }
         out
     }
 
@@ -870,7 +1007,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.
@@ -890,7 +1027,8 @@ mod tests {
     fn terminal_descreve_as_ferramentas_sem_falar_de_tarefa_pai() {
         for tool in terminal_tools() {
             let name = tool["name"].as_str().unwrap();
-            assert!(terminal_doc(name).is_some(), "{name} sem texto do terminal");
+            // As dos bots só existem no terminal: o texto da tabela já é o dele.
+            assert!(terminal_doc(name).is_some() || BOT_TOOLS.iter().any(|t| t.name == name), "{name} sem texto do terminal");
             let text = tool.to_string();
             for wrong in ["ubtarefa", "ou a sua", "notify", "work_item", "coordena"] {
                 assert!(!text.contains(wrong), "{name}: {wrong}");

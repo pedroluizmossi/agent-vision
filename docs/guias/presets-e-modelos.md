@@ -7,7 +7,9 @@ explica como criar e usar os dois, o que a tarefa copia deles e como levá-los p
 
 Um preset é um agent já configurado para um papel:
 
-- nome e descrição de quando usar;
+- nome, descrição de quando usar e **avatar** (uma arte do app, um ícone com cor ou uma imagem sua, PNG, JPEG
+  ou WebP até 1 MiB; sem avatar, o app sorteia uma arte pelo nome, sempre a mesma; os presets padrão vêm com a arte deles, também
+  num banco de antes dos avatares, uma vez só);
 - CLI, modelo, esforço e autonomia;
 - se roda em worktree própria;
 - instruções;
@@ -126,7 +128,7 @@ pede os valores antes de enviar.
 
 ## Exportar e importar
 
-Em **Configurações → Manutenção**, **Presets e modelos de tarefa** exporta os presets e os modelos num
+Em **Configurações → Manutenção**, **Presets, modelos, bots e configurações** exporta os presets, os modelos e os bots num
 JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 
 - As referências vão por nome (presets) e por caminho (projetos), não por id.
@@ -142,6 +144,20 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 - Vão junto as regras de etiqueta automática e os prompts favoritos: ao importar, juntam-se aos que já
   existem sem repetir, e a regra de um projeto que não está cadastrado vira aviso. Ficam no máximo 50
   regras e 50 favoritos (cada favorito com até 20.000 caracteres); o que passar vira aviso.
+- O **avatar** vai junto. Uma imagem enviada vai só pela referência, sem os bytes: na outra máquina, onde
+  ela não existe, o preset fica sem avatar e mostra a arte padrão.
+- Os [bots](app/bots.md), os [vínculos](app/bots.md#vínculos) e os [agendamentos](app/agendamentos.md) vão
+  junto, sem ids desta máquina: projeto pela pasta, preset e bot pelo nome, e o vínculo por uma chave que só vale
+  dentro do arquivo (o nome dele, ou "origem → destino").
+  - Vínculo cuja origem ou destino não está cadastrado lá fica de fora, com aviso, e sai dos bots que o usam. O
+    mesmo par origem → destino com o mesmo nome é atualizado; um vínculo sem nome só é atualizado se for igual em
+    tudo, senão o arquivo cria outro. Atualizar nunca amplia o vínculo de lá: a edição, o teto de autonomia e a
+    publicação podem ficar mais restritos, nunca mais abertos (o que ficou como estava vira aviso).
+  - Bot de mesmo nome é atualizado e mantém pedidos e lacunas, menos se estiver ativo lá (não pausado e com um
+    gatilho ligado): aí fica como está, com aviso, até você pausar ou desligar os gatilhos. Preset ou projeto da
+    casa que não existe lá vira aviso e fica vazio. O avatar segue a regra do preset.
+  - **Nada importado começa a agir sozinho:** gatilhos de PR novos e agendamentos novos chegam desligados, com
+    aviso. Num bot ou agendamento que já existia, o que você ligou continua ligado.
 - Um arquivo de outra versão do formato é recusado.
 
 Na CLI, `av config export` e `av config import` (ver [CLI](cli.md)).

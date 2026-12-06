@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import i18next from "i18next";
 import { api, type Job } from "@/api";
 import { BENCHMARKS_KEY } from "@/lib/benchmarks";
+import { ANALYSIS_JOB, BOTS_KEY } from "@/lib/docbot";
 import { JOURNAL_KEY } from "@/lib/journal";
 import { notifyJobFinished } from "@/lib/notify";
 
@@ -26,6 +27,7 @@ const AFTER: Record<string, (qc: QueryClient) => void> = {
     for (const key of SESSION_DATA_KEYS) void qc.invalidateQueries({ queryKey: [key] });
   },
   "usage.recalculate": (qc) => void qc.invalidateQueries(),
+  [ANALYSIS_JOB]: (qc) => void qc.invalidateQueries({ queryKey: BOTS_KEY }),
 };
 
 const byNewest = (a: Job, b: Job) => b.started_at.localeCompare(a.started_at) || b.id.localeCompare(a.id);

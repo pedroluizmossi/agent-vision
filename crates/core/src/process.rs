@@ -273,10 +273,29 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<Spawned> {
 #[cfg(unix)]
 fn spawn_in(cmd: &mut Command, _agent: bool) -> std::io::Result<Spawned> {
     cmd.process_group(0);
-    let child = cmd.spawn()?;
+    let child = spawn_when_not_busy(cmd)?;
     // Com `process_group(0)`, o id do grupo é o pid do filho.
     let pgid = child.id().and_then(|pid| i32::try_from(pid).ok()).unwrap_or(0);
     Ok(Spawned { child, tree: Tree { pgid } })
+}
+
+/// `spawn` que tenta de novo, com espera curta e crescente, quando o executável está aberto para escrita
+/// (`ETXTBSY`): logo depois de gravar o arquivo (a CLI acabou de ser atualizada, ou a CLI falsa dos testes), um
+/// processo criado nesse instante por outra thread segura o descritor de escrita até o próprio `exec`. Outro
+/// erro sai na hora. A mesma regra do `cli_link` e do ai-memory do daemon; a espera (no máximo ~0,6 s) só
+/// acontece nesse caso raro.
+#[cfg(unix)]
+fn spawn_when_not_busy(cmd: &mut Command) -> std::io::Result<Child> {
+    let mut attempt = 0;
+    loop {
+        match cmd.spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempt < 5 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(10 << attempt));
+            }
+            result => return result,
+        }
+    }
 }
 
 #[cfg(windows)]

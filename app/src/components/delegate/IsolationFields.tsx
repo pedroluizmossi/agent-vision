@@ -3,6 +3,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { Preset } from "@/api";
+import { EntityAvatar } from "@/components/EntityAvatar";
 
 /** Valor do Select para "sem revisão". */
 const NOW = "now";
@@ -47,7 +48,12 @@ export function IsolationFields({ isolated, canIsolate, comparing, onIsolateChan
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NOW}>{t("delegate.reviewNone")}</SelectItem>
-              {presets.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              {presets.map((p) => (
+                <SelectItem key={p.id} value={p.id} className="gap-2">
+                  <EntityAvatar avatar={p.avatar} name={p.name} size="xs" />
+                  {p.name}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <FieldDescription>{t("delegate.reviewHint")}</FieldDescription>

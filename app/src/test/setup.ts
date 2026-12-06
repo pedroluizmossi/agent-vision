@@ -30,6 +30,7 @@ HTMLElement.prototype.showPopover = function () {};
 HTMLElement.prototype.hidePopover = function () {};
 Element.prototype.getAnimations = () => [];
 Element.prototype.scrollIntoView = function () {};
+Element.prototype.scrollTo ??= () => {};
 Element.prototype.checkVisibility = () => true;
 Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
 document.elementFromPoint = () => null;

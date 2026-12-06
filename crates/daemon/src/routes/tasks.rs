@@ -385,6 +385,9 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
     plain && state.plugins.dir().is_some_and(|dir| dir.join(namespace).join("plugin.toml").is_file())
 }
 
+/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos.
+const DAEMON_META_NAMESPACES: [&str; 2] = ["bot", "schedule"];
+
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
 /// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o
 /// mestre em todos. As outras regras da chave (formato, tamanho) ficam com o core.
@@ -396,6 +399,9 @@ fn check_meta_keys<'a>(state: &AppState, caller: &Caller, keys: impl IntoIterato
             let namespace = av_core::meta_namespace(key);
             match caller {
                 Caller::Master => false,
+                // `bot.*` e `schedule.*` dizem quem abriu a tarefa e quem a alcança pelo terminal (ADR 0034):
+                // fora do token mestre, só o daemon grava, mesmo um plugin cujo id fosse `bot`.
+                _ if DAEMON_META_NAMESPACES.contains(&namespace) => true,
                 Caller::Plugin { .. } => caller.meta_namespace() != Some(namespace) || origin.as_ref() == Some(*key),
                 Caller::External { .. } => reserved_namespace(state, namespace),
             }
@@ -500,6 +506,10 @@ async fn create_task(
     }
     let mut meta: BTreeMap<String, String> = body_field(meta, "meta")?.unwrap_or_default();
     let client_ref: Option<String> = body_field(client_ref, "client_ref")?;
+    // `bot:` e `schedule:` são do daemon: ninguém de fora ocupa antes o envio de um agendamento ou gatilho.
+    if let Some(client_ref) = &client_ref {
+        av_core::client_ref_from_api(client_ref).map_err(ManagerError::Invalid)?;
+    }
     let work_id: Option<Uuid> = body_field(work_id, "work_id")?;
     if work_id.is_some() && !caller.is_master() {
         return Err(forbidden("só o token mestre atribui uma execução a um item").into());
@@ -943,6 +953,28 @@ mod tests {
         .unwrap();
         manager.add_project(projeto.to_str().unwrap(), None).unwrap();
         (crate::router(manager.clone(), &crate::Config::for_tests()), manager, projeto)
+    }
+
+    #[tokio::test]
+    async fn meta_de_bot_e_agendamento_so_o_daemon_grava() {
+        use crate::plugins::bridge;
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, _manager, projeto) = daemon(&tmp.path().canonicalize().unwrap());
+        // Um plugin cujo id fosse `bot` também não grava `bot.*`: é o que liga a tarefa a uma sessão do terminal.
+        for id in ["bot", "fluxo"] {
+            let caller = Caller::Plugin {
+                id: id.into(),
+                scopes: vec!["tasks:read".into(), "tasks:write".into()],
+                max_autonomy: av_core::Autonomy::Edit,
+            };
+            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" })] {
+                let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "edit",
+                    "start_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "meta": meta });
+                let params = json!({ "method": "POST", "path": "/api/tasks", "body": body });
+                let r = bridge::call(app.clone(), caller.clone(), params, bridge::Limits::default()).await.unwrap();
+                assert_eq!(r["status"], 403, "{id}: {r}");
+            }
+        }
     }
 
     #[tokio::test]

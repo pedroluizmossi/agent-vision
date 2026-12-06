@@ -11,6 +11,7 @@ import {
 import type { Preset } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
 import { BrandDot } from "@/components/StatusBadge";
+import { EntityAvatar } from "@/components/EntityAvatar";
 
 export const RoleField = memo(function RoleField({ role, preset, presets, onChange }: {
   role: string;
@@ -38,8 +39,9 @@ export const RoleField = memo(function RoleField({ role, preset, presets, onChan
                 className="flex flex-col items-start gap-0.5"
               >
                 <span className="flex w-full items-center gap-2">
-                  <BrandDot brand={AGENT_BRAND[p.agent]} />
+                  <EntityAvatar avatar={p.avatar} name={p.name} size="xs" />
                   <span className="min-w-0 truncate font-medium">{p.name}</span>
+                  <BrandDot brand={AGENT_BRAND[p.agent]} />
                 </span>
                 {p.description && <span className="text-muted-fg text-xs">{p.description}</span>}
               </AutocompleteItem>

@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 // Sinais para componentes que guardam o próprio estado (diálogos com gatilho próprio). As ações
 // do catálogo (`lib/actions.ts`) usam estes sinais para abrir esses diálogos. Nada aqui guarda dado
 // do daemon.
-export type AppCommand = "delegate" | "presets" | "settings" | "toggle-sidebar" | "shortcuts" | "templates" | "stop-all" | "template-vars" | "add-project" | "toggle-panel" | "new-chat" | "help" | "palette" | "setup";
+export type AppCommand = "delegate" | "presets" | "settings" | "toggle-sidebar" | "shortcuts" | "templates" | "stop-all" | "template-vars" | "add-project" | "toggle-panel" | "new-chat" | "help" | "palette" | "setup" | "docbot-analyze" | "bot-wizard" | "bot-run" | "schedule-edit";
 
 const EVENT = "av:command";
 

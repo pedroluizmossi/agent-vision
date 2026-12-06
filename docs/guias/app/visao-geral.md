@@ -27,6 +27,7 @@ escondidos.
 - **Planejamento esperando você**: itens planejados em revisão ou esperando uma decisão
   ([Planejamento](planejamento.md)).
 - **Repositórios**: o estado do GitHub dos projetos (ver abaixo).
+- **Bots e agendamentos**: ver abaixo.
 - **Primeiros passos**: o que ficou pendente do assistente de configuração (CLI, projeto, padrões de
   delegação, ligar as CLIs e importar conexões, que são opcionais, e a primeira tarefa), cada linha com o
   atalho para o passo dele e **Abrir o assistente**. Idioma, tema e avisos não entram: sempre têm um valor.
@@ -72,6 +73,20 @@ cadastrados com remote GitHub. Cada um desses projetos também tem um resumo na 
 Se a consulta falhar por falta de autenticação, o app sugere `gh auth login`. O av reconhece remotes
 `*.ghe.com`; para um host Enterprise próprio, configure-o no `gh` com `gh auth login --hostname <host>`
 ou indique-o em `GH_HOST` (mais em [GitHub](../integracoes/github.md)).
+
+## Bots e agendamentos
+
+O bloco acompanha os [bots](bots.md) e os [agendamentos](agendamentos.md) sem sair da visão geral:
+
+- **Próximos agendamentos**: os três ligados que rodam primeiro, cada um com o rosto do alvo (o avatar do bot
+  ou do preset, ou a pasta do projeto), a recorrência em frase e quanto falta ("em 20 min"). O nome abre
+  **Agendamentos**.
+- **Execuções de bots**: as que estão rodando e as três últimas que terminaram, com o avatar do bot, o estado
+  ao vivo e o link da tarefa. Saem das tarefas que o app já carregou; o total rodando, no título, vem do resumo
+  dos bots.
+- **Pedir a um bot…** e **Novo agendamento** abrem os diálogos de sempre.
+
+Sem nenhum bot nem agendamento, o bloco explica o que é um bot e oferece **Novo bot**.
 
 ## Resumo
 

@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule). |
 
 ## Comandos
 
@@ -30,6 +30,8 @@ Valem em qualquer posição da linha de comando.
 - [`av watch`](#av-watch): Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
 - [`av usage`](#av-usage): Custo, tarefas, falhas e tempo dos últimos dias, agrupados por projeto, agent ou modelo.
 - [`av templates`](#av-templates): Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
+- [`av bot`](#av-bot): Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
+- [`av schedule`](#av-schedule): Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
 - [`av models`](#av-models): Lista os modelos que a CLI de um agent aceita em `--model`.
 - [`av show`](#av-show): Mostra detalhes de uma tarefa.
 - [`av wait`](#av-wait): Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi cancelada e 2 se o tempo acabou.
@@ -249,6 +251,116 @@ av templates run [opções] <TEMPLATE>
 | `-p, --project <PROJECT>` | - | Roda neste projeto (nome ou prefixo do id). Padrão: o do modelo, ou o da pasta atual. |
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
 | `--var <NOME=VALOR>` | - | Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável. |
+
+### `av bot`
+
+Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
+
+```sh
+av bot <subcomando>
+```
+
+Subcomandos: `av bot ls`, `av bot run`, `av bot runs`.
+
+### `av bot ls`
+
+Lista os bots: estado, execuções rodando, pendências, a última execução e o próximo agendamento.
+
+```sh
+av bot ls
+```
+
+### `av bot run`
+
+Pede ao bot: abre uma execução (uma tarefa comum, com a missão e os vínculos do bot) e mostra o id. Vale mesmo com o bot pausado.
+
+```sh
+av bot run [opções] <BOT> [PROMPT]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<BOT>` | sim | Nome do bot ou prefixo do id. |
+| `[PROMPT]...` | não | O pedido. Vazio: o bot cumpre a missão dele. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-p, --project <PROJECT>` | - | Roda neste projeto (nome, pasta, prefixo do id ou `.`). Padrão: o projeto da casa do bot. |
+| `-w, --wait` | - | Acompanha a saída até a execução terminar, como `av run --follow`. |
+
+### `av bot runs`
+
+Lista as execuções do bot, das mais recentes para as mais antigas, com a origem (pedido, agenda ou PR).
+
+```sh
+av bot runs [opções] <BOT>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<BOT>` | sim | Nome do bot ou prefixo do id. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-n, --limit <LIMIT>` | `20` | Quantas execuções mostrar (até 200). |
+
+### `av schedule`
+
+Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
+
+```sh
+av schedule <subcomando>
+```
+
+Subcomandos: `av schedule ls`, `av schedule run`, `av schedule on`, `av schedule off`.
+
+### `av schedule ls`
+
+Lista os agendamentos: estado, recorrência, a próxima execução, o alvo e a última vez.
+
+```sh
+av schedule ls
+```
+
+### `av schedule run`
+
+Roda o agendamento agora ("Rodar agora" do app), sem mudar a próxima execução marcada.
+
+```sh
+av schedule run [opções] <SCHEDULE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<SCHEDULE>` | sim | Nome do agendamento ou prefixo do id. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-w, --wait` | - | Acompanha a saída até a execução terminar. |
+
+### `av schedule on`
+
+Liga o agendamento.
+
+```sh
+av schedule on <SCHEDULE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<SCHEDULE>` | sim | Nome do agendamento ou prefixo do id. |
+
+### `av schedule off`
+
+Desliga o agendamento: ele para de rodar até ser ligado de novo.
+
+```sh
+av schedule off <SCHEDULE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<SCHEDULE>` | sim | Nome do agendamento ou prefixo do id. |
 
 ### `av models`
 

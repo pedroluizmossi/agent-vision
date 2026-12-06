@@ -41,6 +41,8 @@ import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
 import { ConnectionChoices, SkillChoices } from "./ToolChoices";
 import { AgentChip, BrandDot } from "./StatusBadge";
+import { AvatarButton } from "./AvatarPicker";
+import { EntityAvatar } from "./EntityAvatar";
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 /** Valor do Listbox para o preset que ainda não foi salvo. */
@@ -163,7 +165,10 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
                   label={p.name}
                   className="border-line data-highlighted:bg-muted data-selected:border-primary flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left"
                 >
-                  <span className="w-full truncate text-sm font-medium">{p.name}</span>
+                  <span className="flex w-full min-w-0 items-center gap-2">
+                    <EntityAvatar avatar={p.avatar} name={p.name} size="sm" />
+                    <span className="truncate text-sm font-medium">{p.name}</span>
+                  </span>
                   <span className="flex flex-wrap items-center gap-1">
                     <AgentChip agent={p.agent} />
                     {p.builtin && (
@@ -189,16 +194,19 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
               void submit();
             }}
           >
-            <Field>
-              <FieldLabel>{t("presets.name")}</FieldLabel>
-              <Input
-                value={draft.name}
-                onValueChange={(value) => set("name", value)}
-                maxLength={40}
-                required
-                placeholder={t("presets.namePlaceholder")}
-              />
-            </Field>
+            <div className="flex items-end gap-3">
+              <AvatarButton value={draft.avatar ?? null} onChange={(avatar) => set("avatar", avatar)} name={draft.name} />
+              <Field className="min-w-0 flex-1">
+                <FieldLabel>{t("presets.name")}</FieldLabel>
+                <Input
+                  value={draft.name}
+                  onValueChange={(value) => set("name", value)}
+                  maxLength={40}
+                  required
+                  placeholder={t("presets.namePlaceholder")}
+                />
+              </Field>
+            </div>
             <Field>
               <FieldLabel>{t("presets.when")}</FieldLabel>
               <Input

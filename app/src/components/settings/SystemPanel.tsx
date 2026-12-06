@@ -114,6 +114,13 @@ export function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.maxRunning")}>
               {limits.max_running != null ? limits.max_running : t("settings.system.noLimit")}
             </Row>
+            {limits.bot_runs_per_hour != null && (
+              <Row label={t("settings.system.botRunsPerHour")}>
+                {limits.bot_runs_per_hour > 0
+                  ? t("settings.system.botRunsPerHourValue", { count: limits.bot_runs_per_hour })
+                  : t("settings.system.noLimit")}
+              </Row>
+            )}
             <Row label={t("settings.system.resumeInterrupted")}>
               {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
             </Row>
@@ -152,6 +159,18 @@ export function SystemPanel({ active }: { active: boolean }) {
                 {info.work_watch_secs > 0
                   ? t("settings.system.sessionScanEvery", { count: info.work_watch_secs })
                   : t("settings.system.off")}
+              </Row>
+            )}
+            {info.docbot_watch_secs != null && (
+              <Row label={t("settings.system.docbotWatch")}>
+                {info.docbot_watch_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.docbot_watch_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
+            {info.schedules_enabled != null && (
+              <Row label={t("settings.system.schedules")}>
+                {t(info.schedules_enabled ? "settings.system.schedulesOn" : "settings.system.schedulesOff")}
               </Row>
             )}
             {info.shell && (

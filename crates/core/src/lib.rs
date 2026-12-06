@@ -15,6 +15,7 @@ pub mod connections;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;
+pub mod docbot;
 pub mod estimate;
 pub mod export;
 pub mod forecast;
@@ -31,6 +32,7 @@ pub mod nofollow;
 pub mod orchestration;
 pub mod paths;
 pub mod process;
+pub mod schedules;
 pub mod service_assist;
 pub mod service_profiles;
 pub mod shell;
@@ -46,6 +48,6 @@ pub mod work;
 pub mod work_watch;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TerminalTurn};
+pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TerminalTurn};
 pub use model::*;
 pub use store::Store;

@@ -417,6 +417,8 @@ impl Manager {
             return Err(ManagerError::ProjectNotFound(id));
         }
         self.inner.github.clear();
+        self.drop_from_bots(None, Some(id));
+        self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
         self.publish(BusMessage::ProjectsChanged);
         if had_services {
             self.publish(BusMessage::ServicesChanged);

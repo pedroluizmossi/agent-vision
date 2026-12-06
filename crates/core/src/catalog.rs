@@ -83,9 +83,13 @@ async fn codex_models(mut command: Command) -> Result<Vec<ModelInfo>> {
     ensure!(init.get("result").is_some(), "Codex recusou a inicialização");
     send(&mut input, json!({"method": "initialized"})).await?;
 
+    // O padrão do `model/list` é o da OpenAI; o que o Codex roda sem `-m` vem da config do usuário.
+    send(&mut input, json!({"id": 1, "method": "config/read", "params": {}})).await?;
+    let config = receive(&mut lines, |msg| msg["id"] == 1).await?;
+
     let mut models = Vec::new();
     let mut cursor = Value::Null;
-    let mut id = 1;
+    let mut id = 2;
     loop {
         send(
             &mut input,
@@ -99,10 +103,12 @@ async fn codex_models(mut command: Command) -> Result<Vec<ModelInfo>> {
         models.extend(codex_catalog(&page["data"])?);
         match page["nextCursor"].as_str() {
             Some(next) => cursor = json!(next),
-            None => return Ok(models),
+            None => break,
         }
         id += 1;
     }
+    codex_config_defaults(&mut models, &config["result"]["config"]);
+    Ok(models)
 }
 
 async fn send(input: &mut ChildStdin, value: Value) -> Result<()> {
@@ -193,6 +199,33 @@ fn codex_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
             })
         })
         .collect()
+}
+
+/// O `model` e o `model_reasoning_effort` da config do Codex (`config/read`) valem sobre o padrão do catálogo:
+/// é com eles que a CLI roda quando a tarefa não escolhe. Modelo da config fora do catálogo entra com o id.
+fn codex_config_defaults(models: &mut Vec<ModelInfo>, config: &Value) {
+    if let Some(model) = text(&config["model"]) {
+        if !models.iter().any(|m| m.id == model) {
+            models.insert(0, ModelInfo {
+                name: model.clone(),
+                description: None,
+                provider: None,
+                default: false,
+                efforts: Vec::new(),
+                default_effort: None,
+                price: None,
+                id: model.clone(),
+            });
+        }
+        for m in models.iter_mut() {
+            m.default = m.id == model;
+        }
+    }
+    if let Some(effort) = text(&config["model_reasoning_effort"]) {
+        for m in models.iter_mut().filter(|m| m.efforts.is_empty() || m.efforts.contains(&effort)) {
+            m.default_effort = Some(effort.clone());
+        }
+    }
 }
 
 /// Oh My Pi: `selector` é `provedor/modelo`; o mesmo modelo pode vir de vários provedores.
@@ -379,6 +412,31 @@ mod tests {
         assert_eq!(ids, [("gpt-6.2-sol", "GPT-6.2-Sol", true), ("gpt-sem-nome", "gpt-sem-nome", false)]);
         assert_eq!(models[0].efforts, ["low", "high"]);
         assert_eq!(models[0].default_effort.as_deref(), Some("low"));
+    }
+
+    #[test]
+    fn codex_segue_o_modelo_e_o_esforco_da_config() {
+        let catalog = json!([
+            {"model": "gpt-6.2-sol", "isDefault": true,
+             "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "high"}],
+             "defaultReasoningEffort": "low"},
+            {"model": "gpt-6.2-astra",
+             "supportedReasoningEfforts": [{"reasoningEffort": "medium"}, {"reasoningEffort": "high"}],
+             "defaultReasoningEffort": "high"},
+        ]);
+        let mut models = codex_catalog(&catalog).unwrap();
+        codex_config_defaults(&mut models, &json!({"model": "gpt-6.2-astra", "model_reasoning_effort": "medium"}));
+        let defaults: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.default, m.default_effort.as_deref())).collect();
+        // O esforço da config só vale para quem o aceita.
+        assert_eq!(defaults, [("gpt-6.2-sol", false, Some("low")), ("gpt-6.2-astra", true, Some("medium"))]);
+
+        // Sem config, fica o padrão do catálogo; modelo da config fora dele entra no topo.
+        let mut models = codex_catalog(&catalog).unwrap();
+        codex_config_defaults(&mut models, &Value::Null);
+        assert!(models[0].default);
+        codex_config_defaults(&mut models, &json!({"model": "meu-modelo"}));
+        let defaults: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.default)).collect();
+        assert_eq!(defaults, [("meu-modelo", true), ("gpt-6.2-sol", false), ("gpt-6.2-astra", false)]);
     }
 
     #[test]

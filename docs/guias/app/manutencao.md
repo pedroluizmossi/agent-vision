@@ -19,8 +19,8 @@ máquina e lista as worktrees que ainda ocupam disco.
 
 ## Presets, modelos e configurações
 
-**Presets e modelos de tarefa** exporta os presets, os modelos e as configurações dos projetos num JSON
-(`agent-vision-config.json`) e importa um arquivo desses em outra máquina. O que vai no arquivo e como a
+**Presets, modelos, bots e configurações** exporta os presets, os modelos, as configurações dos projetos, os
+bots, os vínculos e os agendamentos num JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina. O que vai no arquivo e como a
 importação junta com o que já existe estão em
 [Presets e modelos](../presets-e-modelos.md#exportar-e-importar).
 

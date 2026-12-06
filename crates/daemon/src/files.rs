@@ -58,6 +58,8 @@ enum FileError {
     Io(io::Error),
     #[error("apenas arquivos de texto UTF-8 de até 256 KiB podem ser abertos")]
     Text,
+    #[error("imagem inválida ou acima do limite de 10 MiB")]
+    Image,
     #[error("o arquivo mudou no disco")]
     Conflict,
 }
@@ -90,6 +92,30 @@ pub(crate) async fn read(
     Query(query): Query<FileQuery>,
 ) -> Response {
     run(state, Scope::Task, id, move |root| read_path(root, &query.path)).await
+}
+
+/// Imagem citada na conversa. Rota de arquivo, exclusiva do token mestre como o editor.
+pub(crate) async fn image(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<Uuid>,
+    Query(query): Query<FileQuery>,
+) -> Response {
+    run_response(state, Scope::Task, id, move |root| {
+        let (mime, bytes) = read_image(root, &query.path)?;
+        Ok(([("content-type", mime), ("x-content-type-options", "nosniff")], bytes).into_response())
+    }).await
+}
+
+fn read_image(root: &Path, path: &str) -> Result<(&'static str, Vec<u8>), FileError> {
+    let limit = av_core::manager::MAX_ATTACHMENT_BYTES;
+    let (dir, name) = parent(root, path)?;
+    let file = open_file(&dir, name)?;
+    if file.metadata()?.len() > limit as u64 { return Err(FileError::Image); }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit { return Err(FileError::Image); }
+    let mime = av_core::integrations::image_mime(&bytes).ok_or(FileError::Image)?;
+    Ok((mime, bytes))
 }
 
 pub(crate) async fn save(
@@ -143,6 +169,13 @@ async fn run<T: Serialize + Send + 'static>(
     id: Uuid,
     action: impl FnOnce(&Path) -> Result<T, FileError> + Send + 'static,
 ) -> Response {
+    run_response(state, scope, id, move |root| action(root).map(|v| Json(v).into_response())).await
+}
+
+async fn run_response(
+    state: AppState, scope: Scope, id: Uuid,
+    action: impl FnOnce(&Path) -> Result<Response, FileError> + Send + 'static,
+) -> Response {
     let root = match scope {
         Scope::Project => match state.manager.project_path(id) {
             Ok(path) => path,
@@ -158,11 +191,11 @@ async fn run<T: Serialize + Send + 'static>(
         },
     };
     match tokio::task::spawn_blocking(move || action(&root)).await {
-        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Ok(value)) => value,
         Ok(Err(err)) => {
             let status = match &err {
                 FileError::Path => StatusCode::BAD_REQUEST,
-                FileError::Text => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                FileError::Text | FileError::Image => StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 FileError::Conflict => StatusCode::CONFLICT,
                 FileError::Io(e) if e.kind() == io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
                 FileError::Io(_) => StatusCode::FORBIDDEN,
@@ -348,6 +381,20 @@ mod tests {
         for caminho in ["texto:fluxo", "a\\..\\texto", "C:texto"] {
             assert!(matches!(parent(root.path(), caminho).and_then(|(d, n)| read_text(&d, n)), Err(FileError::Path)), "{caminho}");
         }
+    }
+
+    #[test]
+    fn imagem_da_conversa_confere_assinatura_limite_e_pasta() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("icone.png");
+        let png = b"\x89PNG\r\n\x1a\n...";
+        std::fs::write(&path, png).unwrap();
+        assert_eq!(read_image(root.path(), "icone.png").unwrap(), ("image/png", png.to_vec()));
+        assert!(read_image(root.path(), "../icone.png").is_err());
+        std::fs::write(&path, "<svg/>").unwrap();
+        assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
+        File::create(&path).unwrap().set_len(av_core::manager::MAX_ATTACHMENT_BYTES as u64 + 1).unwrap();
+        assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
     }
 
     #[test]

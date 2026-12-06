@@ -1,0 +1,344 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, ApiError, type Bot, type BotLink, type BotSummary, type LinkSummary, type Project, type Schedule, type ScheduleInput, type Task } from "@/api";
+import { runAction } from "@/lib/actions";
+import { createAppRouter } from "@/router";
+import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
+
+const agent = createAgent();
+const now = "2026-12-01T10:00:00Z";
+
+const projects: Project[] = [
+  { id: "p-api", name: "api", path: "/src/api", created_at: now },
+  { id: "p-docs", name: "docs", path: "/src/docs", created_at: now },
+];
+
+const link: BotLink = {
+  id: "l1",
+  name: "",
+  from_project: "p-api",
+  to_project: "p-docs",
+  role: "portal",
+  read: ["content/**/*.md"],
+  surface: [],
+  edit: "propose",
+  ceiling: "edit",
+  publish: "on_source_release",
+  instructions: "",
+};
+
+const bot: Bot = {
+  id: "b1",
+  name: "Revisor",
+  kind: "general",
+  description: "Revisa todo PR novo.",
+  avatar: null,
+  preset_id: null,
+  instructions: "Você revisa PRs.",
+  home_project: "p-api",
+  triggers: [{ id: "t1", event: "pull_opened", enabled: true, action: "run", prompt: "Revise {{pull.url}}" }],
+  analyst_preset_id: null,
+  editor_preset_id: null,
+  paused: false,
+  link_ids: ["l1"],
+  links: [link],
+  created_at: now,
+  updated_at: now,
+};
+
+const run = {
+  ...taskDefaults,
+  id: "t9",
+  status: "running",
+  prompt: "Revise o PR 42",
+  title: "Revisor: Revise o PR 42",
+  agent: "claude_code",
+  cwd: "/src/api",
+  created_at: now,
+  started_at: now,
+  finished_at: null,
+  meta: { "bot.id": "b1", "bot.source": "schedule" },
+  cost_usd: 0.42,
+} as unknown as Task;
+
+function setupDaemon({ bots = [bot], links = [{ link, bots: [{ id: "b1", name: "Revisor" }] }] }: {
+  bots?: Bot[];
+  links?: LinkSummary[];
+} = {}) {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue(projects);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+  ]);
+  vi.spyOn(api, "bots").mockResolvedValue(bots);
+  vi.spyOn(api, "bot").mockImplementation(async (id) => bots.find((b) => b.id === id) ?? bot);
+  vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
+    bot: b, running: 2, pending: 0, last_run: now, next_schedule: null, recent: [],
+  })));
+  vi.spyOn(api, "botRuns").mockResolvedValue([run]);
+  vi.spyOn(api, "botRequests").mockResolvedValue([]);
+  vi.spyOn(api, "botPending").mockResolvedValue([]);
+  vi.spyOn(api, "botEvents").mockResolvedValue([]);
+  vi.spyOn(api, "links").mockResolvedValue(links);
+  vi.spyOn(api, "schedules").mockResolvedValue([]);
+  vi.spyOn(api, "schedulePreview").mockResolvedValue([]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+}
+
+function renderApp(path = "/") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return router;
+}
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("sem bots, a tela explica o que é um bot e o modelo abre o assistente que termina num resumo em frases", async () => {
+  setupDaemon({ bots: [] });
+  const create = vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b2" } as Bot));
+  const router = renderApp("/bots");
+  const steps = within(await screen.findByRole("list", { name: "Como um bot funciona" }));
+  expect(steps.getByText("Crie o bot")).toBeTruthy();
+  expect(steps.getByText("Vincule projetos")).toBeTruthy();
+  expect(steps.getByText("Escolha quando ele age")).toBeTruthy();
+  expect(steps.getByText("Acompanhe")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /^Revisor de PR/ }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  expect((wizard.getByRole("textbox", { name: "Nome" }) as HTMLInputElement).value).toBe("Revisor de PR");
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  expect((await wizard.findByRole("textbox", { name: "Missão" }) as HTMLTextAreaElement).value).toMatch(/^Você revisa PRs/);
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+
+  // Vínculos: o que já existe, com quem mais usa.
+  const use = await wizard.findByRole("checkbox", { name: "Usar api → docs" });
+  expect(wizard.getByText("Também usado por Revisor.")).toBeTruthy();
+  fireEvent.click(use);
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+
+  // Gatilhos: o pedido direto sempre vale; o do modelo já vem com o pedido e as variáveis do PR.
+  expect(await wizard.findByText("Quando você pede")).toBeTruthy();
+  expect(wizard.getByText(/O que já aconteceu não dispara/)).toBeTruthy();
+  const trigger = within(wizard.getByRole("listitem", { name: "Gatilho 1" }));
+  expect((trigger.getByRole("textbox", { name: "Pedido" }) as HTMLTextAreaElement).value).toBe("Revise o PR {{pull.url}} ({{pull.title}}).");
+  // Tarefa que falha: as variáveis são as da tarefa, e a revisão de documentação (só de PR) some das ações.
+  fireEvent.click(trigger.getByRole("combobox", { name: "Quando" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Uma tarefa falha" }));
+  expect(await trigger.findByText(/\{\{task\.error\}\}/)).toBeTruthy();
+  fireEvent.click(trigger.getByRole("combobox", { name: "O bot" }));
+  const run = await screen.findByRole("option", { name: "Roda uma tarefa" });
+  expect(screen.queryByRole("option", { name: "Revisa a documentação" })).toBeNull();
+  fireEvent.click(run);
+  fireEvent.click(trigger.getByRole("combobox", { name: "Quando" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Um PR é aberto" }));
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+
+  const summary = within(await wizard.findByRole("list", { name: "Resumo" }));
+  expect(summary.getByText("Sempre que você pedir, o bot Revisor de PR roda o pedido como uma tarefa.")).toBeTruthy();
+  expect(summary.getByText("Quando um PR for aberto em api, o bot Revisor de PR abre uma tarefa com o pedido “Revise o PR {{pull.url}} ({{pull.title}}).”.")).toBeTruthy();
+
+  fireEvent.click(wizard.getByRole("button", { name: "Criar bot" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(create.mock.calls[0]![0]).toMatchObject({
+    name: "Revisor de PR",
+    kind: "general",
+    link_ids: ["l1"],
+    triggers: [{ event: "pull_opened", action: "run", enabled: true, prompt: "Revise o PR {{pull.url}} ({{pull.title}})." }],
+  });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/bots/b2"));
+});
+
+test("o modelo de relatório diário cria o agendamento do bot depois de salvar", async () => {
+  setupDaemon({ bots: [] });
+  vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b3" } as Bot));
+  const schedule = vi.spyOn(api, "createSchedule").mockImplementation(async (input) => ({
+    ...input, id: "s1", enabled: true, catch_up: false, skip_if_running: true,
+    next_run: null, last_run: null, last_task: null, last_status: null, last_error: null, created_at: now, updated_at: now,
+  }));
+  renderApp("/bots");
+  fireEvent.click(await screen.findByRole("button", { name: /^Relatório diário/ }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  for (let i = 0; i < 3; i++) fireEvent.click(await wizard.findByRole("button", { name: "Continuar" }));
+  expect(await wizard.findByText(/Dias úteis às 09:00/)).toBeTruthy();
+  expect(wizard.getByText("Os agendamentos tracejados são criados quando você salvar o bot.")).toBeTruthy();
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  expect(await wizard.findByText("Dias úteis às 09:00, o bot Relatório diário roda com o pedido “Escreva o relatório de hoje.”.")).toBeTruthy();
+  fireEvent.click(wizard.getByRole("button", { name: "Criar bot" }));
+  await waitFor(() => expect(schedule).toHaveBeenCalledTimes(1));
+  expect(schedule.mock.calls[0]![0]).toMatchObject({
+    recurrence: { every: "daily", time: "09:00", weekdays: [1, 2, 3, 4, 5] },
+    target: { kind: "bot", bot_id: "b3", prompt: "Escreva o relatório de hoje." },
+  });
+});
+
+test("a lista de bots mostra o estado de cada um", async () => {
+  setupDaemon();
+  renderApp("/bots");
+  const card = within(await screen.findByRole("listitem", { name: "Revisor" }));
+  expect(card.getByText("2 rodando")).toBeTruthy();
+  expect(card.getByText("Revisa todo PR novo.")).toBeTruthy();
+  expect(card.getByText("nenhum")).toBeTruthy();
+});
+
+test("pedir ao bot abre a tarefa da execução", async () => {
+  setupDaemon();
+  const runBot = vi.spyOn(api, "runBot").mockResolvedValue(run);
+  vi.spyOn(api, "task").mockResolvedValue(run);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  const router = renderApp("/bots/b1");
+  expect(await screen.findByRole("heading", { name: "Revisor" })).toBeTruthy();
+  // Visão geral: o que o bot faz em frases e o vínculo explicado.
+  expect(screen.getByText("Quando um PR for aberto em api, o bot Revisor abre uma tarefa com o pedido “Revise {{pull.url}}”.")).toBeTruthy();
+  expect(screen.getByText(/Lê content\/\*\*\/\*\.md em docs\./)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Pedir ao bot" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Pedir a Revisor" }));
+  expect(dialog.getByText("Padrão: api. Os projetos vinculados vêm primeiro.")).toBeTruthy();
+  const typed = await agent.act({ steps: [{ ref: "Pedido", action: "setValue", args: ["Revise o PR 42"] }] });
+  expect(typed.ok, typed.error?.message).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Pedir" }));
+  await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", { prompt: "Revise o PR 42", source: "manual", client_ref: expect.stringMatching(/^ask-[0-9a-f-]+$/) }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/t9"));
+});
+
+test("pela paleta, Pedir ao bot… pergunta qual bot quando há mais de um", async () => {
+  setupDaemon({ bots: [bot, { ...bot, id: "b2", name: "Relatório" }] });
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(runAction("bots.run")).toBe(true);
+  const dialog = within(await screen.findByRole("dialog", { name: "Pedir ao bot" }));
+  expect(await dialog.findByText("Bot")).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Pedir" })).toHaveProperty("disabled", true);
+});
+
+test("a aba Execuções mostra a origem, o estado e o custo de cada tarefa do bot", async () => {
+  setupDaemon();
+  renderApp("/bots/b1?tab=runs");
+  const list = within(await screen.findByRole("list", { name: "Execuções" }));
+  expect(list.getByRole("link", { name: "Revisor: Revise o PR 42" })).toBeTruthy();
+  expect(list.getByText("agenda")).toBeTruthy();
+  expect(list.getByText("Rodando")).toBeTruthy();
+  expect(list.getByText(/0,42/)).toBeTruthy();
+  // Pedidos de PR só aparecem para quem revisa documentação.
+  expect(screen.queryByRole("tab", { name: "Pedidos de PR" })).toBeNull();
+});
+
+test("vínculos: as permissões em frases e o apagar desligado num vínculo em uso", async () => {
+  setupDaemon();
+  const remove = vi.spyOn(api, "deleteLink").mockRejectedValue(new ApiError("vínculo em uso por: Revisor", 409, "link_in_use"));
+  renderApp("/links");
+  const card = within(await screen.findByRole("listitem", { name: "api → docs" }));
+  expect(card.getByText("Propõe edições em docs; você decide quando começar.")).toBeTruthy();
+  expect(card.getByRole("link", { name: "Revisor" })).toBeTruthy();
+  fireEvent.click(card.getByRole("button", { name: "Apagar api → docs" }));
+  const confirm = within(await screen.findByRole("alertdialog", { name: "Apagar api → docs?" }));
+  expect(confirm.getByRole("button", { name: "Apagar vínculo" })).toHaveProperty("disabled", true);
+  expect(confirm.getByText("Usado por: Revisor; tire dos bots antes.")).toBeTruthy();
+  expect(remove).not.toHaveBeenCalled();
+});
+
+test("novo vínculo: o editor explica o que o bot poderá fazer e salva", async () => {
+  setupDaemon({ links: [] });
+  const create = vi.spyOn(api, "createLink").mockImplementation(async (input) => ({ ...input, id: "l9" }) as BotLink);
+  renderApp("/links");
+  expect(await screen.findByText(/Nenhum vínculo ainda/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Novo vínculo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo vínculo" }));
+  await waitFor(() => expect(api.projects).toHaveBeenCalled());
+  const chosen = await agent.act({
+    steps: [
+      { ref: "Projeto de origem", action: "setValue", args: ["api"] },
+      { ref: "Projeto de destino", action: "setValue", args: ["docs"] },
+    ],
+  });
+  expect(chosen.ok, chosen.error?.message).toBe(true);
+  const summary = within(await dialog.findByRole("region", { name: "Em resumo" }));
+  expect(summary.getByText("Mudanças em api podem afetar docs.")).toBeTruthy();
+  expect(summary.getByText("Lê os arquivos .md e .mdx de docs.")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar vínculo" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(create.mock.calls[0]![0]).toMatchObject({ from_project: "p-api", to_project: "p-docs", edit: "propose", name: "" });
+});
+
+test("Ctrl+Enter de novo enquanto o pedido vai não abre uma segunda execução", async () => {
+  setupDaemon();
+  let resolve: (task: Task) => void = () => undefined;
+  const runBot = vi.spyOn(api, "runBot").mockImplementation(() => new Promise<Task>((r) => { resolve = r; }));
+  vi.spyOn(api, "task").mockResolvedValue(run);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  renderApp("/bots/b1");
+  fireEvent.click(await screen.findByRole("button", { name: "Pedir ao bot" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Pedir a Revisor" }));
+  const field = dialog.getByRole("textbox", { name: "Pedido" });
+  fireEvent.input(field, { target: { value: "Revise o PR 42" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(runBot).toHaveBeenCalledTimes(1));
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  fireEvent.click(dialog.getByRole("button", { name: /Pedir|Enviando/ }));
+  expect(runBot).toHaveBeenCalledTimes(1);
+  resolve(run);
+});
+
+test("bot novo: se um agendamento falha, a nova tentativa muda o bot já criado e só manda o que faltou", async () => {
+  setupDaemon({ bots: [] });
+  const create = vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b3" } as Bot));
+  const update = vi.spyOn(api, "updateBot").mockImplementation(async (id, input) => ({ ...bot, ...input, id } as Bot));
+  const stored = (input: ScheduleInput, id: string): Schedule => ({
+    ...input, id, enabled: true, catch_up: false, skip_if_running: true,
+    next_run: null, last_run: null, last_task: null, last_status: null, last_error: null, created_at: now, updated_at: now,
+  });
+  const schedule = vi.spyOn(api, "createSchedule")
+    .mockImplementationOnce(async (input) => stored(input, "s1"))
+    .mockRejectedValueOnce(new ApiError("falhou", 500))
+    .mockImplementation(async (input) => stored(input, "s3"));
+  const router = renderApp("/bots");
+  fireEvent.click(await screen.findByRole("button", { name: /^Relatório diário/ }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  for (let i = 0; i < 3; i++) fireEvent.click(await wizard.findByRole("button", { name: "Continuar" }));
+  // Um segundo agendamento em rascunho, além do que veio do modelo.
+  fireEvent.click(await wizard.findByRole("button", { name: "Novo agendamento" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Novo agendamento" }));
+  fireEvent.click(editor.getByRole("button", { name: "Adicionar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo agendamento" })).toBeNull());
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Criar bot" }));
+  expect(await wizard.findByText("falhou")).toBeTruthy();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(schedule).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(wizard.getByRole("button", { name: "Criar bot" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/bots/b3"));
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledWith("b3", expect.objectContaining({ name: "Relatório diário" }));
+  expect(schedule).toHaveBeenCalledTimes(3);
+  expect(schedule.mock.calls[2]![0].name).toBe(schedule.mock.calls[1]![0].name);
+});
+
+test("preset apagado: a tela avisa e pausar manda o bot sem a referência que sumiu", async () => {
+  setupDaemon({ bots: [{ ...bot, preset_id: "pr-apagado" }] });
+  const update = vi.spyOn(api, "updateBot").mockImplementation(async (id, input) => ({ ...bot, ...input, id } as Bot));
+  renderApp("/bots/b1");
+  expect(await screen.findByText(/O preset do bot foi apagado; escolha outro/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Pausar" }));
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  const input = update.mock.calls[0]![1];
+  expect(input.paused).toBe(true);
+  expect("preset_id" in input).toBe(false);
+  expect(input.home_project).toBe("p-api");
+});

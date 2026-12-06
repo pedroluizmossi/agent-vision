@@ -1,17 +1,23 @@
 import {
   ActivityIcon,
+  BookCheckIcon,
   BotIcon,
+  BotMessageSquareIcon,
+  CalendarClockIcon,
+  CalendarPlusIcon,
   ChartColumnIcon,
   ClipboardListIcon,
   FileDiffIcon,
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
+  LinkIcon,
   LayoutTemplateIcon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   MessagesSquareIcon,
+  SendIcon,
   OctagonXIcon,
   PanelBottomIcon,
   PanelLeftIcon,
@@ -50,6 +56,13 @@ export const APP_ACTIONS: ActionDef[] = [
   go("go.table", "/tasks", { title: "table.title", icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] }),
   go("go.live", "/live", { title: "nav.live", icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] }),
   go("go.usage", "/usage", { title: "nav.usage", icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] }),
+  go("go.bots", "/bots", { title: "bots.action.open", icon: BotMessageSquareIcon, keywords: ["bots", "robôs", "automação", "automation"] }),
+  go("go.links", "/links", { title: "links.action.open", icon: LinkIcon, keywords: ["links", "vínculos", "projetos", "bots"] }),
+  go("go.schedules", "/schedules", {
+    title: "schedules.action.open",
+    icon: CalendarClockIcon,
+    keywords: ["schedule", "agenda", "agendamentos", "cron", "recorrência", "recurring"],
+  }),
   go("go.sessions", "/sessions", { title: "palette.sessions", description: "shortcuts.sessions", icon: HistoryIcon, keys: ["g s"] }),
   {
     // O chat como porta de entrada, na tela principal; a pasta começa no projeto da rota, quando ela diz qual é.
@@ -129,6 +142,41 @@ export const APP_ACTIONS: ActionDef[] = [
     run: () => runCommand("templates"),
   },
   { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"], run: () => runCommand("presets") },
+  {
+    id: "bots.new",
+    title: "bots.action.new",
+    icon: BotIcon,
+    category: "tasks",
+    keywords: ["bot", "novo", "new", "criar", "create", "automação"],
+    run: () => runCommand("bot-wizard"),
+  },
+  {
+    // Na tela de um bot, o diálogo já começa nele.
+    id: "bots.run",
+    title: "bots.action.runPalette",
+    icon: SendIcon,
+    category: "tasks",
+    keywords: ["bot", "pedir", "ask", "run", "rodar", "executar"],
+    run: (ctx) => runCommand("bot-run", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+  },
+  {
+    // Na tela de um bot, o agendamento já começa com ele como alvo.
+    id: "schedules.new",
+    title: "schedules.action.new",
+    icon: CalendarPlusIcon,
+    category: "tasks",
+    keywords: ["schedule", "agendar", "agenda", "cron", "recorrência", "todo dia", "daily"],
+    run: (ctx) => runCommand("schedule-edit", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+  },
+  {
+    // Na tela de um bot, o diálogo já começa nele.
+    id: "docbot.analyze",
+    title: "docbot.analyze.action",
+    icon: BookCheckIcon,
+    category: "tasks",
+    keywords: ["docs", "documentação", "documentation", "pr", "pull request", "bot", "lacuna", "gap"],
+    run: (ctx) => runCommand("docbot-analyze", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+  },
   {
     // Esc no campo da conversa para o turno, como no Claude Desktop. O formulário em foco trata (`Composer`):
     // só ele sabe devolver a fila à caixa. Sem turno rodando, a tecla segue para quem mais a use.

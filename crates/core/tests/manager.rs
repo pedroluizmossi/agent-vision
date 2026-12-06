@@ -1310,6 +1310,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         plugin_tools: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
+        avatar: None,
     }
 }
 
@@ -1484,8 +1485,10 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     };
     let store = Store::open(&path).unwrap();
     store.mark_once("presets_seeded").unwrap();
+    // De antes dos avatares também: sem arte e sem a marca de que ela já foi dada.
+    store.set_setting("builtin_preset_avatars", "0").unwrap();
     for preset in [
-        av_core::Preset { builtin: None, instructions: "velhas".into(), max_cost_usd: None, delegates_to: vec![reviewer.id, mine.id], ..lead.clone() },
+        av_core::Preset { builtin: None, avatar: None, instructions: "velhas".into(), max_cost_usd: None, delegates_to: vec![reviewer.id, mine.id], ..lead.clone() },
         av_core::Preset { builtin: None, model: Some("opus".into()), ..reviewer.clone() },
         mine.clone(),
     ] {
@@ -1498,6 +1501,7 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     assert_eq!(all.len(), 3, "o que foi apagado não volta");
     let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap();
     assert_eq!(by_id(lead.id).builtin.as_deref(), Some("tech_lead"));
+    assert_eq!(by_id(lead.id).avatar, Some(av_core::Avatar::Art { id: "compass".into() }), "adotado pelo nome, ganha a arte");
     assert_eq!(by_id(lead.id).max_cost_usd, Some(10.0));
     assert!(by_id(lead.id).instructions.contains(&format!("{{{{preset:{}}}}}", reviewer.id)));
     assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
@@ -1512,6 +1516,38 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     drop(mgr);
     let kept = open().presets().unwrap().into_iter().find(|p| p.id == lead.id).unwrap();
     assert_eq!((kept.name.as_str(), kept.instructions.as_str()), ("Líder", "minhas"));
+    std::fs::remove_file(&path).ok();
+}
+
+/// Um banco de antes dos avatares: os presets padrão ganham a arte deles uma vez, sem mexer no que o usuário
+/// escolheu nem nas instruções que ele mudou.
+#[tokio::test]
+async fn presets_padrao_antigos_ganham_a_arte_uma_vez() {
+    let path = std::env::temp_dir().join(format!("av-avatars-{}.db", Uuid::new_v4()));
+    let open = || Manager::with_binaries(Store::open(&path).unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))])).unwrap();
+    let (reviewer, lead) = {
+        let all = open().presets().unwrap();
+        let get = |name: &str| all.iter().find(|p| p.name == name).unwrap().clone();
+        (get("Revisor"), get("Tech lead"))
+    };
+    assert_eq!(reviewer.avatar, Some(av_core::Avatar::Art { id: "owl".into() }), "banco novo já nasce com a arte");
+    let store = Store::open(&path).unwrap();
+    store.set_setting("builtin_preset_avatars", "0").unwrap();
+    let chosen = Some(av_core::Avatar::Icon { icon: "rocket".into(), color: "blue".into() });
+    store.save_preset(&av_core::Preset { avatar: None, instructions: "minhas".into(), ..reviewer.clone() }).unwrap();
+    store.save_preset(&av_core::Preset { avatar: chosen.clone(), ..lead.clone() }).unwrap();
+    drop(store);
+
+    let all = open().presets().unwrap();
+    let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap().clone();
+    assert_eq!(by_id(reviewer.id).avatar, Some(av_core::Avatar::Art { id: "owl".into() }));
+    assert_eq!(by_id(reviewer.id).instructions, "minhas");
+    assert_eq!(by_id(lead.id).avatar, chosen);
+    // Feito uma vez: tirar o avatar depois não traz a arte de volta.
+    let store = Store::open(&path).unwrap();
+    store.save_preset(&av_core::Preset { avatar: None, ..by_id(reviewer.id) }).unwrap();
+    drop(store);
+    assert_eq!(open().presets().unwrap().into_iter().find(|p| p.id == reviewer.id).unwrap().avatar, None);
     std::fs::remove_file(&path).ok();
 }
 

@@ -9,6 +9,7 @@ mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
+mod docbot;
 mod editor;
 mod files;
 mod journal;
@@ -20,6 +21,7 @@ pub(crate) mod plugins;
 mod remote_image;
 mod routes;
 pub(crate) mod sandbox;
+mod scheduler;
 pub(crate) mod scopes;
 mod service;
 mod service_assist;
@@ -92,6 +94,10 @@ pub struct Config {
     pub stdio_idle_secs: u64,
     /// Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
     pub work_watch_secs: u64,
+    /// Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
+    pub docbot_watch_secs: u64,
+    /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
+    pub schedules: bool,
     /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
     /// sempre).
     pub journal_speech_days: u32,
@@ -160,6 +166,8 @@ impl Config {
                 .filter(|secs| *secs > 0)
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
             work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
+            docbot_watch_secs: docbot::watch_interval_from(std::env::var("AV_DOCBOT_WATCH_SECS").ok().as_deref()),
+            schedules: scheduler::enabled_from(std::env::var("AV_SCHEDULES").ok().as_deref()),
             journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -190,6 +198,8 @@ impl Config {
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
+            docbot_watch_secs: 0,
+            schedules: false,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
@@ -237,6 +247,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
+    // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
+    let task_failures = docbot::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
     spawn_trim_changes(manager.clone());
     journal::spawn_prune(manager.clone(), config.journal_speech_days);
@@ -252,6 +264,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
+    match manager.docbot_interrupt_running() {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("{n} análise(s) do bot de documentação interrompida(s) pelo reinício"),
+        Err(e) => tracing::warn!("não deu para marcar as análises do bot de documentação interrompidas: {e}"),
+    }
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -265,6 +282,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
     let work_watch = work_watch::spawn(state.clone());
+    let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
+    let scheduler = scheduler::spawn(manager.clone(), config.schedules);
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -285,9 +304,9 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        if let Some(work_watch) = work_watch {
-            work_watch.abort();
-            let _ = work_watch.await;
+        for watch in [work_watch, docbot_watch, scheduler, Some(task_failures)].into_iter().flatten() {
+            watch.abort();
+            let _ = watch.await;
         }
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
         let _ = cleaned.send(());
@@ -428,6 +447,8 @@ struct SystemStatic {
     service_health_secs: u64,
     credential_ttl_secs: u64,
     stdio_idle_secs: u64,
+    docbot_watch_secs: u64,
+    schedules: bool,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -507,6 +528,8 @@ pub(crate) fn router_parts(
             service_health_secs: config.service_health_secs,
             credential_ttl_secs: config.credential_ttl_secs,
             stdio_idle_secs: config.stdio_idle_secs,
+            docbot_watch_secs: config.docbot_watch_secs,
+            schedules: config.schedules,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -538,6 +561,7 @@ pub(crate) fn router_parts(
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
 
     let app = Router::new()
+        .route("/api/tasks/{id}/file-image", get(files::image))
         .route("/api/tasks/{id}/files", get(files::list))
         .route("/api/tasks/{id}/file", get(files::read).put(files::save))
         .route("/api/projects/{id}/files", get(files::project_list))
@@ -549,6 +573,7 @@ pub(crate) fn router_parts(
         .merge(routes::stats::routes())
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
+        .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())
         .merge(routes::terminals::routes())
@@ -569,6 +594,8 @@ pub(crate) fn router_parts(
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
+        .merge(routes::docbot::routes())
+        .merge(routes::schedules::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
@@ -1635,6 +1662,7 @@ JSON
         assert_eq!(system["limits"]["max_depth"], 2);
         assert!(system["limits"]["max_running"].is_null());
         assert!(system["limits"]["prune_days"].is_null());
+        assert_eq!(system["limits"]["bot_runs_per_hour"], av_core::BOT_RUNS_PER_HOUR);
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
         assert_eq!((&system["session_scan_secs"], &system["session_watch_secs"]), (&json!(0), &json!(0)));

@@ -158,6 +158,8 @@ impl Manager {
         // `meta` acompanha o reenvio, como as etiquetas; o `client_ref` fica só na original.
         let mut meta = original.meta;
         meta.extend(extra);
+        // A sessão do terminal que pediu a execução do bot não alcança o reenvio, que é de quem reenviou.
+        meta.remove(super::hub::BOT_TERMINAL_META);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
         let options = SubmitOptions { meta, attachments, invoked, ..Default::default() };
@@ -432,8 +434,17 @@ impl Manager {
             let preset = presets.iter().find(|p| p.id == id).cloned().ok_or(ManagerError::PresetNotFound(id))?;
             preset_tools = (preset.connections.clone(), preset.skills.clone());
             spec.role = Some(preset.name);
+            // A missão e os vínculos de um bot (`Manager::bot_run`) ficam depois das instruções do preset, também
+            // no reenvio, que recompõe as instruções a partir do preset.
+            let bot = spec.instructions.as_deref().and_then(crate::docbot::bot_block).map(str::to_owned);
             // Outro preset citado por id (`{{preset:<id>}}`) vai com o nome que tem agora.
             spec.instructions = Some(crate::presets::expand_refs(&preset.instructions, &presets)).filter(|text| !text.is_empty());
+            if let Some(bot) = bot {
+                spec.instructions = Some(match spec.instructions.take() {
+                    Some(own) => format!("{own}\n\n{bot}"),
+                    None => bot,
+                });
+            }
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;

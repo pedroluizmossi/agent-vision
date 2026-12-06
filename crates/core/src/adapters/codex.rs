@@ -36,17 +36,17 @@ impl Adapter for Codex {
     }
 
     fn after_turn(&self, probe: &SessionProbe) -> Option<TurnExtras> {
-        let now = chrono::Local::now();
-        let started = probe.started.with_timezone(&chrono::Local);
-        let day = chrono::Duration::days(1);
-        let mut days: Vec<String> = Vec::new();
-        for d in [now, now - day, started, started - day] {
-            let d = d.format("%Y/%m/%d").to_string();
-            if !days.contains(&d) {
-                days.push(d);
-            }
+        let home = probe.codex_home.as_deref()?;
+        let mut extras = codex_session(probe).unwrap_or_default();
+        if let Some(since) = probe.turn_started {
+            extras.images = crate::sessions::codex_generated_images(home, &probe.session, since);
         }
-        crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session, &days)
+        Some(extras)
+    }
+
+    /// Sem as imagens: só o total da sessão importa aqui.
+    fn session_tokens(&self, probe: &SessionProbe) -> Option<TokenUsage> {
+        codex_session(probe)?.session_tokens
     }
 
     fn login_status_args(&self) -> Option<&'static [&'static str]> {
@@ -82,6 +82,21 @@ const CODEX_IGNORED: &[&str] = &[
 
 /// A lista de tarefas que o Codex mantém (`todo_list`), inteira: o plano dele. Ele só diz feito ou não; o primeiro
 /// não feito depois de um feito é o passo em andamento.
+/// Modelo, limites e tokens do fim do arquivo da sessão (procurado nos dias de hoje e de quando a tarefa começou).
+fn codex_session(probe: &SessionProbe) -> Option<TurnExtras> {
+    let now = chrono::Local::now();
+    let started = probe.started.with_timezone(&chrono::Local);
+    let day = chrono::Duration::days(1);
+    let mut days: Vec<String> = Vec::new();
+    for d in [now, now - day, started, started - day] {
+        let d = d.format("%Y/%m/%d").to_string();
+        if !days.contains(&d) {
+            days.push(d);
+        }
+    }
+    crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session, &days)
+}
+
 fn codex_plan(item: &Value) -> EventKind {
     let mut items: Vec<PlanItem> = item["items"]
         .as_array()

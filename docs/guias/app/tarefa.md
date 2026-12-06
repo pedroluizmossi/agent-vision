@@ -31,6 +31,7 @@ O que cada parte mostra:
   resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
+  Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com o que fizeram, quais foram
@@ -44,8 +45,11 @@ O que cada parte mostra:
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
   outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Tarefas) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF e WebP de até 10 MB, até 8 por chamada (a sobra vira uma
-  nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. Na conversa aberta no terminal, a
-  imagem fica só como `[imagem]` na saída.
+  nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
+  (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
+  durante o turno e as mostra como uma ferramenta `image_gen`, depois da resposta. Uma imagem que o agent cita na
+  resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
+  conversa aberta no terminal, a imagem fica só como `[imagem]` na saída.
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Tarefas o põe só dentro dela).
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.

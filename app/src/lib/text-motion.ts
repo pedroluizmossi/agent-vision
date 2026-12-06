@@ -23,6 +23,10 @@ const STREAMDOWN_ANIMATION: Record<Exclude<TextAnimation, "off">, NonNullable<An
 
 /** Teto do atraso da animação em relação ao texto que já chegou. */
 const MAX_BACKLOG_MS = 320;
+const WORD_DURATION_MS = 200;
+
+/** Tempo máximo até a última palavra de uma parte já recebida terminar de aparecer. */
+export const TEXT_ENTRY_MS = MAX_BACKLOG_MS + WORD_DURATION_MS;
 
 export type TextMotion = {
   /** Opções do `animated` do Streamdown, ou `null` sem animação. */
@@ -39,7 +43,7 @@ export function textMotion(
   return {
     animate: settings.textAnimation === "off"
       ? null
-      : { animation: STREAMDOWN_ANIMATION[settings.textAnimation], duration: 200, stagger: 12, sep: "word", maxBacklogMs: MAX_BACKLOG_MS },
+      : { animation: STREAMDOWN_ANIMATION[settings.textAnimation], duration: WORD_DURATION_MS, stagger: 12, sep: "word", maxBacklogMs: MAX_BACKLOG_MS },
     caret: settings.textCaret,
   };
 }

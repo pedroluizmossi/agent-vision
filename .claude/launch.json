@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "app", "dev"],
+      "port": 1420
+    },
+    {
+      "name": "daemon",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": ["run", "-p", "av", "--", "daemon"],
+      "port": 7317
+    }
+  ]
+}

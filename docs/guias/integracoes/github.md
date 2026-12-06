@@ -19,6 +19,9 @@ hosts do GitHub Enterprise configurados no `gh` (`GH_HOST` ou uma entrada no `ho
 O daemon usa a CLI oficial `gh`, com o login que você já tem nela (`gh auth login`); ele não guarda token
 nenhum. A configuração fica no SQLite do daemon (tabela `settings`, chave `integrations`).
 
+O [bot de documentação](../app/bot-de-documentacao.md) usa o mesmo `gh` para ler PRs, releases e o branch
+padrão e para publicar as edições da documentação como PR.
+
 ## Delegar a partir de um item
 
 Em **Delegar tarefa**, escolha um item aberto (busca pelo título, pelo número, ou colando o link, inclusive o de um board). Quando o projeto tem

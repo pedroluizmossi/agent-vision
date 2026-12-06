@@ -218,6 +218,41 @@ fn is_zero(n: &u8) -> bool {
     *n == 0
 }
 
+/// Rosto de um preset ou de um bot. Sem avatar, o app sorteia uma arte pelo nome (sempre a mesma).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Avatar {
+    /// Arte embutida no app (`app/src/assets/avatars/<id>.svg`).
+    Art { id: String },
+    /// Ícone do lucide da lista curada do app, com uma cor da paleta (`blue`, `green`, ...).
+    Icon { icon: String, color: String },
+    /// Imagem enviada pelo usuário, guardada pelo daemon em `<dados>/avatars/<id>.<ext>`.
+    Image { id: Uuid },
+}
+
+impl Avatar {
+    /// Confere os nomes: arte, ícone e cor são `[a-z0-9-]{1,32}`. Não confere se a arte ou o ícone
+    /// existem no app (uma versão nova pode trazer outros; o app cai na arte padrão), nem se a imagem
+    /// ainda está guardada (o daemon responde 404 e o app mostra a arte padrão).
+    pub fn validate(&self) -> Result<(), String> {
+        fn slug(what: &str, s: &str) -> Result<(), String> {
+            let ok = (1..=32).contains(&s.len())
+                && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            if ok {
+                Ok(())
+            } else {
+                Err(format!("{what} de avatar inválido: {s:?} (use de 1 a 32 letras minúsculas, números ou -)"))
+            }
+        }
+        match self {
+            Avatar::Art { id } => slug("arte", id),
+            Avatar::Icon { icon, color } => slug("ícone", icon).and_then(|()| slug("cor", color)),
+            Avatar::Image { .. } => Ok(()),
+        }
+    }
+}
+
 /// Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
 /// pelo app, pela CLI ou por outro agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -268,6 +303,9 @@ pub struct Preset {
     /// que uma versão nova do app o atualiza; editar o preset não tira a marca, duplicar não a copia.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
+    /// Rosto do preset nas listas. Vazio: o app sorteia uma arte pelo nome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -306,6 +344,8 @@ pub struct PresetInput {
     pub connections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
 }
 
 /// Quantos plugins um preset pode listar em `plugin_tools`.
@@ -949,6 +989,21 @@ pub fn validate_meta(meta: &std::collections::BTreeMap<String, String>) -> Resul
     for (key, value) in meta {
         validate_meta_key(key)?;
         validate_meta_value(key, value)?;
+    }
+    Ok(())
+}
+
+/// Prefixos de `client_ref` que só o daemon usa: as execuções dos bots (`bot:`) e dos agendamentos
+/// (`schedule:`). Quem envia pela API não pode ocupá-los antes (o envio idempotente devolveria a tarefa dele).
+pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 2] = ["bot:", "schedule:"];
+
+/// O `client_ref` que veio de fora (rota, plugin, token com escopo): válido e sem prefixo reservado
+/// ([`RESERVED_CLIENT_REF_PREFIXES`], sem diferenciar maiúsculas).
+pub fn client_ref_from_api(client_ref: &str) -> Result<(), String> {
+    valid_client_ref(client_ref)?;
+    let lower = client_ref.to_ascii_lowercase();
+    if let Some(prefix) = RESERVED_CLIENT_REF_PREFIXES.iter().find(|p| lower.starts_with(*p)) {
+        return Err(format!("client_ref começando com `{prefix}` é reservado ao daemon"));
     }
     Ok(())
 }

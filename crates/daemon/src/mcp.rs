@@ -533,7 +533,9 @@ mod tests {
             all.into_iter().filter(|t| !services.iter().any(|s| t["name"] == s.name)).collect::<Vec<_>>()
         };
 
-        assert_eq!(tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1).len(), TOOLS.len());
+        // As dos bots (ADR 0034) só o terminal recebe.
+        let terminal_count = TOOLS.len() + av_core::orchestration::BOT_TOOLS.len();
+        assert_eq!(tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1).len(), terminal_count);
         let uri = format!("/api/hub/delegation/{}", project.id);
         // Nem um token com todos os escopos muda a delegação, e um corpo vazio não a desliga.
         let scopes = crate::scopes::ALL.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
@@ -546,7 +548,8 @@ mod tests {
         assert!(send("PUT", uri.clone(), master.clone(), json!({ "autonomy": "edit" })).await.0.is_success());
 
         let found = tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1);
-        assert_eq!(found.len(), TOOLS.len());
+        assert_eq!(found.len(), terminal_count);
+        assert!(found.iter().any(|t| t["name"] == "ask_bot") && found.iter().any(|t| t["name"] == "list_bots"));
         let delegate = found.iter().find(|t| t["name"] == "delegate").unwrap();
         assert!(delegate["inputSchema"]["properties"]["notify"].is_null() && delegate["inputSchema"]["properties"]["work_item"].is_null());
         assert_eq!(delegate["annotations"]["readOnlyHint"], false);
@@ -623,6 +626,7 @@ mod tests {
                 plugin_tools: Vec::new(),
                 connections: Vec::new(),
                 skills: Vec::new(),
+                avatar: None,
             })
             .unwrap();
         let task = manager

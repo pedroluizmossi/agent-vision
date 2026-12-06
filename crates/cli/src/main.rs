@@ -27,7 +27,7 @@ struct Cli {
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
     /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
-    /// import, favorites).
+    /// import, favorites, bot, schedule).
     #[arg(long, global = true)]
     json: bool,
 
@@ -172,6 +172,16 @@ enum Command {
     Templates {
         #[command(subcommand)]
         action: Option<TemplatesAction>,
+    },
+    /// Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
+    Bot {
+        #[command(subcommand)]
+        action: BotAction,
+    },
+    /// Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
+    Schedule {
+        #[command(subcommand)]
+        action: ScheduleAction,
     },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
@@ -384,6 +394,58 @@ enum Command {
     Skills {
         #[command(subcommand)]
         action: Option<SkillsAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BotAction {
+    /// Lista os bots: estado, execuções rodando, pendências, a última execução e o próximo agendamento.
+    Ls,
+    /// Pede ao bot: abre uma execução (uma tarefa comum, com a missão e os vínculos do bot) e mostra o id. Vale
+    /// mesmo com o bot pausado.
+    Run {
+        /// Nome do bot ou prefixo do id.
+        bot: String,
+        /// O pedido. Vazio: o bot cumpre a missão dele.
+        prompt: Vec<String>,
+        /// Roda neste projeto (nome, pasta, prefixo do id ou `.`). Padrão: o projeto da casa do bot.
+        #[arg(short, long)]
+        project: Option<String>,
+        /// Acompanha a saída até a execução terminar, como `av run --follow`.
+        #[arg(short, long, visible_alias = "follow", short_alias = 'f')]
+        wait: bool,
+    },
+    /// Lista as execuções do bot, das mais recentes para as mais antigas, com a origem (pedido, agenda ou PR).
+    Runs {
+        /// Nome do bot ou prefixo do id.
+        bot: String,
+        /// Quantas execuções mostrar (até 200).
+        #[arg(short = 'n', long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=200))]
+        limit: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum ScheduleAction {
+    /// Lista os agendamentos: estado, recorrência, a próxima execução, o alvo e a última vez.
+    Ls,
+    /// Roda o agendamento agora ("Rodar agora" do app), sem mudar a próxima execução marcada.
+    Run {
+        /// Nome do agendamento ou prefixo do id.
+        schedule: String,
+        /// Acompanha a saída até a execução terminar.
+        #[arg(short, long, visible_alias = "follow", short_alias = 'f')]
+        wait: bool,
+    },
+    /// Liga o agendamento.
+    On {
+        /// Nome do agendamento ou prefixo do id.
+        schedule: String,
+    },
+    /// Desliga o agendamento: ele para de rodar até ser ligado de novo.
+    Off {
+        /// Nome do agendamento ou prefixo do id.
+        schedule: String,
     },
 }
 
@@ -849,6 +911,91 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 if follow {
                     return follow_task(&client, task.id).await;
                 }
+            }
+        }
+        Command::Bot { action: BotAction::Ls } => {
+            let bots = client.bot_summaries().await?;
+            if cli.json {
+                print_json(&bots)?;
+            } else {
+                print!("{}", render::bots_text(&bots, chrono::Utc::now(), color()));
+            }
+        }
+        Command::Bot { action: BotAction::Run { bot, prompt, project, wait } } => {
+            client.ensure_daemon().await?;
+            let bots = client.bot_summaries().await?;
+            let bot = &args::find_named(&bots, &bot, |s| (s.bot.name.as_str(), s.bot.id), "bot", "av bot ls")?.bot;
+            let project = match project {
+                Some(query) => {
+                    let projects = client.projects().await?;
+                    let cwd = std::env::current_dir()?.display().to_string();
+                    Some(args::find_project(&projects, &query, &cwd)?.id)
+                }
+                None => None,
+            };
+            let task = client.bot_run(bot.id, &prompt.join(" "), project).await?;
+            if cli.json {
+                if wait {
+                    return follow_jsonl(&client, task.id).await;
+                }
+                print_json(&task)?;
+            } else {
+                println!("{}", render::run_opened(&task, color()));
+                if wait {
+                    return follow_task(&client, task.id).await;
+                }
+            }
+        }
+        Command::Bot { action: BotAction::Runs { bot, limit } } => {
+            let bots = client.bot_summaries().await?;
+            let bot = &args::find_named(&bots, &bot, |s| (s.bot.name.as_str(), s.bot.id), "bot", "av bot ls")?.bot;
+            let runs = client.bot_runs(bot.id, limit as usize).await?;
+            if cli.json {
+                print_json(&runs)?;
+            } else {
+                print!("{}", render::bot_runs_text(&runs, chrono::Utc::now(), color()));
+            }
+        }
+        Command::Schedule { action: ScheduleAction::Ls } => {
+            let schedules = client.schedules().await?;
+            if cli.json {
+                print_json(&schedules)?;
+            } else {
+                let bots: Vec<_> = client.bot_summaries().await?.into_iter().map(|s| s.bot).collect();
+                let projects = client.projects().await?;
+                print!("{}", render::schedules_text(&schedules, &bots, &projects, chrono::Utc::now(), color()));
+            }
+        }
+        Command::Schedule { action: ScheduleAction::Run { schedule, wait } } => {
+            client.ensure_daemon().await?;
+            let schedules = client.schedules().await?;
+            let schedule = args::find_named(&schedules, &schedule, |s| (s.name.as_str(), s.id), "agendamento", "av schedule ls")?;
+            let task = client.run_schedule(schedule.id).await?;
+            if cli.json {
+                if wait {
+                    return follow_jsonl(&client, task.id).await;
+                }
+                print_json(&task)?;
+            } else {
+                println!("{}", render::run_opened(&task, color()));
+                if wait {
+                    return follow_task(&client, task.id).await;
+                }
+            }
+        }
+        command @ Command::Schedule { action: ScheduleAction::On { .. } | ScheduleAction::Off { .. } } => {
+            let (enabled, query) = match command {
+                Command::Schedule { action: ScheduleAction::On { schedule } } => (true, schedule),
+                Command::Schedule { action: ScheduleAction::Off { schedule } } => (false, schedule),
+                _ => unreachable!(),
+            };
+            let schedules = client.schedules().await?;
+            let schedule = args::find_named(&schedules, &query, |s| (s.name.as_str(), s.id), "agendamento", "av schedule ls")?;
+            let updated = client.set_schedule_enabled(schedule, enabled).await?;
+            if cli.json {
+                print_json(&updated)?;
+            } else {
+                println!("{}", render::schedule_toggled(&updated, chrono::Utc::now()));
             }
         }
         Command::Projects => {
@@ -1705,6 +1852,55 @@ mod tests {
         ));
         assert!(parse(&["templates", "run", "revisao", "--var", "sem-valor"]).is_err());
         assert!(parse(&["templates", "run"]).is_err());
+    }
+
+    #[test]
+    fn bot_lista_pede_e_mostra_execucoes() {
+        assert!(matches!(parse(&["bot", "ls", "--json"]).unwrap().command, Command::Bot { action: BotAction::Ls }));
+        let cli = parse(&["bot", "run", "revisor", "revise", "o", "PR", "12", "--project", "web", "--wait"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Bot { action: BotAction::Run { ref bot, ref prompt, project: Some(ref p), wait: true } }
+                if bot == "revisor" && prompt.join(" ") == "revise o PR 12" && p == "web"
+        ));
+        // Sem pedido, o bot cumpre a missão; `-f`/`--follow` também acompanham.
+        let cli = parse(&["bot", "run", "ab12", "-f"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Bot { action: BotAction::Run { ref prompt, project: None, wait: true, .. } } if prompt.is_empty()
+        ));
+        assert!(matches!(
+            parse(&["bot", "run", "x", "--follow", "-p", "."]).unwrap().command,
+            Command::Bot { action: BotAction::Run { wait: true, project: Some(_), .. } }
+        ));
+        assert!(parse(&["bot", "run"]).is_err());
+        assert!(matches!(
+            parse(&["bot", "runs", "revisor", "-n", "5"]).unwrap().command,
+            Command::Bot { action: BotAction::Runs { ref bot, limit: 5 } } if bot == "revisor"
+        ));
+        assert!(matches!(parse(&["bot", "runs", "revisor"]).unwrap().command, Command::Bot { action: BotAction::Runs { limit: 20, .. } }));
+        assert!(parse(&["bot", "runs", "revisor", "-n", "0"]).is_err());
+        assert!(parse(&["bot", "runs", "revisor", "-n", "201"]).is_err());
+        assert!(parse(&["bot"]).is_err());
+    }
+
+    #[test]
+    fn schedule_lista_roda_liga_e_desliga() {
+        assert!(matches!(parse(&["schedule", "ls"]).unwrap().command, Command::Schedule { action: ScheduleAction::Ls }));
+        assert!(matches!(
+            parse(&["schedule", "run", "relatorio", "-w"]).unwrap().command,
+            Command::Schedule { action: ScheduleAction::Run { ref schedule, wait: true } } if schedule == "relatorio"
+        ));
+        assert!(matches!(
+            parse(&["schedule", "on", "ab12"]).unwrap().command,
+            Command::Schedule { action: ScheduleAction::On { ref schedule } } if schedule == "ab12"
+        ));
+        assert!(matches!(
+            parse(&["schedule", "off", "Relatório", "--json"]).unwrap().command,
+            Command::Schedule { action: ScheduleAction::Off { .. } }
+        ));
+        assert!(parse(&["schedule", "on"]).is_err());
+        assert!(parse(&["schedule", "toggle", "x"]).is_err());
     }
 
     fn template(n: u128, name: &str) -> TaskTemplate {

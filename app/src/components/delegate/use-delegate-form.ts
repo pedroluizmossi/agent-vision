@@ -126,6 +126,12 @@ export function useDelegateForm(defaults: UserSettings) {
     attachments.take();
     attachmentsUsed.current = false;
   };
+  /** O rascunho foi usado em outro lugar (o pedido a um bot): some como no envio. */
+  const clearDraft = () => {
+    setDraftPrompt("");
+    setDraftItem(null);
+    clearAttachments();
+  };
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Começa em cada abertura pela preferência `delegateIsolated`; a chave muda só este pedido.
@@ -492,6 +498,7 @@ export function useDelegateForm(defaults: UserSettings) {
     submitting,
     checkingSource,
     attachments,
+    clearDraft,
     estimateQuery,
     currentSpec,
     submit,

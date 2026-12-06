@@ -229,6 +229,8 @@ vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mu
   ou o Oh My Pi.
 - `list_agents` traz os presets e, de cada agent, só o modelo padrão e a quantidade; com `agent`, a lista de
   modelos e esforços dele.
+- `list_bots` e `ask_bot` pedem a um [bot](app/bots.md#pela-cli-e-pelos-agents); a execução entra nas tarefas
+  da sessão, para `wait` e `result`.
 - As tarefas aparecem no app como tarefas comuns, com **Delegada no terminal por**, e seguem os tetos diários, a
   fila e a pausa do projeto. A sessão só alcança as que ela criou; reconectar o MCP na mesma CLI mantém isso,
   e abrir a CLI de novo começa outra sessão.
