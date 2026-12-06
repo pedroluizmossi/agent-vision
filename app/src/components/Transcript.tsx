@@ -65,8 +65,7 @@ const TOOL_ICONS: Record<string, typeof WrenchIcon> = {
 };
 
 /**
- * O que fecha a conversa em destaque: o resultado (ou o motivo da falha) de uma tarefa encerrada, ou, em
- * `reply`, só a resposta do último turno de uma tarefa que ainda espera subtarefas.
+ * O resultado de uma tarefa encerrada ou, em `reply`, uma resposta de uma tarefa ainda aberta.
  */
 export type TaskResult = { text: string; failed: boolean; reply?: boolean };
 
@@ -82,8 +81,6 @@ interface Props {
   agentLink?: AgentLink;
   /** Tarefa dona da conversa, para mostrar os anexos dos pedidos. */
   taskId?: string;
-  /** Põe a resposta final de cada turno encerrado num cartão "Resposta · turno N" (a tela da tarefa). */
-  turnCards?: boolean;
   /** Nome de uma subtarefa pelo id, para as linhas de entrega. */
   taskLabel?: (id: string) => string | undefined;
   /** Quantas subtarefas faltam entregar: aparece no fim da conversa. */
@@ -107,7 +104,7 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true, permissionDock = false }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false }: Props) {
   const { t } = useTranslation();
   const preferred = useUserSettings().transcriptLevel;
   const level = chosen ?? preferred;
@@ -138,7 +135,6 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                   arrived={openedIds !== null && !openedIds.has(m.id)}
                   animateNew={openedIds !== null}
                   level={level}
-                  turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
                   agentLink={agentLink}
                   taskId={taskId}
                   // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
@@ -152,7 +148,12 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           ))}
           {result && resultPart < 0 && (
             <li>
-              {result.reply ? <ReplyCard text={result.text} number={(last && turnOf(last))?.number ?? 1} /> : <ResultCard result={result} />}
+              {result.reply ? (
+                <div className="flex flex-col gap-2.5">
+                  <TextPart text={result.text} live={false} caret={false} busy={false} />
+                  <CopyButton text={result.text} label={t("transcript.copyMessage")} className="self-start" />
+                </div>
+              ) : <ResultCard result={result} />}
             </li>
           )}
           {awaiting > 0 && (
@@ -180,21 +181,6 @@ function SectionDivider({ section }: { section: "terminal" | "app" }) {
       <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden className="size-3.5" /> {label}</span>
       <span aria-hidden className="border-line flex-1 border-t" />
     </div>
-  );
-}
-
-/** A resposta que fechou um turno. Neutra: o verde é só do resultado da tarefa. */
-function ReplyCard({ text, number }: { text: string; number: number }) {
-  const { t } = useTranslation();
-  const title = t("transcript.reply", { number });
-  return (
-    <section aria-label={title} className="border-line flex flex-col gap-3 rounded-lg border p-4">
-      <header className="text-muted-fg flex items-center gap-2 text-sm font-medium">
-        <h3>{title}</h3>
-        <span className="ms-auto"><CopyButton text={text} label={t("transcript.copyReply")} /></span>
-      </header>
-      <Markdown text={text} />
-    </section>
   );
 }
 
@@ -517,7 +503,6 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived,
   animateNew,
   level,
-  turnCard,
   result,
   agentLink,
   answerTask,
@@ -534,8 +519,6 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived: boolean;
   animateNew: boolean;
   level: TranscriptLevel;
-  /** O turno acabou: a última fala dele vira cartão. */
-  turnCard: boolean;
   result: { part: number; value: TaskResult } | null;
   agentLink?: AgentLink;
   /** A tarefa da conversa: as imagens das ferramentas vêm da pasta de anexos dela. */
@@ -551,7 +534,6 @@ const AssistantMessage = memo(function AssistantMessage({
   );
   const turn = turnOf(message);
   const streaming = metadataOf(message)?.streaming;
-  const replyPart = turnCard ? message.parts.findLastIndex((p) => p.type === "text") : -1;
   const copyText = messageText(message);
   // O que o turno mudou nos arquivos, para a linha de fim de turno; só a chamada que falhou fica de fora.
   const changes = turn?.outcome
@@ -607,8 +589,6 @@ const AssistantMessage = memo(function AssistantMessage({
           key,
           node: i === result?.part
             ? <ResultCard key={key} result={result.value} />
-            : i === replyPart
-            ? <ReplyCard key={key} text={part.content} number={turn?.number ?? 1} />
             : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />,
         };
       case "thinking":
@@ -710,8 +690,7 @@ const AssistantMessage = memo(function AssistantMessage({
           <p
             className={cx(
               "flex flex-wrap items-center gap-x-2 gap-y-1 text-sm",
-              // No cartão de turno, o verde fica para o resultado da tarefa.
-              turn.outcome.isError ? "text-failed" : turnCard ? "text-muted-fg" : "text-completed",
+              turn.outcome.isError ? "text-failed" : "text-completed",
             )}
           >
             {turn.outcome.isError ? (

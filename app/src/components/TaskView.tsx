@@ -339,7 +339,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <Transcript messages={chat.messages} running={running} result={result} taskId={task.id}
-                  turnCards taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
+                  taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
                   permissionDock={!archived} />
               </ScrollAreaContent>
             </ScrollAreaViewport>

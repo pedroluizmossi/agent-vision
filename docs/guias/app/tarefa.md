@@ -46,8 +46,8 @@ O que cada parte mostra:
   imagem fica só como `[imagem]` na saída.
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Tarefas o põe só dentro dela).
-  A resposta que fecha cada turno fica num cartão **Resposta · turno N**; o cartão **Resultado** só aparece quando
-  a tarefa acaba. O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
+  As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
+  O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
   com as linhas a mais e a menos, que abre a lista. As linhas são contadas pelo que o agent mandou a cada
   ferramenta (o trecho trocado numa edição, o conteúdo numa escrita), não pelo git; o Codex só diz o caminho. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
   Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
