@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
@@ -7,7 +7,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { CheckCircle2Icon, CircleAlertIcon, LayersIcon } from "lucide-react";
 import { isAgentKind, type AgentKind, type AgentLogin, type Autonomy } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
-import { runCommand } from "@/lib/commands";
+import { PresetsDialog } from "@/components/PresetsDialog";
 import { useAgentLogins, useAgents, usePresets } from "@/lib/daemon";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { accountLogin, preferredAgent, useSetupState } from "@/lib/setup-wizard";
@@ -141,6 +141,9 @@ function LoginBadge({ login, account }: { login: AgentLogin | undefined; account
 function Presets() {
   const { t } = useTranslation();
   const presets = usePresets();
+  const settings = useUserSettings();
+  // O editor de agents abre por cima do assistente, sem tirar a pessoa do passo.
+  const [managing, setManaging] = useState(false);
   const list = presets.data ?? [];
   return (
     <section aria-labelledby="setup-presets" className="flex flex-col gap-2">
@@ -149,7 +152,7 @@ function Presets() {
           <h4 id="setup-presets" className="text-sm font-medium">{t("setup.defaults.presets")}</h4>
           <p className="text-muted-fg text-xs">{t("setup.defaults.presetsHint")}</p>
         </div>
-        <Button onClick={() => runCommand("presets")} className="text-xs">
+        <Button onClick={() => setManaging(true)} className="text-xs">
           <LayersIcon aria-hidden className="size-3.5" />
           <span>{t("setup.defaults.presetsManage")}</span>
         </Button>
@@ -172,6 +175,7 @@ function Presets() {
           ))}
         </ul>
       )}
+      <PresetsDialog open={managing} onOpenChange={setManaging} defaults={settings} />
     </section>
   );
 }

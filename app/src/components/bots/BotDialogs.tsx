@@ -13,7 +13,7 @@ const BotWizard = lazy(() => import("@/components/bots/BotWizard").then((m) => (
 const AskBotDialog = lazy(() => import("@/components/bots/AskBotDialog").then((m) => ({ default: m.AskBotDialog })));
 const ScheduleDialog = lazy(() => import("@/components/bots/ScheduleDialog").then((m) => ({ default: m.ScheduleDialog })));
 
-type Wizard = { n: number; bot: Bot | null; template?: BotTemplateId; projectId?: string; step?: WizardStep };
+type Wizard = { n: number; bot: Bot | null; template?: BotTemplateId; projectId?: string; presetId?: string; step?: WizardStep };
 type Ask = { n: number; botId?: string; prompt?: string; projectId?: string; droppedAttachments?: number; onSent?: () => void };
 type ScheduleEdit = { n: number; editing: Schedule | null; botId?: string; projectId?: string };
 
@@ -31,7 +31,7 @@ const callback = (payload: unknown, key: string) => {
 };
 
 /**
- * Escuta os comandos `bot-wizard` (`{ template?, botId?, projectId?, step? }`), `bot-run` (`{ botId?, prompt?, projectId? }`) e
+ * Escuta os comandos `bot-wizard` (`{ template?, botId?, projectId?, presetId?, step? }`), `bot-run` (`{ botId?, prompt?, projectId? }`) e
  * `schedule-edit` (`{ scheduleId?, botId?, projectId? }`) e abre o diálogo pedido. Cada abertura monta o diálogo de novo (`key`), com o
  * estado limpo.
  */
@@ -53,7 +53,7 @@ export function BotDialogs() {
     const step = field(payload, "step") === "triggers" ? "triggers" : undefined;
     const n = next();
     if (!botId) {
-      setWizard({ n, bot: null, template, projectId: field(payload, "projectId") });
+      setWizard({ n, bot: null, template, projectId: field(payload, "projectId"), presetId: field(payload, "presetId") });
       return;
     }
     void fetchBot(botId).then((bot) => setWizard({ n, bot, step }), () => undefined);
@@ -85,7 +85,8 @@ export function BotDialogs() {
   return (
     <Suspense fallback={null}>
       {wizard && (
-        <BotWizard key={wizard.n} open bot={wizard.bot} template={wizard.template} projectId={wizard.projectId} initialStep={wizard.step}
+        <BotWizard key={wizard.n} open bot={wizard.bot} template={wizard.template} projectId={wizard.projectId} presetId={wizard.presetId}
+          initialStep={wizard.step}
           onClose={() => setWizard(null)} />
       )}
       {ask && <AskBotDialog key={ask.n} open botId={ask.botId} prompt={ask.prompt} projectId={ask.projectId}

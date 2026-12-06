@@ -138,6 +138,14 @@ export function fromNow(iso: string, now: number): string {
   return date.format(timestamp);
 }
 
+/** Dia da semana, dia e mês, curtos ("qua., 9 de dez."), para cabeçalhos de dia. */
+export function weekdayDay(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { weekday: "short", day: "numeric", month: "short" }).format(timestamp)
+    : "—";
+}
+
 /** Data e hora sem segundos, com o mês por extenso curto ("12 de dez. de 2026 09:00"). */
 export function dateTimeShort(iso: string): string {
   const timestamp = Date.parse(iso);

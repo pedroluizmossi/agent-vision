@@ -4,9 +4,11 @@
 //! - **Só o token mestre** (sem linha em `scopes.rs`): um agendamento abre tarefas e execuções de bots sozinho.
 //! - `POST /api/schedules/preview` (corpo `{ recurrence }`) devolve as próximas [`PREVIEW_COUNT`] datas pela hora do
 //!   computador, sem gravar nada, para a tela mostrar "próximas execuções" enquanto o usuário edita.
+//! - `GET /api/schedules/agenda?days=N` (1 a [`MAX_AGENDA_DAYS`], padrão 7) devolve as execuções dos agendamentos
+//!   ligados nos próximos N dias, para a linha do tempo da Agenda.
 
 use av_core::ManagerError;
-use av_core::schedules::{PREVIEW_COUNT, Recurrence, Schedule, ScheduleInput};
+use av_core::schedules::{AgendaEntry, MAX_AGENDA_DAYS, PREVIEW_COUNT, Recurrence, Schedule, ScheduleInput};
 use av_core::Task;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -27,6 +29,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/schedules", get(list).post(create))
         .route("/api/schedules/preview", post(preview))
+        .route("/api/schedules/agenda", get(agenda))
         .route("/api/schedules/{id}", get(detail).put(update).delete(remove))
         .route("/api/schedules/{id}/run", post(run_now))
         .route("/api/schedules/{id}/runs", get(runs))
@@ -82,6 +85,21 @@ async fn preview(Json(body): Json<PreviewBody>) -> ApiResult<Json<Vec<DateTime<U
     Ok(Json(av_core::schedules::upcoming(&recurrence, Utc::now(), &chrono::Local, PREVIEW_COUNT)))
 }
 
+#[derive(Deserialize)]
+struct AgendaQuery {
+    days: Option<u32>,
+}
+
+async fn agenda(State(s): State<AppState>, Query(query): Query<AgendaQuery>) -> ApiResult<Json<Vec<AgendaEntry>>> {
+    let days = query.days.unwrap_or(7);
+    if !(1..=MAX_AGENDA_DAYS).contains(&days) {
+        return Err(ManagerError::Invalid(format!("a agenda vai de 1 a {MAX_AGENDA_DAYS} dias")).into());
+    }
+    let schedules = blocking(&s.manager, |m| m.schedules()).await?;
+    let until = Utc::now() + chrono::Duration::days(i64::from(days));
+    Ok(Json(av_core::schedules::agenda(&schedules, until, &chrono::Local)))
+}
+
 #[cfg(test)]
 mod tests {
     use av_core::{Manager, Store};
@@ -132,10 +150,21 @@ mod tests {
         let id = created["id"].as_str().unwrap().to_owned();
         let (status, list) = call(&app, Method::GET, "/api/schedules", None).await;
         assert_eq!((status, list.as_array().unwrap().len()), (200, 1));
+        // A agenda de um dia: de hora em hora, 24 execuções (a primeira é a `next_run`).
+        let (status, agenda) = call(&app, Method::GET, "/api/schedules/agenda?days=1", None).await;
+        assert_eq!(status, 200, "{agenda}");
+        let entries = agenda.as_array().unwrap();
+        assert_eq!(entries.len(), 24);
+        assert_eq!(entries[0]["at"], created["next_run"]);
+        assert!(entries.iter().all(|e| e["schedule_id"] == created["id"]));
+        let (status, body) = call(&app, Method::GET, "/api/schedules/agenda?days=40", None).await;
+        assert_eq!((status, body["code"].as_str()), (400, Some("invalid")));
         let mut off = input.clone();
         off["enabled"] = json!(false);
         let (status, edited) = call(&app, Method::PUT, &format!("/api/schedules/{id}"), Some(off)).await;
         assert_eq!((status, edited["enabled"].clone(), edited["next_run"].clone()), (200, json!(false), Value::Null));
+        let (_, agenda) = call(&app, Method::GET, "/api/schedules/agenda", None).await;
+        assert_eq!(agenda, json!([]), "desligado não entra na agenda");
         let (status, runs) = call(&app, Method::GET, &format!("/api/schedules/{id}/runs"), None).await;
         assert_eq!((status, runs), (200, json!([])));
 

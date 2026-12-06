@@ -1,8 +1,9 @@
 # Agendamentos
 
 Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md) ou abre uma tarefa
-comum num projeto. Ficam em **Bots → Agendamentos** (ou **Abrir agendamentos** na
-[paleta](atalhos-e-paleta.md)), num lugar só para o app inteiro.
+comum num projeto. Ficam na **Agenda**, item próprio da barra do cabeçalho (ou **Abrir agendamentos** na
+[paleta](atalhos-e-paleta.md)), num lugar só para o app inteiro. O **Como funciona** da Agenda resume o fluxo em
+três passos e começa aberto enquanto não há agendamento.
 
 ## Criar
 
@@ -30,7 +31,9 @@ que não existe passa para a próxima válida, e a hora repetida roda uma vez.
 ## Acompanhar
 
 No alto, um resumo diz quantos agendamentos estão ligados e qual roda primeiro ("2 ligados · próxima: Relatório
-da manhã, em 20 min"). A lista separa os agendamentos de **Bots** e os de **Tarefas** e mostra, em cada um, a
+da manhã, em 20 min"). Logo abaixo, **Próximos 7 dias** mostra cada dia (Hoje, Amanhã, depois o dia da semana) com
+os agendamentos que rodam nele e as horas; mais de quatro vezes no mesmo dia viram a contagem ("24 execuções"). As
+datas vêm do daemon (`GET /api/schedules/agenda`), pela mesma regra do relógio. A lista separa os agendamentos de **Bots** e os de **Tarefas** e mostra, em cada um, a
 recorrência em frase ("Dias úteis às 09:00"), o alvo, a próxima execução e a última, com o estado e o link da
 tarefa. Dá para ligar e desligar, **Rodar agora** e editar. **Histórico** abre as últimas dez execuções, com o
 estado ao vivo, quando rodaram, o custo e o link de cada tarefa. A execução de

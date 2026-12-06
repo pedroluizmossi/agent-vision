@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
+import { runCommand } from "@/lib/commands";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -272,12 +273,14 @@ test("o preset escolhe conexões e skills pelo nome", async () => {
   vi.spyOn(api, "connections").mockResolvedValue([docs]);
   vi.spyOn(api, "skills").mockResolvedValue([revisar]);
   const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  vi.spyOn(api, "botSummaries").mockResolvedValue([]);
   renderApp();
 
-  const open = await screen.findByRole("button", { name: "Presets de agent" });
-  await waitFor(() => expect(open).toHaveProperty("disabled", false));
-  fireEvent.click(open);
-  const dialog = within(await screen.findByRole("dialog", { name: "Presets de agent" }));
+  await screen.findByRole("navigation", { name: "Navegação principal" });
+  runCommand("presets");
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  const dialog = within(document.body);
   const connections = within(await dialog.findByRole("group", { name: "Conexões" }));
   fireEvent.click(await connections.findByRole("checkbox", { name: /docs/ }));
   const skills = within(dialog.getByRole("group", { name: "Skills" }));

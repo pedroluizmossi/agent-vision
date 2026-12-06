@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BotIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { BotIcon, CalendarDaysIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -9,29 +9,34 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { Schedule, TaskStatus } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { RunRow } from "@/components/bots/BotRuns";
-import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
+import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
+import { AgendaGuide } from "@/components/bots/BotsGuide";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { StatusBadge } from "@/components/StatusBadge";
 import { runCommand } from "@/lib/commands";
 import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
-import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleRuns, useSchedules } from "@/lib/daemon";
+import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
-import { dateTime, fromNow, relative } from "@/lib/format";
-import { nextRunOf, recurrenceText, scheduleInputOf } from "@/lib/schedules";
+import { dateTime, fromNow, relative, shortTime, weekdayDay } from "@/lib/format";
+import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
 import { useNow } from "@/hooks/use-now";
 
 /** Quantas execuções o histórico de um agendamento mostra. */
 const HISTORY_LIMIT = 10;
 
-/** `#/schedules`: os agendamentos do app, separados em bots e tarefas, com a próxima execução, a última e o histórico. */
+/**
+ * `#/schedules`, a Agenda: os agendamentos do app inteiro (bots e tarefas comuns), com a linha do tempo dos próximos
+ * dias, a próxima execução de cada um, a última e o histórico.
+ */
 export function SchedulesScreen() {
   const { t } = useTranslation();
   const schedules = useSchedules();
   const list = [...(schedules.data ?? [])].sort((a, b) => sortKey(a) - sortKey(b) || a.name.localeCompare(b.name));
   const groups = groupSchedules(list);
   return (
-    <BotsArea
+    <AreaPage
+      guide={<AgendaGuide />}
       title={t("schedules.screen.title")}
       subtitle={t("schedules.screen.subtitle")}
       actions={(
@@ -49,6 +54,7 @@ export function SchedulesScreen() {
       ) : (
         <>
           <SchedulesSummary schedules={list} />
+          <WeekAgenda schedules={list} />
           {groups.map(({ group, schedules: items }) => (
             <section key={group} aria-labelledby={`schedules-${group}`} className="flex flex-col gap-2">
               <h2 id={`schedules-${group}`} className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
@@ -63,7 +69,52 @@ export function SchedulesScreen() {
           ))}
         </>
       )}
-    </BotsArea>
+    </AreaPage>
+  );
+}
+
+/** "Próximos 7 dias": cada dia com os agendamentos que rodam nele e as horas. Mais de quatro vezes no dia vira contagem. */
+function WeekAgenda({ schedules }: { schedules: readonly Schedule[] }) {
+  const { t } = useTranslation();
+  const now = useNow(60_000);
+  const agenda = useScheduleAgenda(AGENDA_DAYS);
+  const byId = new Map(schedules.map((s) => [s.id, s]));
+  const days = agenda.data ? agendaDays(agenda.data, now) : [];
+  const dayLabel = (day: AgendaDay) =>
+    day.offset === 0 ? t("agenda.week.today") : day.offset === 1 ? t("agenda.week.tomorrow") : weekdayDay(day.items[0]!.times[0]!);
+  return (
+    <section aria-labelledby="agenda-week" className="flex flex-col gap-2">
+      <h2 id="agenda-week" className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+        <CalendarDaysIcon aria-hidden className="size-3.5" /> {t("agenda.week.title")}
+      </h2>
+      {agenda.isError ? (
+        <p role="alert" className="text-failed text-sm">{t("agenda.week.error", { message: agenda.error.message })}</p>
+      ) : agenda.isSuccess && days.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("agenda.week.empty")}</p>
+      ) : (
+        <ol aria-label={t("agenda.week.title")} className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))]">
+          {days.map((day) => (
+            <li key={day.day} aria-label={dayLabel(day)} className="border-line flex flex-col gap-1.5 rounded-lg border p-3">
+              <span className={cx("text-xs font-semibold capitalize", day.offset === 0 && "text-primary")}>{dayLabel(day)}</span>
+              <ul className="flex flex-col gap-1">
+                {day.items.map((item) => {
+                  const schedule = byId.get(item.scheduleId);
+                  const many = item.times.length > 4;
+                  return (
+                    <li key={item.scheduleId} className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="truncate">{schedule?.name ?? item.scheduleId}</span>
+                      <span className="text-muted-fg shrink-0 text-xs tabular-nums" title={item.times.map(shortTime).join(", ")}>
+                        {many ? t("agenda.week.every", { count: item.times.length }) : item.times.map(shortTime).join(" · ")}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 

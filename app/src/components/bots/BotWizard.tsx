@@ -17,7 +17,10 @@ import { AvatarPicker } from "@/components/AvatarPicker";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { TemplatePicker } from "@/components/bots/BotsScreen";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { AgentCard } from "@/components/bots/AgentCard";
 import { LinkDialog } from "@/components/bots/LinkDialog";
+import { PresetsDialog } from "@/components/PresetsDialog";
+import { useUserSettings } from "@/lib/settings-context";
 import { LinkEnds } from "@/components/bots/LinksScreen";
 import { ScheduleDialog } from "@/components/bots/ScheduleDialog";
 import {
@@ -59,7 +62,7 @@ const EDIT_STEPS: readonly Step[] = ["identity", "agent", "links", "triggers", "
  * agendamentos de um bot novo ficam em rascunho e são criados depois que o bot é salvo; os de um bot que já existe
  * são gravados na hora, pelo editor de agendamento.
  */
-export function BotWizard({ open, bot, template, projectId, initialStep, onClose }: {
+export function BotWizard({ open, bot, template, projectId, presetId, initialStep, onClose }: {
   open: boolean;
   /** O bot em edição; sem ele, é um bot novo. */
   bot: Bot | null;
@@ -67,6 +70,8 @@ export function BotWizard({ open, bot, template, projectId, initialStep, onClose
   template?: BotTemplateId;
   /** Bot novo aberto a partir de um projeto: ele já vem como o projeto onde o bot roda. */
   projectId?: string;
+  /** Bot novo aberto a partir de um agent ("Criar bot com este agent"): ele já vem como o agent das execuções. */
+  presetId?: string;
   /** O passo em que a edição de um bot abre (o "Editar gatilhos" da visão geral). */
   initialStep?: Step;
   onClose: () => void;
@@ -88,7 +93,7 @@ export function BotWizard({ open, bot, template, projectId, initialStep, onClose
     const fresh = templateDraft(t, template ?? "blank");
     return bot
       ? { draft: botInputOf(bot), drafts: [] as ScheduleDraft[] }
-      : { draft: { ...fresh.input, home_project: defaultHome(projects.data) }, drafts: fresh.schedules };
+      : { draft: { ...fresh.input, home_project: defaultHome(projects.data), ...(presetId ? { preset_id: presetId } : {}) }, drafts: fresh.schedules };
   });
   const [draft, setDraft] = useState<BotInput>(initial.draft);
   const [drafts, setDrafts] = useState<ScheduleDraft[]>(initial.drafts);
@@ -407,7 +412,11 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
   // Preset ou projeto apagado depois de escolhido: o Select ficaria vazio sem dizer por quê.
   const missing = missingRefs(draft, { presets: presets.data, projects: projects.data });
   // Só leitura não roda comando nenhum (nem `git log`, `gh` ou testes): o bot que precisa deles empaca sem dizer.
-  const readOnly = presetList.find((p) => p.id === draft.preset_id)?.autonomy === "read_only";
+  const chosen = presetList.find((p) => p.id === draft.preset_id);
+  const readOnly = chosen?.autonomy === "read_only";
+  const settings = useUserSettings();
+  // O editor de agents por cima do assistente: `undefined` fechado, `null` um agent novo, senão o id em edição.
+  const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const presetSelect = (label: string, hint: string, value: string | undefined, change: (id: string | undefined) => void) => (
     <Field>
       <FieldLabel>{label}</FieldLabel>
@@ -445,6 +454,23 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
           <FieldDescription>{t("bots.field.homeHint")}</FieldDescription>
         </Field>
       </div>
+      <AgentCard
+        preset={chosen}
+        actions={(
+          <>
+            {chosen && <Button className="h-7 px-2 text-xs" onClick={() => setEditing(chosen.id)}>{t("bots.field.agentEdit")}</Button>}
+            <Button className="h-7 px-2 text-xs" onClick={() => setEditing(null)}>{t("bots.field.agentNew")}</Button>
+          </>
+        )}
+      />
+      <PresetsDialog
+        open={editing !== undefined}
+        onOpenChange={(open) => !open && setEditing(undefined)}
+        defaults={settings}
+        initialId={editing === null ? "new" : editing}
+        // Um agent novo salvo aqui já vira o agent do bot.
+        onSaved={(preset) => editing === null && onChange({ preset_id: preset.id })}
+      />
       <Field>
         <FieldLabel>{t("bots.field.mission")}</FieldLabel>
         <Textarea rows={7} value={draft.instructions ?? ""} onChange={(e) => onChange({ instructions: e.currentTarget.value })}

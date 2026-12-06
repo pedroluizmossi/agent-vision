@@ -136,6 +136,7 @@ export const keys = {
   schedules: SCHEDULES_KEY,
   scheduleRuns: (id: string, limit: number | null = null) => [...SCHEDULES_KEY, id, "runs", limit] as const,
   schedulePreview: (recurrence: Recurrence) => [...SCHEDULES_KEY, "preview", JSON.stringify(recurrence)] as const,
+  scheduleAgenda: (days: number) => [...SCHEDULES_KEY, "agenda", days] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -1661,6 +1662,12 @@ export function useDeleteLink() {
 
 export function useSchedules(enabled = true) {
   return useQuery({ queryKey: keys.schedules, queryFn: () => api.schedules(), enabled, retry: false, refetchInterval: BOT_POLL_MS });
+}
+
+/** A linha do tempo da Agenda: as execuções marcadas nos próximos `days` dias. Fica sob a chave dos agendamentos,
+ * então salvar, ligar ou apagar um agendamento relê também a agenda. */
+export function useScheduleAgenda(days: number) {
+  return useQuery({ queryKey: keys.scheduleAgenda(days), queryFn: () => api.scheduleAgenda(days), retry: false, refetchInterval: BOT_POLL_MS });
 }
 
 /** As execuções de um agendamento, das mais novas; `limit` corta no daemon. */

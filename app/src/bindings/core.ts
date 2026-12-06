@@ -81,6 +81,11 @@ children: Array<ActiveChild>, phase?: SessionPhase | null,
  */
 background_subagents?: number | null, };
 
+/**
+ * Uma execução marcada na agenda (`GET /api/schedules/agenda`).
+ */
+export type AgendaEntry = { schedule_id: string, at: string, };
+
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
  * Caminho resolvido no PATH, se encontrado.

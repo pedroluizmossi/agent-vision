@@ -20,8 +20,8 @@ Um preset é um agent já configurado para um papel:
 - **Comandos liberados** (ver [abaixo](#comandos-liberados));
 - teto de custo.
 
-Ficam no banco do daemon (tabela `presets`) e são editados no app, no botão **Presets de agent** do
-cabeçalho. Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
+Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
+onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
 Investigador (ver [Presets padrão](#presets-padrão)). No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
 **Usar agora** abre o Delegar com ele escolhido.
 

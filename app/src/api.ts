@@ -243,6 +243,7 @@ import type {
   BotTriggerInput,
   LinkSummary,
   RecentRun,
+  AgendaEntry,
   Recurrence,
   RunSource,
   Schedule,
@@ -265,6 +266,7 @@ export type {
   BotTriggerInput,
   LinkSummary,
   RecentRun,
+  AgendaEntry,
   Recurrence,
   RunSource,
   Schedule,
@@ -1944,6 +1946,8 @@ export const api = {
   deleteSchedule: (id: string) => request<void>(`/schedules/${id}`, { method: "DELETE" }),
   runScheduleNow: (id: string) => request<Task>(`/schedules/${id}/run`, { method: "POST" }),
   scheduleRuns: (id: string, limit?: number) => request<Task[]>(`/schedules/${id}/runs${limit ? `?limit=${limit}` : ""}`),
+  /** As execuções dos agendamentos ligados nos próximos `days` dias (a linha do tempo da Agenda). */
+  scheduleAgenda: (days: number) => request<AgendaEntry[]>(`/schedules/agenda?days=${days}`),
   /** As próximas datas de uma recorrência, para a prévia do editor. */
   schedulePreview: (recurrence: Recurrence) =>
     request<string[]>("/schedules/preview", { method: "POST", body: JSON.stringify({ recurrence }) }),

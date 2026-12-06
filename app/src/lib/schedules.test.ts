@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import i18n from "@/lib/i18n";
 import {
+  agendaDays,
   defaultRecurrence,
   emptySchedule,
   fromLocalInput,
@@ -119,4 +120,25 @@ test("um \"uma vez\" que já rodou (desligado ou com a mesma data) ainda pode se
   expect(scheduleProblems(input, now, once)).toEqual([]);
   expect(scheduleProblems(input, now, { every: "once", at: "2026-12-04T09:00:00Z" })).toEqual([{ kind: "recurrence", problem: "past" }]);
   expect(scheduleProblems(input, now)).toEqual([{ kind: "recurrence", problem: "past" }]);
+});
+
+test("a agenda agrupa por dia local e, dentro do dia, por agendamento", () => {
+  const local = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+  const now = new Date(2026, 11, 7, 10, 0).getTime();
+  const days = agendaDays(
+    [
+      { schedule_id: "a", at: local(7, 12) },
+      { schedule_id: "b", at: local(7, 13) },
+      { schedule_id: "a", at: local(7, 18) },
+      { schedule_id: "a", at: local(9, 0, 30) },
+      { schedule_id: "x", at: "data ruim" },
+    ],
+    now,
+  );
+  expect(days.map((d) => [d.day, d.offset])).toEqual([["2026-12-07", 0], ["2026-12-09", 2]]);
+  expect(days[0]!.items).toEqual([
+    { scheduleId: "a", times: [local(7, 12), local(7, 18)] },
+    { scheduleId: "b", times: [local(7, 13)] },
+  ]);
+  expect(days[1]!.items).toEqual([{ scheduleId: "a", times: [local(9, 0, 30)] }]);
 });

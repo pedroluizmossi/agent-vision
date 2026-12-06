@@ -293,9 +293,10 @@ test("o passo Como você delega grava agent, autonomia e worktree, mostra o logi
   expect(result.ok, result.error?.message).toBe(true);
   expect(loadUserSettings()).toMatchObject({ agent: "codex", autonomy: "read_only", delegateIsolated: true });
   fireEvent.click(view.getByRole("button", { name: "Gerenciar presets" }));
-  expect(await screen.findByRole("dialog", { name: "Presets de agent" })).toBeTruthy();
+  // O editor de agents abre por cima do assistente, sem perder o passo.
+  expect(await screen.findByRole("dialog", { name: "Agents" })).toBeTruthy();
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Presets de agent" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Agents" })).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   await stepTitle("Ligações \\(opcional\\)");
   expect(getSetupState().confirmed).toEqual(["defaults"]);
