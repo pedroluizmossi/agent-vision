@@ -72,6 +72,8 @@ function applyTheme() {
   monaco.editor.setTheme(THEME);
   const font = codeFont();
   for (const editor of [...monaco.editor.getEditors(), ...monaco.editor.getDiffEditors()]) editor.updateOptions(font);
+  // A fonte escolhida só baixa quando usada: o editor mede de novo quando ela chega.
+  void document.fonts?.load(`${font.fontSize}px ${font.fontFamily}`).then(() => monaco.editor.remeasureFonts(), () => {});
 }
 
 applyTheme();

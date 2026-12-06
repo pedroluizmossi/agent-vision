@@ -45,12 +45,15 @@ projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
-| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio e no Vidro 3D, e a sombra leve nos outros |
 | **Fonte dos títulos** | Do tema, Geist, Geist Mono, Jersey 10, Barlow Semi Condensed, Overpass | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
 | **Fonte dos números** | as mesmas, mais 7 segmentos | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
+| **Fonte da interface** | Geist, Inter, Roboto, IBM Plex Sans, Atkinson Hyperlegible, Do sistema, Instalada | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
+| **Fonte do texto** | Igual à interface, Source Serif 4, Newsreader, Literata, Roboto, Atkinson Hyperlegible, Instalada | Igual à interface | texto de leitura: respostas do agent, Markdown, notas e descrição dos work items. O código dentro do texto continua na fonte do código |
+| **Fonte do código** | Geist Mono, JetBrains Mono, IBM Plex Mono, Do sistema, Instalada | Geist Mono | blocos de código, diffs, editor e terminal |
 | **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |

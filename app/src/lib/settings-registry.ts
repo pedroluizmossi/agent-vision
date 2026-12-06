@@ -170,6 +170,14 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "figureFont", kind: "custom", keys: ["figureFont"], layout: "stacked",
     section: "appearance", block: "theme", label: "settings.figureFont", description: "settings.figureFontDescription",
   },
+  {
+    id: "uiFont", kind: "custom", keys: ["uiFont", "uiFontName"], layout: "stacked",
+    section: "appearance", block: "text", label: "settings.uiFont", description: "settings.uiFontDescription",
+  },
+  {
+    id: "textFont", kind: "custom", keys: ["textFont", "textFontName"], layout: "stacked",
+    section: "appearance", block: "text", label: "settings.textFont", description: "settings.textFontDescription",
+  },
   choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
     section: "appearance", block: "text", label: "settings.fontSize",
   }),
@@ -190,6 +198,10 @@ export const SETTINGS: readonly SettingDef[] = [
     disabledWhen: (s) => s.reduceMotion === "always",
   }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
+  {
+    id: "codeFont", kind: "custom", keys: ["codeFont", "codeFontName"], layout: "stacked",
+    section: "appearance", block: "terminal", label: "settings.codeFont", description: "settings.codeFontDescription",
+  },
   choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
     section: "appearance", block: "terminal", label: "settings.codeFontSize", description: "settings.pixels",
   }, "select"),

@@ -40,7 +40,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
   const showCaret = live && caret && motion.caret;
   return (
     <Streamdown
-      className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
+      className={cx("av-markdown text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
       mode={components ? "static" : undefined}
       components={components ?? inherited}

@@ -445,6 +445,42 @@ test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reab
   expect(document.documentElement.getAttribute("data-av-theme")).toBe("dark");
 });
 
+test("interface, texto e código têm fontes próprias, também uma instalada no sistema pelo nome", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  const root = document.documentElement;
+  const option = (group: string, name: string) => within(dialog.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+
+  expect([root.getAttribute("data-av-ui-font"), root.getAttribute("data-av-text-font"), root.getAttribute("data-av-code-font")])
+    .toEqual(["geist", "ui", "geist-mono"]);
+  fireEvent.click(option("Fonte do texto", "Source Serif 4"));
+  await waitFor(() => expect(root.getAttribute("data-av-text-font")).toBe("source-serif"));
+  fireEvent.click(option("Fonte do código", "JetBrains Mono"));
+  await waitFor(() => expect(root.getAttribute("data-av-code-font")).toBe("jetbrains-mono"));
+
+  // Instalada: o campo do nome aparece; nome inválido avisa e não vale, o válido entra ao sair do campo.
+  expect(dialog.queryByRole("textbox", { name: "Fonte instalada para Fonte da interface" })).toBeNull();
+  fireEvent.click(option("Fonte da interface", "Instalada"));
+  await waitFor(() => expect(root.getAttribute("data-av-ui-font")).toBe("custom"));
+  const name = dialog.getByRole("textbox", { name: "Fonte instalada para Fonte da interface" });
+  fireEvent.change(name, { target: { value: 'Roboto"; color: red' } });
+  expect(dialog.getByText("Use só letras, números, espaço, ponto, hífen e sublinhado.")).toBeTruthy();
+  fireEvent.blur(name);
+  expect(root.style.getPropertyValue("--av-installed-ui")).toBe("");
+  fireEvent.change(name, { target: { value: "  Anthropic Sans " } });
+  fireEvent.blur(name);
+  await waitFor(() => expect(root.style.getPropertyValue("--av-installed-ui")).toBe('"Anthropic Sans"'));
+  expect(loadUserSettings()).toMatchObject({ uiFont: "custom", uiFontName: "Anthropic Sans", textFont: "source-serif", codeFont: "jetbrains-mono" });
+
+  app.unmount();
+  localStorage.setItem("av.settings", JSON.stringify({ uiFont: "comic", textFont: "newsreader", codeFontName: "a{b}" }));
+  expect(loadUserSettings()).toMatchObject({ uiFont: "geist", textFont: "newsreader", codeFontName: "" });
+});
+
 test("as fontes que o app traz podem ser escolhidas para títulos e números, em qualquer tema", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

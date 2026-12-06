@@ -14,7 +14,10 @@ import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
-import { ACCENTS, ACCENT_PLACES, DEFAULT_COORDINATOR, FIGURE_FONTS, PRESETS, TITLE_FONTS, isOneOf, type UserSettings } from "@/lib/user-settings";
+import {
+  ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, FIGURE_FONTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
+  fontName, isOneOf, type UserSettings,
+} from "@/lib/user-settings";
 
 export type CustomProps = {
   settings: UserSettings;
@@ -58,6 +61,13 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   pixel: null,
   studio: "settings.studio",
   metro: "settings.metro",
+  gruvbox: "settings.gruvbox",
+  catppuccin: "settings.catppuccin",
+  nord: "settings.nord",
+  rosepine: "settings.rosepine",
+  everforest: "settings.everforest",
+  kanagawa: "settings.kanagawa",
+  tokyonight: "settings.tokyonight",
   glass: "settings.glass",
   glass3d: "settings.glass3d",
   contrast: "settings.highContrast",
@@ -162,8 +172,10 @@ function AccentPlaces({ settings, update, label, description }: CustomProps) {
   );
 }
 
-/** Nome de cada fonte: nome próprio, igual nos dois idiomas, menos as que não são uma fonte só. */
-const FONT_LABEL: Record<(typeof FIGURE_FONTS)[number], string | null> = {
+type AnyFont = (typeof FIGURE_FONTS)[number] | (typeof UI_FONTS)[number] | (typeof TEXT_FONTS)[number] | (typeof CODE_FONTS)[number];
+
+/** Nome de cada fonte: nome próprio, igual nos dois idiomas, menos as que não são uma fonte só (`settings.font.*`). */
+const FONT_LABEL: Record<AnyFont, string | null> = {
   theme: null,
   geist: "Geist",
   "geist-mono": "Geist Mono",
@@ -171,55 +183,118 @@ const FONT_LABEL: Record<(typeof FIGURE_FONTS)[number], string | null> = {
   barlow: "Barlow Semi Condensed",
   overpass: "Overpass",
   dseg: null,
+  inter: "Inter",
+  roboto: "Roboto",
+  "plex-sans": "IBM Plex Sans",
+  atkinson: "Atkinson Hyperlegible",
+  "source-serif": "Source Serif 4",
+  newsreader: "Newsreader",
+  literata: "Literata",
+  "jetbrains-mono": "JetBrains Mono",
+  "plex-mono": "IBM Plex Mono",
+  ui: null,
+  system: null,
+  custom: null,
 };
+
+const FONT_SETTINGS = {
+  titleFont: { role: "title", fonts: TITLE_FONTS, sample: "Aa Visão", name: null },
+  figureFont: { role: "figure", fonts: FIGURE_FONTS, sample: "US$ 70,10", name: null },
+  uiFont: { role: "ui", fonts: UI_FONTS, sample: "Aa Visão", name: "uiFontName" },
+  textFont: { role: "text", fonts: TEXT_FONTS, sample: "Aa Ação", name: "textFontName" },
+  codeFont: { role: "code", fonts: CODE_FONTS, sample: "fn() => {}", name: "codeFontName" },
+} as const;
+
+type FontSetting = keyof typeof FONT_SETTINGS;
 
 /**
  * Escolha de fonte com uma amostra de cada uma, escrita nela (`data-av-font-sample`, em `styles/fonts.css`). A
- * amostra é decorativa: o nome da fonte é o que nomeia a opção.
+ * amostra é decorativa: o nome da fonte é o que nomeia a opção. Com "Instalada no sistema", um campo pede o nome.
  */
-function FontChoice<K extends "titleFont" | "figureFont">({ settings, update, label, description, setting, fonts, sample }: CustomProps & {
-  setting: K;
-  fonts: readonly UserSettings[K][];
-  sample: string;
-}) {
-  const role = setting === "titleFont" ? "title" : "figure";
+function FontChoice({ settings, update, label, description, setting }: CustomProps & { setting: FontSetting }) {
+  const { role, fonts, sample, name } = FONT_SETTINGS[setting];
   const { t } = useTranslation();
+  const chosen = settings[setting];
+  const optionLabel = (font: AnyFont) =>
+    FONT_LABEL[font] ?? t(font === "dseg" ? "settings.font.dseg" : font === "ui" ? "settings.font.ui"
+      : font === "system" ? "settings.font.system" : font === "custom" ? "settings.font.custom" : "settings.font.theme");
   return (
-    <Field>
-      <FieldLabel>{label}</FieldLabel>
-      {description && <FieldDescription>{description}</FieldDescription>}
-      <RadioGroup
-        value={settings[setting]}
-        onValueChange={(v) => isOneOf(fonts, v) && update({ [setting]: v } as Partial<UserSettings>)}
-        className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-      >
-        {fonts.map((font) => (
-          <label
-            key={font}
-            className="border-line flex flex-col gap-1 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
-          >
-            <span aria-hidden="true" data-av-font-sample={font} data-av-font-role={role} className="text-muted-fg truncate text-lg leading-7">
-              {sample}
-            </span>
-            <span className="flex min-w-0 items-center gap-2">
-              <Radio value={font}>
-                <RadioIndicator />
-              </Radio>
-              <span className="truncate">{FONT_LABEL[font] ?? t(font === "dseg" ? "settings.font.dseg" : "settings.font.theme")}</span>
-            </span>
-          </label>
-        ))}
-      </RadioGroup>
-    </Field>
+    <div className="flex flex-col">
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        {description && <FieldDescription>{description}</FieldDescription>}
+        <RadioGroup
+          value={chosen}
+          onValueChange={(v) => isOneOf(fonts as readonly string[], v) && update({ [setting]: v } as Partial<UserSettings>)}
+          className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+        >
+          {fonts.map((font: AnyFont) => (
+            <label
+              key={font}
+              className="border-line flex flex-col gap-1 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+            >
+              <span aria-hidden="true" data-av-font-sample={font} data-av-font-role={role} className="text-muted-fg truncate text-lg leading-7">
+                {sample}
+              </span>
+              <span className="flex min-w-0 items-center gap-2">
+                <Radio value={font}>
+                  <RadioIndicator />
+                </Radio>
+                <span className="truncate">{optionLabel(font)}</span>
+              </span>
+            </label>
+          ))}
+        </RadioGroup>
+      </Field>
+      {name && chosen === "custom" && <InstalledFont settings={settings} update={update} field={name} label={label} />}
+    </div>
+  );
+}
+
+/** O nome da fonte instalada no sistema; vale ao sair do campo, e o que a regra de `fontName` recusa fica de fora. */
+function InstalledFont({ settings, update, field, label }: Pick<CustomProps, "settings" | "update" | "label"> & {
+  field: "uiFontName" | "textFontName" | "codeFontName";
+}) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(settings[field]);
+  const invalid = draft.trim() !== "" && fontName(draft) === "";
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      <Input
+        aria-label={t("settings.font.customName", { setting: label })}
+        placeholder={t("settings.font.customPlaceholder")}
+        value={draft}
+        maxLength={MAX_FONT_NAME}
+        aria-invalid={invalid || undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => !invalid && update({ [field]: fontName(draft) } as Partial<UserSettings>)}
+        onKeyDown={(event) => event.key === "Enter" && !invalid && update({ [field]: fontName(draft) } as Partial<UserSettings>)}
+      />
+      <p className={cx("text-xs", invalid ? "text-failed" : "text-muted-fg")}>
+        {t(invalid ? "settings.font.customInvalid" : "settings.font.customHint")}
+      </p>
+    </div>
   );
 }
 
 function TitleFont(props: CustomProps) {
-  return <FontChoice {...props} setting="titleFont" fonts={TITLE_FONTS} sample="Aa Visão" />;
+  return <FontChoice {...props} setting="titleFont" />;
 }
 
 function FigureFont(props: CustomProps) {
-  return <FontChoice {...props} setting="figureFont" fonts={FIGURE_FONTS} sample="US$ 70,10" />;
+  return <FontChoice {...props} setting="figureFont" />;
+}
+
+function UiFont(props: CustomProps) {
+  return <FontChoice {...props} setting="uiFont" />;
+}
+
+function TextFont(props: CustomProps) {
+  return <FontChoice {...props} setting="textFont" />;
+}
+
+function CodeFont(props: CustomProps) {
+  return <FontChoice {...props} setting="codeFont" />;
 }
 
 function TerminalEffects({ settings, update }: CustomProps) {
@@ -447,6 +522,9 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   accentPlaces: AccentPlaces,
   titleFont: TitleFont,
   figureFont: FigureFont,
+  uiFont: UiFont,
+  textFont: TextFont,
+  codeFont: CodeFont,
   terminalEffects: TerminalEffects,
   defaultModels: DefaultModels,
   coordinatorPreset: CoordinatorPreset,

@@ -1,14 +1,14 @@
 /* As fontes que o app traz e onde valem. Tudo passa por dois tokens:
 
-   - `--av-font-display`: títulos da interface e botões. Os do Markdown são texto de leitura e ficam na Geist.
+   - `--av-font-display`: títulos da interface e botões. Os do Markdown são texto de leitura e ficam na fonte do texto.
    - `--av-font-figure`: os números grandes (`data-av-figure`).
 
    Um tema diz a fonte dele em `--av-theme-display` e `--av-theme-figure`, no próprio arquivo; as preferências **Fonte dos títulos** e
-   **Fonte dos números** (`data-av-title-font`, `data-av-figure-font`) vêm por último e vencem o tema. O texto
-   corrido, o código e o terminal nunca mudam.
+   **Fonte dos números** (`data-av-title-font`, `data-av-figure-font`) vêm por último e vencem o tema. A interface,
+   o texto de leitura e o código têm preferências próprias (abaixo), que nenhum tema muda.
 
-   Cada arquivo de fonte só baixa quando algo na tela usa a família. As famílias que não são a Geist imitam as
-   métricas de linha dela (`ascent-override`...), para trocar de fonte não mudar altura de nada; as que têm um
+   Cada arquivo de fonte só baixa quando algo na tela usa a família. As fontes dos temas imitam as
+   métricas de linha da Geist (`ascent-override`...), para trocar de fonte não mudar altura de nada; as que têm um
    peso só levam a faixa inteira de pesos, para o navegador não inventar um negrito. */
 
 /* Jersey 10 (OFL), a letra pixelada do tema Pixel. É miúda para o tamanho nominal: o `size-adjust` a iguala à
@@ -61,6 +61,218 @@
   unicode-range: U+0020, U+002C-002E, U+0030-003A;
 }
 
+/* As fontes que o usuário escolhe para a interface, o texto e o código (OFL, as variáveis com o itálico). Sem as métricas
+   de linha da Geist: a altura das linhas vem do CSS, e trocar a fonte do app inteiro é escolha dele. */
+@font-face {
+  font-family: "AV Inter";
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Inter";
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Roboto";
+  src: url("@fontsource-variable/roboto/files/roboto-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Roboto";
+  src: url("@fontsource-variable/roboto/files/roboto-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Plex Sans";
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Plex Sans";
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Atkinson";
+  src: url("@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Atkinson";
+  src: url("@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Source Serif";
+  src: url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Source Serif";
+  src: url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Newsreader";
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Newsreader";
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Literata";
+  src: url("@fontsource-variable/literata/files/literata-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Literata";
+  src: url("@fontsource-variable/literata/files/literata-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV JetBrains Mono";
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV JetBrains Mono";
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Plex Mono";
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "AV Plex Mono";
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* As preferências **Fonte da interface**, **Fonte do texto** e **Fonte do código** (`data-av-ui-font`,
+   `data-av-text-font`, `data-av-code-font`). A da interface troca `--ui-font-sans` (todo o app); a do código,
+   `--ui-font-mono` (blocos de código, diffs, editor e terminal); a do texto, `--av-font-text`, que vale só no Markdown
+   (respostas do agent, notas, work items) e, sem escolha, é a da interface. "custom" é uma fonte instalada no
+   sistema, pelo nome que o usuário digitou (`--av-installed-*`, posto por `applyAppearance`); sem ela instalada, o
+   navegador cai na reserva. Todas são OFL e baixam só quando escolhidas. */
+:root { --av-font-text: var(--ui-font-sans); }
+
+:root[data-av-ui-font="inter"] { --ui-font-sans: "AV Inter", "Geist Variable", system-ui, sans-serif; }
+:root[data-av-ui-font="roboto"] { --ui-font-sans: "AV Roboto", "Geist Variable", system-ui, sans-serif; }
+:root[data-av-ui-font="plex-sans"] { --ui-font-sans: "AV Plex Sans", "Geist Variable", system-ui, sans-serif; }
+:root[data-av-ui-font="atkinson"] { --ui-font-sans: "AV Atkinson", "Geist Variable", system-ui, sans-serif; }
+:root[data-av-ui-font="system"] { --ui-font-sans: system-ui, sans-serif; }
+:root[data-av-ui-font="custom"] { --ui-font-sans: var(--av-installed-ui, "Geist Variable"), "Geist Variable", system-ui, sans-serif; }
+
+:root[data-av-text-font="source-serif"] { --av-font-text: "AV Source Serif", Georgia, "Times New Roman", serif; }
+:root[data-av-text-font="newsreader"] { --av-font-text: "AV Newsreader", Georgia, "Times New Roman", serif; }
+:root[data-av-text-font="literata"] { --av-font-text: "AV Literata", Georgia, "Times New Roman", serif; }
+:root[data-av-text-font="roboto"] { --av-font-text: "AV Roboto", "Geist Variable", system-ui, sans-serif; }
+:root[data-av-text-font="atkinson"] { --av-font-text: "AV Atkinson", "Geist Variable", system-ui, sans-serif; }
+:root[data-av-text-font="custom"] { --av-font-text: var(--av-installed-text, "Geist Variable"), "Geist Variable", system-ui, sans-serif; }
+
+:root[data-av-code-font="jetbrains-mono"] { --ui-font-mono: "AV JetBrains Mono", "Geist Mono Variable", ui-monospace, monospace; }
+:root[data-av-code-font="plex-mono"] { --ui-font-mono: "AV Plex Mono", "Geist Mono Variable", ui-monospace, monospace; }
+:root[data-av-code-font="system"] { --ui-font-mono: ui-monospace, monospace; }
+:root[data-av-code-font="custom"] { --ui-font-mono: var(--av-installed-code, "Geist Mono Variable"), "Geist Mono Variable", ui-monospace, monospace; }
+
+/* O texto de leitura (`Markdown`, em `components/Content.tsx`); o código dentro dele continua na mono. */
+.av-markdown { font-family: var(--av-font-text); }
+.av-markdown :is(code, pre, kbd, samp) { font-family: var(--ui-font-mono); }
+
+/* As amostras na escolha das Configurações. */
+[data-av-font-sample="inter"] { font-family: "AV Inter", "Geist Variable", system-ui, sans-serif; }
+[data-av-font-sample="roboto"] { font-family: "AV Roboto", "Geist Variable", system-ui, sans-serif; }
+[data-av-font-sample="plex-sans"] { font-family: "AV Plex Sans", "Geist Variable", system-ui, sans-serif; }
+[data-av-font-sample="atkinson"] { font-family: "AV Atkinson", "Geist Variable", system-ui, sans-serif; }
+[data-av-font-sample="source-serif"] { font-family: "AV Source Serif", Georgia, "Times New Roman", serif; }
+[data-av-font-sample="newsreader"] { font-family: "AV Newsreader", Georgia, "Times New Roman", serif; }
+[data-av-font-sample="literata"] { font-family: "AV Literata", Georgia, "Times New Roman", serif; }
+[data-av-font-sample="jetbrains-mono"] { font-family: "AV JetBrains Mono", "Geist Mono Variable", ui-monospace, monospace; }
+[data-av-font-sample="plex-mono"] { font-family: "AV Plex Mono", "Geist Mono Variable", ui-monospace, monospace; }
+[data-av-font-sample="system"][data-av-font-role="ui"] { font-family: system-ui, sans-serif; }
+[data-av-font-sample="system"][data-av-font-role="code"] { font-family: ui-monospace, monospace; }
+[data-av-font-sample="ui"] { font-family: var(--ui-font-sans); }
+[data-av-font-sample="custom"][data-av-font-role="ui"] { font-family: var(--av-installed-ui, "Geist Variable"), "Geist Variable", system-ui, sans-serif; }
+[data-av-font-sample="custom"][data-av-font-role="text"] { font-family: var(--av-installed-text, "Geist Variable"), "Geist Variable", system-ui, sans-serif; }
+[data-av-font-sample="custom"][data-av-font-role="code"] { font-family: var(--av-installed-code, "Geist Mono Variable"), "Geist Mono Variable", ui-monospace, monospace; }
+
 /* O tema diz a fonte dele em `--av-theme-display` e `--av-theme-figure`; sem eles, a Geist. */
 :root {
   --av-font-display: var(--av-theme-display, var(--ui-font-sans));
@@ -68,14 +280,14 @@
 }
 
 /* As preferências: depois dos temas no index.css, vencem o token do tema com a mesma especificidade. */
-:root[data-av-title-font="geist"] { --av-font-display: var(--ui-font-sans); }
-:root[data-av-title-font="geist-mono"] { --av-font-display: var(--ui-font-mono); }
+:root[data-av-title-font="geist"] { --av-font-display: "Geist Variable", var(--ui-font-sans); }
+:root[data-av-title-font="geist-mono"] { --av-font-display: "Geist Mono Variable", var(--ui-font-mono); }
 :root[data-av-title-font="jersey"] { --av-font-display: "AV Jersey", var(--ui-font-sans); }
 :root[data-av-title-font="barlow"] { --av-font-display: "AV Barlow", var(--ui-font-sans); }
 :root[data-av-title-font="overpass"] { --av-font-display: "AV Overpass", var(--ui-font-sans); }
 
-:root[data-av-figure-font="geist"] { --av-font-figure: var(--ui-font-sans); }
-:root[data-av-figure-font="geist-mono"] { --av-font-figure: var(--ui-font-mono); }
+:root[data-av-figure-font="geist"] { --av-font-figure: "Geist Variable", var(--ui-font-sans); }
+:root[data-av-figure-font="geist-mono"] { --av-font-figure: "Geist Mono Variable", var(--ui-font-mono); }
 :root[data-av-figure-font="jersey"] { --av-font-figure: "AV Jersey", var(--ui-font-sans); }
 :root[data-av-figure-font="barlow"] { --av-font-figure: "AV Barlow", var(--ui-font-sans); }
 :root[data-av-figure-font="overpass"] { --av-font-figure: "AV Overpass", var(--ui-font-sans); }
@@ -85,8 +297,8 @@
    escolhida. */
 [data-av-font-sample="theme"][data-av-font-role="title"] { font-family: var(--av-theme-display, var(--ui-font-sans)); }
 [data-av-font-sample="theme"][data-av-font-role="figure"] { font-family: var(--av-theme-figure, var(--ui-font-sans)); }
-[data-av-font-sample="geist"] { font-family: var(--ui-font-sans); }
-[data-av-font-sample="geist-mono"] { font-family: var(--ui-font-mono); }
+[data-av-font-sample="geist"] { font-family: "Geist Variable", var(--ui-font-sans); }
+[data-av-font-sample="geist-mono"] { font-family: "Geist Mono Variable", var(--ui-font-mono); }
 [data-av-font-sample="jersey"] { font-family: "AV Jersey", var(--ui-font-sans); }
 [data-av-font-sample="barlow"] { font-family: "AV Barlow", var(--ui-font-sans); }
 [data-av-font-sample="overpass"] { font-family: "AV Overpass", var(--ui-font-sans); }
