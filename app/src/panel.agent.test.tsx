@@ -425,7 +425,8 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
   expect(within(details).getByText(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
-  expect(within(details).getByText("50.000 de 200.000 tokens")).toBeTruthy();
+  expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
+  expect(within(details).getByTitle("50.000 de 200.000 tokens")).toBeTruthy();
   expect(within(details).getByText(/Mudou 1 arquivo/)).toBeTruthy();
   expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("auth.ts")).toBeTruthy();
   expect(within(details).getByText(/2 commits para enviar/)).toBeTruthy();
@@ -457,7 +458,11 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
 test("os detalhes da tarefa têm as seções do chat: branch, contexto, alterações e servidores", async () => {
   setup({ route: `/tasks/${chat.id}` });
   vi.spyOn(api, "taskTree").mockResolvedValue([chat]);
-  vi.spyOn(api, "task").mockResolvedValue({ ...chat, chat: false, context: { used: 50_000, window: 200_000 }, worktree: null });
+  const tokens = { input: 5_669_853, output: 18_927, cached: 5_554_176, cache_write: 1250 };
+  vi.spyOn(api, "task").mockResolvedValue({
+    ...chat, chat: false, context: { used: 50_000, window: 200_000 }, worktree: null,
+    tokens, usage_by_model: [{ model: "modelo-a", tokens, turns: 8 }],
+  });
   vi.spyOn(api, "projectGit").mockResolvedValue({
     root: project.path, branch: "main", head: null, upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0,
   });
@@ -472,7 +477,12 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes" });
   expect(await within(details).findByText("main")).toBeTruthy();
-  expect(within(details).getByText("50.000 de 200.000 tokens")).toBeTruthy();
+  expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
+  expect(within(details).getAllByText("5,67 mi de entrada")).toHaveLength(2);
+  expect(within(details).getAllByTitle("18.927 de saída")).toHaveLength(2);
+  expect(within(details).getByText("5,55 mi do cache")).toBeTruthy();
+  expect(within(details).getByTitle("1.250 para o cache")).toBeTruthy();
+  expect(within(details).getByText("8 turnos")).toBeTruthy();
   expect(await within(details).findByText(/Mudou 1 arquivo/)).toBeTruthy();
   expect(within(details).getByText(/A pasta não tem mudanças fora de commit/)).toBeTruthy();
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });

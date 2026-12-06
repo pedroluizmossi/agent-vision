@@ -3,6 +3,7 @@ import i18n from "@/lib/i18n";
 
 type LocaleFormatters = {
   locale: string;
+  compact: Intl.NumberFormat;
   hours: Intl.NumberFormat;
   minutes: Intl.NumberFormat;
   seconds: Intl.NumberFormat;
@@ -24,6 +25,7 @@ function createFormatters(locale: string): LocaleFormatters {
   });
   return {
     locale,
+    compact: new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: 3 }),
     hours: unit("hour"),
     minutes: unit("minute"),
     seconds: unit("second"),
@@ -140,6 +142,9 @@ export function age(iso: string, now: number): string {
 export { basename } from "@/lib/paths";
 
 export const count = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
+
+/** Contagem compacta a partir de mil, com até três algarismos significativos. */
+export const compactCount = (n: number) => n < 1000 ? count(n) : getFormatters().compact.format(n);
 
 /** Índice de benchmark, sempre com uma casa ("59,1"). */
 export const score = (n: number) =>

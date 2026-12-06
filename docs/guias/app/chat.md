@@ -26,7 +26,8 @@ que serve a quem conversa. As mesmas seções estão nos detalhes da [tarefa](ta
   quando não é a principal, o modelo e o que respondeu de fato. Nos detalhes da conversa, os botões ao lado do
   diretório e do branch copiam esses valores.
 - **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
-  quando ela delega) e os tokens.
+  quando ela delega) e os tokens. Os totais e os valores por modelo abreviam milhares e milhões.
+  Passe o mouse sobre o valor para ver a contagem exata.
 - **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
   commit e commits para enviar ou trazer. Nos detalhes da conversa, selecione a contagem de mudanças fora de

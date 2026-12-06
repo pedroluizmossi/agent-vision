@@ -10,7 +10,7 @@ import type { Task } from "@/api";
 import { modelBrand } from "@/lib/brands";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useModelName, useTaskTree } from "@/lib/daemon";
-import { cost, count } from "@/lib/format";
+import { cost } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
 import { ChatBackground } from "./ChatBackground";
 import { ChatServers } from "./ChatServers";
@@ -20,6 +20,7 @@ import { TaskModelUsage } from "./TaskModelUsage";
 import { TaskNotes } from "./TaskNotes";
 import { TaskTools } from "./TaskTools";
 import { TaskTree } from "./TaskTree";
+import { TokenBreakdown } from "./TokenBreakdown";
 
 export function ChatDetails({ task, messages, onClose }: { task: Task; messages: ReadonlyArray<UIMessage>; onClose: () => void }) {
   const { t } = useTranslation();
@@ -71,7 +72,7 @@ export function ChatDetails({ task, messages, onClose }: { task: Task; messages:
             {task.tokens && (
               <Meta
                 label={t("task.tokens")}
-                value={t("task.tokensValue", { input: count(task.tokens.input), output: count(task.tokens.output) })}
+                value={<TokenBreakdown tokens={task.tokens} />}
                 wide
               />
             )}

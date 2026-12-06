@@ -50,7 +50,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
-import { cost, count, dateTime, shortId } from "@/lib/format";
+import { cost, dateTime, shortId } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
@@ -75,6 +75,7 @@ import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { TaskModelUsage } from "./TaskModelUsage";
+import { TokenBreakdown } from "./TokenBreakdown";
 import { Meta } from "./DetailMeta";
 import { descendants } from "@/lib/task-tree";
 import { PinButton, TaskNotes } from "./TaskNotes";
@@ -391,18 +392,18 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             view === "details" ? "w-[min(24rem,100%)] lg:w-88 xl:w-96" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]",
           )}
         >
-          <div className="border-line flex items-center justify-between gap-2 border-b px-3 py-2">
+          <div className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-b px-3 py-2">
             <SegmentedControl
               aria-label={t("task.view")}
               value={view}
               onValueChange={(value) => value && showPanel(value as TaskPanelView)}
-              className="min-w-0 flex-1 text-xs"
+              className="min-w-0 flex-wrap"
             >
               <SegmentedControlIndicator />
-              <SegmentedControlItem value="details" className="flex-auto px-1.5">{t("task.details")}</SegmentedControlItem>
-              <SegmentedControlItem value="timeline" className="flex-auto px-1.5">{t("task.view.timeline")}</SegmentedControlItem>
-              <SegmentedControlItem value="comms" className="flex-auto px-1.5">{t("task.view.comms")}</SegmentedControlItem>
-              <SegmentedControlItem value="summary" className="flex-auto px-1.5">{t("task.view.summary")}</SegmentedControlItem>
+              <SegmentedControlItem value="details" className="flex-auto px-1.5 text-xs">{t("task.details")}</SegmentedControlItem>
+              <SegmentedControlItem value="timeline" className="flex-auto px-1.5 text-xs">{t("task.view.timeline")}</SegmentedControlItem>
+              <SegmentedControlItem value="comms" className="flex-auto px-1.5 text-xs">{t("task.view.comms")}</SegmentedControlItem>
+              <SegmentedControlItem value="summary" className="flex-auto px-1.5 text-xs">{t("task.view.summary")}</SegmentedControlItem>
             </SegmentedControl>
             <Button
               aria-label={t("task.closeDetails")}
@@ -493,7 +494,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {task.tokens && (
                 <Meta
                   label={t("task.tokens")}
-                  value={t("task.tokensValue", { input: count(task.tokens.input), output: count(task.tokens.output) })}
+                  value={<TokenBreakdown tokens={task.tokens} />}
                   wide
                 />
               )}

@@ -8,7 +8,7 @@ import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-s
 import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import type { GitInfo, Project, Task, TaskWorktree } from "@/api";
 import { useProjectChanges, useProjectGit, useProjects } from "@/lib/daemon";
-import { basename, count } from "@/lib/format";
+import { basename, compactCount, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { conversationChanges } from "@/lib/work-summary";
 import { Meta } from "./DetailMeta";
@@ -34,7 +34,11 @@ export function BranchMeta({ worktree, git, copyable }: { worktree: TaskWorktree
 export function ContextMeter({ context }: { context: Task["context"] }) {
   const { t } = useTranslation();
   if (!context) return <p className="text-muted-fg text-xs">{t("chat.noContext")}</p>;
-  if (!context.window) return <p className="text-sm">{t("chat.contextUsed", { used: count(context.used) })}</p>;
+  const key = context.window ? "chat.contextValue" : "chat.contextUsed";
+  const exact = t(key, { used: count(context.used), window: count(context.window ?? 0) });
+  const compact = t(key, { used: compactCount(context.used), window: compactCount(context.window ?? 0) });
+  const values = exact === compact ? exact : <><span aria-hidden>{compact}</span><span className="sr-only">{exact}</span></>;
+  if (!context.window) return <p className="text-sm" title={exact}>{values}</p>;
   return (
     <Meter value={Math.min(100, (context.used / context.window) * 100)} className="flex flex-col gap-1 text-xs">
       <div className="flex items-center justify-between gap-2">
@@ -44,8 +48,8 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
       <MeterTrack className="bg-muted h-1.5 overflow-hidden rounded-pill">
         <MeterIndicator className="bg-primary h-full rounded-pill" />
       </MeterTrack>
-      <span className="text-muted-fg tabular-nums">
-        {t("chat.contextValue", { used: count(context.used), window: count(context.window) })}
+      <span className="text-muted-fg tabular-nums" title={exact}>
+        {values}
       </span>
     </Meter>
   );
