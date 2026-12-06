@@ -425,6 +425,9 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
   expect(within(details).getByText(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
+  const environment = within(details).getByRole("region", { name: "Ambiente" });
+  expect(within(environment).getByText("Autonomia", { selector: "dt" })).toBeTruthy();
+  expect(within(environment).getByText("Duração", { selector: "dt" })).toBeTruthy();
   expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
   expect(within(details).getByTitle("50.000 de 200.000 tokens")).toBeTruthy();
   const edits = within(details).getByRole("button", { name: /^Alterações.*Mudou 1 arquivo/ });
@@ -482,6 +485,10 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes" });
   expect(await within(details).findByText("main")).toBeTruthy();
+  const environment = within(details).getByRole("region", { name: "Ambiente" });
+  expect(within(environment).getByRole("button", { name: "Copiar diretório" })).toBeTruthy();
+  expect(within(environment).getByRole("button", { name: "Copiar branch" })).toBeTruthy();
+  expect(within(details).getByRole("region", { name: "Contexto e custo" })).toBeTruthy();
   expect(within(details).getByText("50 mil de 200 mil tokens")).toBeTruthy();
   expect(within(details).getAllByText("5,67 mi ent.")).toHaveLength(2);
   expect(within(details).getAllByTitle("18.927 de saída")).toHaveLength(2);

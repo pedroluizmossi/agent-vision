@@ -24,12 +24,12 @@ export function useFolderGit(cwd: string | null, worktree: TaskWorktree | null =
   return { project, git };
 }
 
-export function BranchMeta({ worktree, git, copyable }: { worktree: TaskWorktree | null; git: GitInfo | null; copyable?: boolean }) {
+export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; git: GitInfo | null }) {
   const { t } = useTranslation();
   const branch = worktree?.branch ?? git?.branch;
   if (!branch) return null;
   const value = worktree ? t(`task.worktree.${worktree.state}`, { branch }) : branch;
-  return <Meta label={t("chat.branch")} value={value} mono wide copy={copyable ? { text: branch, label: t("chat.copyBranch") } : undefined} />;
+  return <Meta label={t(worktree ? "task.worktree" : "chat.branch")} value={value} mono wide copy={{ text: branch, label: t("chat.copyBranch") }} />;
 }
 
 export function ContextMeter({ context }: { context: Task["context"] }) {

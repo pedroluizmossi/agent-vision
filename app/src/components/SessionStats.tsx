@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { AgentKind, SessionStats } from "@/api";
@@ -6,6 +5,8 @@ import { cost, count, elapsed } from "@/lib/format";
 import { costText as shownCostText, sessionParts, useCostDisplay } from "@/lib/cost";
 import { useSessionStat } from "@/lib/sessions";
 import { cx } from "@/lib/cx";
+import { Meta } from "./DetailMeta";
+import { TokenBreakdown } from "./TokenBreakdown";
 
 /** Custo de uma sessão como texto: estimado pelos tokens leva `~` e o aviso. */
 export function sessionCostText(stats: Pick<SessionStats, "cost_usd" | "cost_estimated">, t: TFunction) {
@@ -36,29 +37,26 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
   return (
     <dl aria-label={t("session.stats")} className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       {stats.models.length > 0 && (
-        <Item label={t("session.stats.models")} mono wide>{stats.models.join(", ")}</Item>
+        <Meta label={t("session.stats.models")} value={stats.models.join(", ")} mono wide wrap />
       )}
-      {costText && <Item label={t("session.stats.cost")}>{costText}</Item>}
-      {split && <Item label={t("session.stats.spent")}>{spentText}</Item>}
+      {costText && <Meta label={t("session.stats.cost")} value={costText} />}
+      {split && <Meta label={t("session.stats.spent")} value={spentText} wrap />}
       {stats.api_equivalent_usd != null && (costMode === "spent" || split) && (
-        <Item label={t("session.stats.apiEquivalent")} wide>
-          {t("session.stats.apiEquivalentValue", { value: cost(stats.api_equivalent_usd) })}
-        </Item>
+        <Meta label={t("session.stats.apiEquivalent")}
+          value={t("session.stats.apiEquivalentValue", { value: cost(stats.api_equivalent_usd) })} wide wrap />
       )}
       {input + output + cached + cache_write > 0 && (
-        <Item label={t("session.stats.tokens")} wide>
-          {`${count(input)} / ${count(cached + cache_write)} / ${count(output)}`}
-        </Item>
+        <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={stats.tokens} showCache />} wide />
       )}
-      <Item label={t("session.stats.messages")}>{count(stats.messages)}</Item>
-      <Item label={t("session.stats.toolCalls")}>
+      <Meta label={t("session.stats.messages")} value={count(stats.messages)} />
+      <Meta label={t("session.stats.toolCalls")} wrap value={<>
         {count(stats.tool_calls)}
         {stats.tool_errors > 0 && (
           <span className="text-failed"> · {t("session.stats.toolErrors", { count: stats.tool_errors })}</span>
         )}
-      </Item>
-      {span && <Item label={t("session.stats.duration")}>{span}</Item>}
-      {stats.plan && <Item label={t("session.stats.plan")}>{stats.plan}</Item>}
+      </>} />
+      {span && <Meta label={t("session.stats.duration")} value={span} />}
+      {stats.plan && <Meta label={t("session.stats.plan")} value={stats.plan} />}
     </dl>
   );
 }
@@ -74,14 +72,5 @@ export function SessionCost({ stats, className }: { stats: SessionStats | undefi
     <span title={label} aria-label={label} className={cx("text-muted-fg shrink-0 tabular-nums", className)}>
       {value}
     </span>
-  );
-}
-
-function Item({ label, mono, wide, children }: { label: string; mono?: boolean; wide?: boolean; children: ReactNode }) {
-  return (
-    <div className={cx("min-w-0", wide && "col-span-2")}>
-      <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className={cx("mt-0.5 tabular-nums wrap-break-word", mono && "font-mono text-xs leading-5")}>{children}</dd>
-    </div>
   );
 }

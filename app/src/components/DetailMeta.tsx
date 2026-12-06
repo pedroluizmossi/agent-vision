@@ -1,4 +1,4 @@
-// Um par rótulo e valor dos painéis de detalhes (tarefa e chat).
+// Um par rótulo e valor dos painéis de detalhes.
 import type { ReactNode } from "react";
 import type { Brand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
@@ -10,6 +10,7 @@ export function Meta({
   value,
   mono,
   wide,
+  wrap,
   brand,
   copy,
 }: {
@@ -17,6 +18,7 @@ export function Meta({
   value: ReactNode;
   mono?: boolean;
   wide?: boolean;
+  wrap?: boolean;
   brand?: Brand;
   copy?: { text: string; label: string };
 }) {
@@ -24,7 +26,7 @@ export function Meta({
     <div className={cx("min-w-0", wide && "col-span-2 sm:max-w-md")}>
       <dt className="text-muted-fg text-xs">{label}</dt>
       <dd className={cx("mt-0.5 tabular-nums", copy && "group flex items-center gap-1", mono && "font-mono text-xs leading-5")}>
-        <span className="block min-w-0 truncate" title={typeof value === "string" ? value : undefined}>
+        <span className={cx("block min-w-0", wrap ? "wrap-break-word" : "truncate")} title={typeof value === "string" ? value : undefined}>
           {brand && <BrandDot brand={brand} className="mr-1.5 align-middle" />}
           {value}
         </span>

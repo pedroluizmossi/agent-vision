@@ -15,7 +15,6 @@ import {
   RotateCcwIcon,
   SquareIcon,
   Trash2Icon,
-  XIcon,
 } from "lucide-react";
 import {
   AlertDialog,
@@ -47,11 +46,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
-import { cost, dateTime, shortId } from "@/lib/format";
-import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
+import { dateTime, shortId } from "@/lib/format";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
@@ -59,8 +57,6 @@ import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
-import { modelBrand } from "@/lib/brands";
-import { TaskDuration, TreeDuration } from "./LiveTime";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
@@ -73,14 +69,12 @@ import { runCommand } from "@/lib/commands";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
-import { TaskTree } from "./TaskTree";
-import { TaskModelUsage } from "./TaskModelUsage";
-import { TokenBreakdown } from "./TokenBreakdown";
 import { Meta } from "./DetailMeta";
+import { DetailsPanel } from "./ConversationDetails";
+import { TaskDetails } from "./TaskDetails";
 import { descendants } from "@/lib/task-tree";
-import { PinButton, TaskNotes } from "./TaskNotes";
+import { PinButton } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
-import { TaskTools } from "./TaskTools";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
@@ -91,9 +85,6 @@ import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
 import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
-import { BranchMeta, ChangesSection, ContextMeter, useFolderGit } from "./DetailSections";
-import { ChatServers } from "./ChatServers";
-import { ChatBackground } from "./ChatBackground";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -134,9 +125,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const view: TaskPanelView = PANEL_VIEWS.includes(storedView) ? storedView : "details";
   // Recolher o painel deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
-  // O que respondeu vale mais que o pedido: a CLI pode trocar de modelo.
-  const model = task.model_used ?? task.model;
-  const modelName = useModelName(task.agent, model);
   const running = !isIdle(task.status);
   const settled = isSettled(task.status);
   // Encerrada pelo usuário: a tela só deixa reabrir, até uma mensagem por fora (CLI, API) reabrir sozinha.
@@ -146,7 +134,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
   const worktree = task.worktree ?? null;
   const plugin = pluginOrigin(task.meta);
-  const { project, git } = useFolderGit(task.cwd, worktree);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const treeQuery = useTaskTree(task);
@@ -154,14 +141,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
   const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
-  // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
-  const branch = [task, ...below];
-  const costMode = useCostDisplay();
-  const treeCost = below.reduce((sum, other) => sum + (taskCost(other, costMode) ?? 0), taskCost(task, costMode) ?? 0);
-  const shownCost = costText(taskParts(task), costMode);
-  const spentText = task.cost_usd == null ? null
-    : task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd);
-  const split = costMode === "equivalent" && task.cost_usd != null && task.api_equivalent_usd != null;
 
   const result: TaskResult | null = !running && task.summary
     ? { text: task.summary, failed: settled && !succeeded(task.status), reply: !settled }
@@ -382,17 +361,13 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       </div>
 
       {detailsOpen && (
-        <aside
-          id="task-details"
-          aria-label={t("task.details")}
-          // Em telas estreitas o painel cobre a conversa; a partir de lg fica ao lado. Linha do tempo,
-          // comunicação e resumo pedem mais largura que os detalhes.
-          className={cx(
-            "border-line bg-bg absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:static lg:shadow-none",
-            view === "details" ? "w-[min(24rem,100%)] lg:w-88 xl:w-96" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]",
-          )}
-        >
-          <div className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-b px-3 py-2">
+        <DetailsPanel id="task-details" label={t("task.details")}
+          width={view === "details" ? "w-[min(24rem,100%)] lg:w-88 xl:w-96" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]"}
+          onClose={() => {
+            setDetailsOpen(false);
+            detailsTrigger.current?.focus();
+          }}
+          selector={
             <SegmentedControl
               aria-label={t("task.view")}
               value={view}
@@ -405,19 +380,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <SegmentedControlItem value="comms" className="flex-auto px-1.5 text-xs">{t("task.view.comms")}</SegmentedControlItem>
               <SegmentedControlItem value="summary" className="flex-auto px-1.5 text-xs">{t("task.view.summary")}</SegmentedControlItem>
             </SegmentedControl>
-            <Button
-              aria-label={t("task.closeDetails")}
-              title={t("task.closeDetails")}
-              onClick={() => {
-                setDetailsOpen(false);
-                detailsTrigger.current?.focus();
-              }}
-              className="text-muted-fg size-7 border-transparent bg-transparent p-0 shadow-none"
-            >
-              <XIcon aria-hidden />
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+          }
+        >
           <h2 className="sr-only">{t(view === "details" ? "task.details" : `task.view.${view}`)}</h2>
           {view === "summary" ? (
             <div className="px-4 py-4"><SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} /></div>
@@ -426,119 +390,78 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           ) : view === "timeline" ? (
             <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>
           ) : (
-          <div className="flex flex-col gap-5 px-4 py-4">
-            {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
-            <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
-              <AgentChip agent={task.agent} />
-              {task.role && (
-                <span className="capitalize">
-                  <span className="sr-only">{t("task.role")}: </span>
-                  {task.role}
-                </span>
-              )}
-              <code className="font-mono text-xs">{shortId(task.id)}</code>
-              <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
-              {task.retry_of && (
-                <Link
-                  to="/tasks/$taskId"
-                  params={{ taskId: task.retry_of }}
-                  search={(s) => s}
-                  className="text-primary text-xs underline-offset-2 hover:underline"
-                >
-                  {t("task.retryOf", { id: shortId(task.retry_of) })}
-                </Link>
-              )}
-              {task.parent_id && (
-                <Link
-                  to="/tasks/$taskId"
-                  params={{ taskId: task.parent_id }}
-                  search={(s) => s}
-                  className="text-primary text-xs underline-offset-2 hover:underline"
-                >
-                  {t("task.delegatedBy", { id: shortId(task.parent_id) })}
-                </Link>
-              )}
-            </div>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <Meta label={t("task.directory")} value={task.cwd} mono wide />
-              {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
-              <TaskSource key={task.id} task={task} />
-              {worktree ? (
-                <Meta
-                  label={t("task.worktree")}
-                  value={t(`task.worktree.${worktree.state}`, { branch: worktree.branch })}
-                  wide
-                />
-              ) : <BranchMeta worktree={null} git={git} />}
-              {task.account && <Meta label={t("chat.account")} value={task.account} wide />}
-              <Meta
-                label={t("task.model")}
-                value={modelName
-                  ? (modelName !== model ? `${modelName} (${model})` : modelName)
-                  : model || t("task.defaultModel")}
-                brand={modelBrand(task.agent, model)}
-                wide
-              />
-              <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
-              <Meta label={t("task.duration")} value={<TaskDuration task={task} />} />
-              {below.length > 0 && branch.some((other) => other.started_at) && <Meta label={t("task.treeDuration")} value={<TreeDuration tasks={branch} />} />}
-              {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText! : shownCost} />}
-              {/* Com gasto e equivalente em API juntos no custo, mostra as duas partes. */}
-              {split && <Meta label={t("task.spent")} value={spentText!} />}
-              {task.api_equivalent_usd != null && (costMode === "spent" || split) && (
-                <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd) })} wide />
-              )}
-              {below.some((other) => taskCost(other, costMode) != null) && (
-                <Meta label={t("task.treeCost")} value={`${costMode === "equivalent" && [task, ...below].some((x) => (x.api_equivalent_usd ?? 0) > 0) ? "~" : ""}${cost(treeCost)}`} />
-              )}
-              {task.tokens && (
-                <Meta
-                  label={t("task.tokens")}
-                  value={<TokenBreakdown tokens={task.tokens} />}
-                  wide
-                />
-              )}
-              <TaskModelUsage task={task} />
-              {task.timeout_secs ? (
-                <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
-              ) : null}
-              {task.terminal && <Meta label={t("task.terminalOrigin")} value={task.terminal.client} />}
-              {(task.auto_retry ?? 0) > 0 && (
-                <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
-              )}
-              {task.start_at && (
-                <Meta
-                  label={t("task.scheduledFor")}
-                  value={t(task.repeat_daily ? "task.scheduledDaily" : "task.scheduledOnce", { when: dateTime(task.start_at) })}
-                  wide
-                />
-              )}
-              {task.after && (
-                <div className="min-w-0">
-                  <dt className="text-muted-fg text-xs">{t("task.after")}</dt>
-                  <dd className="mt-0.5 truncate text-sm">
-                    <Link to="/tasks/$taskId" params={{ taskId: task.after }} search={(s) => s} className="font-mono text-xs">
-                      {shortId(task.after)}
+            <>
+              <div className="px-4 pt-4">
+                {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
+                <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
+                  <AgentChip agent={task.agent} />
+                  {task.role && (
+                    <span className="capitalize">
+                      <span className="sr-only">{t("task.role")}: </span>
+                      {task.role}
+                    </span>
+                  )}
+                  <code className="font-mono text-xs">{shortId(task.id)}</code>
+                  <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
+                  {task.retry_of && (
+                    <Link
+                      to="/tasks/$taskId"
+                      params={{ taskId: task.retry_of }}
+                      search={(s) => s}
+                      className="text-primary text-xs underline-offset-2 hover:underline"
+                    >
+                      {t("task.retryOf", { id: shortId(task.retry_of) })}
                     </Link>
-                    {task.status === "queued" && <span className="text-muted-fg ms-2 text-xs">{t("task.afterWaiting")}</span>}
-                  </dd>
+                  )}
+                  {task.parent_id && (
+                    <Link
+                      to="/tasks/$taskId"
+                      params={{ taskId: task.parent_id }}
+                      search={(s) => s}
+                      className="text-primary text-xs underline-offset-2 hover:underline"
+                    >
+                      {t("task.delegatedBy", { id: shortId(task.parent_id) })}
+                    </Link>
+                  )}
                 </div>
-              )}
-            </dl>
-
-            {task.context && <ContextMeter context={task.context} />}
-            <ChangesSection messages={chat.messages} git={git} />
-            {project && <ChatServers projectId={project.id} taskId={task.id} />}
-            <ChatBackground task={task} />
-            <TaskTree task={task} tasks={tree} />
-            <TaskLabels task={task} />
-            <TaskCriteria task={task} />
-            <TaskTools task={task} />
-            <TaskNotes task={task} />
-          </div>
+              </div>
+              <TaskDetails task={task} messages={chat.messages} tree={tree} environment={
+                <>
+                  {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
+                  <TaskSource key={task.id} task={task} />
+                  {task.timeout_secs ? (
+                    <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
+                  ) : null}
+                  {task.terminal && <Meta label={t("task.terminalOrigin")} value={task.terminal.client} />}
+                  {(task.auto_retry ?? 0) > 0 && (
+                    <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
+                  )}
+                  {task.start_at && (
+                    <Meta
+                      label={t("task.scheduledFor")}
+                      value={t(task.repeat_daily ? "task.scheduledDaily" : "task.scheduledOnce", { when: dateTime(task.start_at) })}
+                      wide
+                    />
+                  )}
+                  {task.after && (
+                    <div className="min-w-0">
+                      <dt className="text-muted-fg text-xs">{t("task.after")}</dt>
+                      <dd className="mt-0.5 truncate text-sm">
+                        <Link to="/tasks/$taskId" params={{ taskId: task.after }} search={(s) => s} className="font-mono text-xs">
+                          {shortId(task.after)}
+                        </Link>
+                        {task.status === "queued" && <span className="text-muted-fg ms-2 text-xs">{t("task.afterWaiting")}</span>}
+                      </dd>
+                    </div>
+                  )}
+                </>
+              }>
+                <TaskLabels task={task} />
+                <TaskCriteria task={task} />
+              </TaskDetails>
+            </>
           )}
-          </div>
-        </aside>
+        </DetailsPanel>
       )}
     </section>
   );
