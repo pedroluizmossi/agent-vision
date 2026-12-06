@@ -15,18 +15,17 @@ import {
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { isSettled, type Bot, type DocRequest, type Task } from "@/api";
+import { isSettled, type Bot, type DocRequest } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { RunRow } from "@/components/bots/BotRuns";
 import { BotState } from "@/components/bots/BotsScreen";
 import { LinkEnds } from "@/components/bots/LinksScreen";
 import { RequestStateBadge, VerdictBadge } from "@/components/docbot/DocbotBadges";
 import { PendingList } from "@/components/docbot/PendingList";
 import { RequestReport } from "@/components/docbot/RequestReport";
-import { StatusBadge } from "@/components/StatusBadge";
-import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, reviewsDocs, runSource, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
+import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, reviewsDocs, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
 import { runCommand } from "@/lib/commands";
-import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { cx } from "@/lib/cx";
 import {
   useBot,
@@ -43,8 +42,6 @@ import {
 import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@/lib/docbot";
 import { dateTime, relative } from "@/lib/format";
 import { targetsBot } from "@/lib/schedules";
-import { taskName } from "@/lib/task-name";
-import { useNow } from "@/hooks/use-now";
 
 /**
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
@@ -275,26 +272,6 @@ function Runs({ botId }: { botId: string }) {
     <ul aria-label={t("bots.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
       {list.map((task) => <RunRow key={task.id} task={task} />)}
     </ul>
-  );
-}
-
-function RunRow({ task }: { task: Task }) {
-  const { t } = useTranslation();
-  const now = useNow(60_000);
-  const mode = useCostDisplay();
-  const cost = costText(taskParts(task), mode);
-  const title = taskName(task);
-  const at = task.started_at ?? task.created_at;
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-      <StatusBadge status={task.status} />
-      <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="hover:text-primary min-w-0 flex-1 truncate text-sm font-medium" title={title}>
-        {title}
-      </Link>
-      <span className="border-line text-muted-fg rounded-pill border px-2 text-xs leading-5">{t(`bots.source.${runSource(task)}`)}</span>
-      {cost && <span className="text-muted-fg text-xs tabular-nums">{cost}</span>}
-      <span className="text-muted-fg text-xs tabular-nums" title={dateTime(at)}>{relative(at, now)}</span>
-    </li>
   );
 }
 

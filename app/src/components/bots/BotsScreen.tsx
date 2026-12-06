@@ -1,28 +1,44 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { CalendarClockIcon, FileTextIcon, GitPullRequestIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { BugIcon, CalendarClockIcon, FileTextIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import type { BotSummary } from "@/api";
+import type { BotSummary, Schedule } from "@/api";
+import { RecentRuns } from "@/components/bots/BotRuns";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { BOT_TEMPLATES, type BotTemplateId } from "@/lib/bots";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
-import { useBotSummaries } from "@/lib/daemon";
+import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
+import { useBotSummaries, useSchedules } from "@/lib/daemon";
 import { dateTime, fromNow, relative } from "@/lib/format";
+import { useInView } from "@/hooks/use-in-view";
 import { useNow } from "@/hooks/use-now";
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
   docs_review: FileTextIcon,
   pr_review: GitPullRequestIcon,
+  failure_investigator: BugIcon,
+  item_triage: InboxIcon,
   daily_report: CalendarClockIcon,
   blank: SparklesIcon,
 };
 
-/** `#/bots`: os bots em cartões; sem nenhum, explica o que é um bot e oferece os modelos. */
+const CHIP_ICON: Record<TriggerChip["kind"], typeof PlusIcon> = {
+  pull_opened: GitPullRequestIcon,
+  pull_updated: GitCommitHorizontalIcon,
+  pull_merged: GitMergeIcon,
+  task_failed: BugIcon,
+  work_item_added: InboxIcon,
+  schedule: CalendarClockIcon,
+};
+
+/** `#/bots`: os bots em cartões (gatilhos ligados e últimas execuções); sem nenhum, os modelos para começar. */
 export function BotsScreen() {
   const { t } = useTranslation();
   const summaries = useBotSummaries();
+  const schedules = useSchedules().data ?? [];
   const list = summaries.data ?? [];
   return (
     <BotsArea
@@ -41,30 +57,49 @@ export function BotsScreen() {
       ) : list.length === 0 ? (
         <EmptyBots />
       ) : (
-        <ul aria-label={t("bots.screen.list")} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))]">
-          {list.map((summary) => <BotCard key={summary.bot.id} summary={summary} />)}
+        <ul aria-label={t("bots.screen.list")} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr))]">
+          {list.map((summary) => <BotCard key={summary.bot.id} summary={summary} schedules={schedules} />)}
         </ul>
       )}
     </BotsArea>
   );
 }
 
-function BotCard({ summary }: { summary: BotSummary }) {
+function BotCard({ summary, schedules }: { summary: BotSummary; schedules: readonly Schedule[] }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
+  const ref = useRef<HTMLLIElement>(null);
+  const visible = useInView(ref);
   const { bot, running, pending, last_run, next_schedule } = summary;
+  const chips = triggerChips(t, bot, schedules);
   return (
-    <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
-      <div className="flex items-start gap-3">
-        <EntityAvatar avatar={bot.avatar} name={bot.name} size="lg" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <li ref={ref} aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
+      <div className="flex items-start gap-4">
+        <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <Link to="/bots/$botId" params={{ botId: bot.id }} className="hover:text-primary truncate text-base font-semibold no-underline hover:underline">
             {bot.name}
           </Link>
           <BotState paused={bot.paused} running={running} pending={pending} />
+          {bot.description && <p className="text-muted-fg line-clamp-3 text-sm">{bot.description}</p>}
         </div>
       </div>
-      {bot.description && <p className="text-muted-fg line-clamp-2 text-sm">{bot.description}</p>}
+      <ul aria-label={t("bots.card.triggers", { name: bot.name })} className="flex flex-wrap gap-1.5">
+        {chips.length === 0 ? (
+          <li className="text-muted-fg inline-flex items-center gap-1.5 text-xs">
+            <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t("bots.card.onlyAsk")}
+          </li>
+        ) : chips.map((chip) => {
+          const Icon = CHIP_ICON[chip.kind];
+          return (
+            <li key={chip.key} title={chip.hint} className="border-line bg-muted/40 inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2 py-0.5 text-xs">
+              <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+              <span className="truncate">{chip.text}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <RecentRuns botId={bot.id} botName={bot.name} enabled={visible && last_run !== null} />
       <dl className="text-muted-fg grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt>{t("bots.card.lastRun")}</dt>
         <dd className="tabular-nums" title={last_run ? dateTime(last_run) : undefined}>
@@ -102,23 +137,9 @@ export function BotState({ paused, running, pending }: { paused: boolean; runnin
   );
 }
 
-/** O estado vazio: o que é um bot em três passos e os modelos para começar. */
+/** O estado vazio: os modelos para começar (o passo a passo fica na ajuda "Como funciona", aberta sem bots). */
 function EmptyBots() {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-col gap-5">
-      <ol aria-label={t("bots.empty.steps")} className="grid gap-3 md:grid-cols-3">
-        {(["agent", "links", "triggers"] as const).map((step, i) => (
-          <li key={step} className="border-line flex flex-col gap-1 rounded-lg border p-4">
-            <span className="text-muted-fg text-xs tabular-nums">{t("bots.empty.step", { n: i + 1 })}</span>
-            <span className="text-sm font-semibold">{t(`bots.empty.${step}.title`)}</span>
-            <span className="text-muted-fg text-sm">{t(`bots.empty.${step}.text`)}</span>
-          </li>
-        ))}
-      </ol>
-      <TemplatePicker onPick={(template) => runCommand("bot-wizard", { template })} />
-    </div>
-  );
+  return <TemplatePicker onPick={(template) => runCommand("bot-wizard", { template })} />;
 }
 
 /** Os modelos do assistente, como botões grandes; também é o primeiro passo do Novo bot. */

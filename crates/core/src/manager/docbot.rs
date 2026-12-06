@@ -226,6 +226,9 @@ impl Manager {
             if trigger.prompt.len() > MAX_TRIGGER_PROMPT {
                 return Err(invalid(format!("o pedido de um gatilho tem no máximo {MAX_TRIGGER_PROMPT} bytes")));
             }
+            if !trigger.event.accepts(trigger.action) {
+                return Err(invalid("a revisão de documentação só vale para eventos de PR"));
+            }
             let trigger_id = trigger.id.unwrap_or_else(Uuid::new_v4);
             if !trigger_ids.insert(trigger_id) {
                 return Err(invalid("o mesmo gatilho aparece duas vezes"));

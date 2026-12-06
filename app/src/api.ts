@@ -1925,7 +1925,8 @@ export const api = {
   botSummaries: () => request<BotSummary[]>("/bots/summary"),
   /** Pede ao bot: abre a tarefa da execução e a devolve. */
   runBot: (id: string, input: BotRunInput) => request<Task>(`/bots/${id}/run`, { method: "POST", body: JSON.stringify(input) }),
-  botRuns: (id: string) => request<Task[]>(`/bots/${id}/runs`),
+  /** Sem `limit`, o padrão do daemon (as mais novas primeiro). */
+  botRuns: (id: string, limit?: number) => request<Task[]>(`/bots/${id}/runs${limit ? `?limit=${limit}` : ""}`),
   // Vínculos reutilizáveis; apagar um em uso é 409 `link_in_use`.
   links: () => request<LinkSummary[]>("/links"),
   createLink: (input: BotLinkInput) => request<BotLink>("/links", { method: "POST", body: JSON.stringify(input) }),
@@ -1938,7 +1939,7 @@ export const api = {
     request<Schedule>(`/schedules/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteSchedule: (id: string) => request<void>(`/schedules/${id}`, { method: "DELETE" }),
   runScheduleNow: (id: string) => request<Task>(`/schedules/${id}/run`, { method: "POST" }),
-  scheduleRuns: (id: string) => request<Task[]>(`/schedules/${id}/runs`),
+  scheduleRuns: (id: string, limit?: number) => request<Task[]>(`/schedules/${id}/runs${limit ? `?limit=${limit}` : ""}`),
   /** As próximas datas de uma recorrência, para a prévia do editor. */
   schedulePreview: (recurrence: Recurrence) =>
     request<string[]>("/schedules/preview", { method: "POST", body: JSON.stringify({ recurrence }) }),

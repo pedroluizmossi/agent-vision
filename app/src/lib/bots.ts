@@ -27,21 +27,46 @@ export const LINKS_KEY = ["links"] as const;
 export const BOT_TABS = ["overview", "runs", "requests", "pending", "history"] as const;
 export type BotTab = (typeof BOT_TABS)[number];
 
-export const TRIGGER_EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged"];
+export const TRIGGER_EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added"];
 export const TRIGGER_ACTIONS: readonly TriggerAction[] = ["run", "docs_review"];
 
-/** Variáveis aceitas no pedido de um gatilho de PR (o daemon troca na hora). */
-export const TRIGGER_VARIABLES = ["{{pull.url}}", "{{pull.title}}", "{{pull.number}}", "{{pull.repo}}", "{{bot.name}}", "{{project.name}}"];
+/** Evento de PR (a vigia dos PRs, que lê as origens dos vínculos). */
+export const isPullEvent = (event: TriggerEvent) => event === "pull_opened" || event === "pull_updated" || event === "pull_merged";
+
+/** As ações que valem para o evento: a revisão de documentação só existe para um PR (o daemon recusa o resto). */
+export const triggerActions = (event: TriggerEvent): readonly TriggerAction[] => (isPullEvent(event) ? TRIGGER_ACTIONS : ["run"]);
+
+/** Variáveis aceitas no pedido de um gatilho, pelo evento (o daemon troca na hora). */
+export function triggerVariables(event: TriggerEvent): string[] {
+  const own = isPullEvent(event)
+    ? ["{{pull.url}}", "{{pull.title}}", "{{pull.number}}", "{{pull.repo}}"]
+    : event === "task_failed"
+      ? ["{{task.title}}", "{{task.id}}", "{{task.error}}"]
+      : ["{{item.title}}", "{{item.url}}", "{{item.id}}", "{{item.provider}}"];
+  return [...own, "{{bot.name}}", "{{project.name}}"];
+}
+
+/** Variáveis do gatilho de PR (o padrão). */
+export const TRIGGER_VARIABLES = triggerVariables("pull_opened");
 
 /** Para o texto traduzido manter as variáveis do gatilho em vez de o i18next tentar trocá-las. */
 export const KEEP_VARIABLES = {
   pull: { url: "{{pull.url}}", title: "{{pull.title}}", number: "{{pull.number}}", repo: "{{pull.repo}}" },
+  task: { title: "{{task.title}}", id: "{{task.id}}", error: "{{task.error}}" },
+  item: { title: "{{item.title}}", url: "{{item.url}}", id: "{{item.id}}", provider: "{{item.provider}}" },
   bot: { name: "{{bot.name}}" },
   project: { name: "{{project.name}}" },
 };
 
-export type BotTemplateId = "docs_review" | "pr_review" | "daily_report" | "blank";
-export const BOT_TEMPLATES: readonly BotTemplateId[] = ["docs_review", "pr_review", "daily_report", "blank"];
+/** O exemplo de pedido de um gatilho `run`, pelo evento. */
+export function triggerPlaceholder(t: TFunction, event: TriggerEvent): string {
+  if (event === "task_failed") return t("bots.template.failure_investigator.prompt", KEEP_VARIABLES);
+  if (event === "work_item_added") return t("bots.template.item_triage.prompt", KEEP_VARIABLES);
+  return t("bots.template.pr_review.prompt", KEEP_VARIABLES);
+}
+
+export type BotTemplateId = "docs_review" | "pr_review" | "failure_investigator" | "item_triage" | "daily_report" | "blank";
+export const BOT_TEMPLATES: readonly BotTemplateId[] = ["docs_review", "pr_review", "failure_investigator", "item_triage", "daily_report", "blank"];
 
 const newId = () => crypto.randomUUID();
 
@@ -73,6 +98,10 @@ export function templateDraft(t: TFunction, id: BotTemplateId): BotDraft {
       };
     case "pr_review":
       return { input: { ...base, triggers: [newTrigger("pull_opened", "run", t("bots.template.pr_review.prompt", KEEP_VARIABLES))] }, schedules: [] };
+    case "failure_investigator":
+      return { input: { ...base, triggers: [newTrigger("task_failed", "run", triggerPlaceholder(t, "task_failed"))] }, schedules: [] };
+    case "item_triage":
+      return { input: { ...base, triggers: [newTrigger("work_item_added", "run", triggerPlaceholder(t, "work_item_added"))] }, schedules: [] };
     case "daily_report":
       return {
         input: base,
@@ -159,7 +188,10 @@ export const reviewsDocs = (bot: Pick<Bot, "kind" | "triggers">) =>
 /** De onde veio a execução: a `meta` `bot.source` que o daemon grava (sem ela, pedido direto). */
 export function runSource(task: Pick<Task, "meta">): RunSource {
   const source = task.meta?.["bot.source"];
-  return source === "schedule" || source === "pull_opened" || source === "pull_updated" || source === "pull_merged" ? source : "manual";
+  return source === "schedule" || source === "pull_opened" || source === "pull_updated" || source === "pull_merged"
+    || source === "task_failed" || source === "work_item_added"
+    ? source
+    : "manual";
 }
 
 const list = (items: readonly string[]) =>
@@ -223,11 +255,18 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
     : t("bots.summary.whereAny", { agent }));
 
   const sources = list(ctx.links.map((l) => projectName(ctx.projects, l.from_project)));
+  // Onde valem os eventos de tarefa e de item: a casa e as duas pontas dos vínculos.
+  const reach = list([
+    ...(input.home_project ? [projectName(ctx.projects, input.home_project)] : []),
+    ...ctx.links.flatMap((l) => [projectName(ctx.projects, l.from_project), projectName(ctx.projects, l.to_project)]),
+  ]);
   const targets = list(ctx.links.map((l) => projectName(ctx.projects, l.to_project)));
   const proposes = ctx.links.some((l) => l.edit !== "off");
   const triggers = input.triggers ?? [];
   for (const trigger of triggers.filter((tr) => tr.enabled !== false)) {
-    const when = t(`bots.summary.when.${trigger.event}`, { projects: sources || t("bots.summary.noSources") });
+    const when = isPullEvent(trigger.event)
+      ? t(`bots.summary.when.${trigger.event}`, { projects: sources || t("bots.summary.noSources") })
+      : t(`bots.summary.when.${trigger.event}`, { projects: reach || t("bots.summary.noReach") });
     if (trigger.action === "docs_review") {
       sentences.push(t(proposes ? "bots.summary.docsReviewPropose" : "bots.summary.docsReview", {
         when,
@@ -240,7 +279,9 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
       sentences.push(t("bots.summary.runMission", { when, name }));
     }
   }
-  if (triggers.some((tr) => tr.enabled !== false) && ctx.links.length === 0) sentences.push(t("bots.summary.noLinksWarning"));
+  const on = triggers.filter((tr) => tr.enabled !== false);
+  if (on.some((tr) => isPullEvent(tr.event)) && ctx.links.length === 0) sentences.push(t("bots.summary.noLinksWarning"));
+  if (on.some((tr) => !isPullEvent(tr.event)) && !reach) sentences.push(t("bots.summary.noReachWarning"));
 
   for (const schedule of ctx.schedules.filter((s) => s.enabled !== false)) {
     const prompt = schedule.target.prompt.trim();

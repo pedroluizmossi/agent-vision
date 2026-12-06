@@ -8,7 +8,8 @@ import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Task, type WorkItemMention } from "@/api";
 import type { BoardFilter } from "@/lib/board";
 import { cx } from "@/lib/cx";
-import { useBoardColumn } from "@/lib/daemon";
+import { upcomingSchedules } from "@/lib/bots-home";
+import { useBoardColumn, useBots, usePresets, useProjects, useSchedules } from "@/lib/daemon";
 import { basename, relative } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { isRunning, useJobs } from "@/lib/jobs";
@@ -20,6 +21,7 @@ import { selectWorkItem } from "@/lib/work-items";
 import { unseenMention, useWorkWatch } from "@/lib/work-watch";
 import { useNow } from "@/hooks/use-now";
 import { JobItem } from "./JobItem";
+import { UpcomingSchedule } from "./bots/BotsHome";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { WorkItemKind } from "./work-items/WorkItemKind";
@@ -67,6 +69,7 @@ export function ActivityPanel() {
         <Group id="activity-tasks" title={t("activity.tasks")} count={running.length + queued.length} hidden={running.length + queued.length === 0}>
           {[...running, ...queued].map((task) => <TaskRow key={task.id} task={task} />)}
         </Group>
+        <UpcomingSchedules />
         <Group id="activity-services" title={t("activity.services")} count={services.length} hidden={services.length === 0}>
           {services.map((service) => (
             <li key={service.id}>
@@ -105,6 +108,26 @@ export function ActivityPanel() {
         </Group>
       </div>
     </section>
+  );
+}
+
+/** Os próximos agendamentos ligados; some sem nenhum (e com o daemon sem agendamentos). */
+function UpcomingSchedules() {
+  const { t } = useTranslation();
+  const upcoming = upcomingSchedules(useSchedules().data ?? []);
+  const bots = useBots(upcoming.some((schedule) => schedule.target.kind === "bot")).data;
+  const projects = useProjects().data;
+  const presets = usePresets().data;
+  const now = useNow(30_000);
+  const byId = new Map((bots ?? []).map((bot) => [bot.id, bot]));
+  return (
+    <Group id="activity-schedules" title={t("activity.schedules")} count={upcoming.length} hidden={upcoming.length === 0}>
+      {upcoming.map((schedule) => (
+        <li key={schedule.id} aria-label={schedule.name} className="hover:bg-muted/60 relative flex min-w-0 items-center gap-2 px-3 py-2">
+          <UpcomingSchedule schedule={schedule} bots={byId} projects={projects} presets={presets} now={now} compact />
+        </li>
+      ))}
+    </Group>
   );
 }
 

@@ -29,8 +29,11 @@ que não existe passa para a próxima válida, e a hora repetida roda uma vez.
 
 ## Acompanhar
 
-A lista mostra, em cada agendamento, a recorrência em frase ("Dias úteis às 09:00"), o alvo, a próxima execução
-e a última, com o estado e o link da tarefa. Dá para ligar e desligar, **Rodar agora** e editar. A execução de
+No alto, um resumo diz quantos agendamentos estão ligados e qual roda primeiro ("2 ligados · próxima: Relatório
+da manhã, em 20 min"). A lista separa os agendamentos de **Bots** e os de **Tarefas** e mostra, em cada um, a
+recorrência em frase ("Dias úteis às 09:00"), o alvo, a próxima execução e a última, com o estado e o link da
+tarefa. Dá para ligar e desligar, **Rodar agora** e editar. **Histórico** abre as últimas dez execuções, com o
+estado ao vivo, quando rodaram, o custo e o link de cada tarefa. A execução de
 um agendamento é uma tarefa como as outras, marcada com o agendamento de origem.
 
 Um agendamento **Uma vez** se desliga depois de rodar. Se o bot ou o projeto do alvo deixar de existir, o

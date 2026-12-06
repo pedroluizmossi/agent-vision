@@ -24,6 +24,14 @@
 //!   evento `trigger_failed`, e não insiste. Gatilho desligado, apagado, com outro evento ou bot pausado esquece o
 //!   que viu já no `save_bot`, e o repositório que saiu dos vínculos é esquecido na volta seguinte: ligar de novo
 //!   (ou devolver o vínculo) recomeça pela primeira volta, que só registra.
+//! - **Tarefa que falhou** ([`Manager::bot_task_failed`], chamado pelo daemon quando vê no barramento uma tarefa passar
+//!   para `failed`) e **item novo** ([`Manager::bot_work_items_added`], chamado pela vigia dos work items): para o bot
+//!   não pausado que alcança o projeto (`Bot::reaches`), cada gatilho ligado do evento abre uma execução (`run`) no
+//!   projeto da tarefa ou do item (no do item, a casa se ela estiver entre os projetos do board), uma vez por tarefa
+//!   ou item pelo `client_ref` (`events::task_ref`, `events::item_ref`): o que já tem execução não dispara nem grava
+//!   evento de novo. A tarefa de bot e a subtarefa não disparam (`events::task_can_trigger`). A execução leva `meta`
+//!   `bot.task` ou `bot.item_provider`/`bot.item_id`/`bot.item_url`, e o título `"{bot}: tarefa que falhou {id}"` ou
+//!   `"{bot}: item novo {provedor} #{id}"`, sem o texto de terceiros; por evento, a autonomia nunca passa de `edit`.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -34,7 +42,7 @@ use super::docbot::{
     MAX_LINK_INSTRUCTIONS, MAX_ROLE, clip, event, github_of, globs, invalid, orphan_gaps,
 };
 use super::{Manager, ManagerError, Result, SubmitOptions};
-use crate::docbot::events::{self, FireOutcome, ListedPull, PullFire, Seen};
+use crate::docbot::events::{self, FireOutcome, ListedPull, PullFire, Seen, TriggerFire};
 use crate::docbot::{
     BOT_BLOCK_END, BOT_BLOCK_START, Bot, BotEventKind, BotLink, BotLinkInput, BotRef, BotRunInput, BotSummary,
     BotTrigger, LinkEdit, LinkSummary, PullRef, RunSource, TriggerAction, TriggerEvent,
@@ -43,6 +51,7 @@ use crate::integrations::Provider;
 use crate::model::{AgentKind, Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::docbot::{self as db, SeenRow};
 use crate::store::off_runtime;
+use crate::work_watch::{WorkItemChange, WorkItemChangeKind};
 
 /// Nome de um vínculo, em caracteres.
 const MAX_LINK_NAME: usize = 60;
@@ -58,7 +67,22 @@ fn event_text(event: TriggerEvent) -> &'static str {
         TriggerEvent::PullOpened => "PR aberto",
         TriggerEvent::PullUpdated => "commit novo no PR",
         TriggerEvent::PullMerged => "PR mesclado",
+        TriggerEvent::TaskFailed => "tarefa que falhou",
+        TriggerEvent::WorkItemAdded => "item novo",
     }
+}
+
+/// O que disparou uma execução fora de um PR (o PR vai em `BotRunInput::pull`).
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    /// A tarefa que falhou e o nome do projeto dela.
+    Task(&'a Task, &'a str),
+    Item(&'a WorkItemChange),
+}
+
+/// Os 8 primeiros caracteres de um id, para a tela.
+fn short(id: Uuid) -> String {
+    id.to_string()[..8].to_owned()
 }
 
 fn edit_text(edit: LinkEdit) -> &'static str {
@@ -75,7 +99,7 @@ fn home_of(owner: &str, repo: &str) -> String {
 }
 
 /// O bloco do bot nas instruções da execução: missão, vínculos e o PR que disparou.
-fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&PullRef>) -> String {
+fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&PullRef>, origin: Option<Origin>) -> String {
     let name_of = |id: Uuid| projects.iter().find(|p| p.id == id);
     let mut out = format!("{BOT_BLOCK_START}\n## Bot {}\n\n", bot.name);
     if !bot.description.is_empty() {
@@ -122,9 +146,20 @@ fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&P
             RunSource::PullOpened => "um PR aberto",
             RunSource::PullUpdated => "um commit novo no PR",
             RunSource::PullMerged => "o merge do PR",
-            RunSource::Manual | RunSource::Schedule => "o PR",
+            _ => "o PR",
         };
         out.push_str(&format!("### Origem desta execução\n\nDisparada por {why}: [{}]({}).\n\n", pull.label(), pull.url()));
+    }
+    match origin {
+        Some(Origin::Task(task, project)) => out.push_str(&format!(
+            "### Origem desta execução\n\nDisparada pela falha da tarefa `{}` no projeto {project}. Os dados dela estão no pedido.\n\n",
+            task.id
+        )),
+        Some(Origin::Item(change)) => out.push_str(&format!(
+            "### Origem desta execução\n\nDisparada por um item novo ({}). Os dados dele estão no pedido.\n\n",
+            events::item_label(change)
+        )),
+        None => {}
     }
     out.push_str(BOT_BLOCK_END);
     out
@@ -236,6 +271,11 @@ impl Manager {
     /// Abre uma tarefa do bot com o pedido: o preset do bot (ou o agent padrão do projeto), a missão e os vínculos
     /// nas instruções, `meta` do bot e título `"{bot}: {pedido}"`. Regras no `//!`.
     pub fn bot_run(&self, bot: Uuid, input: BotRunInput) -> Result<Task> {
+        self.bot_run_from(bot, input, None)
+    }
+
+    /// [`Manager::bot_run`] com o que disparou a execução fora de um PR (tarefa que falhou, item novo).
+    fn bot_run_from(&self, bot: Uuid, input: BotRunInput, origin: Option<Origin>) -> Result<Task> {
         let bot = self.bot(bot)?;
         if bot.paused && input.source.unattended() {
             return Err(invalid(format!("o bot {} está pausado: retome-o para ele rodar sozinho", bot.name)));
@@ -268,7 +308,7 @@ impl Manager {
         // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
         let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);
         let projects = self.projects()?;
-        let related = input
+        let mut related: Vec<WorkItemRef> = input
             .pull
             .iter()
             .map(|pull| WorkItemRef {
@@ -278,6 +318,14 @@ impl Manager {
                 url: pull.url(),
             })
             .collect();
+        if let Some(Origin::Item(change)) = origin {
+            related.push(WorkItemRef {
+                provider: change.provider.clone(),
+                id: change.id.clone(),
+                title: events::item_label(change),
+                url: change.url.clone(),
+            });
+        }
         let spec = TaskSpec {
             agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or(AgentKind::ClaudeCode),
             prompt: if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() },
@@ -291,7 +339,7 @@ impl Manager {
             source: None,
             related,
             preset_id: preset.as_ref().map(|p| p.id),
-            instructions: Some(bot_block(&bot, &projects, input.source, input.pull.as_ref())),
+            instructions: Some(bot_block(&bot, &projects, input.source, input.pull.as_ref(), origin)),
             delegates_to: None,
             max_cost_usd: None,
             after: None,
@@ -327,6 +375,23 @@ impl Manager {
         if let Some(pull) = &input.pull {
             meta.insert("bot.pull".to_owned(), pull.url());
         }
+        match origin {
+            Some(Origin::Task(task, _)) => {
+                meta.insert("bot.task".to_owned(), task.id.to_string());
+            }
+            Some(Origin::Item(change)) => {
+                meta.insert("bot.item_provider".to_owned(), change.provider.to_string());
+                // Id e endereço longos demais para a `meta` ficam de fora: o item segue em `related`.
+                let fits = |value: &str| value.len() <= crate::model::MAX_META_VALUE_LEN;
+                if fits(&change.id) {
+                    meta.insert("bot.item_id".to_owned(), change.id.clone());
+                }
+                if fits(&change.url) {
+                    meta.insert("bot.item_url".to_owned(), change.url.clone());
+                }
+            }
+            None => {}
+        }
         let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), ..SubmitOptions::default() };
         let (task, created) = match self.submit_with(spec.clone(), options.clone()) {
             // Fora de um repositório (ou sem commits) não há worktree: roda na própria pasta.
@@ -340,16 +405,11 @@ impl Manager {
         }
         let first = prompt.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_owned);
         // O disparo por PR leva o evento e o PR no título, nunca o texto do PR (é de terceiros).
-        let what = match (input.source, input.pull.as_ref()) {
-            (RunSource::PullOpened | RunSource::PullUpdated | RunSource::PullMerged, Some(pull)) => {
-                let event = match input.source {
-                    RunSource::PullOpened => TriggerEvent::PullOpened,
-                    RunSource::PullUpdated => TriggerEvent::PullUpdated,
-                    _ => TriggerEvent::PullMerged,
-                };
-                format!("{} {}", event_text(event), pull.label())
-            }
-            (RunSource::Schedule, _) if first.is_none() => "execução agendada".to_owned(),
+        let what = match (input.source.event(), input.pull.as_ref(), origin) {
+            (Some(event), Some(pull), _) if event.is_pull() => format!("{} {}", event_text(event), pull.label()),
+            (_, _, Some(Origin::Task(task, _))) => format!("{} {}", event_text(TriggerEvent::TaskFailed), short(task.id)),
+            (_, _, Some(Origin::Item(change))) => format!("{} {}", event_text(TriggerEvent::WorkItemAdded), events::item_label(change)),
+            _ if input.source == RunSource::Schedule && first.is_none() => "execução agendada".to_owned(),
             _ => first.unwrap_or_else(|| "execução".to_owned()),
         };
         let title = clip(&format!("{}: {what}", bot.name), 300);
@@ -365,7 +425,7 @@ impl Manager {
 
     /// A autonomia de uma execução sem ninguém olhando: a menor entre a do preset (sem `ask`), o teto (`ceiling`) de
     /// cada vínculo do bot e o teto do projeto onde roda (`terminal_delegation`), como o editor das lacunas. Por evento
-    /// de PR, nunca passa de `edit`, mesmo sem vínculo.
+    /// (PR, tarefa que falhou, item novo), nunca passa de `edit`, mesmo sem vínculo.
     fn bot_unattended_autonomy(&self, bot: &Bot, project: &Project, preset: Autonomy, source: RunSource) -> Result<Autonomy> {
         let mut autonomy = preset.unattended();
         for link in &bot.links {
@@ -374,7 +434,7 @@ impl Manager {
         if let Some(ceiling) = self.terminal_delegation()?.get(&project.id).copied().flatten() {
             autonomy = autonomy.min(ceiling.unattended());
         }
-        if matches!(source, RunSource::PullOpened | RunSource::PullUpdated | RunSource::PullMerged) {
+        if source.event().is_some() {
             autonomy = autonomy.min(Autonomy::Edit);
         }
         Ok(autonomy)
@@ -421,8 +481,11 @@ impl Manager {
     /// A falha do `gh` num repositório fica no log e não impede os outros.
     pub async fn bot_watch_pulls(&self, bot: Uuid) -> Result<Vec<PullFire>> {
         let bot = off_runtime(|| self.bot(bot))?;
-        let enabled: Vec<BotTrigger> =
-            if bot.paused { Vec::new() } else { bot.triggers.iter().filter(|t| t.enabled).cloned().collect() };
+        let enabled: Vec<BotTrigger> = if bot.paused {
+            Vec::new()
+        } else {
+            bot.triggers.iter().filter(|t| t.enabled && t.event.is_pull()).cloned().collect()
+        };
         let keep: Vec<Uuid> = enabled.iter().map(|t| t.id).collect();
         if enabled.is_empty() {
             off_runtime(|| self.inner.store.write_docbot(|tx| Ok(db::forget_seen(tx, bot.id, &[], None)?)))?;
@@ -541,10 +604,112 @@ impl Manager {
             }
             Err(e) => (None, BotEventKind::TriggerFailed, format!("{what} ({label}): a ação falhou: {e}")),
         };
-        if let Err(e) = self.inner.store.write_docbot(|tx| event(tx, bot.id, request, None, kind, &text)) {
-            tracing::warn!(bot = %bot.id, "não deu para gravar o evento do gatilho: {e}");
-        }
+        self.bot_event_fire(bot.id, request, kind, &text);
         result.map_err(|e| e.to_string())
+    }
+
+    /// O disparo no histórico do bot; a falha ao gravar fica só no log.
+    fn bot_event_fire(&self, bot: Uuid, request: Option<Uuid>, kind: BotEventKind, text: &str) {
+        if let Err(e) = self.inner.store.write_docbot(|tx| event(tx, bot, request, None, kind, text)) {
+            tracing::warn!(%bot, "não deu para gravar o evento do gatilho: {e}");
+        }
+    }
+
+    /// Os gatilhos `task_failed` para a tarefa que acabou de falhar (regras no `//!`). Quem chama já viu a passagem
+    /// para `failed` (`events::FailedTracker`); aqui se confere o resto: tarefa de usuário, projeto ao alcance e
+    /// execução ainda não aberta. Bloqueia (banco).
+    pub fn bot_task_failed(&self, task: &Task) -> Result<Vec<TriggerFire>> {
+        if !events::task_can_trigger(task) {
+            return Ok(Vec::new());
+        }
+        let bots: Vec<Bot> = self.bots()?.into_iter().filter(|b| !b.paused && b.triggers.iter().any(|t| t.enabled && t.event == TriggerEvent::TaskFailed)).collect();
+        if bots.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(project) = self.project_for(&task.spec.cwd)? else { return Ok(Vec::new()) };
+        let subject = format!("tarefa {}", short(task.id));
+        let mut fires = Vec::new();
+        for bot in bots.iter().filter(|b| b.reaches(project.id)) {
+            for trigger in bot.triggers.iter().filter(|t| t.enabled && t.event == TriggerEvent::TaskFailed && t.action == TriggerAction::Run) {
+                let client_ref = events::task_ref(bot.id, trigger.id, task.id);
+                if self.inner.store.task_by_client_ref(&client_ref)?.is_some() {
+                    continue;
+                }
+                let input = BotRunInput {
+                    prompt: events::expand_task(&trigger.prompt, task, &project.name, &bot.name),
+                    project_id: Some(project.id),
+                    source: RunSource::TaskFailed,
+                    schedule_id: None,
+                    client_ref: Some(client_ref),
+                    pull: None,
+                };
+                let outcome = self.bot_run_from(bot.id, input, Some(Origin::Task(task, &project.name)));
+                fires.push(self.event_fire(bot, trigger, subject.clone(), outcome));
+            }
+        }
+        Ok(fires)
+    }
+
+    /// Os gatilhos `work_item_added` para os itens novos de uma leitura da vigia dos work items (regras no `//!`). As
+    /// outras mudanças são ignoradas. Bloqueia (banco).
+    pub fn bot_work_items_added(&self, changes: &[WorkItemChange]) -> Result<Vec<TriggerFire>> {
+        let added: Vec<&WorkItemChange> = changes.iter().filter(|c| c.kind == WorkItemChangeKind::Added).collect();
+        if added.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut fires = Vec::new();
+        for bot in self.bots()?.into_iter().filter(|b| !b.paused) {
+            let triggers: Vec<&BotTrigger> = bot
+                .triggers
+                .iter()
+                .filter(|t| t.enabled && t.event == TriggerEvent::WorkItemAdded && t.action == TriggerAction::Run)
+                .collect();
+            if triggers.is_empty() {
+                continue;
+            }
+            for change in &added {
+                // A casa, se o board é dela; senão o primeiro projeto do board que o bot alcança.
+                let project = bot
+                    .home_project
+                    .filter(|home| change.projects.contains(home))
+                    .or_else(|| change.projects.iter().copied().find(|p| bot.reaches(*p)));
+                let Some(project) = project else { continue };
+                for trigger in &triggers {
+                    let client_ref = events::item_ref(bot.id, trigger.id, change);
+                    if self.inner.store.task_by_client_ref(&client_ref)?.is_some() {
+                        continue;
+                    }
+                    let input = BotRunInput {
+                        prompt: events::expand_item(&trigger.prompt, change, &bot.name),
+                        project_id: Some(project),
+                        source: RunSource::WorkItemAdded,
+                        schedule_id: None,
+                        client_ref: Some(client_ref),
+                        pull: None,
+                    };
+                    let outcome = self.bot_run_from(bot.id, input, Some(Origin::Item(change)));
+                    fires.push(self.event_fire(&bot, trigger, events::item_label(change), outcome));
+                }
+            }
+        }
+        Ok(fires)
+    }
+
+    /// O disparo de um gatilho fora de PR, com o evento no histórico do bot.
+    fn event_fire(&self, bot: &Bot, trigger: &BotTrigger, subject: String, outcome: Result<Task>) -> TriggerFire {
+        let what = event_text(trigger.event);
+        let (kind, text) = match &outcome {
+            Ok(task) => (BotEventKind::TriggerFired, format!("{what} ({subject}): execução {} aberta", short(task.id))),
+            Err(e) => (BotEventKind::TriggerFailed, format!("{what} ({subject}): a ação falhou: {e}")),
+        };
+        self.bot_event_fire(bot.id, None, kind, &text);
+        TriggerFire {
+            bot: bot.id,
+            trigger: trigger.id,
+            event: trigger.event,
+            subject,
+            outcome: outcome.map(Box::new).map_err(|e| e.to_string()),
+        }
     }
 }
 

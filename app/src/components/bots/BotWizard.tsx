@@ -21,13 +21,11 @@ import { LinkDialog } from "@/components/bots/LinkDialog";
 import { LinkEnds } from "@/components/bots/LinksScreen";
 import { ScheduleDialog } from "@/components/bots/ScheduleDialog";
 import {
-  KEEP_VARIABLES,
   MAX_BOT_DESCRIPTION,
   MAX_TRIGGERS,
-  TRIGGER_ACTIONS,
   TRIGGER_EVENTS,
-  TRIGGER_VARIABLES,
   botInputOf,
+  isPullEvent,
   botSentences,
   linkSentences,
   linkTitle,
@@ -35,6 +33,9 @@ import {
   newTrigger,
   scheduleLine,
   templateDraft,
+  triggerActions,
+  triggerPlaceholder,
+  triggerVariables,
   withoutMissing,
   type BotTemplateId,
   type ScheduleDraft,
@@ -512,7 +513,10 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
             <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.trigger.add")}</span>
           </Button>
         </div>
-        {!hasLinks && triggers.some((tr) => tr.enabled) && <p className="text-cancelled text-sm">{t("bots.summary.noLinksWarning")}</p>}
+        {!hasLinks && triggers.some((tr) => tr.enabled && isPullEvent(tr.event)) && <p className="text-cancelled text-sm">{t("bots.summary.noLinksWarning")}</p>}
+        {!hasLinks && !draft.home_project && triggers.some((tr) => tr.enabled && !isPullEvent(tr.event)) && (
+          <p className="text-cancelled text-sm">{t("bots.summary.noReachWarning")}</p>
+        )}
         {triggers.length === 0 && <p className="text-muted-fg text-sm">{t("bots.trigger.none")}</p>}
         <ul className="flex flex-col gap-2">
           {triggers.map((trigger, i) => (
@@ -598,6 +602,7 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
 }) {
   const { t } = useTranslation();
   const label = t("bots.trigger.legend", { n });
+  const actions = triggerActions(trigger.event);
   return (
     <li aria-label={label} className={cx("border-line flex flex-col gap-3 rounded-lg border p-3", !trigger.enabled && "opacity-75")}>
       <div className="flex items-center gap-3">
@@ -615,7 +620,8 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
           <Select value={trigger.event} items={TRIGGER_EVENTS.map((e) => ({ value: e, label: t(`bots.trigger.event.${e}`) }))}
             onValueChange={(v) => {
               const event = TRIGGER_EVENTS.find((e) => e === v);
-              if (event) onChange({ event });
+              // A revisão de documentação só vale para PR: outro evento volta a rodar uma tarefa.
+              if (event) onChange(triggerActions(event).includes(trigger.action) ? { event } : { event, action: "run" });
             }}>
             <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -625,14 +631,14 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
         </Field>
         <Field>
           <FieldLabel>{t("bots.trigger.action")}</FieldLabel>
-          <Select value={trigger.action} items={TRIGGER_ACTIONS.map((a) => ({ value: a, label: t(`bots.trigger.actionName.${a}`) }))}
+          <Select value={trigger.action} items={actions.map((a) => ({ value: a, label: t(`bots.trigger.actionName.${a}`) }))}
             onValueChange={(v) => {
-              const action = TRIGGER_ACTIONS.find((a) => a === v);
+              const action = actions.find((a) => a === v);
               if (action) onChange({ action });
             }}>
             <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {TRIGGER_ACTIONS.map((a) => <SelectItem key={a} value={a}>{t(`bots.trigger.actionName.${a}`)}</SelectItem>)}
+              {actions.map((a) => <SelectItem key={a} value={a}>{t(`bots.trigger.actionName.${a}`)}</SelectItem>)}
             </SelectContent>
           </Select>
           <FieldDescription>{t(`bots.trigger.actionHint.${trigger.action}`)}</FieldDescription>
@@ -642,8 +648,8 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
         <Field>
           <FieldLabel>{t("bots.trigger.prompt")}</FieldLabel>
           <Textarea rows={3} value={trigger.prompt} onChange={(e) => onChange({ prompt: e.currentTarget.value })}
-            placeholder={t("bots.template.pr_review.prompt", KEEP_VARIABLES)} />
-          <FieldDescription>{t("bots.trigger.promptHint", { vars: TRIGGER_VARIABLES.join(" ") })}</FieldDescription>
+            placeholder={triggerPlaceholder(t, trigger.event)} />
+          <FieldDescription>{t("bots.trigger.promptHint", { vars: triggerVariables(trigger.event).join(" ") })}</FieldDescription>
         </Field>
       )}
     </li>

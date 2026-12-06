@@ -25,16 +25,20 @@
 //!   `gh`, decide o que dispara e roda a ação (`run` abre a execução do bot; `docs_review` abre o pedido do PR);
 //!   aqui só se inicia a análise do pedido aberto ([`start_analysis`], idempotente pelo head). O que os gatilhos
 //!   já viram fica no banco: reiniciar não dispara de novo.
+//! - **Tarefa que falhou** (ADR 0034, [`spawn_task_failures`]): um seguidor do barramento, sem ler o banco de tempos
+//!   em tempos, lembra as tarefas em andamento (`events::FailedTracker`, começando pelas que já estavam ativas) e, na
+//!   passagem de uma delas para `failed`, chama `Manager::bot_task_failed`, que confere o resto e abre as execuções.
+//!   Corre sempre (não depende de `AV_DOCBOT_WATCH_SECS`); o que passa com o barramento atrasado (`Lagged`) se perde.
 //! - O que a vigia lembra (lacunas já tentadas, último erro de cada pedido) fica **só em
 //!   memória**: reiniciar o daemon tenta de novo.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use av_core::docbot::events::FireOutcome;
+use av_core::docbot::events::{FailedTracker, FireOutcome, TriggerFire};
 use av_core::docbot::{Analysis, AnalysisStatus, Bot, DocRequest, GapState, LinkEdit, RequestState, state};
 use av_core::jobs::{Job, JobSpec, JobStatus};
-use av_core::{Manager, ManagerError};
+use av_core::{BusMessage, Manager, ManagerError, TaskFilter};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -250,6 +254,55 @@ async fn watch_once(manager: &Manager, memory: &mut Memory) {
     }
 }
 
+/// Tarefas ativas lidas na partida do seguidor de falhas.
+const ACTIVE_SEED: usize = 5000;
+
+/// O que os gatilhos `task_failed` e `work_item_added` abriram, no log.
+pub(crate) fn log_fires(fires: &[TriggerFire]) {
+    for fire in fires {
+        match &fire.outcome {
+            Ok(task) => tracing::info!(bot = %fire.bot, task = %task.id, "gatilho {:?} de {}", fire.event, fire.subject),
+            Err(e) => tracing::warn!(bot = %fire.bot, "gatilho {:?} de {}: {e}", fire.event, fire.subject),
+        }
+    }
+}
+
+/// Segue o barramento e dispara os gatilhos `task_failed` na passagem de uma tarefa em andamento para `failed`.
+pub(crate) fn spawn_task_failures(manager: Manager) -> tokio::task::JoinHandle<()> {
+    // Assina já, antes de ler as ativas: nada que mude entre as duas coisas (ou antes de a task começar) fica de fora.
+    let mut bus = manager.subscribe();
+    tokio::spawn(async move {
+        use tokio::sync::broadcast::error::RecvError;
+        let mut tracker = FailedTracker::default();
+        let filter = TaskFilter { active: true, ..TaskFilter::default() };
+        match blocking(&manager, move |m| m.list_tasks(ACTIVE_SEED, None, &filter)).await {
+            Ok(tasks) => tracker.seed(tasks.into_iter().map(|t| t.id)),
+            Err(e) => tracing::warn!("gatilhos de tarefa que falhou: não deu para ler as tarefas ativas: {e}"),
+        }
+        loop {
+            match bus.recv().await {
+                Ok(BusMessage::TaskUpdated(task)) => {
+                    if !tracker.observe(&task) {
+                        continue;
+                    }
+                    // Fora do laço: abrir a execução não segura o barramento.
+                    let runner = manager.clone();
+                    tokio::spawn(async move {
+                        match blocking(&runner, move |m| m.bot_task_failed(&task)).await {
+                            Ok(fires) => log_fires(&fires),
+                            Err(e) => tracing::warn!("gatilhos de tarefa que falhou: {e}"),
+                        }
+                    });
+                }
+                Ok(BusMessage::TaskDeleted(id)) => tracker.forget(id),
+                Ok(_) => {}
+                Err(RecvError::Lagged(missed)) => manager.note_bus_lag(missed),
+                Err(RecvError::Closed) => break,
+            }
+        }
+    })
+}
+
 /// O laço da vigia (nada com o intervalo 0).
 pub(crate) fn spawn_watch(manager: Manager, secs: u64) -> Option<tokio::task::JoinHandle<()>> {
     if secs == 0 {
@@ -318,6 +371,56 @@ mod tests {
         assert!(!auto_analysis(true, &r, &[falhou, analise(&r, "bbbbbbb", 1, "interrupted")]));
         // A cancelada de outro commit não conta.
         assert!(auto_analysis(true, &r, &[analise(&r, "aaaaaaa", 0, "cancelled")]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tarefa_que_falha_abre_a_execucao_do_bot_uma_vez_e_a_execucao_que_falha_nao_abre_outra() {
+        use av_core::docbot::{BotInput, BotTriggerInput, TriggerAction, TriggerEvent};
+        let dir = tempfile::tempdir().unwrap();
+        let project = av_core::paths::canonicalize(dir.path()).unwrap();
+        // Toda tarefa falha, também a execução do bot: ela não pode abrir outra (seria um laço).
+        let bin = av_fake_cli::sh(
+            &dir.path().join("claude"),
+            "cat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"boom\"}'\nexit 1",
+        );
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let project = manager.add_project(project.to_str().unwrap(), Some("loja".into())).unwrap();
+        let trigger = BotTriggerInput { id: None, event: TriggerEvent::TaskFailed, enabled: None, action: TriggerAction::Run, prompt: "Investigue".into() };
+        let bot = manager
+            .save_bot(None, BotInput { name: "Investigador".into(), home_project: Some(project.id), triggers: vec![trigger], ..BotInput::default() })
+            .unwrap();
+        let follower = spawn_task_failures(manager.clone());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": project.path, "autonomy": "edit", "isolated": false
+        }))
+        .unwrap();
+        let mut bus = manager.subscribe();
+        let task = manager.submit(spec).unwrap();
+        let run = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(run) = manager.bot_runs(bot.id, 10).unwrap().into_iter().next() {
+                    return run;
+                }
+                let _ = bus.recv().await;
+            }
+        })
+        .await
+        .expect("a falha não abriu a execução do bot");
+        assert_eq!(manager.get_task(task.id).unwrap().status, av_core::TaskStatus::Failed);
+        assert_eq!(run.meta.get("bot.task"), Some(&task.id.to_string()));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !manager.get_task(run.id).unwrap().status.is_settled() {
+                let _ = bus.recv().await;
+            }
+        })
+        .await
+        .expect("a execução não terminou");
+        assert_eq!(manager.get_task(run.id).unwrap().status, av_core::TaskStatus::Failed);
+        // Mexer na tarefa que já falhou (fixar) não dispara de novo, e a execução que falhou não abriu outra.
+        manager.annotate(task.id, Some(true), None, None).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(manager.bot_runs(bot.id, 10).unwrap().len(), 1);
+        follower.abort();
     }
 
     #[test]

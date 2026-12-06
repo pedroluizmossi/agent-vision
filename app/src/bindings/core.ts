@@ -451,8 +451,10 @@ next_schedule: string | null, };
  */
 export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, action: TriggerAction, 
 /**
- * Pedido da execução (ação `run`); aceita `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`,
- * `{{pull.repo}}`, `{{bot.name}}` e `{{project.name}}`. Vazio: a missão basta.
+ * Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
+ * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
+ * `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
+ * `{{item.provider}}` (`events::expand*`). Vazio: a missão basta.
  */
 prompt: string, };
 
@@ -1836,7 +1838,7 @@ export type RuleBehavior = "allow" | "deny" | "ask";
 /**
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
-export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged";
+export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
 
 /**
  * Um agendamento: quando ([`Recurrence`]) e o quê ([`ScheduleTarget`]), com o resultado da última vez.
@@ -2927,7 +2929,7 @@ export type TriggerAction = "run" | "docs_review";
 /**
  * Quando um gatilho dispara.
  */
-export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged";
+export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
 
 /**
  * Um tipo desconhecido e quantas linhas dele apareceram.

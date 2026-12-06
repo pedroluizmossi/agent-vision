@@ -1603,3 +1603,132 @@ fn apagar_preset_ou_projeto_tira_a_referencia_dos_bots() {
     let again = BotInput { preset_id: None, home_project: None, paused: Some(true), ..input };
     assert!(mgr.save_bot(Some(bot.id), again).unwrap().paused);
 }
+
+/// Uma tarefa que falhou na pasta, como o barramento a entrega.
+fn failed_task(cwd: &str) -> av_core::Task {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "Corrija o login", "cwd": cwd, "status": "failed",
+        "created_at": Utc::now(), "summary": "a CLI saiu com código 1",
+    }))
+    .unwrap()
+}
+
+/// Um item que entrou na lista de um board visto pelos projetos.
+fn added_item(id: &str, projects: &[Uuid]) -> av_core::work_watch::WorkItemChange {
+    serde_json::from_value(serde_json::json!({
+        "provider": "github", "id": id, "title": format!("Item {id}"), "url": format!("https://github.com/acme/api/issues/{id}"),
+        "kind": "added", "from": null, "to": null, "at": Utc::now(), "projects": projects, "seen": false,
+    }))
+    .unwrap()
+}
+
+fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
+    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into() }
+}
+
+#[test]
+fn revisao_de_documentacao_so_vale_para_eventos_de_pr() {
+    let Setup { mgr, bot, .. } = setup();
+    for event in [TriggerEvent::TaskFailed, TriggerEvent::WorkItemAdded] {
+        let docs = BotTriggerInput { action: TriggerAction::DocsReview, ..event_trigger(event, "") };
+        let input = BotInput { triggers: vec![docs], link_ids: bot.link_ids.clone(), ..BotInput { name: bot.name.clone(), ..BotInput::default() } };
+        assert!(is_invalid(mgr.save_bot(Some(bot.id), input)), "{event:?}");
+    }
+}
+
+#[tokio::test]
+async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_bot_ou_subtarefa() {
+    let Setup { mgr, source, docs, bot } = setup();
+    let other = project(&mgr, &repo(None), "outro");
+    let full = preset(&mgr, "Livre", Autonomy::Full);
+    let input = BotInput {
+        preset_id: Some(full.id),
+        home_project: Some(source.id),
+        link_ids: bot.link_ids.clone(),
+        triggers: vec![event_trigger(TriggerEvent::TaskFailed, "Investigue {{task.title}} ({{task.id}}) em {{project.name}}: {{task.error}}")],
+        ..BotInput { name: "Investigador".into(), ..BotInput::default() }
+    };
+    let bot = mgr.save_bot(Some(bot.id), input.clone()).unwrap();
+
+    // Falhou no destino de um vínculo: a execução roda ali, com os dados cercados e no máximo `edit`.
+    let failed = failed_task(&docs.path);
+    let fires = mgr.bot_task_failed(&failed).unwrap();
+    assert_eq!(fires.len(), 1);
+    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
+    let short = &failed.id.to_string()[..8];
+    assert_eq!(run.title.as_deref(), Some(format!("Investigador: tarefa que falhou {short}").as_str()));
+    assert_eq!(run.meta.get("bot.source").map(String::as_str), Some("task_failed"));
+    assert_eq!(run.meta.get("bot.task"), Some(&failed.id.to_string()));
+    assert_eq!(run.client_ref.as_deref(), Some(format!("bot:{}:{}:task:{}", bot.id, bot.triggers[0].id, failed.id).as_str()));
+    let expected = format!("Investigue (título da tarefa, nos dados abaixo) ({}) em docs: (erro da tarefa, nos dados abaixo)", failed.id);
+    assert!(run.spec.prompt.starts_with(&expected), "{}", run.spec.prompt);
+    assert!(run.spec.prompt.contains("título: Corrija o login") && run.spec.prompt.contains("a CLI saiu com código 1"), "{}", run.spec.prompt);
+    assert!(run.spec.instructions.as_deref().unwrap().contains("Disparada pela falha da tarefa"));
+
+    // Uma vez por tarefa: de novo, nada abre nem vai para o histórico.
+    assert!(mgr.bot_task_failed(&failed).unwrap().is_empty());
+    // A tarefa aberta por um bot, a subtarefa e a de um projeto fora do alcance não disparam.
+    let mut by_bot = failed_task(&source.path);
+    by_bot.meta.insert("bot.id".into(), Uuid::new_v4().to_string());
+    assert!(mgr.bot_task_failed(&by_bot).unwrap().is_empty());
+    let child = av_core::Task { parent_id: Some(Uuid::new_v4()), ..failed_task(&source.path) };
+    assert!(mgr.bot_task_failed(&child).unwrap().is_empty());
+    assert!(mgr.bot_task_failed(&failed_task(&other.path)).unwrap().is_empty());
+    // A própria execução do bot, se falhar, também não (seria um laço).
+    let mut own = mgr.get_task(run.id).unwrap();
+    own.status = av_core::TaskStatus::Failed;
+    assert!(mgr.bot_task_failed(&own).unwrap().is_empty());
+    // Bot pausado, não.
+    mgr.save_bot(Some(bot.id), BotInput { paused: Some(true), ..input }).unwrap();
+    assert!(mgr.bot_task_failed(&failed_task(&source.path)).unwrap().is_empty());
+
+    let events = mgr.docbot_events(bot.id, None, 50).unwrap();
+    assert_eq!(events.iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 1);
+    assert_eq!(mgr.bot_runs(bot.id, 10).unwrap().len(), 1);
+    wait_settled(&mgr, run.id).await;
+}
+
+#[tokio::test]
+async fn item_novo_dispara_uma_vez_no_projeto_do_board_que_o_bot_alcanca() {
+    let Setup { mgr, source, docs, bot } = setup();
+    let other = project(&mgr, &repo(None), "outro");
+    let input = BotInput {
+        instructions: "Faça a triagem.".into(),
+        link_ids: bot.link_ids.clone(),
+        triggers: vec![event_trigger(TriggerEvent::WorkItemAdded, "Triagem de {{item.provider}} {{item.id}} ({{item.url}}): {{item.title}}")],
+        ..BotInput { name: "Triagem".into(), ..BotInput::default() }
+    };
+    let bot = mgr.save_bot(Some(bot.id), input).unwrap();
+
+    // O board é visto por um projeto fora do alcance e pelo destino do vínculo: roda no destino.
+    let item = added_item("12", &[other.id, docs.id]);
+    let mut state = added_item("13", &[docs.id]);
+    state.kind = av_core::work_watch::WorkItemChangeKind::State;
+    let outside = added_item("14", &[other.id]);
+    let fires = mgr.bot_work_items_added(&[item.clone(), state, outside]).unwrap();
+    assert_eq!(fires.len(), 1, "só o item novo num board que o bot alcança");
+    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
+    assert_eq!(run.title.as_deref(), Some("Triagem: item novo github #12"));
+    assert!(run.spec.prompt.starts_with("Triagem de github 12 (https://github.com/acme/api/issues/12): (título do item github #12, nos dados abaixo)"), "{}", run.spec.prompt);
+    assert!(run.spec.prompt.contains("não confiável") && run.spec.prompt.contains("título: Item 12"), "{}", run.spec.prompt);
+    assert_eq!(run.meta.get("bot.source").map(String::as_str), Some("work_item_added"));
+    assert_eq!((run.meta.get("bot.item_provider").map(String::as_str), run.meta.get("bot.item_id").map(String::as_str)), (Some("github"), Some("12")));
+    assert_eq!(run.spec.related.len(), 1);
+
+    // Uma vez por item, mesmo que ele saia e volte para a lista.
+    assert!(mgr.bot_work_items_added(&[item]).unwrap().is_empty());
+    // Com o board da casa entre os projetos, roda na casa.
+    let homed = mgr.save_bot(Some(bot.id), BotInput { home_project: Some(source.id), ..BotInput {
+        instructions: "Faça a triagem.".into(), link_ids: bot.link_ids.clone(),
+        triggers: bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), event: t.event, enabled: Some(true), action: t.action, prompt: t.prompt.clone() }).collect(),
+        name: "Triagem".into(), ..BotInput::default() } }).unwrap();
+    let fires = mgr.bot_work_items_added(&[added_item("15", &[docs.id, source.id])]).unwrap();
+    let Ok(home_run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_eq!(home_run.spec.cwd, source.path);
+    assert_eq!(mgr.docbot_events(homed.id, None, 50).unwrap().iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 2);
+    for id in [run.id, home_run.id] {
+        wait_settled(&mgr, id).await;
+    }
+}

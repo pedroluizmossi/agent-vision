@@ -15,6 +15,10 @@
 //! - **Gatilhos de PR** ([`BotTrigger`], `events`): a vigia lista os PRs das origens dos vínculos e dispara
 //!   `pull_opened`, `pull_updated` e `pull_merged` uma vez cada, lembrando o que viu no banco (sobrevive a
 //!   reinício). A primeira volta depois de ligar só registra os PRs abertos.
+//! - **Outros eventos** (`task_failed`, `work_item_added`) valem nos projetos que o bot alcança ([`Bot::reaches`]: a
+//!   casa e as pontas dos vínculos) e só com a ação `run` ([`TriggerEvent::accepts`]). Uma vez por tarefa ou item,
+//!   pelo `client_ref`; a tarefa aberta por bot e a subtarefa nunca disparam `task_failed` (sem laço). O texto da
+//!   tarefa, do erro e do item vai no pedido só cercado como dado (`events::task_data`, `events::item_data`).
 //! - **O PR é a identidade do trabalho de documentação** ([`DocRequest`], um por `bot + repositório + número`).
 //!   Cada commit analisado é uma [`Analysis`] imutável; reanalisar cria outra, e a anterior fica `superseded_by`.
 //! - **Quem diz onde procurar é o vínculo** ([`BotLink`]), nunca o modelo: os destinos, as pastas lidas
@@ -95,6 +99,14 @@ pub struct Bot {
     pub links: Vec<BotLink>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl Bot {
+    /// O bot alcança o projeto: é a casa dele ou a origem ou o destino de um vínculo. É onde valem os gatilhos
+    /// `task_failed` e `work_item_added`.
+    pub fn reaches(&self, project: Uuid) -> bool {
+        self.home_project == Some(project) || self.links.iter().any(|l| l.from_project == project || l.to_project == project)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -277,6 +289,10 @@ pub enum RunSource {
     PullOpened,
     PullUpdated,
     PullMerged,
+    /// Uma tarefa falhou num projeto que o bot alcança.
+    TaskFailed,
+    /// A vigia dos work items viu um item novo num board de um projeto que o bot alcança.
+    WorkItemAdded,
 }
 
 impl RunSource {
@@ -287,12 +303,26 @@ impl RunSource {
             Self::PullOpened => "pull_opened",
             Self::PullUpdated => "pull_updated",
             Self::PullMerged => "pull_merged",
+            Self::TaskFailed => "task_failed",
+            Self::WorkItemAdded => "work_item_added",
         }
     }
 
     /// Ninguém está olhando: a execução roda com `Autonomy::unattended` e o bot pausado recusa.
     pub fn unattended(self) -> bool {
         self != Self::Manual
+    }
+
+    /// O gatilho de um evento (não o pedido direto nem a agenda), se for um.
+    pub fn event(self) -> Option<TriggerEvent> {
+        match self {
+            Self::Manual | Self::Schedule => None,
+            Self::PullOpened => Some(TriggerEvent::PullOpened),
+            Self::PullUpdated => Some(TriggerEvent::PullUpdated),
+            Self::PullMerged => Some(TriggerEvent::PullMerged),
+            Self::TaskFailed => Some(TriggerEvent::TaskFailed),
+            Self::WorkItemAdded => Some(TriggerEvent::WorkItemAdded),
+        }
     }
 }
 
@@ -302,6 +332,8 @@ impl From<TriggerEvent> for RunSource {
             TriggerEvent::PullOpened => Self::PullOpened,
             TriggerEvent::PullUpdated => Self::PullUpdated,
             TriggerEvent::PullMerged => Self::PullMerged,
+            TriggerEvent::TaskFailed => Self::TaskFailed,
+            TriggerEvent::WorkItemAdded => Self::WorkItemAdded,
         }
     }
 }
@@ -343,6 +375,26 @@ pub enum TriggerEvent {
     PullUpdated,
     /// PR acompanhado foi mesclado.
     PullMerged,
+    /// Uma tarefa terminou com falha num projeto que o bot alcança ([`Bot::reaches`]). Nunca a tarefa aberta por um
+    /// bot nem uma subtarefa.
+    TaskFailed,
+    /// A vigia dos work items viu um item novo num board de um projeto que o bot alcança.
+    WorkItemAdded,
+}
+
+impl TriggerEvent {
+    /// Evento de PR (a vigia dos PRs pelo `gh`).
+    pub fn is_pull(self) -> bool {
+        matches!(self, Self::PullOpened | Self::PullUpdated | Self::PullMerged)
+    }
+
+    /// A ação vale para o evento: a revisão de documentação só existe para um PR.
+    pub fn accepts(self, action: TriggerAction) -> bool {
+        match action {
+            TriggerAction::Run => true,
+            TriggerAction::DocsReview => self.is_pull(),
+        }
+    }
 }
 
 /// O que um gatilho faz.
@@ -369,8 +421,10 @@ pub struct BotTrigger {
     #[serde(default = "yes")]
     pub enabled: bool,
     pub action: TriggerAction,
-    /// Pedido da execução (ação `run`); aceita `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`,
-    /// `{{pull.repo}}`, `{{bot.name}}` e `{{project.name}}`. Vazio: a missão basta.
+    /// Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
+    /// `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
+    /// `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
+    /// `{{item.provider}}` (`events::expand*`). Vazio: a missão basta.
     #[serde(default)]
     pub prompt: String,
 }
@@ -821,9 +875,9 @@ pub enum BotEventKind {
     Released,
     EditPrepared,
     Published,
-    /// Um gatilho de PR disparou (a execução foi aberta ou o pedido de documentação, analisado).
+    /// Um gatilho disparou (a execução foi aberta ou o pedido de documentação, analisado).
     TriggerFired,
-    /// Um gatilho de PR disparou e a ação falhou (não tenta de novo).
+    /// Um gatilho disparou e a ação falhou (não tenta de novo).
     TriggerFailed,
 }
 

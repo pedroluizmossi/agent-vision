@@ -132,9 +132,11 @@ export const keys = {
   botRequest: (id: string) => [...BOTS_KEY, "request", id] as const,
   botSummaries: [...BOTS_KEY, "summary"] as const,
   botRuns: (id: string) => [...BOTS_KEY, id, "runs"] as const,
+  /** As últimas execuções que o cartão do bot mostra (`RECENT_RUNS`). */
+  botRecentRuns: (id: string) => [...BOTS_KEY, id, "runs", "recent"] as const,
   links: LINKS_KEY,
   schedules: SCHEDULES_KEY,
-  scheduleRuns: (id: string) => [...SCHEDULES_KEY, id, "runs"] as const,
+  scheduleRuns: (id: string, limit: number | null = null) => [...SCHEDULES_KEY, id, "runs", limit] as const,
   schedulePreview: (recurrence: Recurrence) => [...SCHEDULES_KEY, "preview", JSON.stringify(recurrence)] as const,
 };
 
@@ -1618,6 +1620,20 @@ export function useBotRuns(botId: string, enabled = true) {
   });
 }
 
+/** Quantas execuções o cartão do bot mostra; o daemon corta (`?limit=`), para a lista de bots não pesar. */
+export const RECENT_RUNS = 5;
+
+/** As últimas execuções de um bot, para o cartão; `enabled` só para os cartões à vista. */
+export function useBotRecentRuns(botId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.botRecentRuns(botId),
+    queryFn: () => api.botRuns(botId, RECENT_RUNS),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => runsInterval(query.state.data),
+  });
+}
+
 /** Pede ao bot; a tarefa aberta entra no cache das tarefas pelo barramento, como qualquer outra. */
 export function useRunBot() {
   const qc = useQueryClient();
@@ -1655,10 +1671,11 @@ export function useSchedules(enabled = true) {
   return useQuery({ queryKey: keys.schedules, queryFn: () => api.schedules(), enabled, retry: false, refetchInterval: BOT_POLL_MS });
 }
 
-export function useScheduleRuns(id: string, enabled = true) {
+/** As execuções de um agendamento, das mais novas; `limit` corta no daemon. */
+export function useScheduleRuns(id: string, enabled = true, limit?: number) {
   return useQuery({
-    queryKey: keys.scheduleRuns(id),
-    queryFn: () => api.scheduleRuns(id),
+    queryKey: keys.scheduleRuns(id, limit ?? null),
+    queryFn: () => api.scheduleRuns(id, limit),
     enabled,
     retry: false,
     refetchInterval: (query) => runsInterval(query.state.data),

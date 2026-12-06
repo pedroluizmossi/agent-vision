@@ -9,7 +9,9 @@ import {
   reviewsDocs,
   runSource,
   templateDraft,
+  triggerActions,
   triggerText,
+  triggerVariables,
 } from "@/lib/bots";
 import { emptyLink } from "@/lib/docbot";
 import i18n from "@/lib/i18n";
@@ -84,6 +86,32 @@ test("sem vínculos, o resumo avisa que os gatilhos de PR não têm o que acompa
   expect(sentences.at(-1)).toBe("Pausado: gatilhos e agendamentos esperam; só os seus pedidos rodam.");
 });
 
+test("tarefa que falha e item novo valem nos projetos que o bot alcança, só rodando uma tarefa", async () => {
+  const t = await pt();
+  const input: BotInput = {
+    name: "Investigador",
+    description: "",
+    instructions: "",
+    link_ids: ["l1"],
+    home_project: "p-sdk",
+    triggers: [
+      { id: "t1", event: "task_failed", enabled: true, action: "run", prompt: "Investigue a falha" },
+      { id: "t2", event: "work_item_added", enabled: true, action: "run", prompt: "" },
+    ],
+  };
+  const sentences = botSentences(t, input, { projects, presets: [], links: [link({})], schedules: [] });
+  expect(sentences).toContain("Quando uma tarefa falhar em sdk, api e docs, o bot Investigador abre uma tarefa com o pedido “Investigue a falha”.");
+  expect(sentences).toContain("Quando aparecer um work item novo nos boards de sdk, api e docs, o bot Investigador abre uma tarefa com a missão dele.");
+  // Sem casa e sem vínculos, o bot não alcança nada: o resumo avisa (e não fala de PR).
+  const alone = botSentences(t, { ...input, link_ids: [], home_project: undefined }, { projects, presets: [], links: [], schedules: [] });
+  expect(alone).toContain("Sem projeto da casa nem vínculos, o bot não alcança nenhum projeto: tarefas que falham e itens novos não o disparam.");
+  expect(alone).not.toContain("Sem vínculos, nenhum PR é acompanhado: adicione um vínculo para os gatilhos de PR funcionarem.");
+  expect(triggerActions("task_failed")).toEqual(["run"]);
+  expect(triggerActions("pull_opened")).toEqual(["run", "docs_review"]);
+  expect(triggerVariables("task_failed")).toEqual(["{{task.title}}", "{{task.id}}", "{{task.error}}", "{{bot.name}}", "{{project.name}}"]);
+  expect(triggerVariables("work_item_added")).toContain("{{item.provider}}");
+});
+
 test("as permissões do vínculo em linguagem simples", async () => {
   const t = await pt();
   expect(linkSentences(t, link({ read: ["content/**/*.md"], surface: ["src/auth/**"], edit: "propose", publish: "on_source_release" }), projects)).toEqual([
@@ -120,6 +148,13 @@ test("os modelos já trazem os gatilhos e, no relatório, o agendamento em rascu
   expect(report.schedules).toHaveLength(1);
   expect(report.schedules[0]?.recurrence).toEqual({ every: "daily", time: "09:00", weekdays: [1, 2, 3, 4, 5] });
   expect(templateDraft(t, "blank").input.name).toBe("");
+  const failures = templateDraft(t, "failure_investigator");
+  expect(failures.input.name).toBe("Investigador de falhas");
+  expect(failures.input.triggers?.map((tr) => [tr.event, tr.action, tr.prompt]))
+    .toEqual([["task_failed", "run", "Investigue por que a tarefa falhou e proponha a correção, sem editar."]]);
+  const triage = templateDraft(t, "item_triage");
+  expect(triage.input.triggers?.map((tr) => [tr.event, tr.action, tr.prompt]))
+    .toEqual([["work_item_added", "run", "Faça a triagem do item: resuma, estime e sugira o próximo passo."]]);
 });
 
 test("gatilho em frase curta e a origem de uma execução", async () => {
@@ -127,6 +162,9 @@ test("gatilho em frase curta e a origem de uma execução", async () => {
   expect(triggerText(t, { id: "t", event: "pull_updated", enabled: true, action: "docs_review", prompt: "" }))
     .toBe("Um PR recebe commits novos: revisa a documentação dos projetos vinculados");
   expect(runSource({ meta: { "bot.source": "schedule" } })).toBe("schedule");
+  expect(runSource({ meta: { "bot.source": "task_failed" } })).toBe("task_failed");
+  expect(runSource({ meta: { "bot.source": "work_item_added" } })).toBe("work_item_added");
+  expect(triggerText(t, { id: "t", event: "task_failed", enabled: true, action: "run", prompt: "" })).toBe("Uma tarefa falha: roda a missão");
   expect(runSource({ meta: {} })).toBe("manual");
   expect(runSource({})).toBe("manual");
 });

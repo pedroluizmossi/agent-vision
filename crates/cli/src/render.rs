@@ -1807,6 +1807,8 @@ fn bot_source_text(task: &Task) -> String {
         Some("pull_opened") => "PR aberto".into(),
         Some("pull_updated") => "commit no PR".into(),
         Some("pull_merged") => "PR mesclado".into(),
+        Some("task_failed") => "tarefa que falhou".into(),
+        Some("work_item_added") => "item novo".into(),
         Some(other) => other.into(),
         None => "-".into(),
     }

@@ -1,28 +1,35 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { Schedule } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
+import { RunRow } from "@/components/bots/BotRuns";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { StatusBadge } from "@/components/StatusBadge";
 import { runCommand } from "@/lib/commands";
+import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
-import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useSchedules, useTask } from "@/lib/daemon";
+import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleRuns, useSchedules, useTask } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { nextRunOf, recurrenceText, scheduleInputOf } from "@/lib/schedules";
 import { useNow } from "@/hooks/use-now";
 
-/** `#/schedules`: todos os agendamentos do app (bots e tarefas), com a próxima execução e a última. */
+/** Quantas execuções o histórico de um agendamento mostra. */
+const HISTORY_LIMIT = 10;
+
+/** `#/schedules`: os agendamentos do app, separados em bots e tarefas, com a próxima execução, a última e o histórico. */
 export function SchedulesScreen() {
   const { t } = useTranslation();
   const schedules = useSchedules();
   const list = [...(schedules.data ?? [])].sort((a, b) => sortKey(a) - sortKey(b) || a.name.localeCompare(b.name));
+  const groups = groupSchedules(list);
   return (
     <BotsArea
       title={t("schedules.screen.title")}
@@ -40,9 +47,21 @@ export function SchedulesScreen() {
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("schedules.screen.empty")}</p>
       ) : (
-        <ul aria-label={t("schedules.screen.list")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
-          {list.map((schedule) => <ScheduleRow key={schedule.id} schedule={schedule} />)}
-        </ul>
+        <>
+          <SchedulesSummary schedules={list} />
+          {groups.map(({ group, schedules: items }) => (
+            <section key={group} aria-labelledby={`schedules-${group}`} className="flex flex-col gap-2">
+              <h2 id={`schedules-${group}`} className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+                {group === "bot" ? <BotIcon aria-hidden className="size-3.5" /> : <SquareTerminalIcon aria-hidden className="size-3.5" />}
+                {t(`schedules.group.${group}`)}
+                <span className="font-normal tabular-nums">{items.length}</span>
+              </h2>
+              <ul aria-label={t(`schedules.group.${group}`)} className="border-line divide-line flex flex-col divide-y rounded-lg border">
+                {items.map((schedule) => <ScheduleRow key={schedule.id} schedule={schedule} />)}
+              </ul>
+            </section>
+          ))}
+        </>
       )}
     </BotsArea>
   );
@@ -54,6 +73,25 @@ const sortKey = (schedule: Schedule) => {
   return next ? Date.parse(next) : Number.MAX_SAFE_INTEGER;
 };
 
+/** "3 ligados · próxima: Relatório, em 20 min", no alto da lista. */
+function SchedulesSummary({ schedules }: { schedules: readonly Schedule[] }) {
+  const { t } = useTranslation();
+  const now = useNow(30_000);
+  const { enabled, next } = schedulesOverview(schedules);
+  const at = next ? nextRunOf(next) : null;
+  return (
+    <p role="status" className="text-muted-fg flex flex-wrap items-center gap-x-2 text-sm">
+      <span>{enabled === 0 ? t("schedules.summary.none") : t("schedules.summary.enabled", { count: enabled })}</span>
+      {next && at && (
+        <>
+          <span aria-hidden>·</span>
+          <span title={dateTime(at)}>{t("schedules.summary.next", { name: next.name, when: fromNow(at, now) })}</span>
+        </>
+      )}
+    </p>
+  );
+}
+
 function ScheduleRow({ schedule }: { schedule: Schedule }) {
   const { t } = useTranslation();
   const now = useNow(30_000);
@@ -62,6 +100,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
   const next = nextRunOf(schedule);
   return (
     <li aria-label={schedule.name} className={cx("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3", !schedule.enabled && "opacity-70")}>
+      <Collapsible className="contents">
       <Switch
         aria-label={t("schedules.row.toggle", { name: schedule.name })}
         checked={schedule.enabled}
@@ -88,6 +127,10 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
         </dd>
       </dl>
       <div className="flex items-center gap-1">
+        <CollapsibleTrigger aria-label={t("schedules.history.toggle", { name: schedule.name })} className="group text-muted-fg hover:text-fg h-8 gap-1 px-2 text-xs">
+          <HistoryIcon aria-hidden className="size-4" /> <span>{t("schedules.history.title")}</span>
+          <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
+        </CollapsibleTrigger>
         <Button disabled={run.isPending} onClick={() => run.mutate(schedule.id)}>
           <PlayIcon aria-hidden className="size-4" /> <span>{t("schedules.row.runNow")}</span>
         </Button>
@@ -100,7 +143,26 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
       {schedule.last_error && <p className="text-failed basis-full text-xs break-words">{schedule.last_error}</p>}
       {save.error && <p role="alert" className="text-failed basis-full text-xs">{save.error.message}</p>}
       {run.error && <p role="alert" className="text-failed basis-full text-xs">{run.error.message}</p>}
+      <CollapsiblePanel className="basis-full">
+        <ScheduleHistory schedule={schedule} />
+      </CollapsiblePanel>
+      </Collapsible>
     </li>
+  );
+}
+
+/** As últimas execuções do agendamento, das mais novas; só busca com o histórico aberto (o painel monta aí). */
+function ScheduleHistory({ schedule }: { schedule: Schedule }) {
+  const { t } = useTranslation();
+  const runs = useScheduleRuns(schedule.id, true, HISTORY_LIMIT);
+  const list = runs.data ?? [];
+  if (runs.isError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
+  if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-xs">{t("docbot.loading")}</p>;
+  if (list.length === 0) return <p className="text-muted-fg text-xs">{t("schedules.history.empty")}</p>;
+  return (
+    <ul aria-label={t("schedules.history.list", { name: schedule.name })} className="bg-muted/40 divide-line flex flex-col divide-y rounded-lg">
+      {list.map((task) => <RunRow key={task.id} task={task} showSource={false} />)}
+    </ul>
   );
 }
 

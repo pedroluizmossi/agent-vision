@@ -13,7 +13,7 @@ Um bot tem quatro partes:
 | **Identidade** | nome, descrição e avatar (arte do app, ícone com cor ou imagem sua) |
 | **Agent e missão** | o preset que roda (agent, modelo, esforço) e as instruções que valem em toda execução |
 | **Alcance** | o projeto da casa, onde as execuções rodam, e os [vínculos](#vínculos) com outros projetos |
-| **Gatilhos** | o pedido direto, os eventos de PR e os [agendamentos](agendamentos.md) |
+| **Gatilhos** | o pedido direto, os [eventos](#eventos) (PR, tarefa que falhou, item novo) e os [agendamentos](agendamentos.md) |
 
 ## Criar um bot
 
@@ -23,16 +23,17 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
    - **Revisor de documentação**: PRs abertos ou com commit novo disparam a
      [revisão de documentação](bot-de-documentacao.md).
    - **Revisor de PR**: cada PR aberto vira uma tarefa de revisão.
+   - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar.
+   - **Triagem de itens**: cada work item novo vira uma triagem (resumo, estimativa e próximo passo).
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
 2. **Identidade**: nome (único), descrição e avatar.
 3. **Agent e missão**: o preset do bot (sem preset, o agent padrão do app), a missão e o projeto da casa. A
    missão vai para toda execução, depois das instruções do preset e do projeto.
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
-5. **Gatilhos**: ligue os eventos de PR e escolha a ação de cada um. **Rodar** abre uma tarefa com o pedido do
-   gatilho, que aceita `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`, `{{pull.repo}}`, `{{bot.name}}` e
-   `{{project.name}}`. **Revisão de documentação** faz o parecer conferido. No mesmo passo, crie os
-   agendamentos do bot.
+5. **Gatilhos**: ligue os [eventos](#eventos) e escolha a ação de cada um. **Rodar** abre uma tarefa com o pedido
+   do gatilho, que aceita `{{bot.name}}`, `{{project.name}}` e as variáveis do evento (na tabela). **Revisão de
+   documentação**, só para eventos de PR, faz o parecer conferido. No mesmo passo, crie os agendamentos do bot.
 6. **Revisão**: o resumo, em frases, do que o bot vai fazer e quando.
 
 ## Pedir ao bot
@@ -64,36 +65,58 @@ Também de outros lugares:
 A tela do bot tem:
 
 - **Visão geral**: a missão, os vínculos e os gatilhos e agendamentos escritos em frases.
-- **Execuções**: as tarefas do bot, das mais novas para as mais antigas, com a origem (pedido, agenda ou PR), o
+- **Execuções**: as tarefas do bot, das mais novas para as mais antigas, com a origem (pedido, agenda, PR, tarefa
+  que falhou ou item novo), o
   estado ao vivo e o custo. Clique para abrir a tarefa.
 - **Pedidos de PR** e **Pendências**: quando o bot faz revisão de documentação (ver
   [Bot de documentação](bot-de-documentacao.md)).
 - **Histórico**: o que a vigia e você fizeram.
 
-A lista de bots mostra, em cada cartão, se ele está pausado, quantas execuções estão rodando, as pendências, a
+A lista de bots mostra, em cada cartão, o rosto e a descrição, se ele está pausado, quantas execuções estão
+rodando, as pendências, os gatilhos ligados em pílulas ("PR aberto", "Dias úteis às 09:00"), as últimas cinco
+execuções como bolinhas na cor do estado (passe o mouse para ver o título e quando; clique para abrir a tarefa), a
 última execução e o próximo agendamento.
 
+No alto de **Bots**, **Vínculos** e **Agendamentos**, **Como funciona** resume o fluxo em quatro passos (criar o
+bot, vincular projetos, escolher quando ele age e acompanhar), cada um com o botão que leva ao lugar. A ajuda vem
+aberta enquanto não há bots; se você a abrir ou recolher, o app lembra.
+
 Fora da tela do bot, a tarefa aberta por ele leva o rosto do bot: no cabeçalho da tarefa, um selo diz de onde veio
-("Pedido a Revisor", "Agendamento Diário", "PR #42 aberto") e leva às execuções do bot ou aos agendamentos; o
+("Pedido a Revisor", "Agendamento Diário", "PR #42 aberto", "Tarefa que falhou", "Item novo #7") e leva às execuções do bot ou aos agendamentos; o
 painel de detalhes repete o bot e a origem; na barra de projetos, no quadro e no mural ao vivo, o avatar pequeno
 aparece ao lado do agent. Em **Todas as tarefas**, o filtro **Aberta por** mostra só as de um bot (ou de qualquer
 bot); ele aparece quando há tarefas de bot carregadas.
 
-## Eventos de PR
+## Eventos
 
-A vigia (`AV_DOCBOT_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md)) lista pelo `gh` os
-PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado:
+| Evento | Quando dispara | Onde | Variáveis do pedido |
+| --- | --- | --- | --- |
+| **PR aberto** | um PR que o bot ainda não tinha visto | origens dos vínculos | `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`, `{{pull.repo}}` |
+| **Commit novo no PR** | o head do PR mudou | origens dos vínculos | as mesmas |
+| **PR mesclado** | um PR acompanhado foi mesclado | origens dos vínculos | as mesmas |
+| **Tarefa que falhou** | uma tarefa em andamento terminou com falha | casa e as duas pontas dos vínculos | `{{task.title}}`, `{{task.id}}`, `{{task.error}}` |
+| **Item novo** | a vigia dos work items viu um item entrar num board | casa e as duas pontas dos vínculos | `{{item.title}}`, `{{item.url}}`, `{{item.id}}`, `{{item.provider}}` |
 
-| Evento | Quando dispara |
-| --- | --- |
-| **PR aberto** | um PR que o bot ainda não tinha visto |
-| **Commit novo no PR** | o head do PR mudou |
-| **PR mesclado** | um PR acompanhado foi mesclado |
+Todos aceitam também `{{bot.name}}` e `{{project.name}}`. Execuções por evento rodam sem ninguém olhando: a
+autonomia é a menor entre a do preset, o teto de cada vínculo do bot e o teto do projeto, e nunca passa de **Pode
+editar**. Texto que não é do bot (o título do PR, o título e o erro da tarefa, o título do item) entra no pedido
+como dado, num bloco à parte, nunca como instrução: no lugar da variável fica só uma referência ao bloco.
 
-Ao ligar um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe.
-O que já foi visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e
-commit abre uma tarefa só. Execuções por evento rodam sem ninguém olhando, com a autonomia do preset limitada
-como nas demais tarefas sem usuário. Precisa do [`gh`](../integracoes/github.md) com login; só GitHub.
+**Eventos de PR.** A vigia (`AV_DOCBOT_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
+lista pelo `gh` os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar
+um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe. O que já foi
+visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e commit abre uma
+tarefa só. Precisa do [`gh`](../integracoes/github.md) com login; só GitHub.
+
+**Tarefa que falhou.** O daemon acompanha as tarefas em andamento e dispara quando uma delas falha; a que já tinha
+falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Nunca
+dispara pela tarefa aberta por um bot nem por uma subtarefa, para um bot não abrir outro em laço. Uma execução por
+tarefa, no projeto dela. Só a ação **Rodar** vale.
+
+**Item novo.** Vem da vigia dos work items (`AV_WORK_WATCH_SECS`), que lê os boards do GitHub e do Azure DevOps
+dos projetos. A primeira leitura de um board depois de o daemon subir só registra o que existe, então nada dispara
+pelo passado. Uma execução por item, mesmo que ele saia e volte para a lista, no projeto do board (a casa, se o
+board é dela). Só a ação **Rodar** vale.
 
 ## Vínculos
 
@@ -124,10 +147,13 @@ se pode editar. Na revisão de documentação, o vínculo é quem diz onde procu
 tarefas que ele abriu, e os agendamentos que apontavam para ele passam a falhar com o motivo, até você
 mudar o alvo ou apagá-los.
 
+Apagar um preset ou um projeto tira a referência dos bots que o usavam (o bot fica sem preset ou sem projeto da
+casa, e a tela avisa para escolher outro).
+
 ## Levar para outra máquina
 
 Bots, vínculos e agendamentos vão no arquivo de **Configurações → Manutenção → Exportar**. Na outra máquina, os
 gatilhos de PR e os agendamentos novos chegam desligados (ver
 [Exportar e importar](../presets-e-modelos.md#exportar-e-importar)).
 
-As rotas estão em [API REST](../../referencia/api-rest.md#bots).
+As rotas estão em [API REST](../../referencia/api-rest.md#bots-e-vínculos).

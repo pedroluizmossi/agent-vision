@@ -247,6 +247,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
+    // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
+    let task_failures = docbot::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
     spawn_trim_changes(manager.clone());
     journal::spawn_prune(manager.clone(), config.journal_speech_days);
@@ -302,7 +304,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, scheduler].into_iter().flatten() {
+        for watch in [work_watch, docbot_watch, scheduler, Some(task_failures)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }

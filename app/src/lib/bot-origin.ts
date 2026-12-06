@@ -1,10 +1,10 @@
 // Os bots onde o usuário já olha (ADR 0034): de onde veio uma tarefa aberta por um bot ou por um agendamento, lido
-// só da `meta` que o daemon grava (`bot.id`, `bot.name`, `bot.source`, `bot.pull`, `bot.gap`, `schedule.id`,
-// `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
+// só da `meta` que o daemon grava (`bot.id`, `bot.name`, `bot.source`, `bot.pull`, `bot.gap`, `bot.task`,
+// `bot.item_provider`, `bot.item_id`, `bot.item_url`, `schedule.id`, `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
 import type { TFunction } from "i18next";
 import type { Bot, Schedule, Task } from "@/api";
 
-export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "fix";
+export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "fix";
 
 export interface TaskOrigin {
   kind: OriginKind;
@@ -16,9 +16,15 @@ export interface TaskOrigin {
   scheduleName?: string;
   pullUrl?: string;
   pullNumber?: number;
+  /** `task_failed`: a tarefa que falhou. */
+  failedTaskId?: string;
+  /** `work_item_added`: o item novo. */
+  itemProvider?: string;
+  itemId?: string;
+  itemUrl?: string;
 }
 
-const PULL_SOURCES = new Set(["pull_opened", "pull_updated", "pull_merged"]);
+const EVENT_SOURCES = new Set(["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added"]);
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
 
@@ -38,7 +44,7 @@ export function taskOrigin(task: Pick<Task, "meta">): TaskOrigin | null {
   const pullUrl = text(meta["bot.pull"]);
   const kind: OriginKind = scheduleId || source === "schedule"
     ? "schedule"
-    : source && PULL_SOURCES.has(source)
+    : source && EVENT_SOURCES.has(source)
       ? (source as OriginKind)
       // A edição de uma lacuna do bot de documentação não tem `bot.source`.
       : !source && meta["bot.gap"] ? "fix" : "manual";
@@ -50,19 +56,27 @@ export function taskOrigin(task: Pick<Task, "meta">): TaskOrigin | null {
     scheduleName: text(meta["schedule.name"]),
     pullUrl,
     pullNumber: pullNumber(pullUrl),
+    failedTaskId: text(meta["bot.task"]),
+    itemProvider: text(meta["bot.item_provider"]),
+    itemId: text(meta["bot.item_id"]),
+    itemUrl: text(meta["bot.item_url"]),
   };
 }
 
 /** Só as tarefas abertas por um bot (as de agendamento sem bot ficam de fora). */
 export const botIdOf = (task: Pick<Task, "meta">) => text(task.meta?.["bot.id"]);
 
-/** "Pedido a Revisor", "Agendamento Relatório diário", "PR #12 aberto", "Correção de Docs (PR #12)". */
+/** "Pedido a Revisor", "Agendamento Relatório diário", "PR #12 aberto", "Tarefa que falhou", "Item novo #7", "Correção de Docs (PR #12)". */
 export function originLabel(t: TFunction, origin: TaskOrigin, botName: string): string {
   switch (origin.kind) {
     case "manual":
       return t("botOrigin.manual", { bot: botName });
     case "schedule":
       return t("botOrigin.schedule", { schedule: origin.scheduleName ?? t("botOrigin.unnamedSchedule") });
+    case "task_failed":
+      return t("botOrigin.task_failed");
+    case "work_item_added":
+      return origin.itemId ? t("botOrigin.work_item_added", { id: origin.itemId }) : t("botOrigin.work_item_addedNoId");
     case "fix":
       return origin.pullNumber != null ? t("botOrigin.fixPull", { bot: botName, number: origin.pullNumber }) : t("botOrigin.fix", { bot: botName });
     default:

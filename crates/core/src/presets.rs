@@ -195,6 +195,11 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
     Some(definition)
 }
 
+/// O avatar de um preset padrão pela chave (`None` para chave desconhecida).
+pub fn builtin_avatar(key: &str) -> Option<Avatar> {
+    BUILTIN.contains(&key).then(|| Avatar::Art { id: art(key).into() })
+}
+
 /// A arte de cada preset padrão (`app/src/assets/avatars/<id>.svg`). Só vale na criação: o avatar é
 /// escolha do usuário, e atualizar a definição ([`apply`]) não mexe nele.
 fn art(key: &str) -> &'static str {

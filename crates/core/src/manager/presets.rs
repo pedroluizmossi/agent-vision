@@ -124,12 +124,39 @@ impl Manager {
         Ok(preset)
     }
 
+    /// Uma vez por banco: os presets padrão criados antes dos avatares ganham a arte deles. Não sobe
+    /// [`crate::presets::VERSION`], que reaplicaria as definições (instruções, descrição) por cima do que o
+    /// usuário mudou; e um avatar já escolhido fica.
+    fn give_builtin_presets_art(&self) -> Result<()> {
+        const DONE_KEY: &str = "builtin_preset_avatars";
+        let store = &self.inner.store;
+        if store.setting(DONE_KEY)?.as_deref() == Some("1") {
+            return Ok(());
+        }
+        let mut changed = false;
+        for mut preset in self.presets()? {
+            let Some(key) = preset.builtin.clone() else { continue };
+            if preset.avatar.is_some() {
+                continue;
+            }
+            preset.avatar = crate::presets::builtin_avatar(&key);
+            store.save_preset(&preset)?;
+            changed = true;
+        }
+        store.set_setting(DONE_KEY, "1")?;
+        if changed {
+            self.publish(BusMessage::PresetsChanged);
+        }
+        Ok(())
+    }
+
     /// Cria ou atualiza os presets padrão ([`crate::presets`], regras no `//!` de lá). Roda na subida:
     /// cria tudo num banco novo (`fresh`) e atualiza os existentes quando [`crate::presets::VERSION`] sobe.
     /// Um banco de antes da marca `builtin` tem os presets adotados pelo nome com que eram criados.
     pub(super) fn sync_builtin_presets(&self, fresh: bool) -> Result<()> {
         const VERSION_KEY: &str = "builtin_presets_version";
         let store = &self.inner.store;
+        self.give_builtin_presets_art()?;
         let stored = store.setting(VERSION_KEY)?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         if !fresh && stored >= crate::presets::VERSION {
             return Ok(());

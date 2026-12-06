@@ -99,6 +99,9 @@ Sem avatar, o app sorteia uma arte pelo nome, sempre a mesma.
   quando a anterior ainda roda e o intervalo mínimo é de 15 minutos.
 - Eventos de PR dependem do `gh` e só funcionam com GitHub, como na 0033. Outros eventos (work item novo,
   tarefa que falhou) entram como novas variantes de `TriggerEvent`, sem mudar o resto.
+- Entraram assim `task_failed` (uma tarefa de usuário falhou num projeto que o bot alcança, vista pelo barramento) e
+  `work_item_added` (item novo visto pela vigia dos work items), só com a ação `run`, uma vez por tarefa ou item e
+  nunca pela tarefa de um bot ou subtarefa.
 - `repeat_daily` das tarefas continua valendo; agendamentos novos usam a tela de Agendamentos.
 - A imagem enviada como avatar não vai no bundle de configuração: ao importar sem o arquivo, o preset fica
   sem avatar e o app usa a arte sorteada.

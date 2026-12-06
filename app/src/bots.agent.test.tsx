@@ -114,9 +114,10 @@ test("sem bots, a tela explica o que é um bot e o modelo abre o assistente que 
   const create = vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b2" } as Bot));
   const router = renderApp("/bots");
   const steps = within(await screen.findByRole("list", { name: "Como um bot funciona" }));
-  expect(steps.getByText("Um agent com uma missão")).toBeTruthy();
-  expect(steps.getByText("Onde ele pode olhar")).toBeTruthy();
-  expect(steps.getByText("Quando ele age")).toBeTruthy();
+  expect(steps.getByText("Crie o bot")).toBeTruthy();
+  expect(steps.getByText("Vincule projetos")).toBeTruthy();
+  expect(steps.getByText("Escolha quando ele age")).toBeTruthy();
+  expect(steps.getByText("Acompanhe")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: /^Revisor de PR/ }));
   const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
@@ -133,9 +134,19 @@ test("sem bots, a tela explica o que é um bot e o modelo abre o assistente que 
 
   // Gatilhos: o pedido direto sempre vale; o do modelo já vem com o pedido e as variáveis do PR.
   expect(await wizard.findByText("Quando você pede")).toBeTruthy();
-  expect(wizard.getByText(/PRs que já estão abertos não disparam/)).toBeTruthy();
+  expect(wizard.getByText(/O que já aconteceu não dispara/)).toBeTruthy();
   const trigger = within(wizard.getByRole("listitem", { name: "Gatilho 1" }));
   expect((trigger.getByRole("textbox", { name: "Pedido" }) as HTMLTextAreaElement).value).toBe("Revise o PR {{pull.url}} ({{pull.title}}).");
+  // Tarefa que falha: as variáveis são as da tarefa, e a revisão de documentação (só de PR) some das ações.
+  fireEvent.click(trigger.getByRole("combobox", { name: "Quando" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Uma tarefa falha" }));
+  expect(await trigger.findByText(/\{\{task\.error\}\}/)).toBeTruthy();
+  fireEvent.click(trigger.getByRole("combobox", { name: "O bot" }));
+  const run = await screen.findByRole("option", { name: "Roda uma tarefa" });
+  expect(screen.queryByRole("option", { name: "Revisa a documentação" })).toBeNull();
+  fireEvent.click(run);
+  fireEvent.click(trigger.getByRole("combobox", { name: "Quando" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Um PR é aberto" }));
   fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
 
   const summary = within(await wizard.findByRole("list", { name: "Resumo" }));

@@ -3,12 +3,13 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { BotMessageSquareIcon, CalendarClockIcon, LinkIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { BotsGuide } from "@/components/bots/BotsGuide";
 import { validateRootSearch } from "@/router-search";
 
 const SUB_LINK =
   "text-muted-fg no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
 
-/** As três telas da área de bots (Bots, Vínculos, Agendamentos), com o mesmo cabeçalho e a mesma navegação. */
+/** As três telas da área de bots (Bots, Vínculos, Agendamentos), com o mesmo cabeçalho, a mesma navegação e a ajuda. */
 export function BotsArea({ title, subtitle, actions, children }: {
   title: string;
   subtitle: string;
@@ -36,6 +37,7 @@ export function BotsArea({ title, subtitle, actions, children }: {
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>
+      <BotsGuide />
       {children}
     </section>
   );

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Bot, BotLink, Schedule } from "@/api";
-import { projectBots, projectSchedules, pullNumber, taskOrigin } from "@/lib/bot-origin";
+import { originLabel, projectBots, projectSchedules, pullNumber, taskOrigin } from "@/lib/bot-origin";
+import i18n from "@/lib/i18n";
 
 test("a origem sai só da meta: pedido, agenda, PR e a correção do bot de documentação", () => {
   expect(taskOrigin({ meta: {} })).toBeNull();
@@ -15,6 +16,22 @@ test("a origem sai só da meta: pedido, agenda, PR e a correção do bot de docu
     .toMatchObject({ kind: "fix", pullNumber: 3 });
   // Origem desconhecida (daemon mais novo): vale como pedido.
   expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "webhook" } })).toMatchObject({ kind: "manual" });
+});
+
+test("tarefa que falhou e item novo: a origem leva a tarefa e o item, e o rótulo os nomeia", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const t = i18n.t.bind(i18n);
+  const failed = taskOrigin({ meta: { "bot.id": "b1", "bot.source": "task_failed", "bot.task": "t-9" } });
+  expect(failed).toMatchObject({ kind: "task_failed", failedTaskId: "t-9" });
+  expect(originLabel(t, failed!, "Investigador")).toBe("Tarefa que falhou");
+  const item = taskOrigin({ meta: {
+    "bot.id": "b1", "bot.source": "work_item_added", "bot.item_provider": "github", "bot.item_id": "12",
+    "bot.item_url": "https://github.com/o/r/issues/12",
+  } });
+  expect(item).toMatchObject({ kind: "work_item_added", itemProvider: "github", itemId: "12", itemUrl: "https://github.com/o/r/issues/12" });
+  expect(originLabel(t, item!, "Triagem")).toBe("Item novo #12");
+  expect(originLabel(t, { ...item!, itemId: undefined }, "Triagem")).toBe("Item novo");
+  await i18n.changeLanguage("en");
 });
 
 test("o número do PR vem do fim do endereço", () => {

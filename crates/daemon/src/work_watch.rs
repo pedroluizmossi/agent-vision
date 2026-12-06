@@ -14,6 +14,8 @@
 //! - O que o usuário faz pelo daemon (mudar o estado, comentar) entra na leitura guardada na hora, para não
 //!   voltar como aviso. O que ele fez direto na fonte avisa como qualquer outra mudança.
 //! - O aviso pelo barramento e as rotas só chegam a quem lê work items (`work_items:read`).
+//! - Item que entrou na lista (`added`) dispara os gatilhos `work_item_added` dos bots (`Manager::bot_work_items_added`),
+//!   uma vez por item; como a primeira leitura não avisa, nada dispara pelo que já estava no board.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -256,6 +258,14 @@ async fn run_once(s: &AppState) {
             }
         };
         changes.extend(s.work_watch.record(&key, read));
+    }
+    // Os gatilhos `work_item_added` dos bots (ADR 0034): o core abre uma execução por item novo, uma vez.
+    if changes.iter().any(|c| c.kind == work_watch::WorkItemChangeKind::Added) {
+        let added = changes.clone();
+        match blocking(&manager, move |m| m.bot_work_items_added(&added)).await {
+            Ok(fires) => crate::docbot::log_fires(&fires),
+            Err(e) => tracing::warn!("vigia dos work items: gatilhos dos bots: {e}"),
+        }
     }
     s.manager.notify_work_watch(changes);
 }

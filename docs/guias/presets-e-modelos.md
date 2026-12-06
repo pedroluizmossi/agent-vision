@@ -8,7 +8,8 @@ explica como criar e usar os dois, o que a tarefa copia deles e como levá-los p
 Um preset é um agent já configurado para um papel:
 
 - nome, descrição de quando usar e **avatar** (uma arte do app, um ícone com cor ou uma imagem sua, PNG, JPEG
-  ou WebP até 1 MiB; sem avatar, o app sorteia uma arte pelo nome, sempre a mesma);
+  ou WebP até 1 MiB; sem avatar, o app sorteia uma arte pelo nome, sempre a mesma; os presets padrão vêm com a arte deles, também
+  num banco de antes dos avatares, uma vez só);
 - CLI, modelo, esforço e autonomia;
 - se roda em worktree própria;
 - instruções;
