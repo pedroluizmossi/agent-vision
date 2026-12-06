@@ -10,7 +10,8 @@ import type { GitInfo, Project, Task, TaskWorktree } from "@/api";
 import { useProjectChanges, useProjectGit, useProjects } from "@/lib/daemon";
 import { basename, compactCount, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { conversationChanges } from "@/lib/work-summary";
+import { conversationChanges, sumFileChangeLines } from "@/lib/work-summary";
+import { FileLineCounts } from "./FileLineCounts";
 import { Meta } from "./DetailMeta";
 
 export const DETAIL_HEADING = "text-muted-fg text-xs font-semibold tracking-wide uppercase";
@@ -59,9 +60,7 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
 export function ChangesSection({ messages, git, projectId }: { messages: ReadonlyArray<UIMessage>; git: GitInfo | null; projectId?: string }) {
   const { t } = useTranslation();
   const changes = useMemo(() => conversationChanges(messages), [messages]);
-  const knownLines = changes.length > 0 && changes.every((change) => change.added != null && change.removed != null);
-  const added = changes.reduce((sum, c) => sum + (c.added ?? 0), 0);
-  const removed = changes.reduce((sum, c) => sum + (c.removed ?? 0), 0);
+  const totals = sumFileChangeLines(changes);
   const pending = git ? git.staged + git.unstaged + git.untracked + git.conflicted : 0;
   const gitSummary = git && [
     pending === 0 ? t("chat.gitClean") : !projectId && t("chat.gitPending", { count: pending }),
@@ -77,11 +76,7 @@ export function ChangesSection({ messages, git, projectId }: { messages: Readonl
             <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
             <span className={DETAIL_HEADING}>{t("chat.changes")}</span>
             {changes.length > 0 && <span className="text-muted-fg ms-auto">{t("chat.changed", { count: changes.length })}</span>}
-            {knownLines && (
-              <span className="whitespace-nowrap font-mono tabular-nums">
-                <span className="text-completed">+{count(added)}</span> <span className="text-failed">−{count(removed)}</span>
-              </span>
-            )}
+            {changes.length > 0 && <FileLineCounts {...totals} />}
           </CollapsibleTrigger>
         </h3>
         <CollapsiblePanel className="flex flex-col gap-2 pt-2">
@@ -93,15 +88,11 @@ export function ChangesSection({ messages, git, projectId }: { messages: Readonl
                 {changes.map((change) => (
                   <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 text-xs">
                     <span className="min-w-0 flex-1 truncate font-mono">{basename(change.path)}</span>
-                    {change.added != null && change.removed != null && (
-                      <span className="shrink-0 font-mono tabular-nums">
-                        <span className="text-completed">+{count(change.added)}</span> <span className="text-failed">−{count(change.removed)}</span>
-                      </span>
-                    )}
+                    <FileLineCounts {...change} />
                   </li>
                 ))}
               </ul>
-              {changes.some((change) => change.added != null && change.removed != null) && (
+              {totals.added != null && (
                 <p className="text-muted-fg text-xs">{t("transcript.changedFilesHint")}</p>
               )}
             </>
@@ -135,7 +126,10 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
         {!!review?.files.length && (
           <ul aria-label={t("chat.gitChangedList")} className="flex flex-col gap-1">
             {review.files.map((file) => (
-              <li key={file.path} className="wrap-anywhere font-mono text-xs">{file.path}</li>
+              <li key={file.path} className="flex items-baseline gap-2 font-mono text-xs">
+                <span className="min-w-0 flex-1 wrap-anywhere">{file.path}</span>
+                <FileLineCounts added={file.binary ? null : file.additions} removed={file.binary ? null : file.deletions} />
+              </li>
             ))}
           </ul>
         )}

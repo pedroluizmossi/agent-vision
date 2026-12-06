@@ -77,8 +77,32 @@ export function inputFiles(input: unknown): string[] {
   return Array.isArray(input) ? input.flatMap(one) : one(input);
 }
 
-/** Um arquivo mudado no turno; `added`/`removed` só quando a entrada da ferramenta permite contar. */
-export type FileChange = { path: string; added: number | null; removed: number | null };
+/** Um arquivo mudado no turno, com contagem parcial se só algumas edições têm linhas registradas. */
+export type FileChange = { path: string; added: number | null; removed: number | null; partial?: boolean };
+
+/** Mudanças do Codex com as contagens que o daemon recuperou do histórico. */
+export function codexFileChanges(input: unknown): (FileChange & { change: string })[] {
+  if (!Array.isArray(input)) return [];
+  const countOf = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  return input.flatMap((item) => {
+    if (typeof item?.path !== "string" || !item.path) return [];
+    return [{
+      path: item.path,
+      change: typeof item.kind === "string" ? item.kind : "update",
+      added: countOf(item.added),
+      removed: countOf(item.removed),
+    }];
+  });
+}
+
+export function sumFileChangeLines(changes: FileChange[]) {
+  const counted = changes.filter((change) => change.added != null && change.removed != null);
+  return {
+    added: counted.length ? counted.reduce((sum, change) => sum + (change.added ?? 0), 0) : null,
+    removed: counted.length ? counted.reduce((sum, change) => sum + (change.removed ?? 0), 0) : null,
+    partial: counted.length < changes.length || counted.some((change) => change.partial),
+  };
+}
 
 const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text.split("\n").length : 0);
 
@@ -92,19 +116,23 @@ export function fileChanges(calls: { name: string; input: unknown; failed: boole
     if (call.failed || workKind(call.name) !== "edit") continue;
     const input = (call.input ?? {}) as Record<string, unknown>;
     const counted: [number, number] | null =
-      call.name === "Edit" ? [lines(input.new_string), lines(input.old_string)]
+      call.name === "Edit" || call.name === "edit" ? [lines(input.new_string ?? input.newText), lines(input.old_string ?? input.oldText)]
       : call.name === "MultiEdit" && Array.isArray(input.edits)
         ? (input.edits as Record<string, unknown>[]).reduce<[number, number]>(
           (sum, edit) => [sum[0] + lines(edit.new_string), sum[1] + lines(edit.old_string)], [0, 0])
-      : call.name === "Write" ? [lines(input.content), 0]
+      : call.name === "Write" || call.name === "write" ? [lines(input.content), 0]
       : null;
-    for (const path of inputFiles(call.input)) {
+    const files = call.name === "file_change" ? codexFileChanges(call.input)
+      : inputFiles(call.input).map((path) => ({ path, added: counted?.[0] ?? null, removed: counted?.[1] ?? null }));
+    for (const { path, added, removed } of files) {
       const before = byPath.get(path);
-      const merge = (a: number | null | undefined, b: number | null) => (a === null || b === null ? null : (a ?? 0) + b);
+      const merge = (a: number | null | undefined, b: number | null) => a == null && b == null ? null : (a ?? 0) + (b ?? 0);
+      const partial = before && (before.partial || before.added == null || before.removed == null || added == null || removed == null);
       byPath.set(path, {
         path,
-        added: merge(before?.added, counted?.[0] ?? null),
-        removed: merge(before?.removed, counted?.[1] ?? null),
+        added: merge(before?.added, added),
+        removed: merge(before?.removed, removed),
+        ...(partial && (before.added != null || added != null) && { partial: true }),
       });
     }
   }

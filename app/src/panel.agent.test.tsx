@@ -447,7 +447,7 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   fireEvent.click(pending);
   const changed = await within(details).findByRole("list", { name: "Arquivos com mudanças fora de commit" });
   expect(projectChanges).toHaveBeenCalledWith(project.id);
-  expect(within(changed).getByText("src/config.ts")).toBeTruthy();
+  expect(within(changed).getByText("src/config.ts").closest("li")?.textContent).toContain("+1 −0");
   expect(pending.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(pending);
   expect(pending.getAttribute("aria-expanded")).toBe("false");
@@ -494,6 +494,32 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
   expect(within(details).getByText(/A pasta não tem mudanças fora de commit/)).toBeTruthy();
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();
+});
+
+test("as edições do Codex mostram o total e as linhas por arquivo na conversa e nos detalhes", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, agent: "codex", worktree: null });
+  const event = { task_id: chat.id, ts: chat.created_at };
+  vi.spyOn(api, "events").mockResolvedValue([
+    { ...event, seq: 1, type: "user_message", text: chat.prompt },
+    { ...event, seq: 2, type: "tool_call", id: null, name: "file_change", input: [
+      { path: "src/a.ts", kind: "update", added: 7, removed: 2 },
+      { path: "src/b.ts", kind: "add", added: 4, removed: 0 },
+    ] },
+    { ...event, seq: 3, type: "result", text: null, is_error: false, cost_usd: null, duration_ms: null },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  const edits = await within(details).findByRole("button", { name: /^Alterações.*Mudou 2 arquivos/ });
+  expect(edits.textContent).toContain("+11 −2");
+  fireEvent.click(edits);
+  const files = within(details).getByRole("list", { name: "Arquivos que a conversa mudou" });
+  expect(within(files).getByText("a.ts").closest("li")?.textContent).toContain("+7 −2");
+  expect(within(files).getByText("b.ts").closest("li")?.textContent).toContain("+4 −0");
+
+  const transcript = screen.getByRole("list", { name: "Conversa com o agent" });
+  const preview = within(transcript).getByRole("region", { name: "Arquivos que a ferramenta mudou" });
+  expect(within(preview).getByText("src/a.ts").closest("li")?.textContent).toContain("+7 −2");
+  expect(within(transcript).getByRole("button", { name: /Mudou 2 arquivos/ }).textContent).toContain("+11 −2");
 });
 
 test("os detalhes do chat mostram os servidores do projeto e o que roda em segundo plano, com os controles", async () => {

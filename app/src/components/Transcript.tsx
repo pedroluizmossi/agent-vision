@@ -33,7 +33,7 @@ import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
-import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
+import { fileChanges, inputFiles, sumFileChangeLines, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
 import { basename, cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
@@ -45,6 +45,7 @@ import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImages } from "./ToolImages";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "./EditPreview";
+import { FileLineCounts } from "./FileLineCounts";
 import { ProposalFolder, ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
@@ -740,20 +741,13 @@ type WorkInfo = { name: string; kind: WorkKind; files?: string[]; failed: boolea
 function TurnChanges({ changes }: { changes: FileChange[] }) {
   const { t } = useTranslation();
   if (changes.length === 0) return null;
-  const known = changes.every((c) => c.added != null && c.removed != null);
-  const added = changes.reduce((sum, c) => sum + (c.added ?? 0), 0);
-  const removed = changes.reduce((sum, c) => sum + (c.removed ?? 0), 0);
   return (
     <Collapsible className="border-line rounded-lg border">
       <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
         <FilePenIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="text-fg/80 font-medium">{t("transcript.changedFiles", { count: changes.length })}</span>
-        {known && (
-          <span className="font-mono tabular-nums">
-            <span className="text-completed">+{count(added)}</span> <span className="text-failed">−{count(removed)}</span>
-          </span>
-        )}
+        <FileLineCounts {...sumFileChangeLines(changes)} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <ul aria-label={t("transcript.changedFilesList")} className="border-line divide-line flex flex-col divide-y border-t">
@@ -761,11 +755,7 @@ function TurnChanges({ changes }: { changes: FileChange[] }) {
             <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 px-3 py-1.5 text-xs">
               <span className="min-w-0 truncate font-mono">{basename(change.path)}</span>
               <span className="text-muted-fg min-w-0 flex-1 truncate font-mono">{change.path}</span>
-              {change.added != null && change.removed != null && (
-                <span className="shrink-0 font-mono tabular-nums">
-                  <span className="text-completed">+{count(change.added)}</span> <span className="text-failed">−{count(change.removed)}</span>
-                </span>
-              )}
+              <FileLineCounts {...change} />
             </li>
           ))}
         </ul>

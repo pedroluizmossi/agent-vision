@@ -75,5 +75,6 @@ planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica
   atalho muda em Configurações → Atalhos.
 - Cada edição do agent aparece como diff abaixo da ferramenta, mesmo com o bloco fechado: o arquivo, as linhas a
   mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. Do Codex vem
-  só a lista dos arquivos mudados. A edição que falhou fica dentro da ferramenta. **Edições do agent**, em
+  a lista dos arquivos mudados com as contagens recuperadas do histórico local, quando disponíveis. A edição que
+  falhou fica dentro da ferramenta. **Edições do agent**, em
   Configurações → Tarefas, põe o diff só dentro da ferramenta. No fim do turno, **Mudou N arquivos** resume o turno.

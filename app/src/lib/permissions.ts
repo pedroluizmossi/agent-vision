@@ -1,5 +1,6 @@
 import type { PermissionBy, PermissionSuggestion, ToolRule } from "@/api";
 import { toolSummary } from "@/lib/format";
+import { codexFileChanges } from "@/lib/work-summary";
 
 /** Linhas de conteúdo que o cartão de um pedido mostra de uma escrita ou edição; o resto fica de fora. */
 export const PREVIEW_LINES = 40;
@@ -9,7 +10,7 @@ export type PermissionPreview =
   | { kind: "command"; command: string; description?: string }
   | { kind: "write"; path: string; content: string; lines: number; cut: boolean }
   | { kind: "edit"; path: string; diff: string; edits: number; added: number; removed: number; cut: boolean }
-  | { kind: "files"; files: { path: string; change: string }[] }
+  | { kind: "files"; files: ReturnType<typeof codexFileChanges> }
   | { kind: "other"; summary: string; json: string };
 
 /** Linhas de um diff ou arquivo novo que a conversa mostra de uma edição; o resto fica de fora. */
@@ -72,13 +73,8 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
       return { kind: "edit", path, diff, edits: edits.length, added, removed, cut };
     }
   }
-  // O `file_change` do Codex traz só os caminhos e o tipo da mudança (`add`, `update`, `delete`).
-  if (tool === "file_change" && Array.isArray(input)) {
-    const files = input.flatMap((item) => {
-      const change = item != null && typeof item === "object" ? (item as Record<string, unknown>) : null;
-      const where = change && text(change.path);
-      return where ? [{ path: where, change: text(change.kind) ?? "update" }] : [];
-    });
+  if (tool === "file_change") {
+    const files = codexFileChanges(input);
     if (files.length > 0) return { kind: "files", files };
   }
   // O resumo só ajuda quando acha um campo conhecido (caminho, URL, busca); senão repetiria o JSON.

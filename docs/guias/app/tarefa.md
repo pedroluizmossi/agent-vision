@@ -48,8 +48,9 @@ O que cada parte mostra:
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Tarefas o põe só dentro dela).
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
   O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, **Mudou N arquivos**
-  com as linhas a mais e a menos, que abre a lista. As linhas são contadas pelo que o agent mandou a cada
-  ferramenta (o trecho trocado numa edição, o conteúdo numa escrita), não pelo git; o Codex só diz o caminho. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
+  com as linhas a mais e a menos, que abre a lista. As contagens vêm das edições registradas pelas ferramentas.
+  Para o Codex, o daemon consulta os diffs no histórico local da sessão. O resultado de uma subtarefa chega numa
+  linha própria, que abre com o resumo e o link dela.
   Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
   mostra o motivo e **Tentar de novo**; com subtarefas ativas, **Cancelar tudo** interrompe todas.
   Quando o Claude Code volta a falar sem mensagem sua (um comando que ele deixou em

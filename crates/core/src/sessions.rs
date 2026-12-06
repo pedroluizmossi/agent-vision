@@ -35,6 +35,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use crate::model::AgentKind as Agent;
 use crate::store::{MARK_END, MARK_START};
 
+mod codex_edits;
+pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
+
 #[derive(Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "LocalSession")]
 pub struct Session {

@@ -383,7 +383,8 @@ test("o fim do turno diz quanto durou e quais arquivos mudaram, com as linhas a 
   renderTask(base);
 
   // Só a edição que deu certo conta.
-  const changed = await screen.findByRole("button", { name: /Mudou 1 arquivo/ });
+  const transcript = await screen.findByRole("list", { name: "Conversa com o agent" });
+  const changed = await within(transcript).findByRole("button", { name: /Mudou 1 arquivo/ });
   expect(changed.textContent).toContain("+2");
   expect(changed.textContent).toContain("−1");
   expect(screen.getByText(/1\s*min/)).toBeTruthy();

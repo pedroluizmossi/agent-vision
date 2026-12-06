@@ -40,9 +40,17 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
     { path: "a.ts", added: 3, removed: 3 },
     { path: "b.ts", added: 3, removed: 0 },
   ]);
-  // Do Codex só vem o caminho: as linhas ficam sem conta.
+  // Eventos antigos sem diff no histórico ficam sem contagem.
   expect(fileChanges([{ name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false }]))
     .toEqual([{ path: "d.md", added: null, removed: null }]);
+  expect(fileChanges([
+    { name: "file_change", input: [{ path: "d.md", kind: "update", added: 2, removed: 1 }], failed: false },
+    { name: "file_change", input: [{ path: "d.md", kind: "update", added: 3, removed: 0 }], failed: false },
+  ])).toEqual([{ path: "d.md", added: 5, removed: 1 }]);
+  expect(fileChanges([
+    { name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false },
+    { name: "file_change", input: [{ path: "d.md", kind: "update", added: 3, removed: 1 }], failed: false },
+  ])).toEqual([{ path: "d.md", added: 3, removed: 1, partial: true }]);
 });
 
 test("a conversa soma as edições de todos os turnos, sem as que falharam", () => {
