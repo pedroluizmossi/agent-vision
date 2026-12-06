@@ -62,11 +62,12 @@ fn json_of(text: &str) -> Value {
 }
 
 #[test]
-fn ferramentas_dos_bots_so_no_terminal() {
+fn ferramentas_dos_bots_no_terminal() {
     let terminal: Vec<String> = terminal_tools().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
     for tool in BOT_TOOLS {
         assert!(terminal.contains(&tool.name.to_owned()), "{}", tool.name);
-        assert!(!TOOLS.iter().any(|t| t.name == tool.name), "{} não vai para as tarefas", tool.name);
+        // Fora de `TOOLS`: a extensão do Oh My Pi não as registra (as tarefas as recebem pelo MCP do daemon).
+        assert!(!TOOLS.iter().any(|t| t.name == tool.name), "{}", tool.name);
     }
     let ask = terminal_tools().into_iter().find(|t| t["name"] == "ask_bot").unwrap();
     assert_eq!(ask["inputSchema"]["required"], json!(["bot"]));
@@ -104,11 +105,9 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
     assert_eq!((listed["id"].clone(), listed["mission"].as_str()), (json!(bot.id), Some("Confira se a documentação acompanha a API.")));
     assert_eq!((listed["paused"].clone(), listed["schedules"].clone()), (json!(false), json!([])));
 
-    // Uma tarefa não pede a bots, mesmo chamando pelo nome.
-    for tool in ["list_bots", "ask_bot"] {
-        let err = call(&mgr, Uuid::new_v4(), tool, &json!({ "bot": "Revisor" })).await.unwrap_err();
-        assert!(err.contains("ferramenta desconhecida"), "{tool}: {err}");
-    }
+    // Uma tarefa que não está rodando não pede a bots (as que rodam: `tests/bot_parent.rs`).
+    let err = call(&mgr, Uuid::new_v4(), "ask_bot", &json!({ "bot": "Revisor" })).await.unwrap_err();
+    assert!(err.contains("em execução"), "{err}");
 
     // Pedir: a execução do pedido direto, que a sessão alcança.
     let asked = |who, args: Value| {

@@ -362,6 +362,11 @@ pub struct BotRunInput {
     #[serde(default)]
     #[ts(optional)]
     pub pull: Option<PullRef>,
+    /// A tarefa (ou conversa) que pede: a execução nasce como subtarefa dela, com a autonomia limitada pela dela,
+    /// conta nos limites da árvore e o resultado é entregue a ela (`Manager::bot_run`, ADR 0022 e 0034).
+    #[serde(default)]
+    #[ts(optional)]
+    pub parent_id: Option<Uuid>,
 }
 
 /// Quando um gatilho dispara.

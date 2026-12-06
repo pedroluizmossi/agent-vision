@@ -15,7 +15,9 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import { askBlock, nextMode } from "@/lib/autonomy";
-import { useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { useBots, useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { botMention } from "@/lib/bot-mention";
+import { BotRequestCards } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
 import { commandsOf } from "@/lib/slash-commands";
@@ -106,7 +108,10 @@ export function Composer({
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.cwd, useProjects().data ?? []);
   const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
-  const mention = useFileMention(project?.id, text, setText, slash.ref);
+  // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
+  const bots = useBots(!blocked).data;
+  const runBot = useRunBot();
+  const mention = useFileMention(project?.id, text, setText, slash.ref, bots);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
@@ -142,9 +147,34 @@ export function Composer({
     }
   };
 
+  /** O pedido ao bot citado: a resposta volta à conversa pela entrega do daemon, não por este turno. */
+  const askBot = async (botId: string, prompt: string, value: string) => {
+    setSending(true);
+    setError(null);
+    setText("");
+    keys.reset();
+    try {
+      await runBot.mutateAsync({ botId, input: { prompt, source: "manual", parent_id: task.id } });
+    } catch (e) {
+      setText(value);
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const submit = () => {
     if (!canSubmit) return;
     const value = text.trim();
+    const asked = bots ? botMention(value, bots) : null;
+    if (asked) {
+      if (draft.ready.length > 0) {
+        setError(t("bots.mention.noAttachments"));
+        return;
+      }
+      void askBot(asked.bot.id, asked.prompt, value);
+      return;
+    }
     const ready = draft.ready;
     const turn = running ? {} : changedOptions(task, options);
     const kept = draft.take();
@@ -188,6 +218,7 @@ export function Composer({
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
         <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
+        <BotRequestCards task={task} />
         {status && <TurnStatusLine status={status} question={permission?.tool === QUESTION_TOOL} />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>

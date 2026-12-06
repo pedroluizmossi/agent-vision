@@ -37,6 +37,7 @@ Bots são agents que o usuário cadastrou no app com uma missão (revisar PRs, d
 pedido combina com um deles, ou o usuário cita o bot pelo nome, peça a ele em vez de montar o prompt do zero:
 `list_bots` mostra o que cada um faz, e `ask_bot` (bot, pedido e, se preciso, projeto) abre a execução e devolve o
 id. Acompanhe com `wait` e `result`, como as outras tarefas. O pedido vai sem o seu contexto: escreva-o completo.
+Dentro de uma tarefa do agent-vision, a execução vira subtarefa sua e o resultado chega sozinho, como o de `delegate`.
 
 ### Serviços do projeto
 

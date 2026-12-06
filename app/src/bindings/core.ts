@@ -423,7 +423,12 @@ client_ref?: string,
 /**
  * O PR que disparou a execução (gatilhos de PR).
  */
-pull?: PullRef, };
+pull?: PullRef, 
+/**
+ * A tarefa (ou conversa) que pede: a execução nasce como subtarefa dela, com a autonomia limitada pela dela,
+ * conta nos limites da árvore e o resultado é entregue a ela (`Manager::bot_run`, ADR 0022 e 0034).
+ */
+parent_id?: string, };
 
 /**
  * Um bot com o estado para a lista (`GET /api/bots/summary`).

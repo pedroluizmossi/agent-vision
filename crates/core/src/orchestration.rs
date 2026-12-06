@@ -22,7 +22,8 @@ pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o traba
 Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar \
 uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, \
 `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de \
-uma subtarefa isolada para a sua pasta. O resultado de cada subtarefa chega a você assim que ela termina: se não \
+uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os \
+mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não \
 tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; \
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
@@ -166,9 +167,10 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
-/// Ferramentas dos bots (ADR 0034), só para as sessões do terminal: ficam fora de `TOOLS` porque uma tarefa não pede
-/// a um bot (a execução não teria como herdar o teto de autonomia de quem pediu). A tabela é a fonte única do JSON
-/// Schema e da referência.
+/// Ferramentas dos bots (ADR 0034): nas sessões do terminal e nas tarefas que podem delegar. Ficam fora de `TOOLS`
+/// porque a extensão do Oh My Pi não as registra (ele as alcança por `av_call`). Numa tarefa, a execução nasce como
+/// subtarefa dela, com a autonomia limitada pela dela (`Manager::ask_bot_from_task`). A tabela é a fonte única do JSON
+/// Schema e da referência; o texto do terminal sai de `terminal_doc`.
 pub const BOT_TOOLS: &[Tool] = &[
     Tool {
         name: "list_bots",
@@ -179,12 +181,11 @@ pub const BOT_TOOLS: &[Tool] = &[
     },
     Tool {
         name: "ask_bot",
-        doc: "Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) e devolve o \
-              id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então `wait`, \
-              `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu \
-              contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot \
-              roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece \
-              no app.",
+        doc: "Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) como \
+              subtarefa sua e devolve o id na hora. Ela roda em paralelo, aparece no app, e `wait`, `result`, `send` e \
+              `cancel` a alcançam; o resultado chega a você quando ela terminar, como o de `delegate`. Vale mesmo com o \
+              bot pausado. A autonomia da execução nunca passa da sua, e ela conta nos limites da árvore como uma \
+              subtarefa. A execução não recebe o seu contexto: escreva um pedido completo.",
         params: &[
             param("bot", ParamKind::Text, true, "Nome do bot, como `list_bots` mostra (ou o começo do id)."),
             param(
@@ -318,6 +319,13 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
         "merge" => "Leva o trabalho de uma tarefa isolada e parada para a pasta do projeto e encerra a worktree dela. \
             Recusa se houver conflito com mudanças locais. Confirme com o usuário antes.",
         "discard" => "Joga fora a worktree e a branch de uma tarefa isolada e parada. Confirme com o usuário antes.",
+        "list_bots" => BOT_TOOLS[0].doc,
+        "ask_bot" => "Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) e \
+            devolve o id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então \
+            `wait`, `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu \
+            contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot \
+            roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece no \
+            app.",
         _ => return None,
     })
 }
@@ -601,21 +609,22 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
             }
             format!("cancelamento pedido para {}", task.id)
         }
-        // Só o terminal: uma tarefa não as recebe (ver `BOT_TOOLS`).
-        "list_bots" | "ask_bot" if matches!(caller, Caller::Task(_)) => {
-            return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {name}")));
-        }
         "list_bots" => pretty(&bots_list(mgr)?),
         "ask_bot" => {
-            let Caller::Terminal(terminal) = caller else { unreachable!("tratado acima") };
             let bot = required("bot")?;
-            let task = mgr.ask_bot_from_terminal(terminal, bot, text("prompt").unwrap_or_default(), text("project"))?;
+            let (prompt, project) = (text("prompt").unwrap_or_default(), text("project"));
+            let task = match caller {
+                Caller::Task(id) => mgr.ask_bot_from_task(id, bot, prompt, project)?,
+                Caller::Terminal(terminal) => mgr.ask_bot_from_terminal(terminal, bot, prompt, project)?,
+            };
             let mut out = invoked(mgr, caller, &task);
             out["title"] = task.title.clone().into();
             out["bot"] = task.meta.get("bot.name").cloned().into();
-            out["note"] = "Acompanhe com `wait` e `result`, como as outras tarefas desta sessão; ela também aparece no app, \
-                na tela do bot."
-                .into();
+            if matches!(caller, Caller::Terminal(_)) {
+                out["note"] = "Acompanhe com `wait` e `result`, como as outras tarefas desta sessão; ela também aparece no \
+                    app, na tela do bot."
+                    .into();
+            }
             pretty(&out)
         }
         other => unreachable!("{other} não é síncrona"),
@@ -956,20 +965,25 @@ mod tests {
             out.push_str(&tool_section(tool));
         }
         out.push_str(
-            "## Bots (só nas sessões do terminal)\n\n\
-             As sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão \
-             0034); as tarefas não, porque a execução de um bot não herda o teto de autonomia de quem pede.\n\n\
+            "## Bots\n\n\
+             As tarefas que podem delegar e as sessões do terminal (`av mcp`) recebem também as ferramentas dos \
+             [bots](../guias/app/bots.md) (decisão 0034). Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi \
+             as alcança por `av_call`.\n\n\
              - `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot \
-             e vale mesmo com o bot pausado. O projeto precisa ser um que o bot alcança: a casa ou uma ponta dos \
-             vínculos dele.\n\
-             - Recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde \
-             ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação (`ask`), porque a \
-             aprovação só aparece no app.\n\
-             - A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, \
-             `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou. `send`, `merge` \
-             e `discard` conferem de novo o teto dos terminais no projeto da execução.\n\
-             - As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e o custo máximo), junto com as \
-             tarefas que ela delegou.\n\n",
+             e vale mesmo com o bot pausado. Com `project`, ele precisa ser um que o bot alcança: a casa ou uma ponta \
+             dos vínculos dele.\n\
+             - **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (`ask` \
+             conta como `edit`, e a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore \
+             (`AV_MAX_DEPTH`, `AV_MAX_TREE_TASKS` e o custo máximo) e o resultado é entregue a ela como o de `delegate`. \
+             Fora do teto por hora dos bots, que só vale para os eventos.\n\
+             - **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou \
+             no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação \
+             (`ask`), porque a aprovação só aparece no app. A execução guarda a sessão na `meta` `bot.terminal` (o \
+             reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a \
+             alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos \
+             terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e \
+             o custo máximo), junto com as tarefas que ela delegou.\n\n\
+             O texto de `ask_bot` abaixo é o das tarefas; o terminal recebe a mesma ferramenta descrita para a sessão.\n\n",
         );
         for tool in BOT_TOOLS {
             out.push_str(&tool_section(tool));
@@ -1027,8 +1041,7 @@ mod tests {
     fn terminal_descreve_as_ferramentas_sem_falar_de_tarefa_pai() {
         for tool in terminal_tools() {
             let name = tool["name"].as_str().unwrap();
-            // As dos bots só existem no terminal: o texto da tabela já é o dele.
-            assert!(terminal_doc(name).is_some() || BOT_TOOLS.iter().any(|t| t.name == name), "{name} sem texto do terminal");
+            assert!(terminal_doc(name).is_some(), "{name} sem texto do terminal");
             let text = tool.to_string();
             for wrong in ["ubtarefa", "ou a sua", "notify", "work_item", "coordena"] {
                 assert!(!text.contains(wrong), "{name}: {wrong}");

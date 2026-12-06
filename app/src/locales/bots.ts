@@ -17,6 +17,16 @@ export const en = {
   "bots.ask.droppedAttachments_one": "The attachment in Delegate does not go to the bot: only the text does.",
   "bots.ask.droppedAttachments_other": "The {{count}} attachments in Delegate do not go to the bot: only the text does.",
 
+  "bots.mention.files": "Files",
+  "bots.mention.bots": "Bots",
+  "bots.mention.ask": "Ask {{bot}}",
+  "bots.mention.noAttachments": "Attachments do not go to the bot: send the request with text only.",
+  "bots.request.list": "Requests to bots in this conversation",
+  "bots.request.title": "Request to {{bot}}",
+  "bots.request.working": "{{status}}",
+  "bots.request.done": "{{status}}: the result comes back here",
+  "bots.request.open": "Open task",
+
   "bots.action.new": "New bot",
   "bots.action.open": "Open bots",
   "bots.action.runPalette": "Ask a bot…",
@@ -533,6 +543,16 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "bots.ask.droppedAttachments_one": "O anexo do Delegar não vai para o bot: só o texto.",
   "bots.ask.droppedAttachments_many": "Os {{count}} anexos do Delegar não vão para o bot: só o texto.",
   "bots.ask.droppedAttachments_other": "Os {{count}} anexos do Delegar não vão para o bot: só o texto.",
+
+  "bots.mention.files": "Arquivos",
+  "bots.mention.bots": "Bots",
+  "bots.mention.ask": "Pedir ao {{bot}}",
+  "bots.mention.noAttachments": "Anexos não vão ao bot: envie o pedido só com texto.",
+  "bots.request.list": "Pedidos a bots nesta conversa",
+  "bots.request.title": "Pedido ao {{bot}}",
+  "bots.request.working": "{{status}}",
+  "bots.request.done": "{{status}}: o resultado volta para cá",
+  "bots.request.open": "Abrir tarefa",
 
   "bots.action.new": "Novo bot",
   "bots.action.open": "Abrir bots",

@@ -17,12 +17,13 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@ui-sdk/react/menu";
-import { AGENT_LABEL, type AgentKind, type Attachment, type Autonomy, type ModelInfo } from "@/api";
+import { AGENT_LABEL, type AgentKind, type Attachment, type Bot, type Autonomy, type ModelInfo } from "@/api";
 import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
 import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useModels, usePrefetchModels } from "@/lib/daemon";
 import { insertReference, typedMention } from "@/lib/file-match";
+import { insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
@@ -508,12 +509,28 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
  * no texto. Sem projeto (pasta fora dos cadastrados), o botão fica desligado. `field` é o `ref` do campo
  * (junto com o de quem usa o campo, se houver); `detect` vai no `onValueChange`, antes de trocar o texto.
  */
-export function useFileMention(projectId: string | undefined, text: string, setText: (text: string) => void, outer?: Ref<HTMLTextAreaElement>) {
+export function useFileMention(
+  projectId: string | undefined,
+  text: string,
+  setText: (text: string) => void,
+  outer?: Ref<HTMLTextAreaElement>,
+  /** Os bots que o `@` também lista (a conversa, issue #57): escolher um põe `@<bot>` no começo da mensagem. */
+  bots?: Bot[],
+) {
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [open, setOpen] = useState(false);
   // Posição do `@` digitado; `null` quando o seletor abriu pelo botão (insere no cursor).
   const [mention, setMention] = useState<number | null>(null);
   const caret = useRef(0);
+  const apply = (result: { text: string; caret: number }) => {
+    setText(result.text);
+    setMention(null);
+    setOpen(false);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(result.caret, result.caret);
+    });
+  };
   return {
     ref: (el: HTMLTextAreaElement | null) => {
       field.current = el;
@@ -521,7 +538,7 @@ export function useFileMention(projectId: string | undefined, text: string, setT
       else if (outer) (outer as { current: HTMLTextAreaElement | null }).current = el;
     },
     detect: (value: string) => {
-      const at = projectId ? typedMention(text, value) : null;
+      const at = projectId || bots?.length ? typedMention(text, value) : null;
       if (at != null) {
         setMention(at);
         setOpen(true);
@@ -541,16 +558,9 @@ export function useFileMention(projectId: string | undefined, text: string, setT
           setOpen(next);
           if (!next) setMention(null);
         }}
-        onPick={(path) => {
-          const result = insertReference(text, path, mention != null ? { mention } : { caret: caret.current });
-          setText(result.text);
-          setMention(null);
-          setOpen(false);
-          requestAnimationFrame(() => {
-            field.current?.focus();
-            field.current?.setSelectionRange(result.caret, result.caret);
-          });
-        }}
+        onPick={(path) => apply(insertReference(text, path, mention != null ? { mention } : { caret: caret.current }))}
+        bots={bots}
+        onPickBot={bots ? (bot) => apply(insertBotMention(text, bot, bots, mention)) : undefined}
       />
     ),
   };

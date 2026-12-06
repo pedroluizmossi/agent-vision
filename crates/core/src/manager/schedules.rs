@@ -407,6 +407,7 @@ impl Manager {
                     schedule_id: Some(schedule.id),
                     client_ref,
                     pull: None,
+                    parent_id: None,
                 },
             ),
             ScheduleTarget::Task { project_id, preset_id, prompt } => {
