@@ -268,10 +268,11 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
       ? t(`bots.summary.when.${trigger.event}`, { projects: sources || t("bots.summary.noSources") })
       : t(`bots.summary.when.${trigger.event}`, { projects: reach || t("bots.summary.noReach") });
     if (trigger.action === "docs_review") {
-      sentences.push(t(proposes ? "bots.summary.docsReviewPropose" : "bots.summary.docsReview", {
+      // Sem vínculos não há destinos (nem o que propor): a frase cita "os projetos vinculados".
+      sentences.push(t(!targets ? "bots.summary.docsReviewNoTargets" : proposes ? "bots.summary.docsReviewPropose" : "bots.summary.docsReview", {
         when,
         name,
-        targets: targets || t("bots.summary.noTargets"),
+        targets,
       }));
     } else if (trigger.prompt.trim()) {
       sentences.push(t("bots.summary.runPrompt", { when, name, prompt: trigger.prompt.trim() }));

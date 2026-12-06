@@ -217,7 +217,7 @@ test("agendamentos: o resumo no alto, os grupos Bots e Tarefas e o histórico re
 test("todo modelo do seletor mostra título e texto, nunca a chave do texto", async () => {
   setupDaemon({ bots: [], list: [] });
   renderApp("/bots");
-  const section = within(await screen.findByRole("region", { name: "Comece por um modelo" }));
+  const section = within(await screen.findByRole("region", { name: "Ponto de partida" }));
   const buttons = section.getAllByRole("button");
   expect(buttons).toHaveLength(BOT_TEMPLATES.length);
   for (const button of buttons) {
@@ -234,4 +234,59 @@ test("agendamento de tarefa com preset apagado avisa que o preset sumiu e que ro
   const row = within(await screen.findByRole("listitem", { name: "Com preset" }));
   const warning = await row.findByText("preset removido: usa o agent padrão");
   expect(warning.className).toContain("text-cancelled");
+});
+
+test("cartão com os gatilhos todos desligados diz isso, e um resumo sem `recent` (daemon antigo) não quebra a lista", async () => {
+  const off: Bot = { ...bot, id: "b3", name: "Parado", triggers: [{ id: "t9", event: "pull_opened", enabled: false, action: "run", prompt: "" }] };
+  setupDaemon({ bots: [off], list: [] });
+  vi.spyOn(api, "botSummaries").mockResolvedValue([
+    { bot: off, running: 0, pending: 0, last_run: null, next_schedule: null } as unknown as BotSummary,
+  ]);
+  renderApp("/bots");
+  const card = within(await screen.findByRole("listitem", { name: "Parado" }));
+  expect(card.getByText("Gatilhos desligados")).toBeTruthy();
+  expect(card.queryByText("Só quando você pede")).toBeNull();
+  expect(card.queryByRole("list", { name: "Últimas execuções de Parado" })).toBeNull();
+});
+
+test("visão geral com gatilho desligado: Editar gatilhos abre o assistente em Gatilhos, com Ligado e Desligado escritos", async () => {
+  setupDaemon();
+  vi.spyOn(api, "bot").mockResolvedValue(bot);
+  vi.spyOn(api, "botRequests").mockResolvedValue([]);
+  vi.spyOn(api, "botEvents").mockResolvedValue([]);
+  renderApp("/bots/b1");
+  fireEvent.click(await screen.findByRole("button", { name: "Editar gatilhos" }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Editar Revisor" }));
+  expect(wizard.getByRole("button", { current: "step" }).textContent).toMatch(/Gatilhos/);
+  expect(within(wizard.getByRole("listitem", { name: "Gatilho 1" })).getByText("Ligado")).toBeTruthy();
+  expect(within(wizard.getByRole("listitem", { name: "Gatilho 2" })).getByText("Desligado")).toBeTruthy();
+});
+
+test("fechar o assistente vazio fecha direto; com algo preenchido, pergunta antes de descartar", async () => {
+  setupDaemon();
+  renderApp("/bots");
+  await screen.findByRole("listitem", { name: "Revisor" });
+  const openWizard = async () => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Novo bot" })[0]!);
+    return within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  };
+
+  let wizard = await openWizard();
+  fireEvent.click(wizard.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo bot" })).toBeNull());
+  expect(screen.queryByRole("alertdialog", { name: "Descartar o bot?" })).toBeNull();
+
+  wizard = await openWizard();
+  fireEvent.click(wizard.getByRole("button", { name: /^Revisor de PR/ }));
+  await wizard.findByRole("textbox", { name: "Nome" });
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  let confirm = within(await screen.findByRole("alertdialog", { name: "Descartar o bot?" }));
+  fireEvent.click(confirm.getByRole("button", { name: "Continuar editando" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Descartar o bot?" })).toBeNull());
+  expect(screen.getByRole("dialog", { name: "Novo bot" })).toBeTruthy();
+
+  fireEvent.click(wizard.getByRole("button", { name: "Cancelar" }));
+  confirm = within(await screen.findByRole("alertdialog", { name: "Descartar o bot?" }));
+  fireEvent.click(confirm.getByRole("button", { name: "Descartar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo bot" })).toBeNull());
 });

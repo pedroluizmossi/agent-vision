@@ -48,7 +48,7 @@ export function ProjectBots({ project }: { project: Pick<Project, "id" | "name">
       {mine.length === 0 && timed.length === 0 ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-muted-fg text-sm">{t("botFollow.project.empty")}</p>
-          <Button className={SMALL} onClick={() => runCommand("bot-wizard")}>
+          <Button className={SMALL} onClick={() => runCommand("bot-wizard", { projectId: project.id })}>
             <PlusIcon aria-hidden className="size-3.5" /> {t("bots.action.new")}
           </Button>
         </div>

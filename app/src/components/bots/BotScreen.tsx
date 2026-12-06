@@ -99,7 +99,9 @@ export function BotScreen({ botId, tab, requestId, onNavigate }: {
           <TabsTab value="history">{t("bots.tab.history")}</TabsTab>
         </TabsList>
         <TabsPanel value="overview" className="min-h-0 flex-1"><Overview bot={bot.data} /></TabsPanel>
-        <TabsPanel value="runs" className="min-h-0 flex-1"><Runs botId={botId} /></TabsPanel>
+        <TabsPanel value="runs" className="min-h-0 flex-1">
+          <Runs botId={botId} onRequests={docs ? () => onNavigate({ tab: "requests" }) : undefined} />
+        </TabsPanel>
         {docs && (
           <TabsPanel value="requests" className="min-h-0 flex-1">
             <RequestsTab botId={botId} requestId={requestId} onOpen={(id) => onNavigate({ tab: "requests", request: id })} />
@@ -266,6 +268,11 @@ function Overview({ bot }: { bot: Bot }) {
             </li>
           ))}
         </ul>
+        {(triggers.some((tr) => !tr.enabled) || schedules.some((s) => !s.enabled)) && (
+          <Button className="mt-2 w-fit text-xs" onClick={() => runCommand("bot-wizard", { botId: bot.id, step: "triggers" })}>
+            <PencilIcon aria-hidden className="size-3.5" /> <span>{t("bots.overview.editTriggers")}</span>
+          </Button>
+        )}
         {bot.home_project && (
           <p className="text-muted-fg mt-2 text-xs">{t("bots.overview.home", { project: projectName(projects, bot.home_project) })}</p>
         )}
@@ -286,12 +293,21 @@ function Block({ title, action, children }: { title: string; action?: ReactNode;
   );
 }
 
-function Runs({ botId }: { botId: string }) {
+/** `onRequests`: o bot revisa documentação, e as análises de PR ficam em Pedidos de PR, não aqui. */
+function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void }) {
   const { t } = useTranslation();
   const runs = useBotRuns(botId);
   const list = runs.data ?? [];
   if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>;
+  if (list.length === 0 && onRequests) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-muted-fg text-sm">{t("bots.runs.docsEmpty")}</p>
+        <Button onClick={onRequests}>{t("bots.runs.openRequests")}</Button>
+      </div>
+    );
+  }
   if (list.length === 0) return <p className="text-muted-fg text-sm">{t("bots.runs.empty")}</p>;
   return (
     <ul aria-label={t("bots.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">

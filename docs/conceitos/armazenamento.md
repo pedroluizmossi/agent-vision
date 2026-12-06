@@ -72,6 +72,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `schedules` | `id`, `data` | Os [agendamentos](../guias/app/agendamentos.md) (`Schedule` em JSON): recorrência, alvo (bot ou tarefa) e o resultado da última vez (`next_run`, `last_run`, `last_task`, `last_error`). Quem dispara relê e grava na mesma transação, para não apagar a edição do usuário feita no meio. Apagar o agendamento não apaga as tarefas que ele abriu (elas guardam `meta` `schedule.id`). |
 | `bots`, `links` | `id`, `data` | Os [bots](../guias/app/bots.md) e os vínculos entre projetos, cadastro próprio que vários bots usam. O bot guarda só `link_ids`; os vínculos vêm resolvidos na leitura. Na abertura, o bot antigo com os vínculos dentro ganha cada um na tabela `links` com o mesmo id, e o bot `docs` sem gatilhos ganha `pull_opened` e `pull_updated` com `docs_review`, desligados. Pedidos, análises, lacunas e histórico do bot de documentação ficam em `bot_requests`, `bot_analyses`, `bot_gaps` e `bot_events`. |
 | `bot_seen` | `bot_id`, `trigger_id`, `home`, `number`, `head_sha`, `state`, `at` | Os PRs que cada gatilho de PR já viu, para não disparar de novo depois de reiniciar; a linha de `number` 0 marca a primeira volta (que só registra). Desligar o gatilho ou pausar o bot apaga as linhas dele ao salvar, e o repositório que sai dos vínculos é apagado na volta seguinte da vigia. |
+| `bot_item_seen` | `bot_id`, `trigger_id`, `board`, `item`, `at` | Os work items que cada gatilho de item novo já viu em cada board; a primeira leitura só registra, e só dispara o item criado depois dela que o gatilho nunca viu. Esquecido como o `bot_seen` (gatilho desligado, bot pausado ou apagado). |
 
 Índices de `tasks`:
 
@@ -84,8 +85,9 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
 | `tasks_source` | `$.source.id` | tarefas de uma issue ou work item |
 | `tasks_client_ref` | `$.client_ref`, **único**, só onde existe | envio idempotente: um `client_ref` só aparece numa tarefa |
+| `tasks_bot` | `$.meta."bot.id"` e `created_at`, só onde existe | execuções de um bot (lista, resumo e teto por hora) |
 
-`meta` (o mapa de metadados de quem automatiza) não tem índice: o filtro por pares `chave = valor` usa
+Fora `bot.id`, `meta` (o mapa de metadados de quem automatiza) não tem índice: o filtro por pares `chave = valor` usa
 `json_extract(data, '$.meta."<chave>"')`, com a chave conferida antes (só `[a-z0-9._-]`, com namespace) e o
 valor como parâmetro. As regras dos dois campos estão no [Ciclo da tarefa](ciclo-da-tarefa.md#campos-do-usuário).
 

@@ -239,17 +239,18 @@ test("a aba Execuções mostra a origem, o estado e o custo de cada tarefa do bo
   expect(screen.queryByRole("tab", { name: "Pedidos de PR" })).toBeNull();
 });
 
-test("vínculos: as permissões em frases e o erro de vínculo em uso traduzido", async () => {
+test("vínculos: as permissões em frases e o apagar desligado num vínculo em uso", async () => {
   setupDaemon();
-  vi.spyOn(api, "deleteLink").mockRejectedValue(new ApiError("vínculo em uso por: Revisor", 409, "link_in_use"));
+  const remove = vi.spyOn(api, "deleteLink").mockRejectedValue(new ApiError("vínculo em uso por: Revisor", 409, "link_in_use"));
   renderApp("/links");
   const card = within(await screen.findByRole("listitem", { name: "api → docs" }));
   expect(card.getByText("Propõe edições em docs; você decide quando começar.")).toBeTruthy();
   expect(card.getByRole("link", { name: "Revisor" })).toBeTruthy();
   fireEvent.click(card.getByRole("button", { name: "Apagar api → docs" }));
   const confirm = within(await screen.findByRole("alertdialog", { name: "Apagar api → docs?" }));
-  fireEvent.click(confirm.getByRole("button", { name: "Apagar vínculo" }));
-  expect(await confirm.findByText("Este vínculo é usado por Revisor. Tire-o do bot antes.")).toBeTruthy();
+  expect(confirm.getByRole("button", { name: "Apagar vínculo" })).toHaveProperty("disabled", true);
+  expect(confirm.getByText("Usado por: Revisor; tire dos bots antes.")).toBeTruthy();
+  expect(remove).not.toHaveBeenCalled();
 });
 
 test("novo vínculo: o editor explica o que o bot poderá fazer e salva", async () => {

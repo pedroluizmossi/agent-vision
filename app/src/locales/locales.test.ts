@@ -47,3 +47,13 @@ test("todo modelo de bot tem título e texto em inglês e em português", () => 
   );
   expect(missing).toEqual([]);
 });
+
+// A missão do modelo vai para o campo Missão do assistente: vazia, o i18next devolveria a chave crua.
+test("todo modelo de bot (menos o em branco) tem missão em inglês e em português", () => {
+  const missing = BOT_TEMPLATES.filter((id) => id !== "blank").flatMap((id) =>
+    (["en", "pt"] as const)
+      .filter((language) => !(bots[language] as Record<string, string>)[`bots.template.${id}.instructions`]?.trim())
+      .map((language) => `${language}: ${id}`),
+  );
+  expect(missing).toEqual([]);
+});

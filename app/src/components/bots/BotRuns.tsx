@@ -35,12 +35,13 @@ export function RunRow({ task, showSource = true }: { task: Task; showSource?: b
  * As últimas execuções do bot como bolinhas na cor do estado, da mais antiga à mais nova; cada uma leva à tarefa
  * e diz, no nome e na dica, o título, o estado e quando. Vêm do resumo dos bots (`BotSummary.recent`).
  */
-export function RecentRuns({ runs, botName }: { runs: readonly RecentRun[]; botName: string }) {
+export function RecentRuns({ runs, botName }: { runs: readonly RecentRun[] | undefined; botName: string }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
   const mode = useCostDisplay();
   const [tooltip] = useState(() => createTooltipController<RecentRun>());
-  const list = [...runs].reverse();
+  // Daemon antigo não manda `recent`.
+  const list = [...(runs ?? [])].reverse();
   const describe = (run: RecentRun) =>
     t("bots.card.runLabel", { title: run.title, status: t(`task.status.${run.status}`), when: relative(run.created_at, now) });
   if (list.length === 0) return null;

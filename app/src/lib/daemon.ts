@@ -1612,7 +1612,7 @@ export function useBotSummaries(enabled = true) {
     queryFn: () => api.botSummaries(),
     enabled,
     retry: false,
-    refetchInterval: (query) => (query.state.data?.some((summary) => summary.running > 0) ? RUNS_LIVE_MS : BOT_POLL_MS),
+    refetchInterval: (query) => (query.state.data?.some((summary) => (summary.running ?? 0) > 0) ? RUNS_LIVE_MS : BOT_POLL_MS),
   });
 }
 

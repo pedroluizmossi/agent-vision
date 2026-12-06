@@ -12,14 +12,14 @@ Um bot tem quatro partes:
 | --- | --- |
 | **Identidade** | nome, descrição e avatar (arte do app, ícone com cor ou imagem sua) |
 | **Agent e missão** | o preset que roda (agent, modelo, esforço) e as instruções que valem em toda execução |
-| **Alcance** | o projeto da casa, onde as execuções rodam, e os [vínculos](#vínculos) com outros projetos |
+| **Alcance** | o projeto onde as execuções rodam e os [vínculos](#vínculos) com outros projetos |
 | **Gatilhos** | o pedido direto, os [eventos](#eventos) (PR, tarefa que falhou, item novo) e os [agendamentos](agendamentos.md) |
 
 ## Criar um bot
 
 Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
 
-1. **Modelo**: escolha um ponto de partida.
+1. **Ponto de partida**: escolha um modelo.
    - **Revisor de documentação**: PRs abertos ou com commit novo disparam a
      [revisão de documentação](bot-de-documentacao.md).
    - **Revisor de PR**: cada PR aberto vira uma tarefa de revisão.
@@ -28,7 +28,7 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
 2. **Identidade**: nome (único), descrição e avatar.
-3. **Agent e missão**: o preset do bot (sem preset, o agent padrão do app), a missão e o projeto da casa. A
+3. **Agent e missão**: o preset do bot (sem preset, o agent padrão do app), a missão e o projeto onde o bot roda. A
    missão vai para toda execução, depois das instruções do preset e do projeto.
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
 5. **Gatilhos**: ligue os [eventos](#eventos) e escolha a ação de cada um. **Rodar** abre uma tarefa com o pedido

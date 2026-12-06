@@ -119,6 +119,7 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
           </Button>
         )}
         <span className="ml-auto flex items-center gap-1" role="group" aria-label={t("docbot.gap.feedback")}>
+          <span aria-hidden className="text-muted-fg me-1 text-xs">{t("docbot.gap.feedback")}</span>
           <FeedbackButton
             label={t("docbot.gap.useful")}
             pressed={gap.feedback === true}

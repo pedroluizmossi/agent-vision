@@ -16,7 +16,7 @@ export type TriggerChip =
  */
 export function triggerChips(t: TFunction, bot: Pick<Bot, "id" | "triggers">, schedules: readonly Schedule[]): TriggerChip[] {
   const pulls = EVENTS.flatMap((event): TriggerChip[] => {
-    const on = bot.triggers.filter((trigger) => trigger.enabled && trigger.event === event);
+    const on = (bot.triggers ?? []).filter((trigger) => trigger.enabled && trigger.event === event);
     if (on.length === 0) return [];
     const actions = [...new Set(on.map((trigger) => t(`bots.trigger.actionName.${trigger.action}`)))];
     return [{ key: event, kind: event, text: t(`bots.source.${event}`), hint: `${t(`bots.trigger.event.${event}`)}: ${actions.join(", ")}` }];

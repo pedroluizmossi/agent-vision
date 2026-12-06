@@ -11,6 +11,7 @@ import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
 import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
 import { useBotSummaries, useSchedules } from "@/lib/daemon";
+import { targetsBot } from "@/lib/schedules";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 
@@ -66,8 +67,14 @@ export function BotsScreen() {
 function BotCard({ summary, schedules }: { summary: BotSummary; schedules: readonly Schedule[] }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
-  const { bot, running, pending, last_run, next_schedule, recent } = summary;
+  // Campos novos do resumo podem faltar num daemon mais antigo.
+  const { bot, last_run = null, next_schedule = null } = summary;
+  const running = summary.running ?? 0;
+  const pending = summary.pending ?? 0;
+  const recent = summary.recent ?? [];
   const chips = triggerChips(t, bot, schedules);
+  // Nenhum ligado, mas há gatilhos ou agendamentos desligados: dizer isso, não "só quando você pede".
+  const allOff = (bot.triggers ?? []).length > 0 || schedules.some((s) => targetsBot(s, bot.id));
   return (
     <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
       <div className="flex items-start gap-4">
@@ -83,7 +90,7 @@ function BotCard({ summary, schedules }: { summary: BotSummary; schedules: reado
       <ul aria-label={t("bots.card.triggers", { name: bot.name })} className="flex flex-wrap gap-1.5">
         {chips.length === 0 ? (
           <li className="text-muted-fg inline-flex items-center gap-1.5 text-xs">
-            <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t("bots.card.onlyAsk")}
+            <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t(allOff ? "bots.card.triggersOff" : "bots.card.onlyAsk")}
           </li>
         ) : chips.map((chip) => {
           const Icon = CHIP_ICON[chip.kind];

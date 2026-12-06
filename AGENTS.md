@@ -94,7 +94,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, por
   `submit`, com `meta` `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. Vínculos são
   cadastro próprio (tabela `links`), o bot guarda só os ids, e vínculo em uso não se apaga (`link_in_use`).
-  Eventos de PR nunca disparam pelo passado: a primeira volta só registra o que já estava aberto.
+  Nenhum evento dispara pelo passado (PR já aberto, item antigo: a primeira volta só registra), execução de bot
+  nunca dispara `task_failed`, e há teto por hora por bot (`AV_BOT_RUNS_PER_HOUR`). Meta `bot.*`/`schedule.*` e
+  `client_ref` `bot:`/`schedule:` são só do daemon.
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
   O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
   `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.

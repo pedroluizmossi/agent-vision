@@ -2,6 +2,7 @@ import { Suspense, lazy, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type Bot, type Schedule } from "@/api";
 import type { BotTemplateId } from "@/lib/bots";
+import type { WizardStep } from "@/components/bots/BotWizard";
 import { BOT_TEMPLATES } from "@/lib/bots";
 import { useCommand } from "@/lib/commands";
 import { keys } from "@/lib/daemon";
@@ -12,7 +13,7 @@ const BotWizard = lazy(() => import("@/components/bots/BotWizard").then((m) => (
 const AskBotDialog = lazy(() => import("@/components/bots/AskBotDialog").then((m) => ({ default: m.AskBotDialog })));
 const ScheduleDialog = lazy(() => import("@/components/bots/ScheduleDialog").then((m) => ({ default: m.ScheduleDialog })));
 
-type Wizard = { n: number; bot: Bot | null; template?: BotTemplateId };
+type Wizard = { n: number; bot: Bot | null; template?: BotTemplateId; projectId?: string; step?: WizardStep };
 type Ask = { n: number; botId?: string; prompt?: string; projectId?: string; droppedAttachments?: number; onSent?: () => void };
 type ScheduleEdit = { n: number; editing: Schedule | null; botId?: string; projectId?: string };
 
@@ -30,7 +31,7 @@ const callback = (payload: unknown, key: string) => {
 };
 
 /**
- * Escuta os comandos `bot-wizard` (`{ template?, botId? }`), `bot-run` (`{ botId?, prompt?, projectId? }`) e
+ * Escuta os comandos `bot-wizard` (`{ template?, botId?, projectId?, step? }`), `bot-run` (`{ botId?, prompt?, projectId? }`) e
  * `schedule-edit` (`{ scheduleId?, botId?, projectId? }`) e abre o diálogo pedido. Cada abertura monta o diálogo de novo (`key`), com o
  * estado limpo.
  */
@@ -49,12 +50,13 @@ export function BotDialogs() {
   useCommand("bot-wizard", (payload) => {
     const botId = field(payload, "botId");
     const template = BOT_TEMPLATES.find((id) => id === field(payload, "template"));
+    const step = field(payload, "step") === "triggers" ? "triggers" : undefined;
     const n = next();
     if (!botId) {
-      setWizard({ n, bot: null, template });
+      setWizard({ n, bot: null, template, projectId: field(payload, "projectId") });
       return;
     }
-    void fetchBot(botId).then((bot) => setWizard({ n, bot }), () => undefined);
+    void fetchBot(botId).then((bot) => setWizard({ n, bot, step }), () => undefined);
   });
   useCommand("bot-run", (payload) =>
     setAsk({
@@ -82,7 +84,10 @@ export function BotDialogs() {
 
   return (
     <Suspense fallback={null}>
-      {wizard && <BotWizard key={wizard.n} open bot={wizard.bot} template={wizard.template} onClose={() => setWizard(null)} />}
+      {wizard && (
+        <BotWizard key={wizard.n} open bot={wizard.bot} template={wizard.template} projectId={wizard.projectId} initialStep={wizard.step}
+          onClose={() => setWizard(null)} />
+      )}
       {ask && <AskBotDialog key={ask.n} open botId={ask.botId} prompt={ask.prompt} projectId={ask.projectId}
         droppedAttachments={ask.droppedAttachments} onSent={ask.onSent} onClose={() => setAsk(null)} />}
       {schedule && (

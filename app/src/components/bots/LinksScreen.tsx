@@ -106,6 +106,7 @@ function DeleteLink({ link, title, bots }: { link: BotLink; title: string; bots:
   const remove = useDeleteLink();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const usedBy = bots.length > 0 ? t("links.delete.usedBy", { bots: bots.map((b) => b.name).join(", ") }) : undefined;
   const confirm = async () => {
     setError(null);
     try {
@@ -126,12 +127,13 @@ function DeleteLink({ link, title, bots }: { link: BotLink; title: string; bots:
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{t("links.delete.title", { name: title })}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
-          {bots.length > 0 ? t("links.delete.inUseHint", { bots: bots.map((b) => b.name).join(", "), count: bots.length }) : t("links.delete.hint")}
+          {usedBy ?? t("links.delete.hint")}
         </AlertDialogDescription>
         {error && <p role="alert" className="text-failed text-sm">{error}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          <Button onClick={() => void confirm()} disabled={remove.isPending} className="text-failed" data-agent-confirm={t("links.delete.title", { name: title })}>
+          {/* Em uso, o agent-vision recusa: o botão fica desligado e a dica diz de quais bots tirar. */}
+          <Button onClick={() => void confirm()} disabled={remove.isPending || !!usedBy} title={usedBy} className="text-failed" data-agent-confirm={t("links.delete.title", { name: title })}>
             {t("links.delete.confirm")}
           </Button>
         </div>

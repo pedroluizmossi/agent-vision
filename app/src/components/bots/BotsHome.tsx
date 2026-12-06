@@ -35,7 +35,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
   const bots = (summaries.data ?? []).map((summary) => summary.bot);
   const byId = new Map(bots.map((bot) => [bot.id, bot]));
   // O resumo conta todas as execuções rodando; o cache das tarefas pode ter só as mais recentes.
-  const running = (summaries.data ?? []).reduce((sum, summary) => sum + summary.running, 0);
+  const running = (summaries.data ?? []).reduce((sum, summary) => sum + (summary.running ?? 0), 0);
   const upcoming = upcomingSchedules(schedules.data ?? []);
   const runs = botRuns(tasks);
   // Só com os dois: com um só, "nenhum bot" ou "bot removido" seriam palpite.

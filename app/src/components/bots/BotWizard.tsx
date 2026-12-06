@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -50,6 +50,7 @@ import { useQueryClient } from "@tanstack/react-query";
 const NONE = "none";
 
 type Step = "template" | "identity" | "agent" | "links" | "triggers" | "review";
+export type WizardStep = Step;
 const NEW_STEPS: readonly Step[] = ["template", "identity", "agent", "links", "triggers", "review"];
 const EDIT_STEPS: readonly Step[] = ["identity", "agent", "links", "triggers", "review"];
 
@@ -58,12 +59,16 @@ const EDIT_STEPS: readonly Step[] = ["identity", "agent", "links", "triggers", "
  * agendamentos de um bot novo ficam em rascunho e são criados depois que o bot é salvo; os de um bot que já existe
  * são gravados na hora, pelo editor de agendamento.
  */
-export function BotWizard({ open, bot, template, onClose }: {
+export function BotWizard({ open, bot, template, projectId, initialStep, onClose }: {
   open: boolean;
   /** O bot em edição; sem ele, é um bot novo. */
   bot: Bot | null;
   /** O modelo já escolhido (do estado vazio da lista): o assistente começa na identidade. */
   template?: BotTemplateId;
+  /** Bot novo aberto a partir de um projeto: ele já vem como o projeto onde o bot roda. */
+  projectId?: string;
+  /** O passo em que a edição de um bot abre (o "Editar gatilhos" da visão geral). */
+  initialStep?: Step;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -77,9 +82,17 @@ export function BotWizard({ open, bot, template, onClose }: {
   const schedules = useSchedules(open);
   const steps = bot ? EDIT_STEPS : NEW_STEPS;
   const [chosen, setChosen] = useState<BotTemplateId | undefined>(template);
-  const [draft, setDraft] = useState<BotInput>(() => (bot ? botInputOf(bot) : templateDraft(t, template ?? "blank").input));
-  const [drafts, setDrafts] = useState<ScheduleDraft[]>(() => (bot ? [] : templateDraft(t, template ?? "blank").schedules));
-  const [step, setStep] = useState<Step>(bot ? "identity" : template ? "identity" : "template");
+  // Bot novo: o projeto de onde ele foi aberto, ou o único cadastrado, já vem marcado.
+  const defaultHome = (list: readonly { id: string }[] | undefined) => projectId ?? (list?.length === 1 ? list[0]!.id : undefined);
+  const [initial] = useState(() => {
+    const fresh = templateDraft(t, template ?? "blank");
+    return bot
+      ? { draft: botInputOf(bot), drafts: [] as ScheduleDraft[] }
+      : { draft: { ...fresh.input, home_project: defaultHome(projects.data) }, drafts: fresh.schedules };
+  });
+  const [draft, setDraft] = useState<BotInput>(initial.draft);
+  const [drafts, setDrafts] = useState<ScheduleDraft[]>(initial.drafts);
+  const [step, setStep] = useState<Step>(bot ? initialStep ?? "identity" : template ? "identity" : "template");
   const [visited, setVisited] = useState<Set<Step>>(() => new Set(bot ? EDIT_STEPS : template ? ["template", "identity"] : ["template"]));
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +101,19 @@ export function BotWizard({ open, bot, template, onClose }: {
   // Do salvar do bot até o último agendamento criado (o `isPending` do bot acaba antes).
   const [busy, setBusy] = useState(false);
   const [switching, setSwitching] = useState<BotTemplateId | null>(null);
-
+  const [discarding, setDiscarding] = useState(false);
+  // A lista de projetos chegou depois de abrir: marca o único projeto uma vez, sem passar por cima de uma escolha.
+  const homeDefaulted = useRef(!!bot || initial.draft.home_project !== undefined);
+  useEffect(() => {
+    if (homeDefaulted.current || !projects.data) return;
+    homeDefaulted.current = true;
+    const home = defaultHome(projects.data);
+    if (home) setDraft((d) => (d.home_project === undefined ? { ...d, home_project: home } : d));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects.data]);
+  // Algo preenchido (ou um modelo escolhido aqui): fechar pergunta antes de descartar.
+  const comparable = (input: BotInput) => JSON.stringify({ ...input, home_project: input.home_project === defaultHome(projects.data) ? undefined : input.home_project });
+  const dirty = chosen !== template || comparable(draft) !== comparable(initial.draft) || JSON.stringify(drafts) !== JSON.stringify(initial.drafts);
   const current = savedBot ?? bot;
   const known = { presets: presets.data, projects: projects.data };
   const others = (bots.data ?? []).filter((b) => b.id !== current?.id).map((b) => b.name);
@@ -116,6 +141,7 @@ export function BotWizard({ open, bot, template, onClose }: {
       instructions: kept("instructions", d.instructions),
       avatar: d.avatar,
       link_ids: d.link_ids,
+      home_project: d.home_project,
     }));
     setDrafts(fresh.schedules);
     go("identity");
@@ -188,7 +214,15 @@ export function BotWizard({ open, bot, template, onClose }: {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o, details) => {
+      if (o) return;
+      if (dirty && !busy) {
+        details.cancel();
+        setDiscarding(true);
+        return;
+      }
+      onClose();
+    }}>
       <DialogBackdrop />
       <DialogContent className="modal-lg h-[min(48rem,calc(100dvh-2rem))] gap-4">
         <div className="flex items-start gap-3">
@@ -248,6 +282,8 @@ export function BotWizard({ open, bot, template, onClose }: {
           {step === "review" && (
             <ReviewStep
               draft={draft}
+              noProject={!draft.home_project && chosenLinks.length === 0}
+              onAgent={() => go("agent")}
               onChange={set}
               sentences={botSentences(t, draft, {
                 projects: projects.data,
@@ -281,6 +317,23 @@ export function BotWizard({ open, bot, template, onClose }: {
           </span>
         </div>
       </DialogContent>
+
+      <AlertDialog open={discarding} onOpenChange={(o) => !o && setDiscarding(false)}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle className="text-lg font-semibold">{t("bots.wizard.discardTitle")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.wizard.discardHint")}</AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogClose>{t("bots.wizard.keepEditing")}</AlertDialogClose>
+            <Button className="text-failed" onClick={() => {
+              setDiscarding(false);
+              onClose();
+            }}>
+              {t("bots.wizard.discardConfirm")}
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={switching !== null} onOpenChange={(o) => !o && setSwitching(null)}>
         <AlertDialogBackdrop />
@@ -546,6 +599,7 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
           </Button>
         </div>
         {saved.length + drafts.length === 0 && <p className="text-muted-fg text-sm">{t("bots.trigger.schedules.none")}</p>}
+        {saved.length + drafts.length > 0 && !hasLinks && !draft.home_project && <p className="text-cancelled text-sm">{t("bots.wizard.noProject")}</p>}
         <ul className="flex flex-col gap-1">
           {saved.map((s) => (
             <li key={s.id} className="border-line flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
@@ -609,6 +663,9 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
         <Switch aria-label={t("bots.trigger.enable", { n })} checked={trigger.enabled} onCheckedChange={(enabled) => onChange({ enabled })}>
           <SwitchThumb />
         </Switch>
+        <span aria-hidden className={cx("w-16 text-xs", trigger.enabled ? "text-fg" : "text-muted-fg")}>
+          {t(trigger.enabled ? "bots.trigger.state.on" : "bots.trigger.state.off")}
+        </span>
         <span className="flex-1 text-sm font-medium">{label}</span>
         <Button aria-label={t("bots.trigger.remove", { n })} title={t("bots.trigger.remove", { n })} onClick={onRemove}>
           <Trash2Icon aria-hidden className="size-4" />
@@ -656,14 +713,23 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
   );
 }
 
-function ReviewStep({ draft, sentences, onChange }: {
+function ReviewStep({ draft, sentences, noProject, onAgent, onChange }: {
   draft: BotInput;
   sentences: string[];
+  /** Sem projeto onde rodar nem vínculo: agendamentos e gatilhos não têm onde abrir a tarefa. */
+  noProject: boolean;
+  onAgent: () => void;
   onChange: (patch: Partial<BotInput>) => void;
 }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-4">
+      {noProject && (
+        <div role="alert" className="border-cancelled/40 bg-cancelled/5 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+          <p className="text-cancelled text-sm">{t("bots.wizard.noProject")}</p>
+          <Button onClick={onAgent}>{t("bots.wizard.goAgent")}</Button>
+        </div>
+      )}
       <section aria-labelledby="bot-review" className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
           <EntityAvatar avatar={draft.avatar} name={draft.name || "?"} size="xl" />
