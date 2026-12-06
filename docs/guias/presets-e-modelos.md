@@ -36,15 +36,18 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
   descrição, as instruções, a autonomia, a worktree, o teto de custo e o acesso ao code-index, **inclusive se
   você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acesso ao ai-memory e
   os presets que você acrescentou em **Pode delegar para**. Os comandos liberados do padrão só entram num preset
-  que não libera nenhum. Para uma versão só sua, duplique. Um padrão
+  que não libera nenhum, e o ai-memory do padrão só liga, nunca desliga. Para uma versão só sua, duplique. Um padrão
   apagado não volta.
 - **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
   outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
 - **Teto de custo**: os padrões vêm sem teto (desde a versão 2 das definições, que também tira o teto dos que
   já existiam). O gasto fica limitado pelos tetos gerais de [Custos e limites](../conceitos/custos-e-limites.md)
   e pelo teto que você puser no preset.
-- **Comandos**: o Implementador libera **Qualquer comando**, para rodar os testes e o build do projeto na worktree
-  dele; os outros não liberam nenhum.
+- **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com **Pode editar**, **Qualquer
+  comando**, **Consulta o code-index** e **Consulta o ai-memory** (versão 3 das definições, aplicada também aos que
+  já existiam). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as ferramentas deles. O Revisor e o
+  Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
+  alterem arquivos. O Assistente code-index, que é a ajuda do app, continua só leitura.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
   renomear não quebra o texto. Num bundle a referência vai pelo nome e volta a ser id ao importar.
 - **Revisão**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho (ver

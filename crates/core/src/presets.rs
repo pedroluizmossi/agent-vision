@@ -8,8 +8,11 @@
 //!   com o code-index configurado (`Manager::ensure_code_index_assistant`).
 //! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree,
 //!   teto, code-index e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
-//!   Os comandos liberados só entram onde a lista está vazia.
+//!   Os comandos liberados só entram onde a lista está vazia, e o ai-memory só é ligado, nunca desligado.
 //! - Os padrões vêm sem teto de custo (versão 2): o limite fica nos tetos gerais (`Limits`) e em quem escolher um.
+//! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
+//!   comando, code-index e ai-memory (versão 3). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as
+//!   ferramentas deles.
 //!   Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`]), conferida na
 //!   criação e a cada atualização.
@@ -22,7 +25,7 @@ use uuid::Uuid;
 use crate::model::{AgentKind, Autonomy, Avatar, Preset, PresetInput};
 
 /// Versão das definições abaixo. Mudou uma definição? Suba o número: os bancos existentes são atualizados.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 pub const IMPLEMENTER: &str = "implementer";
 pub const REVIEWER: &str = "reviewer";
@@ -75,10 +78,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         skills: Vec::new(),
         avatar: None,
     };
-    let with_commands = |commands: &[&str], mut input: PresetInput| {
-        input.commands = commands.iter().map(|c| (*c).to_owned()).collect();
-        input
-    };
     let codex_first: &[AgentKind] = &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp];
     let claude_first: &[AgentKind] = &[AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
     let mut definition = match key {
@@ -87,8 +86,7 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
             legacy_name: "Implementador",
             agents: codex_first,
             delegates: &[],
-            // Roda os testes e as verificações do projeto, que podem ser qualquer comando; fica numa worktree.
-            input: with_commands(&["*"], input(
+            input: input(
                 "Implementador",
                 "Escreve ou altera código a partir de uma especificação clara. Trabalha numa worktree própria.",
                 AgentKind::Codex,
@@ -98,7 +96,7 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                  AGENTS.md ou o CLAUDE.md, se houver). Rode os testes e verificações do projeto antes de \
                  terminar. Na resposta final, diga o que mudou, o que foi testado e o que ficou de fora."
                     .into(),
-            )),
+            ),
         },
         REVIEWER => Definition {
             key: REVIEWER,
@@ -107,12 +105,13 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
             delegates: &[],
             input: input(
                 "Revisor",
-                "Revisa as mudanças de uma subtarefa em busca de bugs e de desvios do que foi pedido. Só lê.",
+                "Revisa as mudanças de uma subtarefa em busca de bugs e de desvios do que foi pedido. Roda os testes, não altera.",
                 AgentKind::ClaudeCode,
                 Autonomy::ReadOnly,
                 false,
                 "Revise o que foi pedido procurando erros de comportamento, casos não tratados e desvios da \
-                 especificação. Não aponte estilo. Quando você revisa uma worktree, está dentro dela: comece \
+                 especificação. Não aponte estilo. Rode os testes e os comandos que ajudarem a confirmar um \
+                 problema, mas não altere arquivos. Quando você revisa uma worktree, está dentro dela: comece \
                  pela ferramenta `changes`, que lista os arquivos alterados e o diff, e leia os arquivos ao \
                  redor para entender o contexto. Comece a resposta com APROVADO ou com MUDANÇAS \
                  NECESSÁRIAS; no segundo caso, liste cada problema com arquivo, linha e o que fazer."
@@ -122,13 +121,14 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         RESEARCHER => {
             let mut input = input(
                 "Investigador",
-                "Explora o código para responder uma pergunta ou mapear onde algo é feito. Só lê.",
+                "Explora o código, o histórico e as ferramentas do projeto (git, gh, az) para responder uma pergunta ou mapear onde algo é feito.",
                 AgentKind::ClaudeCode,
                 Autonomy::ReadOnly,
                 false,
                 "Responda à pergunta lendo o código. Quando as ferramentas do code-index estiverem \
                  disponíveis, comece por elas (`search_code`, `find_symbol`, `find_callers`, `impact`) para \
-                 achar o lugar certo e confirme lendo os arquivos. Cite arquivos e linhas, separe o que \
+                 achar o lugar certo e confirme lendo os arquivos. Use comandos (git log, gh, az, testes) quando \
+                 ajudarem a confirmar, sem alterar arquivos a menos que peçam. Cite arquivos e linhas, separe o que \
                  você verificou do que está supondo e seja breve: quem pediu vai agir a partir da sua \
                  resposta."
                     .into(),
@@ -194,6 +194,14 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         }
         _ => return None,
     };
+    // Os de trabalho rodam comandos, consultam o code-index e o ai-memory; a ajuda continua só lendo.
+    if definition.key != CODE_INDEX_ASSISTANT {
+        let input = &mut definition.input;
+        input.autonomy = Autonomy::Edit;
+        input.commands = vec![crate::model::ANY_COMMAND.to_owned()];
+        input.code_index = true;
+        input.ai_memory = true;
+    }
     definition.input.avatar = Some(Avatar::Art { id: art(definition.key).into() });
     Some(definition)
 }
@@ -240,6 +248,7 @@ pub fn apply(existing: &Preset, definition: &Definition, delegates: Vec<Uuid>, a
         max_cost_usd: input.max_cost_usd,
         code_index: input.code_index,
         commands: if existing.commands.is_empty() { input.commands.clone() } else { existing.commands.clone() },
+        ai_memory: existing.ai_memory || input.ai_memory,
         builtin: Some(definition.key.to_owned()),
         ..existing.clone()
     }
@@ -337,6 +346,13 @@ mod tests {
             assert!(def.delegates.iter().all(|d| BUILTIN.iter().position(|k| k == d) < BUILTIN.iter().position(|k| *k == key)));
         }
         assert!(definition("outro", |_| None).is_none());
+        for key in [IMPLEMENTER, REVIEWER, RESEARCHER, TECH_LEAD] {
+            let input = definition(key, |_| None).unwrap().input;
+            assert_eq!((input.autonomy, input.commands.as_slice()), (Autonomy::Edit, ["*".to_owned()].as_slice()), "{key}");
+            assert!(input.code_index && input.ai_memory, "{key}");
+        }
+        let help = definition(CODE_INDEX_ASSISTANT, |_| None).unwrap().input;
+        assert_eq!((help.autonomy, help.commands.len(), help.ai_memory), (Autonomy::ReadOnly, 0, false));
         assert!(definition(RESEARCHER, |_| None).unwrap().input.code_index);
     }
 
