@@ -15,12 +15,13 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BookCheckIcon, BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
+import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -83,6 +84,8 @@ const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => 
 const NewChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.NewChatScreen));
 const ChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.ChatScreen));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
+const BotsScreen = lazyScreen(() => import("@/components/docbot/BotsScreen").then((m) => m.BotsScreen));
+const BotScreen = lazyScreen(() => import("@/components/docbot/BotScreen").then((m) => m.BotScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -186,6 +189,9 @@ function AppShell() {
           <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
+          <Button render={<Link to="/bots" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
+            <BookCheckIcon aria-hidden /> {t("nav.bots")}
+          </Button>
         </nav>
         <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
           <Stat
@@ -225,6 +231,7 @@ function AppShell() {
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <PresetsDialog disabled={connection !== "online"} defaults={settings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
+          <AnalyzePullDialog />
         </div>
       </header>
 
@@ -536,6 +543,39 @@ const terminalRoute = createRoute({
   },
 });
 
+const botsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/bots", component: () => <BotsScreen /> });
+
+const botRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/bots/$botId",
+  // A aba (padrão: Pedidos) e o pedido aberto ficam na URL.
+  validateSearch: (search: Record<string, unknown>): { tab?: "pending"; request?: string } => ({
+    ...(search.tab === "pending" ? { tab: "pending" as const } : {}),
+    ...(typeof search.request === "string" && search.request ? { request: search.request } : {}),
+  }),
+  component: function BotPage() {
+    const { botId } = botRoute.useParams();
+    const search = botRoute.useSearch();
+    const navigate = botRoute.useNavigate();
+    return (
+      <BotScreen
+        key={botId}
+        botId={botId}
+        tab={search.tab ?? "requests"}
+        requestId={search.request}
+        onNavigate={(next) =>
+          void navigate({
+            search: (s) => ({
+              ...validateRootSearch(s),
+              ...(next.tab === "pending" ? { tab: "pending" as const } : {}),
+              ...(next.request ? { request: next.request } : {}),
+            }),
+          })}
+      />
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newChatRoute,
@@ -554,6 +594,8 @@ const routeTree = rootRoute.addChildren([
   sessionsRoute,
   sessionRoute,
   terminalRoute,
+  botsRoute,
+  botRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

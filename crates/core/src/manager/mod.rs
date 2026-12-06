@@ -90,6 +90,7 @@ mod api_tokens;
 mod connections;
 mod delegation;
 mod deliveries;
+mod docbot;
 pub mod hub;
 mod forecast;
 mod jobs;
@@ -111,6 +112,7 @@ mod terminal;
 mod work;
 
 pub use deliveries::Reader;
+pub use docbot::{PreparedAnalysis, RefreshOutcome};
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use browse::{DirEntry, DirListing};
@@ -159,6 +161,13 @@ pub enum ManagerError {
     SkillNotFound(String),
     #[error("job não encontrado: {0}")]
     JobNotFound(Uuid),
+    /// Bot, pedido, análise ou lacuna do bot de documentação que não existe (ADR 0033).
+    #[error("não encontrado no bot de documentação: {0}")]
+    DocbotNotFound(Uuid),
+    /// Publicar a lacuna antes do que o vínculo pede (`docbot::state::publish_gate`); o motivo vai para o
+    /// usuário, que pode confirmar.
+    #[error("{0}")]
+    PublishWarn(String),
     /// Não dá para abrir um turno na tarefa; o motivo vira o `reason_code` da entrega retida. Para o cliente é
     /// um `invalid`.
     #[error("{1}")]
@@ -189,6 +198,8 @@ impl ManagerError {
             ManagerError::ConnectionNotFound(_) => "connection_not_found",
             ManagerError::SkillNotFound(_) => "skill_not_found",
             ManagerError::JobNotFound(_) => "job_not_found",
+            ManagerError::DocbotNotFound(_) => "docbot_not_found",
+            ManagerError::PublishWarn(_) => "publish_warn",
             ManagerError::Conflict(_) => "conflict",
             ManagerError::PermissionNotOpen(_) => "permission_not_open",
             ManagerError::Internal(_) => "internal",
@@ -241,6 +252,8 @@ struct Inner {
     skills_dir: std::sync::RwLock<PathBuf>,
     /// Pasta dos anexos das mensagens (uma subpasta por tarefa).
     attachments_dir: std::sync::RwLock<PathBuf>,
+    /// Pacotes das análises do bot de documentação e o `gh` que ele usa ([`docbot::Paths`]).
+    docbot: std::sync::RwLock<docbot::Paths>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -632,6 +645,7 @@ impl Manager {
                 attachments_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-attachments-{}", Uuid::new_v4())),
                 ),
+                docbot: std::sync::RwLock::new(docbot::Paths::temporary()),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
@@ -683,6 +697,7 @@ impl Manager {
         });
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
+        manager.set_docbot_dir(db_path.parent().unwrap_or(Path::new(".")).join("docbot"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
         }

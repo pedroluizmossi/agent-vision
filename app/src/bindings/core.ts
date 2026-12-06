@@ -164,6 +164,29 @@ handback: boolean,
 tag?: MessageTag, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
+ * Um parecer para um head SHA.
+ */
+export type Analysis = { id: string, request_id: string, bot_id: string, head_sha: string, base_sha: string | null, 
+/**
+ * Reanalisar o mesmo SHA cria outra geração.
+ */
+generation: number, status: AnalysisStatus, 
+/**
+ * O que foi (ou não) consultado em cada destino.
+ */
+targets: Array<TargetCoverage>, 
+/**
+ * O parecer já conferido.
+ */
+report: Report | null, 
+/**
+ * Citações do modelo que não conferiram com o blob.
+ */
+rejected: Array<RejectedCitation>, error: string | null, agent: AgentKind | null, model: string | null, cost_usd: number | null, cost_estimated: boolean, started_at: string, finished_at: string | null, superseded_by: string | null, };
+
+export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "cancelled";
+
+/**
  * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
  */
 export type Attachment = { 
@@ -249,6 +272,82 @@ reset_at?: string | null, };
 export type BenchmarkTier = "free" | "pro";
 
 /**
+ * Um bot cadastrado uma vez e vinculado a vários projetos.
+ */
+export type Bot = { id: string, 
+/**
+ * Único, sem diferenciar maiúsculas.
+ */
+name: string, kind: BotKind, 
+/**
+ * Preset do analista (roda sempre só leitura). Sem preset: o agent padrão do app, sem instruções.
+ */
+analyst_preset_id: string | null, 
+/**
+ * Preset das tarefas de edição no destino.
+ */
+editor_preset_id: string | null, paused: boolean, links: Array<BotLink>, created_at: string, updated_at: string, };
+
+/**
+ * Uma linha do histórico do bot (só acréscimo).
+ */
+export type BotEvent = { id: number, bot_id: string, request_id: string | null, gap_id: string | null, at: string, kind: BotEventKind, 
+/**
+ * Texto curto para a tela (pt), já sem segredos.
+ */
+text: string, };
+
+export type BotEventKind = "request_opened" | "analysis_started" | "analysis_done" | "analysis_failed" | "superseded" | "gap_opened" | "gap_changed" | "pull_merged" | "pull_closed" | "released" | "edit_prepared" | "published";
+
+/**
+ * O que o usuário edita num bot; o daemon cuida de id e datas. Vínculo sem `id` é novo.
+ */
+export type BotInput = { name: string, analyst_preset_id?: string, editor_preset_id?: string, paused?: boolean, links: Array<BotLinkInput>, };
+
+export type BotKind = "docs";
+
+/**
+ * "Mudanças públicas em `from` podem afetar `to`."
+ */
+export type BotLink = { id: string, 
+/**
+ * Projeto de origem (onde nascem os PRs).
+ */
+from_project: string, 
+/**
+ * Projeto de destino (onde mora a documentação). Igual à origem: a documentação do próprio repositório.
+ */
+to_project: string, 
+/**
+ * Papel do destino, livre (`portal`, `sdk`, `readme`): vai para o prompt e para a tela.
+ */
+role: string, 
+/**
+ * Padrões (`**`, `*`, `?`) dos arquivos do destino que o analista pode ler. Vazio: os `.md` e `.mdx` de
+ * qualquer pasta (`evidence::DEFAULT_READ`).
+ */
+read: Array<string>, 
+/**
+ * Padrões dos arquivos da origem que são superfície pública. Vazio: todo arquivo alterado conta.
+ */
+surface: Array<string>, edit: LinkEdit, 
+/**
+ * Teto de autonomia da tarefa de edição (nunca `full`).
+ */
+ceiling: Autonomy, publish: PublishWhen, 
+/**
+ * Instruções extras deste vínculo para o analista e o editor.
+ */
+instructions: string, };
+
+export type BotLinkInput = { id?: string, from_project: string, to_project: string, role: string, read: Array<string>, surface: Array<string>, edit: LinkEdit, ceiling: Autonomy, publish: PublishWhen, instructions: string, };
+
+/**
+ * Um pedido com lacunas pendentes, para a aba Pendências.
+ */
+export type BotPending = { request: DocRequest, gaps: Array<Gap>, };
+
+/**
  * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
  */
 export type BuiltinProvider = "github" | "azure_devops";
@@ -280,6 +379,11 @@ export type ChatKind = "panel" | "help" | "planning";
  * Estado do CI no último commit da branch padrão.
  */
 export type CiState = "success" | "failure" | "pending" | "none";
+
+/**
+ * Um trecho de arquivo num commit, com a citação literal.
+ */
+export type Citation = { project_id: string, sha: string, path: string, start_line: number, end_line: number, quote: string, };
 
 export type ClaudeAccount = { name: string, path: string, label?: string, 
 /**
@@ -531,6 +635,13 @@ export type ConversationEvent = { ts: string | null, } & ({ "type": "user_messag
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
 
+export type CoverageState = "needs_update" | "covered" | "consulted_silent" | "no_impact" | "undetermined" | "unreachable";
+
+/**
+ * Uma passagem que já diz o fato novo.
+ */
+export type CoveredFinding = { subject: string, citation: Citation, };
+
 export type Credential = { source: CredentialSource, target: CredentialTarget, };
 
 /**
@@ -597,6 +708,23 @@ export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session"
  * Onde está a entrega do resultado de uma subtarefa a quem a invocou.
  */
 export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
+
+/**
+ * O PR acompanhado por um bot: a identidade que atravessa os commits.
+ */
+export type DocRequest = { id: string, bot_id: string, pull: PullRef, title: string, source_project: string, state: RequestState, 
+/**
+ * Último head SHA visto no PR.
+ */
+head_sha: string | null, merge_sha: string | null, 
+/**
+ * Release (tag) que contém o merge, quando conhecida, ou `manual` se o usuário marcou.
+ */
+release_tag: string | null, 
+/**
+ * Veredito da última análise válida (para a lista).
+ */
+verdict: Verdict | null, created_at: string, updated_at: string, version: number, };
 
 /**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
@@ -688,6 +816,11 @@ stop?: StopReason,
 by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, };
 
 /**
+ * O que mudou, dito pelo modelo e provado na origem.
+ */
+export type Fact = { subject: string, before: string | null, after: string | null, evidence: Array<Citation>, };
+
+/**
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
  */
 export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeout";
@@ -744,6 +877,59 @@ unknown_lines: number,
  * Os tipos desconhecidos mais frequentes, do maior para o menor.
  */
 unknown_types: Array<UnknownType>, last_unknown_at: string | null, };
+
+/**
+ * Uma pendência de documentação que sobrevive às análises.
+ */
+export type Gap = { id: string, request_id: string, bot_id: string, 
+/**
+ * Cópia do vínculo no nascimento da lacuna: mudar o vínculo depois não a altera.
+ */
+link: BotLink, target_project: string, path: string, start_line: number, end_line: number, quote: string, subject: string, 
+/**
+ * `destino + arquivo + assunto` normalizados: casa a lacuna entre análises.
+ */
+fingerprint: string, why: string, proposal: string, derived: boolean, state: GapState, first_analysis: string, last_analysis: string, 
+/**
+ * Head SHA da origem em que a lacuna foi vista por último.
+ */
+last_sha: string, 
+/**
+ * Commit do destino em que a citação foi conferida.
+ */
+target_sha: string, work_item_id: string | null, task_id: string | null, 
+/**
+ * Outra lacuna no mesmo arquivo que precisa terminar antes desta (uma edição por arquivo por vez).
+ */
+after_gap: string | null, published: PublishedPull | null, 
+/**
+ * Arquivos que a edição mudou no destino (preenchido quando fica pronta); é o que a publicação envia.
+ */
+files: Array<string>, 
+/**
+ * Quantas vezes a edição foi preparada: a geração do preparo, que entra no `client_ref` da tarefa a partir da
+ * segunda (`bot-gap:{lacuna}`, `bot-gap:{lacuna}:2`...).
+ */
+prepared?: number, 
+/**
+ * Motivo de ignorar, de conflito ou de desatualização.
+ */
+note: string | null, 
+/**
+ * Avaliação do usuário: a lacuna era útil (`true`) ou falsa (`false`).
+ */
+feedback: boolean | null, created_at: string, updated_at: string, version: number, };
+
+/**
+ * Uma passagem que ficou falsa ou enganosa.
+ */
+export type GapFinding = { subject: string, citation: Citation, why: string, proposal: string, 
+/**
+ * A passagem não cita o valor antigo, mas depende dele (ex.: "renovar a cada 12 h").
+ */
+derived: boolean, };
+
+export type GapState = "open" | "preparing" | "ready" | "published" | "done" | "obsolete" | "stale" | "conflict" | "orphaned" | "ignored";
 
 export type GitCommit = { id: string, short_id: string, summary: string, author: string, time: string, };
 
@@ -973,6 +1159,11 @@ export type LabelRule = { label: string, prompt_contains?: string | null, projec
  * Situação de uma janela de limite de uso.
  */
 export type LimitStatus = "allowed" | "warning" | "rejected";
+
+/**
+ * Se o bot pode editar o destino.
+ */
+export type LinkEdit = "off" | "propose" | "allowed";
 
 /**
  * Tipo da ligação pai → filho.
@@ -1445,12 +1636,35 @@ subtasks: number,
  */
 skipped: number, dry_run: boolean, };
 
+/**
+ * Quando a correção no destino pode ser publicada sem aviso.
+ */
+export type PublishWhen = "immediately" | "on_source_merge" | "on_source_release";
+
+/**
+ * O PR aberto no destino pela publicação.
+ */
+export type PublishedPull = { url: string, number: number, branch: string, state: PublishedState, 
+/**
+ * O commit que o bot pôs no branch. Publicar de novo só move o branch se ele ainda estiver nesse commit.
+ */
+commit?: string | null, };
+
+export type PublishedState = "open" | "merged" | "closed";
+
+/**
+ * Um PR do GitHub, pelo endereço.
+ */
+export type PullRef = { owner: string, repo: string, number: number, };
+
 export type Quantiles = { p10: number, p50: number, p90: number, };
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
 export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, };
+
+export type RejectedCitation = { citation: Citation, reason: string, };
 
 /**
  * Resumo de um repositório GitHub associado a um projeto do av.
@@ -1460,6 +1674,30 @@ export type RepoStatus = { project_id: string, repo: string, url: string, defaul
  * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
  */
 ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
+
+/**
+ * O parecer conferido.
+ */
+export type Report = { verdict: Verdict, summary: string, facts: Array<Fact>, gaps: Array<GapFinding>, covered: Array<CoveredFinding>, 
+/**
+ * Por que a mudança não tem impacto documental, quando for o caso.
+ */
+no_impact_reason: string | null, 
+/**
+ * O que falta para decidir.
+ */
+missing: Array<string>, };
+
+/**
+ * O pedido com as análises e as lacunas.
+ */
+export type RequestDetail = { request: DocRequest, 
+/**
+ * Da mais nova para a mais antiga.
+ */
+analyses: Array<Analysis>, gaps: Array<Gap>, };
+
+export type RequestState = "open" | "merged" | "released" | "closed_unmerged";
 
 export type RuleBehavior = "allow" | "deny" | "ask";
 
@@ -1813,6 +2051,31 @@ export type Summary = { requested: Array<SummaryItem>, done: Array<SummaryItem>,
  * Um item do resumo, com as posições da evidência de onde saiu.
  */
 export type SummaryItem = { text: string, sources: Array<number>, };
+
+/**
+ * A consulta de um destino.
+ */
+export type TargetCoverage = { project_id: string, 
+/**
+ * Nome do projeto no momento da análise.
+ */
+name: string, role: string, 
+/**
+ * Commit lido. `None`: não foi possível ler.
+ */
+sha: string | null, 
+/**
+ * Arquivos lidos.
+ */
+files: number, 
+/**
+ * O pacote passou do teto e parte ficou de fora.
+ */
+truncated: boolean, 
+/**
+ * Commit do branch padrão no GitHub, quando difere do lido (checkout local defasado).
+ */
+remote_sha: string | null, state: CoverageState, error: string | null, };
 
 export type Task = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, exit_code: number | null, 
 /**
@@ -2649,6 +2912,8 @@ export type UsageRowSource = "task" | "session" | "journal";
  * feature e para o épico dela; os níveis não se somam entre si.
  */
 export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: number | null, api_equivalent_usd: number | null, observations: number, unpriced_observations: number, };
+
+export type Verdict = "needs_update" | "covered" | "no_impact" | "undetermined" | "incomplete";
 
 /**
  * Motivo da espera de uma tarefa na fila.

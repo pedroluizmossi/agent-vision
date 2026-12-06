@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -31,6 +31,7 @@ import type { DeliveryItem, NodeRef } from "@/api";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
+import { TEXT_ENTRY_MS } from "@/lib/text-motion";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
@@ -855,9 +856,17 @@ function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean
 
 /** Um texto do agent; o mesmo componente serve à resposta ao vivo e ao texto gravado que a substitui. */
 function TextPart({ text, live, caret, busy }: { text: string; live: boolean; caret: boolean; busy: boolean }) {
+  // Uma parte já recebida só anima na entrada. O Streamdown bloqueia as ações e segue a rolagem
+  // dos blocos enquanto isAnimating vale, inclusive quando já não chega texto.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (!live || busy) return;
+    const timer = window.setTimeout(() => setEntered(true), TEXT_ENTRY_MS);
+    return () => window.clearTimeout(timer);
+  }, [live, busy]);
   return (
     <div aria-live={busy ? "polite" : undefined} aria-busy={busy || undefined}>
-      <Markdown text={text} live={live} caret={caret} />
+      <Markdown text={text} live={live && (busy || !entered)} caret={caret} />
     </div>
   );
 }

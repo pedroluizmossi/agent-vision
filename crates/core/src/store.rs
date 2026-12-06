@@ -16,6 +16,7 @@ use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
 pub(crate) mod deliveries;
+pub(crate) mod docbot;
 pub(crate) mod notes;
 mod usage;
 pub(crate) mod work;
@@ -813,6 +814,7 @@ impl Store {
         init_search(&conn)?;
         init_journal(&conn)?;
         work::init(&conn)?;
+        docbot::init(&conn)?;
         migrate_review(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;

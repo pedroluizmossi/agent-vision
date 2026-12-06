@@ -1,5 +1,6 @@
 import {
   ActivityIcon,
+  BookCheckIcon,
   BotIcon,
   ChartColumnIcon,
   ClipboardListIcon,
@@ -129,6 +130,15 @@ export const APP_ACTIONS: ActionDef[] = [
     run: () => runCommand("templates"),
   },
   { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"], run: () => runCommand("presets") },
+  {
+    // Na tela de um bot, o diálogo já começa nele.
+    id: "docbot.analyze",
+    title: "docbot.analyze.action",
+    icon: BookCheckIcon,
+    category: "tasks",
+    keywords: ["docs", "documentação", "documentation", "pr", "pull request", "bot", "lacuna", "gap"],
+    run: (ctx) => runCommand("docbot-analyze", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+  },
   {
     // Esc no campo da conversa para o turno, como no Claude Desktop. O formulário em foco trata (`Composer`):
     // só ele sabe devolver a fila à caixa. Sem turno rodando, a tecla segue para quem mais a use.

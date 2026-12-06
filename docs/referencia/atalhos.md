@@ -40,6 +40,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
 | Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
 | Presets de agent | - | Tarefas | - | sim | `tasks.presets` |
+| Analisar documentação de um PR | - | Tarefas | - | sim | `docbot.analyze` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
 | Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |
 | Esta lista de atalhos | `?` | Ajuda | - | sim | `help.shortcuts` |

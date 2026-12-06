@@ -251,6 +251,7 @@ Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
+| GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF ou WebP, até 10 MiB), só com o token mestre. |
 | GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
 | GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text, revision}`. |
 | PUT | `/api/tasks/{id}/file?path=` | Salva `{text, revision}` e devolve a nova versão (409 se o arquivo mudou desde a `revision` enviada). |
@@ -621,6 +622,35 @@ máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualizaç
 | POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`) num [job](#jobs) `benchmarks.refresh` (`202`) e grava o cache local em SQLite; o `result` é `{models}`, e o estado novo vem de `GET /api/benchmarks`. `400` na hora sem chave configurada. O job falha, com o motivo em `error`, se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
 | DELETE | `/api/benchmarks/cache` | Apaga o cache local de benchmarks (`204`). |
 
+## Bot de documentação
+
+O [bot de documentação](../guias/app/bot-de-documentacao.md) ([decisão 0033](../contribuir/decisoes/0033-bot-de-documentacao.md))
+lê um PR do GitHub, consulta a documentação dos projetos vinculados e aponta as passagens que ficaram erradas.
+Tudo aqui só com o token mestre (sem linha em `scopes.rs`): o bot lê os projetos, roda uma CLI de agent, abre
+tarefas em outros projetos e publica PRs com o login do `gh`. Os tipos (`Bot`, `BotInput`, `DocRequest`,
+`RequestDetail`, `Analysis`, `Gap`, `BotPending`, `BotEvent`) estão em `app/src/bindings/core.ts`.
+Bot, pedido ou lacuna que não existe responde `404` com `code: "docbot_not_found"`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET, POST | `/api/bots` | Lista os bots ou cria um com `BotInput` (`201`): `{name, analyst_preset_id?, editor_preset_id?, paused?, links}`, cada vínculo `{id?, from_project, to_project, role, read, surface, edit, ceiling, publish, instructions}`. `409` com nome repetido (sem diferenciar maiúsculas); `404` com preset ou projeto inexistente; `400` com par origem → destino repetido, padrão inválido ou `ceiling: full`. |
+| GET, PUT, DELETE | `/api/bots/{id}` | Um bot; o PUT troca tudo pelo `BotInput` (vínculo sem `id` é novo; o que sumiu deixa as lacunas pendentes dele `orphaned`); o DELETE apaga o bot com pedidos, análises, lacunas e histórico (`204`). |
+| GET, POST | `/api/bots/{id}/requests` | Os pedidos do bot, mais recentes primeiro. O POST recebe `{url, force?}` (`https://github.com/<dono>/<repo>/pull/<n>` ou `dono/repo#n`), lê o PR pelo `gh`, abre o pedido (ou reencontra o do mesmo PR) e inicia a análise num [job](#jobs) `docbot_analysis`: `202` com `{request, job}`. `job` é `null` se o PR foi fechado sem merge e não veio `force`. `400` com endereço inválido, bot pausado ou sem projeto cadastrado com aquele remote (ou sem vínculo a partir dele); `502` se o `gh` não leu o PR. |
+| GET | `/api/bots/{id}/pending` | Pedidos com lacunas pendentes, `[{request, gaps}]`: em produção primeiro, depois mesclados e abertos, cada grupo do mais antigo para o mais novo. |
+| GET | `/api/bots/{id}/events` | Histórico do bot, mais novo primeiro. Filtros: `request` (id do pedido) e `limit` (padrão 100, até 500). |
+| GET | `/api/bot-requests/{id}` | O pedido com as análises (da mais nova para a mais antiga) e as lacunas: `{request, analyses, gaps}`. |
+| POST | `/api/bot-requests/{id}/analyze` | Analisa o head atual do PR num job `docbot_analysis` (`202` com `{job}`). Sem `force`, um commit que já tem análise não abre outra (o `result` do job diz `existing: true`); `{force: true}` abre outra geração. |
+| POST | `/api/bot-requests/{id}/refresh` | Relê agora o PR, a release, as tarefas de edição e os PRs publicados, como a vigia (`AV_DOCBOT_WATCH_SECS`), e devolve o `RequestDetail`. Se o head atual não tem análise rodando nem concluída, inicia a análise (não depois de uma cancelada ou interrompida nesse commit, nem de duas falhas: aí só `analyze`). Com o job `docbot_analysis` do pedido rodando, não relê nada e só devolve o `RequestDetail`. |
+| POST | `/api/bot-requests/{id}/released` | Marca o pedido como em produção à mão (`release_tag: "manual"`). |
+| POST | `/api/bot-gaps/{id}/prepare` | Prepara a edição de uma lacuna `open` ou `stale`: cria um item planejado no projeto de destino e o executa numa worktree de lá (com a edição anterior do mesmo arquivo ainda pendente, só cria o item, dependente dela). `400` se o vínculo não permite editar ou o teto de autonomia é só leitura; `409` se a lacuna não está `open` nem `stale`. |
+| POST | `/api/bot-gaps/{id}/ignore` | Ignora a lacuna pendente com `{reason}`, também a `published` (o PR do destino fica como está). |
+| POST | `/api/bot-gaps/{id}/feedback` | Avalia a lacuna com `{useful}` (`true`: útil; `false`: falsa). |
+| POST | `/api/bot-gaps/{id}/publish` | Publica a edição pronta (`ready`) como PR no destino, criando a branch e o commit pela API do GitHub (sem `git push`). Fora da política `publish` do vínculo (PR de origem ainda não mesclado ou fora de uma release) e sem `{confirm: true}`, responde `409` com `{code: "publish_warn", error}`, o motivo para pedir a confirmação. |
+
+O job `docbot_analysis` tem como `target` o id do pedido e `progress` em três passos (`prepare`: ler o PR e
+montar o pacote; `model`: o analista; `verify`: conferir o parecer). O `result` é `{analysis, verdict}`;
+cancelar encerra a CLI e deixa a análise `cancelled`.
+
 ## Jobs
 
 Operações longas pedidas pelo usuário rodam em segundo plano ([decisão 0017](../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)):
@@ -637,8 +667,8 @@ na lista por 24 horas, até 50.
 Um job é `{id, kind, target, subject?, status, started_at, finished_at?, progress?, cost_usd?, error?,
 result?, cancellable, cancel_requested}`:
 
-- `kind`: `journal.summary`, `journal.overview`, `benchmarks.refresh`, `sessions.scan` ou
-  `usage.recalculate`. `target` é o alvo em texto (vazio quando a operação é única); pedir de novo o
+- `kind`: `journal.summary`, `journal.overview`, `benchmarks.refresh`, `sessions.scan`,
+  `usage.recalculate` ou `docbot_analysis`. `target` é o alvo em texto (vazio quando a operação é única); pedir de novo o
   mesmo `kind` e `target` com um job rodando devolve esse job.
 - `status`: `running`, `done`, `failed` (motivo em `error`) ou `cancelled`.
 - `progress`: `{step, total, label?}`, quando a operação sabe quantos passos tem. `cost_usd` é o custo até

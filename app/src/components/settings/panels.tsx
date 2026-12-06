@@ -17,6 +17,7 @@ import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { BotsPanel } from "@/components/docbot/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
 import { WandSparklesIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
@@ -91,6 +92,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
+  bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,

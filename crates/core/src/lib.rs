@@ -15,6 +15,7 @@ pub mod connections;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;
+pub mod docbot;
 pub mod estimate;
 pub mod export;
 pub mod forecast;
@@ -46,6 +47,6 @@ pub mod work;
 pub mod work_watch;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TerminalTurn};
+pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TerminalTurn};
 pub use model::*;
 pub use store::Store;

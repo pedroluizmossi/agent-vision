@@ -154,6 +154,13 @@ export function SystemPanel({ active }: { active: boolean }) {
                   : t("settings.system.off")}
               </Row>
             )}
+            {info.docbot_watch_secs != null && (
+              <Row label={t("settings.system.docbotWatch")}>
+                {info.docbot_watch_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.docbot_watch_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
             {info.shell && (
               <Row label={t("settings.system.shell")} mono>{info.shell}</Row>
             )}

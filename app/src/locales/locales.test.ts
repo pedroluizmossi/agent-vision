@@ -3,8 +3,10 @@ import * as foundation from "./foundation";
 import * as home from "./home";
 import * as projects from "./projects";
 import * as task from "./task";
+import * as docbot from "./docbot";
+import { EVENT_KINDS } from "@/lib/docbot";
 
-const files = { foundation, home, projects, task };
+const files = { foundation, home, projects, task, docbot };
 
 // O i18n junta os arquivos num dicionário só: uma chave repetida em dois arquivos faz um texto
 // sobrescrever o outro sem erro nenhum (o título do Resumo do dia já virou "Resumo" assim).
@@ -21,4 +23,12 @@ test("nenhuma chave de texto se repete entre os arquivos de idioma", () => {
     }
     expect(repeated, language).toEqual([]);
   }
+});
+
+// O histórico do bot mostra o rótulo do `kind` em todo idioma (o texto do evento só vem em português).
+test("todo evento do bot de documentação tem rótulo em inglês e em português", () => {
+  const missing = EVENT_KINDS.flatMap((kind) =>
+    (["en", "pt"] as const).filter((language) => !(`docbot.event.${kind}` in docbot[language])).map((language) => `${language}: ${kind}`),
+  );
+  expect(missing).toEqual([]);
 });

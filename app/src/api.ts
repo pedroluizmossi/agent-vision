@@ -176,6 +176,70 @@ import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder }
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
 export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
+import type {
+  Analysis,
+  AnalysisStatus,
+  Bot,
+  BotEvent,
+  BotEventKind,
+  BotInput,
+  BotKind,
+  BotLink,
+  BotLinkInput,
+  BotPending,
+  Citation,
+  CoverageState,
+  CoveredFinding,
+  DocRequest,
+  Fact,
+  Gap,
+  GapFinding,
+  GapState,
+  LinkEdit,
+  PublishedPull,
+  PublishedState,
+  PublishWhen,
+  PullRef,
+  RejectedCitation,
+  Report,
+  RequestDetail,
+  RequestState,
+  TargetCoverage,
+  Verdict,
+} from "@/bindings/core";
+export type {
+  Analysis,
+  AnalysisStatus,
+  Bot,
+  BotEvent,
+  BotEventKind,
+  BotInput,
+  BotKind,
+  BotLink,
+  BotLinkInput,
+  BotPending,
+  Citation,
+  CoverageState,
+  CoveredFinding,
+  DocRequest,
+  Fact,
+  Gap,
+  GapFinding,
+  GapState,
+  LinkEdit,
+  PublishedPull,
+  PublishedState,
+  PublishWhen,
+  PullRef,
+  RejectedCitation,
+  Report,
+  RequestDetail,
+  RequestState,
+  TargetCoverage,
+  Verdict,
+};
+/** `POST /bots/{id}/requests`: o pedido aberto (ou o que já existia) e o job da análise, se começou um. */
+export type DocAnalysisStarted = { request: DocRequest; job: Job | null };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
@@ -473,6 +537,8 @@ export interface SystemInfo {
   session_watch_secs?: number;
   /** Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`), em segundos; 0 = desligada. */
   work_watch_secs?: number;
+  /** Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`), em segundos; 0 = desligada. */
+  docbot_watch_secs?: number;
   /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
   live_narration?: { base_url: string | null; model: string };
   /** Modelo de resumo do diário e retenção das falas (`AV_JOURNAL_SPEECH_DAYS`; 0 guarda para sempre). */
@@ -1104,6 +1170,7 @@ const ERROR_CODES = new Set([
   "unauthorized",
   "plugin_not_found",
   "approval_mismatch",
+  "docbot_not_found",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
@@ -1574,6 +1641,11 @@ export const api = {
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
   taskRemoteImage,
+  taskFileImage: async (id: string, path: string): Promise<Blob> => {
+    const resp = await fetch(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path })}`, { headers: await authHeaders() });
+    if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+    return resp.blob();
+  },
   /** Estados para os quais o item pode ir, com o atual marcado. */
   workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItemState[]>(
@@ -1761,6 +1833,37 @@ export const api = {
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>
     request<LabelRule[]>("/label-rules", { method: "PUT", body: JSON.stringify(rules) }),
+  // Bot de documentação (ADR 0033): tudo só com o token mestre.
+  bots: () => request<Bot[]>("/bots"),
+  bot: (id: string) => request<Bot>(`/bots/${id}`),
+  createBot: (input: BotInput) => request<Bot>("/bots", { method: "POST", body: JSON.stringify(input) }),
+  updateBot: (id: string, input: BotInput) => request<Bot>(`/bots/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteBot: (id: string) => request<void>(`/bots/${id}`, { method: "DELETE" }),
+  botRequests: (id: string) => request<DocRequest[]>(`/bots/${id}/requests`),
+  /** Abre o pedido do PR (idempotente) e começa a análise do head atual. */
+  analyzeDocPull: (botId: string, body: { url: string; force?: boolean }) =>
+    request<DocAnalysisStarted>(`/bots/${botId}/requests`, { method: "POST", body: JSON.stringify(body) }),
+  botPending: (id: string) => request<BotPending[]>(`/bots/${id}/pending`),
+  botEvents: (id: string, opts: { request?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (opts.request) query.set("request", opts.request);
+    if (opts.limit) query.set("limit", String(opts.limit));
+    const qs = query.toString();
+    return request<BotEvent[]>(`/bots/${id}/events${qs ? `?${qs}` : ""}`);
+  },
+  botRequest: (id: string) => request<RequestDetail>(`/bot-requests/${id}`),
+  analyzeBotRequest: (id: string, force = false) =>
+    request<{ job: Job | null }>(`/bot-requests/${id}/analyze`, { method: "POST", body: JSON.stringify({ force }) }),
+  refreshBotRequest: (id: string) => request<RequestDetail>(`/bot-requests/${id}/refresh`, { method: "POST" }),
+  markBotRequestReleased: (id: string) => request<DocRequest>(`/bot-requests/${id}/released`, { method: "POST" }),
+  prepareGap: (id: string) => request<Gap>(`/bot-gaps/${id}/prepare`, { method: "POST" }),
+  ignoreGap: (id: string, reason: string) =>
+    request<Gap>(`/bot-gaps/${id}/ignore`, { method: "POST", body: JSON.stringify({ reason }) }),
+  gapFeedback: (id: string, useful: boolean) =>
+    request<Gap>(`/bot-gaps/${id}/feedback`, { method: "POST", body: JSON.stringify({ useful }) }),
+  /** Sem `confirm`, o daemon recusa com 409 `publish_warn` quando a política pede cuidado (o motivo vem no texto). */
+  publishGap: (id: string, confirm = false) =>
+    request<Gap>(`/bot-gaps/${id}/publish`, { method: "POST", body: JSON.stringify({ confirm }) }),
 };
 
 export const AGENT_LABEL: Record<AgentKind, string> = {

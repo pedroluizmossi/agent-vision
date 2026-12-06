@@ -122,3 +122,19 @@ test("imagem de fora na resposta do agent só carrega com o clique, pelo daemon"
   await waitFor(() => expect(remote).toHaveBeenCalledWith("t1", "https://exemplo.com/g.png"));
   expect(await screen.findByRole("button", { name: "Ampliar gráfico" })).toBeTruthy();
 });
+
+test("PNG da pasta da tarefa citado por caminho absoluto vira miniatura e abre ampliado", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const load = vi.spyOn(api, "taskFileImage").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const events = [{ seq: 1, ts, type: "message", text: "![Corujinha](/projeto/icons/corujinha.png)\n\n![Fora](/outro/fora.png)" }] as const;
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}>
+    <Transcript messages={createTranscript().update(events)} running={false} taskId="t1" roots={["/projeto"]} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Ampliar Corujinha" }));
+  expect(await screen.findByRole("dialog", { name: "Corujinha" })).toBeTruthy();
+  expect(load).toHaveBeenCalledWith("t1", "icons/corujinha.png");
+  expect(load).toHaveBeenCalledTimes(1);
+  // Fora da pasta da tarefa, fica o texto alternativo.
+  expect(screen.getByText("Fora")).toBeTruthy();
+});
