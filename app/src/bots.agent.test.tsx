@@ -270,7 +270,7 @@ test("novo vínculo: o editor explica o que o bot poderá fazer e salva", async 
   expect(chosen.ok, chosen.error?.message).toBe(true);
   const summary = within(await dialog.findByRole("region", { name: "Em resumo" }));
   expect(summary.getByText("Mudanças em api podem afetar docs.")).toBeTruthy();
-  expect(summary.getByText("Lê os arquivos .md e .mdx de docs.")).toBeTruthy();
+  expect(summary.getByText("Lê qualquer arquivo de docs (na revisão de documentação, os .md e .mdx).")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Salvar vínculo" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   expect(create.mock.calls[0]![0]).toMatchObject({ from_project: "p-api", to_project: "p-docs", edit: "propose", name: "" });

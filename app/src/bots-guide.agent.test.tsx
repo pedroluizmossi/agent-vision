@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Bot, type BotSummary, type Project, type RecentRun, type Schedule, type Task } from "@/api";
+import { api, type Bot, type BotSummary, type Preset, type Project, type RecentRun, type Schedule, type Task } from "@/api";
 import { BOTS_GUIDE_KEY } from "@/components/bots/BotsGuide";
 import { BOT_TEMPLATES } from "@/lib/bots";
 import { createAppRouter } from "@/router";
@@ -289,4 +289,18 @@ test("fechar o assistente vazio fecha direto; com algo preenchido, pergunta ante
   confirm = within(await screen.findByRole("alertdialog", { name: "Descartar o bot?" }));
   fireEvent.click(confirm.getByRole("button", { name: "Descartar" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo bot" })).toBeNull());
+});
+
+test("preset só leitura no bot avisa que ele não roda comandos", async () => {
+  setupDaemon();
+  const readOnly = { id: "p-ro", name: "Investigador", autonomy: "read_only", agent: "claude_code", avatar: null } as unknown as Preset;
+  vi.spyOn(api, "presets").mockResolvedValue([readOnly]);
+  vi.spyOn(api, "bot").mockResolvedValue({ ...bot, preset_id: "p-ro" });
+  vi.spyOn(api, "botRequests").mockResolvedValue([]);
+  vi.spyOn(api, "botEvents").mockResolvedValue([]);
+  renderApp("/bots/b1");
+  fireEvent.click(await screen.findByRole("button", { name: "Editar gatilhos" }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Editar Revisor" }));
+  fireEvent.click(wizard.getByRole("button", { name: /Agent e missão/ }));
+  expect(await wizard.findByText(/Este preset é só leitura: o bot lê arquivos, mas não roda comandos/)).toBeTruthy();
 });

@@ -28,7 +28,8 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
 2. **Identidade**: nome (único), descrição e avatar.
-3. **Agent e missão**: o preset do bot (sem preset, o agent padrão do app), a missão e o projeto onde o bot roda. A
+3. **Agent e missão**: o preset do bot (sem preset, o agent padrão do app; um preset **Só leitura** não roda
+   comandos como `git log`, `gh` ou testes, e o assistente avisa), a missão e o projeto onde o bot roda. A
    missão vai para toda execução, depois das instruções do preset e do projeto.
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
 5. **Gatilhos**: ligue os [eventos](#eventos) e escolha a ação de cada um. **Rodar** abre uma tarefa com o pedido
@@ -133,7 +134,7 @@ bots o usam.
 | **Nome** | opcional; sem nome, aparece como "origem → destino" |
 | **Origem e destino** | projetos cadastrados; iguais quer dizer a documentação do próprio repositório |
 | **Papel** | texto livre (`portal`, `sdk`, `readme`) que vai para o prompt e para a tela |
-| **O que pode ler no destino** | padrões (`**`, `*`, `?`); vazio vale os `.md` e `.mdx` |
+| **O que pode ler no destino** | padrões (`**`, `*`, `?`). Vazio: nas execuções comuns, nenhum limite; na revisão de documentação, os `.md` e `.mdx` |
 | **Superfície pública da origem** | os arquivos da origem cuja mudança importa; vazio vale todo arquivo alterado |
 | **Edição** | **Desligada**, **Propor** (você inicia) ou **Permitida** (o daemon inicia) |
 | **Teto de autonomia** | o máximo das tarefas de edição no destino, nunca `full` |

@@ -406,6 +406,8 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
   const reviews = (draft.triggers ?? []).some((tr) => tr.action === "docs_review") || draft.kind === "docs";
   // Preset ou projeto apagado depois de escolhido: o Select ficaria vazio sem dizer por quê.
   const missing = missingRefs(draft, { presets: presets.data, projects: projects.data });
+  // Só leitura não roda comando nenhum (nem `git log`, `gh` ou testes): o bot que precisa deles empaca sem dizer.
+  const readOnly = presetList.find((p) => p.id === draft.preset_id)?.autonomy === "read_only";
   const presetSelect = (label: string, hint: string, value: string | undefined, change: (id: string | undefined) => void) => (
     <Field>
       <FieldLabel>{label}</FieldLabel>
@@ -427,7 +429,10 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
     <div className="flex flex-col gap-4">
       {missing.map((field) => <p key={field} role="alert" className="text-cancelled text-sm">{t(`bots.missing.${field}`)}</p>)}
       <div className="grid gap-3 sm:grid-cols-2">
-        {presetSelect(t("bots.field.preset"), t("bots.field.presetHint"), draft.preset_id, (preset_id) => onChange({ preset_id }))}
+        <div className="flex flex-col gap-1">
+          {presetSelect(t("bots.field.preset"), t("bots.field.presetHint"), draft.preset_id, (preset_id) => onChange({ preset_id }))}
+          {readOnly && <p role="note" className="text-cancelled text-xs">{t("bots.field.presetReadOnly")}</p>}
+        </div>
         <Field>
           <FieldLabel>{t("bots.field.home")}</FieldLabel>
           <Select value={draft.home_project ?? NONE} items={projectItems}
