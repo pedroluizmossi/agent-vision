@@ -238,6 +238,7 @@ mod tests {
 
     struct Setup {
         _dir: tempfile::TempDir,
+        _bin: tempfile::TempDir,
         manager: Manager,
         services: Services,
         project: Uuid,
@@ -246,7 +247,12 @@ mod tests {
     fn setup() -> Setup {
         let dir = tempfile::tempdir().unwrap();
         let path = av_core::paths::canonicalize(dir.path()).unwrap();
-        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        // A CLI falsa só existe para o envio aceitar a tarefa onde o `claude` não está instalado (o CI); a tarefa
+        // dos testes fica agendada e nunca roda.
+        let bin = tempfile::tempdir().unwrap();
+        let claude = av_fake_cli::sh(&bin.path().join("claude"), "exit 0");
+        let manager =
+            Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, claude)].into()).unwrap();
         let project = manager.add_project(path.to_str().unwrap(), None).unwrap().id;
         manager
             .create_service(project, ServiceInput {
@@ -256,7 +262,7 @@ mod tests {
             })
             .unwrap();
         let services = Services::new(manager.clone(), Duration::from_secs(1), Duration::from_secs(1));
-        Setup { _dir: dir, manager, services, project }
+        Setup { _dir: dir, _bin: bin, manager, services, project }
     }
 
     fn source(s: &Setup, caller: Option<Uuid>, control_off: Option<&'static str>) -> ServicesSource {
