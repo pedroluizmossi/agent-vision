@@ -7,7 +7,8 @@
 //!   agendamento); `GET /api/bots` continua devolvendo só os bots.
 //! - Vínculos (`/api/links*`) são cadastro próprio; apagar um em uso responde `409` com `code: "link_in_use"` e
 //!   os nomes dos bots (`ManagerError::LinkInUse`).
-//! - `POST /api/bots/{id}/run` abre a execução (`Manager::bot_run`) e devolve a tarefa com `201`.
+//! - `POST /api/bots/{id}/run` abre a execução (`Manager::bot_run`) e devolve a tarefa com `201`; com `parent_id`
+//!   (o `@bot` da conversa), ela nasce como subtarefa dessa tarefa e o resultado volta para ela.
 //! - Pedir a análise de um PR (`POST /api/bots/{id}/requests`) confere o endereço e lê o PR pelo `gh` antes de
 //!   abrir o pedido: endereço inválido é `400` e falha do `gh` é `502`, sem pedido nem job.
 //! - Publicar fora da política do vínculo (`state::publish_gate`) e sem `confirm` responde `409` com
@@ -544,15 +545,32 @@ mod tests {
         let (status, _) = call(&app, Method::GET, &format!("/api/bots/{}/runs", Uuid::new_v4()), None).await;
         assert_eq!(status, 404);
 
-        let task_id: Uuid = task["id"].as_str().unwrap().parse().unwrap();
-        let mut rx = manager.subscribe();
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task_id).unwrap().status.is_settled() {
-                let _ = rx.recv().await;
+        let settled = |id: Uuid| {
+            let manager = manager.clone();
+            async move {
+                let mut rx = manager.subscribe();
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while !manager.get_task(id).unwrap().status.is_settled() {
+                        let _ = rx.recv().await;
+                    }
+                })
+                .await
+                .unwrap();
             }
-        })
-        .await
-        .unwrap();
+        };
+        let task_id: Uuid = task["id"].as_str().unwrap().parse().unwrap();
+        settled(task_id).await;
+
+        // Com a tarefa de origem (o `@bot` da conversa): a execução nasce como subtarefa dela e volta para ela.
+        let (status, body) = call(&app, Method::POST, &uri, Some(json!({ "prompt": "Outra", "parent_id": Uuid::new_v4() }))).await;
+        assert_eq!(status, 404, "{body}");
+        let (status, child) = call(&app, Method::POST, &uri, Some(json!({ "prompt": "De novo", "parent_id": task_id }))).await;
+        assert_eq!((status, child["parent_id"].as_str()), (201, task["id"].as_str()), "{child}");
+        let child_id: Uuid = child["id"].as_str().unwrap().parse().unwrap();
+        settled(child_id).await;
+        // A entrega é da origem (a CLI falsa daqui não guarda sessão, então ela fica retida em vez de abrir turno).
+        let deliveries = manager.deliveries(task_id).unwrap();
+        assert_eq!(deliveries.iter().map(|d| d.child).collect::<Vec<_>>(), [child_id]);
     }
 
     #[tokio::test]

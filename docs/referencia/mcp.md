@@ -15,7 +15,7 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
-> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
 
 ## Ferramentas
 
@@ -182,14 +182,15 @@ Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já exis
 | `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`). |
 | `notes` | string | não | Por que este serviço e estas escolhas, em uma ou duas frases, para o usuário. |
 
-## Bots (só nas sessões do terminal)
+## Bots
 
-As sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão 0034); as tarefas não, porque a execução de um bot não herda o teto de autonomia de quem pede.
+As tarefas que podem delegar e as sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão 0034). Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi as alcança por `av_call`.
 
-- `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot e vale mesmo com o bot pausado. O projeto precisa ser um que o bot alcança: a casa ou uma ponta dos vínculos dele.
-- Recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação (`ask`), porque a aprovação só aparece no app.
-- A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou. `send`, `merge` e `discard` conferem de novo o teto dos terminais no projeto da execução.
-- As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e o custo máximo), junto com as tarefas que ela delegou.
+- `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot e vale mesmo com o bot pausado. Com `project`, ele precisa ser um que o bot alcança: a casa ou uma ponta dos vínculos dele.
+- **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (`ask` conta como `edit`, e a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore (`AV_MAX_DEPTH`, `AV_MAX_TREE_TASKS` e o custo máximo) e o resultado é entregue a ela como o de `delegate`. Fora do teto por hora dos bots, que só vale para os eventos.
+- **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação (`ask`), porque a aprovação só aparece no app. A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e o custo máximo), junto com as tarefas que ela delegou.
+
+O texto de `ask_bot` abaixo é o das tarefas; o terminal recebe a mesma ferramenta descrita para a sessão.
 
 ### `list_bots`
 
@@ -199,11 +200,11 @@ Sem parâmetros.
 
 ### `ask_bot`
 
-Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) e devolve o id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então `wait`, `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece no app.
+Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) como subtarefa sua e devolve o id na hora. Ela roda em paralelo, aparece no app, e `wait`, `result`, `send` e `cancel` a alcançam; o resultado chega a você quando ela terminar, como o de `delegate`. Vale mesmo com o bot pausado. A autonomia da execução nunca passa da sua, e ela conta nos limites da árvore como uma subtarefa. A execução não recebe o seu contexto: escreva um pedido completo.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `bot` | string | sim | Nome do bot, como `list_bots` mostra (ou o começo do id). |
 | `prompt` | string | não | O pedido completo. Vazio: o bot cumpre a missão dele, sem pedido. |
-| `project` | string | não | Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos dele. Padrão: o projeto da casa do bot. |
+| `project` | string | não | Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos dele. Padrão: o seu projeto, se o bot o alcança; senão, o projeto da casa do bot. |
 

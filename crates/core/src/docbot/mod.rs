@@ -362,6 +362,61 @@ pub struct BotRunInput {
     #[serde(default)]
     #[ts(optional)]
     pub pull: Option<PullRef>,
+    /// A tarefa (ou conversa) que pede: a execução nasce como subtarefa dela, com a autonomia limitada pela dela,
+    /// conta nos limites da árvore e o resultado é entregue a ela (`Manager::bot_run`, ADR 0022 e 0034).
+    #[serde(default)]
+    #[ts(optional)]
+    pub parent_id: Option<Uuid>,
+    /// Com `parent_id`: o pedido leva as últimas mensagens da conversa que pede, como referência
+    /// (`conversation_context`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub context: bool,
+    /// Com `parent_id`: em vez de abrir outra execução, o pedido continua esta, que precisa ser uma execução deste
+    /// bot pedida pela mesma tarefa e estar parada. Ela segue a mesma sessão, e o resultado volta à mãe.
+    #[serde(default)]
+    #[ts(optional)]
+    pub continue_id: Option<Uuid>,
+}
+
+/// Mensagens da conversa que vão no contexto de um pedido ao bot.
+const CONTEXT_MESSAGES: usize = 12;
+/// Caracteres de cada mensagem no contexto.
+const CONTEXT_MESSAGE_CHARS: usize = 1_500;
+/// Caracteres do contexto inteiro.
+const CONTEXT_CHARS: usize = 8_000;
+
+/// O contexto da conversa que pede ao bot (`BotRunInput::context`): as últimas mensagens do usuário e as respostas do
+/// agent, da mais antiga à mais nova, cada uma cortada em [`CONTEXT_MESSAGE_CHARS`] e o todo em [`CONTEXT_CHARS`].
+/// `None` sem mensagem.
+pub fn conversation_context(events: &[crate::model::TaskEvent]) -> Option<String> {
+    use crate::model::EventKind;
+    let clip = |text: &str| {
+        let text = text.trim();
+        let cut: String = text.chars().take(CONTEXT_MESSAGE_CHARS).collect();
+        if cut.len() < text.len() { format!("{cut}…") } else { cut }
+    };
+    let mut picked: Vec<String> = Vec::new();
+    let mut size = 0;
+    for event in events.iter().rev() {
+        let entry = match &event.kind {
+            EventKind::UserMessage { text, .. } if !text.trim().is_empty() => format!("**Usuário:** {}", clip(text)),
+            EventKind::Message { text } if !text.trim().is_empty() => format!("**Agent:** {}", clip(text)),
+            _ => continue,
+        };
+        if picked.len() == CONTEXT_MESSAGES || size + entry.len() > CONTEXT_CHARS {
+            break;
+        }
+        size += entry.len();
+        picked.push(entry);
+    }
+    if picked.is_empty() {
+        return None;
+    }
+    picked.reverse();
+    Some(format!(
+        "Contexto da conversa que fez o pedido (as últimas mensagens, como referência; o pedido é o que vem acima):\n\n{}",
+        picked.join("\n\n")
+    ))
 }
 
 /// Quando um gatilho dispara.

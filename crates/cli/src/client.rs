@@ -506,6 +506,9 @@ impl Client {
             schedule_id: None,
             client_ref: None,
             pull: None,
+            parent_id: None,
+            context: false,
+            continue_id: None,
         };
         self.post(&format!("/bots/{id}/run"), Some(&body)).await
     }

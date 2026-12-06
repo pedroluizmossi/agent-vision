@@ -3,7 +3,7 @@
 //! Cada tarefa recebe a URL `/mcp/<id>`: é o id no caminho que diz quem chama, e o `guard` (`lib.rs`)
 //! só deixa passar o token daquela tarefa, criado quando o turno abre ([`Manager::task_token_matches`];
 //! o token mestre é recusado aqui). As ferramentas vêm das fontes da tarefa ([`crate::tool_sources`]):
-//! - as de orquestração, se pode delegar (`Manager::can_delegate`);
+//! - as de orquestração, com as dos bots (`BOT_TOOLS`), se pode delegar (`Manager::can_delegate`);
 //! - a `changes`, se a tarefa revisa a worktree de outra (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
 //! - as do code-index, se o preset liga o acesso (`Manager::uses_code_index`) e a integração está
@@ -351,7 +351,7 @@ async fn handle(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool)
             if let Some(result) = toolbox.call(name, &params["arguments"]).await {
                 return Ok(result);
             }
-            if !delegate && TOOLS.iter().any(|t| t.name == name) {
+            if !delegate && TOOLS.iter().chain(av_core::orchestration::BOT_TOOLS).any(|t| t.name == name) {
                 return Ok(text_result("esta tarefa não pode delegar".into(), true));
             }
             Ok(text_result(format!("ferramenta desconhecida: {name}"), true))
@@ -533,7 +533,7 @@ mod tests {
             all.into_iter().filter(|t| !services.iter().any(|s| t["name"] == s.name)).collect::<Vec<_>>()
         };
 
-        // As dos bots (ADR 0034) só o terminal recebe.
+        // As dos bots (ADR 0034) vêm junto.
         let terminal_count = TOOLS.len() + av_core::orchestration::BOT_TOOLS.len();
         assert_eq!(tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1).len(), terminal_count);
         let uri = format!("/api/hub/delegation/{}", project.id);

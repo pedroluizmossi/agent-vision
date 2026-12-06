@@ -356,8 +356,21 @@ impl Manager {
         if let Some(pull) = &input.pull {
             super::docbot::check_pull(pull)?;
         }
+        if (input.context || input.continue_id.is_some()) && input.parent_id.is_none() {
+            return Err(invalid("contexto e continuação só valem num pedido feito por uma tarefa (`parent_id`)"));
+        }
+        if let Some(child) = input.continue_id {
+            return self.bot_continue(&bot, &input, child);
+        }
+        let parent = input.parent_id.map(|id| self.get_task(id)).transpose()?;
+        // Pedida por uma conversa, roda no projeto dela quando o bot o alcança: "revise o diff" é o diff dali.
+        let parent_project = match &parent {
+            Some(parent) => self.project_for(&parent.spec.cwd)?.map(|p| p.id).filter(|id| bot.reaches(*id)),
+            None => None,
+        };
         let project_id = input
             .project_id
+            .or(parent_project)
             .or(bot.home_project)
             .or_else(|| bot.links.first().map(|l| l.from_project))
             .ok_or_else(|| invalid(format!("o bot {} não tem projeto: escolha um projeto ou defina o projeto da casa", bot.name)))?;
@@ -370,10 +383,23 @@ impl Manager {
         if prompt.is_empty() && bot.instructions.is_empty() {
             return Err(invalid(format!("diga o que o bot {} deve fazer: ele não tem missão", bot.name)));
         }
+        let context = match &parent {
+            Some(parent) if input.context => crate::docbot::conversation_context(&self.inner.store.events(parent.id, None)?),
+            _ => None,
+        };
         let mut autonomy =
             preset.as_ref().map(|p| p.autonomy).or(project.defaults.autonomy).unwrap_or(Autonomy::Edit);
         if input.source.unattended() {
             autonomy = self.bot_unattended_autonomy(&bot, &project, autonomy, input.source)?;
+        }
+        // Pedida por uma tarefa (ou conversa): nunca acima da autonomia dela, a regra do `delegate`. A subtarefa não
+        // tem quem aprove, então `ask` dos dois lados conta como `edit` (ADR 0028); a mãe só leitura deixa a execução
+        // só leitura, sem as ferramentas de escrita do agent do bot.
+        if let Some(parent) = &parent {
+            if parent.status == crate::model::TaskStatus::Cancelled {
+                return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar".to_owned()));
+            }
+            autonomy = autonomy.unattended().min(parent.spec.autonomy.unattended());
         }
         // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
         let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);
@@ -398,7 +424,13 @@ impl Manager {
         }
         let spec = TaskSpec {
             agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or(AgentKind::ClaudeCode),
-            prompt: if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() },
+            prompt: {
+                let asked = if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() };
+                match &context {
+                    Some(context) => format!("{asked}\n\n---\n\n{context}"),
+                    None => asked,
+                }
+            },
             cwd: project.path.clone(),
             role: None,
             model: preset.as_ref().and_then(|p| p.model.clone()),
@@ -420,8 +452,9 @@ impl Manager {
             review_of: None,
             criteria: Vec::new(),
             timeout_secs: None,
-            chat: false,
-            chat_kind: Default::default(),
+            // Subtarefa de um chat fica fora do quadro como ele, como no `delegate`.
+            chat: parent.as_ref().is_some_and(|p| p.spec.chat),
+            chat_kind: parent.as_ref().map(|p| p.spec.chat_kind).unwrap_or_default(),
             code_index: false,
             ai_memory: false,
             mcp_servers: Vec::new(),
@@ -464,15 +497,22 @@ impl Manager {
             None => {}
         }
         let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), ..SubmitOptions::default() };
-        let (task, created) = match self.submit_with(spec.clone(), options.clone()) {
-            // Fora de um repositório (ou sem commits) não há worktree: roda na própria pasta.
-            Err(ManagerError::Invalid(_)) if isolated.is_none() && spec.isolated => {
-                self.submit_with(TaskSpec { isolated: false, ..spec }, options)?
-            }
-            other => other?,
+        let (task, created) = match &parent {
+            Some(parent) => self.submit_bot_child(parent, spec, options, isolated.is_none())?,
+            None => match self.submit_with(spec.clone(), options.clone()) {
+                // Fora de um repositório (ou sem commits) não há worktree: roda na própria pasta.
+                Err(ManagerError::Invalid(_)) if isolated.is_none() && spec.isolated => {
+                    self.submit_with(TaskSpec { isolated: false, ..spec }, options)?
+                }
+                other => other?,
+            },
         };
         if !created {
             return Ok(task);
+        }
+        // A mãe parada (a conversa entre os turnos) passa a esperar a entrega; rodando, o fim do turno dela a conta.
+        if let Some(parent) = &parent {
+            self.deliver(parent.id);
         }
         let first = prompt.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_owned);
         // O disparo por PR leva o evento e o PR no título, nunca o texto do PR (é de terceiros).
@@ -492,6 +532,104 @@ impl Manager {
                 Ok(task)
             }
         }
+    }
+
+    /// A execução pedida por `parent` (`BotRunInput::parent_id`): subtarefa invocada por ela (a entrega é dela, ADR
+    /// 0022), sob a trava da árvore da conferência dos limites (`check_tree_room`) até a gravação, como o `delegate`.
+    /// `fallback`: sem escolha de worktree, a pasta fora de um repositório roda sem. O `client_ref` que já tem tarefa
+    /// devolve a dela.
+    fn submit_bot_child(&self, parent: &Task, spec: TaskSpec, options: SubmitOptions, fallback: bool) -> Result<(Task, bool)> {
+        crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        let _claim = self.inner.claims.lock(parent.root());
+        let _parent_claim = (parent.root() != parent.id).then(|| self.inner.claims.lock(parent.id));
+        if let Some(client_ref) = &options.client_ref {
+            crate::model::valid_client_ref(client_ref).map_err(ManagerError::Invalid)?;
+            if let Some(existing) = self.inner.store.task_by_client_ref(client_ref)? {
+                return Ok((existing, false));
+            }
+        }
+        // Relida sob a trava: o estado que vale é o de agora.
+        let parent = self.get_task(parent.id)?;
+        if parent.status == crate::model::TaskStatus::Cancelled {
+            return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar".to_owned()));
+        }
+        self.check_tree_room(&parent)?;
+        let options = SubmitOptions { invoked: true, ..options };
+        let submit = |spec| self.submit_inner_with(spec, None, Some(&parent), None, options.clone());
+        let task = match submit(spec.clone()) {
+            Err(ManagerError::Invalid(_)) if fallback && spec.isolated => submit(TaskSpec { isolated: false, ..spec })?,
+            other => other?,
+        };
+        Ok((task, true))
+    }
+
+    /// Continua uma execução do bot pedida por `input.parent_id` (`BotRunInput::continue_id`): o pedido vai como nova
+    /// instrução da mesma sessão, invocada pela mãe (o resultado volta a ela, ADR 0022). A execução precisa ser deste
+    /// bot, filha da mãe e estar parada.
+    fn bot_continue(&self, bot: &Bot, input: &BotRunInput, child: Uuid) -> Result<Task> {
+        let parent = input.parent_id.ok_or_else(|| invalid("continuar pede a tarefa que pede (`parent_id`)"))?;
+        let prompt = input.prompt.trim();
+        if prompt.is_empty() {
+            return Err(invalid(format!("diga o que o bot {} deve fazer agora", bot.name)));
+        }
+        if prompt.len() > MAX_RUN_PROMPT {
+            return Err(invalid(format!("o pedido ao bot tem no máximo {MAX_RUN_PROMPT} bytes")));
+        }
+        let run = self.get_task(child)?;
+        if run.parent_id != Some(parent) || run.meta.get("bot.id") != Some(&bot.id.to_string()) {
+            return Err(invalid(format!("essa execução não é um pedido desta tarefa ao bot {}", bot.name)));
+        }
+        let mut message = prompt.to_owned();
+        if input.context
+            && let Some(context) = crate::docbot::conversation_context(&self.inner.store.events(parent, None)?)
+        {
+            message = format!("{message}\n\n---\n\n{context}");
+        }
+        let task = {
+            let _parent_claim = self.inner.claims.lock(parent);
+            if self.get_task(parent)?.status == crate::model::TaskStatus::Cancelled {
+                return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar"));
+            }
+            let _claim = self.inner.claims.lock(child);
+            self.send_locked(child, message, super::MessageOptions::default(), super::chat::TurnOrigin::Invoked(parent))?
+        };
+        // A mãe parada volta a esperar a entrega, como no primeiro pedido.
+        self.deliver(parent);
+        Ok(task)
+    }
+
+    /// `ask_bot` de uma tarefa (MCP): o pedido direto ao bot (nome ou começo do id), no `project` (nome ou começo do
+    /// id) ou no da casa dele, como subtarefa de `parent`, que precisa estar rodando. Só num projeto que o bot alcança.
+    pub fn ask_bot_from_task(&self, parent: Uuid, bot: &str, prompt: &str, project: Option<&str>) -> Result<Task> {
+        if !self.inner.running.lock().unwrap().contains_key(&parent) {
+            return Err(invalid("só uma tarefa em execução pode pedir a um bot".to_owned()));
+        }
+        let bots = self.bots()?;
+        let bot = super::hub::find_by_name(&bots, bot, |b| (b.name.as_str(), b.id))
+            .map_err(|why| invalid(format!("bot `{}` {why}; veja `list_bots`", bot.trim())))?;
+        let projects = self.projects()?;
+        let project = project
+            .map(|query| {
+                super::hub::find_by_name(&projects, query, |p| (p.name.as_str(), p.id))
+                    .map_err(|why| invalid(format!("projeto `{}` {why}", query.trim())))
+            })
+            .transpose()?;
+        if let Some(project) = project
+            && !bot.reaches(project.id)
+        {
+            return Err(invalid(format!(
+                "o bot {} não alcança o projeto {}: ele roda no projeto da casa e nos dos vínculos dele",
+                bot.name, project.name
+            )));
+        }
+        let input = BotRunInput {
+            prompt: prompt.to_owned(),
+            project_id: project.map(|p| p.id),
+            source: RunSource::Manual,
+            parent_id: Some(parent),
+            ..BotRunInput::default()
+        };
+        self.bot_run(bot.id, input)
     }
 
     /// A autonomia de uma execução sem ninguém olhando: a menor entre a do preset (sem `ask`), o teto (`ceiling`) de
@@ -667,6 +805,9 @@ impl Manager {
                     schedule_id: None,
                     client_ref: Some(format!("bot:{}:{}:{}:{sha}", bot.id, trigger.id, pull.pull.number)),
                     pull: Some(pull.pull.clone()),
+                    parent_id: None,
+                    context: false,
+                    continue_id: None,
                 };
                 self.bot_event_run(bot.id, input, None).map(|task| FireOutcome::Task(Box::new(task)))
             }
@@ -725,6 +866,9 @@ impl Manager {
                     schedule_id: None,
                     client_ref: Some(client_ref),
                     pull: None,
+                    parent_id: None,
+                    context: false,
+                    continue_id: None,
                 };
                 let outcome = self.bot_event_run(bot.id, input, Some(Origin::Task(task, &project.name)));
                 fires.push(self.event_fire(bot, trigger, subject.clone(), outcome));
@@ -781,6 +925,9 @@ impl Manager {
                         schedule_id: None,
                         client_ref: Some(client_ref),
                         pull: None,
+                        parent_id: None,
+                        context: false,
+                        continue_id: None,
                     };
                     // O item barrado pelo teto por hora fica visto: só o histórico do bot o registra.
                     let outcome = self.bot_event_run(bot.id, input, Some(Origin::Item(&change)));

@@ -62,7 +62,7 @@ pub fn client_name(name: &str) -> String {
 }
 
 /// Um item pelo nome (sem diferenciar maiúsculas) ou pelo começo do id; o erro completa "bot `x` ...".
-fn find_by_name<'a, T>(items: &'a [T], query: &str, key: impl Fn(&T) -> (&str, Uuid)) -> std::result::Result<&'a T, &'static str> {
+pub(super) fn find_by_name<'a, T>(items: &'a [T], query: &str, key: impl Fn(&T) -> (&str, Uuid)) -> std::result::Result<&'a T, &'static str> {
     let query = query.trim().to_lowercase();
     let by_name: Vec<&T> = items.iter().filter(|i| key(i).0.to_lowercase() == query).collect();
     match by_name.as_slice() {
@@ -229,6 +229,9 @@ impl Manager {
             schedule_id: None,
             client_ref: None,
             pull: None,
+            parent_id: None,
+            context: false,
+            continue_id: None,
         };
         // Da contagem até a marca da sessão: chamadas em paralelo não furam o limite.
         let _claim = self.inner.claims.lock(caller.origin.project);

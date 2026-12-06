@@ -75,6 +75,26 @@ Também de outros lugares:
 - Na visão do projeto, o bloco **Bots e agendamentos deste projeto** lista os bots que rodam ali ou o alcançam
   por vínculo e os agendamentos com alvo nele, com **Pedir** e **Novo agendamento** já apontados para o projeto.
 
+### Na conversa: `@bot`
+
+Na caixa de mensagem de uma conversa ou tarefa, o `@` lista os arquivos do projeto e, numa seção à parte, os bots
+(com o rosto de cada um). Escolher um bot põe `@<bot>` no começo da mensagem: ao enviar, o resto do texto vira o
+pedido àquele bot, e não uma mensagem ao agent da conversa. A execução abre como subtarefa da conversa e, quando
+termina, o resultado é entregue à conversa, que continua com ele num turno novo.
+
+- **Onde roda:** no projeto da conversa, quando o bot o alcança (é a casa dele ou uma ponta de um vínculo); senão, no
+  projeto da casa do bot.
+- **Contexto:** com **Levar o contexto da conversa** marcado (o padrão), o pedido leva as últimas mensagens da
+  conversa como referência, até 12 mensagens e 8.000 caracteres. Anexos não vão ao bot.
+- **Cartão "Pedido ao <bot>":** os três pedidos mais recentes da conversa, com o andamento, o resumo do resultado, o
+  link da tarefa e as ações: **Cancelar** enquanto roda, **Responder ao bot** quando para, e **Trazer as mudanças** ou
+  **Descartar as mudanças** quando ele trabalhou numa worktree.
+- **Responder ao bot** continua a mesma execução, na mesma sessão do bot, em vez de abrir outra: o próximo
+  `@<bot>` vai para ela (**Fazer um pedido novo** desfaz).
+
+A execução nunca roda com mais autonomia do que a conversa: numa conversa só leitura, o bot também só lê. Ela
+conta nos limites de subtarefas da conversa (níveis, quantidade e custo), como uma delegação.
+
 ### Pela CLI e pelos agents
 
 - **CLI:** `av bot ls` lista os bots com o estado, `av bot run <bot> "pedido"` pede (`--project` troca o projeto,
@@ -83,13 +103,17 @@ Também de outros lugares:
 - **Agents no terminal:** uma sessão do Claude Code, do Codex ou do Oh My Pi ligada ao agent-vision (`av mcp`) tem
   `list_bots` e `ask_bot`. A execução é o mesmo pedido direto, e a sessão a acompanha com `wait` e `result`. Ela é
   recusada se o bot roda com mais autonomia do que o teto dos terminais no projeto (ver
-  [MCP](../../referencia/mcp.md#bots-só-nas-sessões-do-terminal)). As tarefas do agent-vision não pedem a bots.
+  [MCP](../../referencia/mcp.md#bots)).
+- **Tarefas do agent-vision:** a tarefa que pode delegar também tem `list_bots` e `ask_bot`. A execução nasce como
+  subtarefa dela, com a autonomia limitada pela dela, e o resultado chega a ela como o de uma delegação.
 
 ## Acompanhar
 
 A tela do bot tem:
 
-- **Visão geral**: a missão, os vínculos e os gatilhos e agendamentos escritos em frases.
+- **Visão geral**: a missão, os vínculos e os gatilhos e agendamentos escritos em frases, e os **Números** das
+  últimas execuções: quantas, quantas deram certo entre as que terminaram, o custo médio e de onde vieram (conversa
+  ou tarefa, terminal, agenda, evento ou pedido direto).
 - **Execuções**: as tarefas do bot, das mais novas para as mais antigas, com a origem (pedido, agenda, PR, tarefa
   que falhou ou item novo), o
   estado ao vivo e o custo. Clique para abrir a tarefa.

@@ -2,7 +2,7 @@
 //!
 //! Cada fonte implementa [`ToolSource`]: diz o próprio catálogo e atende a chamada de uma ferramenta
 //! dele. Hoje são três:
-//! - [`Orchestration`]: a tabela `TOOLS` do core, sem prefixo; a única fonte confiável.
+//! - [`Orchestration`]: as tabelas `TOOLS` e `BOT_TOOLS` do core, sem prefixo; a única fonte confiável.
 //! - [`CodeIndexSource`]: o MCP do code-index, sem prefixo (os agents já usam `search_code`...).
 //! - [`crate::ai_memory::AiMemorySource`]: as ferramentas `memory_*` do ai-memory, sem prefixo, pela CLI.
 //! - [`HttpServer`]: um servidor MCP HTTP do preset ([`av_core::McpServerRef`]), com prefixo
@@ -316,6 +316,7 @@ impl ToolSource for Orchestration {
             Ok(SourceCatalog {
                 tools: av_core::orchestration::TOOLS
                     .iter()
+                    .chain(av_core::orchestration::BOT_TOOLS)
                     .map(|t| json!({
                         "name": t.name,
                         "description": t.doc,

@@ -49,7 +49,6 @@ impl Manager {
         if !self.inner.running.lock().unwrap().contains_key(&parent.id) {
             return Err(ManagerError::Invalid("só uma tarefa em execução pode delegar".into()));
         }
-        let limits = self.inner.limits;
         // Uma delegação por árvore de cada vez, da contagem até a subtarefa estar gravada: chamadas
         // de ferramenta em paralelo do mesmo agent não furam os limites.
         let _claim = self.inner.claims.lock(parent.root());
@@ -58,17 +57,7 @@ impl Manager {
         if !self.inner.running.lock().unwrap().contains_key(&parent.id) {
             return Err(ManagerError::Invalid("só uma tarefa em execução pode delegar".into()));
         }
-        let tree = self.inner.store.tree(parent.root())?;
-        if depth(&tree, &parent) >= limits.max_depth {
-            return Err(ManagerError::Invalid(format!(
-                "limite de {} níveis de subtarefas atingido; faça este trabalho você mesmo",
-                limits.max_depth
-            )));
-        }
-        self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
-        if let Some(reason) = self.tree_over_budget(&parent, Some(&tree))? {
-            return Err(ManagerError::Invalid(reason));
-        }
+        self.check_tree_room(&parent)?;
 
         let allowed = self.delegable_presets(&parent)?;
         let preset = match request.preset.as_deref().map(str::trim).filter(|key| !key.is_empty()) {
@@ -163,6 +152,25 @@ impl Manager {
                 other => other,
             },
         }
+    }
+
+    /// Os limites da árvore antes de `parent` invocar mais uma subtarefa (`delegate` e o pedido a um bot): níveis
+    /// (`max_depth`), subtarefas criadas (`max_tree_tasks`) e custo (`max_cost`). Quem chama segura
+    /// `claims.lock(parent.root())` da conferência até a gravação.
+    pub(super) fn check_tree_room(&self, parent: &Task) -> Result<()> {
+        let limits = self.inner.limits;
+        let tree = self.inner.store.tree(parent.root())?;
+        if depth(&tree, parent) >= limits.max_depth {
+            return Err(ManagerError::Invalid(format!(
+                "limite de {} níveis de subtarefas atingido; faça este trabalho você mesmo",
+                limits.max_depth
+            )));
+        }
+        self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
+        if let Some(reason) = self.tree_over_budget(parent, Some(&tree))? {
+            return Err(ManagerError::Invalid(reason));
+        }
+        Ok(())
     }
 
     /// A vaga de uma subtarefa é disputada na árvore dela; a de uma tarefa de terminal, no projeto.
