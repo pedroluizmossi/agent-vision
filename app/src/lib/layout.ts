@@ -102,3 +102,8 @@ export function useTaskDetailsOpen() {
 export function useChatDetailsOpen() {
   return usePersistentState(`${PREFIX}chatDetails`, true);
 }
+
+/** Detalhes da sessão local (ambiente, uso, alterações, servidores) abertos ou recolhidos. */
+export function useSessionDetailsOpen() {
+  return usePersistentState(`${PREFIX}sessionDetails`, true);
+}

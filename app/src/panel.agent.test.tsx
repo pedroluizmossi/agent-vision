@@ -428,6 +428,31 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   expect(await screen.findByRole("complementary", { name: "Detalhes da conversa" })).toBeTruthy();
 });
 
+test("os detalhes da tarefa têm as seções do chat: branch, contexto, alterações e servidores", async () => {
+  setup({ route: `/tasks/${chat.id}` });
+  vi.spyOn(api, "taskTree").mockResolvedValue([chat]);
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, chat: false, context: { used: 50_000, window: 200_000 }, worktree: null });
+  vi.spyOn(api, "projectGit").mockResolvedValue({
+    root: project.path, branch: "main", head: null, upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0,
+  });
+  vi.spyOn(api, "services").mockResolvedValue([{
+    id: "s1", project_id: project.id, name: "API", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "",
+    status: "ready", exit_code: null, pid: 10, port: 5173, started_at: chat.created_at, started_by: chat.id,
+  }]);
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: chat.prompt, task_id: chat.id, seq: 1, ts: chat.created_at },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: `${project.path}/src/auth.ts`, old_string: "a", new_string: "b" }, task_id: chat.id, seq: 2, ts: chat.created_at },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false, task_id: chat.id, seq: 3, ts: chat.created_at },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes" });
+  expect(await within(details).findByText("main")).toBeTruthy();
+  expect(within(details).getByText("50.000 de 200.000 tokens")).toBeTruthy();
+  expect(await within(details).findByText(/Mudou 1 arquivo/)).toBeTruthy();
+  expect(within(details).getByText(/A pasta não tem mudanças fora de commit/)).toBeTruthy();
+  const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
+  expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();
+});
+
 test("os detalhes do chat mostram os servidores do projeto e o que roda em segundo plano, com os controles", async () => {
   setup({ route: `/chat/${chat.id}` });
   vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });

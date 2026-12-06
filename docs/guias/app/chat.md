@@ -19,7 +19,8 @@ mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arq
 ## Detalhes da conversa
 
 O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e fecha; o app lembra a escolha) traz o
-recorte do painel da tarefa que serve a quem conversa:
+que serve a quem conversa. As mesmas seções estão nos detalhes da [tarefa](tarefa.md#detalhes) e, no que cabe, da
+[sessão local](sessoes.md#detalhes-da-sessão):
 
 - **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta), a conta do Claude Code
   quando não é a principal, o modelo e o que respondeu de fato.

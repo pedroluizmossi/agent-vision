@@ -34,19 +34,19 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
   const span = Number.isFinite(start) && Number.isFinite(end) ? elapsed(end - start) : null;
 
   return (
-    <dl aria-label={t("session.stats")} className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+    <dl aria-label={t("session.stats")} className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       {stats.models.length > 0 && (
-        <Item label={t("session.stats.models")} mono>{stats.models.join(", ")}</Item>
+        <Item label={t("session.stats.models")} mono wide>{stats.models.join(", ")}</Item>
       )}
       {costText && <Item label={t("session.stats.cost")}>{costText}</Item>}
       {split && <Item label={t("session.stats.spent")}>{spentText}</Item>}
       {stats.api_equivalent_usd != null && (costMode === "spent" || split) && (
-        <Item label={t("session.stats.apiEquivalent")}>
+        <Item label={t("session.stats.apiEquivalent")} wide>
           {t("session.stats.apiEquivalentValue", { value: cost(stats.api_equivalent_usd) })}
         </Item>
       )}
       {input + output + cached + cache_write > 0 && (
-        <Item label={t("session.stats.tokens")}>
+        <Item label={t("session.stats.tokens")} wide>
           {`${count(input)} / ${count(cached + cache_write)} / ${count(output)}`}
         </Item>
       )}
@@ -77,11 +77,11 @@ export function SessionCost({ stats, className }: { stats: SessionStats | undefi
   );
 }
 
-function Item({ label, mono, children }: { label: string; mono?: boolean; children: ReactNode }) {
+function Item({ label, mono, wide, children }: { label: string; mono?: boolean; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="min-w-0">
+    <div className={cx("min-w-0", wide && "col-span-2")}>
       <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className={cx("tabular-nums wrap-break-word", mono && "font-mono")}>{children}</dd>
+      <dd className={cx("mt-0.5 tabular-nums wrap-break-word", mono && "font-mono text-xs leading-5")}>{children}</dd>
     </div>
   );
 }

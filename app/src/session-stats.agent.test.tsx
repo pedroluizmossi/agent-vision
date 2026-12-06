@@ -152,6 +152,41 @@ test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e fer
   expect(stat).toHaveBeenCalledWith("codex", "s1");
 });
 
+test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alterações e servidores", async () => {
+  setup();
+  vi.spyOn(api, "sessionStats").mockResolvedValue([stats]);
+  vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
+  vi.spyOn(api, "projectGit").mockResolvedValue({
+    root: project.path, branch: "main", head: null, upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 1, untracked: 0, conflicted: 0,
+  });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "user_message", text: "arruma o login", ts: null },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: `${project.path}/src/login.ts`, old_string: "a", new_string: "b" }, ts: null },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false, ts: null },
+  ]);
+  vi.spyOn(api, "services").mockResolvedValue([{
+    id: "s1", project_id: project.id, name: "API", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "",
+    status: "ready", exit_code: null, pid: 10, port: 5173, started_at: null, started_by: "outra",
+  }]);
+  renderAt("/sessions/codex/s1");
+
+  const details = await screen.findByRole("complementary", { name: "Detalhes da sessão" });
+  expect(within(details).getByText(project.path)).toBeTruthy();
+  expect(await within(details).findByText("main")).toBeTruthy();
+  expect(within(details).getByLabelText("Estatísticas da sessão")).toBeTruthy();
+  expect(await within(details).findByText(/Mudou 1 arquivo/)).toBeTruthy();
+  expect(within(within(details).getByRole("list", { name: "Arquivos que a conversa mudou" })).getByText("login.ts")).toBeTruthy();
+  expect(within(details).getByText(/1 mudança fora de commit na pasta/)).toBeTruthy();
+  const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
+  expect(within(servers).getByText("API")).toBeTruthy();
+  expect(within(servers).queryByText(/iniciado por esta conversa/)).toBeNull();
+
+  fireEvent.click(within(details).getByRole("button", { name: "Esconder os detalhes da sessão" }));
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhes da sessão" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar os detalhes da sessão" }));
+  expect(await screen.findByRole("complementary", { name: "Detalhes da sessão" })).toBeTruthy();
+});
+
 test("com \"só o gasto real\", a sessão mostra só o gasto como custo", async () => {
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay: "spent" }));

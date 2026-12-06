@@ -1,5 +1,6 @@
-// A seção Servidores do painel de detalhes do chat (ADR 0032): os serviços do projeto da conversa, com estado,
-// endereço e os controles da janela Serviços. O agent alcança os mesmos serviços pelas ferramentas MCP.
+// A seção Servidores dos painéis de detalhes do chat, da tarefa e da sessão local (ADR 0032): os serviços do projeto
+// da conversa, com estado, endereço e os controles da janela Serviços. O agent alcança os mesmos serviços pelas
+// ferramentas MCP; só a tarefa que subiu um serviço o vê marcado como dela.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { ExternalLinkIcon, PlayIcon, RotateCwIcon, SquareIcon } from "lucide-react";
@@ -25,7 +26,7 @@ function openServices(id?: string) {
   toolWindows.show("services", { focus: true });
 }
 
-export function ChatServers({ projectId, taskId }: { projectId: string; taskId: string }) {
+export function ChatServers({ projectId, taskId }: { projectId: string; taskId?: string }) {
   const { t } = useTranslation();
   const services = (useServices().data ?? []).filter((service) => service.project_id === projectId);
   const action = useServiceAction();
@@ -45,7 +46,7 @@ export function ChatServers({ projectId, taskId }: { projectId: string; taskId: 
             <ServerRow
               key={service.id}
               service={service}
-              mine={service.started_by === taskId}
+              mine={taskId != null && service.started_by === taskId}
               busy={pending[service.id] !== undefined}
               onAction={(kind) => action.mutate({ id: service.id, action: kind })}
             />

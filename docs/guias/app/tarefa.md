@@ -184,8 +184,9 @@ resultado.
 
 ## Detalhes
 
-Os detalhes (agent, id, diretório, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas) ficam
-na aba **Detalhes** do painel à direita. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
+Os detalhes (agent, id, diretório, branch, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas)
+ficam na aba **Detalhes** do painel à direita. Ela também tem as seções dos [detalhes do chat](chat.md#detalhes-da-conversa):
+a barra do contexto, **Alterações**, **Servidores** e, quando há, **Em segundo plano**. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
 conversa. Em telas estreitas o painel abre por cima da conversa; nas abas Linha do tempo, Comunicação e Resumo ele
 fica mais largo.
 
