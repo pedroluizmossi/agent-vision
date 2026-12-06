@@ -187,6 +187,35 @@ test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alt
   expect(await screen.findByRole("complementary", { name: "Detalhes da sessão" })).toBeTruthy();
 });
 
+test("na sessão do terminal o rascunho de serviço do agent também vira cartão, pelo projeto da pasta", async () => {
+  setup();
+  vi.spyOn(api, "sessionStats").mockResolvedValue([stats]);
+  vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  vi.spyOn(api, "system").mockResolvedValue({ shell: "/bin/bash", shell_kind: "posix" } as Awaited<ReturnType<typeof api.system>>);
+  vi.spyOn(api, "serviceSuggestions").mockResolvedValue([]);
+  vi.spyOn(api, "serviceProfiles").mockResolvedValue([]);
+  const service = { name: "Front", command: "pnpm dev", cwd: "web", env: {}, env_file: null, health_url: null, prepare: null };
+  const create = vi.spyOn(api, "createService").mockResolvedValue({
+    ...service, id: "s9", project_id: project.id, created_at: "", updated_at: "",
+    status: "stopped", exit_code: null, pid: null, port: null, started_at: null, started_by: null,
+  });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "user_message", text: "sobe o front", ts: null },
+    { type: "tool_call", id: "p1", name: "mcp__agent-vision__service_propose", input: { name: "Front", command: "pnpm dev" }, ts: null },
+    { type: "tool_result", id: "p1", is_error: false, ts: null, output: JSON.stringify({ message: "Rascunho", service, existing: false, notes: null }) },
+  ]);
+  renderAt("/sessions/codex/s1");
+
+  const card = await screen.findByRole("region", { name: "Rascunho do serviço Front" });
+  expect(within(card).getByText(/meu app/)).toBeTruthy();
+  fireEvent.click(await within(card).findByRole("button", { name: "Revisar e salvar" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0]).toEqual([project.id, service]);
+});
+
 test("com \"só o gasto real\", a sessão mostra só o gasto como custo", async () => {
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay: "spent" }));

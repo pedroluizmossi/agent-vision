@@ -1,4 +1,4 @@
-import { Fragment, memo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useContext, useRef, useState, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -45,7 +45,7 @@ import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImages } from "./ToolImages";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "./EditPreview";
-import { ServiceProposal } from "./ServiceProposal";
+import { ProposalFolder, ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 
@@ -543,6 +543,7 @@ const AssistantMessage = memo(function AssistantMessage({
 }) {
   const { t } = useTranslation();
   const { toolImages: imagesAt, toolDiffs: diffsAt } = useUserSettings();
+  const folder = useContext(ProposalFolder);
   const results = new Map<string, ToolResult>();
   for (const p of message.parts) if (p.type === "tool-result") results.set(p.toolCallId, p);
   const calls = new Set(
@@ -573,8 +574,8 @@ const AssistantMessage = memo(function AssistantMessage({
     const edit = preview && isEditPreview(preview) ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
     // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
     const done = results.get(id);
-    const proposal = call && taskId && isServiceProposal(call.name) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
-    if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId!} />;
+    const proposal = call && (taskId || folder) && isServiceProposal(call.name) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
+    if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} />;
     return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
   };
   // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.

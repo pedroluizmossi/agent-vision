@@ -10,9 +10,12 @@ export interface ServiceProposal {
 
 const TOOL = "service_propose";
 
-/** A chamada é o `service_propose` do MCP do daemon: `mcp__agent_vision__…` no Claude Code, `agent_vision.…` no Codex. */
+/**
+ * A chamada é o `service_propose` do MCP do daemon: `mcp__agent_vision__…` no Claude Code, `agent_vision.…` no Codex.
+ * Nas sessões do terminal o servidor foi ligado pelo `av mcp` com o nome `agent-vision` (`cli_link.rs`).
+ */
 export function isServiceProposal(tool: string): boolean {
-  return tool === `mcp__agent_vision__${TOOL}` || tool === `agent_vision.${TOOL}`;
+  return ["agent_vision", "agent-vision"].some((server) => tool === `mcp__${server}__${TOOL}` || tool === `${server}.${TOOL}`);
 }
 
 /**

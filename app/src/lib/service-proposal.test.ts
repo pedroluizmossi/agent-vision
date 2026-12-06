@@ -4,6 +4,7 @@ import { isServiceProposal, proposalOf } from "./service-proposal";
 test("reconhece a ferramenta no Claude Code e no Codex, e só ela", () => {
   expect(isServiceProposal("mcp__agent_vision__service_propose")).toBe(true);
   expect(isServiceProposal("agent_vision.service_propose")).toBe(true);
+  expect(isServiceProposal("mcp__agent-vision__service_propose")).toBe(true);
   expect(isServiceProposal("mcp__agent_vision__service_start")).toBe(false);
   expect(isServiceProposal("mcp__outro__service_propose")).toBe(false);
 });

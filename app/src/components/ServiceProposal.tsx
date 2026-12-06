@@ -1,6 +1,6 @@
-// O rascunho de serviço que o agent propôs pelo `service_propose` (ADR 0032), à vista na conversa. Nada foi salvo:
-// o botão abre o diálogo de serviço preenchido, e quem salva é o usuário.
-import { useState } from "react";
+// O rascunho de serviço que o agent propôs pelo `service_propose` (ADR 0032), à vista na conversa de uma tarefa ou
+// de uma sessão local. Nada foi salvo: o botão abre o diálogo de serviço preenchido, e quem salva é o usuário.
+import { createContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { CheckIcon, ServerIcon } from "lucide-react";
@@ -13,12 +13,17 @@ import { ServiceDialog } from "./ServiceDialog";
 
 const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 
-export function ServiceProposal({ proposal, taskId }: { proposal: Proposal; taskId: string }) {
+/** A pasta da conversa sem tarefa (a sessão local), para o cartão achar o projeto. */
+export const ProposalFolder = createContext<string | null>(null);
+
+/** O projeto vem da pasta da tarefa ou, numa sessão local, da pasta da sessão (`cwd`). */
+export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal; taskId?: string; cwd?: string | null }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const task = useTask(taskId).data;
+  const task = useTask(taskId ?? "").data;
   const projects = useProjects().data ?? [];
-  const project = task ? projectOf(task.cwd, projects) : undefined;
+  const folder = task?.cwd ?? cwd ?? null;
+  const project = folder ? projectOf(folder, projects) : undefined;
   const services = (useServices().data ?? []).filter((s) => s.project_id === project?.id);
   const { service: draft, notes } = proposal;
   const current = services.find((s) => same(s.name, draft.name));
@@ -63,7 +68,7 @@ export function ServiceProposal({ proposal, taskId }: { proposal: Proposal; task
             {t(current ? "serviceProposal.reviewChange" : "serviceProposal.review")}
           </Button>
         )}
-        {!project && task && <span className="text-muted-fg self-center text-xs">{t("serviceProposal.noProject")}</span>}
+        {!project && (task || cwd) && <span className="text-muted-fg self-center text-xs">{t("serviceProposal.noProject")}</span>}
       </div>
       {open && project && (
         <ServiceDialog

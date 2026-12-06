@@ -251,7 +251,9 @@ As tarefas e conversas do projeto alcançam os serviços pelas ferramentas `serv
 decisão [0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)), e as sessões do terminal pelo
 `av mcp`. O agent só opera o que está cadastrado aqui, pelo nome; não cria nem edita serviço. Para um servidor que
 falta, ele propõe um rascunho com `service_propose`: a conversa mostra o serviço proposto com **Revisar e salvar**,
-que abre o diálogo preenchido, e quem salva é você (no nome de um serviço existente, **Revisar a mudança**). Uma
+que abre o diálogo preenchido, e quem salva é você (no nome de um serviço existente, **Revisar a mudança**). O cartão
+também aparece na [sessão local](app/sessoes.md) em que uma sessão do terminal propôs, com o projeto da pasta dela.
+Uma sessão aberta antes de o daemon ganhar a ferramenta só a recebe ao reconectar o MCP (`/mcp` no Claude Code). Uma
 tarefa só leitura ou isolada numa worktree só lista, lê o log e propõe, e numa tarefa com **Perguntar** subir,
 reiniciar e parar pedem aprovação. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
 de [detalhes](app/chat.md#detalhes-da-conversa).

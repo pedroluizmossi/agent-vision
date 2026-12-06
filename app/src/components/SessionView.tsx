@@ -13,6 +13,7 @@ import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
 import { SessionDetails } from "@/components/SessionDetails";
+import { ProposalFolder } from "@/components/ServiceProposal";
 import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
@@ -80,7 +81,11 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </div>
         )}
         {conversation.data && (conversation.data.length > 0
-          ? <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} />
+          ? (
+            <ProposalFolder value={session.cwd}>
+              <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} />
+            </ProposalFolder>
+          )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
         </>}
       </div>
