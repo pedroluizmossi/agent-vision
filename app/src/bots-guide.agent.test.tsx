@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Bot, type BotSummary, type Project, type Schedule, type Task } from "@/api";
 import { BOTS_GUIDE_KEY } from "@/components/bots/BotsGuide";
+import { BOT_TEMPLATES } from "@/lib/bots";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -70,6 +71,7 @@ const schedule = (over: Partial<Schedule> & Pick<Schedule, "id" | "name" | "targ
   next_run: muchLater,
   last_run: null,
   last_task: null,
+  last_status: null,
   last_error: null,
   created_at: now,
   updated_at: now,
@@ -203,4 +205,26 @@ test("agendamentos: o resumo no alto, os grupos Bots e Tarefas e o histórico re
   expect(history.getByText("Concluída")).toBeTruthy();
   expect(history.getByText(/0,42/)).toBeTruthy();
   expect(api.scheduleRuns).toHaveBeenCalledWith("s1", 10);
+});
+
+test("todo modelo do seletor mostra título e texto, nunca a chave do texto", async () => {
+  setupDaemon({ bots: [], list: [] });
+  renderApp("/bots");
+  const section = within(await screen.findByRole("region", { name: "Comece por um modelo" }));
+  const buttons = section.getAllByRole("button");
+  expect(buttons).toHaveLength(BOT_TEMPLATES.length);
+  for (const button of buttons) {
+    expect(button.textContent ?? "").not.toMatch(/bots\.templates\./);
+    expect(button.textContent?.trim()).not.toBe("");
+  }
+  expect(section.getByRole("button", { name: /^Investigador de falhas/ })).toBeTruthy();
+  expect(section.getByRole("button", { name: /^Triagem de itens/ })).toBeTruthy();
+});
+
+test("agendamento de tarefa com preset apagado avisa que o preset sumiu e que roda com o agent padrão", async () => {
+  setupDaemon({ list: [schedule({ id: "s9", name: "Com preset", target: { kind: "task", project_id: "p-api", preset_id: "sumiu", prompt: "x" } })] });
+  renderApp("/schedules");
+  const row = within(await screen.findByRole("listitem", { name: "Com preset" }));
+  const warning = await row.findByText("preset removido: usa o agent padrão");
+  expect(warning.className).toContain("text-cancelled");
 });

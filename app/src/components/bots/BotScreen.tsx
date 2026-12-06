@@ -15,7 +15,7 @@ import {
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { isSettled, type Bot, type DocRequest } from "@/api";
+import { ApiError, isSettled, type Bot, type DocRequest } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { RunRow } from "@/components/bots/BotRuns";
@@ -42,6 +42,7 @@ import {
 import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@/lib/docbot";
 import { dateTime, relative } from "@/lib/format";
 import { targetsBot } from "@/lib/schedules";
+import { validateRootSearch } from "@/router-search";
 
 /**
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
@@ -55,14 +56,19 @@ export function BotScreen({ botId, tab, requestId, onNavigate }: {
 }) {
   const { t } = useTranslation();
   const bot = useBot(botId);
-  const requests = useBotRequests(botId);
-  const runs = useBotRuns(botId);
+  // As consultas do bot esperam ele existir: um bot apagado não fica respondendo 404 a cada volta do intervalo.
+  const requests = useBotRequests(botId, bot.isSuccess);
+  const runs = useBotRuns(botId, bot.isSuccess);
   const docs = !!bot.data && (reviewsDocs(bot.data) || (requests.data?.length ?? 0) > 0);
   const pending = useBotPending(botId, docs);
   const pendingCount = (pending.data ?? []).reduce((n, group) => n + group.gaps.length, 0);
   const running = (runs.data ?? []).filter((task) => !isSettled(task.status)).length;
 
-  if (bot.isError) return <p role="alert" className="text-failed p-8 text-sm">{bot.error.message}</p>;
+  if (bot.isError) {
+    return bot.error instanceof ApiError && bot.error.status === 404
+      ? <DeletedBot botId={botId} />
+      : <p role="alert" className="text-failed p-8 text-sm">{bot.error.message}</p>;
+  }
   if (!bot.data) return <p role="status" className="av-shimmer text-muted-fg p-8 text-sm">{t("docbot.loading")}</p>;
   const current = !docs && (tab === "requests" || tab === "pending") ? "overview" : tab;
 
@@ -106,6 +112,25 @@ export function BotScreen({ botId, tab, requestId, onNavigate }: {
         )}
         <TabsPanel value="history" className="min-h-0 flex-1"><History botId={botId} /></TabsPanel>
       </Tabs>
+    </section>
+  );
+}
+
+/** O bot não existe mais (o selo de uma tarefa antiga leva aqui): as tarefas dele continuam na lista de tarefas. */
+function DeletedBot({ botId }: { botId: string }) {
+  const { t } = useTranslation();
+  return (
+    <section className="flex flex-col items-start gap-3 px-4 py-6 md:px-8">
+      <h1 className="text-xl font-semibold">{t("bots.screen.deleted")}</h1>
+      <p className="text-muted-fg text-sm">{t("bots.screen.deletedHint")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button render={<Link to="/bots" search={(s) => validateRootSearch(s)} />}>
+          <ChevronLeftIcon aria-hidden className="size-4" /> {t("bots.screen.back")}
+        </Button>
+        <Button render={<Link to="/tasks" search={(s) => ({ ...validateRootSearch(s), bot: botId })} />}>
+          {t("bots.screen.deletedRuns")}
+        </Button>
+      </div>
     </section>
   );
 }

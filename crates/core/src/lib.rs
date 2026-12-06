@@ -48,6 +48,6 @@ pub mod work;
 pub mod work_watch;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TerminalTurn};
+pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TerminalTurn};
 pub use model::*;
 pub use store::Store;

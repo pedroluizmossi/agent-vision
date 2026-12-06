@@ -114,14 +114,17 @@ export function ActivityPanel() {
 /** Os próximos agendamentos ligados; some sem nenhum (e com o daemon sem agendamentos). */
 function UpcomingSchedules() {
   const { t } = useTranslation();
-  const upcoming = upcomingSchedules(useSchedules().data ?? []);
+  const schedules = useSchedules().data ?? [];
+  // O cabeçalho conta todos os ligados com próxima data, como nos outros grupos; a lista mostra os primeiros.
+  const total = upcomingSchedules(schedules, Number.POSITIVE_INFINITY).length;
+  const upcoming = upcomingSchedules(schedules);
   const bots = useBots(upcoming.some((schedule) => schedule.target.kind === "bot")).data;
   const projects = useProjects().data;
   const presets = usePresets().data;
   const now = useNow(30_000);
-  const byId = new Map((bots ?? []).map((bot) => [bot.id, bot]));
+  const byId = bots ? new Map(bots.map((bot) => [bot.id, bot])) : undefined;
   return (
-    <Group id="activity-schedules" title={t("activity.schedules")} count={upcoming.length} hidden={upcoming.length === 0}>
+    <Group id="activity-schedules" title={t("activity.schedules")} count={total} hidden={total === 0}>
       {upcoming.map((schedule) => (
         <li key={schedule.id} aria-label={schedule.name} className="hover:bg-muted/60 relative flex min-w-0 items-center gap-2 px-3 py-2">
           <UpcomingSchedule schedule={schedule} bots={byId} projects={projects} presets={presets} now={now} compact />

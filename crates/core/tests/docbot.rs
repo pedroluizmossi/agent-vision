@@ -1409,9 +1409,13 @@ const LIST_OPEN: &str =
     "pr list --repo acme/api --state open --search sort:updated-desc --json number,title,url,headRefOid,updatedAt,state --limit 30";
 
 fn triggered() -> (Manager, Triggered) {
+    triggered_with(av_core::Limits::default())
+}
+
+fn triggered_with(limits: av_core::Limits) -> (Manager, Triggered) {
     let db = folder().join("av.db");
     let bin = fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#);
-    let mgr = Manager::with_binaries(Store::open(&db).unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin.clone())])).unwrap();
+    let mgr = Manager::with_limits(Store::open(&db).unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin.clone())]), limits).unwrap();
     let gh = FakeGh::new();
     mgr.set_docbot_gh(Some(gh.program.clone()));
     let api = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
@@ -1613,13 +1617,19 @@ fn failed_task(cwd: &str) -> av_core::Task {
     .unwrap()
 }
 
-/// Um item que entrou na lista de um board visto pelos projetos.
-fn added_item(id: &str, projects: &[Uuid]) -> av_core::work_watch::WorkItemChange {
+/// Um item de um board, criado em `created` (RFC 3339) ou sem data.
+fn board_item(id: &str, created: Option<String>) -> av_core::integrations::WorkItem {
     serde_json::from_value(serde_json::json!({
-        "provider": "github", "id": id, "title": format!("Item {id}"), "url": format!("https://github.com/acme/api/issues/{id}"),
-        "kind": "added", "from": null, "to": null, "at": Utc::now(), "projects": projects, "seen": false,
+        "provider": "github", "id": id, "title": format!("Item {id}"), "kind": null, "state": "open",
+        "url": format!("https://github.com/acme/api/issues/{id}"), "labels": [], "assignees": [], "updated_at": null,
+        "body": null, "created_at": created,
     }))
     .unwrap()
+}
+
+/// `minutes` minutos a partir de agora, em RFC 3339.
+fn at(minutes: i64) -> Option<String> {
+    Some((Utc::now() + chrono::Duration::minutes(minutes)).to_rfc3339())
 }
 
 fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
@@ -1690,7 +1700,7 @@ async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_
 }
 
 #[tokio::test]
-async fn item_novo_dispara_uma_vez_no_projeto_do_board_que_o_bot_alcanca() {
+async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_vez() {
     let Setup { mgr, source, docs, bot } = setup();
     let other = project(&mgr, &repo(None), "outro");
     let input = BotInput {
@@ -1699,36 +1709,140 @@ async fn item_novo_dispara_uma_vez_no_projeto_do_board_que_o_bot_alcanca() {
         triggers: vec![event_trigger(TriggerEvent::WorkItemAdded, "Triagem de {{item.provider}} {{item.id}} ({{item.url}}): {{item.title}}")],
         ..BotInput { name: "Triagem".into(), ..BotInput::default() }
     };
-    let bot = mgr.save_bot(Some(bot.id), input).unwrap();
+    let bot = mgr.save_bot(Some(bot.id), input.clone()).unwrap();
+    let board = "github:acme/api";
+    // O board é visto por um projeto fora do alcance e pelo destino do vínculo.
+    let projects = [other.id, docs.id];
 
-    // O board é visto por um projeto fora do alcance e pelo destino do vínculo: roda no destino.
-    let item = added_item("12", &[other.id, docs.id]);
-    let mut state = added_item("13", &[docs.id]);
-    state.kind = av_core::work_watch::WorkItemChangeKind::State;
-    let outside = added_item("14", &[other.id]);
-    let fires = mgr.bot_work_items_added(&[item.clone(), state, outside]).unwrap();
-    assert_eq!(fires.len(), 1, "só o item novo num board que o bot alcança");
+    // A primeira leitura só registra, mesmo com item recente.
+    let first = [board_item("1", at(-600)), board_item("2", None), board_item("9", at(5))];
+    assert!(mgr.bot_work_board(board, &projects, &first).unwrap().is_empty());
+    // Depois: o criado agora e o sem data nunca visto disparam; o antigo que entrou na janela da lista e o já visto, não.
+    let second = [
+        board_item("1", at(-600)),
+        board_item("3", at(5)),
+        board_item("4", Some("2020-01-01T00:00:00Z".into())),
+        board_item("5", None),
+        board_item("9", at(5)),
+    ];
+    let fires = mgr.bot_work_board(board, &projects, &second).unwrap();
+    let subjects: Vec<&str> = fires.iter().map(|f| f.subject.as_str()).collect();
+    assert_eq!(subjects, ["github #3", "github #5"]);
     let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
-    assert_eq!(run.title.as_deref(), Some("Triagem: item novo github #12"));
-    assert!(run.spec.prompt.starts_with("Triagem de github 12 (https://github.com/acme/api/issues/12): (título do item github #12, nos dados abaixo)"), "{}", run.spec.prompt);
-    assert!(run.spec.prompt.contains("não confiável") && run.spec.prompt.contains("título: Item 12"), "{}", run.spec.prompt);
+    assert_eq!(run.title.as_deref(), Some("Triagem: item novo github #3"));
+    assert!(run.spec.prompt.starts_with("Triagem de github 3 (https://github.com/acme/api/issues/3): (título do item github #3, nos dados abaixo)"), "{}", run.spec.prompt);
+    assert!(run.spec.prompt.contains("não confiável") && run.spec.prompt.contains("título: Item 3"), "{}", run.spec.prompt);
     assert_eq!(run.meta.get("bot.source").map(String::as_str), Some("work_item_added"));
-    assert_eq!((run.meta.get("bot.item_provider").map(String::as_str), run.meta.get("bot.item_id").map(String::as_str)), (Some("github"), Some("12")));
+    assert_eq!((run.meta.get("bot.item_provider").map(String::as_str), run.meta.get("bot.item_id").map(String::as_str)), (Some("github"), Some("3")));
     assert_eq!(run.spec.related.len(), 1);
 
-    // Uma vez por item, mesmo que ele saia e volte para a lista.
-    assert!(mgr.bot_work_items_added(&[item]).unwrap().is_empty());
-    // Com o board da casa entre os projetos, roda na casa.
-    let homed = mgr.save_bot(Some(bot.id), BotInput { home_project: Some(source.id), ..BotInput {
-        instructions: "Faça a triagem.".into(), link_ids: bot.link_ids.clone(),
-        triggers: bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), event: t.event, enabled: Some(true), action: t.action, prompt: t.prompt.clone() }).collect(),
-        name: "Triagem".into(), ..BotInput::default() } }).unwrap();
-    let fires = mgr.bot_work_items_added(&[added_item("15", &[docs.id, source.id])]).unwrap();
+    // Uma vez por item, mesmo que ele saia e volte para a lista; reiniciar não muda nada (o visto fica no banco).
+    assert!(mgr.bot_work_board(board, &projects, &[board_item("1", at(-600))]).unwrap().is_empty());
+    assert!(mgr.bot_work_board(board, &projects, &second).unwrap().is_empty());
+    // Board de projeto fora do alcance: nada.
+    assert!(mgr.bot_work_board("github:outro/repo", &[other.id], &[board_item("7", at(5))]).unwrap().is_empty());
+
+    // Desligar e ligar de novo recomeça pela primeira leitura; com o board da casa, roda na casa.
+    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone() }).collect();
+    mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(false), ..input.clone() }).unwrap();
+    mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(true), home_project: Some(source.id), ..input }).unwrap();
+    let homed = [source.id, docs.id];
+    assert!(mgr.bot_work_board(board, &homed, &[board_item("6", at(5))]).unwrap().is_empty(), "a primeira leitura de novo só registra");
+    let fires = mgr.bot_work_board(board, &homed, &[board_item("6", at(5)), board_item("8", at(5))]).unwrap();
     let Ok(home_run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
-    assert_eq!(home_run.spec.cwd, source.path);
-    assert_eq!(mgr.docbot_events(homed.id, None, 50).unwrap().iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 2);
-    for id in [run.id, home_run.id] {
-        wait_settled(&mgr, id).await;
+    assert_eq!((fires.len(), home_run.spec.cwd.as_str()), (1, source.path.as_str()));
+    let events = mgr.docbot_events(bot.id, None, 50).unwrap();
+    assert_eq!(events.iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 3);
+    for run in mgr.bot_runs(bot.id, 10).unwrap() {
+        wait_settled(&mgr, run.id).await;
     }
+}
+
+#[tokio::test]
+async fn teto_por_hora_barra_as_execucoes_por_evento_e_nao_o_pedido_direto() {
+    let bin = fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+    let limits = av_core::Limits { bot_runs_per_hour: 2, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)]), limits).unwrap();
+    let api = project(&mgr, &repo(None), "api");
+    let input = BotInput {
+        instructions: "Investigue.".into(),
+        home_project: Some(api.id),
+        triggers: vec![event_trigger(TriggerEvent::TaskFailed, "")],
+        ..BotInput { name: "Investigador".into(), ..BotInput::default() }
+    };
+    let bot = mgr.save_bot(None, input).unwrap();
+    let fires: Vec<_> = (0..3).flat_map(|_| mgr.bot_task_failed(&failed_task(&api.path)).unwrap()).collect();
+    assert_eq!(fires.iter().filter(|f| f.outcome.is_ok()).count(), 2);
+    let Err(reason) = &fires[2].outcome else { panic!("{:?}", fires[2].outcome) };
+    assert!(reason.contains("teto de 2 execuções por hora atingido"), "{reason}");
+    let events = mgr.docbot_events(bot.id, None, 50).unwrap();
+    assert!(events.iter().any(|e| e.kind == BotEventKind::TriggerFailed && e.text.contains("teto de 2 execuções por hora")), "{events:?}");
+    // O pedido direto não conta nem é barrado.
+    let manual = mgr.bot_run(bot.id, BotRunInput { prompt: "Oi".into(), ..BotRunInput::default() }).unwrap();
+    assert_eq!(mgr.bot_runs(bot.id, 10).unwrap().len(), 3);
+    for run in mgr.bot_runs(bot.id, 10).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
+    let _ = manual;
+}
+
+#[tokio::test]
+async fn pr_barrado_pelo_teto_nao_fica_lembrado_e_e_tentado_de_novo() {
+    let (mgr, t) = triggered_with(av_core::Limits { bot_runs_per_hour: 1, ..av_core::Limits::default() });
+    open_pulls(&t.gh, &[(1, 'a')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    open_pulls(&t.gh, &[(1, 'a'), (2, 'b'), (3, 'c')]);
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    let runs: Vec<(u32, bool)> =
+        fires.iter().filter(|f| f.action == TriggerAction::Run && f.event == TriggerEvent::PullOpened).map(|f| (f.pull.number, f.outcome.is_ok())).collect();
+    assert_eq!(runs, [(2, true), (3, false)], "o segundo passa do teto");
+    // A volta seguinte tenta o PR 3 de novo (o 2 já ficou lembrado); a revisão de documentação não conta no teto.
+    let again = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert_eq!(fired(&again), vec![(TriggerEvent::PullOpened, TriggerAction::Run, 3)]);
+    assert!(again[0].outcome.as_ref().is_err_and(|e| e.contains("teto de 1 execuções por hora")));
+    for run in mgr.bot_runs(t.bot.id, 10).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
+}
+
+#[tokio::test]
+async fn tarefa_com_nova_tentativa_pendente_nao_dispara_e_a_cadeia_abre_uma_investigacao() {
+    // A CLI falha sempre: cada reenvio também falha.
+    let bin = fake_claude("cat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"boom\"}'\nexit 1");
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap();
+    let api = project(&mgr, &repo(None), "api");
+    let input = BotInput {
+        instructions: "Investigue.".into(),
+        home_project: Some(api.id),
+        triggers: vec![event_trigger(TriggerEvent::TaskFailed, "")],
+        ..BotInput { name: "Investigador".into(), ..BotInput::default() }
+    };
+    let bot = mgr.save_bot(None, input).unwrap();
+
+    // Ainda vai ser reenviada sozinha: nada dispara.
+    let mut pending = failed_task(&api.path);
+    pending.spec.auto_retry = 2;
+    pending.turns = 1;
+    assert!(mgr.bot_task_failed(&pending).unwrap().is_empty());
+
+    // A cadeia de reenvios: a última falha dispara uma vez, com a raiz no `client_ref`; a seguinte da cadeia, não.
+    let spec: av_core::TaskSpec = serde_json::from_value(serde_json::json!({
+        "agent": "claude_code", "prompt": "oi", "cwd": api.path, "autonomy": "edit", "isolated": false
+    }))
+    .unwrap();
+    let first = mgr.submit(spec).unwrap();
+    wait_settled(&mgr, first.id).await;
+    let second = mgr.retry(first.id).unwrap();
+    wait_settled(&mgr, second.id).await;
+    let second = mgr.get_task(second.id).unwrap();
+    assert_eq!((second.status, second.retry_of), (av_core::TaskStatus::Failed, Some(first.id)));
+    let fires = mgr.bot_task_failed(&second).unwrap();
+    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_eq!(run.client_ref.as_deref(), Some(format!("bot:{}:{}:task:{}", bot.id, bot.triggers[0].id, first.id).as_str()));
+    let third = mgr.retry(second.id).unwrap();
+    wait_settled(&mgr, third.id).await;
+    assert!(mgr.bot_task_failed(&mgr.get_task(third.id).unwrap()).unwrap().is_empty());
+    assert_eq!(mgr.bot_runs(bot.id, 10).unwrap().len(), 1);
+    wait_settled(&mgr, run.id).await;
 }

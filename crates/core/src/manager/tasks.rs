@@ -158,6 +158,8 @@ impl Manager {
         // `meta` acompanha o reenvio, como as etiquetas; o `client_ref` fica só na original.
         let mut meta = original.meta;
         meta.extend(extra);
+        // A sessão do terminal que pediu a execução do bot não alcança o reenvio, que é de quem reenviou.
+        meta.remove(super::hub::BOT_TERMINAL_META);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
         let options = SubmitOptions { meta, attachments, invoked, ..Default::default() };

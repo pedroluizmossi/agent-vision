@@ -4,17 +4,50 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use av_core::docbot::BotInput;
+use av_core::docbot::{BotInput, BotLinkInput, LinkEdit, PublishWhen};
 use av_core::orchestration::{BOT_TOOLS, TOOLS, call, call_from_terminal, terminal_tools};
-use av_core::{AgentKind, Autonomy, Manager, PresetInput, Store};
+use av_core::{AgentKind, Autonomy, Limits, Manager, PresetInput, Store};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-fn manager() -> Manager {
+fn fake_claude() -> HashMap<AgentKind, PathBuf> {
     let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let bin = av_fake_cli::sh(&dir.join("claude"), r#"echo '{"type":"result","subtype":"success","result":"revisado"}'"#);
-    Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap()
+    HashMap::from([(AgentKind::ClaudeCode, bin)])
+}
+
+fn manager() -> Manager {
+    Manager::with_binaries(Store::in_memory().unwrap(), fake_claude()).unwrap()
+}
+
+fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
+    mgr.create_preset(PresetInput {
+        name: name.into(),
+        description: String::new(),
+        agent: AgentKind::ClaudeCode,
+        model: None,
+        effort: None,
+        autonomy,
+        isolated: false,
+        instructions: String::new(),
+        delegates_to: Vec::new(),
+        max_cost_usd: None,
+        code_index: false,
+        ai_memory: false,
+        mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
+        connections: Vec::new(),
+        skills: Vec::new(),
+        avatar: None,
+    })
+    .unwrap()
+}
+
+/// O bot `name`, com missão, na casa `home`.
+fn new_bot(mgr: &Manager, name: &str, home: Uuid, preset_id: Option<Uuid>) -> av_core::docbot::Bot {
+    let input = BotInput { name: name.into(), instructions: "Faça.".into(), preset_id, home_project: Some(home), ..BotInput::default() };
+    mgr.save_bot(None, input).unwrap()
 }
 
 /// Uma pasta nova e canônica no temporário (fora de um repositório: a execução roda na própria pasta).
@@ -97,13 +130,64 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
     let err = call_from_terminal(&mgr, &two, "result", &json!({ "id": id.to_string() })).await.unwrap_err();
     assert!(err.contains("nenhuma subtarefa sua"), "{err}");
 
+    // Só num projeto que o bot alcança: a casa ou uma ponta dos vínculos.
+    let err = asked(one.clone(), json!({ "bot": "Revisor", "project": "docs" })).await.unwrap_err();
+    assert!(err.contains("não alcança o projeto docs"), "{err}");
+    let link = mgr
+        .save_link(
+            None,
+            BotLinkInput {
+                id: None,
+                name: String::new(),
+                from_project: api.id,
+                to_project: docs.id,
+                role: "portal".into(),
+                read: Vec::new(),
+                surface: Vec::new(),
+                edit: LinkEdit::Off,
+                ceiling: Autonomy::Edit,
+                publish: PublishWhen::OnSourceRelease,
+                instructions: String::new(),
+            },
+        )
+        .unwrap();
+    let linked = BotInput {
+        name: bot.name.clone(),
+        instructions: bot.instructions.clone(),
+        home_project: Some(api.id),
+        link_ids: vec![link.id],
+        ..BotInput::default()
+    };
+    mgr.save_bot(Some(bot.id), linked).unwrap();
+
     // Em outro projeto, pelo nome; o teto de lá também vale.
     let out = json_of(&asked(one.clone(), json!({ "bot": "Revisor", "prompt": "Veja o portal", "project": "docs" })).await.unwrap());
     let other: Uuid = out["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(mgr.get_task(other).unwrap().spec.cwd, docs_dir.display().to_string());
+    call_from_terminal(&mgr, &one, "wait", &json!({ "ids": [other.to_string()], "timeout_seconds": 10 })).await.unwrap();
+    // Baixar o teto lá vale para a execução que já existe, mesmo com o teto da sessão em `full`.
+    mgr.set_terminal_delegation(docs.id, Some(Autonomy::ReadOnly)).unwrap();
+    for tool in ["send", "merge", "discard"] {
+        let err = call_from_terminal(&mgr, &one, tool, &json!({ "id": other.to_string(), "message": "mais" })).await.unwrap_err();
+        assert!(err.contains("não permite mais"), "{tool}: {err}");
+    }
     mgr.set_terminal_delegation(docs.id, None).unwrap();
+    let err = call_from_terminal(&mgr, &one, "send", &json!({ "id": other.to_string(), "message": "mais" })).await.unwrap_err();
+    assert!(err.contains("não permite mais"), "desligado lá: {err}");
     let err = asked(one.clone(), json!({ "bot": "Revisor", "project": "docs" })).await.unwrap_err();
     assert!(err.contains("não deixa os terminais"), "{err}");
+
+    // O reenvio é de quem reenviou: não leva a marca da sessão nem entra no alcance dela.
+    let again = mgr.retry(id).unwrap();
+    assert_eq!(again.meta.get("bot.id"), task.meta.get("bot.id"));
+    assert!(!again.meta.contains_key(av_core::manager::hub::BOT_TERMINAL_META), "{:?}", again.meta);
+    assert!(!mgr.terminal_children(&one).unwrap().iter().any(|t| t.id == again.id));
+
+    // O bot que pede aprovação (`ask`) não roda pelo terminal: ninguém aprovaria lá.
+    let asking = preset(&mgr, "Com aprovação", Autonomy::Ask);
+    new_bot(&mgr, "Aprovador", api.id, Some(asking.id));
+    let err = asked(one.clone(), json!({ "bot": "Aprovador" })).await.unwrap_err();
+    assert!(err.contains("a aprovação só aparece no app"), "{err}");
 
     // Bot que não existe, projeto que não existe.
     assert!(asked(one.clone(), json!({ "bot": "Outro" })).await.unwrap_err().contains("não existe"));
@@ -111,32 +195,8 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
     assert!(asked(one.clone(), json!({})).await.unwrap_err().contains("`bot`"));
 
     // Acima do teto da sessão: recusa antes de abrir.
-    let full = mgr
-        .create_preset(PresetInput {
-            name: "Sem freio".into(),
-            description: String::new(),
-            agent: AgentKind::ClaudeCode,
-            model: None,
-            effort: None,
-            autonomy: Autonomy::Full,
-            isolated: false,
-            instructions: String::new(),
-            delegates_to: Vec::new(),
-            max_cost_usd: None,
-            code_index: false,
-            ai_memory: false,
-            mcp_servers: Vec::new(),
-            plugin_tools: Vec::new(),
-            connections: Vec::new(),
-            skills: Vec::new(),
-            avatar: None,
-        })
-        .unwrap();
-    mgr.save_bot(
-        None,
-        BotInput { name: "Forte".into(), instructions: "Faça.".into(), preset_id: Some(full.id), home_project: Some(api.id), ..BotInput::default() },
-    )
-    .unwrap();
+    let full = preset(&mgr, "Sem freio", Autonomy::Full);
+    new_bot(&mgr, "Forte", api.id, Some(full.id));
     mgr.set_terminal_delegation(api.id, Some(Autonomy::Edit)).unwrap();
     let edit_only = mgr.terminal_caller("sessao-bot-um", "kiro-cli", &cwd).unwrap().unwrap();
     let before = mgr.terminal_children(&edit_only).unwrap().len();
@@ -144,8 +204,48 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
     assert!(err.contains("autonomia full"), "{err}");
     assert_eq!(mgr.terminal_children(&edit_only).unwrap().len(), before, "nada foi aberto");
 
-    // `wait` sem ids espera também as execuções pedidas.
+    // As execuções pedidas são da sessão, em qualquer projeto; `wait` sem ids as espera (já vistas, volta vazio).
+    let children: Vec<Uuid> = mgr.terminal_children(&edit_only).unwrap().iter().map(|t| t.id).collect();
+    assert_eq!(children, vec![id, other]);
     let all = json_of(&call_from_terminal(&mgr, &edit_only, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap());
-    let seen: Vec<&str> = all["tasks"].as_array().unwrap().iter().chain(all["waiting"].as_array().unwrap()).filter_map(|t| t["id"].as_str()).collect();
-    assert!(seen.contains(&other.to_string().as_str()), "{all}");
+    assert_eq!(all["done"], true, "{all}");
+    wait_settled(&mgr, again.id).await;
+}
+
+async fn wait_settled(mgr: &Manager, id: Uuid) {
+    let mut rx = mgr.subscribe();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !mgr.get_task(id).unwrap().status.is_settled() {
+            let _ = rx.recv().await;
+        }
+    })
+    .await
+    .expect("tarefa não terminou a tempo");
+}
+
+#[tokio::test]
+async fn execucoes_pedidas_contam_nos_limites_da_sessao_como_as_delegadas() {
+    let limits = Limits { max_tree_tasks: 2, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), fake_claude(), limits).unwrap();
+    let dir = folder();
+    let project = mgr.add_project(dir.to_str().unwrap(), Some("api".into())).unwrap();
+    new_bot(&mgr, "Revisor", project.id, None);
+    let cwd = dir.display().to_string();
+    let one = mgr.terminal_caller("sessao-limite-1", "kiro-cli", &cwd).unwrap().unwrap();
+    let delegate = json!({ "agent": "claude", "prompt": "oi", "isolated": false });
+    let ask = json!({ "bot": "Revisor", "prompt": "Revise." });
+
+    call_from_terminal(&mgr, &one, "delegate", &delegate).await.unwrap();
+    call_from_terminal(&mgr, &one, "ask_bot", &ask).await.unwrap();
+    // A terceira passa do limite, pedida ao bot ou delegada.
+    let err = call_from_terminal(&mgr, &one, "ask_bot", &ask).await.unwrap_err();
+    assert!(err.contains("AV_MAX_TREE_TASKS"), "{err}");
+    let err = call_from_terminal(&mgr, &one, "delegate", &delegate).await.unwrap_err();
+    assert!(err.contains("AV_MAX_TREE_TASKS"), "{err}");
+    assert_eq!(mgr.terminal_children(&one).unwrap().len(), 2);
+    // Outra sessão tem o limite dela.
+    let two = mgr.terminal_caller("sessao-limite-2", "kiro-cli", &cwd).unwrap().unwrap();
+    call_from_terminal(&mgr, &two, "ask_bot", &ask).await.unwrap();
+    call_from_terminal(&mgr, &one, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
+    call_from_terminal(&mgr, &two, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
 }

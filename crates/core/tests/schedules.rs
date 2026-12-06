@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use av_core::schedules::{Recurrence, Schedule, ScheduleInput, ScheduleTarget};
-use av_core::{AgentKind, Autonomy, Manager, ManagerError, Project, Store};
+use av_core::{AgentKind, Autonomy, Manager, ManagerError, Project, Store, TaskStatus};
 use chrono::Utc;
 use uuid::Uuid;
 
+const TARGET_DELETED: &str = "o alvo foi apagado: escolha outro bot ou projeto para religar";
 const MISSED: &str = "perdido: a hora passou com o daemon desligado ou o computador suspenso";
 
 fn fake_claude(body: &str) -> PathBuf {
@@ -155,8 +156,17 @@ async fn disparo_abre_a_tarefa_no_projeto_com_meta_e_avanca_pela_grade() {
     assert_eq!(saved.next_run, Some(due + chrono::Duration::minutes(60)));
     // Já disparado: a mesma volta não abre outra.
     assert!(mgr.fire_schedule(schedule.id, now).unwrap().is_none());
+    // O estado da última tarefa vem da tarefa, na leitura: nasce na fila (ou rodando) e acompanha o fim.
+    assert!(matches!(saved.last_status, Some(TaskStatus::Queued | TaskStatus::Running)), "{:?}", saved.last_status);
     wait_settled(&mgr, task.id).await;
+    let finished = mgr.get_task(task.id).unwrap().status;
+    assert_eq!(mgr.schedule(schedule.id).unwrap().last_status, Some(finished));
+    assert_eq!(mgr.schedules().unwrap()[0].last_status, Some(finished));
     assert_eq!(mgr.schedule_runs(schedule.id, 10).unwrap().iter().map(|t| t.id).collect::<Vec<_>>(), [task.id]);
+    // Sem tarefa, sem estado; a tarefa apagada também.
+    assert_eq!(hourly(&mgr, &portal).last_status, None);
+    mgr.delete_task(task.id).unwrap();
+    assert_eq!(mgr.schedule(schedule.id).unwrap().last_status, None);
 }
 
 #[tokio::test]
@@ -199,19 +209,57 @@ async fn uma_vez_se_desliga_depois_de_rodar() {
 }
 
 #[tokio::test]
-async fn alvo_apagado_desliga_o_agendamento_com_o_erro() {
+async fn projeto_apagado_desliga_na_hora_e_ainda_da_para_desligar_editar_e_apagar() {
     let mgr = manager();
     let portal = project(&mgr);
     let schedule = hourly(&mgr, &portal);
     mgr.remove_project(portal.id).unwrap();
-    let due = schedule.next_run.unwrap();
-    assert!(mgr.fire_schedule(schedule.id, due).unwrap().is_none());
+    // Desligado na hora, com o motivo; nunca apagado sozinho.
     let saved = mgr.schedule(schedule.id).unwrap();
     assert!(!saved.enabled && saved.next_run.is_none());
-    assert!(saved.last_error.as_deref().unwrap_or_default().contains("projeto"), "{:?}", saved.last_error);
-    assert_eq!(saved.last_run, Some(due));
-    // Não apaga sozinho.
+    assert_eq!(saved.last_error.as_deref(), Some(TARGET_DELETED));
     assert_eq!(mgr.schedules().unwrap().len(), 1);
+    assert!(mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().is_none());
+
+    // Desligar (como o `av schedule off`, que manda o alvo de volta) funciona.
+    let off = ScheduleInput { enabled: Some(false), ..input("Relatório", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
+    assert!(!mgr.save_schedule(Some(schedule.id), off).unwrap().enabled);
+    // Ligar ou editar mantendo o alvo apagado é recusado com o que fazer.
+    let on = ScheduleInput { enabled: Some(true), ..input("Relatório", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
+    match mgr.save_schedule(Some(schedule.id), on) {
+        Err(ManagerError::Invalid(message)) => {
+            assert_eq!(message, "o projeto deste agendamento foi apagado; escolha outro alvo ou desligue");
+        }
+        other => panic!("esperava a recusa: {other:?}"),
+    }
+    // Um alvo novo que não existe continua sendo o 404 de sempre.
+    let other = ScheduleTarget::Task { project_id: Uuid::new_v4(), preset_id: None, prompt: "oi".into() };
+    let on_other = ScheduleInput { enabled: Some(true), ..input("Relatório", Recurrence::Interval { minutes: 60 }, other) };
+    assert!(matches!(mgr.save_schedule(Some(schedule.id), on_other), Err(ManagerError::ProjectNotFound(_))));
+    // Trocar para um projeto que existe religa.
+    let docs = project(&mgr);
+    let moved = ScheduleInput { enabled: Some(true), ..input("Relatório", Recurrence::Interval { minutes: 60 }, task_target(&docs)) };
+    let moved = mgr.save_schedule(Some(schedule.id), moved).unwrap();
+    assert!(moved.enabled && moved.next_run.is_some() && moved.last_error.is_none());
+    mgr.delete_schedule(schedule.id).unwrap();
+}
+
+#[tokio::test]
+async fn preset_apagado_vira_sem_preset_e_o_agendamento_segue_ligado() {
+    let mgr = manager();
+    let portal = project(&mgr);
+    let preset: av_core::PresetInput =
+        serde_json::from_value(serde_json::json!({ "name": "Relator", "agent": "claude_code" })).unwrap();
+    let preset = mgr.create_preset(preset).unwrap();
+    let target = ScheduleTarget::Task { project_id: portal.id, preset_id: Some(preset.id), prompt: "Resuma.".into() };
+    let schedule = mgr.save_schedule(None, input("Com preset", Recurrence::Interval { minutes: 60 }, target)).unwrap();
+    mgr.delete_preset(preset.id).unwrap();
+    let saved = mgr.schedule(schedule.id).unwrap();
+    assert_eq!(saved.target, ScheduleTarget::Task { project_id: portal.id, preset_id: None, prompt: "Resuma.".into() });
+    assert!(saved.enabled && saved.next_run == schedule.next_run && saved.last_error.is_none());
+    let task = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().expect("roda sem preset");
+    assert_eq!(task.spec.preset_id, None);
+    wait_settled(&mgr, task.id).await;
 }
 
 #[tokio::test]
@@ -292,12 +340,20 @@ async fn alvo_bot_abre_a_execucao_do_bot_e_o_bot_pausado_recusa() {
     assert!(paused.enabled && paused.next_run.is_some());
     assert!(paused.last_error.as_deref().unwrap_or_default().contains("pausado"), "{:?}", paused.last_error);
 
-    // Bot apagado: desliga.
+    // Bot apagado: desliga na hora, com o motivo.
     mgr.delete_bot(bot.id).unwrap();
-    let due = paused.next_run.unwrap();
-    assert!(mgr.fire_schedule(schedule.id, due).unwrap().is_none());
     let gone = mgr.schedule(schedule.id).unwrap();
     assert!(!gone.enabled && gone.next_run.is_none());
+    assert_eq!(gone.last_error.as_deref(), Some(TARGET_DELETED));
+    assert!(mgr.fire_schedule(schedule.id, paused.next_run.unwrap()).unwrap().is_none());
+    // Desligar e apagar continuam funcionando; religar com o bot apagado é recusado com o motivo.
+    let bot_target = || ScheduleTarget::Bot { bot_id: bot.id, prompt: String::new() };
+    let off = ScheduleInput { enabled: Some(false), ..input("Resumo do bot", Recurrence::Interval { minutes: 60 }, bot_target()) };
+    mgr.save_schedule(Some(schedule.id), off).unwrap();
+    let on = ScheduleInput { enabled: Some(true), ..input("Resumo do bot", Recurrence::Interval { minutes: 60 }, bot_target()) };
+    let refused = mgr.save_schedule(Some(schedule.id), on).unwrap_err();
+    assert_eq!(refused.to_string(), "o bot deste agendamento foi apagado; escolha outro alvo ou desligue");
+    mgr.delete_schedule(schedule.id).unwrap();
 }
 
 #[tokio::test]

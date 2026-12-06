@@ -169,7 +169,7 @@ test("o modelo de relatório diário cria o agendamento do bot depois de salvar"
   vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b3" } as Bot));
   const schedule = vi.spyOn(api, "createSchedule").mockImplementation(async (input) => ({
     ...input, id: "s1", enabled: true, catch_up: false, skip_if_running: true,
-    next_run: null, last_run: null, last_task: null, last_error: null, created_at: now, updated_at: now,
+    next_run: null, last_run: null, last_task: null, last_status: null, last_error: null, created_at: now, updated_at: now,
   }));
   renderApp("/bots");
   fireEvent.click(await screen.findByRole("button", { name: /^Relatório diário/ }));
@@ -300,7 +300,7 @@ test("bot novo: se um agendamento falha, a nova tentativa muda o bot já criado 
   const update = vi.spyOn(api, "updateBot").mockImplementation(async (id, input) => ({ ...bot, ...input, id } as Bot));
   const stored = (input: ScheduleInput, id: string): Schedule => ({
     ...input, id, enabled: true, catch_up: false, skip_if_running: true,
-    next_run: null, last_run: null, last_task: null, last_error: null, created_at: now, updated_at: now,
+    next_run: null, last_run: null, last_task: null, last_status: null, last_error: null, created_at: now, updated_at: now,
   });
   const schedule = vi.spyOn(api, "createSchedule")
     .mockImplementationOnce(async (input) => stored(input, "s1"))

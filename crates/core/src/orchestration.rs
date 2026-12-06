@@ -182,8 +182,9 @@ pub const BOT_TOOLS: &[Tool] = &[
         doc: "Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os vínculos do bot) e devolve o \
               id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então `wait`, \
               `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu \
-              contexto: escreva um pedido completo. Recusa quando o bot roda com mais autonomia que o teto dos \
-              terminais no projeto.",
+              contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot \
+              roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece \
+              no app.",
         params: &[
             param("bot", ParamKind::Text, true, "Nome do bot, como `list_bots` mostra (ou o começo do id)."),
             param(
@@ -196,7 +197,8 @@ pub const BOT_TOOLS: &[Tool] = &[
                 "project",
                 ParamKind::Text,
                 false,
-                "Nome do projeto onde a execução roda (ou o começo do id). Padrão: o projeto da casa do bot.",
+                "Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto dos vínculos \
+                 dele. Padrão: o projeto da casa do bot.",
             ),
         ],
     },
@@ -454,7 +456,11 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             off_runtime(|| caller.check(mgr, &target))?;
             pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
         }
-        "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
+        "discard" => {
+            let target = child()?;
+            off_runtime(|| caller.check(mgr, &target))?;
+            pretty(&brief(&mgr.discard_worktree(target.id).await?, MAX_SUMMARY))
+        }
         other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
     })
 }
@@ -954,11 +960,16 @@ mod tests {
              As sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão \
              0034); as tarefas não, porque a execução de um bot não herda o teto de autonomia de quem pede.\n\n\
              - `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot \
-             e vale mesmo com o bot pausado.\n\
+             e vale mesmo com o bot pausado. O projeto precisa ser um que o bot alcança: a casa ou uma ponta dos \
+             vínculos dele.\n\
              - Recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde \
-             ela roda (com a delegação desligada lá, também recusa).\n\
-             - A execução guarda a sessão na `meta` `bot.terminal`, e por isso `wait`, `result`, `send`, `cancel`, `merge` \
-             e `discard` da sessão a alcançam, como as tarefas que ela delegou.\n\n",
+             ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação (`ask`), porque a \
+             aprovação só aparece no app.\n\
+             - A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, \
+             `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou. `send`, `merge` \
+             e `discard` conferem de novo o teto dos terminais no projeto da execução.\n\
+             - As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e o custo máximo), junto com as \
+             tarefas que ela delegou.\n\n",
         );
         for tool in BOT_TOOLS {
             out.push_str(&tool_section(tool));

@@ -156,10 +156,9 @@ impl Manager {
     pub(super) fn sync_builtin_presets(&self, fresh: bool) -> Result<()> {
         const VERSION_KEY: &str = "builtin_presets_version";
         let store = &self.inner.store;
-        self.give_builtin_presets_art()?;
         let stored = store.setting(VERSION_KEY)?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         if !fresh && stored >= crate::presets::VERSION {
-            return Ok(());
+            return self.give_builtin_presets_art();
         }
         let mut all = self.presets()?;
         let installed = |agent: AgentKind| self.resolve_binary(agent).is_some();
@@ -232,7 +231,8 @@ impl Manager {
             tracing::info!("{changed} preset(s) padrão criados ou atualizados (versão {})", crate::presets::VERSION);
             self.publish(BusMessage::PresetsChanged);
         }
-        Ok(())
+        // Depois da adoção pelo nome: um preset de um banco de antes da marca `builtin` também ganha a arte.
+        self.give_builtin_presets_art()
     }
 
     /// Apaga o preset e o tira da lista de quem podia delegar para ele. As tarefas já criadas
@@ -248,6 +248,7 @@ impl Manager {
             }
         }
         self.drop_from_bots(Some(id), None);
+        self.drop_from_schedules(super::schedules::DeletedTarget::Preset(id));
         self.publish(BusMessage::PresetsChanged);
         Ok(())
     }

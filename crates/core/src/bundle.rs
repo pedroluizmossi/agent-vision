@@ -14,13 +14,15 @@
 //!
 //! - **Vínculo** com a origem ou o destino não cadastrado aqui fica de fora, com aviso, e sai dos bots que o
 //!   citam. O mesmo par origem → destino com o mesmo nome é atualizado (mantém o id, e as lacunas e pedidos
-//!   continuam apontando para ele).
+//!   continuam apontando para ele); sem nome, só se o resto também for igual, senão vira um vínculo novo.
 //! - **Bot** de mesmo nome (sem diferenciar maiúsculas) é atualizado, mantendo id, pedidos e lacunas, como os
-//!   presets. Preset ou projeto da casa que não existe aqui vira aviso e fica vazio. O avatar segue a regra do
-//!   preset.
-//! - **Nada importado começa a agir sozinho:** gatilho de PR novo chega desligado (o que já existia no bot daqui,
-//!   com o mesmo evento e ação, mantém o id e o estado), e agendamento novo chega desligado. Agendamento de mesmo
-//!   nome é atualizado e mantém o liga/desliga daqui.
+//!   presets, **menos se estiver ativo aqui** (não pausado, com gatilho ligado): aí fica como está, com aviso.
+//!   Preset ou projeto da casa que não existe aqui vira aviso e fica vazio. O avatar segue a regra do preset.
+//! - **Nada importado começa a agir sozinho nem amplia o que já age:** atualizar um vínculo nunca sobe a edição
+//!   (`off` < `propose` < `allowed`), o teto de autonomia nem afrouxa a publicação (o daqui fica, com aviso).
+//!   Gatilho de PR novo chega desligado (o que já existia no bot daqui, com o mesmo evento e ação, mantém o id e o
+//!   estado), e agendamento novo chega desligado. Agendamento de mesmo nome é atualizado e mantém o liga/desliga
+//!   daqui.
 
 use serde::{Deserialize, Serialize};
 
@@ -709,11 +711,31 @@ fn import_links(
             report.warnings.push(format!("vínculo {}: o projeto {missing} não está cadastrado aqui; ficou de fora", item.key));
             continue;
         };
-        // O mesmo par com o mesmo nome é o mesmo vínculo: atualizar mantém o id.
-        let here = existing
-            .iter()
-            .find(|l| l.from_project == from && l.to_project == to && same_name(&l.name, &item.name))
-            .map(|l| l.id);
+        // O mesmo par com o mesmo nome é o mesmo vínculo: atualizar mantém o id. Sem nome, só se o resto também for
+        // igual; senão, um vínculo novo (o daqui pode estar em uso por bots ligados).
+        let found = existing.iter().find(|l| {
+            l.from_project == from
+                && l.to_project == to
+                && same_name(&l.name, &item.name)
+                && (!item.name.trim().is_empty() || same_link_body(l, &item))
+        });
+        let here = found.map(|l| l.id);
+        let (mut edit, mut ceiling, mut publish) = (item.edit, item.ceiling, item.publish);
+        // Atualizar nunca amplia o que o vínculo daqui já permite: edição, teto e publicação só descem.
+        if let Some(l) = found {
+            if edit.min(l.edit) != edit {
+                report.warnings.push(format!("vínculo {}: a edição ficou a daqui, mais restrita que a do arquivo", item.key));
+                edit = l.edit;
+            }
+            if ceiling.reach() > l.ceiling.reach() {
+                report.warnings.push(format!("vínculo {}: o teto de autonomia ficou o daqui, menor que o do arquivo", item.key));
+                ceiling = l.ceiling;
+            }
+            if publish.strictest(l.publish) != publish {
+                report.warnings.push(format!("vínculo {}: a publicação ficou a daqui, mais restrita que a do arquivo", item.key));
+                publish = l.publish;
+            }
+        }
         let input = BotLinkInput {
             id: None,
             name: item.name,
@@ -722,9 +744,9 @@ fn import_links(
             role: item.role,
             read: item.read,
             surface: item.surface,
-            edit: item.edit,
-            ceiling: item.ceiling,
-            publish: item.publish,
+            edit,
+            ceiling,
+            publish,
             instructions: item.instructions,
         };
         match mgr.save_link(here, input) {
@@ -740,6 +762,19 @@ fn import_links(
         }
     }
     Ok(ids)
+}
+
+/// O vínculo daqui tem o mesmo conteúdo que o do arquivo (fora o nome e os projetos), com a normalização do
+/// `save_link` (pontas sem espaço).
+fn same_link_body(here: &crate::docbot::BotLink, item: &BundleLink) -> bool {
+    let list = |v: &[String]| v.iter().map(|g| g.trim().to_owned()).collect::<Vec<_>>();
+    here.role == item.role.trim()
+        && here.instructions == item.instructions.trim()
+        && list(&here.read) == list(&item.read)
+        && list(&here.surface) == list(&item.surface)
+        && here.edit == item.edit
+        && here.ceiling == item.ceiling
+        && here.publish == item.publish
 }
 
 /// Cria ou atualiza (pelo nome) os bots do pacote. Gatilho novo chega desligado; o que já existia aqui, com o mesmo
@@ -759,6 +794,17 @@ fn import_bots(
     for item in bots {
         let owner = format!("bot {}", item.name);
         let existing = here.iter().find(|b| same_name(&b.name, &item.name));
+        // Bot ligado aqui (não pausado, com gatilho ligado): o arquivo não troca missão, preset, vínculos nem casa.
+        if let Some(b) = existing
+            && !b.paused
+            && b.triggers.iter().any(|t| t.enabled)
+        {
+            report.warnings.push(format!(
+                "o bot {} está ativo aqui; desligue os gatilhos ou pause para importar por cima",
+                b.name
+            ));
+            continue;
+        }
         let preset_id = preset_by_name(presets, item.preset.as_deref(), &owner, report);
         let analyst_preset_id = preset_by_name(presets, item.analyst_preset.as_deref(), &owner, report);
         let editor_preset_id = preset_by_name(presets, item.editor_preset.as_deref(), &owner, report);

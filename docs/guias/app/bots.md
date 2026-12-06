@@ -99,7 +99,8 @@ bot); ele aparece quando há tarefas de bot carregadas.
 
 Todos aceitam também `{{bot.name}}` e `{{project.name}}`. Execuções por evento rodam sem ninguém olhando: a
 autonomia é a menor entre a do preset, o teto de cada vínculo do bot e o teto do projeto, e nunca passa de **Pode
-editar**. Texto que não é do bot (o título do PR, o título e o erro da tarefa, o título do item) entra no pedido
+editar**. Cada bot abre no máximo 10 execuções por hora a partir de eventos (`AV_BOT_RUNS_PER_HOUR`); acima
+disso o disparo fica no **Histórico** do bot com o motivo, e o PR é tentado de novo na volta seguinte. Texto que não é do bot (o título do PR, o título e o erro da tarefa, o título do item) entra no pedido
 como dado, num bloco à parte, nunca como instrução: no lugar da variável fica só uma referência ao bloco.
 
 **Eventos de PR.** A vigia (`AV_DOCBOT_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
@@ -109,13 +110,15 @@ visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação 
 tarefa só. Precisa do [`gh`](../integracoes/github.md) com login; só GitHub.
 
 **Tarefa que falhou.** O daemon acompanha as tarefas em andamento e dispara quando uma delas falha; a que já tinha
-falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Nunca
+falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Com
+tentativas automáticas, só a última falha dispara, e a cadeia de reenvios abre uma investigação só. Nunca
 dispara pela tarefa aberta por um bot nem por uma subtarefa, para um bot não abrir outro em laço. Uma execução por
 tarefa, no projeto dela. Só a ação **Rodar** vale.
 
 **Item novo.** Vem da vigia dos work items (`AV_WORK_WATCH_SECS`), que lê os boards do GitHub e do Azure DevOps
-dos projetos. A primeira leitura de um board depois de o daemon subir só registra o que existe, então nada dispara
-pelo passado. Uma execução por item, mesmo que ele saia e volte para a lista, no projeto do board (a casa, se o
+dos projetos. A primeira leitura de um board depois de ligar o gatilho só registra o que existe, e o que o gatilho
+viu fica gravado: dispara só o item criado depois disso (sem data de criação na fonte, o que ele nunca viu). Um item
+antigo que volta à lista porque outros saíram não dispara. Uma execução por item, no projeto do board (a casa, se o
 board é dela). Só a ação **Rodar** vale.
 
 ## Vínculos
@@ -145,7 +148,8 @@ se pode editar. Na revisão de documentação, o vínculo é quem diz onde procu
 
 **Pausar** faz o bot ignorar eventos e agendamentos; o pedido direto continua. Apagar um bot não apaga as
 tarefas que ele abriu, e os agendamentos que apontavam para ele passam a falhar com o motivo, até você
-mudar o alvo ou apagá-los.
+mudar o alvo ou apagá-los. O selo dessas tarefas passa a levar a elas em **Todas as tarefas** (filtradas pelo bot), e a
+tela de um bot apagado diz que ele foi apagado.
 
 Apagar um preset ou um projeto tira a referência dos bots que o usavam (o bot fica sem preset ou sem projeto da
 casa, e a tela avisa para escolher outro).

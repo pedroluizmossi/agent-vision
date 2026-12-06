@@ -101,7 +101,9 @@ Sem avatar, o app sorteia uma arte pelo nome, sempre a mesma.
   tarefa que falhou) entram como novas variantes de `TriggerEvent`, sem mudar o resto.
 - Entraram assim `task_failed` (uma tarefa de usuário falhou num projeto que o bot alcança, vista pelo barramento) e
   `work_item_added` (item novo visto pela vigia dos work items), só com a ação `run`, uma vez por tarefa ou item e
-  nunca pela tarefa de um bot ou subtarefa.
+  nunca pela tarefa de um bot ou subtarefa. A cadeia de reenvios abre uma investigação só, e o item só dispara se foi
+  criado depois de o gatilho ligar. Toda execução por evento conta num teto por bot e por hora
+  (`AV_BOT_RUNS_PER_HOUR`, padrão 10).
 - `repeat_daily` das tarefas continua valendo; agendamentos novos usam a tela de Agendamentos.
 - A imagem enviada como avatar não vai no bundle de configuração: ao importar sem o arquivo, o preset fica
   sem avatar e o app usa a arte sorteada.

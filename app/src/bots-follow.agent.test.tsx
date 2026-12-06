@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Bot, type Project, type Schedule, type Task } from "@/api";
+import { api, ApiError, type Bot, type Project, type Schedule, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -67,6 +67,7 @@ const daily: Schedule = {
   next_run: "2026-12-02T12:00:00Z",
   last_run: null,
   last_task: null,
+  last_status: null,
   last_error: null,
   created_at: now,
   updated_at: now,
@@ -236,4 +237,30 @@ test("Todas as tarefas filtra as abertas por bot", async () => {
   expect(one.ok, one.error?.message).toBe(true);
   await waitFor(() => expect(screen.queryByRole("link", { name: "Revise o PR 42" })).toBeNull());
   expect(screen.getByRole("link", { name: "Relatório de hoje" })).toBeTruthy();
+});
+
+test("com ?bot=any e nenhuma tarefa de bot carregada, o filtro Aberta por continua à vista", async () => {
+  setupDaemon({ tasks: [plain] });
+  renderApp("/tasks?bot=any");
+  const filter = await screen.findByRole("combobox", { name: "Aberta por" });
+  expect(filter.textContent).toContain("Qualquer bot");
+});
+
+test("bot apagado: o selo leva às tarefas dele, e a tela do bot diz que ele foi apagado sem ficar consultando", async () => {
+  setupDaemon({ bots: [relatorio] });
+  vi.spyOn(api, "bot").mockRejectedValue(new ApiError("bot não encontrado", 404, "docbot_not_found"));
+  vi.spyOn(api, "botRequests").mockResolvedValue([]);
+  const router = renderApp("/tasks/t-pull");
+  const badge = await screen.findByRole("link", { name: "Aberta pelo bot Revisor: PR #42 aberto" });
+  await waitFor(() => expect(badge.getAttribute("href")).toBe("/tasks?bot=b1"));
+  fireEvent.click(badge);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"));
+  expect(router.state.location.search).toMatchObject({ bot: "b1" });
+
+  await router.navigate({ to: "/bots/$botId", params: { botId: "b1" } });
+  expect(await screen.findByRole("heading", { name: "Este bot foi apagado" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Todos os bots" }).getAttribute("href")).toBe("/bots");
+  expect(screen.getByRole("link", { name: "Ver as tarefas dele" }).getAttribute("href")).toBe("/tasks?bot=b1");
+  expect(api.botRequests).not.toHaveBeenCalled();
+  expect(api.botRuns).not.toHaveBeenCalledWith("b1");
 });

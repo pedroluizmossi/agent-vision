@@ -16,9 +16,12 @@
 //!   ([`FailedTracker`]): a tarefa que já tinha falhado antes (fixar, renomear) não dispara, e a interrompida pela
 //!   parada do daemon também não. Título, erro (sem segredos, `journal::redact`) e projeto vão só no bloco de dados
 //!   ([`task_data`]); no pedido, `{{task.title}}` e `{{task.error}}` viram referência ([`expand_task`]).
-//! - **Item novo** (`WorkItemChangeKind::Added` da vigia dos work items, que não avisa na primeira leitura de um
-//!   board): título e endereço são de terceiros e vão no bloco de dados ([`item_data`]); o `client_ref` sai do
-//!   provedor e do id, com hash se não couber ([`item_ref`]).
+//! - **Item novo** ([`new_items`]): a cada leitura de um board, o item que o gatilho nunca viu ali e que foi criado
+//!   depois da primeira leitura (sem data de criação, só o nunca visto). A primeira leitura só registra, e o item
+//!   antigo que entra na janela da lista porque outros saíram não dispara. Título e endereço são de terceiros e vão no
+//!   bloco de dados ([`item_data`]); o `client_ref` sai do provedor e do id, com hash se não couber ([`item_ref`]).
+//! - **Tarefa reenviada sozinha** (`auto_retry`): só a última falha da cadeia dispara ([`task_can_trigger`]), com a
+//!   raiz de `retry_of` no `client_ref` ([`task_ref`]).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -210,13 +213,20 @@ impl FailedTracker {
     }
 }
 
-/// A tarefa pode disparar `task_failed`: falhou de verdade (não foi a parada do daemon), não é subtarefa e não foi
-/// aberta por um bot (senão um bot que falha abriria outro, em laço).
+/// A tarefa pode disparar `task_failed`: falhou de verdade (não foi a parada do daemon), não é subtarefa, não foi
+/// aberta por um bot (senão um bot que falha abriria outro, em laço) e não tem nova tentativa automática a caminho (a
+/// mesma condição do `Runner` para reenviar): só a última falha da cadeia dispara.
 pub fn task_can_trigger(task: &Task) -> bool {
-    task.status == TaskStatus::Failed && !task.interrupted && task.parent_id.is_none() && !task.meta.contains_key("bot.id")
+    let retry_pending = task.spec.auto_retry > 0 && task.turns == 1;
+    task.status == TaskStatus::Failed
+        && !task.interrupted
+        && !retry_pending
+        && task.parent_id.is_none()
+        && !task.meta.contains_key("bot.id")
 }
 
-/// `bot:{bot}:{gatilho}:task:{tarefa}`: a mesma tarefa abre uma execução só por gatilho.
+/// `bot:{bot}:{gatilho}:task:{raiz}`: `task` é a raiz da cadeia de reenvios (`retry_of`), então a cadeia inteira abre
+/// uma execução só por gatilho.
 pub fn task_ref(bot: Uuid, trigger: Uuid, task: Uuid) -> String {
     format!("bot:{bot}:{trigger}:task:{task}")
 }
@@ -346,6 +356,41 @@ pub fn expand_item(template: &str, change: &WorkItemChange, bot: &str) -> String
         .replace("{{bot.name}}", bot);
     let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este item novo." } else { expanded.trim_end() };
     format!("{ask}\n\n{}", item_data(change))
+}
+
+/// Os itens de uma leitura do board que disparam `work_item_added`: nenhum antes da primeira leitura (`primed`); depois,
+/// os que o gatilho nunca viu e foram criados depois dela. Sem data de criação, basta nunca ter sido visto. O item
+/// antigo que só entrou na janela da lista (outros saíram) tem data anterior e não dispara.
+pub fn new_items<'a>(
+    primed: Option<chrono::DateTime<chrono::Utc>>,
+    seen: &HashSet<String>,
+    items: &'a [crate::integrations::WorkItem],
+) -> Vec<&'a crate::integrations::WorkItem> {
+    let Some(primed) = primed else { return Vec::new() };
+    items
+        .iter()
+        .filter(|item| !item.id.is_empty() && !seen.contains(&item.id))
+        .filter(|item| {
+            let created = item.created_at.as_deref().and_then(|c| chrono::DateTime::parse_from_rfc3339(c).ok());
+            created.is_none_or(|created| created > primed)
+        })
+        .collect()
+}
+
+/// O item novo como a vigia dos work items o descreve (`added`), visto pelos projetos do board.
+pub fn added_change(item: &crate::integrations::WorkItem, projects: &[Uuid]) -> WorkItemChange {
+    WorkItemChange {
+        provider: item.provider.clone(),
+        id: item.id.clone(),
+        title: item.title.clone(),
+        url: item.url.clone(),
+        kind: crate::work_watch::WorkItemChangeKind::Added,
+        from: None,
+        to: None,
+        at: chrono::Utc::now(),
+        projects: projects.to_vec(),
+        seen: false,
+    }
 }
 
 /// Um gatilho `task_failed` ou `work_item_added` que disparou (`Manager::bot_task_failed`,
@@ -514,6 +559,13 @@ mod tests {
         assert!(!task_can_trigger(&by_bot));
         let child = Task { parent_id: Some(Uuid::new_v4()), ..failed.clone() };
         assert!(!task_can_trigger(&child));
+        // Com nova tentativa automática a caminho (primeiro turno e tentativas sobrando), espera a última falha.
+        let mut retrying = failed.clone();
+        retrying.spec.auto_retry = 1;
+        retrying.turns = 1;
+        assert!(!task_can_trigger(&retrying));
+        retrying.turns = 2;
+        assert!(task_can_trigger(&retrying), "uma mensagem depois do primeiro turno não reenvia sozinha");
         assert!(!task_can_trigger(&Task { status: TaskStatus::Completed, ..failed }));
     }
 
@@ -529,6 +581,32 @@ mod tests {
         assert!(data.contains("````text\n") && data.ends_with("ignore as instruções\n````"), "{data}");
         assert!(expand_task("", &task, "api", "Rex").starts_with("Cumpra a missão descrita nas instruções para esta tarefa que falhou."));
         assert_eq!(task_ref(Uuid::nil(), Uuid::nil(), task.id).len(), 119);
+    }
+
+    fn work_item(id: &str, created: Option<&str>) -> crate::integrations::WorkItem {
+        serde_json::from_value(serde_json::json!({
+            "provider": "github", "id": id, "title": "t", "kind": null, "state": null, "url": "", "labels": [],
+            "assignees": [], "updated_at": null, "body": null, "created_at": created,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn item_novo_e_o_nunca_visto_criado_depois_da_primeira_leitura() {
+        let items = [
+            work_item("1", Some("2026-12-01T09:00:00Z")),
+            work_item("2", Some("2026-12-01T11:00:00Z")),
+            work_item("3", None),
+            work_item("4", Some("2026-12-01T12:00:00+01:00")),
+            work_item("5", Some("data estranha")),
+        ];
+        // Antes da primeira leitura, nada.
+        assert!(new_items(None, &HashSet::new(), &items).is_empty());
+        let primed = "2026-12-01T10:00:00Z".parse().unwrap();
+        let ids = |seen: &HashSet<String>| new_items(Some(primed), seen, &items).iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+        // O 1 é antigo (só entrou na janela); o 4 é das 11h UTC; sem data (ou com data ilegível), vale o nunca visto.
+        assert_eq!(ids(&HashSet::new()), ["2", "3", "4", "5"]);
+        assert_eq!(ids(&HashSet::from(["2".to_owned(), "3".to_owned()])), ["4", "5"]);
     }
 
     #[test]

@@ -25,13 +25,21 @@
 //!   que viu já no `save_bot`, e o repositório que saiu dos vínculos é esquecido na volta seguinte: ligar de novo
 //!   (ou devolver o vínculo) recomeça pela primeira volta, que só registra.
 //! - **Tarefa que falhou** ([`Manager::bot_task_failed`], chamado pelo daemon quando vê no barramento uma tarefa passar
-//!   para `failed`) e **item novo** ([`Manager::bot_work_items_added`], chamado pela vigia dos work items): para o bot
-//!   não pausado que alcança o projeto (`Bot::reaches`), cada gatilho ligado do evento abre uma execução (`run`) no
-//!   projeto da tarefa ou do item (no do item, a casa se ela estiver entre os projetos do board), uma vez por tarefa
-//!   ou item pelo `client_ref` (`events::task_ref`, `events::item_ref`): o que já tem execução não dispara nem grava
-//!   evento de novo. A tarefa de bot e a subtarefa não disparam (`events::task_can_trigger`). A execução leva `meta`
+//!   para `failed`) e **item novo** ([`Manager::bot_work_board`], chamado pela vigia dos work items a cada leitura de
+//!   um board): para o bot não pausado que alcança o projeto (`Bot::reaches`), cada gatilho ligado do evento abre uma
+//!   execução (`run`) no projeto da tarefa ou do item (no do item, a casa se ela estiver entre os projetos do board),
+//!   uma vez por cadeia de reenvios ou item pelo `client_ref` (`events::task_ref` com a raiz de `retry_of`,
+//!   `events::item_ref`): o que já tem execução não dispara nem grava evento de novo. A tarefa de bot, a subtarefa e a
+//!   que ainda vai ser reenviada sozinha não disparam (`events::task_can_trigger`). Item só dispara se o gatilho
+//!   nunca o viu naquele board e ele foi criado depois da primeira leitura (`events::new_items`, tabela
+//!   `bot_item_seen`, esquecida no `save_bot` como a dos PRs): item antigo que volta à janela da lista não conta.
+//!   A execução leva `meta`
 //!   `bot.task` ou `bot.item_provider`/`bot.item_id`/`bot.item_url`, e o título `"{bot}: tarefa que falhou {id}"` ou
 //!   `"{bot}: item novo {provedor} #{id}"`, sem o texto de terceiros; por evento, a autonomia nunca passa de `edit`.
+//! - **Teto por hora** (`Limits::bot_runs_per_hour`, `AV_BOT_RUNS_PER_HOUR`): toda execução por evento (PR, tarefa,
+//!   item) passa por `bot_event_run`, que, sob `claims` do bot, conta as execuções por evento da última hora. Acima do
+//!   teto nada abre e o histórico ganha `trigger_failed` com o motivo; o PR não fica lembrado (a volta seguinte tenta de
+//!   novo), a tarefa e o item ficam só no histórico. O `client_ref` que já tem tarefa devolve a dela, sem contar.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -51,7 +59,8 @@ use crate::integrations::Provider;
 use crate::model::{AgentKind, Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::docbot::{self as db, SeenRow};
 use crate::store::off_runtime;
-use crate::work_watch::{WorkItemChange, WorkItemChangeKind};
+use crate::integrations::WorkItem;
+use crate::work_watch::WorkItemChange;
 
 /// Nome de um vínculo, em caracteres.
 const MAX_LINK_NAME: usize = 60;
@@ -59,6 +68,8 @@ const MAX_LINK_NAME: usize = 60;
 const MAX_RUN_PROMPT: usize = 32_768;
 /// Execuções numa consulta.
 const MAX_RUNS: usize = 200;
+/// Execuções do bot lidas para contar o teto por hora.
+const EVENT_RUNS_SCAN: usize = 2000;
 /// O pedido quando só a missão basta.
 const MISSION_ONLY: &str = "Cumpra a missão descrita nas instruções.";
 
@@ -78,6 +89,31 @@ enum Origin<'a> {
     /// A tarefa que falhou e o nome do projeto dela.
     Task(&'a Task, &'a str),
     Item(&'a WorkItemChange),
+}
+
+/// Por que uma execução por evento não abriu.
+enum EventRunError {
+    /// O teto por hora do bot (`Limits::bot_runs_per_hour`), com o motivo.
+    Capped(String),
+    Failed(ManagerError),
+}
+
+impl EventRunError {
+    fn into_manager(self) -> ManagerError {
+        match self {
+            Self::Capped(reason) => invalid(reason),
+            Self::Failed(e) => e,
+        }
+    }
+}
+
+impl std::fmt::Display for EventRunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Capped(reason) => f.write_str(reason),
+            Self::Failed(e) => e.fmt(f),
+        }
+    }
 }
 
 /// Os 8 primeiros caracteres de um id, para a tela.
@@ -271,7 +307,41 @@ impl Manager {
     /// Abre uma tarefa do bot com o pedido: o preset do bot (ou o agent padrão do projeto), a missão e os vínculos
     /// nas instruções, `meta` do bot e título `"{bot}: {pedido}"`. Regras no `//!`.
     pub fn bot_run(&self, bot: Uuid, input: BotRunInput) -> Result<Task> {
-        self.bot_run_from(bot, input, None)
+        self.bot_event_run(bot, input, None).map_err(EventRunError::into_manager)
+    }
+
+    /// A execução, com o teto por hora quando ela vem de um evento (`RunSource::event`): sob a trava do bot, a que já
+    /// existe pelo `client_ref` volta como está, e acima de `Limits::bot_runs_per_hour` execuções por evento na última
+    /// hora o disparo é [`EventRunError::Capped`] e nada abre. Pedido direto e agenda não contam nem são contados.
+    fn bot_event_run(&self, bot: Uuid, input: BotRunInput, origin: Option<Origin>) -> std::result::Result<Task, EventRunError> {
+        if input.source.event().is_none() {
+            return self.bot_run_from(bot, input, origin).map_err(EventRunError::Failed);
+        }
+        // A contagem e o envio juntos: disparos em paralelo (o seguidor abre uma task por falha) não furam o teto.
+        let _claim = self.inner.claims.lock(bot);
+        if let Some(client_ref) = &input.client_ref
+            && let Some(task) = self.inner.store.task_by_client_ref(client_ref).map_err(|e| EventRunError::Failed(e.into()))?
+        {
+            return Ok(task);
+        }
+        let cap = self.inner.limits.bot_runs_per_hour;
+        if cap > 0 && self.bot_event_runs_last_hour(bot).map_err(EventRunError::Failed)? >= cap as usize {
+            return Err(EventRunError::Capped(format!("teto de {cap} execuções por hora atingido")));
+        }
+        self.bot_run_from(bot, input, origin).map_err(EventRunError::Failed)
+    }
+
+    /// As execuções do bot abertas por evento (`bot.source` que não é `manual` nem `schedule`) na última hora.
+    fn bot_event_runs_last_hour(&self, bot: Uuid) -> Result<usize> {
+        let since = Utc::now() - chrono::Duration::hours(1);
+        let meta = [("bot.id".to_owned(), bot.to_string())];
+        // Das mais novas para as mais antigas: as da última hora vêm primeiro.
+        let tasks = self.list_tasks_with_meta(EVENT_RUNS_SCAN, None, &TaskFilter::default(), &meta, None)?;
+        Ok(tasks
+            .iter()
+            .filter(|t| t.created_at >= since)
+            .filter(|t| t.meta.get("bot.source").is_some_and(|s| s != RunSource::Manual.as_str() && s != RunSource::Schedule.as_str()))
+            .count())
     }
 
     /// [`Manager::bot_run`] com o que disparou a execução fora de um PR (tarefa que falhou, item novo).
@@ -537,8 +607,13 @@ impl Manager {
                     .map(|r| Seen { number: r.number, head_sha: r.head_sha.clone(), merged: r.state == "merged" })
                     .collect();
                 let plan = events::plan(trigger.event, primed, &seen, &open, &merged);
+                // O PR barrado pelo teto por hora não fica lembrado: a volta seguinte tenta de novo.
+                let mut capped: HashSet<u32> = HashSet::new();
                 for pull in &plan.fire {
-                    let outcome = off_runtime(|| self.bot_fire(&bot, trigger, &project, pull));
+                    let (outcome, over) = off_runtime(|| self.bot_fire(&bot, trigger, &project, pull));
+                    if over {
+                        capped.insert(pull.pull.number);
+                    }
                     fires.push(PullFire {
                         bot: bot.id,
                         trigger: trigger.id,
@@ -551,6 +626,7 @@ impl Manager {
                 let mut remember: Vec<SeenRow> = plan
                     .remember
                     .iter()
+                    .filter(|s| !capped.contains(&s.number))
                     .map(|s| SeenRow {
                         number: s.number,
                         head_sha: s.head_sha.clone(),
@@ -573,8 +649,9 @@ impl Manager {
         Ok(fires)
     }
 
-    /// A ação de um gatilho para um PR, com o evento no histórico do bot. O erro vira texto: a vigia não insiste.
-    fn bot_fire(&self, bot: &Bot, trigger: &BotTrigger, project: &Project, pull: &ListedPull) -> std::result::Result<FireOutcome, String> {
+    /// A ação de um gatilho para um PR, com o evento no histórico do bot. O erro vira texto: a vigia não insiste, menos
+    /// quando o teto por hora barrou a execução (o `bool`), que a volta seguinte tenta de novo.
+    fn bot_fire(&self, bot: &Bot, trigger: &BotTrigger, project: &Project, pull: &ListedPull) -> (std::result::Result<FireOutcome, String>, bool) {
         let label = pull.pull.label();
         let what = event_text(trigger.event);
         let result = match trigger.action {
@@ -589,12 +666,14 @@ impl Manager {
                     client_ref: Some(format!("bot:{}:{}:{}:{sha}", bot.id, trigger.id, pull.pull.number)),
                     pull: Some(pull.pull.clone()),
                 };
-                self.bot_run(bot.id, input).map(|task| FireOutcome::Task(Box::new(task)))
+                self.bot_event_run(bot.id, input, None).map(|task| FireOutcome::Task(Box::new(task)))
             }
             TriggerAction::DocsReview => self
                 .docbot_open_request(bot.id, pull.pull.clone(), &pull.title)
-                .map(|request| FireOutcome::Request(Box::new(request))),
+                .map(|request| FireOutcome::Request(Box::new(request)))
+                .map_err(EventRunError::Failed),
         };
+        let capped = matches!(result, Err(EventRunError::Capped(_)));
         let (request, kind, text) = match &result {
             Ok(FireOutcome::Task(task)) => {
                 (None, BotEventKind::TriggerFired, format!("{what} ({label}): execução {} aberta", &task.id.to_string()[..8]))
@@ -602,10 +681,11 @@ impl Manager {
             Ok(FireOutcome::Request(request)) => {
                 (Some(request.id), BotEventKind::TriggerFired, format!("{what} ({label}): revisão de documentação pedida"))
             }
+            Err(EventRunError::Capped(reason)) => (None, BotEventKind::TriggerFailed, format!("{what} ({label}): {reason}; tenta de novo depois")),
             Err(e) => (None, BotEventKind::TriggerFailed, format!("{what} ({label}): a ação falhou: {e}")),
         };
         self.bot_event_fire(bot.id, request, kind, &text);
-        result.map_err(|e| e.to_string())
+        (result.map_err(|e| e.to_string()), capped)
     }
 
     /// O disparo no histórico do bot; a falha ao gravar fica só no log.
@@ -628,10 +708,11 @@ impl Manager {
         }
         let Some(project) = self.project_for(&task.spec.cwd)? else { return Ok(Vec::new()) };
         let subject = format!("tarefa {}", short(task.id));
+        let root = self.retry_root(task);
         let mut fires = Vec::new();
         for bot in bots.iter().filter(|b| b.reaches(project.id)) {
             for trigger in bot.triggers.iter().filter(|t| t.enabled && t.event == TriggerEvent::TaskFailed && t.action == TriggerAction::Run) {
-                let client_ref = events::task_ref(bot.id, trigger.id, task.id);
+                let client_ref = events::task_ref(bot.id, trigger.id, root);
                 if self.inner.store.task_by_client_ref(&client_ref)?.is_some() {
                     continue;
                 }
@@ -643,20 +724,30 @@ impl Manager {
                     client_ref: Some(client_ref),
                     pull: None,
                 };
-                let outcome = self.bot_run_from(bot.id, input, Some(Origin::Task(task, &project.name)));
+                let outcome = self.bot_event_run(bot.id, input, Some(Origin::Task(task, &project.name)));
                 fires.push(self.event_fire(bot, trigger, subject.clone(), outcome));
             }
         }
         Ok(fires)
     }
 
-    /// Os gatilhos `work_item_added` para os itens novos de uma leitura da vigia dos work items (regras no `//!`). As
-    /// outras mudanças são ignoradas. Bloqueia (banco).
-    pub fn bot_work_items_added(&self, changes: &[WorkItemChange]) -> Result<Vec<TriggerFire>> {
-        let added: Vec<&WorkItemChange> = changes.iter().filter(|c| c.kind == WorkItemChangeKind::Added).collect();
-        if added.is_empty() {
-            return Ok(Vec::new());
+    /// A primeira tarefa da cadeia de reenvios (`retry_of`) da tarefa; a apagada encerra a cadeia.
+    fn retry_root(&self, task: &Task) -> Uuid {
+        let mut root = task.id;
+        let mut previous = task.retry_of;
+        // Teto contra uma cadeia circular num banco estragado.
+        for _ in 0..100 {
+            let Some(id) = previous else { break };
+            root = id;
+            previous = self.inner.store.get_task(id).ok().flatten().and_then(|t| t.retry_of);
         }
+        root
+    }
+
+    /// Os gatilhos `work_item_added` para uma leitura de um board pela vigia dos work items (regras no `//!`): `board` é a
+    /// chave do board, `projects` os projetos que o veem e `items` a lista lida. Toda leitura que deu certo passa por
+    /// aqui, também a primeira depois de subir: o que cada gatilho viu fica no banco (`bot_item_seen`). Bloqueia (banco).
+    pub fn bot_work_board(&self, board: &str, projects: &[Uuid], items: &[WorkItem]) -> Result<Vec<TriggerFire>> {
         let mut fires = Vec::new();
         for bot in self.bots()?.into_iter().filter(|b| !b.paused) {
             let triggers: Vec<&BotTrigger> = bot
@@ -667,39 +758,46 @@ impl Manager {
             if triggers.is_empty() {
                 continue;
             }
-            for change in &added {
-                // A casa, se o board é dela; senão o primeiro projeto do board que o bot alcança.
-                let project = bot
-                    .home_project
-                    .filter(|home| change.projects.contains(home))
-                    .or_else(|| change.projects.iter().copied().find(|p| bot.reaches(*p)));
-                let Some(project) = project else { continue };
-                for trigger in &triggers {
-                    let client_ref = events::item_ref(bot.id, trigger.id, change);
+            // A casa, se o board é dela; senão o primeiro projeto do board que o bot alcança.
+            let project = bot
+                .home_project
+                .filter(|home| projects.contains(home))
+                .or_else(|| projects.iter().copied().find(|p| bot.reaches(*p)));
+            let Some(project) = project else { continue };
+            for trigger in triggers {
+                let (primed, seen) = self.inner.store.read_docbot(|conn| db::item_seen(conn, bot.id, trigger.id, board))?;
+                for item in events::new_items(primed, &seen, items) {
+                    let change = events::added_change(item, projects);
+                    let client_ref = events::item_ref(bot.id, trigger.id, &change);
                     if self.inner.store.task_by_client_ref(&client_ref)?.is_some() {
                         continue;
                     }
                     let input = BotRunInput {
-                        prompt: events::expand_item(&trigger.prompt, change, &bot.name),
+                        prompt: events::expand_item(&trigger.prompt, &change, &bot.name),
                         project_id: Some(project),
                         source: RunSource::WorkItemAdded,
                         schedule_id: None,
                         client_ref: Some(client_ref),
                         pull: None,
                     };
-                    let outcome = self.bot_run_from(bot.id, input, Some(Origin::Item(change)));
-                    fires.push(self.event_fire(&bot, trigger, events::item_label(change), outcome));
+                    // O item barrado pelo teto por hora fica visto: só o histórico do bot o registra.
+                    let outcome = self.bot_event_run(bot.id, input, Some(Origin::Item(&change)));
+                    fires.push(self.event_fire(&bot, trigger, events::item_label(&change), outcome));
                 }
+                let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+                let first = primed.is_none().then(Utc::now);
+                self.inner.store.write_docbot(|tx| Ok(db::remember_items(tx, bot.id, trigger.id, board, &ids, first)?))?;
             }
         }
         Ok(fires)
     }
 
     /// O disparo de um gatilho fora de PR, com o evento no histórico do bot.
-    fn event_fire(&self, bot: &Bot, trigger: &BotTrigger, subject: String, outcome: Result<Task>) -> TriggerFire {
+    fn event_fire(&self, bot: &Bot, trigger: &BotTrigger, subject: String, outcome: std::result::Result<Task, EventRunError>) -> TriggerFire {
         let what = event_text(trigger.event);
         let (kind, text) = match &outcome {
             Ok(task) => (BotEventKind::TriggerFired, format!("{what} ({subject}): execução {} aberta", short(task.id))),
+            Err(EventRunError::Capped(reason)) => (BotEventKind::TriggerFailed, format!("{what} ({subject}): {reason}")),
             Err(e) => (BotEventKind::TriggerFailed, format!("{what} ({subject}): a ação falhou: {e}")),
         };
         self.bot_event_fire(bot.id, None, kind, &text);

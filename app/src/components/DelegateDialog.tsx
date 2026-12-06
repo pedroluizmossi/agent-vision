@@ -62,9 +62,16 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const askBlocked = askBlock({ agent: fields.agent, scheduled: fields.schedule != null, compareWith: fields.alsoTo, liveSessions });
   // O atalho para um bot só aparece se houver bot; a lista só é lida com o diálogo aberto.
   const hasBots = (useBots(open).data?.length ?? 0) > 0;
+  // O texto vai para o bot; os anexos não (o pedido a um bot só leva texto), e o aviso vai no diálogo dele. Enviado,
+  // o rascunho do Delegar some, como num envio daqui.
   const askBot = () => {
     form.setOpen(false);
-    runCommand("bot-run", { prompt: prompt.trim() || undefined, projectId: project?.id });
+    runCommand("bot-run", {
+      prompt: prompt.trim() || undefined,
+      projectId: project?.id,
+      droppedAttachments: form.attachments.pending.length,
+      onSent: form.clearDraft,
+    });
   };
 
   useCommand("delegate", (payload) => {

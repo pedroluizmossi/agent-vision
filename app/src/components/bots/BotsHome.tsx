@@ -38,7 +38,8 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
   const running = (summaries.data ?? []).reduce((sum, summary) => sum + summary.running, 0);
   const upcoming = upcomingSchedules(schedules.data ?? []);
   const runs = botRuns(tasks);
-  const loaded = summaries.isSuccess || schedules.isSuccess;
+  // Só com os dois: com um só, "nenhum bot" ou "bot removido" seriam palpite.
+  const loaded = summaries.isSuccess && schedules.isSuccess;
   const empty = loaded && bots.length === 0 && (schedules.data ?? []).length === 0;
 
   return (
@@ -61,7 +62,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
           </div>
         )}
       </div>
-      {summaries.isError && schedules.isError ? (
+      {summaries.isError || schedules.isError ? (
         <p role="alert" className="text-failed mt-2 text-sm">{t("home.bots.error")}</p>
       ) : !loaded ? (
         <p role="status" className="av-shimmer text-muted-fg mt-2 text-sm">{t("home.bots.loading")}</p>
@@ -81,7 +82,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
             <ul aria-label={t("home.bots.upcoming")} className="mt-1.5 flex flex-col gap-1.5">
               {upcoming.map((schedule) => (
                 <li key={schedule.id} aria-label={schedule.name} className="border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2">
-                  <UpcomingSchedule schedule={schedule} bots={byId} projects={projects} presets={presets} now={now} />
+                  <UpcomingSchedule schedule={schedule} bots={summaries.isSuccess ? byId : undefined} projects={projects} presets={presets} now={now} />
                 </li>
               ))}
             </ul>
@@ -139,8 +140,10 @@ export function UpcomingSchedule({
   compact = false,
 }: {
   schedule: Schedule;
-  bots: ReadonlyMap<string, Pick<Bot, "name" | "avatar">>;
+  /** `undefined` enquanto a lista de bots carrega (a linha não diz "Bot removido" antes de saber). */
+  bots: ReadonlyMap<string, Pick<Bot, "name" | "avatar">> | undefined;
   projects: readonly Project[] | undefined;
+  /** `undefined` enquanto os presets carregam (idem para "preset removido"). */
   presets: readonly Preset[] | undefined;
   now: number;
   compact?: boolean;
@@ -162,6 +165,7 @@ export function UpcomingSchedule({
         </Link>
         <p className="text-muted-fg truncate text-xs">
           {recurrenceText(t, schedule.recurrence)} · {target.label}
+          {target.warning && <> · <span className="text-cancelled">{target.warning}</span></>}
         </p>
       </div>
       {at && <span className="text-muted-fg shrink-0 text-xs tabular-nums" title={dateTime(at)}>{fromNow(at, now)}</span>}
@@ -169,27 +173,29 @@ export function UpcomingSchedule({
   );
 }
 
-/** `name` dá a arte padrão do rosto; `label` é o que a linha escreve. */
-type Target =
+/** `name` dá a arte padrão do rosto; `label` é o que a linha escreve; `warning`, o alvo que sumiu. */
+type Target = { warning?: string } & (
   | { face: "avatar"; name: string; label: string; avatar: Bot["avatar"] | undefined }
-  | { face: "project"; name: string; label: string };
+  | { face: "project"; name: string; label: string }
+);
 
 function scheduleTarget(
   t: TFunction,
   schedule: Schedule,
-  bots: ReadonlyMap<string, Pick<Bot, "name" | "avatar">>,
+  bots: ReadonlyMap<string, Pick<Bot, "name" | "avatar">> | undefined,
   projects: readonly Project[] | undefined,
   presets: readonly Preset[] | undefined,
 ): Target {
   const { target } = schedule;
   if (target.kind === "bot") {
-    const bot = bots.get(target.bot_id);
-    const name = bot?.name ?? t("home.bots.missingBot");
+    const bot = bots?.get(target.bot_id);
+    const name = bot?.name ?? (bots ? t("home.bots.missingBot") : t("botOrigin.unknownBot"));
     return { face: "avatar", name, label: name, avatar: bot?.avatar };
   }
   const project = projectName(projects, target.project_id);
-  const preset = presets?.find((p) => p.id === target.preset_id);
-  return preset
-    ? { face: "avatar", name: preset.name, label: `${preset.name} · ${project}`, avatar: preset.avatar }
-    : { face: "project", name: project, label: project };
+  const preset = target.preset_id ? presets?.find((p) => p.id === target.preset_id) : undefined;
+  if (preset) return { face: "avatar", name: preset.name, label: `${preset.name} · ${project}`, avatar: preset.avatar };
+  // Preset que não está na lista carregada: o daemon roda com o agent padrão do projeto (e tira o preset).
+  const gone = target.preset_id !== null && presets !== undefined;
+  return { face: "project", name: project, label: project, ...(gone ? { warning: t("schedules.row.missingPreset") } : {}) };
 }

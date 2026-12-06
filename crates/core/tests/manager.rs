@@ -1485,8 +1485,10 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     };
     let store = Store::open(&path).unwrap();
     store.mark_once("presets_seeded").unwrap();
+    // De antes dos avatares também: sem arte e sem a marca de que ela já foi dada.
+    store.set_setting("builtin_preset_avatars", "0").unwrap();
     for preset in [
-        av_core::Preset { builtin: None, instructions: "velhas".into(), max_cost_usd: None, delegates_to: vec![reviewer.id, mine.id], ..lead.clone() },
+        av_core::Preset { builtin: None, avatar: None, instructions: "velhas".into(), max_cost_usd: None, delegates_to: vec![reviewer.id, mine.id], ..lead.clone() },
         av_core::Preset { builtin: None, model: Some("opus".into()), ..reviewer.clone() },
         mine.clone(),
     ] {
@@ -1499,6 +1501,7 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     assert_eq!(all.len(), 3, "o que foi apagado não volta");
     let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap();
     assert_eq!(by_id(lead.id).builtin.as_deref(), Some("tech_lead"));
+    assert_eq!(by_id(lead.id).avatar, Some(av_core::Avatar::Art { id: "compass".into() }), "adotado pelo nome, ganha a arte");
     assert_eq!(by_id(lead.id).max_cost_usd, Some(10.0));
     assert!(by_id(lead.id).instructions.contains(&format!("{{{{preset:{}}}}}", reviewer.id)));
     assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);

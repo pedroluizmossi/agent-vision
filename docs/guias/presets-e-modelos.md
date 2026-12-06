@@ -150,9 +150,12 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
   junto, sem ids desta máquina: projeto pela pasta, preset e bot pelo nome, e o vínculo por uma chave que só vale
   dentro do arquivo (o nome dele, ou "origem → destino").
   - Vínculo cuja origem ou destino não está cadastrado lá fica de fora, com aviso, e sai dos bots que o usam. O
-    mesmo par origem → destino com o mesmo nome é atualizado.
-  - Bot de mesmo nome é atualizado e mantém pedidos e lacunas. Preset ou projeto da casa que não existe lá vira
-    aviso e fica vazio. O avatar segue a regra do preset.
+    mesmo par origem → destino com o mesmo nome é atualizado; um vínculo sem nome só é atualizado se for igual em
+    tudo, senão o arquivo cria outro. Atualizar nunca amplia o vínculo de lá: a edição, o teto de autonomia e a
+    publicação podem ficar mais restritos, nunca mais abertos (o que ficou como estava vira aviso).
+  - Bot de mesmo nome é atualizado e mantém pedidos e lacunas, menos se estiver ativo lá (não pausado e com um
+    gatilho ligado): aí fica como está, com aviso, até você pausar ou desligar os gatilhos. Preset ou projeto da
+    casa que não existe lá vira aviso e fica vazio. O avatar segue a regra do preset.
   - **Nada importado começa a agir sozinho:** gatilhos de PR novos e agendamentos novos chegam desligados, com
     aviso. Num bot ou agendamento que já existia, o que você ligou continua ligado.
 - Um arquivo de outra versão do formato é recusado.

@@ -15,10 +15,15 @@
 //!   que não cabem esperam na fila)
 //!   e `max_cost`, o que a sessão gastou.
 //! - **Pedir a um bot** ([`Manager::ask_bot_from_terminal`], ADR 0034) é o pedido direto do app (`Manager::bot_run`,
-//!   origem `manual`): a execução é do bot, com o preset e o projeto dele, e não uma tarefa de terminal (os limites
-//!   da sessão não contam). O teto vale igual: recusa se a autonomia da execução passa do teto dos terminais no
-//!   projeto da sessão ou no da execução (desligado lá, recusa). A execução leva `meta` [`BOT_TERMINAL_META`] com a
-//!   sessão, e por ela entra em [`Manager::terminal_children`]: `wait`, `result`, `send` e `cancel` a alcançam.
+//!   origem `manual`): a execução é do bot, com o preset e o projeto dele, e não uma tarefa de terminal. Só num
+//!   projeto que o bot alcança (`Bot::reaches`: a casa e as pontas dos vínculos). O teto vale igual: recusa se a
+//!   autonomia da execução passa do teto dos terminais no projeto da sessão ou no da execução (desligado lá,
+//!   recusa), e recusa `ask`, cuja aprovação só aparece no app. A execução leva `meta` [`BOT_TERMINAL_META`] com a
+//!   sessão (o reenvio não copia), e por ela entra em [`Manager::terminal_children`] (`wait`, `result`, `send`...) e
+//!   nos limites da sessão ([`Manager::session_load`]: `AV_MAX_TREE_TASKS` e `max_cost` contam as tarefas delegadas
+//!   e as execuções pedidas, com as árvores delas).
+//! - **O teto de uma tarefa é o do projeto dela** ([`Manager::check_terminal_ceiling`]): a execução de bot em outro
+//!   projeto segue também o teto dos terminais de lá, e com a delegação desligada lá a sessão não age mais nela.
 
 use std::collections::BTreeMap;
 
@@ -125,12 +130,43 @@ impl Manager {
     pub fn terminal_children(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
         let mut tasks = self.inner.store.terminal_tasks(&caller.origin.project.to_string())?;
         tasks.retain(|t| t.terminal.as_ref().is_some_and(|o| o.session == caller.origin.session));
+        let runs = self.session_bot_runs(caller)?;
+        tasks.extend(runs.into_iter().filter(|run| !tasks.iter().any(|own| own.id == run.id)).collect::<Vec<_>>());
+        Ok(tasks)
+    }
+
+    /// As execuções de bot que a sessão pediu (`ask_bot`), das mais antigas para as mais novas.
+    fn session_bot_runs(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
         let meta = [(BOT_TERMINAL_META.to_owned(), caller.origin.session.clone())];
         let mut runs = self.list_tasks_with_meta(MAX_BOT_RUNS, None, &crate::model::TaskFilter::default(), &meta, None)?;
-        runs.retain(|t| t.meta.contains_key("bot.id") && !tasks.iter().any(|own| own.id == t.id));
+        runs.retain(|t| t.meta.contains_key("bot.id") && t.terminal.is_none());
         runs.reverse();
-        tasks.extend(runs);
-        Ok(tasks)
+        Ok(runs)
+    }
+
+    /// Tudo o que a sessão abriu, com as árvores: as tarefas delegadas e as execuções de bot pedidas.
+    pub(super) fn session_load(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
+        let mut all = self.session_trees(&caller.origin)?;
+        for run in self.session_bot_runs(caller)? {
+            all.extend(self.inner.store.tree(run.id)?);
+        }
+        Ok(all)
+    }
+
+    /// Os limites da sessão (`AV_MAX_TREE_TASKS` e `max_cost`) antes de abrir mais uma tarefa. Quem chama segura
+    /// `claims.lock(caller.origin.project)` da contagem até a gravação.
+    fn check_session_limits(&self, caller: &TerminalCaller) -> Result<()> {
+        let all = self.session_load(caller)?;
+        self.check_tree_tasks(all.len(), "nesta sessão")?;
+        if let Some(max) = self.inner.limits.max_cost {
+            let spent: f64 = all.iter().map(Task::consumed_usd).sum();
+            if spent >= max {
+                return Err(ManagerError::Invalid(format!(
+                    "a sessão já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Pede ao bot (nome ou começo do id) em nome da sessão: a execução do pedido direto, no `project` (nome ou começo
@@ -154,6 +190,12 @@ impl Manager {
             .or_else(|| bot.links.first().map(|l| l.from_project))
             .ok_or_else(|| invalid(format!("o bot {} não tem projeto: passe `project`", bot.name)))?;
         let target_project = projects.iter().find(|p| p.id == target).ok_or(ManagerError::ProjectNotFound(target))?;
+        if !bot.reaches(target) {
+            return Err(invalid(format!(
+                "o bot {} não alcança o projeto {}: ele roda no projeto da casa e nos dos vínculos dele",
+                bot.name, target_project.name
+            )));
+        }
         let Some(target_ceiling) = self.terminal_delegation()?.get(&target).copied().flatten() else {
             return Err(invalid(format!("o projeto {} não deixa os terminais delegarem; peça ao bot pelo app", target_project.name)));
         };
@@ -162,6 +204,12 @@ impl Manager {
             None => None,
         };
         let autonomy = preset.map(|p| p.autonomy).or(target_project.defaults.autonomy).unwrap_or(Autonomy::Edit);
+        if autonomy == Autonomy::Ask {
+            return Err(invalid(format!(
+                "o bot {} roda pedindo aprovação (`ask`), e a aprovação só aparece no app; peça ao bot pelo app",
+                bot.name
+            )));
+        }
         if autonomy.reach() > caller.ceiling.reach().min(target_ceiling.reach()) {
             return Err(invalid(format!(
                 "o bot {} roda com autonomia {}, acima do que os terminais podem pedir neste projeto; peça pelo app",
@@ -182,16 +230,28 @@ impl Manager {
             client_ref: None,
             pull: None,
         };
+        // Da contagem até a marca da sessão: chamadas em paralelo não furam o limite.
+        let _claim = self.inner.claims.lock(caller.origin.project);
+        self.check_session_limits(caller)?;
         let task = self.bot_run(bot.id, input)?;
         let session = BTreeMap::from([(BOT_TERMINAL_META.to_owned(), Some(caller.origin.session.clone()))]);
         self.set_meta(task.id, session, None)
     }
 
-    /// Confere se a sessão ainda pode agir numa tarefa dela: o teto pode ter baixado depois do envio.
+    /// Confere se a sessão ainda pode agir numa tarefa dela: o teto pode ter baixado depois do envio. Numa tarefa de
+    /// outro projeto (a execução de bot pedida para lá), vale também o teto dos terminais daquele projeto.
     pub fn check_terminal_ceiling(&self, caller: &TerminalCaller, task: &Task) -> Result<()> {
+        let refused = || Err(ManagerError::Invalid("o projeto não permite mais essa autonomia aos terminais; use o app".into()));
+        let mut ceiling = caller.ceiling;
+        let project = self.project_for_dir(&task.spec.cwd)?.map(|p| p.id);
+        if project != Some(caller.origin.project) {
+            let there = project.and_then(|id| self.terminal_delegation().ok()?.get(&id).copied().flatten());
+            let Some(there) = there else { return refused() };
+            ceiling = if there.reach() < ceiling.reach() { there } else { ceiling };
+        }
         // Com a aprovação do usuário, `ask` roda qualquer coisa: no teto conta como `full` (ADR 0028).
-        if task.spec.autonomy.reach() > caller.ceiling.reach() {
-            return Err(ManagerError::Invalid("o projeto não permite mais essa autonomia aos terminais; use o app".into()));
+        if task.spec.autonomy.reach() > ceiling.reach() {
+            return refused();
         }
         Ok(())
     }
@@ -202,17 +262,9 @@ impl Manager {
         if request.work_item.is_some() {
             return invalid("o terminal não delega itens planejados".into());
         }
-        let limits = self.inner.limits;
         // Da contagem até a gravação: chamadas em paralelo não furam o limite.
         let _claim = self.inner.claims.lock(caller.origin.project);
-        let all = self.session_trees(&caller.origin)?;
-        self.check_tree_tasks(all.len(), "nesta sessão")?;
-        if let Some(max) = limits.max_cost {
-            let spent: f64 = all.iter().map(Task::consumed_usd).sum();
-            if spent >= max {
-                return invalid(format!("a sessão já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"));
-            }
-        }
+        self.check_session_limits(caller)?;
         let presets = self.presets()?;
         let preset = match request.preset.as_deref().map(str::trim).filter(|key| !key.is_empty()) {
             Some(key) => Some(

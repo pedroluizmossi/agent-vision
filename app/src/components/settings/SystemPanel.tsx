@@ -114,6 +114,13 @@ export function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.maxRunning")}>
               {limits.max_running != null ? limits.max_running : t("settings.system.noLimit")}
             </Row>
+            {limits.bot_runs_per_hour != null && (
+              <Row label={t("settings.system.botRunsPerHour")}>
+                {limits.bot_runs_per_hour > 0
+                  ? t("settings.system.botRunsPerHourValue", { count: limits.bot_runs_per_hour })
+                  : t("settings.system.noLimit")}
+              </Row>
+            )}
             <Row label={t("settings.system.resumeInterrupted")}>
               {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
             </Row>

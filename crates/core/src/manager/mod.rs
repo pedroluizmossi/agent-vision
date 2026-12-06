@@ -60,7 +60,8 @@
 //!   duas CLIs na mesma sessão ou furam os limites da árvore. Operação nova desse tipo usa a mesma trava.
 //! - **Esperas pelo barramento:** quem espera outra tarefa ou o projeto só relê o banco quando a
 //!   mensagem é sobre o que espera (`task_changed`, `projects_changed`), não a cada evento.
-//! - **Ordem das travas** (`Inner.claims`, não reentrante): projeto do terminal ou `client_ref`, depois a
+//! - **Ordem das travas** (`Inner.claims`, não reentrante): o bot (o teto de execuções por evento,
+//!   `manager/bots.rs`), depois o projeto do terminal ou `client_ref`, depois a
 //!   tarefa de cima (a raiz, o pai), depois a filha, por fim o item planejado. Quem cancela ou entrega segura
 //!   uma tarefa de cada vez. `running`, `merging` e `live` são folhas: ninguém pega `claims` com uma delas na
 //!   mão. Quem fecha um processo vivo segurando `claims` (terminal, mesclar, apagar) espera a árvore sair; o dono
@@ -453,7 +454,14 @@ pub struct Limits {
     /// Segundos que um pedido de permissão de uma tarefa `ask` espera o usuário (`AV_PERMISSION_TIMEOUT_SECS`,
     /// ADR 0028): passado, a ferramenta é negada com "sem resposta do usuário".
     pub permission_timeout_secs: u64,
+    /// Execuções que um bot abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas sob a
+    /// trava do bot (`AV_BOT_RUNS_PER_HOUR`); acima disso o disparo é recusado e fica no histórico. `0`: sem teto.
+    #[serde(default)]
+    pub bot_runs_per_hour: u32,
 }
+
+/// Padrão de [`Limits::bot_runs_per_hour`].
+pub const BOT_RUNS_PER_HOUR: u32 = 10;
 
 /// Processos vivos do Claude Code sem `AV_LIVE_SESSIONS`.
 pub const LIVE_SESSIONS: usize = 4;
@@ -476,6 +484,7 @@ impl Default for Limits {
             // Acima do máximo do próprio CLI (2 h por comando): é só a rede de segurança.
             live_background_secs: 9000,
             permission_timeout_secs: 1800,
+            bot_runs_per_hour: BOT_RUNS_PER_HOUR,
         }
     }
 }
@@ -504,6 +513,7 @@ impl Limits {
             live_idle_secs: var("AV_LIVE_IDLE_SECS").unwrap_or(default.live_idle_secs).max(1),
             live_background_secs: var("AV_LIVE_BACKGROUND_SECS").unwrap_or(default.live_background_secs).max(1),
             permission_timeout_secs: var("AV_PERMISSION_TIMEOUT_SECS").unwrap_or(default.permission_timeout_secs).max(1),
+            bot_runs_per_hour: var("AV_BOT_RUNS_PER_HOUR").unwrap_or(default.bot_runs_per_hour),
         }
     }
 }

@@ -656,12 +656,16 @@ que ele viu já ao salvar. O histórico do bot ganha `trigger_fired` ou `trigger
 Os gatilhos `task_failed` e `work_item_added` só aceitam a ação `run` (`docs_review` com eles é `400`) e valem nos
 projetos que o bot alcança: o da casa e a origem e o destino de cada vínculo. `task_failed` dispara quando o daemon vê
 pelo barramento uma tarefa em andamento passar para `failed` (nunca a aberta por um bot, com `meta` `bot.id`, nem uma
-subtarefa, nem a interrompida pela parada do daemon); `work_item_added` dispara com o item que entrou num board pela
-[vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board) (a primeira leitura de um board não avisa nada). Uma vez por tarefa ou item, pelo
-`client_ref` (`bot:{bot}:{gatilho}:task:{id}` e `bot:{bot}:{gatilho}:item:{provedor}:{id}`, com hash quando o id
+subtarefa, nem a interrompida pela parada do daemon, nem a que ainda vai ser reenviada pelo `auto_retry`);
+`work_item_added` dispara, a cada leitura de um board pela
+[vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board), com o item que o gatilho nunca viu ali e
+que foi criado depois da primeira leitura (a primeira só registra). Uma vez por cadeia de reenvios ou item, pelo
+`client_ref` (`bot:{bot}:{gatilho}:task:{raiz de retry_of}` e `bot:{bot}:{gatilho}:item:{provedor}:{id}`, com hash quando o id
 não cabe). A execução roda no projeto da tarefa ou do item, com `source` `task_failed` ou `work_item_added`, `meta`
 `bot.task` ou `bot.item_provider`, `bot.item_id` e `bot.item_url`, e o título da tarefa, o erro e o título do item só
 no bloco de dados do pedido.
+Toda execução por evento (também a de PR) conta no teto por bot de `AV_BOT_RUNS_PER_HOUR` execuções na última hora;
+acima dele nada abre, o histórico ganha `trigger_failed` com o motivo e o PR fica para a volta seguinte.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
@@ -707,8 +711,10 @@ Agendamento que não existe responde `404` com `code: "schedule_not_found"`; ent
 Na hora marcada, o alvo `bot` abre uma execução do bot (`Manager::bot_run` com origem `schedule`: o bot pausado
 recusa) e o alvo `task` abre uma tarefa no projeto pelo preset (ou pelos padrões do projeto), com `meta`
 `schedule.id` e `schedule.name`; nos dois, sem `ask` (ninguém aprova). Com `skip_if_running` e a tarefa anterior
-ainda sem terminar, a vez é pulada (`last_error: "pulado: a anterior ainda roda"`). Bot, projeto ou preset apagado
-desliga o agendamento na tentativa seguinte, com o erro em `last_error`; `once` se desliga depois de rodar. A vez atrasada mais de 2 min
+ainda sem terminar, a vez é pulada (`last_error: "pulado: a anterior ainda roda"`). Apagar o bot ou o projeto do
+alvo desliga na hora os agendamentos dele, com `last_error` dizendo que o alvo foi apagado; apagar o preset de um alvo
+`task` o deixa sem preset (padrões do projeto), ligado. Desligar (`enabled: false`) e apagar sempre funcionam; ligar
+ou editar mantendo o alvo apagado é `400` com o motivo. `once` se desliga depois de rodar. A vez atrasada mais de 2 min
 (daemon desligado ou computador suspenso) só roda com `catch_up`; sem ele, ganha a próxima data e `last_error` diz que
 foi perdida.
 

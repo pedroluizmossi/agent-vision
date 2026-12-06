@@ -60,6 +60,7 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_LIVE_IDLE_SECS` | `600` | Segundos sem turno até o processo vivo de uma tarefa fechar; o próximo turno abre outro com `--resume`. Mínimo 1. | sim |
 | `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. Mínimo 1. | sim |
 | `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que um pedido de permissão de uma tarefa [`ask`](autonomia.md#ask-perguntar) espera você responder. Passado o prazo, a ferramenta é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |
+| `AV_BOT_RUNS_PER_HOUR` | `10` | Execuções que um [bot](../guias/app/bots.md#eventos) abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas por bot. Acima disso o disparo não abre nada e fica no histórico do bot (o PR é tentado de novo na volta seguinte). Pedido direto e agendamento não contam. `0` desliga o teto. | sim |
 
 ### Sessões locais e contas
 

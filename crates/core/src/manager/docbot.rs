@@ -294,6 +294,7 @@ impl Manager {
                 .map(|t| t.id)
                 .collect();
             db::forget_seen(tx, bot.id, &keep, None)?;
+            db::forget_item_seen(tx, bot.id, &keep)?;
             let bot = db::bot(tx, bot.id)?.ok_or(ManagerError::DocbotNotFound(bot.id))?;
             if existing.is_some() {
                 orphan_gaps(tx, &bot, now)?;
@@ -305,7 +306,11 @@ impl Manager {
     /// Apaga o bot com pedidos, análises, lacunas e histórico. Itens planejados e tarefas criados ficam.
     pub fn delete_bot(&self, id: Uuid) -> Result<()> {
         let deleted = self.inner.store.write_docbot(|tx| Ok(db::delete_bot(tx, id)?))?;
-        if deleted { Ok(()) } else { Err(ManagerError::DocbotNotFound(id)) }
+        if !deleted {
+            return Err(ManagerError::DocbotNotFound(id));
+        }
+        self.drop_from_schedules(super::schedules::DeletedTarget::Bot(id));
+        Ok(())
     }
 
     /// Os projetos cadastrados cujo remote GitHub é o repositório do PR, sem diferenciar maiúsculas.

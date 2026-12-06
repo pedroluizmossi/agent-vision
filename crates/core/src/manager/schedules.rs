@@ -18,8 +18,12 @@
 //!   entram pelo `prepare_spec`), com `Autonomy::unattended`, e leva `meta` `schedule.id` e `schedule.name`.
 //! - **`skip_if_running`:** com a última tarefa ainda sem `is_settled`, o disparo marcado só avança a data e grava o
 //!   aviso em `last_error` ([`SKIPPED`]). O "Rodar agora" é pedido do usuário e não pula.
-//! - **Alvo apagado** (bot, projeto ou preset): o disparo grava o erro e desliga o agendamento; nunca apaga sozinho.
-//!   Outro erro (bot pausado, teto de gasto) só fica em `last_error`. O `once` se desliga depois de rodar.
+//! - **Alvo apagado** ([`Manager::drop_from_schedules`], chamado por quem apaga bot, projeto e preset): bot ou projeto
+//!   apagado desliga na hora os agendamentos que apontam para ele, com [`TARGET_DELETED`] em `last_error`; preset
+//!   apagado vira "sem preset" (padrões do projeto) e o agendamento segue ligado. Nunca apaga sozinho. Desligar e
+//!   apagar sempre funcionam; ligar ou editar mantendo o alvo apagado é recusado com o motivo. Se o alvo sumir entre
+//!   uma coisa e outra, o disparo também desliga (o preset que sumiu, o disparo ignora). Outro erro (bot pausado, teto
+//!   de gasto) só fica em `last_error`. O `once` se desliga depois de rodar.
 //! - **Atrasado** (mais que [`STARTUP_GRACE`] depois da hora marcada: o daemon estava desligado ou o computador
 //!   suspenso): com `catch_up`, roda uma vez; sem ele, não roda, só ganha a próxima data (o `once` se desliga) e grava
 //!   [`MISSED`]. A regra é uma só ([`is_late`]), no disparo e na subida ([`Manager::resume_schedules`]).
@@ -37,6 +41,8 @@ use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, Schedul
 
 /// O aviso do disparo pulado porque a tarefa anterior ainda não terminou.
 pub const SKIPPED: &str = "pulado: a anterior ainda roda";
+/// O aviso do agendamento desligado porque o bot ou o projeto do alvo foi apagado.
+pub const TARGET_DELETED: &str = "o alvo foi apagado: escolha outro bot ou projeto para religar";
 /// O aviso da vez perdida: passou da hora com o daemon desligado ou o computador suspenso, sem `catch_up`.
 pub const MISSED: &str = "perdido: a hora passou com o daemon desligado ou o computador suspenso";
 /// Atraso que ainda conta como "na hora" (o daemon reiniciou ou o relógio acordou um pouco depois da hora marcada).
@@ -52,7 +58,7 @@ fn invalid(message: impl Into<String>) -> ManagerError {
 fn target_gone(error: &ManagerError) -> bool {
     matches!(
         error,
-        ManagerError::DocbotNotFound(_) | ManagerError::ProjectNotFound(_) | ManagerError::PresetNotFound(_)
+        ManagerError::DocbotNotFound(_) | ManagerError::ProjectNotFound(_)
     )
 }
 
@@ -81,6 +87,31 @@ fn record_result(schedule: &mut Schedule, at: DateTime<Utc>, result: &Result<Tas
     }
 }
 
+/// O que foi apagado, para [`Manager::drop_from_schedules`].
+#[derive(Debug, Clone, Copy)]
+pub(super) enum DeletedTarget {
+    Bot(Uuid),
+    Project(Uuid),
+    Preset(Uuid),
+}
+
+/// O alvo na forma guardada: pedido sem espaços nas pontas, até [`MAX_PROMPT`] bytes e não vazio na tarefa comum.
+fn normalized_target(target: ScheduleTarget) -> Result<ScheduleTarget> {
+    let prompt = target.prompt().trim().to_owned();
+    if prompt.len() > MAX_PROMPT {
+        return Err(invalid(format!("o pedido do agendamento passa de {MAX_PROMPT} bytes")));
+    }
+    match target {
+        ScheduleTarget::Bot { bot_id, .. } => Ok(ScheduleTarget::Bot { bot_id, prompt }),
+        ScheduleTarget::Task { project_id, preset_id, .. } => {
+            if prompt.is_empty() {
+                return Err(invalid("o pedido da tarefa agendada não pode ser vazio"));
+            }
+            Ok(ScheduleTarget::Task { project_id, preset_id, prompt })
+        }
+    }
+}
+
 /// O `client_ref` do disparo marcado: o mesmo agendamento na mesma hora acha a mesma tarefa.
 fn fire_ref(schedule: Uuid, due: DateTime<Utc>) -> String {
     format!("schedule:{}:{}", schedule.simple(), due.timestamp())
@@ -89,11 +120,22 @@ fn fire_ref(schedule: Uuid, due: DateTime<Utc>) -> String {
 impl Manager {
     /// Todos os agendamentos, na ordem em que nasceram.
     pub fn schedules(&self) -> Result<Vec<Schedule>> {
-        Ok(self.inner.store.schedules()?)
+        self.with_last_status(self.inner.store.schedules()?)
     }
 
     pub fn schedule(&self, id: Uuid) -> Result<Schedule> {
-        self.inner.store.schedule(id)?.ok_or(ManagerError::ScheduleNotFound(id))
+        let schedule = self.inner.store.schedule(id)?.ok_or(ManagerError::ScheduleNotFound(id))?;
+        Ok(self.with_last_status(vec![schedule])?.remove(0))
+    }
+
+    /// Preenche `last_status` com o estado de `last_task` agora, numa consulta só para a lista inteira.
+    fn with_last_status(&self, mut schedules: Vec<Schedule>) -> Result<Vec<Schedule>> {
+        let ids: Vec<Uuid> = schedules.iter().filter_map(|s| s.last_task).collect();
+        let statuses = self.inner.store.task_statuses(&ids)?;
+        for schedule in &mut schedules {
+            schedule.last_status = schedule.last_task.and_then(|id| statuses.get(&id).copied());
+        }
+        Ok(schedules)
     }
 
     /// Cria (`id` vazio) ou altera um agendamento.
@@ -104,12 +146,16 @@ impl Manager {
             return Err(invalid(format!("o nome do agendamento precisa ter de 1 a {MAX_NAME} caracteres")));
         }
         let recurrence = input.recurrence.normalized().map_err(ManagerError::Invalid)?;
-        let target = self.check_schedule_target(input.target)?;
+        let target = normalized_target(input.target)?;
         // Com a trava, ninguém dispara nem grava no meio: `existing` é o estado de agora.
         let _claim = id.map(|id| self.inner.claims.lock(id));
         let now = Utc::now();
         let existing = id.map(|id| self.schedule(id)).transpose()?;
         let enabled = input.enabled.or(existing.as_ref().map(|s| s.enabled)).unwrap_or(true);
+        // Desligado não precisa de alvo que exista: dá para desligar o agendamento cujo bot ou projeto foi apagado.
+        if enabled {
+            self.check_schedule_target(&target, existing.as_ref().map(|s| &s.target))?;
+        }
         if enabled
             && let Recurrence::Once { at } = &recurrence
             && *at <= now
@@ -137,7 +183,7 @@ impl Manager {
         match id {
             Some(id) => {
                 let (saved, ()) = self.inner.store.update_schedule(id, apply)?.ok_or(ManagerError::ScheduleNotFound(id))?;
-                Ok(saved)
+                Ok(self.with_last_status(vec![saved])?.remove(0))
             }
             None => {
                 let mut schedule = Schedule {
@@ -151,6 +197,7 @@ impl Manager {
                     next_run: None,
                     last_run: None,
                     last_task: None,
+                    last_status: None,
                     last_error: None,
                     created_at: now,
                     updated_at: now,
@@ -287,30 +334,63 @@ impl Manager {
             .is_some_and(|task| !task.status.is_settled())
     }
 
-    /// O alvo conferido: o bot, ou o projeto e o preset, existem; o pedido cabe (e não é vazio na tarefa comum).
-    fn check_schedule_target(&self, target: ScheduleTarget) -> Result<ScheduleTarget> {
-        let prompt = target.prompt().trim().to_owned();
-        if prompt.len() > MAX_PROMPT {
-            return Err(invalid(format!("o pedido do agendamento passa de {MAX_PROMPT} bytes")));
-        }
+    /// O alvo existe: o bot, ou o projeto e o preset. Mantido igual ao gravado (`stored`) e apagado, a recusa diz o
+    /// que fazer; um alvo novo que não existe é o `404` de sempre.
+    fn check_schedule_target(&self, target: &ScheduleTarget, stored: Option<&ScheduleTarget>) -> Result<()> {
+        let kept = stored == Some(target);
+        let gone = |what: &str, error: ManagerError| {
+            if kept { invalid(format!("{what} deste agendamento foi apagado; escolha outro alvo ou desligue")) } else { error }
+        };
         match target {
-            ScheduleTarget::Bot { bot_id, .. } => {
-                self.bot(bot_id)?;
-                Ok(ScheduleTarget::Bot { bot_id, prompt })
-            }
+            ScheduleTarget::Bot { bot_id, .. } => match self.bot(*bot_id) {
+                Err(ManagerError::DocbotNotFound(_)) => Err(gone("o bot", ManagerError::DocbotNotFound(*bot_id))),
+                other => other.map(|_| ()),
+            },
             ScheduleTarget::Task { project_id, preset_id, .. } => {
-                if prompt.is_empty() {
-                    return Err(invalid("o pedido da tarefa agendada não pode ser vazio"));
-                }
-                if !self.projects()?.iter().any(|p| p.id == project_id) {
-                    return Err(ManagerError::ProjectNotFound(project_id));
+                if !self.projects()?.iter().any(|p| p.id == *project_id) {
+                    return Err(gone("o projeto", ManagerError::ProjectNotFound(*project_id)));
                 }
                 if let Some(preset) = preset_id
-                    && !self.presets()?.iter().any(|p| p.id == preset)
+                    && !self.presets()?.iter().any(|p| p.id == *preset)
                 {
-                    return Err(ManagerError::PresetNotFound(preset));
+                    return Err(gone("o preset", ManagerError::PresetNotFound(*preset)));
                 }
-                Ok(ScheduleTarget::Task { project_id, preset_id, prompt })
+                Ok(())
+            }
+        }
+    }
+
+    /// Quem apaga um bot, projeto ou preset chama depois (sem trava na mão): bot ou projeto apagado desliga os
+    /// agendamentos que apontam para ele, com [`TARGET_DELETED`]; preset apagado sai do alvo (fica "sem preset") e o
+    /// agendamento segue como estava. Falha só vai para o log, como em `drop_from_bots`.
+    pub(super) fn drop_from_schedules(&self, gone: DeletedTarget) {
+        let hit = |target: &ScheduleTarget| match (gone, target) {
+            (DeletedTarget::Bot(id), ScheduleTarget::Bot { bot_id, .. }) => *bot_id == id,
+            (DeletedTarget::Project(id), ScheduleTarget::Task { project_id, .. }) => *project_id == id,
+            (DeletedTarget::Preset(id), ScheduleTarget::Task { preset_id, .. }) => *preset_id == Some(id),
+            _ => false,
+        };
+        let schedules = match self.schedules() {
+            Ok(schedules) => schedules,
+            Err(e) => return tracing::warn!("não deu para ler os agendamentos depois de apagar {gone:?}: {e}"),
+        };
+        for schedule in schedules.into_iter().filter(|s| hit(&s.target)) {
+            let _claim = self.inner.claims.lock(schedule.id);
+            let updated = self.inner.store.update_schedule(schedule.id, |s| {
+                if !hit(&s.target) {
+                    return;
+                }
+                match (gone, &mut s.target) {
+                    (DeletedTarget::Preset(_), ScheduleTarget::Task { preset_id, .. }) => *preset_id = None,
+                    _ => {
+                        s.enabled = false;
+                        s.next_run = None;
+                        s.last_error = Some(TARGET_DELETED.into());
+                    }
+                }
+            });
+            if let Err(e) = updated {
+                tracing::warn!(schedule = %schedule.id, "não deu para tirar {gone:?} do agendamento: {e}");
             }
         }
     }
@@ -337,7 +417,8 @@ impl Manager {
                     .ok_or(ManagerError::ProjectNotFound(*project_id))?;
                 let presets = self.presets()?;
                 let preset = match preset_id {
-                    Some(id) => Some(presets.iter().find(|p| p.id == *id).ok_or(ManagerError::PresetNotFound(*id))?),
+                    // O preset que sumiu vale como "sem preset" (o apagar já tira do alvo; isto cobre a corrida).
+                    Some(id) => presets.iter().find(|p| p.id == *id),
                     // O preset padrão do projeto, se ainda existir.
                     None => project.defaults.preset_id.and_then(|id| presets.iter().find(|p| p.id == id)),
                 };

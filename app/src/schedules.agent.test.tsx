@@ -44,6 +44,7 @@ const schedule: Schedule = {
   next_run: later,
   last_run: now,
   last_task: "t1",
+  last_status: "completed",
   last_error: null,
   created_at: now,
   updated_at: now,
@@ -106,6 +107,9 @@ test("a lista mostra a recorrência por extenso, o alvo, a próxima e a última 
   expect(row.getByText("· Resuma ontem")).toBeTruthy();
   expect(row.getByText(/^em [23] h/)).toBeTruthy();
   expect(await row.findByText("Concluída")).toBeTruthy();
+  // O estado vem do próprio agendamento (`last_status`), sem consultar a tarefa.
+  expect(row.getByRole("link", { name: "Abrir a última execução" }).getAttribute("href")).toBe("/tasks/t1");
+  expect(api.task).not.toHaveBeenCalled();
 
   fireEvent.click(row.getByRole("button", { name: "Rodar agora" }));
   await waitFor(() => expect(runNow).toHaveBeenCalledWith("s1"));
@@ -201,4 +205,13 @@ test("ligar um agendamento recusado pelo daemon mostra o motivo na linha", async
   const toggled = await agent.act({ steps: [{ ref: "Ligar Relatório da manhã", action: "toggle" }] });
   expect(toggled.ok, toggled.error?.message).toBe(true);
   expect(await row.findByText("a data do agendamento já passou")).toBeTruthy();
+});
+
+test("agendamento desligado porque o bot sumiu diz que é preciso escolher outro alvo para religar", async () => {
+  setupDaemon([{ ...schedule, enabled: false, next_run: null, target: { kind: "bot", bot_id: "b-apagado", prompt: "" }, last_error: "o bot não existe mais" }]);
+  renderApp("/schedules");
+  const row = within(await screen.findByRole("listitem", { name: "Relatório da manhã" }));
+  expect(row.getByText("o bot não existe mais")).toBeTruthy();
+  expect(await row.findByText(/Escolha outro alvo em Editar para ligar de novo/)).toBeTruthy();
+  expect(row.getByText("Bot não encontrado")).toBeTruthy();
 });

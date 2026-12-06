@@ -20,13 +20,17 @@ export const homeOf = (bot: Pick<Bot, "home_project" | "links">) => bot.home_pro
  * "Pedir ao bot": o pedido e, se quiser, outro projeto. A execução abre como tarefa comum, que o app mostra em
  * seguida. Funciona com o bot pausado (o pedido direto sempre vale).
  */
-export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, projectId: initialProject, onClose }: {
+export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, projectId: initialProject, droppedAttachments, onSent, onClose }: {
   open: boolean;
   botId?: string;
   /** O texto já escrito em outro lugar (o Delegar), para não digitar de novo. */
   prompt?: string;
   /** O projeto de onde o pedido saiu; vale sobre o projeto da casa do bot. */
   projectId?: string;
+  /** Quantos anexos ficaram no Delegar: o pedido a um bot só leva o texto. */
+  droppedAttachments?: number;
+  /** Depois do envio (o Delegar limpa o rascunho). */
+  onSent?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -62,6 +66,7 @@ export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, p
         botId: bot.id,
         input: { prompt: prompt.trim(), source: "manual", client_ref: clientRef, ...(project && project !== home ? { project_id: project } : {}) },
       });
+      onSent?.();
       onClose();
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
     } catch (e) {
@@ -98,7 +103,7 @@ export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, p
               void submit();
             }}
           >
-            {!initialBot && list.length > 1 && (
+            {(!initialBot || (bots.isSuccess && !list.some((b) => b.id === initialBot))) && list.length > 1 && (
               <Field>
                 <FieldLabel>{t("bots.ask.bot")}</FieldLabel>
                 <Select value={bot?.id ?? null} items={list.map((b) => ({ value: b.id, label: b.name }))} placeholder={t("schedules.what.chooseBot")}
@@ -150,6 +155,7 @@ export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, p
               )}
             </Field>
             {bot?.paused && <p className="text-muted-fg text-sm">{t("bots.ask.pausedHint")}</p>}
+            {droppedAttachments && <p className="text-cancelled text-sm">{t("bots.ask.droppedAttachments", { count: droppedAttachments })}</p>}
             {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
             <div className="flex justify-end gap-2">
               <DialogClose>{t("docbot.cancel")}</DialogClose>

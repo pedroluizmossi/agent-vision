@@ -198,22 +198,125 @@ fn bundle_leva_vinculos_bots_e_agendamentos_e_o_importado_chega_desligado() {
             skip_if_running: None,
         })
         .unwrap();
+    // Com o gatilho ligado e sem pausa, o bot daqui está ativo: o arquivo não mexe nele.
+    let again = bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((again.links_updated, again.bots_updated, again.schedules_updated), (1, 0, 2), "{:?}", again.warnings);
+    assert_eq!((again.links_created, again.bots_created, again.schedules_created), (0, 0, 0));
+    assert!(
+        again.warnings.iter().any(|w| w == "o bot Revisor de PR está ativo aqui; desligue os gatilhos ou pause para importar por cima"),
+        "{:?}",
+        again.warnings
+    );
+    let active = &target.bots().unwrap()[0];
+    assert_eq!((active.description.as_str(), active.instructions.as_str()), ("", ""), "o bot ativo ficou como estava");
+
+    // Pausado, ele é atualizado: mantém o id, o vínculo, o gatilho (ligado) e o pausado daqui.
+    let paused = BotInput {
+        name: active.name.clone(),
+        preset_id: active.preset_id,
+        home_project: active.home_project,
+        link_ids: active.link_ids.clone(),
+        triggers: vec![BotTriggerInput {
+            id: Some(trigger.id),
+            event: trigger.event,
+            enabled: Some(true),
+            action: trigger.action,
+            prompt: trigger.prompt.clone(),
+        }],
+        paused: Some(true),
+        ..BotInput::default()
+    };
+    target.save_bot(Some(bot.id), paused).unwrap();
     let again = bundle::import(&target, bundle).unwrap();
     assert_eq!((again.links_updated, again.bots_updated, again.schedules_updated), (1, 1, 2), "{:?}", again.warnings);
-    assert_eq!((again.links_created, again.bots_created, again.schedules_created), (0, 0, 0));
-    assert!(!again.warnings.iter().any(|w| w.contains("desligad")), "{:?}", again.warnings);
+    assert!(!again.warnings.iter().any(|w| w.contains("desligad") || w.contains("ativo")), "{:?}", again.warnings);
     let bots = target.bots().unwrap();
     assert_eq!(bots.len(), 1);
-    assert_eq!((bots[0].id, bots[0].link_ids.clone()), (bot.id, vec![link.id]));
+    assert_eq!((bots[0].id, bots[0].link_ids.clone(), bots[0].paused), (bot.id, vec![link.id], true));
     assert_eq!(bots[0].triggers[0].id, trigger.id);
     assert!(bots[0].triggers[0].enabled, "o gatilho ligado aqui continua ligado");
-    // A descrição voltou à do arquivo.
-    assert_eq!(bots[0].description, "Revisa cada PR.");
+    // A descrição e a missão voltaram às do arquivo.
+    assert_eq!((bots[0].description.as_str(), bots[0].instructions.as_str()), ("Revisa cada PR.", "Revise o PR com cuidado."));
     assert_eq!(target.links().unwrap().len(), 1);
     let schedules = target.schedules().unwrap();
     assert_eq!(schedules.len(), 2);
     assert!(schedules.iter().find(|s| s.id == weekly.id).unwrap().enabled);
     assert!(!schedules.iter().find(|s| s.id == tests.id).unwrap().enabled);
+}
+
+/// Um vínculo `api → docs` daqui, mais restrito que o do arquivo.
+fn strict_link(mgr: &Manager, from: Uuid, to: Uuid, name: &str, edit: LinkEdit) -> av_core::docbot::BotLink {
+    mgr.save_link(None, BotLinkInput {
+        id: None,
+        name: name.into(),
+        from_project: from,
+        to_project: to,
+        role: String::new(),
+        read: Vec::new(),
+        surface: Vec::new(),
+        edit,
+        ceiling: Autonomy::ReadOnly,
+        publish: PublishWhen::OnSourceRelease,
+        instructions: String::new(),
+    })
+    .unwrap()
+}
+
+#[test]
+fn bundle_nao_amplia_vinculo_daqui_e_sem_nome_so_casa_se_for_igual() {
+    let Source { mgr: origin, api, docs } = source();
+    let mut bundle = bundle::export(&origin).unwrap();
+    // No arquivo: edição permitida, teto edit e publicação na hora.
+    bundle.links[0].edit = LinkEdit::Allowed;
+    bundle.links[0].publish = PublishWhen::Immediately;
+    let target = manager();
+    let (a, d) = (project(&target, &api, "api"), project(&target, &docs, "docs"));
+    let named = strict_link(&target, a.id, d.id, "API para o portal", LinkEdit::Off);
+    let unnamed = strict_link(&target, a.id, d.id, "", LinkEdit::Off);
+
+    // Com o mesmo nome, atualiza sem subir edição, teto nem publicação, e avisa.
+    let report = bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.links_updated, report.links_created), (1, 0), "{:?}", report.warnings);
+    let has = |text: &str| report.warnings.iter().any(|w| w.contains(text));
+    assert!(has("a edição ficou a daqui") && has("o teto de autonomia ficou o daqui") && has("a publicação ficou a daqui"));
+    let link = target.link(named.id).unwrap();
+    assert_eq!((link.edit, link.ceiling, link.publish), (LinkEdit::Off, Autonomy::ReadOnly, PublishWhen::OnSourceRelease));
+    assert_eq!(link.instructions, "Só o guia.", "o resto vem do arquivo");
+
+    // Descer pode: o daqui `allowed` vira o `propose` do arquivo, sem aviso de edição.
+    let mut lower = bundle.clone();
+    lower.links[0].edit = LinkEdit::Propose;
+    target
+        .save_link(Some(named.id), BotLinkInput {
+            id: None,
+            name: named.name.clone(),
+            from_project: a.id,
+            to_project: d.id,
+            role: String::new(),
+            read: Vec::new(),
+            surface: Vec::new(),
+            edit: LinkEdit::Allowed,
+            ceiling: Autonomy::Edit,
+            publish: PublishWhen::Immediately,
+            instructions: String::new(),
+        })
+        .unwrap();
+    let report = bundle::import(&target, lower).unwrap();
+    assert!(!report.warnings.iter().any(|w| w.contains("a edição ficou")), "{:?}", report.warnings);
+    assert_eq!(target.link(named.id).unwrap().edit, LinkEdit::Propose);
+
+    // Sem nome e diferente: não mexe no daqui (que pode estar em uso), cria outro.
+    let mut nameless = bundle;
+    nameless.links[0].name = String::new();
+    nameless.bots.clear();
+    nameless.schedules.clear();
+    let report = bundle::import(&target, nameless.clone()).unwrap();
+    assert_eq!((report.links_updated, report.links_created), (0, 1), "{:?}", report.warnings);
+    assert_eq!(target.link(unnamed.id).unwrap(), unnamed);
+    // Sem nome e igual em tudo: é o mesmo vínculo.
+    let report = bundle::import(&target, nameless).unwrap();
+    assert_eq!((report.links_updated, report.links_created), (1, 0), "{:?}", report.warnings);
+    assert_eq!(target.links().unwrap().len(), 3);
 }
 
 #[test]

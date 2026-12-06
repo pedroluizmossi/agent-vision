@@ -11,6 +11,7 @@ import { Meta } from "@/components/DetailMeta";
 import { originLabel, taskOrigin, type TaskOrigin } from "@/lib/bot-origin";
 import { cx } from "@/lib/cx";
 import { useBots } from "@/lib/daemon";
+import { validateRootSearch } from "@/router-search";
 
 /** O bot da origem no cache, com o nome gravado na tarefa enquanto a lista não chega (ou se o bot foi apagado). */
 function useBotFace(origin: TaskOrigin | null) {
@@ -39,16 +40,29 @@ function useOriginText(origin: TaskOrigin | null) {
   return { ...face, label, full };
 }
 
+/**
+ * As execuções do bot: a aba dele quando ele está na lista carregada; senão (apagado, ou a lista ainda não veio), as
+ * tarefas dele em Todas as tarefas, que continuam existindo depois que o bot é apagado.
+ */
+function BotRunsLink({ botId, known, title, className, children }: {
+  botId: string;
+  known: boolean;
+  title?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (known) {
+    return <Link to="/bots/$botId" params={{ botId }} search={{ tab: "runs" }} title={title} className={className}>{children}</Link>;
+  }
+  return <Link to="/tasks" search={(s) => ({ ...validateRootSearch(s), bot: botId })} title={title} className={className}>{children}</Link>;
+}
+
 /** Para onde a origem leva: a agenda, para quem veio de um agendamento; senão, as execuções do bot. */
-function OriginLink({ origin, title, className, children }: { origin: TaskOrigin; title: string; className?: string; children: ReactNode }) {
+function OriginLink({ origin, known, title, className, children }: { origin: TaskOrigin; known: boolean; title: string; className?: string; children: ReactNode }) {
   if (origin.kind === "schedule" || !origin.botId) {
     return <Link to="/schedules" title={title} className={className}>{children}</Link>;
   }
-  return (
-    <Link to="/bots/$botId" params={{ botId: origin.botId }} search={{ tab: "runs" }} title={title} className={className}>
-      {children}
-    </Link>
-  );
+  return <BotRunsLink botId={origin.botId} known={known} title={title} className={className}>{children}</BotRunsLink>;
 }
 
 /** O selo no cabeçalho da tarefa: o rosto do bot e de onde veio, com link para o bot ou para os agendamentos. */
@@ -61,7 +75,7 @@ export function BotOriginBadge({ task, className }: { task: Pick<Task, "meta">; 
 function Badge({ origin, className }: { origin: TaskOrigin; className?: string }) {
   const { bot, name, label, full } = useOriginText(origin);
   return (
-    <OriginLink origin={origin} title={full}
+    <OriginLink origin={origin} known={!!bot} title={full}
       className={cx(
         "border-line text-muted-fg hover:text-fg hover:border-input inline-flex max-w-72 min-w-0 items-center gap-1.5 rounded-pill border py-0.5 ps-0.5 pe-2 text-xs no-underline",
         className,
@@ -108,10 +122,10 @@ function OriginMeta({ origin }: { origin: TaskOrigin }) {
     <>
       {origin.botId && (
         <Meta label={t("botOrigin.bot")} wide value={
-          <Link to="/bots/$botId" params={{ botId: origin.botId }} search={{ tab: "runs" }} className={link}>
+          <BotRunsLink botId={origin.botId} known={!!bot} className={link}>
             <EntityAvatar avatar={bot?.avatar} name={name} size="xs" />
             <span className="truncate">{name}</span>
-          </Link>
+          </BotRunsLink>
         } />
       )}
       <Meta label={t("botOrigin.origin")} wide value={

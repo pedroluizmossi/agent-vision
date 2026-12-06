@@ -536,6 +536,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
       max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3,
       prune_days: 60, resume_interrupted: true, github_status_secs: 120,
       live_sessions: 4, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800,
+      bot_runs_per_hour: 10,
     },
     session_scan_secs: 60,
     session_watch_secs: 3,
@@ -593,6 +594,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Subtarefas simultâneas")).toBe("4");
   expect(await value("Teto de custo por árvore")).toBe("sem limite");
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
+  expect(await value("Execuções de bot por evento, por hora (AV_BOT_RUNS_PER_HOUR)")).toBe("10 por bot");
   expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");
   expect(await value("Retomar interrompidas (AV_RESUME_INTERRUPTED)")).toBe("sim");
   expect(await value("Sessões vivas do Claude Code (AV_LIVE_SESSIONS)")).toBe("até 4 processos ao mesmo tempo");

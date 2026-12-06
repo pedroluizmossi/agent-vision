@@ -2008,6 +2008,7 @@ mod bot_tests {
             next_run: Some(now() + Duration::hours(3)),
             last_run: None,
             last_task: None,
+            last_status: None,
             last_error: None,
             created_at: now(),
             updated_at: now(),

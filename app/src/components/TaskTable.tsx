@@ -157,7 +157,8 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
               </SelectContent>
             </Select>
           )}
-          {botChoices.length > 0 && (
+          {/* Com o filtro na URL (`?bot=any`, da ajuda dos bots), o seletor aparece mesmo sem tarefa de bot carregada. */}
+          {(botChoices.length > 0 || !!filters.bot) && (
             <Select
               value={filters.bot ?? ALL}
               onValueChange={(v) => update({ bot: typeof v === "string" && v !== ALL ? v : undefined })}

@@ -1,19 +1,20 @@
 import { useEffect, useState, type RefObject } from "react";
 
 /**
- * Se o elemento já apareceu na tela (com uma folga de `margin`). Uma vez visto, fica `true`: serve para só
- * buscar o que um cartão mostra quando ele chega perto da tela. Sem `IntersectionObserver` (jsdom), vale visto.
+ * Se o elemento está na tela (com uma folga de `margin`), acompanhando a rolagem: serve para um cartão só consultar
+ * (e reler) o que mostra enquanto está à vista. Sem `IntersectionObserver` (jsdom), vale à vista.
  */
 export function useInView(ref: RefObject<Element | null>, margin = "200px") {
-  const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   useEffect(() => {
     const el = ref.current;
-    if (seen || !el) return;
+    if (!el || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+      const last = entries.at(-1);
+      if (last) setVisible(last.isIntersecting);
     }, { rootMargin: margin });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, margin, seen]);
-  return seen;
+  }, [ref, margin]);
+  return visible;
 }

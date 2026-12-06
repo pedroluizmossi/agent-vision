@@ -557,6 +557,8 @@ export interface SystemInfo {
     live_idle_secs?: number;
     /** Prazo da espera pelos comandos em segundo plano, em segundos (`AV_LIVE_BACKGROUND_SECS`). */
     live_background_secs?: number;
+    /** Execuções que um bot abre por hora a partir de eventos (`AV_BOT_RUNS_PER_HOUR`); 0 é sem teto. */
+    bot_runs_per_hour?: number;
     /** Quanto um pedido de permissão espera o usuário, em segundos (`AV_PERMISSION_TIMEOUT_SECS`). */
     permission_timeout_secs?: number;
   };

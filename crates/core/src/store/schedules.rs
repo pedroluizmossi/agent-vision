@@ -2,10 +2,13 @@
 //! em que nasceram. Quem só lê usa `read()`; [`Store::update_schedule`] relê e grava na mesma transação, então o
 //! disparo e a edição do usuário não apagam o que o outro gravou entre a leitura e a gravação.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::Store;
+use crate::model::TaskStatus;
 use crate::schedules::Schedule;
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
@@ -21,9 +24,11 @@ fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<Schedule>> {
 }
 
 fn write(conn: &Connection, schedule: &Schedule) -> anyhow::Result<()> {
+    // `last_status` vem da tarefa na leitura: gravado, ficaria velho.
+    let stored = Schedule { last_status: None, ..schedule.clone() };
     conn.execute(
         "INSERT INTO schedules(id, data) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-        params![schedule.id.to_string(), serde_json::to_string(schedule)?],
+        params![schedule.id.to_string(), serde_json::to_string(&stored)?],
     )?;
     Ok(())
 }
@@ -59,6 +64,25 @@ impl Store {
         write(&tx, &schedule)?;
         tx.commit()?;
         Ok(Some((schedule, value)))
+    }
+
+    /// O estado de cada tarefa que existe entre `ids`, numa consulta só (a coluna `status` de `tasks`).
+    pub(crate) fn task_statuses(&self, ids: &[Uuid]) -> anyhow::Result<HashMap<Uuid, TaskStatus>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let conn = self.read();
+        let marks = vec!["?"; ids.len()].join(",");
+        let mut stmt = conn.prepare(&format!("SELECT id, status FROM tasks WHERE id IN ({marks})"))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter().map(Uuid::to_string)), |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (id, status) = row?;
+            out.insert(id.parse()?, serde_json::from_value(serde_json::Value::String(status))?);
+        }
+        Ok(out)
     }
 
     /// Apaga o agendamento; devolve se existia. As tarefas que ele abriu ficam.

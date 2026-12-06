@@ -57,6 +57,10 @@ pub struct Schedule {
     /// A tarefa aberta da última vez (a execução do bot, no alvo `bot`).
     #[serde(default)]
     pub last_task: Option<Uuid>,
+    /// O estado de `last_task` agora (`None`: sem tarefa, ou apagada). Preenchido na leitura pelo `Manager`, a partir
+    /// da tarefa; nunca gravado com o agendamento.
+    #[serde(default)]
+    pub last_status: Option<crate::model::TaskStatus>,
     /// Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
     #[serde(default)]
     pub last_error: Option<String>,

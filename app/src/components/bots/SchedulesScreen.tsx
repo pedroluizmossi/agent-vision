@@ -6,7 +6,7 @@ import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent,
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import type { Schedule } from "@/api";
+import type { Schedule, TaskStatus } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { RunRow } from "@/components/bots/BotRuns";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
@@ -15,7 +15,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { runCommand } from "@/lib/commands";
 import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
-import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleRuns, useSchedules, useTask } from "@/lib/daemon";
+import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleRuns, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { nextRunOf, recurrenceText, scheduleInputOf } from "@/lib/schedules";
@@ -80,7 +80,7 @@ function SchedulesSummary({ schedules }: { schedules: readonly Schedule[] }) {
   const { enabled, next } = schedulesOverview(schedules);
   const at = next ? nextRunOf(next) : null;
   return (
-    <p role="status" className="text-muted-fg flex flex-wrap items-center gap-x-2 text-sm">
+    <p className="text-muted-fg flex flex-wrap items-center gap-x-2 text-sm">
       <span>{enabled === 0 ? t("schedules.summary.none") : t("schedules.summary.enabled", { count: enabled })}</span>
       {next && at && (
         <>
@@ -98,6 +98,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
   const save = useSaveSchedule();
   const run = useRunScheduleNow();
   const next = nextRunOf(schedule);
+  const gone = useTargetGone(schedule);
   return (
     <li aria-label={schedule.name} className={cx("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3", !schedule.enabled && "opacity-70")}>
       <Collapsible className="contents">
@@ -123,7 +124,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
         <dt>{t("schedules.row.last")}</dt>
         <dd className="flex flex-wrap items-center gap-x-2 tabular-nums">
           {schedule.last_run ? <span title={dateTime(schedule.last_run)}>{relative(schedule.last_run, now)}</span> : t("bots.card.never")}
-          {schedule.last_task && <LastTask id={schedule.last_task} />}
+          {schedule.last_task && schedule.last_status && <LastTask id={schedule.last_task} status={schedule.last_status} />}
         </dd>
       </dl>
       <div className="flex items-center gap-1">
@@ -141,6 +142,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
         <DeleteSchedule schedule={schedule} />
       </div>
       {schedule.last_error && <p className="text-failed basis-full text-xs break-words">{schedule.last_error}</p>}
+      {gone && !schedule.enabled && <p className="basis-full text-xs">{t("schedules.row.targetGone")}</p>}
       {save.error && <p role="alert" className="text-failed basis-full text-xs">{save.error.message}</p>}
       {run.error && <p role="alert" className="text-failed basis-full text-xs">{run.error.message}</p>}
       <CollapsiblePanel className="basis-full">
@@ -166,6 +168,18 @@ function ScheduleHistory({ schedule }: { schedule: Schedule }) {
   );
 }
 
+/**
+ * O bot ou o projeto do alvo não existe mais (o daemon desliga o agendamento na hora). Só depois de a lista carregar:
+ * enquanto carrega, não é palpite.
+ */
+function useTargetGone(schedule: Pick<Schedule, "target">) {
+  const { target } = schedule;
+  const bots = useBots(target.kind === "bot").data;
+  const projects = useProjects().data;
+  if (target.kind === "bot") return !!bots && !bots.some((b) => b.id === target.bot_id);
+  return !!projects && !projects.some((p) => p.id === target.project_id);
+}
+
 /** O alvo: o bot (com o avatar) ou o projeto e o preset da tarefa, com o pedido. */
 export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "target"> }) {
   const { t } = useTranslation();
@@ -176,7 +190,8 @@ export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "tar
   const prompt = target.prompt.trim();
   if (target.kind === "bot") {
     const bot = bots?.find((b) => b.id === target.bot_id);
-    const name = bot?.name ?? t("schedules.row.missingBot");
+    // Enquanto a lista carrega, um rótulo neutro: "não encontrado" só depois de saber.
+    const name = bot?.name ?? (bots ? t("schedules.row.missingBot") : t("botOrigin.unknownBot"));
     return (
       <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
         <EntityAvatar avatar={bot?.avatar} name={name} size="xs" />
@@ -186,24 +201,28 @@ export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "tar
     );
   }
   const project = projectName(projects, target.project_id);
-  const preset = presets?.find((p) => p.id === target.preset_id);
+  const preset = target.preset_id ? presets?.find((p) => p.id === target.preset_id) : undefined;
+  // O preset apagado roda com o agent padrão do projeto; o aviso diz que o escolhido sumiu.
+  const agent = target.preset_id === null
+    ? <span>· {t("schedules.row.defaultAgent")}</span>
+    : preset
+      ? <span>· {preset.name}</span>
+      : presets && <span>· <span className="text-cancelled">{t("schedules.row.missingPreset")}</span></span>;
   return (
     <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
       <ProjectIcon name={project} className="size-3.5" /> <span className="font-medium">{project}</span>
-      <span>· {preset ? preset.name : t("schedules.row.defaultAgent")}</span>
+      {agent}
       {prompt && <span className="min-w-0 truncate" title={prompt}>· {prompt}</span>}
     </span>
   );
 }
 
-/** O estado da tarefa da última execução, ao vivo (o barramento atualiza o cache da tarefa). */
-function LastTask({ id }: { id: string }) {
+/** O estado da última execução, que o daemon manda com o agendamento (`last_status`), com link para a tarefa. */
+function LastTask({ id, status }: { id: string; status: TaskStatus }) {
   const { t } = useTranslation();
-  const task = useTask(id);
-  if (!task.data) return null;
   return (
     <Link to="/tasks/$taskId" params={{ taskId: id }} className="no-underline" aria-label={t("schedules.row.openLast")}>
-      <StatusBadge status={task.data.status} />
+      <StatusBadge status={status} />
     </Link>
   );
 }

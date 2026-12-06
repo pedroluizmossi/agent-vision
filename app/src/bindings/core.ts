@@ -1862,6 +1862,11 @@ next_run: string | null, last_run: string | null,
  */
 last_task: string | null, 
 /**
+ * O estado de `last_task` agora (`None`: sem tarefa, ou apagada). Preenchido na leitura pelo `Manager`, a partir
+ * da tarefa; nunca gravado com o agendamento.
+ */
+last_status: TaskStatus | null, 
+/**
  * Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
  */
 last_error: string | null, created_at: string, updated_at: string, };

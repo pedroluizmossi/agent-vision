@@ -13,12 +13,20 @@ const AskBotDialog = lazy(() => import("@/components/bots/AskBotDialog").then((m
 const ScheduleDialog = lazy(() => import("@/components/bots/ScheduleDialog").then((m) => ({ default: m.ScheduleDialog })));
 
 type Wizard = { n: number; bot: Bot | null; template?: BotTemplateId };
-type Ask = { n: number; botId?: string; prompt?: string; projectId?: string };
+type Ask = { n: number; botId?: string; prompt?: string; projectId?: string; droppedAttachments?: number; onSent?: () => void };
 type ScheduleEdit = { n: number; editing: Schedule | null; botId?: string; projectId?: string };
 
 const field = (payload: unknown, key: string) => {
   const value = (payload as Record<string, unknown> | undefined)?.[key];
   return typeof value === "string" && value ? value : undefined;
+};
+const count = (payload: unknown, key: string) => {
+  const value = (payload as Record<string, unknown> | undefined)?.[key];
+  return typeof value === "number" && value > 0 ? value : undefined;
+};
+const callback = (payload: unknown, key: string) => {
+  const value = (payload as Record<string, unknown> | undefined)?.[key];
+  return typeof value === "function" ? (value as () => void) : undefined;
 };
 
 /**
@@ -49,7 +57,14 @@ export function BotDialogs() {
     void fetchBot(botId).then((bot) => setWizard({ n, bot }), () => undefined);
   });
   useCommand("bot-run", (payload) =>
-    setAsk({ n: next(), botId: field(payload, "botId"), prompt: field(payload, "prompt"), projectId: field(payload, "projectId") }));
+    setAsk({
+      n: next(),
+      botId: field(payload, "botId"),
+      prompt: field(payload, "prompt"),
+      projectId: field(payload, "projectId"),
+      droppedAttachments: count(payload, "droppedAttachments"),
+      onSent: callback(payload, "onSent"),
+    }));
   useCommand("schedule-edit", (payload) => {
     const scheduleId = field(payload, "scheduleId");
     const botId = field(payload, "botId");
@@ -68,7 +83,8 @@ export function BotDialogs() {
   return (
     <Suspense fallback={null}>
       {wizard && <BotWizard key={wizard.n} open bot={wizard.bot} template={wizard.template} onClose={() => setWizard(null)} />}
-      {ask && <AskBotDialog key={ask.n} open botId={ask.botId} prompt={ask.prompt} projectId={ask.projectId} onClose={() => setAsk(null)} />}
+      {ask && <AskBotDialog key={ask.n} open botId={ask.botId} prompt={ask.prompt} projectId={ask.projectId}
+        droppedAttachments={ask.droppedAttachments} onSent={ask.onSent} onClose={() => setAsk(null)} />}
       {schedule && (
         <ScheduleDialog
           key={schedule.n}

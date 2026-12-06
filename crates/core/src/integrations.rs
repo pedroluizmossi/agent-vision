@@ -1880,7 +1880,7 @@ struct GitHub {
     program: PathBuf,
 }
 
-const GH_FIELDS: &str = "number,title,url,state,labels,assignees,updatedAt";
+const GH_FIELDS: &str = "number,title,url,state,labels,assignees,updatedAt,createdAt";
 
 impl GitHub {
     fn repo(&self) -> String {
@@ -2057,7 +2057,8 @@ fn parse_gh_issue(issue: &Value) -> Result<WorkItem> {
         comment_count: None,
         sprint: None,
         created_by: None,
-        created_at: None,
+        // A vigia dos bots usa para separar o item criado agora do antigo que voltou à lista.
+        created_at: text("createdAt"),
         related: Vec::new(),
         pulls: Vec::new(),
     })

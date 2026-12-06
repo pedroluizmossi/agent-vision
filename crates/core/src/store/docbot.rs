@@ -9,6 +9,9 @@
 //!   campo `triggers` ganha `pull_opened` e `pull_updated` com `docs_review`, **desligados**.
 //! - `bot_seen` é o que os gatilhos de PR já viram, por `(bot, gatilho, repositório, número)`: o head SHA e o
 //!   estado. A linha de número 0 marca que o gatilho já fez a primeira volta naquele repositório.
+//! - `bot_item_seen` é o que os gatilhos `work_item_added` já viram, por `(bot, gatilho, board, item)`. A linha de
+//!   item vazio marca a primeira leitura do board, com a hora em `at`: só item criado depois dela (ou, sem data, nunca
+//!   visto) dispara.
 //! - `bot_requests` é único por `(bot_id, home, number)`: o mesmo PR nunca vira dois pedidos do mesmo bot.
 //! - `bot_analyses.client_ref` (`"{pedido}@{head_sha}#{geração}"`) é único: a mesma análise não nasce duas vezes.
 //! - `bot_gaps.state` acompanha o `state` do JSON a cada gravação, para listar as pendências sem ler tudo.
@@ -39,6 +42,10 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
             bot_id TEXT NOT NULL, trigger_id TEXT NOT NULL, home TEXT NOT NULL, number INTEGER NOT NULL,
             head_sha TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
             PRIMARY KEY(bot_id, trigger_id, home, number)
+         );
+         CREATE TABLE IF NOT EXISTS bot_item_seen (
+            bot_id TEXT NOT NULL, trigger_id TEXT NOT NULL, board TEXT NOT NULL, item TEXT NOT NULL, at TEXT NOT NULL,
+            PRIMARY KEY(bot_id, trigger_id, board, item)
          );
          CREATE TABLE IF NOT EXISTS bot_requests (
             id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, home TEXT NOT NULL, number INTEGER NOT NULL,
@@ -251,6 +258,67 @@ pub(crate) fn forget_seen(conn: &Connection, bot: Uuid, keep: &[Uuid], homes: Op
     Ok(())
 }
 
+/// O que um gatilho `work_item_added` viu num board: quando leu o board pela primeira vez (`None`: ainda não leu) e
+/// os ids dos itens.
+pub(crate) fn item_seen(
+    conn: &Connection,
+    bot: Uuid,
+    trigger: Uuid,
+    board: &str,
+) -> anyhow::Result<(Option<chrono::DateTime<chrono::Utc>>, std::collections::HashSet<String>)> {
+    let mut stmt = conn.prepare("SELECT item, at FROM bot_item_seen WHERE bot_id = ?1 AND trigger_id = ?2 AND board = ?3")?;
+    let rows = stmt.query_map(params![bot.to_string(), trigger.to_string(), board], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut primed = None;
+    let mut items = std::collections::HashSet::new();
+    for row in rows {
+        let (item, at) = row?;
+        if item.is_empty() {
+            primed = chrono::DateTime::parse_from_rfc3339(&at).ok().map(|at| at.with_timezone(&chrono::Utc));
+        } else {
+            items.insert(item);
+        }
+    }
+    Ok((primed, items))
+}
+
+/// Lembra os itens vistos no board; com `primed`, marca também a primeira leitura (a hora em que o gatilho começou a
+/// valer ali).
+pub(crate) fn remember_items(
+    conn: &Connection,
+    bot: Uuid,
+    trigger: Uuid,
+    board: &str,
+    items: &[&str],
+    primed: Option<chrono::DateTime<chrono::Utc>>,
+) -> anyhow::Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let (bot, trigger) = (bot.to_string(), trigger.to_string());
+    let mut stmt = conn.prepare(
+        "INSERT INTO bot_item_seen(bot_id, trigger_id, board, item, at) VALUES (?1,?2,?3,?4,?5)
+         ON CONFLICT(bot_id, trigger_id, board, item) DO NOTHING",
+    )?;
+    if let Some(at) = primed {
+        stmt.execute(params![bot, trigger, board, "", at.to_rfc3339()])?;
+    }
+    for item in items.iter().filter(|i| !i.is_empty()) {
+        stmt.execute(params![bot, trigger, board, item, now])?;
+    }
+    Ok(())
+}
+
+/// Esquece o que os gatilhos `work_item_added` do bot viram, menos os de `keep` (os ligados): ligar de novo recomeça
+/// pela primeira leitura, que só registra.
+pub(crate) fn forget_item_seen(conn: &Connection, bot: Uuid, keep: &[Uuid]) -> anyhow::Result<()> {
+    let mut sql = "DELETE FROM bot_item_seen WHERE bot_id = ?".to_owned();
+    let mut args = vec![bot.to_string()];
+    if !keep.is_empty() {
+        sql.push_str(&format!(" AND trigger_id NOT IN ({})", vec!["?"; keep.len()].join(",")));
+        args.extend(keep.iter().map(Uuid::to_string));
+    }
+    conn.execute(&sql, rusqlite::params_from_iter(args))?;
+    Ok(())
+}
+
 /// Apaga o bot e tudo o que é dele: pedidos, análises, lacunas, histórico e o que os gatilhos viram (os vínculos
 /// ficam: são cadastro próprio). Devolve se existia.
 pub(crate) fn delete_bot(tx: &Transaction<'_>, id: Uuid) -> anyhow::Result<bool> {
@@ -263,6 +331,7 @@ pub(crate) fn delete_bot(tx: &Transaction<'_>, id: Uuid) -> anyhow::Result<bool>
     tx.execute("DELETE FROM bot_events WHERE bot_id = ?1", [&id])?;
     tx.execute("DELETE FROM bot_requests WHERE bot_id = ?1", [&id])?;
     tx.execute("DELETE FROM bot_seen WHERE bot_id = ?1", [&id])?;
+    tx.execute("DELETE FROM bot_item_seen WHERE bot_id = ?1", [&id])?;
     Ok(tx.execute("DELETE FROM bots WHERE id = ?1", [&id])? > 0)
 }
 

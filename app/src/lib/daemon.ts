@@ -1482,8 +1482,8 @@ export function useBot(id: string) {
   return useQuery({ queryKey: keys.bot(id), queryFn: () => api.bot(id), retry: false });
 }
 
-export function useBotRequests(botId: string) {
-  return useQuery({ queryKey: keys.botRequests(botId), queryFn: () => api.botRequests(botId), retry: false, refetchInterval: BOT_POLL_MS });
+export function useBotRequests(botId: string, enabled = true) {
+  return useQuery({ queryKey: keys.botRequests(botId), queryFn: () => api.botRequests(botId), enabled, retry: false, refetchInterval: BOT_POLL_MS });
 }
 
 export function useBotRequest(id: string | null) {
@@ -1601,10 +1601,11 @@ export function useGapAction() {
 }
 
 // Bots genéricos, vínculos e agendamentos (ADR 0034). Também sem aviso pelo barramento: as telas releem a cada
-// `BOT_POLL_MS`, e as execuções de um bot ou agendamento, de pouco em pouco enquanto alguma não acabou.
+// `BOT_POLL_MS`, e as execuções de um bot ou agendamento, de pouco em pouco enquanto alguma roda.
 const RUNS_LIVE_MS = 5_000;
 
-const runsInterval = (tasks: Task[] | undefined) => (tasks?.some((task) => !isSettled(task.status)) ? RUNS_LIVE_MS : BOT_POLL_MS);
+// Só `running` muda sozinho a qualquer momento; `queued`, `waiting` e `blocked` esperam o usuário ou a hora marcada.
+const runsInterval = (tasks: Task[] | undefined) => (tasks?.some((task) => task.status === "running") ? RUNS_LIVE_MS : BOT_POLL_MS);
 
 export function useBotSummaries(enabled = true) {
   return useQuery({ queryKey: keys.botSummaries, queryFn: () => api.botSummaries(), enabled, retry: false, refetchInterval: BOT_POLL_MS });
@@ -1623,7 +1624,10 @@ export function useBotRuns(botId: string, enabled = true) {
 /** Quantas execuções o cartão do bot mostra; o daemon corta (`?limit=`), para a lista de bots não pesar. */
 export const RECENT_RUNS = 5;
 
-/** As últimas execuções de um bot, para o cartão; `enabled` só para os cartões à vista. */
+/**
+ * As últimas execuções de um bot, para o cartão; `enabled` só com o cartão à vista. Desligada, a consulta não é
+ * ativa: nem o intervalo nem uma invalidação de `keys.bots` a relêem.
+ */
 export function useBotRecentRuns(botId: string, enabled = true) {
   return useQuery({
     queryKey: keys.botRecentRuns(botId),

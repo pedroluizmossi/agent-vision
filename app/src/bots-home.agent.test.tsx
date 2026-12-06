@@ -40,6 +40,7 @@ const schedule = (over: Partial<Schedule> & Pick<Schedule, "id" | "name" | "targ
   next_run: inMinutes(600),
   last_run: null,
   last_task: null,
+  last_status: null,
   last_error: null,
   created_at: created,
   updated_at: created,
@@ -181,6 +182,29 @@ test("sem bots nem agendamentos, o bloco explica em uma frase e leva a Novo bot"
   expect(seen.map((s) => s.command)).toEqual(["bot-wizard"]);
 });
 
+test("enquanto o resumo dos bots carrega, o bloco espera: nem 'nenhum bot' nem 'Bot removido'", async () => {
+  setupDaemon({ list: [] });
+  let resolve: (value: BotSummary[]) => void = () => undefined;
+  vi.spyOn(api, "botSummaries").mockReturnValue(new Promise((done) => { resolve = done; }));
+  renderApp();
+  const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
+  await waitFor(() => expect(api.schedules).toHaveBeenCalled());
+  expect(await block.findByText("Carregando bots…")).toBeTruthy();
+  expect(block.queryByText(/Nenhum bot ou agendamento ainda/)).toBeNull();
+  resolve([{ bot, running: 0, pending: 0, last_run: null, next_schedule: null }]);
+  expect(await block.findByRole("button", { name: "Pedir a um bot…" })).toBeTruthy();
+  expect(block.queryByText(/Nenhum bot ou agendamento ainda/)).toBeNull();
+});
+
+test("se o resumo dos bots falha, o bloco avisa em vez de dar os agendamentos de bot como removidos", async () => {
+  setupDaemon();
+  vi.spyOn(api, "botSummaries").mockRejectedValue(new Error("falhou"));
+  renderApp();
+  const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
+  expect(await block.findByText("Não foi possível ler os bots e os agendamentos.")).toBeTruthy();
+  expect(block.queryByText(/Bot removido/)).toBeNull();
+});
+
 test("Personalizar esconde o bloco Bots e agendamentos", async () => {
   setupDaemon();
   renderApp();
@@ -208,4 +232,16 @@ test("a janela Atividade lista os três próximos agendamentos", async () => {
     expect(section.getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual(["Revisão da manhã", "Testes lentos", "Limpeza"]),
   );
   expect(section.getByText(/20 min/)).toBeTruthy();
+});
+
+test("o grupo Próximos agendamentos conta todos os ligados, mesmo mostrando três", async () => {
+  setupDaemon();
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  vi.spyOn(api, "journal").mockResolvedValue([]);
+  renderApp();
+  fireEvent.click((await screen.findAllByRole("button", { name: /^(Atividade|\d+ itens? rodando)$/ }))[0]!);
+  const panel = within(await screen.findByRole("region", { name: "Atividade" }));
+  // Quatro ligados com próxima data (o desligado fica de fora); a lista mostra os três primeiros.
+  const section = within(await panel.findByRole("region", { name: "Próximos agendamentos 4" }));
+  await waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(3));
 });

@@ -36,8 +36,10 @@ tarefa. Dá para ligar e desligar, **Rodar agora** e editar. **Histórico** abre
 estado ao vivo, quando rodaram, o custo e o link de cada tarefa. A execução de
 um agendamento é uma tarefa como as outras, marcada com o agendamento de origem.
 
-Um agendamento **Uma vez** se desliga depois de rodar. Se o bot ou o projeto do alvo deixar de existir, o
-agendamento mostra o erro na próxima tentativa e não abre nada, até você mudar o alvo.
+Um agendamento **Uma vez** se desliga depois de rodar. Apagar o bot ou o projeto do alvo desliga na hora os
+agendamentos que apontavam para ele, com o motivo na lista; para religar, escolha outro alvo (desligar e apagar
+continuam funcionando). Apagar o preset de um agendamento de tarefa só o deixa sem preset: ele segue ligado, com
+o agent padrão do projeto.
 
 ## O daemon
 
