@@ -37,6 +37,7 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,

@@ -195,3 +195,44 @@ export function soonest(schedules: readonly Pick<Schedule, "enabled" | "next_run
     .filter((at): at is string => !!at)
     .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
 }
+
+/** Quantos dias a linha do tempo da Agenda mostra. */
+export const AGENDA_DAYS = 7;
+
+/** Um dia da linha do tempo: cada agendamento com as horas em que roda naquele dia, na ordem da primeira. */
+export interface AgendaDay {
+  /** O dia local (`AAAA-MM-DD`). */
+  day: string;
+  /** Quantos dias depois de hoje (0 = hoje). */
+  offset: number;
+  items: { scheduleId: string; times: string[] }[];
+}
+
+/** O dia local de um instante, como `AAAA-MM-DD` (sem passar pelo idioma). */
+function localDayKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** As execuções da agenda (`GET /schedules/agenda`, já em ordem) agrupadas por dia local e, dentro dele, por agendamento. */
+export function agendaDays(entries: readonly { schedule_id: string; at: string }[], now: number): AgendaDay[] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const days = new Map<string, AgendaDay>();
+  for (const entry of entries) {
+    const at = Date.parse(entry.at);
+    if (!Number.isFinite(at)) continue;
+    const key = localDayKey(at);
+    let day = days.get(key);
+    if (!day) {
+      day = { day: key, offset: Math.round((new Date(at).setHours(0, 0, 0, 0) - today) / 86_400_000), items: [] };
+      days.set(key, day);
+    }
+    let item = day.items.find((i) => i.scheduleId === entry.schedule_id);
+    if (!item) {
+      item = { scheduleId: entry.schedule_id, times: [] };
+      day.items.push(item);
+    }
+    item.times.push(entry.at);
+  }
+  return [...days.values()];
+}

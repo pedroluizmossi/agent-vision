@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Bot, type BotSummary, type Project, type RecentRun, type Schedule, type Task } from "@/api";
-import { BOTS_GUIDE_KEY } from "@/components/bots/BotsGuide";
+import { api, type Bot, type BotSummary, type Preset, type Project, type RecentRun, type Schedule, type Task } from "@/api";
+import { AGENDA_GUIDE_KEY, BOTS_GUIDE_KEY } from "@/components/bots/BotsGuide";
 import { BOT_TEMPLATES } from "@/lib/bots";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -129,13 +129,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("sem bots, Como funciona abre com os quatro passos; recolhido, continua recolhido na volta", async () => {
+test("sem bots, Como funciona abre com os cinco passos; recolhido, continua recolhido na volta", async () => {
   setupDaemon({ bots: [], list: [] });
   const { view } = renderApp("/bots");
   const steps = within(await screen.findByRole("list", { name: "Como um bot funciona" }));
-  expect(steps.getAllByRole("listitem")).toHaveLength(4);
+  expect(steps.getAllByRole("listitem")).toHaveLength(5);
+  expect(steps.getByRole("link", { name: "Agents" }).getAttribute("href")).toBe("/agents");
   expect(steps.getByRole("link", { name: "Vínculos" }).getAttribute("href")).toBe("/links");
-  expect(steps.getByRole("link", { name: "Agendamentos" }).getAttribute("href")).toBe("/schedules");
+  expect(steps.getByRole("link", { name: "Agenda" }).getAttribute("href")).toBe("/schedules");
   expect(steps.getByRole("link", { name: "Tarefas dos bots" }).getAttribute("href")).toBe("/tasks?bot=any");
 
   fireEvent.click(steps.getByRole("button", { name: "Novo bot" }));
@@ -155,7 +156,7 @@ test("sem bots, Como funciona abre com os quatro passos; recolhido, continua rec
   expect(screen.queryByRole("list", { name: "Como um bot funciona" })).toBeNull();
 });
 
-test("com bots, Como funciona começa recolhido e abrir é lembrado, também em Agendamentos", async () => {
+test("com bots, Como funciona começa recolhido e abrir é lembrado; a Agenda tem a ajuda dela", async () => {
   setupDaemon();
   const { view } = renderApp("/bots");
   await screen.findByRole("listitem", { name: "Revisor" });
@@ -167,7 +168,16 @@ test("com bots, Como funciona começa recolhido e abrir é lembrado, também em 
 
   view.unmount();
   renderApp("/schedules");
-  expect(await screen.findByRole("list", { name: "Como um bot funciona" })).toBeTruthy();
+  // A Agenda não é mais aba dos bots: a ajuda dela é outra, com a escolha guardada à parte (com agendamentos,
+  // começa recolhida).
+  await screen.findByRole("heading", { level: 1, name: "Agenda" });
+  expect(screen.queryByRole("list", { name: "Como um bot funciona" })).toBeNull();
+  const agendaTrigger = await screen.findByRole("button", { name: /Como funciona a agenda/ });
+  expect(agendaTrigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(agendaTrigger);
+  const agenda = within(await screen.findByRole("list", { name: "Como um agendamento funciona" }));
+  expect(agenda.getAllByRole("listitem")).toHaveLength(3);
+  expect(localStorage.getItem(AGENDA_GUIDE_KEY)).toBe("true");
 });
 
 test("o cartão do bot mostra os gatilhos ligados e as últimas execuções como bolinhas, da mais antiga à mais nova", async () => {
@@ -289,4 +299,18 @@ test("fechar o assistente vazio fecha direto; com algo preenchido, pergunta ante
   confirm = within(await screen.findByRole("alertdialog", { name: "Descartar o bot?" }));
   fireEvent.click(confirm.getByRole("button", { name: "Descartar" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo bot" })).toBeNull());
+});
+
+test("preset só leitura no bot avisa que ele não roda comandos", async () => {
+  setupDaemon();
+  const readOnly = { id: "p-ro", name: "Investigador", autonomy: "read_only", agent: "claude_code", avatar: null } as unknown as Preset;
+  vi.spyOn(api, "presets").mockResolvedValue([readOnly]);
+  vi.spyOn(api, "bot").mockResolvedValue({ ...bot, preset_id: "p-ro" });
+  vi.spyOn(api, "botRequests").mockResolvedValue([]);
+  vi.spyOn(api, "botEvents").mockResolvedValue([]);
+  renderApp("/bots/b1");
+  fireEvent.click(await screen.findByRole("button", { name: "Editar gatilhos" }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Editar Revisor" }));
+  fireEvent.click(wizard.getByRole("button", { name: /Agent e missão/ }));
+  expect(await wizard.findByText(/Este preset é só leitura: o bot lê arquivos, mas não roda comandos/)).toBeTruthy();
 });

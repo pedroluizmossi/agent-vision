@@ -17,10 +17,11 @@ Um preset é um agent já configurado para um papel:
 - **Consulta o code-index**;
 - **Consulta o ai-memory**;
 - **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills));
+- **Comandos liberados** (ver [abaixo](#comandos-liberados));
 - teto de custo.
 
-Ficam no banco do daemon (tabela `presets`) e são editados no app, no botão **Presets de agent** do
-cabeçalho. Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
+Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
+onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
 Investigador (ver [Presets padrão](#presets-padrão)). No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
 **Usar agora** abre o Delegar com ele escolhido.
 
@@ -34,11 +35,19 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Atualização**: quando uma versão do agent-vision muda um preset padrão, a subida do daemon troca a
   descrição, as instruções, a autonomia, a worktree, o teto de custo e o acesso ao code-index, **inclusive se
   você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acesso ao ai-memory e
-  os presets que você acrescentou em **Pode delegar para**. Para uma versão só sua, duplique. Um padrão
+  os presets que você acrescentou em **Pode delegar para**. Os comandos liberados do padrão só entram num preset
+  que não libera nenhum, e o ai-memory do padrão só liga, nunca desliga. Para uma versão só sua, duplique. Um padrão
   apagado não volta.
 - **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
   outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
-- **Teto de custo**: Tech lead US$ 10, Implementador US$ 5, Revisor e Investigador US$ 2, Assistente US$ 1.
+- **Teto de custo**: os padrões vêm sem teto (desde a versão 2 das definições, que também tira o teto dos que
+  já existiam). O gasto fica limitado pelos tetos gerais de [Custos e limites](../conceitos/custos-e-limites.md)
+  e pelo teto que você puser no preset.
+- **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com **Pode editar**, **Qualquer
+  comando**, **Consulta o code-index** e **Consulta o ai-memory** (versão 3 das definições, aplicada também aos que
+  já existiam). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as ferramentas deles. O Revisor e o
+  Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
+  alterem arquivos. O Assistente code-index, que é a ajuda do app, continua só leitura.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
   renomear não quebra o texto. Num bundle a referência vai pelo nome e volta a ser id ao importar.
 - **Revisão**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho (ver
@@ -57,7 +66,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 ### Como funciona
 
 - **A tarefa copia o preset no envio.** Ela leva do preset o nome (como função), as instruções, a lista
-  de para quem pode delegar, as conexões, as skills e o teto de custo. Editar ou apagar o preset depois não muda as tarefas já
+  de para quem pode delegar, as conexões, as skills, os comandos liberados e o teto de custo. Editar ou apagar o preset depois não muda as tarefas já
   criadas.
 - **Instruções do projeto** (na visão do projeto) entram junto com as do preset e também são copiadas no
   envio: editá-las não muda as tarefas que já existem.
@@ -90,6 +99,33 @@ O cadastro, a credencial (variável ou comando), as camadas, o filtro de leitura
 Os servidores MCP que os presets guardavam antes (`mcp_servers`, HTTP com a variável do token) viraram
 conexões ao abrir o banco, e o preset passou a citá-las
 ([Servidores MCP de antes das conexões](conexoes.md#servidores-mcp-de-antes-das-conexões)).
+
+### Comandos liberados
+
+O preset escolhe comandos de terminal que as tarefas dele rodam sem pedir aprovação, como `gh`, `az` ou `cargo`,
+com os logins que já existem na máquina, ou **Qualquer comando** (`*`). Cada item é só o nome do programa
+(`[A-Za-z0-9._+-]`, até 64 caracteres, até 32 itens), sem caminho nem argumentos: `gh` libera `gh pr list`,
+`gh api ...` e o resto do `gh`.
+
+- **A autonomia sobe para Pode editar.** Comando não roda em só leitura, então um preset só leitura com algum
+  comando é salvo como Pode editar (o app avisa ao marcar). Total já roda qualquer comando e não muda.
+- **Claude Code:** cada comando vira uma regra `Bash(<comando>:*)` do `--allowedTools`, e `*` libera o `Bash`
+  inteiro. Sem a lista, uma tarefa Pode editar não roda nenhum comando: sem ninguém para aprovar, a CLI nega o
+  que a configuração do usuário não libera.
+- **Codex:** a sandbox `workspace-write` já roda comandos, sem rede e sem gravar fora da pasta. Com algum comando
+  liberado, a rede da sandbox liga (`sandbox_workspace_write.network_access`), e com `az` (ou `*`) a pasta
+  `~/.azure` entra como gravável (somada às pastas que o `config.toml` já libera), para o login se renovar. A
+  lista não limita quais comandos rodam.
+- **Oh My Pi:** segue a autonomia; a lista não vale para ele.
+- Só um preset libera comandos: uma tarefa enviada sem preset com a lista é recusada. Execução de bot e de
+  agendamento leva a lista do preset dele, e um teto de autonomia que desce a tarefa para só leitura desliga os
+  comandos.
+- **Revisão:** a revisão de uma worktree (a automática e o `review` do Delegar) continua só leitura, mas roda os
+  comandos do preset para conferir, como os testes. No Claude Code ela ganha o `Bash` com as mesmas regras e
+  continua sem as ferramentas de edição; no Codex roda na sandbox `workspace-write`, para os testes gravarem o
+  que precisam.
+
+Detalhes por CLI em [Autonomia](../referencia/autonomia.md#comandos-liberados).
 
 ### Ferramentas de plugins
 

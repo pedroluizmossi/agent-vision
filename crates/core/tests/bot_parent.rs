@@ -38,6 +38,7 @@ fn bot(s: &Scene, name: &str, autonomy: Option<Autonomy>) -> Uuid {
                 plugin_tools: Vec::new(),
                 connections: Vec::new(),
                 skills: Vec::new(),
+                commands: Vec::new(),
                 avatar: None,
             })
             .unwrap()

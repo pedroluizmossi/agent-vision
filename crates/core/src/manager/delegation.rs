@@ -132,6 +132,7 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.

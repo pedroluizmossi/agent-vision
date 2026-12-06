@@ -8,6 +8,11 @@
 //!   com o code-index configurado (`Manager::ensure_code_index_assistant`).
 //! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree,
 //!   teto, code-index e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
+//!   Os comandos liberados só entram onde a lista está vazia, e o ai-memory só é ligado, nunca desligado.
+//! - Os padrões vêm sem teto de custo (versão 2): o limite fica nos tetos gerais (`Limits`) e em quem escolher um.
+//! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
+//!   comando, code-index e ai-memory (versão 3). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as
+//!   ferramentas deles.
 //!   Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`]), conferida na
 //!   criação e a cada atualização.
@@ -20,7 +25,7 @@ use uuid::Uuid;
 use crate::model::{AgentKind, Autonomy, Avatar, Preset, PresetInput};
 
 /// Versão das definições abaixo. Mudou uma definição? Suba o número: os bancos existentes são atualizados.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 3;
 
 pub const IMPLEMENTER: &str = "implementer";
 pub const REVIEWER: &str = "reviewer";
@@ -53,7 +58,7 @@ pub fn reference(id: Uuid) -> String {
 /// instruções); sem ele, a referência fica com a chave e o envio mostra a própria chave.
 pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Definition> {
     let cite = |key: &str| id_of(key).map_or_else(|| key.to_owned(), reference);
-    let input = |name: &str, description: &str, agent, autonomy, isolated, max_cost: f64, instructions: String| PresetInput {
+    let input = |name: &str, description: &str, agent, autonomy, isolated, instructions: String| PresetInput {
         name: name.into(),
         description: description.into(),
         agent,
@@ -63,11 +68,12 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         isolated,
         instructions,
         delegates_to: Vec::new(),
-        max_cost_usd: Some(max_cost),
+        max_cost_usd: None,
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -86,7 +92,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                 AgentKind::Codex,
                 Autonomy::Edit,
                 true,
-                5.0,
                 "Implemente exatamente o que foi pedido, seguindo as convenções do repositório (leia o \
                  AGENTS.md ou o CLAUDE.md, se houver). Rode os testes e verificações do projeto antes de \
                  terminar. Na resposta final, diga o que mudou, o que foi testado e o que ficou de fora."
@@ -100,13 +105,13 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
             delegates: &[],
             input: input(
                 "Revisor",
-                "Revisa as mudanças de uma subtarefa em busca de bugs e de desvios do que foi pedido. Só lê.",
+                "Revisa as mudanças de uma subtarefa em busca de bugs e de desvios do que foi pedido. Roda os testes, não altera.",
                 AgentKind::ClaudeCode,
                 Autonomy::ReadOnly,
                 false,
-                2.0,
                 "Revise o que foi pedido procurando erros de comportamento, casos não tratados e desvios da \
-                 especificação. Não aponte estilo. Quando você revisa uma worktree, está dentro dela: comece \
+                 especificação. Não aponte estilo. Rode os testes e os comandos que ajudarem a confirmar um \
+                 problema, mas não altere arquivos. Quando você revisa uma worktree, está dentro dela: comece \
                  pela ferramenta `changes`, que lista os arquivos alterados e o diff, e leia os arquivos ao \
                  redor para entender o contexto. Comece a resposta com APROVADO ou com MUDANÇAS \
                  NECESSÁRIAS; no segundo caso, liste cada problema com arquivo, linha e o que fazer."
@@ -116,14 +121,14 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         RESEARCHER => {
             let mut input = input(
                 "Investigador",
-                "Explora o código para responder uma pergunta ou mapear onde algo é feito. Só lê.",
+                "Explora o código, o histórico e as ferramentas do projeto (git, gh, az) para responder uma pergunta ou mapear onde algo é feito.",
                 AgentKind::ClaudeCode,
                 Autonomy::ReadOnly,
                 false,
-                2.0,
                 "Responda à pergunta lendo o código. Quando as ferramentas do code-index estiverem \
                  disponíveis, comece por elas (`search_code`, `find_symbol`, `find_callers`, `impact`) para \
-                 achar o lugar certo e confirme lendo os arquivos. Cite arquivos e linhas, separe o que \
+                 achar o lugar certo e confirme lendo os arquivos. Use comandos (git log, gh, az, testes) quando \
+                 ajudarem a confirmar, sem alterar arquivos a menos que peçam. Cite arquivos e linhas, separe o que \
                  você verificou do que está supondo e seja breve: quem pediu vai agir a partir da sua \
                  resposta."
                     .into(),
@@ -142,7 +147,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                 AgentKind::ClaudeCode,
                 Autonomy::Edit,
                 false,
-                10.0,
                 format!(
                     "Você coordena outros agents pelas ferramentas do agent-vision. Entenda a tarefa (use o \
                      {researcher} se precisar mapear o código), divida em partes independentes e delegue cada \
@@ -166,7 +170,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                 AgentKind::ClaudeCode,
                 Autonomy::ReadOnly,
                 false,
-                1.0,
                 "Você é o assistente de ajuda do agent-vision. Responda perguntas sobre o código e a \
                  documentação usando as ferramentas do code-index: comece por `search_code` ou \
                  `find_repos`, use `find_symbol`, `find_callers`, `impact` e `repo_card` quando \
@@ -191,6 +194,14 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         }
         _ => return None,
     };
+    // Os de trabalho rodam comandos, consultam o code-index e o ai-memory; a ajuda continua só lendo.
+    if definition.key != CODE_INDEX_ASSISTANT {
+        let input = &mut definition.input;
+        input.autonomy = Autonomy::Edit;
+        input.commands = vec![crate::model::ANY_COMMAND.to_owned()];
+        input.code_index = true;
+        input.ai_memory = true;
+    }
     definition.input.avatar = Some(Avatar::Art { id: art(definition.key).into() });
     Some(definition)
 }
@@ -236,6 +247,8 @@ pub fn apply(existing: &Preset, definition: &Definition, delegates: Vec<Uuid>, a
         delegates_to,
         max_cost_usd: input.max_cost_usd,
         code_index: input.code_index,
+        commands: if existing.commands.is_empty() { input.commands.clone() } else { existing.commands.clone() },
+        ai_memory: existing.ai_memory || input.ai_memory,
         builtin: Some(definition.key.to_owned()),
         ..existing.clone()
     }
@@ -312,6 +325,7 @@ mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             builtin: None,
@@ -322,14 +336,23 @@ mod tests {
     }
 
     #[test]
-    fn todas_as_chaves_tem_definicao_com_teto_de_custo() {
+    fn todas_as_chaves_tem_definicao_sem_teto_de_custo() {
         for key in BUILTIN {
             let def = definition(key, |_| None).unwrap();
             assert_eq!(def.key, key);
-            assert!(def.input.max_cost_usd.is_some_and(|max| max > 0.0), "{key} sem teto");
+            assert_eq!(def.input.max_cost_usd, None, "{key} com teto");
+            // Comando liberado pede pelo menos `edit` (o mesmo que o salvar do preset garante).
+            assert!(def.input.commands.is_empty() || def.input.autonomy >= Autonomy::Edit, "{key}");
             assert!(def.delegates.iter().all(|d| BUILTIN.iter().position(|k| k == d) < BUILTIN.iter().position(|k| *k == key)));
         }
         assert!(definition("outro", |_| None).is_none());
+        for key in [IMPLEMENTER, REVIEWER, RESEARCHER, TECH_LEAD] {
+            let input = definition(key, |_| None).unwrap().input;
+            assert_eq!((input.autonomy, input.commands.as_slice()), (Autonomy::Edit, ["*".to_owned()].as_slice()), "{key}");
+            assert!(input.code_index && input.ai_memory, "{key}");
+        }
+        let help = definition(CODE_INDEX_ASSISTANT, |_| None).unwrap().input;
+        assert_eq!((help.autonomy, help.commands.len(), help.ai_memory), (Autonomy::ReadOnly, 0, false));
         assert!(definition(RESEARCHER, |_| None).unwrap().input.code_index);
     }
 
@@ -392,7 +415,12 @@ mod tests {
         assert_eq!(updated.skills, vec!["x".to_owned()]);
         assert_eq!(updated.delegates_to, vec![extra]);
         assert_eq!(updated.instructions, def.input.instructions);
-        assert_eq!(updated.max_cost_usd, Some(1.0));
+        assert_eq!(updated.max_cost_usd, None);
+        // Comandos: a lista do usuário fica; vazia, recebe a da definição.
+        let implementer = definition(IMPLEMENTER, |_| None).unwrap();
+        let mine_gh = Preset { commands: vec!["gh".into()], ..mine.clone() };
+        assert_eq!(apply(&mine_gh, &implementer, Vec::new(), AgentKind::Codex).commands, vec!["gh".to_owned()]);
+        assert_eq!(apply(&mine, &implementer, Vec::new(), AgentKind::Codex).commands, vec!["*".to_owned()]);
         assert_eq!(updated.builtin.as_deref(), Some(CODE_INDEX_ASSISTANT));
     }
 }

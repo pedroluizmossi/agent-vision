@@ -63,7 +63,7 @@ chamada com o token.
 
 A janela de ferramentas **Ajuda** (botão **Perguntar ao assistente** na faixa da direita, `Alt+3` ou a
 paleta) abre um chat com o preset **Assistente code-index**: Claude Code (`sonnet`), só leitura, sem
-delegação e com teto de US$ 1 por conversa. Ele responde perguntas sobre o código e a documentação
+delegação e sem teto de custo próprio. Ele responde perguntas sobre o código e a documentação
 citando `repo/caminho:linha`.
 
 - O preset vem pronto num banco novo e, num banco existente, é criado na primeira pergunta. Dá para

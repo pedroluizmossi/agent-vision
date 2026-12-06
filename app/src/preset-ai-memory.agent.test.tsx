@@ -36,11 +36,12 @@ async function openPresets(preset: Preset) {
   });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
-  const open = await screen.findByRole("button", { name: "Presets de agent" });
-  await waitFor(() => expect(open).toHaveProperty("disabled", false));
-  fireEvent.click(open);
-  return within(await screen.findByRole("dialog", { name: "Presets de agent" }));
+  // Os agents são uma tela da área de bots (`#/agents`), não mais um diálogo do cabeçalho.
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  vi.spyOn(api, "botSummaries").mockResolvedValue([]);
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/agents"] }))} /></QueryClientProvider>);
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  return within(document.body);
 }
 
 test("o preset liga a consulta ao ai-memory e salva o campo", async () => {

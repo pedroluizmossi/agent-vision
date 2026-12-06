@@ -53,6 +53,9 @@ impl Manager {
         }
         let mcp_servers = crate::model::validate_mcp_servers(&input.mcp_servers).map_err(ManagerError::Invalid)?;
         let plugin_tools = crate::model::validate_plugin_tools(&input.plugin_tools).map_err(ManagerError::Invalid)?;
+        let commands = crate::model::validate_commands(&input.commands).map_err(ManagerError::Invalid)?;
+        // Comando liberado não roda só lendo: o preset sobe para `edit`, que é o que a lista libera.
+        let autonomy = if commands.is_empty() { input.autonomy } else { input.autonomy.max(crate::model::Autonomy::Edit) };
         let mut connections =
             crate::connections::validate_names(&input.connections, "conexões do preset").map_err(ManagerError::Invalid)?;
         // Servidores MCP no formato de antes das conexões (um bundle antigo, a API) viram conexões.
@@ -73,7 +76,7 @@ impl Manager {
             agent: input.agent,
             model: text(input.model),
             effort,
-            autonomy: input.autonomy,
+            autonomy,
             isolated: input.isolated,
             instructions: input.instructions.trim().to_owned(),
             delegates_to,
@@ -82,6 +85,7 @@ impl Manager {
             ai_memory: input.ai_memory,
             mcp_servers: Vec::new(),
             plugin_tools,
+            commands,
             connections,
             skills,
             // Editar um preset padrão não tira a marca: uma versão nova do app continua achando ele.
@@ -207,6 +211,7 @@ impl Manager {
                         ai_memory: input.ai_memory,
                         mcp_servers: Vec::new(),
                         plugin_tools: Vec::new(),
+                        commands: input.commands,
                         connections: Vec::new(),
                         skills: Vec::new(),
                         builtin: Some(key.to_owned()),
@@ -273,6 +278,7 @@ impl Manager {
             ai_memory: original.ai_memory,
             mcp_servers: original.mcp_servers.clone(),
             plugin_tools: original.plugin_tools.clone(),
+            commands: original.commands.clone(),
             connections: original.connections.clone(),
             skills: original.skills.clone(),
             avatar: original.avatar.clone(),
@@ -421,6 +427,7 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,

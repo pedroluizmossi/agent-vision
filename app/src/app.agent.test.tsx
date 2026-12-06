@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type ModelInfo, type Preset, type Project, type Task, type TaskEvent } from "@/api";
+import { runCommand } from "@/lib/commands";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
@@ -341,17 +342,19 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
   );
 });
 
-test("presets são criados e editados no diálogo próprio", async () => {
+test("presets são criados e editados na tela Agents", async () => {
   const created = vi.spyOn(api, "createPreset").mockImplementation(async (input) => ({
     ...input, id: "novo", created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   }));
   const updated = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  vi.spyOn(api, "botSummaries").mockResolvedValue([]);
   renderApp();
-  // O botão só libera com o daemon conectado.
-  const trigger = await screen.findByRole<HTMLButtonElement>("button", { name: "Presets de agent" });
-  await waitFor(() => expect(trigger.disabled).toBe(false));
-  fireEvent.click(trigger);
-  const dialog = await screen.findByRole("dialog", { name: "Presets de agent" });
+  // A ação "Agents" (paleta, atalhos) leva à tela da área de bots.
+  await screen.findByRole("navigation", { name: "Navegação principal" });
+  runCommand("presets");
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  const dialog = document.body;
 
   // Abre no primeiro preset, já com os valores dele.
   const name = await within(dialog).findByRole<HTMLInputElement>("textbox", { name: "Nome" });

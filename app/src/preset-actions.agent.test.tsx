@@ -46,12 +46,12 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
-
-  const open = await screen.findByRole("button", { name: "Presets de agent" });
-  await waitFor(() => expect(open).toHaveProperty("disabled", false));
-  fireEvent.click(open);
-  const dialog = within(await screen.findByRole("dialog", { name: "Presets de agent" }));
+  // Os agents são uma tela da área de bots (`#/agents`), não mais um diálogo do cabeçalho.
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  vi.spyOn(api, "botSummaries").mockResolvedValue([]);
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/agents"] }))} /></QueryClientProvider>);
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  const dialog = within(document.body);
   const item = within(await dialog.findByRole("listbox", { name: "Presets" })).getAllByRole("option")[0];
   await waitFor(() => expect(item.textContent).toMatch(/30 dias: 3 tarefas · US\$\s1,50 · 1 falhou/));
   fireEvent.click(await dialog.findByRole("button", { name: "Duplicar" }));

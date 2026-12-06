@@ -15,7 +15,7 @@
 //!   chama direto, e a leitura dos eventos continua sendo a deste trait.
 
 pub mod claude;
-mod codex;
+pub(crate) mod codex;
 mod omp;
 
 pub(crate) use claude::claude_limits;
@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
+use crate::model::{AgentKind, Attachment, Autonomy, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -59,6 +59,18 @@ pub const MCP_SERVER: &str = "agent_vision";
 
 /// Ferramentas do Claude Code que uma tarefa só leitura com MCP mantém (`--tools`).
 const READ_TOOLS: &str = "Read,Grep,Glob";
+
+/// A revisão (`TaskSpec::review_of`) roda só leitura, mas com os comandos do preset: confere rodando os testes,
+/// sem as ferramentas de edição. As CLIs dão o shell a ela sem dar o resto do `edit`.
+fn review_shell(spec: &TaskSpec) -> bool {
+    spec.autonomy == Autonomy::ReadOnly && spec.review_of.is_some() && !spec.commands.is_empty()
+}
+
+/// Os comandos liberados do preset valem nesta tarefa: de `edit` a `ask`, e na revisão ([`review_shell`]). Só
+/// leitura comum não tem shell, e `full` já roda tudo.
+fn runs_commands(spec: &TaskSpec) -> bool {
+    !spec.commands.is_empty() && (matches!(spec.autonomy, Autonomy::Edit | Autonomy::Ask) || review_shell(spec))
+}
 
 /// Como a CLI alcança as ferramentas de orquestração (delegar, esperar, mesclar) desta tarefa.
 #[derive(Debug, Clone, PartialEq, Eq)]

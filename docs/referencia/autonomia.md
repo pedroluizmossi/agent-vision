@@ -22,6 +22,26 @@ opções saem de `build_invocation` em `crates/core/src/adapters/`.
   nenhuma. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura
   ([Tarefas só leitura](../guias/conexoes.md#tarefas-só-leitura)).
 
+### Comandos liberados
+
+Os comandos do preset ([Comandos liberados](../guias/presets-e-modelos.md#comandos-liberados), `commands`) só
+valem em `edit` e `ask`; em `read-only` não há shell, e em `full` a CLI já roda tudo. A exceção é a revisão de
+uma worktree (`review_of`), que é `read-only` mas roda os comandos do preset para conferir (testes, `git`):
+
+- **Claude Code:** sai do `plan` (que não roda comando) e vai `--permission-mode dontAsk --tools
+  Read,Grep,Glob,Bash`, com as regras dos comandos no `--allowedTools` junto de `Read,Grep,Glob` (e do
+  `mcp__agent_vision`, com o MCP do daemon). As ferramentas de edição continuam fora.
+- **Codex:** roda na sandbox `workspace-write` (os testes gravam `target/` e caches), com a rede da lista.
+
+| CLI         | O que a lista faz                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| Claude Code | `--allowedTools Bash(gh:*),Bash(az:*)` (com o MCP do daemon, na mesma lista de `mcp__agent_vision`); `*` vira `Bash` |
+| Codex       | `-c sandbox_workspace_write.network_access=true`; com `az` ou `*`, também `-c sandbox_workspace_write.writable_roots=[...]`: as pastas do `config.toml` (`CODEX_HOME`) mais `~/.azure`, em caminho absoluto, porque o `-c` troca a chave inteira |
+| Oh My Pi    | nada: o `--approval-mode=write` decide                                                                  |
+
+No Claude Code, `acceptEdits` não aprova comandos: conferido com a CLI 2.1.337, uma tarefa `edit` sem a lista tem
+todo comando negado (`permission_denials`), a menos que a configuração do usuário o libere.
+
 ### Exceção: Claude Code só leitura com ferramentas do daemon
 
 Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com **Consulta o
