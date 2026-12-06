@@ -492,6 +492,55 @@ impl Client {
         self.post(&format!("/templates/{id}/run"), Some(&body)).await
     }
 
+    /// Os bots com o estado para a lista (execuções rodando, pendências, última execução, próximo agendamento).
+    pub async fn bot_summaries(&self) -> anyhow::Result<Vec<av_core::docbot::BotSummary>> {
+        self.get("/bots/summary").await
+    }
+
+    /// Pede ao bot (`POST /api/bots/{id}/run`, origem `manual`); sem `project`, o projeto da casa do bot.
+    pub async fn bot_run(&self, id: Uuid, prompt: &str, project: Option<Uuid>) -> anyhow::Result<Task> {
+        let body = av_core::docbot::BotRunInput {
+            prompt: prompt.to_owned(),
+            project_id: project,
+            source: av_core::docbot::RunSource::Manual,
+            schedule_id: None,
+            client_ref: None,
+            pull: None,
+        };
+        self.post(&format!("/bots/{id}/run"), Some(&body)).await
+    }
+
+    /// As execuções do bot, das mais recentes para as mais antigas.
+    pub async fn bot_runs(&self, id: Uuid, limit: usize) -> anyhow::Result<Vec<Task>> {
+        self.get(&format!("/bots/{id}/runs?limit={limit}")).await
+    }
+
+    pub async fn schedules(&self) -> anyhow::Result<Vec<av_core::schedules::Schedule>> {
+        self.get("/schedules").await
+    }
+
+    /// "Rodar agora": abre a execução do agendamento já e devolve a tarefa.
+    pub async fn run_schedule(&self, id: Uuid) -> anyhow::Result<Task> {
+        self.post(&format!("/schedules/{id}/run"), None::<&()>).await
+    }
+
+    /// Liga ou desliga o agendamento, mantendo o resto como está.
+    pub async fn set_schedule_enabled(
+        &self,
+        schedule: &av_core::schedules::Schedule,
+        enabled: bool,
+    ) -> anyhow::Result<av_core::schedules::Schedule> {
+        let input = av_core::schedules::ScheduleInput {
+            name: schedule.name.clone(),
+            enabled: Some(enabled),
+            recurrence: schedule.recurrence.clone(),
+            target: schedule.target.clone(),
+            catch_up: Some(schedule.catch_up),
+            skip_if_running: Some(schedule.skip_if_running),
+        };
+        self.put(&format!("/schedules/{}", schedule.id), &input).await
+    }
+
     /// Mensagens do barramento do daemon. `None` é um `resync`: o cliente ficou para trás e deve
     /// recarregar o estado pelo REST.
     pub async fn subscribe(&self) -> anyhow::Result<impl Stream<Item = anyhow::Result<Option<BusMessage>>> + use<>> {

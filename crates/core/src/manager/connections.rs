@@ -680,6 +680,7 @@ mod tests {
             plugin_tools: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
+            avatar: None,
         }
     }
 

@@ -1,4 +1,5 @@
 import type { AgentKind, Project, Task, TaskStatus } from "@/api";
+import { botIdOf } from "@/lib/bot-origin";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 import { projectOf } from "@/lib/projects";
 import { toCsv, type CsvSeparator } from "@/lib/usage-csv";
@@ -64,14 +65,18 @@ export interface TableFilters {
   /** Id do projeto ou `NO_PROJECT`. */
   project?: string;
   label?: string;
+  /** Aberta por um bot: o id dele, ou `ANY_BOT` para qualquer um (lido da `meta` `bot.id`). */
+  bot?: string;
   period: TablePeriod;
   text: string;
 }
 
+export const ANY_BOT = "any";
+
 export const EMPTY_FILTERS: TableFilters = { status: [], agent: [], period: "all", text: "" };
 
 export function hasFilters(f: TableFilters): boolean {
-  return f.status.length > 0 || f.agent.length > 0 || !!f.model || !!f.project || !!f.label || f.period !== "all" || f.text.trim() !== "";
+  return f.status.length > 0 || f.agent.length > 0 || !!f.model || !!f.project || !!f.label || !!f.bot || f.period !== "all" || f.text.trim() !== "";
 }
 
 /** Aplica o recorte inteiro; texto e período seguem `filterTasks`. */
@@ -84,6 +89,10 @@ export function filterTable(tasks: Task[], f: TableFilters, projects: Project[],
     // O modelo escolhido no envio ou, sem ele, o que a CLI usou (o mesmo critério do Uso).
     if (f.model && t.model !== f.model && t.model_used !== f.model) return false;
     if (f.label && !(t.labels ?? []).includes(f.label)) return false;
+    if (f.bot) {
+      const bot = botIdOf(t);
+      if (f.bot === ANY_BOT ? !bot : bot !== f.bot) return false;
+    }
     if (f.project) {
       const project = projectOf(t.cwd, projects);
       if (f.project === NO_PROJECT ? project : project?.id !== f.project) return false;
@@ -104,6 +113,17 @@ export const modelOptions = (tasks: Task[], selected?: string) =>
 
 export const labelOptions = (tasks: Task[], selected?: string) =>
   distinct(tasks.flatMap((t) => t.labels ?? []), selected);
+
+/** Os bots que abriram as tarefas carregadas, com o nome gravado na mais nova; o escolhido entra mesmo sem tarefa. */
+export function botOptions(tasks: Task[], selected?: string): { id: string; name: string }[] {
+  const names = new Map<string, string>();
+  for (const task of tasks) {
+    const id = botIdOf(task);
+    if (id && !names.has(id)) names.set(id, task.meta?.["bot.name"]?.trim() || id.slice(0, 8));
+  }
+  if (selected && selected !== ANY_BOT && !names.has(selected)) names.set(selected, selected.slice(0, 8));
+  return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Data local `AAAA-MM-DD HH:MM`, que as planilhas reconhecem nos dois idiomas. */
 export function csvDate(value: string | Date): string {

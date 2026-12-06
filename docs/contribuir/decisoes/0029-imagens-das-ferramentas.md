@@ -44,6 +44,10 @@ transcript da CLI.
 - A conversa aberta no terminal (lida do histórico da CLI) mostra só `[imagem]`: ela não passa pelo `Runner`.
 - O `image_view` do Codex (o agent olhando um arquivo da pasta) continua sem imagem: o item traz um caminho, e
   ler arquivo da pasta de trabalho pede a mesma leitura confinada dos perfis de serviço.
+- O `image_gen` do Codex não aparece no `codex exec --json` (só no arquivo da sessão, com o PNG em base64 numa linha
+  de megabytes). O adapter lê, no `after_turn`, as imagens de `generated_images/<sessão>/` gravadas desde o começo
+  do turno (`sessions::codex_generated_images`, sem seguir link), e o `Runner` as emite como a ferramenta
+  `image_gen`, pelo mesmo caminho das outras. Elas entram depois da resposta do turno.
 
 ## Alternativas consideradas
 

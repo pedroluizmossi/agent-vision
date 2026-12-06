@@ -46,6 +46,7 @@ export const SETTINGS_SECTIONS = [
   "notifications",
   "tasks",
   "accounts",
+  "bots",
   "connections",
   "skills",
   "integrations",
@@ -58,7 +59,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export const SECTION_GROUPS: readonly { id: string; sections: readonly SettingsSection[] }[] = [
   { id: "app", sections: ["general", "appearance", "sidebar", "shortcuts", "notifications"] },
-  { id: "work", sections: ["tasks", "accounts"] },
+  { id: "work", sections: ["tasks", "accounts", "bots"] },
   { id: "daemon", sections: ["connections", "skills", "integrations", "tokens", "plugins", "maintenance", "system"] },
 ];
 
@@ -377,6 +378,7 @@ export const SETTINGS: readonly SettingDef[] = [
       return value === undefined ? null : { repoStatusRefreshMinutes: value };
     },
   },
+  { id: "bots", kind: "panel", section: "bots", label: "docbot.settings.title", description: "docbot.settings.description" },
   { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },

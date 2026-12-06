@@ -573,6 +573,24 @@ impl Runner {
             }
             plan = extras.plan;
             session_model = model;
+            // Imagem que a CLI gerou sem mandar no stream: entra na conversa como o resultado de uma ferramenta.
+            for generated in extras.images {
+                let id = Some(format!("{}-{}", adapters::GENERATED_IMAGE_TOOL, self.seq));
+                self.emit(EventKind::ToolCall {
+                    id: id.clone(),
+                    name: adapters::GENERATED_IMAGE_TOOL.into(),
+                    input: serde_json::json!({ "path": generated.path }),
+                    parent: None,
+                });
+                self.emit(EventKind::ToolResult {
+                    id,
+                    output: generated.path,
+                    is_error: false,
+                    full_chars: None,
+                    parent: None,
+                    images: vec![generated.image],
+                });
+            }
         }
         if measurements.is_empty() { return; }
         let finished = Utc::now();

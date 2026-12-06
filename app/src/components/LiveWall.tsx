@@ -37,6 +37,7 @@ import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { BotMark } from "./bots/BotOrigin";
 import { TaskWorkChip } from "./WorkTrail";
 import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
 import { waitText } from "./WaitReason";
@@ -751,6 +752,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
     <li aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <AgentChip agent={task.agent} />
+        <BotMark task={task} />
         <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate text-sm font-medium no-underline hover:underline">
           {taskTitle(task)}
         </Link>

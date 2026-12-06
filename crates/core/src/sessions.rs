@@ -1155,6 +1155,60 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
     Some(turn)
 }
 
+/// Imagens que o `image_gen` do Codex gravou em `generated_images/<sessão>/` a partir de `since` (o começo do
+/// turno), da mais antiga à mais nova, até [`crate::adapters::MAX_TOOL_IMAGES`]. O `codex exec --json` não manda
+/// essas imagens no stream: sem isto, a conversa só vê o caminho que o agent citar. Leitura sem seguir link
+/// (a pasta é da CLI, e o agent pode mexer nela); o tipo e o tamanho são conferidos de novo por quem grava.
+pub fn codex_generated_images(
+    codex_home: &Path,
+    thread_id: &str,
+    since: chrono::DateTime<chrono::Utc>,
+) -> Vec<crate::adapters::GeneratedImage> {
+    use base64::Engine;
+    if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
+        return Vec::new();
+    }
+    let Ok(home) = crate::paths::canonicalize(codex_home) else { return Vec::new() };
+    let dir = home.join("generated_images").join(thread_id);
+    let Ok(folder) = crate::nofollow::Dir::open(&dir) else { return Vec::new() };
+    let Ok(entries) = folder.entries() else { return Vec::new() };
+    // Um segundo de folga: o relógio do arquivo e o do daemon não andam juntos.
+    let since = std::time::SystemTime::from(since) - Duration::from_secs(1);
+    let limit = crate::manager::MAX_ATTACHMENT_BYTES as u64;
+    let mut found: Vec<_> = entries
+        .flatten()
+        .filter(|(name, kind)| {
+            *kind == crate::nofollow::Kind::File
+                && Path::new(name).extension().and_then(|e| e.to_str())
+                    .is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.to_ascii_lowercase().as_str()))
+        })
+        .filter_map(|(name, _)| {
+            let file = folder.open_regular(&name).ok()??;
+            let meta = file.metadata().ok()?;
+            let modified = meta.modified().ok()?;
+            (modified >= since && meta.len() <= limit).then_some((modified, name, file))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    found
+        .into_iter()
+        .filter_map(|(_, name, file)| {
+            let mut bytes = Vec::new();
+            file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+            let mime = crate::integrations::image_mime(&bytes)?;
+            Some(crate::adapters::GeneratedImage {
+                path: dir.join(&name).display().to_string(),
+                image: crate::model::ToolImage {
+                    name: String::new(),
+                    mime: mime.to_owned(),
+                    data: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+                },
+            })
+        })
+        .take(crate::adapters::MAX_TOOL_IMAGES)
+        .collect()
+}
+
 /// `rate_limits` de um `token_count` do Codex: janelas `primary` e `secondary`.
 pub(crate) fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLimit>> {
     use crate::model::{LimitStatus, UsageLimit};
@@ -1906,6 +1960,37 @@ mod tests {
         assert!(codex_turn(&root, "inexistente", &days).is_none());
         assert!(codex_turn(&root, "../t1", &days).is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imagens_geradas_pelo_codex_so_do_turno_e_so_imagem_de_verdade() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("generated_images/t1");
+        fs::create_dir_all(&dir).unwrap();
+        let png = b"\x89PNG\r\n\x1a\nresto";
+        let turn = chrono::Utc::now();
+        let at = |secs: i64| std::time::SystemTime::from(turn + chrono::Duration::seconds(secs));
+        let write = |name: &str, bytes: &[u8], when| {
+            let file = File::create(dir.join(name)).unwrap();
+            std::io::Write::write_all(&mut &file, bytes).unwrap();
+            file.set_modified(when).unwrap();
+        };
+        write("antiga.png", png, at(-600));
+        write("segunda.png", png, at(5));
+        write("primeira.png", png, at(2));
+        write("falsa.png", b"<svg/>", at(3));
+        write("notas.txt", png, at(3));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("primeira.png"), dir.join("link.png")).unwrap();
+
+        let images = codex_generated_images(root.path(), "t1", turn);
+        let names: Vec<_> = images.iter().map(|i| Path::new(&i.path).file_name().unwrap().to_str().unwrap()).collect();
+        // Da mais antiga à mais nova, sem a de outro turno, a que não é imagem, o texto e o link.
+        assert_eq!(names, ["primeira.png", "segunda.png"]);
+        assert_eq!(images[0].image.mime, "image/png");
+        assert!(images[0].image.data.is_some());
+        assert!(codex_generated_images(root.path(), "../t1", turn).is_empty());
+        assert!(codex_generated_images(root.path(), "outra", turn).is_empty());
     }
 
     #[test]

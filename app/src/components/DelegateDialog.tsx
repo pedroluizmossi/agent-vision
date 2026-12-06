@@ -1,8 +1,8 @@
 import { ToolsSection } from "@/components/delegate/ToolsSection";
 import { memo, useRef, useState } from "react";
-import { useCommand } from "@/lib/commands";
+import { runCommand, useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { ChevronDownIcon, ListPlusIcon, PlusIcon, SendIcon } from "lucide-react";
+import { BotMessageSquareIcon, ChevronDownIcon, ListPlusIcon, PlusIcon, SendIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { useParams } from "@tanstack/react-router";
@@ -18,7 +18,7 @@ import { cx } from "@/lib/cx";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
 import { askBlock } from "@/lib/autonomy";
-import { useLiveLimits } from "@/lib/daemon";
+import { useBots, useLiveLimits } from "@/lib/daemon";
 import { isDelegatePlannedWork } from "@/lib/planned-work";
 import { isDelegateWorkItem } from "@/lib/work-items";
 import type { UserSettings } from "@/lib/user-settings";
@@ -60,6 +60,19 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const ompEdit = fields.agent === "omp" && fields.autonomy === "edit";
   const liveSessions = useLiveLimits(open && fields.agent === "claude_code").sessions;
   const askBlocked = askBlock({ agent: fields.agent, scheduled: fields.schedule != null, compareWith: fields.alsoTo, liveSessions });
+  // O atalho para um bot só aparece se houver bot; a lista só é lida com o diálogo aberto.
+  const hasBots = (useBots(open).data?.length ?? 0) > 0;
+  // O texto vai para o bot; os anexos não (o pedido a um bot só leva texto), e o aviso vai no diálogo dele. Enviado,
+  // o rascunho do Delegar some, como num envio daqui.
+  const askBot = () => {
+    form.setOpen(false);
+    runCommand("bot-run", {
+      prompt: prompt.trim() || undefined,
+      projectId: project?.id,
+      droppedAttachments: form.attachments.pending.length,
+      onSent: form.clearDraft,
+    });
+  };
 
   useCommand("delegate", (payload) => {
     if (disabled || projects.length === 0) return;
@@ -91,6 +104,9 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             form.onOpenChange(true);
           }}>
             <SendIcon aria-hidden /> {t("delegate.title")}
+          </MenuItem>
+          <MenuItem onSelect={() => runCommand("bot-run", projectId ? { projectId } : undefined)}>
+            <BotMessageSquareIcon aria-hidden /> {t("botFollow.askBot")}
           </MenuItem>
         </MenuContent>
       </Menu>
@@ -207,7 +223,13 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />
               <LimitWarning agent={fields.agent} />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {hasBots && !form.planned && (
+                <Button type="button" onClick={askBot} title={t("botFollow.orAskBotHint")}
+                  className="text-muted-fg hover:text-fg border-transparent bg-transparent px-2 shadow-none">
+                  <BotMessageSquareIcon aria-hidden /> {t("botFollow.orAskBot")}
+                </Button>
+              )}
               <DialogClose>{t("projects.cancel")}</DialogClose>
               <Button
                 type="submit"

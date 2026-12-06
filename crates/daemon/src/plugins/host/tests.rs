@@ -499,6 +499,7 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
             plugin_tools: vec!["exemplo".into()],
             connections: Vec::new(),
             skills: Vec::new(),
+            avatar: None,
         })
         .unwrap();
     let com = d.manager.submit(av_core::TaskSpec { preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();

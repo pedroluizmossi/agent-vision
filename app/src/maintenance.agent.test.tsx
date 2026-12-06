@@ -97,7 +97,7 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   expect(report).toHaveBeenCalledTimes(2);
 });
 
-test("importa presets e modelos de um arquivo JSON e mostra os avisos", async () => {
+test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
@@ -107,7 +107,8 @@ test("importa presets e modelos de um arquivo JSON e mostra os avisos", async ()
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
     presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0, projects_updated: 1,
     label_rules_added: 2, favorites_added: 3, connections_created: 0, skills_created: 0,
-    warnings: ["modelo Rodar testes: o projeto /x não está cadastrado aqui"],
+    links_created: 1, links_updated: 0, bots_created: 1, bots_updated: 1, schedules_created: 2, schedules_updated: 0,
+    warnings: ["modelo Rodar testes: o projeto /x não está cadastrado aqui", "vínculo API → portal: o projeto /docs não está cadastrado aqui; ficou de fora"],
   });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -129,4 +130,7 @@ test("importa presets e modelos de um arquivo JSON e mostra os avisos", async ()
   expect(await dialog.findByText(/Importados 2 presets, 1 modelos e as configurações de 1 projetos\./)).toBeTruthy();
   expect(dialog.getByText(/Acrescentadas 2 regras de etiqueta automática e 3 prompts favoritos\./)).toBeTruthy();
   expect(dialog.getByText(/o projeto \/x não está cadastrado/)).toBeTruthy();
+  expect(dialog.getByText(/Importados 2 bots, 1 vínculos e 2 agendamentos\./)).toBeTruthy();
+  expect(dialog.getByText(/Os 2 agendamentos novos chegaram desligados/)).toBeTruthy();
+  expect(dialog.getByText(/o projeto \/docs não está cadastrado aqui; ficou de fora/)).toBeTruthy();
 });

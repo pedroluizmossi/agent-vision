@@ -242,6 +242,13 @@ pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
             r.connections_created, r.skills_created
         ));
     }
+    if r.links_created + r.links_updated + r.bots_created + r.bots_updated + r.schedules_created + r.schedules_updated > 0 {
+        out.push_str(&format!(
+            "vínculos: {} criado(s), {} atualizado(s)\nbots: {} criado(s), {} atualizado(s)\n\
+             agendamentos: {} criado(s) (desligados), {} atualizado(s)\n",
+            r.links_created, r.links_updated, r.bots_created, r.bots_updated, r.schedules_created, r.schedules_updated
+        ));
+    }
     for warning in &r.warnings {
         out.push_str(&format!("aviso: {warning}\n"));
     }
@@ -1244,6 +1251,7 @@ mod tests {
             connections_created: 0,
             skills_created: 0,
             warnings: vec!["projeto /x não existe aqui".into()],
+            ..Default::default()
         };
         assert_eq!(
             import_text(&report),
@@ -1251,6 +1259,8 @@ mod tests {
              projetos: 1 atualizado(s)\nregras de etiqueta: 4 adicionada(s)\nprompts favoritos: 2 adicionado(s)\n\
              aviso: projeto /x não existe aqui\n"
         );
+        let bots = av_core::bundle::ImportReport { bots_created: 1, schedules_created: 2, ..Default::default() };
+        assert!(import_text(&bots).contains("bots: 1 criado(s), 0 atualizado(s)\nagendamentos: 2 criado(s) (desligados)"));
     }
 
     #[test]
@@ -1736,6 +1746,383 @@ pub fn templates_text(
         &rows,
         color,
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// av bot / av schedule
+
+/// A distância de `at` até `now`: `agora`, `há 5 min`, `em 2 h`, `há 3 d`.
+pub fn relative(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let secs = (at - now).num_seconds();
+    let amount = match secs.unsigned_abs() {
+        n if n < 60 => return "agora".into(),
+        n if n < 3600 => format!("{} min", n / 60),
+        n if n < 86_400 => format!("{} h", n / 3600),
+        n => format!("{} d", n / 86_400),
+    };
+    if secs > 0 { format!("em {amount}") } else { format!("há {amount}") }
+}
+
+/// `av bot ls`: nome, estado, execuções rodando, pendências, a última execução e o próximo agendamento.
+pub fn bots_text(bots: &[av_core::docbot::BotSummary], now: DateTime<Utc>, color: bool) -> String {
+    if bots.is_empty() {
+        let empty = "nenhum bot (crie um pelo app, em Bots)";
+        return format!("{}\n", paint(color, empty, |s| s.dimmed().to_string()));
+    }
+    let when = |at: Option<DateTime<Utc>>| at.map_or_else(|| "-".to_owned(), |at| relative(at, now));
+    let rows: Vec<Vec<String>> = bots
+        .iter()
+        .map(|s| {
+            vec![
+                s.bot.name.clone(),
+                if s.bot.paused { "pausado" } else { "ativo" }.to_owned(),
+                s.running.to_string(),
+                s.pending.to_string(),
+                when(s.last_run),
+                when(s.next_schedule),
+                short(s.bot.id),
+            ]
+        })
+        .collect();
+    table(
+        &[
+            ("NOME", false),
+            ("ESTADO", false),
+            ("RODANDO", true),
+            ("PENDÊNCIAS", true),
+            ("ÚLTIMA", false),
+            ("PRÓXIMA AGENDA", false),
+            ("ID", false),
+        ],
+        &rows,
+        color,
+    )
+}
+
+/// De onde veio a execução de um bot (`meta` `bot.source`).
+fn bot_source_text(task: &Task) -> String {
+    match task.meta.get("bot.source").map(String::as_str) {
+        Some("manual") => "pedido".into(),
+        Some("schedule") => "agenda".into(),
+        Some("pull_opened") => "PR aberto".into(),
+        Some("pull_updated") => "commit no PR".into(),
+        Some("pull_merged") => "PR mesclado".into(),
+        Some("task_failed") => "tarefa que falhou".into(),
+        Some("work_item_added") => "item novo".into(),
+        Some(other) => other.into(),
+        None => "-".into(),
+    }
+}
+
+/// O título da tarefa, ou o começo do pedido.
+fn task_title(task: &Task, max: usize) -> String {
+    one_line(task.title.as_deref().filter(|t| !t.trim().is_empty()).unwrap_or(&task.spec.prompt), max)
+}
+
+/// `av bot runs`: as execuções do bot, com estado, origem, quando, custo e título.
+pub fn bot_runs_text(tasks: &[Task], now: DateTime<Utc>, color: bool) -> String {
+    if tasks.is_empty() {
+        let empty = "o bot ainda não rodou (peça com `av bot run`)";
+        return format!("{}\n", paint(color, empty, |s| s.dimmed().to_string()));
+    }
+    let rows: Vec<Vec<String>> = tasks
+        .iter()
+        .map(|t| {
+            vec![
+                short(t.id),
+                status_text(t.status).to_owned(),
+                bot_source_text(t),
+                relative(t.created_at, now),
+                cost_text(t.cost_usd),
+                task_title(t, 70),
+            ]
+        })
+        .collect();
+    table(
+        &[("ID", false), ("STATUS", false), ("ORIGEM", false), ("QUANDO", false), ("CUSTO", true), ("TÍTULO", false)],
+        &rows,
+        color,
+    )
+}
+
+/// A linha de uma execução que acabou de abrir (`av bot run`, `av schedule run`).
+pub fn run_opened(task: &Task, color: bool) -> String {
+    let id = short(task.id);
+    format!(
+        "{} {}  {}  ({})",
+        paint(color, "●", |s| s.blue().to_string()),
+        paint(color, &id, |s| s.bold().to_string()),
+        task_title(task, 80),
+        status_text(task.status)
+    )
+}
+
+/// A recorrência em frase: `todo dia às 09:00`, `dias úteis às 09:00`, `a cada 30 min`...
+pub fn recurrence_text(r: &av_core::schedules::Recurrence) -> String {
+    use av_core::schedules::Recurrence;
+    const DAYS: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+    match r {
+        Recurrence::Once { at } => format!("uma vez, {}", at.with_timezone(&Local).format("%d/%m/%Y %H:%M")),
+        Recurrence::Interval { minutes } => match minutes {
+            m if m % (24 * 60) == 0 => format!("a cada {} d", m / (24 * 60)),
+            m if m % 60 == 0 => format!("a cada {} h", m / 60),
+            m => format!("a cada {m} min"),
+        },
+        Recurrence::Daily { time, weekdays } => {
+            let mut days = weekdays.clone();
+            days.sort_unstable();
+            days.dedup();
+            let when = match days.as_slice() {
+                [] | [1, 2, 3, 4, 5, 6, 7] => "todo dia".to_owned(),
+                [1, 2, 3, 4, 5] => "dias úteis".to_owned(),
+                [6, 7] => "fins de semana".to_owned(),
+                list => list
+                    .iter()
+                    .filter_map(|d| DAYS.get(usize::from(*d).wrapping_sub(1)))
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            format!("{when} às {time}")
+        }
+        Recurrence::Monthly { day, time } => format!("todo dia {day} às {time}"),
+    }
+}
+
+/// `av schedule ls`: nome, estado, recorrência, a próxima, o alvo e a última; os erros da última vez vão embaixo.
+pub fn schedules_text(
+    schedules: &[av_core::schedules::Schedule],
+    bots: &[av_core::docbot::Bot],
+    projects: &[av_core::Project],
+    now: DateTime<Utc>,
+    color: bool,
+) -> String {
+    use av_core::schedules::ScheduleTarget;
+    if schedules.is_empty() {
+        let empty = "nenhum agendamento (crie um pelo app, em Agendamentos)";
+        return format!("{}\n", paint(color, empty, |s| s.dimmed().to_string()));
+    }
+    let when = |at: Option<DateTime<Utc>>| at.map_or_else(|| "-".to_owned(), |at| relative(at, now));
+    let rows: Vec<Vec<String>> = schedules
+        .iter()
+        .map(|s| {
+            let target = match &s.target {
+                ScheduleTarget::Bot { bot_id, .. } => {
+                    let name = bots.iter().find(|b| b.id == *bot_id).map_or("(apagado)", |b| b.name.as_str());
+                    format!("bot {name}")
+                }
+                ScheduleTarget::Task { project_id, .. } => {
+                    let name = projects.iter().find(|p| p.id == *project_id).map_or("(apagado)", |p| p.name.as_str());
+                    format!("tarefa em {name}")
+                }
+            };
+            let last = match (s.last_run, &s.last_error) {
+                (Some(at), Some(_)) => format!("{} (!)", relative(at, now)),
+                (at, _) => when(at),
+            };
+            vec![
+                s.name.clone(),
+                if s.enabled { "ligado" } else { "desligado" }.to_owned(),
+                recurrence_text(&s.recurrence),
+                when(s.next_run.filter(|_| s.enabled)),
+                target,
+                last,
+                short(s.id),
+            ]
+        })
+        .collect();
+    let mut out = table(
+        &[
+            ("NOME", false),
+            ("ESTADO", false),
+            ("QUANDO", false),
+            ("PRÓXIMA", false),
+            ("ALVO", false),
+            ("ÚLTIMA", false),
+            ("ID", false),
+        ],
+        &rows,
+        color,
+    );
+    for s in schedules {
+        if let Some(error) = &s.last_error {
+            let line = format!("(!) {}: {}", s.name, one_line(error, 200));
+            out.push_str(&paint(color, &line, |s| s.yellow().to_string()));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Depois de `av schedule on|off`.
+pub fn schedule_toggled(s: &av_core::schedules::Schedule, now: DateTime<Utc>) -> String {
+    match (s.enabled, s.next_run) {
+        (true, Some(next)) => format!("{} ligado; a próxima execução é {}", s.name, relative(next, now)),
+        (true, None) => format!("{} ligado, sem próxima execução", s.name),
+        (false, _) => format!("{} desligado", s.name),
+    }
+}
+
+#[cfg(test)]
+mod bot_tests {
+    use super::*;
+    use av_core::schedules::{Recurrence, Schedule, ScheduleTarget};
+    use chrono::Duration;
+
+    fn now() -> DateTime<Utc> {
+        "2026-12-06T12:00:00Z".parse().unwrap()
+    }
+
+    fn bot(n: u128, name: &str, paused: bool) -> av_core::docbot::Bot {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(n << 96), "name": name, "paused": paused,
+            "created_at": now(), "updated_at": now(),
+        }))
+        .unwrap()
+    }
+
+    fn task(n: u128, status: TaskStatus, source: Option<&str>, title: Option<&str>, minutes_ago: i64) -> Task {
+        let mut t: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(n << 96), "agent": "claude_code", "prompt": "revise\no PR", "cwd": "/p",
+            "status": status, "created_at": now(), "started_at": null, "finished_at": null,
+            "exit_code": null, "session_id": null, "cost_usd": null, "summary": null, "retry_of": null
+        }))
+        .unwrap();
+        t.created_at = now() - Duration::minutes(minutes_ago);
+        if let Some(source) = source {
+            t.meta.insert("bot.source".into(), source.into());
+        }
+        t.title = title.map(Into::into);
+        t
+    }
+
+    fn schedule(n: u128, name: &str, enabled: bool, recurrence: Recurrence, target: ScheduleTarget) -> Schedule {
+        Schedule {
+            id: Uuid::from_u128(n << 96),
+            name: name.into(),
+            enabled,
+            recurrence,
+            target,
+            catch_up: false,
+            skip_if_running: true,
+            next_run: Some(now() + Duration::hours(3)),
+            last_run: None,
+            last_task: None,
+            last_status: None,
+            last_error: None,
+            created_at: now(),
+            updated_at: now(),
+        }
+    }
+
+    #[test]
+    fn tempo_relativo_no_passado_e_no_futuro() {
+        assert_eq!(relative(now() + Duration::seconds(20), now()), "agora");
+        assert_eq!(relative(now() - Duration::minutes(5), now()), "há 5 min");
+        assert_eq!(relative(now() + Duration::hours(2), now()), "em 2 h");
+        assert_eq!(relative(now() - Duration::days(3), now()), "há 3 d");
+    }
+
+    #[test]
+    fn lista_de_bots_mostra_estado_contagens_e_datas() {
+        let summary = |bot, running, pending, last: Option<i64>, next: Option<i64>| av_core::docbot::BotSummary {
+            bot,
+            running,
+            last_run: last.map(|m| now() - Duration::minutes(m)),
+            pending,
+            next_schedule: next.map(|h| now() + Duration::hours(h)),
+            recent: Vec::new(),
+        };
+        let list = [summary(bot(0xab, "Revisor", false), 2, 5, Some(10), Some(3)), summary(bot(0xcd, "Docs", true), 0, 0, None, None)];
+        let text = bots_text(&list, now(), false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "NOME     ESTADO   RODANDO  PENDÊNCIAS  ÚLTIMA     PRÓXIMA AGENDA  ID");
+        assert_eq!(lines[1], "Revisor  ativo          2           5  há 10 min  em 3 h          000000ab");
+        assert_eq!(lines[2], "Docs     pausado        0           0  -          -               000000cd");
+        assert!(bots_text(&[], now(), false).starts_with("nenhum bot"));
+    }
+
+    #[test]
+    fn execucoes_do_bot_mostram_origem_e_titulo() {
+        let list = [
+            task(1, TaskStatus::Running, Some("schedule"), Some("Revisor: execução agendada"), 30),
+            task(2, TaskStatus::Completed, Some("manual"), None, 120),
+        ];
+        let text = bot_runs_text(&list, now(), false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "ID        STATUS     ORIGEM  QUANDO     CUSTO  TÍTULO");
+        assert_eq!(lines[1], "00000001  rodando    agenda  há 30 min      -  Revisor: execução agendada");
+        assert_eq!(lines[2], "00000002  concluída  pedido  há 2 h         -  revise o PR");
+        assert!(bot_runs_text(&[], now(), false).contains("av bot run"));
+        let opened = run_opened(&list[0], false);
+        assert_eq!(opened, "● 00000001  Revisor: execução agendada  (rodando)");
+    }
+
+    #[test]
+    fn recorrencia_em_frase() {
+        let daily = |days: Vec<u8>| Recurrence::Daily { time: "09:00".into(), weekdays: days };
+        assert_eq!(recurrence_text(&daily(vec![])), "todo dia às 09:00");
+        assert_eq!(recurrence_text(&daily(vec![5, 4, 3, 2, 1])), "dias úteis às 09:00");
+        assert_eq!(recurrence_text(&daily(vec![6, 7])), "fins de semana às 09:00");
+        assert_eq!(recurrence_text(&daily(vec![1, 3, 5])), "seg, qua, sex às 09:00");
+        assert_eq!(recurrence_text(&Recurrence::Interval { minutes: 30 }), "a cada 30 min");
+        assert_eq!(recurrence_text(&Recurrence::Interval { minutes: 120 }), "a cada 2 h");
+        assert_eq!(recurrence_text(&Recurrence::Interval { minutes: 2 * 24 * 60 }), "a cada 2 d");
+        assert_eq!(recurrence_text(&Recurrence::Monthly { day: 5, time: "18:30".into() }), "todo dia 5 às 18:30");
+        let at = now();
+        let expected = format!("uma vez, {}", at.with_timezone(&Local).format("%d/%m/%Y %H:%M"));
+        assert_eq!(recurrence_text(&Recurrence::Once { at }), expected);
+    }
+
+    #[test]
+    fn agendamentos_mostram_alvo_proxima_e_erro() {
+        let bots = [bot(0xab, "Revisor", false)];
+        let projects = [av_core::Project {
+            id: Uuid::from_u128(7),
+            name: "mono".into(),
+            path: "/w/mono".into(),
+            created_at: now(),
+            instructions: String::new(),
+            defaults: Default::default(),
+            paused: false,
+            connections: Vec::new(),
+            skills: Vec::new(),
+            local_summaries: false,
+        }];
+        let mut report = schedule(
+            1,
+            "Relatório",
+            true,
+            Recurrence::Daily { time: "09:00".into(), weekdays: vec![1, 2, 3, 4, 5] },
+            ScheduleTarget::Bot { bot_id: bots[0].id, prompt: String::new() },
+        );
+        report.last_run = Some(now() - Duration::hours(1));
+        report.last_error = Some("pulado: a anterior ainda roda".into());
+        let off = schedule(
+            2,
+            "Limpeza",
+            false,
+            Recurrence::Interval { minutes: 60 },
+            ScheduleTarget::Task { project_id: Uuid::from_u128(7), preset_id: None, prompt: "limpe".into() },
+        );
+        let gone = schedule(
+            3,
+            "Órfão",
+            true,
+            Recurrence::Interval { minutes: 15 },
+            ScheduleTarget::Task { project_id: Uuid::from_u128(9), preset_id: None, prompt: "x".into() },
+        );
+        let text = schedules_text(&[report.clone(), off.clone(), gone], &bots, &projects, now(), false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "NOME       ESTADO     QUANDO               PRÓXIMA  ALVO                 ÚLTIMA      ID");
+        assert_eq!(lines[1], "Relatório  ligado     dias úteis às 09:00  em 3 h   bot Revisor          há 1 h (!)  00000001");
+        assert_eq!(lines[2], "Limpeza    desligado  a cada 1 h           -        tarefa em mono       -           00000002");
+        assert_eq!(lines[3], "Órfão      ligado     a cada 15 min        em 3 h   tarefa em (apagado)  -           00000003");
+        assert_eq!(lines[4], "(!) Relatório: pulado: a anterior ainda roda");
+        assert!(schedules_text(&[], &[], &[], now(), false).starts_with("nenhum agendamento"));
+        assert_eq!(schedule_toggled(&report, now()), "Relatório ligado; a próxima execução é em 3 h");
+        assert_eq!(schedule_toggled(&off, now()), "Limpeza desligado");
+    }
 }
 
 #[cfg(test)]

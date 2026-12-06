@@ -90,7 +90,7 @@ function AttachedImage({ source, url, alt }: { source: WorkItemImageSource; url:
   return <LoadedImage src={src} url={url} alt={alt} />;
 }
 
-export function LoadedImage({ src, url, alt }: { src: string; url: string; alt: string }) {
+export function LoadedImage({ src, url, alt }: { src: string; url?: string; alt: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -109,7 +109,7 @@ export function LoadedImage({ src, url, alt }: { src: string; url: string; alt: 
           <DialogTitle className="text-sm font-medium wrap-anywhere">{alt || t("workItems.image.alt")}</DialogTitle>
           <img src={src} alt={alt} referrerPolicy="no-referrer" className="mx-auto block h-auto max-w-full" />
           <div className="flex justify-end gap-2">
-            <OpenInBrowser url={url} />
+            {url && <OpenInBrowser url={url} />}
             <DialogClose>{t("workItems.image.close")}</DialogClose>
           </div>
         </DialogContent>
@@ -120,7 +120,7 @@ export function LoadedImage({ src, url, alt }: { src: string; url: string; alt: 
 
 // Só `span`: a imagem pode estar no meio de um parágrafo.
 export function ImageCard({ url, alt, note, failed = false }: {
-  url: string;
+  url?: string;
   alt: string;
   note: string;
   failed?: boolean;
@@ -136,7 +136,7 @@ export function ImageCard({ url, alt, note, failed = false }: {
         <span className="text-muted-fg block wrap-anywhere">{note}</span>
       </span>
       <span className="flex flex-wrap gap-1">
-        <OpenInBrowser url={url} />
+        {url && <OpenInBrowser url={url} />}
       </span>
     </span>
   );

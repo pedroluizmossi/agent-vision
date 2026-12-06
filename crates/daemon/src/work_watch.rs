@@ -14,6 +14,9 @@
 //! - O que o usuário faz pelo daemon (mudar o estado, comentar) entra na leitura guardada na hora, para não
 //!   voltar como aviso. O que ele fez direto na fonte avisa como qualquer outra mudança.
 //! - O aviso pelo barramento e as rotas só chegam a quem lê work items (`work_items:read`).
+//! - Toda leitura que deu certo vai aos gatilhos `work_item_added` dos bots (`Manager::bot_work_board`), que guardam no
+//!   banco o que viram em cada board e disparam uma vez por item criado depois da primeira leitura: nada dispara pelo
+//!   que já estava no board, nem por item antigo que volta à lista.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -235,7 +238,11 @@ async fn run_once(s: &AppState) {
             found.entry(key).or_insert_with(|| (source.provider, source.label, Vec::new())).2.push(project.clone());
         }
     }
+    // Os projetos de cada board, para os gatilhos dos bots (o `plan` devolve um só, o que faz a leitura).
+    let board_projects: HashMap<String, Vec<Uuid>> =
+        found.iter().map(|(key, (_, _, projects))| (key.clone(), projects.iter().filter_map(|p| p.id).collect())).collect();
     let mut changes = Vec::new();
+    let mut reads: Vec<(String, Vec<WorkItem>)> = Vec::new();
     for (key, provider, project) in s.work_watch.plan(found) {
         let items = s.integrations.list(project.clone(), provider.clone(), &settings, None, true).await;
         let read = match items {
@@ -255,7 +262,19 @@ async fn run_once(s: &AppState) {
                 Err(e.to_string())
             }
         };
+        if let Ok((items, _)) = &read {
+            reads.push((key.clone(), items.clone()));
+        }
         changes.extend(s.work_watch.record(&key, read));
+    }
+    // Os gatilhos `work_item_added` dos bots (ADR 0034): toda leitura que deu certo, também a primeira, vai ao core,
+    // que lembra o que cada gatilho viu no board e abre uma execução por item criado depois.
+    for (key, items) in reads {
+        let projects = board_projects.get(&key).cloned().unwrap_or_default();
+        match blocking(&manager, move |m| m.bot_work_board(&key, &projects, &items)).await {
+            Ok(fires) => crate::docbot::log_fires(&fires),
+            Err(e) => tracing::warn!("vigia dos work items: gatilhos dos bots: {e}"),
+        }
     }
     s.manager.notify_work_watch(changes);
 }

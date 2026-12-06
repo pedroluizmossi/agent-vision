@@ -164,7 +164,7 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
   const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
   const zone = (name: string) => within(editor.getByRole("list", { name }));
   expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Resumo"]);
-  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(6);
+  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(7);
   expect(zone("Coluna lateral").getByText("Repositórios")).toBeTruthy();
 
   // Esconder Projetos.
@@ -181,7 +181,7 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Agents"));
   fireEvent.keyDown(document.activeElement!, { key: " " });
   await waitFor(() => expect(savedHome().zones.main).toContain("agents"));
-  expect(savedHome().zones.side).toEqual(["projects", "repoStatus", "limits", "commsPending", "agentStats"]);
+  expect(savedHome().zones.side).toEqual(["projects", "bots", "repoStatus", "limits", "commsPending", "agentStats"]);
 
   fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
   await screen.findByRole("region", { name: "Agents" });
@@ -198,7 +198,7 @@ test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que
   const layout = readHomeLayout({ zones: { top: ["agents", "x", "agents"], side: ["limits"] }, hidden: ["stats", "y"] });
   expect(layout.zones.top).toEqual(["agents", "stats"]);
   expect(layout.zones.main).toEqual(["chat", "quickDelegate", "active", "attention", "plannedWork", "recent"]);
-  expect(layout.zones.side).toEqual(["limits", "projects", "repoStatus", "commsPending", "agentStats"]);
+  expect(layout.zones.side).toEqual(["limits", "projects", "bots", "repoStatus", "commsPending", "agentStats"]);
   expect(layout.hidden).toEqual(["stats"]);
   expect(readHomeLayout("lixo").zones.top).toEqual(["stats"]);
 });

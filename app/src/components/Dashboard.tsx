@@ -35,6 +35,7 @@ import { UsageLimitsPanel } from "./UsageLimits";
 import { PlannedWorkPanel } from "./PlannedWorkPanel";
 import { CommsPendingPanel } from "./CommsPending";
 import { RepoStatusBlock } from "./RepoStatusBlock";
+import { BotsHomeBlock } from "./bots/BotsHome";
 import { modelBrand } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { useAgents, useModelName, useProjects, useSubmitTask, useTaskCounts, useTasks, useUsage } from "@/lib/daemon";
@@ -146,6 +147,7 @@ export function Dashboard() {
     commsPending: <CommsPendingPanel />,
     plannedWork: <PlannedWorkPanel />,
     repoStatus: <RepoStatusBlock />,
+    bots: <BotsHomeBlock tasks={list} />,
     active: (
       <Panel title={t("home.active")} total={active.length} empty={t("home.activeEmpty")}>
         {active.slice(0, ROWS).map((task) => (
@@ -307,6 +309,7 @@ export function Dashboard() {
     commsPending: t("home.commsPending"),
     plannedWork: t("home.plannedWork"),
     repoStatus: t("home.repoStatus"),
+    bots: t("home.bots"),
     active: t("home.active"),
     attention: t("home.attention"),
     recent: t("home.recent"),

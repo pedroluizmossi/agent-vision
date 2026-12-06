@@ -11,11 +11,14 @@ use serde_json::json;
 
 use crate::AppState;
 
+pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
+pub(super) mod docbot;
 pub(super) mod jobs;
 pub(super) mod plugins;
 pub(super) mod presets;
+pub(super) mod schedules;
 pub(super) mod projects;
 pub(super) mod services;
 pub(super) mod sessions;
@@ -123,11 +126,18 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::ServiceNotFound(_)
         | ManagerError::JobNotFound(_)
         | ManagerError::ConnectionNotFound(_)
-        | ManagerError::SkillNotFound(_) => {
+        | ManagerError::SkillNotFound(_)
+        | ManagerError::DocbotNotFound(_)
+        | ManagerError::ScheduleNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,
-        ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) | ManagerError::PermissionNotOpen(_) => {
+        ManagerError::NotRunning(_)
+        | ManagerError::Busy(_)
+        | ManagerError::Conflict(_)
+        | ManagerError::PermissionNotOpen(_)
+        | ManagerError::PublishWarn(_)
+        | ManagerError::LinkInUse(_) => {
             StatusCode::CONFLICT
         }
         ManagerError::Internal(err) => {

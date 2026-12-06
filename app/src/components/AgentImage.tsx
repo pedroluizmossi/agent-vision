@@ -9,6 +9,8 @@ import { ImageIcon } from "lucide-react";
 import { api } from "@/api";
 import { useObjectUrl } from "@/lib/attachments";
 import { externalHttpsUrl } from "@/lib/links";
+import { isWindowsPath, relativeTo } from "@/lib/paths";
+import { ChangeRoots } from "./ChangedFiles";
 import { ImageCard, LoadedImage } from "./WorkItemMarkdown";
 
 /** A tarefa da conversa: com ela, o daemon busca as imagens que o agent citou. */
@@ -22,15 +24,31 @@ export const agentMarkdownComponents: Components = {
   source: () => null,
 };
 
+/**
+ * Imagem que o agent citou por caminho absoluto dentro da pasta da tarefa (o Codex cita assim o que gerou), relativa
+ * a ela; o daemon confere de novo. Caminho relativo não chega aqui: o Streamdown o reescreve como `/caminho`, que
+ * fica igual a um absoluto de fora da pasta.
+ */
+function imagePath(src: string, root: string | null | undefined): string | null {
+  let path: string;
+  try { path = decodeURIComponent(src); } catch { return null; }
+  if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp)$/i.test(path)) return null;
+  if (!path.startsWith("/") && !isWindowsPath(path)) return null;
+  const relative = relativeTo(path, root);
+  return relative && !relative.split(/[\\/]/).includes("..") ? relative : null;
+}
+
 function AgentImage({ src, alt }: { src: string; alt: string }) {
   const { t } = useTranslation();
   const taskId = useContext(AgentImageTask);
   const [shown, setShown] = useState(false);
+  const root = useContext(ChangeRoots)[0];
+  const path = imagePath(src, root);
+  if (taskId && path) return <TaskImage taskId={taskId} source={path} local alt={alt} />;
   const url = externalHttpsUrl(src);
-  // Caminho local, `data:` ou `http`: fica o texto alternativo.
   if (!url) return alt ? <span className="text-muted-fg">{alt}</span> : null;
   if (!taskId) return <ImageCard url={url.href} alt={alt} note={url.host} />;
-  if (shown) return <RemoteImage taskId={taskId} url={url.href} alt={alt} />;
+  if (shown) return <TaskImage taskId={taskId} source={url.href} alt={alt} />;
   const label = t("transcript.remoteImage.show", { host: url.host });
   return (
     <Button className="my-1 h-auto max-w-full px-2 py-1 text-xs" title={alt || url.href} onClick={() => setShown(true)}>
@@ -40,16 +58,17 @@ function AgentImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-function RemoteImage({ taskId, url, alt }: { taskId: string; url: string; alt: string }) {
+function TaskImage({ taskId, source, alt, local = false }: { taskId: string; source: string; alt: string; local?: boolean }) {
   const { t } = useTranslation();
   const image = useQuery({
-    queryKey: ["task-remote-image", taskId, url],
-    queryFn: () => api.taskRemoteImage(taskId, url),
+    queryKey: [local ? "task-file-image" : "task-remote-image", taskId, source],
+    queryFn: () => local ? api.taskFileImage(taskId, source) : api.taskRemoteImage(taskId, source),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 60_000,
     retry: false,
   });
   const src = useObjectUrl(image.data);
+  const url = local ? undefined : source;
   if (image.isError) return <ImageCard url={url} alt={alt} note={image.error.message} failed />;
   if (!src) return <span role="status" className="av-shimmer text-muted-fg block text-xs">{t("workItems.image.loading")}</span>;
   return <LoadedImage src={src} url={url} alt={alt} />;

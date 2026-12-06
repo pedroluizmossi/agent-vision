@@ -165,6 +165,8 @@ pub struct SessionProbe {
     pub session: String,
     /// Quando a tarefa foi criada.
     pub started: DateTime<Utc>,
+    /// Quando a CLI do turno atual começou: o que ela gravou antes disso é de outro turno.
+    pub turn_started: Option<DateTime<Utc>>,
     pub codex_home: Option<PathBuf>,
 }
 
@@ -178,7 +180,20 @@ pub struct TurnExtras {
     pub context: Option<ContextUse>,
     /// Tokens acumulados na sessão inteira.
     pub session_tokens: Option<TokenUsage>,
+    /// Imagens que a CLI gerou no turno sem mandar no stream (o `image_gen` do Codex), em ordem.
+    pub images: Vec<GeneratedImage>,
 }
+
+/// Uma imagem gerada no turno: onde a CLI a gravou e os bytes em base64, que o `Runner` passa adiante como o
+/// resultado de uma ferramenta [`GENERATED_IMAGE_TOOL`] (e daí para a pasta de anexos, como as outras).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeneratedImage {
+    pub path: String,
+    pub image: ToolImage,
+}
+
+/// Nome da ferramenta que aparece na conversa para uma [`GeneratedImage`].
+pub const GENERATED_IMAGE_TOOL: &str = "image_gen";
 
 /// Uma CLI de agent. Os métodos com corpo são o caso comum: só quem foge dele os escreve.
 pub trait Adapter: Sync {

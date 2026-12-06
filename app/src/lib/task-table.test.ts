@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, Task } from "@/api";
 import {
-  EMPTY_FILTERS, NO_PROJECT, filterTable, hasFilters, modelOptions, sortTasks, tableCsv, type TableFilters,
+  ANY_BOT, EMPTY_FILTERS, NO_PROJECT, botOptions, filterTable, hasFilters, modelOptions, sortTasks, tableCsv, type TableFilters,
 } from "@/lib/task-table";
 import { CSV_BOM } from "@/lib/usage-csv";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateTaskTableSearch } from "@/router-search";
@@ -57,6 +57,22 @@ test("filtra por estado, agent, modelo, projeto e etiqueta", () => {
   expect(hasFilters(EMPTY_FILTERS)).toBe(false);
   expect(hasFilters({ ...EMPTY_FILTERS, period: "week" })).toBe(true);
   expect(modelOptions(tasks, "sonnet")).toEqual(["deepseek", "gpt-5", "opus", "sonnet"]);
+});
+
+test("filtra pelo bot que abriu a tarefa (meta bot.id)", () => {
+  const now = new Date(2026, 10, 24, 12);
+  const tasks = [
+    t("a", { meta: { "bot.id": "b1", "bot.name": "Revisor" } }),
+    t("b", { meta: { "bot.id": "b2", "bot.name": "Docs" } }),
+    t("c", { meta: { "schedule.id": "s1" } }),
+    t("d", {}),
+  ];
+  const ids = (f: Partial<TableFilters>) => filterTable(tasks, { ...EMPTY_FILTERS, ...f }, projects, now).map((x) => x.id);
+  expect(ids({ bot: ANY_BOT })).toEqual(["a", "b"]);
+  expect(ids({ bot: "b2" })).toEqual(["b"]);
+  expect(hasFilters({ ...EMPTY_FILTERS, bot: "b2" })).toBe(true);
+  expect(botOptions(tasks)).toEqual([{ id: "b2", name: "Docs" }, { id: "b1", name: "Revisor" }]);
+  expect(tableSearchFromFilters(tableFiltersFromSearch({ bot: "b1" }))).toEqual({ bot: "b1" });
 });
 
 test("CSV com as colunas visíveis, escape RFC 4180 e decimal do separador", () => {

@@ -1,0 +1,369 @@
+//! Pacote de configuração (`av_core::bundle`) com vínculos, bots e agendamentos (decisão 0034): referências
+//! portáteis entre duas máquinas e nada importado começando a agir sozinho.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use av_core::bundle::{self, Bundle};
+use av_core::docbot::{BotInput, BotKind, BotLinkInput, BotTriggerInput, LinkEdit, PublishWhen, TriggerAction, TriggerEvent};
+use av_core::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
+use av_core::{AgentKind, Autonomy, Avatar, Manager, PresetInput, Project, Store};
+use uuid::Uuid;
+
+fn manager() -> Manager {
+    let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = av_fake_cli::sh(&dir.join("claude"), "true");
+    Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap()
+}
+
+/// Uma pasta nova e canônica no temporário: as duas "máquinas" cadastram a mesma.
+fn folder() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("av-bundle-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    av_core::paths::canonicalize(&dir).unwrap()
+}
+
+fn project(mgr: &Manager, dir: &Path, name: &str) -> Project {
+    mgr.add_project(dir.to_str().unwrap(), Some(name.into())).unwrap()
+}
+
+fn preset_input(name: &str) -> PresetInput {
+    PresetInput {
+        name: name.into(),
+        description: String::new(),
+        agent: AgentKind::ClaudeCode,
+        model: None,
+        effort: None,
+        autonomy: Autonomy::Edit,
+        isolated: true,
+        instructions: String::new(),
+        delegates_to: Vec::new(),
+        max_cost_usd: None,
+        code_index: false,
+        ai_memory: false,
+        mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
+        connections: Vec::new(),
+        skills: Vec::new(),
+        avatar: None,
+    }
+}
+
+/// A máquina de origem: projetos `api` e `docs`, o preset Guardião, um vínculo, um bot com gatilho ligado e dois
+/// agendamentos ligados (do bot e de uma tarefa comum).
+struct Source {
+    mgr: Manager,
+    api: PathBuf,
+    docs: PathBuf,
+}
+
+fn source() -> Source {
+    let mgr = manager();
+    let (api, docs) = (folder(), folder());
+    let (a, d) = (project(&mgr, &api, "api"), project(&mgr, &docs, "docs"));
+    let revisor = mgr.create_preset(preset_input("Guardião")).unwrap();
+    let link = mgr
+        .save_link(None, BotLinkInput {
+            id: None,
+            name: "API para o portal".into(),
+            from_project: a.id,
+            to_project: d.id,
+            role: "portal".into(),
+            read: vec!["content/**/*.md".into()],
+            surface: vec!["src/**".into()],
+            edit: LinkEdit::Propose,
+            ceiling: Autonomy::Edit,
+            publish: PublishWhen::OnSourceMerge,
+            instructions: "Só o guia.".into(),
+        })
+        .unwrap();
+    let bot = mgr
+        .save_bot(None, BotInput {
+            name: "Revisor de PR".into(),
+            kind: Some(BotKind::General),
+            description: "Revisa cada PR.".into(),
+            avatar: Some(Avatar::Art { id: "coruja".into() }),
+            preset_id: Some(revisor.id),
+            instructions: "Revise o PR com cuidado.".into(),
+            home_project: Some(a.id),
+            triggers: vec![BotTriggerInput {
+                id: None,
+                event: TriggerEvent::PullOpened,
+                enabled: Some(true),
+                action: TriggerAction::Run,
+                prompt: "Revise {{pull.url}}".into(),
+            }],
+            link_ids: vec![link.id],
+            ..BotInput::default()
+        })
+        .unwrap();
+    let daily = Recurrence::Daily { time: "09:00".into(), weekdays: vec![1] };
+    mgr.save_schedule(None, ScheduleInput {
+        name: "Revisão de segunda".into(),
+        enabled: Some(true),
+        recurrence: daily.clone(),
+        target: ScheduleTarget::Bot { bot_id: bot.id, prompt: "Resuma a semana".into() },
+        catch_up: Some(true),
+        skip_if_running: None,
+    })
+    .unwrap();
+    mgr.save_schedule(None, ScheduleInput {
+        name: "Testes do portal".into(),
+        enabled: Some(true),
+        recurrence: daily,
+        target: ScheduleTarget::Task { project_id: d.id, preset_id: Some(revisor.id), prompt: "Rode os testes".into() },
+        catch_up: None,
+        skip_if_running: None,
+    })
+    .unwrap();
+    Source { mgr, api, docs }
+}
+
+/// O pacote pelo JSON, como o arquivo baixado.
+fn through_json(bundle: &Bundle) -> (String, Bundle) {
+    let json = serde_json::to_string(bundle).unwrap();
+    (json.clone(), serde_json::from_str(&json).unwrap())
+}
+
+#[test]
+fn bundle_leva_vinculos_bots_e_agendamentos_e_o_importado_chega_desligado() {
+    let Source { mgr: origin, api, docs } = source();
+    let (json, bundle) = through_json(&bundle::export(&origin).unwrap());
+    // Nada de id da máquina de origem no arquivo: projeto pela pasta, preset e bot pelo nome, vínculo pela chave.
+    for link in origin.links().unwrap() {
+        assert!(!json.contains(&link.link.id.to_string()), "id do vínculo vazou");
+        assert!(!json.contains(&link.link.from_project.to_string()), "id do projeto vazou");
+    }
+    for bot in origin.bots().unwrap() {
+        assert!(!json.contains(&bot.id.to_string()), "id do bot vazou");
+    }
+    assert_eq!(bundle.bots[0].links, vec!["API para o portal".to_owned()]);
+
+    // Outra máquina com os projetos nas mesmas pastas.
+    let target = manager();
+    let (a, d) = (project(&target, &api, "api"), project(&target, &docs, "docs"));
+    let report = bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.links_created, report.bots_created, report.schedules_created), (1, 1, 2), "{:?}", report.warnings);
+    let link = &target.links().unwrap()[0].link;
+    assert_eq!((link.from_project, link.to_project, link.name.as_str()), (a.id, d.id, "API para o portal"));
+    assert_eq!((link.publish, link.read.clone()), (PublishWhen::OnSourceMerge, vec!["content/**/*.md".to_owned()]));
+    let bot = &target.bots().unwrap()[0];
+    let revisor = target.presets().unwrap().into_iter().find(|p| p.name == "Guardião").unwrap();
+    assert_eq!((bot.preset_id, bot.home_project, bot.link_ids.clone()), (Some(revisor.id), Some(a.id), vec![link.id]));
+    assert_eq!((bot.kind, bot.avatar.clone()), (BotKind::General, Some(Avatar::Art { id: "coruja".into() })));
+    // O gatilho e os agendamentos chegam desligados, com aviso.
+    assert_eq!(bot.triggers.len(), 1);
+    assert!(!bot.triggers[0].enabled);
+    assert_eq!(bot.triggers[0].prompt, "Revise {{pull.url}}");
+    let schedules = target.schedules().unwrap();
+    assert!(schedules.iter().all(|s| !s.enabled && s.next_run.is_none()));
+    let weekly = schedules.iter().find(|s| s.name == "Revisão de segunda").unwrap();
+    assert_eq!(weekly.target, ScheduleTarget::Bot { bot_id: bot.id, prompt: "Resuma a semana".into() });
+    assert!(weekly.catch_up);
+    let tests = schedules.iter().find(|s| s.name == "Testes do portal").unwrap();
+    assert_eq!(tests.target, ScheduleTarget::Task {
+        project_id: d.id,
+        preset_id: Some(revisor.id),
+        prompt: "Rode os testes".into()
+    });
+    assert!(report.warnings.iter().any(|w| w.contains("gatilhos de PR chegaram desligados")), "{:?}", report.warnings);
+    assert_eq!(report.warnings.iter().filter(|w| w.contains("chegou desligado")).count(), 2);
+
+    // Aqui o usuário liga o gatilho e um agendamento; importar de novo atualiza, mantém os ids e o que ele ligou.
+    let trigger = bot.triggers[0].clone();
+    target
+        .save_bot(Some(bot.id), BotInput {
+            name: bot.name.clone(),
+            preset_id: bot.preset_id,
+            home_project: bot.home_project,
+            link_ids: bot.link_ids.clone(),
+            triggers: vec![BotTriggerInput {
+                id: Some(trigger.id),
+                event: trigger.event,
+                enabled: Some(true),
+                action: trigger.action,
+                prompt: trigger.prompt.clone(),
+            }],
+            ..BotInput::default()
+        })
+        .unwrap();
+    target
+        .save_schedule(Some(weekly.id), ScheduleInput {
+            name: weekly.name.clone(),
+            enabled: Some(true),
+            recurrence: weekly.recurrence.clone(),
+            target: weekly.target.clone(),
+            catch_up: None,
+            skip_if_running: None,
+        })
+        .unwrap();
+    // Com o gatilho ligado e sem pausa, o bot daqui está ativo: o arquivo não mexe nele.
+    let again = bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((again.links_updated, again.bots_updated, again.schedules_updated), (1, 0, 2), "{:?}", again.warnings);
+    assert_eq!((again.links_created, again.bots_created, again.schedules_created), (0, 0, 0));
+    assert!(
+        again.warnings.iter().any(|w| w == "o bot Revisor de PR está ativo aqui; desligue os gatilhos ou pause para importar por cima"),
+        "{:?}",
+        again.warnings
+    );
+    let active = &target.bots().unwrap()[0];
+    assert_eq!((active.description.as_str(), active.instructions.as_str()), ("", ""), "o bot ativo ficou como estava");
+
+    // Pausado, ele é atualizado: mantém o id, o vínculo, o gatilho (ligado) e o pausado daqui.
+    let paused = BotInput {
+        name: active.name.clone(),
+        preset_id: active.preset_id,
+        home_project: active.home_project,
+        link_ids: active.link_ids.clone(),
+        triggers: vec![BotTriggerInput {
+            id: Some(trigger.id),
+            event: trigger.event,
+            enabled: Some(true),
+            action: trigger.action,
+            prompt: trigger.prompt.clone(),
+        }],
+        paused: Some(true),
+        ..BotInput::default()
+    };
+    target.save_bot(Some(bot.id), paused).unwrap();
+    let again = bundle::import(&target, bundle).unwrap();
+    assert_eq!((again.links_updated, again.bots_updated, again.schedules_updated), (1, 1, 2), "{:?}", again.warnings);
+    assert!(!again.warnings.iter().any(|w| w.contains("desligad") || w.contains("ativo")), "{:?}", again.warnings);
+    let bots = target.bots().unwrap();
+    assert_eq!(bots.len(), 1);
+    assert_eq!((bots[0].id, bots[0].link_ids.clone(), bots[0].paused), (bot.id, vec![link.id], true));
+    assert_eq!(bots[0].triggers[0].id, trigger.id);
+    assert!(bots[0].triggers[0].enabled, "o gatilho ligado aqui continua ligado");
+    // A descrição e a missão voltaram às do arquivo.
+    assert_eq!((bots[0].description.as_str(), bots[0].instructions.as_str()), ("Revisa cada PR.", "Revise o PR com cuidado."));
+    assert_eq!(target.links().unwrap().len(), 1);
+    let schedules = target.schedules().unwrap();
+    assert_eq!(schedules.len(), 2);
+    assert!(schedules.iter().find(|s| s.id == weekly.id).unwrap().enabled);
+    assert!(!schedules.iter().find(|s| s.id == tests.id).unwrap().enabled);
+}
+
+/// Um vínculo `api → docs` daqui, mais restrito que o do arquivo.
+fn strict_link(mgr: &Manager, from: Uuid, to: Uuid, name: &str, edit: LinkEdit) -> av_core::docbot::BotLink {
+    mgr.save_link(None, BotLinkInput {
+        id: None,
+        name: name.into(),
+        from_project: from,
+        to_project: to,
+        role: String::new(),
+        read: Vec::new(),
+        surface: Vec::new(),
+        edit,
+        ceiling: Autonomy::ReadOnly,
+        publish: PublishWhen::OnSourceRelease,
+        instructions: String::new(),
+    })
+    .unwrap()
+}
+
+#[test]
+fn bundle_nao_amplia_vinculo_daqui_e_sem_nome_so_casa_se_for_igual() {
+    let Source { mgr: origin, api, docs } = source();
+    let mut bundle = bundle::export(&origin).unwrap();
+    // No arquivo: edição permitida, teto edit e publicação na hora.
+    bundle.links[0].edit = LinkEdit::Allowed;
+    bundle.links[0].publish = PublishWhen::Immediately;
+    let target = manager();
+    let (a, d) = (project(&target, &api, "api"), project(&target, &docs, "docs"));
+    let named = strict_link(&target, a.id, d.id, "API para o portal", LinkEdit::Off);
+    let unnamed = strict_link(&target, a.id, d.id, "", LinkEdit::Off);
+
+    // Com o mesmo nome, atualiza sem subir edição, teto nem publicação, e avisa.
+    let report = bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.links_updated, report.links_created), (1, 0), "{:?}", report.warnings);
+    let has = |text: &str| report.warnings.iter().any(|w| w.contains(text));
+    assert!(has("a edição ficou a daqui") && has("o teto de autonomia ficou o daqui") && has("a publicação ficou a daqui"));
+    let link = target.link(named.id).unwrap();
+    assert_eq!((link.edit, link.ceiling, link.publish), (LinkEdit::Off, Autonomy::ReadOnly, PublishWhen::OnSourceRelease));
+    assert_eq!(link.instructions, "Só o guia.", "o resto vem do arquivo");
+
+    // Descer pode: o daqui `allowed` vira o `propose` do arquivo, sem aviso de edição.
+    let mut lower = bundle.clone();
+    lower.links[0].edit = LinkEdit::Propose;
+    target
+        .save_link(Some(named.id), BotLinkInput {
+            id: None,
+            name: named.name.clone(),
+            from_project: a.id,
+            to_project: d.id,
+            role: String::new(),
+            read: Vec::new(),
+            surface: Vec::new(),
+            edit: LinkEdit::Allowed,
+            ceiling: Autonomy::Edit,
+            publish: PublishWhen::Immediately,
+            instructions: String::new(),
+        })
+        .unwrap();
+    let report = bundle::import(&target, lower).unwrap();
+    assert!(!report.warnings.iter().any(|w| w.contains("a edição ficou")), "{:?}", report.warnings);
+    assert_eq!(target.link(named.id).unwrap().edit, LinkEdit::Propose);
+
+    // Sem nome e diferente: não mexe no daqui (que pode estar em uso), cria outro.
+    let mut nameless = bundle;
+    nameless.links[0].name = String::new();
+    nameless.bots.clear();
+    nameless.schedules.clear();
+    let report = bundle::import(&target, nameless.clone()).unwrap();
+    assert_eq!((report.links_updated, report.links_created), (0, 1), "{:?}", report.warnings);
+    assert_eq!(target.link(unnamed.id).unwrap(), unnamed);
+    // Sem nome e igual em tudo: é o mesmo vínculo.
+    let report = bundle::import(&target, nameless).unwrap();
+    assert_eq!((report.links_updated, report.links_created), (1, 0), "{:?}", report.warnings);
+    assert_eq!(target.links().unwrap().len(), 3);
+}
+
+#[test]
+fn bundle_sem_o_projeto_ou_o_preset_daqui_avisa_e_importa_o_resto() {
+    let Source { mgr: origin, api, docs: _ } = source();
+    let mut bundle = bundle::export(&origin).unwrap();
+    // O preset Guardião não vem no arquivo e não existe aqui; o projeto docs também não.
+    bundle.presets.retain(|p| p.input.name != "Guardião");
+    let target = manager();
+    let a = project(&target, &api, "api");
+    let report = bundle::import(&target, bundle).unwrap();
+    assert_eq!((report.links_created, report.bots_created, report.schedules_created), (0, 1, 1), "{:?}", report.warnings);
+    let has = |text: &str| report.warnings.iter().any(|w| w.contains(text));
+    assert!(has("vínculo API para o portal: o projeto"), "{:?}", report.warnings);
+    assert!(has("bot Revisor de PR: o vínculo API para o portal não foi importado"), "{:?}", report.warnings);
+    assert!(has("bot Revisor de PR: preset Guardião desconhecido"), "{:?}", report.warnings);
+    assert!(has("agendamento Testes do portal: o projeto"), "{:?}", report.warnings);
+    let bot = &target.bots().unwrap()[0];
+    assert_eq!((bot.preset_id, bot.home_project, bot.link_ids.len()), (None, Some(a.id), 0));
+    assert!(target.links().unwrap().is_empty());
+    let schedules = target.schedules().unwrap();
+    assert_eq!(schedules.len(), 1);
+    assert_eq!(schedules[0].target, ScheduleTarget::Bot { bot_id: bot.id, prompt: "Resuma a semana".into() });
+    assert!(!schedules[0].enabled);
+}
+
+#[test]
+fn bundle_com_imagem_enviada_que_nao_existe_aqui_fica_sem_avatar() {
+    let Source { mgr: origin, api, docs } = source();
+    let mut bundle = bundle::export(&origin).unwrap();
+    bundle.bots[0].avatar = Some(Avatar::Image { id: Uuid::new_v4() });
+    let target = manager();
+    project(&target, &api, "api");
+    project(&target, &docs, "docs");
+    bundle::import(&target, bundle).unwrap();
+    assert_eq!(target.bots().unwrap()[0].avatar, None);
+}
+
+#[test]
+fn bundle_antigo_sem_bots_vinculos_e_agendamentos_continua_importando() {
+    let old: Bundle = serde_json::from_str(r#"{"version":1,"presets":[],"templates":[]}"#).unwrap();
+    assert!(old.links.is_empty() && old.bots.is_empty() && old.schedules.is_empty());
+    let target = manager();
+    let report = bundle::import(&target, old).unwrap();
+    assert_eq!((report.links_created, report.bots_created, report.schedules_created), (0, 0, 0));
+    assert!(target.bots().unwrap().is_empty());
+    // E o pacote sem nada disso não leva as chaves novas.
+    let json = serde_json::to_string(&Bundle::empty()).unwrap();
+    assert!(!json.contains("\"bots\"") && !json.contains("\"links\"") && !json.contains("\"schedules\""));
+}

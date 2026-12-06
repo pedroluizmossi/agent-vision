@@ -23,6 +23,9 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |
 | [Mural ao vivo](ao-vivo.md) | `#/live`: tarefas, sessões, ajudantes e serviços rodando |
 | [Diário](diario.md) | falas gravadas, resumo de tarefa e sessão, panorama do projeto, modelo de resumo |
+| [Bots](bots.md) | `#/bots`: criar um bot (modelo, identidade, missão, vínculos, gatilhos), pedir ao bot, execuções, vínculos |
+| [Agendamentos](agendamentos.md) | `#/schedules`: rodar um bot ou uma tarefa numa hora marcada, de uma vez ou sempre |
+| [Bot de documentação](bot-de-documentacao.md) | a ação **Revisão de documentação**: parecer de um PR sobre a documentação, pendências, preparar e publicar |
 | [Visão do projeto](projeto.md) | `#/projects/<id>`: saúde, commits, padrões, instruções, teto, pausa |
 | [Sessões locais](sessoes.md) | as conversas das CLIs fora do app: ler, buscar, continuar, exportar |
 | [Uso](uso.md) | `#/usage`: custo, tokens, gráficos, CSV e a regra de custo |

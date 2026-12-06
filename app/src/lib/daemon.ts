@@ -44,7 +44,8 @@ import { itemRefs, type ItemSource } from "@/lib/work-items";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { JOURNAL_KEY } from "@/lib/journal";
-import { upsertJob, useJobTransitions } from "@/lib/jobs";
+import { trackStartedJob, upsertJob, useJobTransitions } from "@/lib/jobs";
+import { BOTS_KEY } from "@/lib/docbot";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
@@ -56,6 +57,9 @@ import { CONVERSATION_META, isProjectConversation } from "@/lib/project-conversa
 import { isUserChat, USER_CHATS } from "@/lib/chats";
 import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
 import type { CacheTtl } from "@/api";
+import type { BotInput, BotLinkInput, BotRunInput, Recurrence, RequestDetail, ScheduleInput } from "@/api";
+import { LINKS_KEY } from "@/lib/bots";
+import { SCHEDULES_KEY } from "@/lib/schedules";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -119,6 +123,19 @@ export const keys = {
   conversations: (projectId: string) => ["project-conversations", projectId] as const,
   /** Chats do usuário abertos na pasta de um projeto (`lib/chats.ts`). */
   projectChats: (projectId: string) => ["project-chats", projectId] as const,
+  /** Bot de documentação: tudo debaixo de `BOTS_KEY`, para uma mutação reler o bot inteiro. */
+  bots: BOTS_KEY,
+  bot: (id: string) => [...BOTS_KEY, id] as const,
+  botRequests: (id: string) => [...BOTS_KEY, id, "requests"] as const,
+  botPending: (id: string) => [...BOTS_KEY, id, "pending"] as const,
+  botEvents: (id: string, request: string | null) => [...BOTS_KEY, id, "events", request] as const,
+  botRequest: (id: string) => [...BOTS_KEY, "request", id] as const,
+  botSummaries: [...BOTS_KEY, "summary"] as const,
+  botRuns: (id: string) => [...BOTS_KEY, id, "runs"] as const,
+  links: LINKS_KEY,
+  schedules: SCHEDULES_KEY,
+  scheduleRuns: (id: string, limit: number | null = null) => [...SCHEDULES_KEY, id, "runs", limit] as const,
+  schedulePreview: (recurrence: Recurrence) => [...SCHEDULES_KEY, "preview", JSON.stringify(recurrence)] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -1444,5 +1461,261 @@ export function useSetLabelRules() {
   return useMutation({
     mutationFn: (rules: LabelRule[]) => api.setLabelRules(rules),
     onSuccess: (rules) => qc.setQueryData(["label-rules"], rules),
+  });
+}
+
+// Bot de documentação (ADR 0033). O daemon não avisa as mudanças do bot pelo barramento: as mutações releem
+// as chaves do bot, o fim do job `docbot_analysis` também (`lib/jobs.ts`), o pedido com análise rodando é
+// relido de pouco em pouco (para cobrir o job que terminou com esta tela fechada) e as telas do bot, enquanto
+// abertas, releem a cada `BOT_POLL_MS` o que a vigia do daemon muda sozinha (merge, release, edição pronta).
+const ANALYSIS_POLL_MS = 3_000;
+export const BOT_POLL_MS = 30_000;
+const EVENTS_LIMIT = 100;
+
+export function useBots(enabled = true) {
+  return useQuery({ queryKey: keys.bots, queryFn: () => api.bots(), enabled, retry: false });
+}
+
+export function useBot(id: string) {
+  return useQuery({ queryKey: keys.bot(id), queryFn: () => api.bot(id), retry: false });
+}
+
+export function useBotRequests(botId: string, enabled = true) {
+  return useQuery({ queryKey: keys.botRequests(botId), queryFn: () => api.botRequests(botId), enabled, retry: false, refetchInterval: BOT_POLL_MS });
+}
+
+export function useBotRequest(id: string | null) {
+  return useQuery({
+    queryKey: keys.botRequest(id ?? ""),
+    queryFn: () => api.botRequest(id ?? ""),
+    enabled: id !== null,
+    retry: false,
+    placeholderData: (previous) => (previous?.request.id === id ? previous : undefined),
+    refetchInterval: (query) => (query.state.data?.analyses.some((a) => a.status === "running") ? ANALYSIS_POLL_MS : BOT_POLL_MS),
+  });
+}
+
+export function useBotPending(botId: string, enabled = true) {
+  return useQuery({ queryKey: keys.botPending(botId), queryFn: () => api.botPending(botId), enabled, retry: false, refetchInterval: BOT_POLL_MS });
+}
+
+export function useBotEvents(botId: string, request: string | null, enabled = true) {
+  return useQuery({
+    queryKey: keys.botEvents(botId, request),
+    queryFn: () => api.botEvents(botId, { request: request ?? undefined, limit: EVENTS_LIMIT }),
+    enabled,
+    retry: false,
+    refetchInterval: BOT_POLL_MS,
+  });
+}
+
+/** Cria (sem `id`) ou muda um bot. */
+export function useSaveBot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: BotInput }) => (id ? api.updateBot(id, input) : api.createBot(input)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.bots }),
+  });
+}
+
+export function useDeleteBot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteBot(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.bots }),
+  });
+}
+
+/** Abre o pedido de um PR e começa a análise; o job entra no cache dos jobs (Atividade). */
+export function useAnalyzeDocPull() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ botId, url, force }: { botId: string; url: string; force?: boolean }) => api.analyzeDocPull(botId, { url, force }),
+    onSuccess: ({ job }) => {
+      if (job) trackStartedJob(qc, job);
+      void qc.invalidateQueries({ queryKey: keys.bots });
+    },
+  });
+}
+
+export function useAnalyzeBotRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, force }: { id: string; force?: boolean }) => api.analyzeBotRequest(id, force),
+    onSuccess: ({ job }) => {
+      if (job) trackStartedJob(qc, job);
+      void qc.invalidateQueries({ queryKey: keys.bots });
+    },
+  });
+}
+
+/** Relê o PR, os PRs publicados e as tarefas de edição agora, sem esperar a vigia do daemon. */
+export function useRefreshBotRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.refreshBotRequest(id),
+    onSuccess: (detail: RequestDetail) => {
+      qc.setQueryData(keys.botRequest(detail.request.id), detail);
+      void qc.invalidateQueries({ queryKey: keys.bots });
+    },
+  });
+}
+
+export function useMarkBotRequestReleased() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.markBotRequestReleased(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.bots }),
+  });
+}
+
+export type GapAction =
+  | { kind: "prepare"; id: string }
+  | { kind: "ignore"; id: string; reason: string }
+  | { kind: "feedback"; id: string; useful: boolean }
+  | { kind: "publish"; id: string; confirm?: boolean };
+
+/**
+ * As ações sobre uma lacuna; todas releem o bot (pedido, pendências e histórico), também quando falham: publicar
+ * recusado porque a edição mudou já grava a lista nova de arquivos.
+ */
+export function useGapAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (action: GapAction) => {
+      switch (action.kind) {
+        case "prepare":
+          return api.prepareGap(action.id);
+        case "ignore":
+          return api.ignoreGap(action.id, action.reason);
+        case "feedback":
+          return api.gapFeedback(action.id, action.useful);
+        case "publish":
+          return api.publishGap(action.id, action.confirm ?? false);
+      }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.bots }),
+  });
+}
+
+// Bots genéricos, vínculos e agendamentos (ADR 0034). Também sem aviso pelo barramento: as telas releem a cada
+// `BOT_POLL_MS`, e as execuções de um bot ou agendamento, de pouco em pouco enquanto alguma roda.
+const RUNS_LIVE_MS = 5_000;
+
+// Só `running` muda sozinho a qualquer momento; `queued`, `waiting` e `blocked` esperam o usuário ou a hora marcada.
+const runsInterval = (tasks: Task[] | undefined) => (tasks?.some((task) => task.status === "running") ? RUNS_LIVE_MS : BOT_POLL_MS);
+
+/** O resumo dos bots, com as execuções recentes de cada um; relê de pouco em pouco enquanto algum tem execução em andamento. */
+export function useBotSummaries(enabled = true) {
+  return useQuery({
+    queryKey: keys.botSummaries,
+    queryFn: () => api.botSummaries(),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.some((summary) => summary.running > 0) ? RUNS_LIVE_MS : BOT_POLL_MS),
+  });
+}
+
+export function useBotRuns(botId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.botRuns(botId),
+    queryFn: () => api.botRuns(botId),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => runsInterval(query.state.data),
+  });
+}
+
+/** Pede ao bot; a tarefa aberta entra no cache das tarefas pelo barramento, como qualquer outra. */
+export function useRunBot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ botId, input }: { botId: string; input: BotRunInput }) => api.runBot(botId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.bots }),
+  });
+}
+
+export function useLinks(enabled = true) {
+  return useQuery({ queryKey: keys.links, queryFn: () => api.links(), enabled, retry: false, refetchInterval: BOT_POLL_MS });
+}
+
+/** Cria (sem `id`) ou muda um vínculo; a mudança vale para todos os bots que o usam. */
+export function useSaveLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: BotLinkInput }) => (id ? api.updateLink(id, input) : api.createLink(input)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.links });
+      void qc.invalidateQueries({ queryKey: keys.bots });
+    },
+  });
+}
+
+export function useDeleteLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteLink(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.links }),
+  });
+}
+
+export function useSchedules(enabled = true) {
+  return useQuery({ queryKey: keys.schedules, queryFn: () => api.schedules(), enabled, retry: false, refetchInterval: BOT_POLL_MS });
+}
+
+/** As execuções de um agendamento, das mais novas; `limit` corta no daemon. */
+export function useScheduleRuns(id: string, enabled = true, limit?: number) {
+  return useQuery({
+    queryKey: keys.scheduleRuns(id, limit ?? null),
+    queryFn: () => api.scheduleRuns(id, limit),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => runsInterval(query.state.data),
+  });
+}
+
+/** As próximas datas da recorrência em edição; `null` (recorrência incompleta) não consulta. */
+export function useSchedulePreview(recurrence: Recurrence | null) {
+  return useQuery({
+    queryKey: keys.schedulePreview(recurrence ?? { every: "interval", minutes: 0 }),
+    queryFn: () => api.schedulePreview(recurrence!),
+    enabled: recurrence !== null,
+    retry: false,
+    placeholderData: (previous) => previous,
+    staleTime: 60_000,
+  });
+}
+
+const invalidateSchedules = (qc: ReturnType<typeof useQueryClient>) => {
+  void qc.invalidateQueries({ queryKey: keys.schedules });
+  // O próximo agendamento aparece no resumo dos bots.
+  void qc.invalidateQueries({ queryKey: keys.botSummaries });
+};
+
+export function useSaveSchedule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: ScheduleInput }) =>
+      id ? api.updateSchedule(id, input) : api.createSchedule(input),
+    onSuccess: () => invalidateSchedules(qc),
+  });
+}
+
+export function useDeleteSchedule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteSchedule(id),
+    onSuccess: () => invalidateSchedules(qc),
+  });
+}
+
+export function useRunScheduleNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.runScheduleNow(id),
+    onSettled: () => {
+      invalidateSchedules(qc);
+      void qc.invalidateQueries({ queryKey: keys.bots });
+    },
   });
 }

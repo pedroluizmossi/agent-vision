@@ -62,6 +62,9 @@ impl Manager {
             }
         }
         let skills = crate::skills::validate_names(&input.skills, "skills do preset").map_err(ManagerError::Invalid)?;
+        if let Some(avatar) = &input.avatar {
+            avatar.validate().map_err(ManagerError::Invalid)?;
+        }
         let now = Utc::now();
         let preset = Preset {
             id: id.unwrap_or_else(Uuid::new_v4),
@@ -83,6 +86,7 @@ impl Manager {
             skills,
             // Editar um preset padrão não tira a marca: uma versão nova do app continua achando ele.
             builtin: existing.and_then(|p| p.builtin.clone()),
+            avatar: input.avatar,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -120,6 +124,32 @@ impl Manager {
         Ok(preset)
     }
 
+    /// Uma vez por banco: os presets padrão criados antes dos avatares ganham a arte deles. Não sobe
+    /// [`crate::presets::VERSION`], que reaplicaria as definições (instruções, descrição) por cima do que o
+    /// usuário mudou; e um avatar já escolhido fica.
+    fn give_builtin_presets_art(&self) -> Result<()> {
+        const DONE_KEY: &str = "builtin_preset_avatars";
+        let store = &self.inner.store;
+        if store.setting(DONE_KEY)?.as_deref() == Some("1") {
+            return Ok(());
+        }
+        let mut changed = false;
+        for mut preset in self.presets()? {
+            let Some(key) = preset.builtin.clone() else { continue };
+            if preset.avatar.is_some() {
+                continue;
+            }
+            preset.avatar = crate::presets::builtin_avatar(&key);
+            store.save_preset(&preset)?;
+            changed = true;
+        }
+        store.set_setting(DONE_KEY, "1")?;
+        if changed {
+            self.publish(BusMessage::PresetsChanged);
+        }
+        Ok(())
+    }
+
     /// Cria ou atualiza os presets padrão ([`crate::presets`], regras no `//!` de lá). Roda na subida:
     /// cria tudo num banco novo (`fresh`) e atualiza os existentes quando [`crate::presets::VERSION`] sobe.
     /// Um banco de antes da marca `builtin` tem os presets adotados pelo nome com que eram criados.
@@ -128,7 +158,7 @@ impl Manager {
         let store = &self.inner.store;
         let stored = store.setting(VERSION_KEY)?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         if !fresh && stored >= crate::presets::VERSION {
-            return Ok(());
+            return self.give_builtin_presets_art();
         }
         let mut all = self.presets()?;
         let installed = |agent: AgentKind| self.resolve_binary(agent).is_some();
@@ -180,6 +210,7 @@ impl Manager {
                         connections: Vec::new(),
                         skills: Vec::new(),
                         builtin: Some(key.to_owned()),
+                        avatar: input.avatar,
                         created_at: now,
                         updated_at: now,
                     }
@@ -200,7 +231,8 @@ impl Manager {
             tracing::info!("{changed} preset(s) padrão criados ou atualizados (versão {})", crate::presets::VERSION);
             self.publish(BusMessage::PresetsChanged);
         }
-        Ok(())
+        // Depois da adoção pelo nome: um preset de um banco de antes da marca `builtin` também ganha a arte.
+        self.give_builtin_presets_art()
     }
 
     /// Apaga o preset e o tira da lista de quem podia delegar para ele. As tarefas já criadas
@@ -215,6 +247,8 @@ impl Manager {
                 self.inner.store.save_preset(&other)?;
             }
         }
+        self.drop_from_bots(Some(id), None);
+        self.drop_from_schedules(super::schedules::DeletedTarget::Preset(id));
         self.publish(BusMessage::PresetsChanged);
         Ok(())
     }
@@ -241,6 +275,7 @@ impl Manager {
             plugin_tools: original.plugin_tools.clone(),
             connections: original.connections.clone(),
             skills: original.skills.clone(),
+            avatar: original.avatar.clone(),
         })
     }
 

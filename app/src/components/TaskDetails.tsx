@@ -7,6 +7,7 @@ import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useModelName } from "@/lib/daemon";
 import { cost } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
+import { BotOriginMeta } from "./bots/BotOrigin";
 import { ChatBackground } from "./ChatBackground";
 import { ConversationDetails } from "./ConversationDetails";
 import { Meta } from "./DetailMeta";
@@ -40,6 +41,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   return (
     <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id}
       environment={<>
+        <BotOriginMeta task={task} />
         {task.account && <Meta label={t("chat.account")} value={task.account} wide />}
         <Meta
           label={t("task.model")}

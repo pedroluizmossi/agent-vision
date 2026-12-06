@@ -109,6 +109,10 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
         "work_watch_secs": s.work_watch.status().interval_secs,
+        // Vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
+        "docbot_watch_secs": s.system.docbot_watch_secs,
+        // Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
+        "schedules_enabled": s.system.schedules,
         "live_narration": s.narrator.system_settings(&s.manager).await,
         "journal": s.summarizer.system_settings(&s.manager).await,
         "benchmarks": s.benchmarks.system_info(&s.manager).await,

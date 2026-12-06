@@ -30,6 +30,7 @@ import { ProjectCodeIndex } from "./ProjectCodeIndex";
 import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
+import { ProjectBots } from "./bots/ProjectBots";
 
 /**
  * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos
@@ -143,6 +144,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <ProjectOverview project={project} />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <ProjectBots project={project} />
         <TaskList title={t("projectView.activeTasks")} empty={t("projectView.noActive")} tasks={active} now={now} />
         <TaskList title={t("projectView.recentTasks")} empty={t("projectView.noRecent")} tasks={recent} now={now} />
         <section aria-labelledby="pv-sessions" className="flex flex-col gap-2">

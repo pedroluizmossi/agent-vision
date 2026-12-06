@@ -1,0 +1,691 @@
+import { useState } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowLeftIcon, ArrowRightIcon, CalendarClockIcon, CheckIcon, MessageSquarePlusIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Textarea } from "@ui-sdk/react/textarea";
+import type { Bot, BotInput, BotLink, BotTrigger, Schedule, ScheduleInput } from "@/api";
+import { AvatarPicker } from "@/components/AvatarPicker";
+import { EntityAvatar } from "@/components/EntityAvatar";
+import { TemplatePicker } from "@/components/bots/BotsScreen";
+import { PRIMARY } from "@/components/bots/BotsArea";
+import { LinkDialog } from "@/components/bots/LinkDialog";
+import { LinkEnds } from "@/components/bots/LinksScreen";
+import { ScheduleDialog } from "@/components/bots/ScheduleDialog";
+import {
+  MAX_BOT_DESCRIPTION,
+  MAX_TRIGGERS,
+  TRIGGER_EVENTS,
+  botInputOf,
+  isPullEvent,
+  botSentences,
+  linkSentences,
+  linkTitle,
+  missingRefs,
+  newTrigger,
+  scheduleLine,
+  templateDraft,
+  triggerActions,
+  triggerPlaceholder,
+  triggerVariables,
+  withoutMissing,
+  type BotTemplateId,
+  type ScheduleDraft,
+} from "@/lib/bots";
+import { cx } from "@/lib/cx";
+import { api } from "@/api";
+import { keys, useBots, useLinks, usePresets, useProjects, useSaveBot, useSchedules } from "@/lib/daemon";
+import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/docbot";
+import { emptySchedule, scheduleProblems, targetsBot } from "@/lib/schedules";
+import { useQueryClient } from "@tanstack/react-query";
+
+const NONE = "none";
+
+type Step = "template" | "identity" | "agent" | "links" | "triggers" | "review";
+const NEW_STEPS: readonly Step[] = ["template", "identity", "agent", "links", "triggers", "review"];
+const EDIT_STEPS: readonly Step[] = ["identity", "agent", "links", "triggers", "review"];
+
+/**
+ * Novo bot ou editar, em passos: modelo, identidade, agent e missão, vínculos, gatilhos e a revisão em frases. Os
+ * agendamentos de um bot novo ficam em rascunho e são criados depois que o bot é salvo; os de um bot que já existe
+ * são gravados na hora, pelo editor de agendamento.
+ */
+export function BotWizard({ open, bot, template, onClose }: {
+  open: boolean;
+  /** O bot em edição; sem ele, é um bot novo. */
+  bot: Bot | null;
+  /** O modelo já escolhido (do estado vazio da lista): o assistente começa na identidade. */
+  template?: BotTemplateId;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const save = useSaveBot();
+  const bots = useBots(open);
+  const links = useLinks(open);
+  const projects = useProjects();
+  const presets = usePresets();
+  const schedules = useSchedules(open);
+  const steps = bot ? EDIT_STEPS : NEW_STEPS;
+  const [chosen, setChosen] = useState<BotTemplateId | undefined>(template);
+  const [draft, setDraft] = useState<BotInput>(() => (bot ? botInputOf(bot) : templateDraft(t, template ?? "blank").input));
+  const [drafts, setDrafts] = useState<ScheduleDraft[]>(() => (bot ? [] : templateDraft(t, template ?? "blank").schedules));
+  const [step, setStep] = useState<Step>(bot ? "identity" : template ? "identity" : "template");
+  const [visited, setVisited] = useState<Set<Step>>(() => new Set(bot ? EDIT_STEPS : template ? ["template", "identity"] : ["template"]));
+  const [tried, setTried] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // O bot novo já gravado numa tentativa em que um agendamento falhou: a próxima tentativa muda este, não cria outro.
+  const [savedBot, setSavedBot] = useState<Bot | null>(null);
+  // Do salvar do bot até o último agendamento criado (o `isPending` do bot acaba antes).
+  const [busy, setBusy] = useState(false);
+  const [switching, setSwitching] = useState<BotTemplateId | null>(null);
+
+  const current = savedBot ?? bot;
+  const known = { presets: presets.data, projects: projects.data };
+  const others = (bots.data ?? []).filter((b) => b.id !== current?.id).map((b) => b.name);
+  const nameProblem = botNameProblem(draft.name, others);
+  const descriptionProblem = [...(draft.description ?? "").trim()].length > MAX_BOT_DESCRIPTION;
+  const identityProblem = !!nameProblem || descriptionProblem;
+  const set = (patch: Partial<BotInput>) => setDraft((d) => ({ ...d, ...patch }));
+  const index = steps.indexOf(step);
+  const go = (next: Step) => {
+    setStep(next);
+    setVisited((v) => new Set(v).add(next));
+  };
+
+  const applyTemplate = (id: BotTemplateId) => {
+    const fresh = templateDraft(t, id);
+    const before = chosen ? templateDraft(t, chosen).input : null;
+    // O que o usuário escreveu (diferente do texto do modelo anterior) fica; o resto vem do modelo novo.
+    const kept = (field: "name" | "description" | "instructions", value: string | undefined) =>
+      before && (value ?? "") !== (before[field] ?? "") ? value ?? "" : fresh.input[field] ?? "";
+    setChosen(id);
+    setDraft((d) => ({
+      ...fresh.input,
+      name: kept("name", d.name),
+      description: kept("description", d.description),
+      instructions: kept("instructions", d.instructions),
+      avatar: d.avatar,
+      link_ids: d.link_ids,
+    }));
+    setDrafts(fresh.schedules);
+    go("identity");
+  };
+
+  const pickTemplate = (id: BotTemplateId) => {
+    if (id === chosen) {
+      go("identity");
+      return;
+    }
+    // Gatilhos ou agendamentos montados à mão se perderiam na troca: pergunta antes.
+    if (chosen && customized(t, chosen, draft, drafts)) setSwitching(id);
+    else applyTemplate(id);
+  };
+
+  const next = () => {
+    setTried(true);
+    if (step === "identity" && identityProblem) return;
+    setTried(false);
+    const following = steps[index + 1];
+    if (following) go(following);
+  };
+
+  const allLinks = (links.data ?? []).map((s) => s.link);
+  const chosenLinks = allLinks.filter((l) => draft.link_ids.includes(l.id));
+  const savedSchedules = current ? (schedules.data ?? []).filter((s) => targetsBot(s, current.id)) : [];
+
+  const finish = async () => {
+    if (busy) return;
+    setTried(true);
+    setError(null);
+    if (identityProblem) {
+      go("identity");
+      return;
+    }
+    // Os rascunhos são conferidos antes de gravar o bot, para uma data que passou não deixar o bot pela metade.
+    const now = Date.now();
+    const broken = drafts.find((d) => scheduleProblems(d, now).some((p) => p.kind !== "bot"));
+    if (broken) {
+      go("triggers");
+      setError(t("bots.wizard.draftProblem", { name: broken.name }));
+      return;
+    }
+    const input: BotInput = withoutMissing({
+      ...draft,
+      name: draft.name.trim(),
+      description: draft.description?.trim() ?? "",
+      instructions: draft.instructions?.trim() ?? "",
+    }, known);
+    setBusy(true);
+    try {
+      const saved = await save.mutateAsync({ id: current?.id ?? null, input });
+      if (!bot) setSavedBot(saved);
+      for (const { key, ...schedule } of drafts) {
+        await api.createSchedule({ ...schedule, target: { kind: "bot", bot_id: saved.id, prompt: schedule.target.prompt } });
+        // Já criado: uma nova tentativa só manda o que faltou.
+        setDrafts((list) => list.filter((d) => d.key !== key));
+      }
+      if (drafts.length > 0) {
+        await qc.invalidateQueries({ queryKey: keys.schedules });
+        void qc.invalidateQueries({ queryKey: keys.botSummaries });
+      }
+      onClose();
+      if (!bot) void navigate({ to: "/bots/$botId", params: { botId: saved.id } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("docbot.bot.saveError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogBackdrop />
+      <DialogContent className="modal-lg h-[min(48rem,calc(100dvh-2rem))] gap-4">
+        <div className="flex items-start gap-3">
+          <EntityAvatar avatar={draft.avatar} name={draft.name || "?"} size="lg" />
+          <div className="min-w-0 space-y-1">
+            <DialogTitle className="text-lg font-semibold">{bot ? t("bots.wizard.editTitle", { name: bot.name }) : t("bots.wizard.newTitle")}</DialogTitle>
+            <DialogDescription className="text-muted-fg text-sm">{t(`bots.wizard.step.${step}.hint`)}</DialogDescription>
+          </div>
+        </div>
+
+        <nav aria-label={t("bots.wizard.steps")}>
+          <ol className="flex flex-wrap gap-1">
+            {steps.map((s, i) => (
+              <li key={s}>
+                <Button
+                  aria-current={s === step ? "step" : undefined}
+                  disabled={!visited.has(s) || (s !== "template" && s !== "identity" && identityProblem && s !== step)}
+                  onClick={() => go(s)}
+                  className={cx(
+                    "border-transparent bg-transparent text-xs shadow-none",
+                    s === step ? "bg-muted text-fg font-semibold" : "text-muted-fg",
+                  )}
+                >
+                  <span className="tabular-nums">{i + 1}.</span> {t(`bots.wizard.step.${s}.title`)}
+                </Button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {step === "template" && <TemplatePicker selected={chosen} onPick={pickTemplate} />}
+          {step === "identity" && (
+            <IdentityStep draft={draft} problem={tried ? nameProblem : null} descriptionProblem={descriptionProblem} onChange={set} />
+          )}
+          {step === "agent" && <AgentStep draft={draft} onChange={set} />}
+          {step === "links" && (
+            <LinksStep
+              selected={draft.link_ids}
+              onChange={(link_ids) => set({ link_ids })}
+              loading={links.isPending}
+              summaries={links.data ?? []}
+              editingBot={current?.id}
+            />
+          )}
+          {step === "triggers" && (
+            <TriggersStep
+              bot={current}
+              draft={draft}
+              hasLinks={chosenLinks.length > 0}
+              drafts={drafts}
+              saved={savedSchedules}
+              onChange={set}
+              onDrafts={setDrafts}
+            />
+          )}
+          {step === "review" && (
+            <ReviewStep
+              draft={draft}
+              onChange={set}
+              sentences={botSentences(t, draft, {
+                projects: projects.data,
+                presets: presets.data,
+                links: chosenLinks,
+                schedules: [...savedSchedules, ...drafts],
+              })}
+            />
+          )}
+        </div>
+
+        {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
+        <div className="flex flex-wrap justify-between gap-2">
+          <Button disabled={index <= 0} onClick={() => go(steps[index - 1]!)}>
+            <ArrowLeftIcon aria-hidden className="size-4" /> <span>{t("bots.wizard.back")}</span>
+          </Button>
+          <span className="flex gap-2">
+            <DialogClose>{t("docbot.cancel")}</DialogClose>
+            {bot && step !== "review" && (
+              <Button onClick={() => void finish()} disabled={busy}>{t("bots.wizard.saveNow")}</Button>
+            )}
+            {step === "review" ? (
+              <Button onClick={() => void finish()} disabled={busy} className={PRIMARY}>
+                <CheckIcon aria-hidden className="size-4" /> <span>{bot ? t("bots.wizard.save") : t("bots.wizard.create")}</span>
+              </Button>
+            ) : step !== "template" && (
+              <Button onClick={next} className={PRIMARY}>
+                <span>{t("bots.wizard.next")}</span> <ArrowRightIcon aria-hidden className="size-4" />
+              </Button>
+            )}
+          </span>
+        </div>
+      </DialogContent>
+
+      <AlertDialog open={switching !== null} onOpenChange={(o) => !o && setSwitching(null)}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle className="text-lg font-semibold">{t("bots.wizard.switchTitle")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.wizard.switchHint")}</AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
+            <Button className={PRIMARY} onClick={() => {
+              if (switching) applyTemplate(switching);
+              setSwitching(null);
+            }}>
+              {t("bots.wizard.switchConfirm")}
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Dialog>
+  );
+}
+
+/** Os gatilhos ou os agendamentos do rascunho não são mais os do modelo escolhido. */
+function customized(t: TFunction, template: BotTemplateId, draft: BotInput, drafts: ScheduleDraft[]): boolean {
+  const fresh = templateDraft(t, template);
+  const triggers = (list: BotInput["triggers"]) =>
+    JSON.stringify((list ?? []).map(({ event, action, prompt, enabled }) => [event, action, prompt, enabled !== false]));
+  const schedules = (list: ScheduleDraft[]) => JSON.stringify(list.map(({ name, recurrence, target }) => [name, recurrence, target.prompt]));
+  return triggers(draft.triggers) !== triggers(fresh.input.triggers) || schedules(drafts) !== schedules(fresh.schedules);
+}
+
+function IdentityStep({ draft, problem, descriptionProblem, onChange }: {
+  draft: BotInput;
+  problem: "name" | "nameTaken" | null;
+  descriptionProblem: boolean;
+  onChange: (patch: Partial<BotInput>) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-4">
+      <Field invalid={problem ? true : undefined}>
+        <FieldLabel>{t("bots.field.name")}</FieldLabel>
+        <Input value={draft.name} onChange={(e) => onChange({ name: e.currentTarget.value })} placeholder={t("bots.field.namePlaceholder")} autoComplete="off" />
+        <FieldDescription className={problem ? "text-failed" : undefined}>
+          {problem ? t(`docbot.problem.${problem}`, { max: MAX_BOT_NAME }) : t("bots.field.nameHint")}
+        </FieldDescription>
+      </Field>
+      <Field invalid={descriptionProblem ? true : undefined}>
+        <FieldLabel>{t("bots.field.description")}</FieldLabel>
+        <Textarea rows={2} value={draft.description ?? ""} maxLength={MAX_BOT_DESCRIPTION}
+          onChange={(e) => onChange({ description: e.currentTarget.value })} placeholder={t("bots.field.descriptionPlaceholder")} />
+        <FieldDescription className={descriptionProblem ? "text-failed" : undefined}>
+          {descriptionProblem ? t("bots.problem.description", { max: MAX_BOT_DESCRIPTION }) : t("bots.field.descriptionHint")}
+        </FieldDescription>
+      </Field>
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium">{t("bots.field.avatar")}</span>
+        <AvatarPicker value={draft.avatar ?? null} name={draft.name} onChange={(avatar) => onChange({ avatar: avatar ?? undefined })} />
+      </div>
+    </div>
+  );
+}
+
+function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Partial<BotInput>) => void }) {
+  const { t } = useTranslation();
+  const presets = usePresets();
+  const projects = useProjects();
+  const presetList = presets.data ?? [];
+  const presetItems = [{ value: NONE, label: t("docbot.bot.noPreset") }, ...presetList.map((p) => ({ value: p.id, label: p.name }))];
+  const projectItems = [{ value: NONE, label: t("bots.field.homeAuto") }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))];
+  const reviews = (draft.triggers ?? []).some((tr) => tr.action === "docs_review") || draft.kind === "docs";
+  // Preset ou projeto apagado depois de escolhido: o Select ficaria vazio sem dizer por quê.
+  const missing = missingRefs(draft, { presets: presets.data, projects: projects.data });
+  const presetSelect = (label: string, hint: string, value: string | undefined, change: (id: string | undefined) => void) => (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <Select value={value ?? NONE} items={presetItems} onValueChange={(v) => typeof v === "string" && change(v === NONE ? undefined : v)}>
+        <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE}>{t("docbot.bot.noPreset")}</SelectItem>
+          {presetList.map((p) => (
+            <SelectItem key={p.id} value={p.id}>
+              <span className="flex items-center gap-2"><EntityAvatar avatar={p.avatar} name={p.name} size="xs" /> {p.name}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldDescription>{hint}</FieldDescription>
+    </Field>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      {missing.map((field) => <p key={field} role="alert" className="text-cancelled text-sm">{t(`bots.missing.${field}`)}</p>)}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {presetSelect(t("bots.field.preset"), t("bots.field.presetHint"), draft.preset_id, (preset_id) => onChange({ preset_id }))}
+        <Field>
+          <FieldLabel>{t("bots.field.home")}</FieldLabel>
+          <Select value={draft.home_project ?? NONE} items={projectItems}
+            onValueChange={(v) => typeof v === "string" && onChange({ home_project: v === NONE ? undefined : v })}>
+            <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {projectItems.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <FieldDescription>{t("bots.field.homeHint")}</FieldDescription>
+        </Field>
+      </div>
+      <Field>
+        <FieldLabel>{t("bots.field.mission")}</FieldLabel>
+        <Textarea rows={7} value={draft.instructions ?? ""} onChange={(e) => onChange({ instructions: e.currentTarget.value })}
+          placeholder={t("bots.field.missionPlaceholder")} />
+        <FieldDescription>{t("bots.field.missionHint")}</FieldDescription>
+      </Field>
+      {reviews && (
+        <section aria-labelledby="bot-docs-presets" className="flex flex-col gap-2">
+          <h3 id="bot-docs-presets" className="text-sm font-semibold">{t("bots.field.docsPresets")}</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {presetSelect(t("docbot.bot.analyst"), t("bots.field.analystHint"), draft.analyst_preset_id, (analyst_preset_id) => onChange({ analyst_preset_id }))}
+            {presetSelect(t("docbot.bot.editor"), t("docbot.bot.editorHint"), draft.editor_preset_id, (editor_preset_id) => onChange({ editor_preset_id }))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function LinksStep({ selected, onChange, loading, summaries, editingBot }: {
+  selected: string[];
+  onChange: (ids: string[]) => void;
+  loading: boolean;
+  summaries: { link: BotLink; bots: { id: string; name: string }[] }[];
+  editingBot?: string;
+}) {
+  const { t } = useTranslation();
+  const projects = useProjects().data;
+  const [creating, setCreating] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const toggle = (link: BotLink, on: boolean) => {
+    setNote(null);
+    if (!on) {
+      onChange(selected.filter((s) => s !== link.id));
+      return;
+    }
+    if (selected.includes(link.id)) return;
+    // O daemon recusa dois vínculos do bot com a mesma origem e o mesmo destino: o novo toma o lugar do outro.
+    const same = summaries.find((s) => s.link.id !== link.id && selected.includes(s.link.id)
+      && s.link.from_project === link.from_project && s.link.to_project === link.to_project);
+    const rest = selected.filter((s) => s !== same?.link.id);
+    if (rest.length >= MAX_LINKS) {
+      setNote(t("bots.problem.tooManyLinks", { max: MAX_LINKS }));
+      return;
+    }
+    if (same) setNote(t("bots.wizard.linkReplaced", { name: linkTitle(same.link, projects) }));
+    onChange([...rest, link.id]);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-muted-fg max-w-2xl text-sm">{t("bots.wizard.linksIntro")}</p>
+        <Button onClick={() => setCreating(true)}>
+          <PlusIcon aria-hidden className="size-4" /> <span>{t("links.action.new")}</span>
+        </Button>
+      </div>
+      {note && <p role="status" className="text-cancelled text-sm">{note}</p>}
+      {loading ? (
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
+      ) : summaries.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("bots.wizard.noLinks")}</p>
+      ) : (
+        <ul aria-label={t("bots.wizard.linkList")} className="flex flex-col gap-2">
+          {summaries.map(({ link, bots }) => {
+            const title = linkTitle(link, projects);
+            const users = bots.filter((b) => b.id !== editingBot).map((b) => b.name);
+            const on = selected.includes(link.id);
+            return (
+              <li key={link.id} className={cx("border-line flex items-start gap-3 rounded-lg border p-3", on && "border-primary bg-primary/5")}>
+                <Checkbox aria-label={t("bots.wizard.useLink", { name: title })} checked={on} onCheckedChange={(v) => toggle(link, v === true)} className="mt-0.5">
+                  <CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator>
+                </Checkbox>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-sm font-medium">{title}</span>
+                  <LinkEnds link={link} />
+                  <span className="text-muted-fg text-xs">{linkSentences(t, linkInputOf(link), projects).slice(1).join(" ")}</span>
+                  {users.length > 0 && <span className="text-muted-fg text-xs">{t("bots.wizard.linkUsedBy", { bots: users.join(", ") })}</span>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <LinkDialog open={creating} editing={null} onClose={() => setCreating(false)} onSaved={(link) => toggle(link, true)} />
+    </div>
+  );
+}
+
+function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts }: {
+  bot: Bot | null;
+  draft: BotInput;
+  hasLinks: boolean;
+  drafts: ScheduleDraft[];
+  saved: Schedule[];
+  onChange: (patch: Partial<BotInput>) => void;
+  onDrafts: (drafts: ScheduleDraft[]) => void;
+}) {
+  const { t } = useTranslation();
+  // Todo gatilho do rascunho tem id: o do bot salvo ou o de `newTrigger`.
+  const triggers = (draft.triggers ?? []) as BotTrigger[];
+  const setTrigger = (id: string, patch: Partial<BotTrigger>) =>
+    onChange({ triggers: triggers.map((tr) => (tr.id === id ? { ...tr, ...patch } : tr)) });
+  const [schedule, setSchedule] = useState<{ editing: Schedule | null; draftKey: string | null; initial?: ScheduleInput } | null>(null);
+  const draftTarget = { kind: "bot" as const, bot_id: bot?.id ?? "", prompt: "" };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section aria-labelledby="trigger-direct" className="border-line flex items-start gap-3 rounded-lg border p-3">
+        <MessageSquarePlusIcon aria-hidden className="text-muted-fg mt-0.5 size-4" />
+        <div className="flex flex-col gap-0.5">
+          <h3 id="trigger-direct" className="text-sm font-semibold">{t("bots.trigger.direct.title")}</h3>
+          <p className="text-muted-fg text-sm">{t("bots.trigger.direct.text")}</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="trigger-pr" className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 id="trigger-pr" className="text-sm font-semibold">{t("bots.trigger.pr.title")}</h3>
+            <p className="text-muted-fg text-sm">{t("bots.trigger.pr.text")}</p>
+          </div>
+          <Button disabled={triggers.length >= MAX_TRIGGERS} title={triggers.length >= MAX_TRIGGERS ? t("bots.problem.tooManyTriggers", { max: MAX_TRIGGERS }) : undefined}
+            onClick={() => onChange({ triggers: [...triggers, newTrigger()] })}>
+            <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.trigger.add")}</span>
+          </Button>
+        </div>
+        {!hasLinks && triggers.some((tr) => tr.enabled && isPullEvent(tr.event)) && <p className="text-cancelled text-sm">{t("bots.summary.noLinksWarning")}</p>}
+        {!hasLinks && !draft.home_project && triggers.some((tr) => tr.enabled && !isPullEvent(tr.event)) && (
+          <p className="text-cancelled text-sm">{t("bots.summary.noReachWarning")}</p>
+        )}
+        {triggers.length === 0 && <p className="text-muted-fg text-sm">{t("bots.trigger.none")}</p>}
+        <ul className="flex flex-col gap-2">
+          {triggers.map((trigger, i) => (
+            <TriggerEditor
+              key={trigger.id}
+              n={i + 1}
+              trigger={trigger}
+              onChange={(patch) => setTrigger(trigger.id, patch)}
+              onRemove={() => onChange({ triggers: triggers.filter((tr) => tr.id !== trigger.id) })}
+            />
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="trigger-schedules" className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 id="trigger-schedules" className="text-sm font-semibold">{t("bots.trigger.schedules.title")}</h3>
+            <p className="text-muted-fg text-sm">{t("bots.trigger.schedules.text")}</p>
+          </div>
+          <Button onClick={() => setSchedule({
+            editing: null,
+            draftKey: null,
+            initial: { ...emptySchedule(draftTarget), name: t("bots.trigger.schedules.defaultName", { name: draft.name.trim() || t("bots.summary.unnamed") }) },
+          })}>
+            <CalendarClockIcon aria-hidden className="size-4" /> <span>{t("schedules.action.new")}</span>
+          </Button>
+        </div>
+        {saved.length + drafts.length === 0 && <p className="text-muted-fg text-sm">{t("bots.trigger.schedules.none")}</p>}
+        <ul className="flex flex-col gap-1">
+          {saved.map((s) => (
+            <li key={s.id} className="border-line flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+              <span className={cx("min-w-0 flex-1", !s.enabled && "text-muted-fg")}>
+                <span className="font-medium">{s.name}</span> · {scheduleLine(t, s)}
+                {!s.enabled && ` · ${t("schedules.row.off")}`}
+              </span>
+              <Button aria-label={t("schedules.row.edit", { name: s.name })} title={t("schedules.row.edit", { name: s.name })}
+                onClick={() => setSchedule({ editing: s, draftKey: null })}>
+                <PencilIcon aria-hidden className="size-4" />
+              </Button>
+            </li>
+          ))}
+          {drafts.map((d) => (
+            <li key={d.key} className="border-line flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1"><span className="font-medium">{d.name}</span> · {scheduleLine(t, d)}</span>
+              <Button aria-label={t("schedules.row.edit", { name: d.name })} title={t("schedules.row.edit", { name: d.name })}
+                onClick={() => setSchedule({ editing: null, draftKey: d.key, initial: d })}>
+                <PencilIcon aria-hidden className="size-4" />
+              </Button>
+              <Button aria-label={t("schedules.row.delete", { name: d.name })} title={t("schedules.row.delete", { name: d.name })}
+                onClick={() => onDrafts(drafts.filter((x) => x.key !== d.key))}>
+                <Trash2Icon aria-hidden className="size-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {drafts.length > 0 && <p className="text-muted-fg text-xs">{t("bots.trigger.schedules.draftHint")}</p>}
+      </section>
+
+      <ScheduleDialog
+        open={schedule !== null}
+        editing={schedule?.editing ?? null}
+        initial={schedule?.initial}
+        lockBot
+        onClose={() => setSchedule(null)}
+        // Bot que já existe: o editor grava direto. Bot novo: fica em rascunho até salvar o bot.
+        onSubmit={bot ? undefined : (input) => {
+          const key = schedule?.draftKey;
+          onDrafts(key
+            ? drafts.map((d) => (d.key === key ? { ...input, key } : d))
+            : [...drafts, { ...input, key: crypto.randomUUID() }]);
+        }}
+      />
+    </div>
+  );
+}
+
+function TriggerEditor({ n, trigger, onChange, onRemove }: {
+  n: number;
+  trigger: BotTrigger;
+  onChange: (patch: Partial<BotTrigger>) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("bots.trigger.legend", { n });
+  const actions = triggerActions(trigger.event);
+  return (
+    <li aria-label={label} className={cx("border-line flex flex-col gap-3 rounded-lg border p-3", !trigger.enabled && "opacity-75")}>
+      <div className="flex items-center gap-3">
+        <Switch aria-label={t("bots.trigger.enable", { n })} checked={trigger.enabled} onCheckedChange={(enabled) => onChange({ enabled })}>
+          <SwitchThumb />
+        </Switch>
+        <span className="flex-1 text-sm font-medium">{label}</span>
+        <Button aria-label={t("bots.trigger.remove", { n })} title={t("bots.trigger.remove", { n })} onClick={onRemove}>
+          <Trash2Icon aria-hidden className="size-4" />
+        </Button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field>
+          <FieldLabel>{t("bots.trigger.event")}</FieldLabel>
+          <Select value={trigger.event} items={TRIGGER_EVENTS.map((e) => ({ value: e, label: t(`bots.trigger.event.${e}`) }))}
+            onValueChange={(v) => {
+              const event = TRIGGER_EVENTS.find((e) => e === v);
+              // A revisão de documentação só vale para PR: outro evento volta a rodar uma tarefa.
+              if (event) onChange(triggerActions(event).includes(trigger.action) ? { event } : { event, action: "run" });
+            }}>
+            <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {TRIGGER_EVENTS.map((e) => <SelectItem key={e} value={e}>{t(`bots.trigger.event.${e}`)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel>{t("bots.trigger.action")}</FieldLabel>
+          <Select value={trigger.action} items={actions.map((a) => ({ value: a, label: t(`bots.trigger.actionName.${a}`) }))}
+            onValueChange={(v) => {
+              const action = actions.find((a) => a === v);
+              if (action) onChange({ action });
+            }}>
+            <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {actions.map((a) => <SelectItem key={a} value={a}>{t(`bots.trigger.actionName.${a}`)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <FieldDescription>{t(`bots.trigger.actionHint.${trigger.action}`)}</FieldDescription>
+        </Field>
+      </div>
+      {trigger.action === "run" && (
+        <Field>
+          <FieldLabel>{t("bots.trigger.prompt")}</FieldLabel>
+          <Textarea rows={3} value={trigger.prompt} onChange={(e) => onChange({ prompt: e.currentTarget.value })}
+            placeholder={triggerPlaceholder(t, trigger.event)} />
+          <FieldDescription>{t("bots.trigger.promptHint", { vars: triggerVariables(trigger.event).join(" ") })}</FieldDescription>
+        </Field>
+      )}
+    </li>
+  );
+}
+
+function ReviewStep({ draft, sentences, onChange }: {
+  draft: BotInput;
+  sentences: string[];
+  onChange: (patch: Partial<BotInput>) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-4">
+      <section aria-labelledby="bot-review" className="flex flex-col gap-2">
+        <div className="flex items-center gap-3">
+          <EntityAvatar avatar={draft.avatar} name={draft.name || "?"} size="xl" />
+          <div className="min-w-0">
+            <h3 id="bot-review" className="text-base font-semibold">{draft.name.trim() || t("bots.summary.unnamed")}</h3>
+            {draft.description && <p className="text-muted-fg text-sm">{draft.description}</p>}
+          </div>
+        </div>
+        <p className="text-sm font-medium">{t("bots.wizard.reviewIntro")}</p>
+        <ul aria-label={t("bots.wizard.reviewList")} className="flex list-disc flex-col gap-1 ps-5 text-sm">
+          {sentences.map((sentence, i) => <li key={`${i}:${sentence}`}>{sentence}</li>)}
+        </ul>
+      </section>
+      <Field>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <FieldLabel>{t("docbot.bot.paused")}</FieldLabel>
+            <FieldDescription>{t("bots.field.pausedHint")}</FieldDescription>
+          </div>
+          <Switch checked={draft.paused ?? false} onCheckedChange={(paused) => onChange({ paused })}><SwitchThumb /></Switch>
+        </div>
+      </Field>
+    </div>
+  );
+}

@@ -10,6 +10,7 @@
 @import "./styles/fonts.css";
 @import "./styles/shapes.css";
 @import "./styles/accent.css";
+@import "./styles/avatars.css";
 
 @source "../node_modules/streamdown/dist/*.js";
 
