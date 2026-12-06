@@ -119,10 +119,10 @@ fn codex_plan(item: &Value) -> EventKind {
 
 /// Os comandos do preset ([`TaskSpec::commands`]) na sandbox `workspace-write`. O Codex não tem lista de
 /// comandos: a sandbox já roda qualquer um, só que sem rede e sem gravar fora da pasta. Com a lista, a rede liga
-/// (`gh`, `az` e afins falam com a nuvem), e o `az` ganha a pasta `~/.azure`, onde renova o login. Só leitura e
-/// `full` ficam como estão.
+/// (`gh`, `az` e afins falam com a nuvem), e o `az` ganha a pasta `~/.azure`, onde renova o login. Só leitura comum
+/// e `full` ficam como estão; a revisão com comandos roda na `workspace-write` (ver `codex_invocation`).
 fn sandbox_for_commands(spec: &TaskSpec) -> Vec<String> {
-    if spec.commands.is_empty() || !matches!(spec.autonomy, Autonomy::Edit | Autonomy::Ask) {
+    if !super::runs_commands(spec) {
         return Vec::new();
     }
     let mut args = vec!["-c".to_owned(), "sandbox_workspace_write.network_access=true".to_owned()];
@@ -130,10 +130,32 @@ fn sandbox_for_commands(spec: &TaskSpec) -> Vec<String> {
     if (any || spec.commands.iter().any(|c| c == "az"))
         && let Some(home) = crate::paths::home()
     {
-        let azure = serde_json::to_string(&home.join(".azure").display().to_string()).unwrap_or_default();
-        args.extend(["-c".to_owned(), format!("sandbox_workspace_write.writable_roots=[{azure}]")]);
+        let config = std::env::var_os("CODEX_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".codex"))
+            .join("config.toml");
+        let user = std::fs::read_to_string(config).ok();
+        let roots = writable_roots(user.as_deref(), &home.join(".azure").display().to_string());
+        args.extend(["-c".to_owned(), format!("sandbox_workspace_write.writable_roots={roots}")]);
     }
     args
+}
+
+/// A lista de `writable_roots` com `extra` somado às pastas que o `config.toml` do usuário já libera: o `-c`
+/// troca a chave inteira, então sem somar elas sumiriam. Sai como array TOML (`["a","b"]`).
+pub(crate) fn writable_roots(config: Option<&str>, extra: &str) -> String {
+    let mut roots: Vec<String> = config
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|doc| {
+            let list = doc.get("sandbox_workspace_write")?.get("writable_roots")?.as_array()?.clone();
+            Some(list.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        })
+        .unwrap_or_default();
+    if !roots.iter().any(|r| r == extra) {
+        roots.push(extra.to_owned());
+    }
+    let quoted: Vec<String> = roots.iter().map(|r| serde_json::to_string(r).unwrap_or_default()).collect();
+    format!("[{}]", quoted.join(","))
 }
 
 fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -155,6 +177,8 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         ],
     };
     let sandbox = match spec.autonomy {
+        // A revisão com comandos precisa gravar o que os testes gravam (`target/`, caches): `workspace-write`.
+        Autonomy::ReadOnly if super::review_shell(spec) => Some("workspace-write"),
         Autonomy::ReadOnly => Some("read-only"),
         // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`.
         Autonomy::Edit | Autonomy::Ask => Some("workspace-write"),

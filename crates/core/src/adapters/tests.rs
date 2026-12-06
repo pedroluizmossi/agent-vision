@@ -243,6 +243,67 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn revisao_com_comandos_roda_o_shell_sem_as_ferramentas_de_edicao() {
+        let review = |agent, list: &[&str]| TaskSpec {
+            autonomy: Autonomy::ReadOnly,
+            review_of: Some(uuid::Uuid::nil()),
+            commands: list.iter().map(|c| c.to_string()).collect(),
+            ..spec(agent)
+        };
+        let orchestration = Orchestration {
+            url: "http://127.0.0.1:7317/mcp/t".into(),
+            token: "t".into(),
+            omp_extension: None,
+            delegate: false,
+        };
+        let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
+        let pair = |args: &[String], flag: &str| args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone());
+
+        // Claude Code com o MCP do daemon: leitura + Bash, e as regras junto das ferramentas do daemon.
+        let s = review(AgentKind::ClaudeCode, &["cargo"]);
+        let args = build_invocation(&s, "claude".into(), &with_mcp(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");
+        assert_eq!(pair(&args, "--tools").as_deref(), Some("Read,Grep,Glob,Bash"));
+        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("mcp__agent_vision,Read,Grep,Glob,Bash(cargo:*)"));
+        // Sem o MCP: sai do `plan`, que não roda comando, e libera a leitura com as regras.
+        let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+        assert!(!args.iter().any(|a| a == "plan"), "{args:?}");
+        assert_eq!(pair(&args, "--tools").as_deref(), Some("Read,Grep,Glob,Bash"));
+        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("Read,Grep,Glob,Bash(cargo:*)"));
+        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
+        // No Code Mode, uma lista só.
+        let args = build_invocation(&s, "claude".into(), &Turn { code_mode: true, ..Turn::first(&s) }).args;
+        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("Read,Grep,Glob,Bash(cargo:*)"), "{args:?}");
+        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
+        // Revisão sem comandos e só leitura comum com comandos continuam sem shell.
+        for s in [review(AgentKind::ClaudeCode, &[]), TaskSpec { review_of: None, ..review(AgentKind::ClaudeCode, &["cargo"]) }] {
+            let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
+            assert!(args.windows(2).any(|w| w == ["--permission-mode", "plan"]), "{args:?}");
+            assert!(!args.iter().any(|a| a.contains("Bash")), "{args:?}");
+        }
+
+        // Codex: a revisão com comandos grava o que os testes gravam e tem rede; sem comandos, só leitura.
+        let s = review(AgentKind::Codex, &["cargo"]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-s", "workspace-write"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]), "{args:?}");
+        let s = review(AgentKind::Codex, &[]);
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-s", "read-only"]), "{args:?}");
+    }
+
+    #[test]
+    fn writable_roots_do_codex_somam_as_do_usuario() {
+        use crate::adapters::codex::writable_roots;
+        assert_eq!(writable_roots(None, "/h/.azure"), r#"["/h/.azure"]"#);
+        assert_eq!(writable_roots(Some("isto não é toml ["), "/h/.azure"), r#"["/h/.azure"]"#);
+        let user = "model = \"x\"\n[sandbox_workspace_write]\nwritable_roots = [\"/dados\", \"/h/.azure\"]\n";
+        assert_eq!(writable_roots(Some(user), "/h/.azure"), r#"["/dados","/h/.azure"]"#);
+        let user = "[sandbox_workspace_write]\nwritable_roots = [\"C:\\\\dados\"]\n";
+        assert_eq!(writable_roots(Some(user), r"C:\Users\p\.azure"), r#"["C:\\dados","C:\\Users\\p\\.azure"]"#);
+    }
+
+    #[test]
     fn codex_invocation_reads_prompt_from_stdin() {
         let s = spec(AgentKind::Codex);
         let inv = build_invocation(&s, "codex".into(), &Turn::first(&s));

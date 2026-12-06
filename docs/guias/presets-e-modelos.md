@@ -114,11 +114,16 @@ com os logins que já existem na máquina, ou **Qualquer comando** (`*`). Cada i
   que a configuração do usuário não libera.
 - **Codex:** a sandbox `workspace-write` já roda comandos, sem rede e sem gravar fora da pasta. Com algum comando
   liberado, a rede da sandbox liga (`sandbox_workspace_write.network_access`), e com `az` (ou `*`) a pasta
-  `~/.azure` entra como gravável, para o login se renovar. A lista não limita quais comandos rodam.
+  `~/.azure` entra como gravável (somada às pastas que o `config.toml` já libera), para o login se renovar. A
+  lista não limita quais comandos rodam.
 - **Oh My Pi:** segue a autonomia; a lista não vale para ele.
 - Só um preset libera comandos: uma tarefa enviada sem preset com a lista é recusada. Execução de bot e de
   agendamento leva a lista do preset dele, e um teto de autonomia que desce a tarefa para só leitura desliga os
   comandos.
+- **Revisão:** a revisão de uma worktree (a automática e o `review` do Delegar) continua só leitura, mas roda os
+  comandos do preset para conferir, como os testes. No Claude Code ela ganha o `Bash` com as mesmas regras e
+  continua sem as ferramentas de edição; no Codex roda na sandbox `workspace-write`, para os testes gravarem o
+  que precisam.
 
 Detalhes por CLI em [Autonomia](../referencia/autonomia.md#comandos-liberados).
 
