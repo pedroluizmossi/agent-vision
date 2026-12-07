@@ -15,6 +15,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import type { TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
+import { AgentFace } from "./TaskFace";
 
 export interface Folder {
   key: string;
@@ -178,6 +179,7 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
           label={t("chat.agent")}
           value={agentOk ? agent : null}
           items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
+          icon={agentOk ? <AgentFace agent={agent} size="xs" /> : undefined}
           placeholder={t("delegate.agent")}
           onChange={(value) => {
             setAgent(value as AgentKind);

@@ -53,6 +53,7 @@ import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
 import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings-registry";
+import { TaskMark } from "./TaskFace";
 
 const RECENT_TASKS = 30;
 
@@ -224,6 +225,7 @@ export function CommandPalette() {
                   {recent.map((task) => (
                     <CommandItem key={task.id} value={`task:${task.id}`} label={taskName(task)}
                       keywords={[task.id, AGENT_LABEL[task.agent], task.role ?? ""].filter(Boolean)}>
+                      <TaskMark task={task} />
                       <span className="min-w-0 flex-1 truncate">{taskName(task)}</span>
                       <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
                       <StatusBadge status={task.status} />

@@ -10,6 +10,7 @@
  * - `status` (só `TaskFace`): com **Estado no rosto** ligado, um anel na cor do estado, que pulsa enquanto roda
  *   (para com a preferência de movimento).
  */
+import type { ReactNode } from "react";
 import type { AgentKind, Task, TaskStatus } from "@/api";
 import { cliFace, taskFace, type Face } from "@/lib/agent-faces";
 import { taskOrigin } from "@/lib/bot-origin";
@@ -103,9 +104,15 @@ export function subtaskFace(tree: readonly Task[] | undefined, id: string) {
   return child ? <TaskFace task={child} size="xs" className="ring-bg rounded-sm ring-1" /> : null;
 }
 
-export function AgentFace({ agent, size = "sm", className }: { agent: AgentKind; size?: AvatarSize; className?: string }) {
+export function AgentFace({ agent, size = "sm", className, fallback = null }: {
+  agent: AgentKind;
+  size?: AvatarSize;
+  className?: string;
+  /** O que mostrar com os rostos desligados (a `BrandDot`, por exemplo). */
+  fallback?: ReactNode;
+}) {
   const settings = useUserSettings();
-  if (!settings.agentFaces) return null;
+  if (!settings.agentFaces) return fallback;
   return <Shown face={cliFace(agent, settings.cliFaces)} agent={agent} size={size} className={className} />;
 }
 

@@ -29,6 +29,7 @@ import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
 import { FileReferencePicker } from "./FileReferencePicker";
+import { AgentFace } from "./TaskFace";
 
 /**
  * Peças do campo de mensagem, usadas na conversa (`Composer`) e nas primeiras mensagens (novo chat e
@@ -480,6 +481,7 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
   return (
     <MenuSub>
       <MenuSubTrigger>
+        <AgentFace agent={agent} size="xs" />
         <span className="flex-1">{AGENT_LABEL[agent]}</span>
         <ChevronRightIcon aria-hidden className="size-3.5" />
       </MenuSubTrigger>

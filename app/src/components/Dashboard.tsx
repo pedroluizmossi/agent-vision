@@ -52,6 +52,7 @@ import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ReviewDialog } from "./ReviewDialog";
 import { GitSummary } from "./ProjectSidebar";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
+import { AgentFace, TaskMark } from "./TaskFace";
 
 const ROWS = 5;
 
@@ -291,6 +292,7 @@ export function Dashboard() {
             ) : (
               <CircleAlertIcon aria-hidden className="text-failed size-4 shrink-0" />
             )}
+            <AgentFace agent={agent.kind} size="xs" />
             <span className="font-medium">{AGENT_LABEL[agent.kind]}</span>
             <span className="text-muted-fg ml-auto truncate text-xs">
               {agent.available ? t("home.agentAvailable") : t("home.agentMissing", { binary: agent.binary })}
@@ -593,6 +595,7 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
             </SelectContent>
           </Select>
           <span className="text-muted-fg flex items-center gap-1.5 text-xs">
+            <AgentFace agent={settings.agent} size="xs" />
             <AgentChip agent={settings.agent} />
             <span className={cx(full && "text-failed font-medium")}>{t(`delegate.autonomy.${autonomy}`)}</span>
           </span>
@@ -639,7 +642,7 @@ function AgentPerformance() {
         <>
           <ul aria-label={t("home.perf.byAgent")} className="mt-2 flex flex-col gap-1.5">
             {stats.agents.map((stat) => (
-              <PerfRow key={stat.key} stat={stat} label={AGENT_LABEL[stat.agent]} />
+              <PerfRow key={stat.key} stat={stat} label={AGENT_LABEL[stat.agent]} face={<AgentFace agent={stat.agent} size="xs" fallback={<BrandDot brand={modelBrand(stat.agent, stat.model)} />} />} />
             ))}
           </ul>
           {stats.models.length > 0 && (
@@ -664,13 +667,14 @@ function ModelPerfRow({ stat }: { stat: AgentStat }) {
   return <PerfRow stat={stat} label={stat.model ? (name ?? stat.model) : t("usage.defaultModel")} agent />;
 }
 
-function PerfRow({ stat, label, agent }: { stat: AgentStat; label: string; agent?: boolean }) {
+/** `face`: o rosto da CLI na linha do agent (some com os rostos desligados, e fica a bolinha da marca). */
+function PerfRow({ stat, label, agent, face }: { stat: AgentStat; label: string; agent?: boolean; face?: ReactNode }) {
   const { t } = useTranslation();
   const brand = modelBrand(stat.agent, stat.model);
   return (
     <li aria-label={label} className="border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm">
       <div className="flex min-w-0 items-center gap-2">
-        <BrandDot brand={brand} />
+        {face ?? <BrandDot brand={brand} />}
         <span className="min-w-0 truncate font-medium">{label}</span>
         {agent && <span className="text-muted-fg shrink-0 text-xs">{AGENT_LABEL[stat.agent]}</span>}
         <span className="text-muted-fg ml-auto shrink-0 text-xs tabular-nums">
@@ -789,6 +793,7 @@ function TaskRow({
         </Link>
         {line && <p className="text-muted-fg truncate text-xs">{line}</p>}
         <p className="text-muted-fg mt-1 flex items-center gap-2 text-xs">
+          <TaskMark task={task} />
           <AgentChip agent={task.agent} />
           {project && <span className="truncate">{project.name}</span>}
           {reason ? (

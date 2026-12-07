@@ -387,7 +387,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           {view === "summary" ? (
             <div className="px-4 py-4"><SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} /></div>
           ) : view === "comms" ? (
-            <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} /></div>
+            <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} tasks={tree} /></div>
           ) : view === "timeline" ? (
             <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>
           ) : (

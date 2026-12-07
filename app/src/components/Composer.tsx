@@ -47,6 +47,7 @@ import {
   useFileMention,
   useHistoryKeys,
 } from "./ComposerParts";
+import { AgentFace } from "./TaskFace";
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
@@ -460,7 +461,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
     : null;
   return (
     <ComposerLine>
-      <span>{AGENT_LABEL[task.agent]}</span>
+      <span className="inline-flex items-center gap-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>
       <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
       <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} askBlocked={askBlocked} />
       {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}

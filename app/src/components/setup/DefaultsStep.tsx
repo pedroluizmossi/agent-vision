@@ -11,6 +11,8 @@ import { PresetsDialog } from "@/components/PresetsDialog";
 import { useAgentLogins, useAgents, usePresets } from "@/lib/daemon";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { accountLogin, preferredAgent, useSetupState } from "@/lib/setup-wizard";
+import { AgentFace } from "@/components/TaskFace";
+import { EntityAvatar } from "@/components/EntityAvatar";
 
 const AUTONOMIES: readonly Autonomy[] = ["read_only", "edit", "full"];
 const CARD = "border-line flex items-start gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary";
@@ -63,7 +65,7 @@ export function DefaultsStep() {
                   <RadioIndicator />
                 </Radio>
                 <span className="flex min-w-0 flex-col items-start gap-1">
-                  <AgentChip agent={agent.kind} />
+                  <span className="flex items-center gap-1.5"><AgentFace agent={agent.kind} size="sm" /><AgentChip agent={agent.kind} /></span>
                   <LoginBadge login={logins[agent.kind]} account={accountOf(agent.kind)} />
                 </span>
               </label>
@@ -166,6 +168,7 @@ function Presets() {
           {list.map((preset) => (
             <li key={preset.id} aria-label={preset.name} className="border-line flex min-w-0 flex-col gap-1 rounded-md border p-2 text-sm">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
+                <EntityAvatar avatar={preset.avatar} name={preset.name} size="xs" />
                 <span className="truncate font-medium">{preset.name}</span>
                 <AgentChip agent={preset.agent} />
                 {preset.builtin && <span className="text-muted-fg text-xs">{t("presets.builtin")}</span>}

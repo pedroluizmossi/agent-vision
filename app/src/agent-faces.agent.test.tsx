@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type Bot, type Preset, type Project, type Task, type TaskEvent } from "@/api";
+import { ApiError, api, type AgentMessage, type Bot, type Preset, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -107,4 +107,30 @@ test("com os rostos desligados, nada de rosto: fica o nome da CLI e o selo do bo
   await within(conversation).findByText("Tudo certo.");
   expect(document.querySelector("[data-face]")).toBeNull();
   expect(within(conversation).queryByText("Revisor")).toBeNull();
+});
+
+test("a árvore de delegação, o campo da conversa e a Comunicação mostram rostos", async () => {
+  vi.spyOn(api, "taskComms").mockResolvedValue({
+    node: { kind: "task", id: parent.id },
+    parents: [],
+    children: [],
+    messages: [{
+      id: "m1", from: { kind: "task", id: fromBot.id }, from_name: null, to: { kind: "task", id: parent.id }, to_name: null,
+      body: "Resumo pronto.", content: "text", status: "read", confidence: "exact", handback: true,
+      sent_at: "2026-11-24T00:01:00Z", delivered_at: null, read_at: null,
+    } as AgentMessage],
+  });
+  vi.spyOn(api, "commsTree").mockResolvedValue({ root: { kind: "task", id: parent.id }, nodes: [], messages: [], truncated: false });
+  renderAt(`/tasks/${parent.id}`);
+  // A árvore: um rosto por nó (o do preset no pai, o do bot na filha).
+  const tree = await screen.findByRole("tree", { name: "Árvore de delegação" });
+  await waitFor(() => expect([...tree.querySelectorAll("[data-face]")].map((f) => f.getAttribute("data-face"))).toEqual(["preset", "bot"]));
+  // O campo diz a CLI com o rosto dela.
+  const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
+  expect(field.closest("form")?.querySelector('[data-face="cli"]')).not.toBeNull();
+  // Na Comunicação, quem fala é a tarefa do bot: o rosto dela no lugar das iniciais.
+  const view = await screen.findByRole("radiogroup", { name: "Visualização da tarefa" });
+  fireEvent.click(within(view).getByRole("radio", { name: "Comunicação" }));
+  const said = await screen.findByText("Resumo pronto.", { selector: "p, div, span" });
+  expect(said.closest("li")?.querySelector('[data-face="bot"]')).not.toBeNull();
 });

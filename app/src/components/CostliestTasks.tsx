@@ -10,6 +10,7 @@ import { costliest, type CostlyItem } from "@/lib/usage-top";
 import { costText, useCostDisplay } from "@/lib/cost";
 import { useNow } from "@/hooks/use-now";
 import { AgentChip } from "./StatusBadge";
+import { AgentFace, TaskMark } from "./TaskFace";
 
 const LIMIT = 8;
 
@@ -55,6 +56,7 @@ function CostlyRow({ item, now, sessionTitle }: { item: CostlyItem; now: number;
     .filter(Boolean).join(" · ") || undefined;
   return (
     <li className="flex min-w-0 items-center gap-3 px-3 py-2">
+      {item.kind === "task" ? <TaskMark task={item.task} /> : <AgentFace agent={item.stats.agent} size="xs" />}
       <AgentChip agent={item.kind === "task" ? item.task.agent : item.stats.agent} />
       {item.kind === "task" ? (
         <Link to="/tasks/$taskId" params={{ taskId: item.task.id }} className="min-w-0 flex-1 truncate hover:underline">

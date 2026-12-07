@@ -20,7 +20,8 @@ import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
-import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type NodeRef } from "@/api";
+import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type NodeRef, type Task } from "@/api";
+import { TaskFace } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
 import {
   buildCommsTree,
@@ -58,13 +59,20 @@ interface Names {
   current: NodeRef;
   title: (node: NodeRef) => string | null;
   agent: (node: NodeRef) => AgentKind | null;
+  /** A tarefa do nó, quando ela está na árvore: o avatar vira o rosto dela (`TaskFace`). */
+  task: (node: NodeRef) => Task | null;
 }
 
 /**
  * Aba Comunicação de uma sessão ou tarefa: quem criou o nó, quem ele criou, a árvore inteira e as
- * mensagens trocadas com outros agents. `taskAgents` diz o agent das tarefas da árvore.
+ * mensagens trocadas com outros agents. `taskAgents` diz o agent das tarefas da árvore; `tasks`, as tarefas, para
+ * quem fala ganhar o rosto delas (as sessões continuam com as iniciais na cor do nome, que as distinguem).
  */
-export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: ReadonlyMap<string, AgentKind> }) {
+export function CommsPanel({ node, taskAgents, tasks }: {
+  node: NodeRef;
+  taskAgents?: ReadonlyMap<string, AgentKind>;
+  tasks?: readonly Task[];
+}) {
   const { t } = useTranslation();
   const view = useCommsView(node);
   const tree = useCommsTree(node);
@@ -78,8 +86,9 @@ export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: R
       current: node,
       title: (n) => (n.kind === "session" ? (titles.get(`${n.agent}:${n.id}`) ?? null) : null),
       agent: (n) => nodeAgent(n, taskAgents),
+      task: (n) => (n.kind === "task" ? (tasks?.find((other) => other.id === n.id) ?? null) : null),
     };
-  }, [sessions, taskAgents, node]);
+  }, [sessions, taskAgents, tasks, node]);
 
   if (view.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("comms.loading")}</p>;
   if (view.isError) {
@@ -377,6 +386,8 @@ function MessageItem({ message, names, short, continued }: {
   const to = colorOf(message.to, message.to_name);
   const fromShort = (message.from && short.get(nodeKey(message.from))) || message.from_name;
   const avatarName = fromShort || (message.from && names.title(message.from)) || "";
+  const faces = useUserSettings().agentFaces;
+  const faceTask = faces && message.from ? names.task(message.from) : null;
   return (
     <li
       aria-label={t(`comms.direction.${dir}`)}
@@ -384,7 +395,8 @@ function MessageItem({ message, names, short, continued }: {
       className={cx("flex gap-2", mine && "flex-row-reverse", continued ? "mt-1" : "mt-3 first:mt-0")}
     >
       <div className="w-8 shrink-0">
-        {!continued && (
+        {!continued && faceTask && <TaskFace task={faceTask} size="md" />}
+        {!continued && !faceTask && (
           <Avatar className="size-8 overflow-hidden rounded-pill">
             <AvatarFallback
               className="flex size-8 items-center justify-center rounded-pill text-xs leading-none font-semibold text-on-chat"

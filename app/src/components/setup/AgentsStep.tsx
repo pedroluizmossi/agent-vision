@@ -13,6 +13,7 @@ import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { INSTALL_COMMANDS, INSTALL_DOCS_URL, LOGIN_COMMANDS } from "@/lib/setup-wizard";
 import { openExternal } from "@/lib/links";
 import { cx } from "@/lib/cx";
+import { AgentFace } from "@/components/TaskFace";
 
 /**
  * Passo 2: as CLIs que o daemon encontra, a versão, as contas do Claude Code e o login de cada uma. Com mais
@@ -83,7 +84,7 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
   return (
     <li aria-label={agent.label} className="border-line flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <AgentChip agent={agent.kind} />
+        <span className="flex items-center gap-2"><AgentFace agent={agent.kind} size="md" /><AgentChip agent={agent.kind} /></span>
         <span className={cx("flex items-center gap-1 text-xs", agent.available ? "text-completed" : "text-muted-fg")}>
           {agent.available ? <CheckCircle2Icon aria-hidden className="size-3.5" /> : <CircleDashedIcon aria-hidden className="size-3.5" />}
           {t(agent.available ? "setup.agents.found" : "setup.agents.missing")}
