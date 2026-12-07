@@ -708,6 +708,8 @@ function LogSearch({
       loaded?.clearDecorations();
       loaded?.dispose();
       setAddon(undefined);
+      // Outro terminal (outro serviço ou outra execução): o "3/10" da busca anterior não vale mais.
+      setResult(null);
     };
   }, [term]);
 

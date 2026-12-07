@@ -9,7 +9,8 @@ import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon, Aler
 import type { Project, UsageRow } from "@/api";
 import { useProjects, useSystem, useUsage } from "@/lib/daemon";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
-import { count, money } from "@/lib/format";
+import type { TFunction } from "i18next";
+import { count, money, percent } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCostDisplay } from "@/lib/cost";
 import { useScanSessions } from "@/lib/sessions";
@@ -189,9 +190,9 @@ export function UsageView() {
         <Stat label={countLabel} value={count(totals.tasks)} change={vs(totals.tasks, previous.tasks)} days={prefs.period} />
         {!sessionsOnly && (
           <Stat label={t("usage.failureRate")}
-            value={totals.tasks ? `${Math.round(failureRate(totals) * 100)}%` : "—"}
+            value={totals.tasks ? percent(Math.round(failureRate(totals) * 100)) : "—"}
             detail={totals.failed > 0 ? t("usage.failedCount", { count: totals.failed }) : undefined}
-            change={previous.tasks && totals.tasks ? pointsText(failureRate(totals) - failureRate(previous)) : null}
+            change={previous.tasks && totals.tasks ? pointsText(failureRate(totals) - failureRate(previous), t) : null}
             days={prefs.period} />
         )}
         <Stat label={t("usage.metric.tokens")}
@@ -290,11 +291,11 @@ export function UsageView() {
   );
 }
 
-/** Diferença em pontos percentuais ("↑ 3 p.p."). */
-function pointsText(diff: number): string {
+/** Diferença em pontos percentuais ("↑ 3 p.p."), com a abreviação do idioma ativo. */
+function pointsText(diff: number, t: TFunction): string {
   const points = Math.round(diff * 100);
-  if (points === 0) return "= 0 p.p.";
-  return `${points > 0 ? "↑" : "↓"} ${Math.abs(points)} p.p.`;
+  const value = t("projectHealth.points", { value: count(Math.abs(points)) });
+  return `${points === 0 ? "=" : points > 0 ? "↑" : "↓"} ${value}`;
 }
 
 type CsvKind = "daily" | "detailed";

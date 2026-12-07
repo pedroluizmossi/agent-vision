@@ -115,7 +115,12 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const flag = (key: "everywhere" | "terminal", value: boolean) => void save.mutateAsync({ name: skill.name, [key]: value }).catch(() => {});
+  // A recusa do daemon aparece no cartão (o `role="alert"` abaixo), em vez de o controle só voltar sem explicação.
+  const failed = (e: unknown) => setError(e instanceof Error ? e.message : t("skills.saveError"));
+  const flag = (key: "everywhere" | "terminal", value: boolean) => {
+    setError(null);
+    void save.mutateAsync({ name: skill.name, [key]: value }).catch(failed);
+  };
   const source = skill.source;
   const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? [])];
 
@@ -192,7 +197,16 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
             {usedBy.length > 0 ? t("skills.deleteRefs", { names: usedBy.join(", ") }) : t("skills.deleteNoRefs")}
           </span>
           <Button onClick={() => setConfirming(false)}>{t("skills.cancel")}</Button>
-          <Button onClick={() => void remove.mutateAsync(skill.name).catch(() => setConfirming(false))} className="text-failed">
+          <Button
+            onClick={() => {
+              setError(null);
+              void remove.mutateAsync(skill.name).catch((e: unknown) => {
+                setConfirming(false);
+                failed(e);
+              });
+            }}
+            className="text-failed"
+          >
             {t("skills.confirmDelete")}
           </Button>
         </div>

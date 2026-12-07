@@ -179,7 +179,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       triggerClassName="text-failed"
       disabled={cancel.isPending}
       title={t("task.cancelAllTitle")}
-      description={t("task.cancelAllDescription", { count: activeBelow })}
+      // Sem subtarefa ativa, "0 subtarefas ativas também são interrompidas" não diz nada.
+      description={activeBelow > 0 ? t("task.cancelAllDescription", { count: activeBelow }) : t("task.cancelAllNoActive")}
       confirm={t("task.cancelAll")}
       destructive
       onConfirm={() => void cancelTask()}
@@ -432,7 +433,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
                   <TaskSource key={task.id} task={task} />
                   {task.timeout_secs ? (
-                    <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
+                    <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : t("timeout.seconds", { count: task.timeout_secs })} />
                   ) : null}
                   {task.terminal && <Meta label={t("task.terminalOrigin")} value={task.terminal.client} />}
                   {(task.auto_retry ?? 0) > 0 && (

@@ -642,7 +642,8 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
   // Fora do foco, só as últimas; no foco, tudo o que o daemon mandou.
   const lines = focused ? recent : recent.slice(-Number(liveCardLines));
   const started = session.started_at ? Date.parse(session.started_at) : NaN;
-  const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
+  // Pela última linha, e não só pela quantidade: no teto, a quantidade não muda mais e a lista pararia de rolar.
+  const list = useStickToEnd<HTMLOListElement>(`${recent.length}:${lines.at(-1)?.text}:${focused}`);
   // Subagentes também na ordem do início, e não da última atividade.
   const children = [...(session.children ?? [])].sort(byStart).map((child) => {
     const childIdle = minutesSince(child.last_event_at, now);
@@ -751,7 +752,8 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   const events = useTaskActivity(task.id, true).data ?? [];
   // No foco cabe mais histórico.
   const lines = liveLines(events, focused ? 80 : Number(liveCardLines));
-  const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
+  // Pela última linha: no teto de linhas, a quantidade não muda mais e a lista pararia de rolar.
+  const list = useStickToEnd<HTMLOListElement>(`${lines.at(-1)?.seq}:${lines.length}:${focused}`);
   const helpersLabel = t("live.subtaskCount", { count: subtasks.length });
   const stateOf = (sub: Task): HelperState => (!isSettled(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
   return (

@@ -11,18 +11,21 @@ use crate::{AgentKind, ModelInfo, ModelPrice};
 
 pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelInfo>> {
     let mut command = Command::new(program);
-    command.kill_on_drop(true).stderr(Stdio::null());
+    // Como toda CLI de agent (AGENTS.md): com `TASK_ENV` (sem ele, ela alcança o MCP do terminal) e aberta por
+    // `process::spawn_agent`, dentro da árvore (no Windows, o Job Object; `kill_on_drop` só alcança o filho direto).
+    command.kill_on_drop(true).stderr(Stdio::null()).env(crate::adapters::TASK_ENV, "1");
     tokio::time::timeout(Duration::from_secs(8), async {
         match kind {
             AgentKind::ClaudeCode => claude_models(command).await,
             AgentKind::Codex => codex_models(command).await,
             AgentKind::Omp => {
-                let output = command
-                    .args(["models", "--json", "--no-extensions"])
-                    .output()
-                    .await?;
-                ensure!(output.status.success(), "Oh My Pi saiu com {}", output.status);
-                let payload: Value = serde_json::from_slice(&output.stdout)?;
+                command.args(["models", "--json", "--no-extensions"]).stdin(Stdio::null()).stdout(Stdio::piped());
+                let mut child = crate::process::spawn_agent(&mut command)?;
+                let mut stdout = Vec::new();
+                tokio::io::AsyncReadExt::read_to_end(&mut child.stdout.take().context("stdout")?, &mut stdout).await?;
+                let status = child.wait().await?;
+                ensure!(status.success(), "Oh My Pi saiu com {status}");
+                let payload: Value = serde_json::from_slice(&stdout)?;
                 omp_catalog(&payload)
             }
         }
@@ -32,7 +35,7 @@ pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelI
 }
 
 async fn claude_models(mut command: Command) -> Result<Vec<ModelInfo>> {
-    let mut child = command
+    command
         .args([
             "--safe-mode",
             "-p",
@@ -44,8 +47,8 @@ async fn claude_models(mut command: Command) -> Result<Vec<ModelInfo>> {
             "--no-session-persistence",
         ])
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
+        .stdout(Stdio::piped());
+    let mut child = crate::process::spawn_agent(&mut command)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     send(
@@ -65,11 +68,8 @@ async fn claude_models(mut command: Command) -> Result<Vec<ModelInfo>> {
 }
 
 async fn codex_models(mut command: Command) -> Result<Vec<ModelInfo>> {
-    let mut child = command
-        .args(["app-server", "--listen", "stdio://"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
+    command.args(["app-server", "--listen", "stdio://"]).stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = crate::process::spawn_agent(&mut command)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     send(

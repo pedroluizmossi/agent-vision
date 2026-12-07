@@ -62,3 +62,14 @@ test("encaixar a ajuda a põe na posição dela; esconder desfaz a tela cheia", 
   toolWindows.hide("help");
   expect(toolWindows.get().maximized).toBeNull();
 });
+
+test("esconder todas e restaurar respeita uma janela movida no meio", () => {
+  toolWindows.show("projects");
+  toolWindows.hideAll();
+  // Escondida, a janela muda de faixa; ao restaurar, ela não volta para a faixa antiga.
+  toolWindows.move("projects", "right", 0);
+  toolWindows.hideAll();
+  const layout = toolWindows.get();
+  expect(layout.visible.left).toBeNull();
+  expect(layout.windows.projects?.anchor).toBe("right");
+});

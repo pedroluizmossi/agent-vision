@@ -18,7 +18,7 @@ import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
 import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
-import { dateTime, fromNow, relative, shortTime, weekdayDay } from "@/lib/format";
+import { dateTime, fromNow, relative, shortTime, weekdayDay, count } from "@/lib/format";
 import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
 import { useNow } from "@/hooks/use-now";
 
@@ -60,7 +60,7 @@ export function SchedulesScreen() {
               <h2 id={`schedules-${group}`} className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
                 {group === "bot" ? <BotIcon aria-hidden className="size-3.5" /> : <SquareTerminalIcon aria-hidden className="size-3.5" />}
                 {t(`schedules.group.${group}`)}
-                <span className="font-normal tabular-nums">{items.length}</span>
+                <span className="font-normal tabular-nums">{count(items.length)}</span>
               </h2>
               <ul aria-label={t(`schedules.group.${group}`)} className="border-line divide-line flex flex-col divide-y rounded-lg border">
                 {items.map((schedule) => <ScheduleRow key={schedule.id} schedule={schedule} />)}

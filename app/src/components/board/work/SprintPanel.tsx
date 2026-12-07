@@ -15,6 +15,7 @@ import type { WorkIndex } from "@/lib/planned-work";
 import { toolWindows } from "@/lib/tool-windows";
 import { sourceBoardTitle, sourceBrand, sourceName } from "@/lib/work-item-sources";
 import { groupWorkItems, orderColumns, selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
+import { count } from "@/lib/format";
 
 export function SprintPanel({ projectId: boardProject, projects, index, onItem, onClose }: {
   projectId?: string;
@@ -91,7 +92,7 @@ export function SprintPanel({ projectId: boardProject, projects, index, onItem, 
               <section key={group.name} aria-label={name} className="bg-muted/40 flex min-h-0 min-w-48 flex-1 flex-col rounded-lg">
                 <h3 className="flex items-center gap-2 px-3 pt-2 pb-1 text-sm font-medium">
                   <span className="truncate">{name}</span>
-                  <span className="text-muted-fg ms-auto text-xs font-normal tabular-nums">{group.items.length}</span>
+                  <span className="text-muted-fg ms-auto text-xs font-normal tabular-nums">{count(group.items.length)}</span>
                 </h3>
                 <ul className="m-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1">
                   {group.items.map((item) => {

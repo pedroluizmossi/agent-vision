@@ -314,17 +314,30 @@ impl StdioPool {
     pub(crate) async fn catalog(self: &Arc<Self>, name: &str, spec: Spec, timeout: Duration) -> Result<SourceCatalog, String> {
         let server = self.server(name, spec);
         let mut rx = server.state.subscribe();
-        let waited = tokio::time::timeout(timeout, rx.wait_for(|s| !matches!(s, State::Starting))).await;
-        let state = match waited {
-            Ok(Ok(state)) => state.clone(),
-            Ok(Err(_)) => State::Failed("o servidor foi encerrado".into()),
-            Err(_) => return Err(format!("o servidor MCP {name} ainda está subindo; tente de novo em instantes")),
+        // Num bloco: a referência do `watch` não pode atravessar o `stop().await` lá embaixo.
+        let state = {
+            let waited = tokio::time::timeout(timeout, rx.wait_for(|s| !matches!(s, State::Starting))).await;
+            match waited {
+                Ok(Ok(state)) => state.clone(),
+                Ok(Err(_)) => State::Failed("o servidor foi encerrado".into()),
+                Err(_) => return Err(format!("o servidor MCP {name} ainda está subindo; tente de novo em instantes")),
+            }
         };
         match state {
             State::Ready(catalog) => Ok(catalog),
             State::Failed(e) => {
-                // A próxima tentativa abre outro processo.
-                self.servers.lock().unwrap().remove(name);
+                // A próxima tentativa abre outro processo. Só sai do mapa se ainda for este servidor (outra chamada
+                // pode já ter posto um novo), e é parado: a falha pode vir de uma releitura com o processo vivo.
+                let removed = {
+                    let mut servers = self.servers.lock().unwrap();
+                    match servers.get(name) {
+                        Some(current) if Arc::ptr_eq(current, &server) => servers.remove(name),
+                        _ => None,
+                    }
+                };
+                if let Some(removed) = removed {
+                    removed.stop().await;
+                }
                 Err(e)
             }
             State::Starting => unreachable!("esperou sair de Starting"),

@@ -136,22 +136,33 @@ impl ServicesSource {
 
     async fn control(&self, tool: &str, arguments: &Value) -> Result<String, String> {
         let (config, dir) = self.find(arguments).await?;
-        let _guard = self.services.lifecycle().read().await;
-        let state = match tool {
-            "service_start" => {
-                let state = self.services.state(config.id);
-                if state.alive() {
-                    return Ok(format!("já estava de pé: {}", self.describe(&config, &state)));
+        // Numa task própria, como nas rotas (`routes::services::lifecycle`): se a CLI desiste do pedido no meio,
+        // subir, reiniciar ou parar termina do mesmo jeito (senão o processo sobe sem entrar nos `runs`, ou fica em
+        // `Stopping` sem o SIGKILL).
+        let (services, caller, tool, run_config) = (self.services.clone(), self.caller, tool.to_owned(), config.clone());
+        let outcome = tokio::spawn(async move {
+            let _guard = services.lifecycle().read().await;
+            match tool.as_str() {
+                "service_start" => {
+                    let state = services.state(run_config.id);
+                    if state.alive() {
+                        return Ok((state, true));
+                    }
+                    services.start(&run_config, &dir, caller).await.map(|s| (s, false))
                 }
-                self.services.start(&config, &dir, self.caller).await
+                "service_restart" => services.restart(&run_config, &dir, caller).await.map(|s| (s, false)),
+                _ => Ok((services.stop(run_config.id).await, false)),
             }
-            "service_restart" => self.services.restart(&config, &dir, self.caller).await,
-            _ => Ok(self.services.stop(config.id).await),
-        }
-        .map_err(|e| match e {
+        })
+        .await
+        .map_err(|e| format!("falha no serviço: {e}"))?;
+        let (state, already) = outcome.map_err(|e| match e {
             ServiceError::Invalid(msg) | ServiceError::Conflict(msg) => msg,
             ServiceError::Internal(err) => format!("falha no serviço: {err}"),
         })?;
+        if already {
+            return Ok(format!("já estava de pé: {}", self.describe(&config, &state)));
+        }
         Ok(self.describe(&config, &state).to_string())
     }
 

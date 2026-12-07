@@ -1,5 +1,6 @@
 // Números da tela do bot (sugestão 7 da issue #57): saem das execuções que o app já lê (`useBotRuns`), sem rota nova.
 import { isSettled, succeeded, type Task } from "@/api";
+import { taskCost, type CostDisplay } from "@/lib/cost";
 
 /** De onde veio uma execução, para a contagem: conversa ou tarefa (com mãe), terminal, agenda, evento ou pedido direto. */
 export type RunOrigin = "conversation" | "terminal" | "schedule" | "event" | "direct";
@@ -27,9 +28,10 @@ export function runOrigin(task: Pick<Task, "meta" | "parent_id">): RunOrigin {
   return "direct";
 }
 
-export function botStats(runs: readonly Task[]): BotStats {
+/** `mode`: a preferência "Custo mostrado", como nos cartões das execuções (assinatura vale o equivalente da API). */
+export function botStats(runs: readonly Task[], mode: CostDisplay = "spent"): BotStats {
   const settled = runs.filter((run) => isSettled(run.status));
-  const costs = runs.map((run) => run.cost_usd).filter((cost): cost is number => cost != null);
+  const costs = runs.map((run) => taskCost(run, mode)).filter((cost): cost is number => cost != null);
   const origins = Object.fromEntries(RUN_ORIGINS.map((o) => [o, 0])) as Record<RunOrigin, number>;
   for (const run of runs) origins[runOrigin(run)] += 1;
   return {

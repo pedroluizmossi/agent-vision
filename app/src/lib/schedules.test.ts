@@ -5,6 +5,7 @@ import {
   defaultRecurrence,
   emptySchedule,
   fromLocalInput,
+  nextFullHour,
   intervalMinutes,
   intervalParts,
   normalizeWeekdays,
@@ -118,6 +119,8 @@ test("um \"uma vez\" que já rodou (desligado ou com a mesma data) ainda pode se
   const input = { ...emptySchedule(), name: "Lembrete", recurrence: once, target: { kind: "bot" as const, bot_id: "b1", prompt: "" } };
   expect(scheduleProblems({ ...input, enabled: false }, now)).toEqual([]);
   expect(scheduleProblems(input, now, once)).toEqual([]);
+  // Religar um agendamento desligado com a data já passada: o daemon recusa, e o editor avisa antes.
+  expect(scheduleProblems(input, now, once, false)).toEqual([{ kind: "recurrence", problem: "past" }]);
   expect(scheduleProblems(input, now, { every: "once", at: "2026-12-04T09:00:00Z" })).toEqual([{ kind: "recurrence", problem: "past" }]);
   expect(scheduleProblems(input, now)).toEqual([{ kind: "recurrence", problem: "past" }]);
 });
@@ -141,4 +144,11 @@ test("a agenda agrupa por dia local e, dentro do dia, por agendamento", () => {
     { scheduleId: "b", times: [local(7, 13)] },
   ]);
   expect(days[1]!.items).toEqual([{ scheduleId: "a", times: [local(9, 0, 30)] }]);
+});
+
+test("próxima hora cheia é pelo menos uma hora adiante", () => {
+  const at = new Date(2026, 11, 7, 10, 59, 30).getTime();
+  expect(new Date(nextFullHour(at)).getHours()).toBe(12);
+  const exact = new Date(2026, 11, 7, 10, 0, 0).getTime();
+  expect(new Date(nextFullHour(exact)).getHours()).toBe(11);
 });

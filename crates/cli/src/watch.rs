@@ -90,7 +90,12 @@ pub async fn run(client: &Client, all: bool, limit: usize, json: bool) -> anyhow
                 Some(Err(e)) => return Err(e.context("conexão com o daemon caiu")),
                 // `resync`: ficamos para trás; recarrega pelo REST.
                 Some(Ok(None)) => {
+                    // Recomeça do zero: o que terminou ou foi apagado no intervalo não vem na lista nova e
+                    // ficaria na tela como estava (rodando) para sempre.
+                    watch.tasks.clear();
                     watch.load(client).await?;
+                    let Watch { tasks, activity, .. } = &mut watch;
+                    activity.retain(|id, _| tasks.contains_key(id));
                     watch.draw();
                 }
                 Some(Ok(Some(bus))) => watch.handle(bus)?,
@@ -148,6 +153,8 @@ impl Watch {
 
     fn handle(&mut self, msg: BusMessage) -> anyhow::Result<()> {
         match msg {
+            // Chats do painel ficam fora, como na primeira carga (a lista do REST não os traz) e no `av ps`.
+            BusMessage::TaskUpdated(task) if task.spec.chat => {}
             BusMessage::TaskUpdated(task) => {
                 let before: Option<TaskStatus> = self.tasks.get(&task.id).map(|t| t.status);
                 match self.mode {

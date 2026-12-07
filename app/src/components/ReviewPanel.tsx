@@ -8,7 +8,8 @@ import { AGENT_LABEL, type Task, type WorktreeCheck } from "@/api";
 import type { BoardFilter } from "@/lib/board";
 import { cx } from "@/lib/cx";
 import { useBoardColumn, useMergeWorktree, useRetryTask, useSendMessage, useTasks, useWorktreeChecks } from "@/lib/daemon";
-import { basename, cost } from "@/lib/format";
+import { basename } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { disputes, mergeBlock, splitReview, type Dispute } from "@/lib/review-queue";
 import { useUserSettings } from "@/lib/settings-context";
 import { taskName } from "@/lib/task-name";
@@ -119,7 +120,8 @@ function Group({ id, title, count, children }: { id: string; title: string; coun
 }
 
 function TaskLink({ task, children }: { task: Task; children?: ReactNode }) {
-  const spent = cost(task.cost_usd);
+  // Como no resto do app: a preferência "Custo mostrado" (assinatura, equivalente da API) vale aqui também.
+  const spent = costText(taskParts(task), useCostDisplay());
   return (
     <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className="hover:bg-muted/60 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 no-underline">
       <span className="truncate text-sm">{taskName(task)}</span>

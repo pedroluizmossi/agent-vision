@@ -54,12 +54,14 @@ fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
 }
 
-/// O erro diz que o alvo não existe mais: o agendamento se desliga.
-fn target_gone(error: &ManagerError) -> bool {
-    matches!(
-        error,
-        ManagerError::DocbotNotFound(_) | ManagerError::ProjectNotFound(_)
-    )
+/// O erro diz que o alvo do agendamento (o bot, ou o projeto da tarefa) não existe mais: ele se desliga. Outro
+/// projeto que falte (o de reserva de um bot, por um vínculo antigo) não é o alvo e não desliga o agendamento.
+fn target_gone(target: &ScheduleTarget, error: &ManagerError) -> bool {
+    match (target, error) {
+        (ScheduleTarget::Bot { bot_id, .. }, ManagerError::DocbotNotFound(id)) => id == bot_id,
+        (ScheduleTarget::Task { project_id, .. }, ManagerError::ProjectNotFound(id)) => id == project_id,
+        _ => false,
+    }
 }
 
 /// Passou da hora marcada `due` mais que a folga e o agendamento não recupera: a vez é perdida.
@@ -255,7 +257,7 @@ impl Manager {
         }
         let result = self.launch_schedule(&schedule, Some(fire_ref(id, due)));
         let next = match &result {
-            Err(e) if target_gone(e) => (false, None),
+            Err(e) if target_gone(&schedule.target, e) => (false, None),
             _ => next,
         };
         self.record_fire(&schedule, next, |s| record_result(s, now, &result))?;
@@ -272,7 +274,7 @@ impl Manager {
         let schedule = self.schedule(id)?;
         let result = self.launch_schedule(&schedule, None);
         let next = match &result {
-            Err(e) if target_gone(e) => (false, None),
+            Err(e) if target_gone(&schedule.target, e) => (false, None),
             _ => (schedule.enabled, schedule.next_run),
         };
         self.record_fire(&schedule, next, |s| record_result(s, Utc::now(), &result))?;

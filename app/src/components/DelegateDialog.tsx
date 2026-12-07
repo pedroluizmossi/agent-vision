@@ -221,7 +221,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             {!form.planned && <SaveTemplatePopover prompt={prompt} template={form.templateFor} />}
             <div className="ms-auto flex min-w-56 flex-1 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />
-              <LimitWarning agent={fields.agent} />
+              <LimitWarning agent={fields.agent} account={fields.account} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {hasBots && !form.planned && (

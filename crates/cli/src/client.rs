@@ -552,7 +552,13 @@ impl Client {
             .map_err(|_| anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr))?;
         Ok(ws.filter_map(|msg| async move {
             match msg {
-                Ok(Message::Text(text)) => Some(Ok(serde_json::from_str::<BusMessage>(&text).ok())),
+                // Só o `resync` vira `None` (recarregar tudo). Uma mensagem que esta CLI não conhece (daemon mais
+                // novo) é ignorada: tratada como `resync`, cada uma recarregaria até 1000 tarefas.
+                Ok(Message::Text(text)) => match serde_json::from_str::<BusMessage>(&text) {
+                    Ok(bus) => Some(Ok(Some(bus))),
+                    Err(_) if serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| v["kind"] == "resync") => Some(Ok(None)),
+                    Err(_) => None,
+                },
                 Ok(Message::Close(_)) => None,
                 Ok(_) => None,
                 Err(e) => Some(Err(e.into())),

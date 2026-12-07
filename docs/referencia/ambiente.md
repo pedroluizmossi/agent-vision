@@ -107,7 +107,7 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), que o daemon chama (`ai-memory call`) para as tarefas de preset com **Consulta o ai-memory**. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |
 | `AV_ARTIFICIAL_ANALYSIS_API_KEY` | vazio | Chave da API v2 do Artificial Analysis para benchmarks e preços de modelos (`POST /api/benchmarks/refresh`). Alternativa à chave salva pelo app em `secrets/artificial-analysis.key`; a chave salva tem precedência e o valor nunca aparece em respostas ou logs. | sim (só se há chave configurada e a origem) |
 | `AV_BENCHMARKS_TTL_HOURS` | `24` | Validade em horas do cache local de benchmarks do Artificial Analysis antes de ser marcado como desatualizado (`benchmarks.ttl_hours` de `GET /api/system`). O daemon nunca atualiza sozinho em segundo plano; `0` marca sempre como desatualizado. | sim |
-| `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). | sim |
+| `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). Caminho com espaço: o valor inteiro, se for o arquivo do programa, ou entre aspas (`"C:\Program Files\Microsoft VS Code\bin\code.cmd" -n`). | sim |
 | `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
 
 ### Passada pelo daemon aos agents

@@ -16,6 +16,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { toast } from "@ui-sdk/react/toast";
+import i18n from "@/lib/i18n";
 import { AGENT_LABEL, api, isIdle, type AgentKind, type Task } from "@/api";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
@@ -109,7 +110,10 @@ export function BottomPanel() {
 
 /** Fechar a aba de um terminal encerra o processo; a de um chat só sai da tela. */
 function closeTab(tab: PanelTab) {
-  if (tab.kind === "terminal") void api.closeTerminal(tab.terminalId).catch(() => {});
+  // Se o daemon recusar, o processo continua rodando: a aba some, mas o aviso fica.
+  if (tab.kind === "terminal") {
+    void api.closeTerminal(tab.terminalId).catch((e: Error) => toast.error(i18n.t("terminal.closeError"), { description: e.message }));
+  }
   panel.close(tab.id);
 }
 

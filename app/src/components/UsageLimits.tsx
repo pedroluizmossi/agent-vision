@@ -121,12 +121,12 @@ function LimitMeter({ view, agent, now }: { view: LimitView; agent: AgentKind; n
 }
 
 /** Aviso do Delegar quando o agent escolhido está perto do limite do plano ou bloqueado. */
-export function LimitWarning({ agent }: { agent: AgentKind }) {
+export function LimitWarning({ agent, account = null }: { agent: AgentKind; account?: string | null }) {
   const { t } = useTranslation();
   const limits = useLimits();
   const warn = Number(useUserSettings().limitWarnPercent);
   const now = useNow(60_000);
-  const alert = limitAlert(limits.data, agent, warn, now);
+  const alert = limitAlert(limits.data, agent, warn, now, account);
   if (!alert) return null;
   const values = {
     agent: AGENT_LABEL[agent],

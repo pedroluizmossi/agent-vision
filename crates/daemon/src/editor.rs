@@ -16,14 +16,24 @@ use crate::routes::{ApiResult, error};
 
 pub const DEFAULT_EDITOR: &str = "code";
 
-/// `AV_EDITOR` dividido em programa e argumentos (ex.: `zed`, `code -n`, `idea`).
+/// `AV_EDITOR` dividido em programa e argumentos (ex.: `zed`, `code -n`, `idea`). Programa com espaço no caminho
+/// (`C:\Program Files\...\code.cmd`): o valor inteiro, se for um arquivo, ou entre aspas (`"C:\...\code.cmd" -n`).
 pub fn editor_command(value: Option<String>) -> Vec<String> {
-    let parts: Vec<String> = value
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    if parts.is_empty() { vec![DEFAULT_EDITOR.to_owned()] } else { parts }
+    let value = value.unwrap_or_default();
+    let value = value.trim();
+    if value.contains(char::is_whitespace) && std::path::Path::new(value).is_file() {
+        return vec![value.to_owned()];
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut rest = value;
+    if let Some(quoted) = value.strip_prefix('"')
+        && let Some((program, after)) = quoted.split_once('"')
+    {
+        parts.push(program.to_owned());
+        rest = after;
+    }
+    parts.extend(rest.split_whitespace().map(str::to_owned));
+    if parts.is_empty() || parts[0].is_empty() { vec![DEFAULT_EDITOR.to_owned()] } else { parts }
 }
 
 fn open(command: &[String], dir: PathBuf) -> Response {
@@ -83,5 +93,10 @@ mod tests {
         assert_eq!(editor_command(None), vec!["code"]);
         assert_eq!(editor_command(Some("  ".into())), vec!["code"]);
         assert_eq!(editor_command(Some("code -n".into())), vec!["code", "-n"]);
+        assert_eq!(editor_command(Some(r#""C:\Program Files\VS Code\code.cmd" -n"#.into())), vec![r"C:\Program Files\VS Code\code.cmd", "-n"]);
+        let dir = tempfile::tempdir().unwrap();
+        let spaced = dir.path().join("meu editor");
+        std::fs::write(&spaced, "").unwrap();
+        assert_eq!(editor_command(Some(spaced.display().to_string())), vec![spaced.display().to_string()]);
     }
 }

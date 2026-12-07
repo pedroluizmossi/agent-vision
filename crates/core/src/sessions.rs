@@ -736,8 +736,10 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
 
 pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
     let mut parser = ConversationParser::new(agent, id, child);
-    for line in reader.lines() {
-        if let Ok(row) = serde_json::from_str::<Value>(&line?) {
+    // Em bytes: uma linha com UTF-8 inválido (como a última, cortada no teto de leitura da busca no meio de um
+    // caractere) só fica de fora; `lines()` devolveria erro e a conversa inteira se perderia.
+    for line in reader.split(b'\n') {
+        if let Ok(row) = serde_json::from_slice::<Value>(&line?) {
             parser.push(&row);
         }
     }
@@ -1795,6 +1797,16 @@ mod folder_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn conversa_com_ultima_linha_cortada_no_meio_de_um_caractere() {
+        let mut text = br#"{"type":"user","sessionId":"s","message":{"role":"user","content":"ol\u00e1"},"timestamp":"2026-01-01T00:00:00Z"}"#.to_vec();
+        text.push(b'\n');
+        text.extend_from_slice("{\"type\":\"user\",\"x\":\"é".as_bytes());
+        text.pop(); // corta o `é` no meio
+        let events = super::parse_conversation(std::io::Cursor::new(text), super::Agent::ClaudeCode, "s", false);
+        assert!(events.is_ok());
+    }
+
     #[test]
     fn read_tail_guarda_a_linha_que_comeca_no_corte() {
         let tmp = tempfile::tempdir().unwrap();

@@ -286,7 +286,10 @@ fn claude_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, ou
             // Code Mode: a chamada feita de dentro do script vem numa linha `isVirtual`, com id próprio e uso
             // zero. Não é resposta, e não pode tomar o lugar do último id: a resposta somaria duas vezes.
             let inner = row["isVirtual"] == true;
-            let new_message = !inner && (id.is_none() || id != state.last_message_id);
+            // `<synthetic>`: linha que a própria CLI escreve ("API Error…", "No response requested."), com uso zerado.
+            // Não é resposta do modelo e não conta como mensagem (o aviso de cota dela ainda vale, lá embaixo).
+            let synthetic = message["model"].as_str().is_some_and(|m| m.starts_with('<'));
+            let new_message = !inner && !synthetic && (id.is_none() || id != state.last_message_id);
             let bucket = out.bucket(at, model.as_deref());
             for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_use") {
                 let name = part["name"].as_str().unwrap_or("tool");
@@ -903,7 +906,7 @@ mod tests {
             r#"{"type":"assistant","timestamp":"2026-11-24T10:00:01Z","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}],"usage":{"input_tokens":2,"cache_read_input_tokens":100,"cache_creation_input_tokens":50,"output_tokens":10}}}"#,
             r#"{"type":"user","timestamp":"2026-11-24T10:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"falhou"}]}}"#,
             r#"{"type":"assistant","timestamp":"2026-11-24T11:30:00Z","isSidechain":true,"message":{"id":"m2","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":5,"output_tokens":1}}}"#,
-            r#"{"type":"assistant","timestamp":"2026-11-24T11:31:00Z","message":{"id":"m3","model":"<synthetic>","content":[]},"quotaLimits":{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-24T11:31:00Z","message":{"id":"m3","model":"<synthetic>","content":[],"usage":{"input_tokens":0,"output_tokens":0}},"quotaLimits":{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}"#,
             "linha quebrada",
         ]
         .join("\n");

@@ -152,6 +152,8 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
             <FieldLabel>{t("docbot.gap.ignoreReason")}</FieldLabel>
             <Textarea rows={3} value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
           </Field>
+          {/* A recusa aparece aqui: o aviso do cartão fica atrás do fundo do diálogo, e o botão pareceria não fazer nada. */}
+          {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
           <div className="flex justify-end gap-2">
             <DialogClose>{t("docbot.cancel")}</DialogClose>
             <Button

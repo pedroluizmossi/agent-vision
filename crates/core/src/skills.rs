@@ -252,6 +252,10 @@ pub fn description_of(text: &str) -> String {
             continue;
         }
         if in_description {
+            // Linha em branco dentro do bloco (entre parágrafos) não encerra a descrição.
+            if line.trim().is_empty() {
+                continue;
+            }
             if line.starts_with([' ', '\t']) {
                 if !description.is_empty() {
                     description.push(' ');
@@ -573,6 +577,12 @@ fn copy_tree(source: &Path, target: &Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn descricao_em_bloco_com_paragrafos() {
+        let text = "---\nname: x\ndescription: |\n  Para A.\n\n  Para B.\nlicense: MIT\n---\ncorpo";
+        assert_eq!(super::description_of(text), "Para A. Para B.");
+    }
+
     use super::*;
 
     const SKILL: &str = "---\nname: revisar\ndescription: Revisa o diff\n  com cuidado.\n---\n\n# Revisar\nPasso 1.\n";
