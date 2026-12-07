@@ -107,9 +107,11 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
   }
   await screen.findByRole("combobox", { name: "Buscar arquivos do projeto" });
   const option = await screen.findByRole("option", { name: /Revisor/ });
-  // Numa seção à parte dos arquivos.
+  // Numa seção à parte dos arquivos, antes deles (os arquivos de um projeto são centenas).
   expect(option.closest("[role=group]")?.textContent).toContain("Bots");
-  expect((await screen.findByRole("option", { name: /README/ })).closest("[role=group]")?.textContent).toContain("Arquivos");
+  const file = await screen.findByRole("option", { name: /README/ });
+  expect(file.closest("[role=group]")?.textContent).toContain("Arquivos");
+  expect(screen.getAllByRole("option").indexOf(option)).toBeLessThan(screen.getAllByRole("option").indexOf(file));
   fireEvent.click(option);
   await waitFor(() => expect(field().value).toBe("@Revisor "));
 
@@ -125,13 +127,37 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
   await waitFor(() => expect(field().value).toBe(""));
 });
 
-test("o cartão mostra o pedido ao bot com o andamento e o link da tarefa", async () => {
+test("o cartão do pedido ao bot fica no histórico, no horário do pedido, com o andamento e o link da tarefa", async () => {
+  // O pedido foi feito entre a pergunta (00:00:01) e uma resposta posterior do agent.
+  const later: TaskEvent[] = [
+    ...events,
+    { type: "user_message", text: "e agora?", task_id: base.id, seq: 5, ts: "2026-11-24T00:10:00Z" },
+    { type: "message", text: "Agora nada.", task_id: base.id, seq: 6, ts: "2026-11-24T00:10:01Z" },
+  ] as TaskEvent[];
+  vi.spyOn(api, "events").mockResolvedValue(later);
+  vi.spyOn(api, "taskTree").mockResolvedValue([base, { ...run, created_at: "2026-11-24T00:05:00Z" }]);
+  renderTask();
+  const card = await screen.findByRole("article", { name: "Pedido ao Revisor" });
+  expect(within(card).getByText(/revise o diff/)).toBeTruthy();
+  expect(within(card).getByRole("link", { name: "Abrir tarefa" }).getAttribute("href")).toContain(run.id);
+  const history = screen.getByRole("list", { name: "Conversa com o agent" });
+  const items = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+  const at = items.findIndex((li) => li.contains(card));
+  expect(items[at - 1].textContent).toContain("Há um arquivo.");
+  expect(items[at + 1].textContent).toContain("e agora?");
+  // Fora do campo da conversa.
+  expect(field().closest("form")?.contains(card)).toBe(false);
+});
+
+test("o × esconde o cartão do pedido ao bot, e ele continua escondido ao reabrir", async () => {
+  localStorage.removeItem("av.hiddenBotRequests");
   vi.spyOn(api, "taskTree").mockResolvedValue([base, run]);
   renderTask();
-  const cards = await screen.findByRole("list", { name: "Pedidos a bots nesta conversa" });
-  expect(within(cards).getByText("Pedido ao Revisor")).toBeTruthy();
-  expect(within(cards).getByText(/revise o diff/)).toBeTruthy();
-  expect(within(cards).getByRole("link", { name: "Abrir tarefa" }).getAttribute("href")).toContain(run.id);
+  const card = await screen.findByRole("article", { name: "Pedido ao Revisor" });
+  fireEvent.click(within(card).getByRole("button", { name: "Esconder este pedido" }));
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Pedido ao Revisor" })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.hiddenBotRequests") ?? "[]")).toEqual([run.id]);
+  localStorage.removeItem("av.hiddenBotRequests");
 });
 
 test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma execução", async () => {
@@ -140,8 +166,8 @@ test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma e
   const cancel = vi.spyOn(api, "cancel").mockResolvedValue(undefined as never);
   const runBot = vi.spyOn(api, "runBot").mockResolvedValue(done);
   renderTask();
-  const cards = await screen.findByRole("list", { name: "Pedidos a bots nesta conversa" });
-  const [first, second] = within(cards).getAllByRole("listitem");
+  await screen.findAllByRole("article", { name: "Pedido ao Revisor" });
+  const [first, second] = screen.getAllByRole("article", { name: "Pedido ao Revisor" });
   expect(within(first).getByText("Achei dois problemas no diff.")).toBeTruthy();
 
   fireEvent.click(within(second).getByRole("button", { name: "Cancelar" }));
@@ -163,4 +189,61 @@ test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma e
       prompt: "corrija o primeiro", source: "manual", parent_id: base.id, context: false, continue_id: done.id,
     }),
   );
+});
+
+test("no chat novo, o @ lista os bots e a menção abre a conversa com o pedido ao bot como subtarefa dela", async () => {
+  vi.spyOn(api, "taskTree").mockResolvedValue([base]);
+  const created: Task = { ...base, chat: true };
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const runBot = vi.spyOn(api, "runBot").mockResolvedValue(run);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/chat?project=${project.id}`] }))} />
+    </QueryClientProvider>,
+  );
+  const form = await screen.findByRole("form", { name: "Novo chat" });
+  const message = within(form).getByRole("textbox", { name: "Mensagem" }) as HTMLTextAreaElement;
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("projeto"));
+  fireEvent.focus(message);
+  fireEvent.input(message, { target: { value: "@" } });
+  const option = await screen.findByRole("option", { name: /Revisor/ });
+  expect(option.closest("[role=group]")?.textContent).toContain("Bots");
+  fireEvent.click(option);
+  await waitFor(() => expect(message.value).toBe("@Revisor "));
+
+  fireEvent.input(message, { target: { value: "@Revisor revise o diff" } });
+  expect(await within(form).findByText("A conversa abre com um pedido ao Revisor, não ao agent. O resultado volta para ela.")).toBeTruthy();
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  // A conversa abre com o aviso ao agent, e o pedido vai ao bot como subtarefa dela, sem contexto.
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    chat: true,
+    cwd: project.path,
+    prompt: expect.stringMatching(/^Pedi ao bot Revisor: revise o diff\n\n.*Não faça o pedido você mesmo/s),
+  })));
+  await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", {
+    prompt: "revise o diff", source: "manual", parent_id: created.id, context: false, client_ref: `ask-${created.id}`,
+  }));
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Novo chat" })).toBeNull());
+});
+
+test("no chat novo, a menção com anexo não abre a conversa", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(base);
+  vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/chat?project=${project.id}`] }))} />
+    </QueryClientProvider>,
+  );
+  const form = await screen.findByRole("form", { name: "Novo chat" });
+  const message = within(form).getByRole("textbox", { name: "Mensagem" });
+  fireEvent.focus(message);
+  fireEvent.change(form.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["x"], "tela.png", { type: "image/png" })] } });
+  expect(await within(form).findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+  fireEvent.input(message, { target: { value: "@Revisor revise o diff" } });
+  await within(form).findByText(/A conversa abre com um pedido ao Revisor/);
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  expect(await within(form).findByText("Anexos não vão ao bot: envie o pedido só com texto.")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
 });

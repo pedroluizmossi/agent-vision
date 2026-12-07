@@ -13,7 +13,7 @@ const BOT_VALUE = "\u0000bot:";
 
 /**
  * Seletor de arquivo do projeto para referenciar no prompt (`@caminho`). Com `onPickBot` (a conversa, issue #57), os
- * bots vêm numa seção à parte, com o rosto: escolher um faz a mensagem virar um pedido a ele.
+ * bots vêm numa seção à parte, antes dos arquivos, com o rosto: escolher um faz a mensagem virar um pedido a ele.
  */
 export function FileReferencePicker({
   projectId,
@@ -78,15 +78,7 @@ export function FileReferencePicker({
           <CommandList className="max-h-72 overflow-y-auto">
             {botMatches.length > 0 ? (
               <>
-                <CommandGroup>
-                  <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t("bots.mention.files")}</CommandGroupLabel>
-                  {matches.map((path) => (
-                    <CommandItem key={path} value={path} label={path}>
-                      <FileIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
-                      <span className="min-w-0 truncate font-mono text-xs">{path}</span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
+                {/* Os bots vêm antes: os arquivos de um projeto são centenas e esconderiam a seção. */}
                 <CommandGroup>
                   <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t("bots.mention.bots")}</CommandGroupLabel>
                   {botMatches.map((bot) => (
@@ -97,6 +89,17 @@ export function FileReferencePicker({
                     </CommandItem>
                   ))}
                 </CommandGroup>
+                {matches.length > 0 && (
+                  <CommandGroup>
+                    <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t("bots.mention.files")}</CommandGroupLabel>
+                    {matches.map((path) => (
+                      <CommandItem key={path} value={path} label={path}>
+                        <FileIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+                        <span className="min-w-0 truncate font-mono text-xs">{path}</span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                )}
               </>
             ) : matches.map((path) => (
               <CommandItem key={path} value={path} label={path}>

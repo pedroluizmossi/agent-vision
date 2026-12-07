@@ -28,6 +28,7 @@ import {
 import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { DeliveryItem, NodeRef } from "@/api";
+import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
@@ -103,6 +104,11 @@ interface Props {
   face?: ReactNode;
   /** Rosto de uma subtarefa pelo id, para as linhas de entrega. */
   taskFace?: (id: string) => ReactNode;
+  /**
+   * O que não é evento da conversa mas tem hora (os pedidos a bots), encaixado entre as mensagens pelo horário
+   * (`lib/transcript-extras.ts`). Cada item é um `li` próprio: as mensagens não mudam de identidade por causa dele.
+   */
+  extras?: ReadonlyArray<TimelineItem<ReactNode>>;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -112,7 +118,7 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace, extras }: Props) {
   const { t } = useTranslation();
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
   const rootKey = JSON.stringify((rootList ?? []).filter(Boolean));
@@ -128,36 +134,42 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   const resultPart = result && last
     ? last.parts.findLastIndex((p) => p.type === "text" && normalize(p.content) === normalize(result.text))
     : -1;
+  const placed = useMemo(() => placeByTime(messages.map((m) => m.createdAt), extras ?? []), [messages, extras]);
+  const extrasAt = (index: number) => placed.get(index)?.map((item) => <li key={item.key}>{item.node}</li>);
   return (
     <AgentImageTask value={taskId ?? null}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
         <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
-          {messages.map((m) => (
-            <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
-              {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
-              {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
-              {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
-              {m.role === "assistant" && face}
-              {m.role === "user" ? (
-                <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
-              ) : (
-                <AssistantMessage
-                  message={m}
-                  running={running && m.id === last?.id}
-                  arrived={openedIds !== null && !openedIds.has(m.id)}
-                  animateNew={openedIds !== null}
-                  level={level}
-                  agentLink={agentLink}
-                  taskId={taskId}
-                  // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
-                  // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
-                  answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
-                  docked={permissionDock}
-                  result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
-                />
-              )}
-            </li>
+          {extrasAt(-1)}
+          {messages.map((m, index) => (
+            <Fragment key={m.id}>
+              <li className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
+                {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
+                {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
+                {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
+                {m.role === "assistant" && face}
+                {m.role === "user" ? (
+                  <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
+                ) : (
+                  <AssistantMessage
+                    message={m}
+                    running={running && m.id === last?.id}
+                    arrived={openedIds !== null && !openedIds.has(m.id)}
+                    animateNew={openedIds !== null}
+                    level={level}
+                    agentLink={agentLink}
+                    taskId={taskId}
+                    // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
+                    // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
+                    answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
+                    docked={permissionDock}
+                    result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
+                  />
+                )}
+              </li>
+              {extrasAt(index)}
+            </Fragment>
           ))}
           {result && resultPart < 0 && (
             <li>

@@ -18,7 +18,7 @@ import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, ty
 import { askBlock, nextMode } from "@/lib/autonomy";
 import { useBots, useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
-import { BotRequestCards } from "./BotRequestCards";
+import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
 import { commandsOf } from "@/lib/slash-commands";
@@ -66,6 +66,8 @@ export function Composer({
   closed,
   onSend,
   messages = [],
+  continuing: continuation = null,
+  onContinuingChange,
 }: {
   task: Task;
   columnWidth?: number;
@@ -78,6 +80,12 @@ export function Composer({
   onSend: (text: string, attachments: Attachment[], options: TurnOptions) => Promise<unknown>;
   /** A conversa: dela saem a linha do que o turno faz e o pedido de permissão aberto, que fica no lugar do campo. */
   messages?: ReadonlyArray<UIMessage>;
+  /**
+   * "Responder ao bot" do cartão no histórico (`useBotRequestItems`): quem monta a conversa guarda, e o próximo
+   * `@<bot>` daquele bot continua a mesma execução. Mudou para um pedido, o campo ganha o foco.
+   */
+  continuing?: BotContinuation | null;
+  onContinuingChange?: (next: BotContinuation | null) => void;
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
@@ -116,7 +124,16 @@ export function Composer({
   // Levar as últimas mensagens desta conversa no pedido ao bot (o daemon monta o texto).
   const [botContext, setBotContext] = useState(true);
   // "Responder" no cartão: o próximo `@bot` daquele bot continua a mesma execução em vez de abrir outra.
-  const [continuing, setContinuing] = useState<{ id: string; botId: string; name: string } | null>(null);
+  const continuing = continuation?.task === task.id ? continuation : null;
+  const setContinuing = (next: BotContinuation | null) => onContinuingChange?.(next);
+  useEffect(() => {
+    if (!continuation?.id || continuation.task !== task.id) return;
+    requestAnimationFrame(() => {
+      const el = formRef.current?.querySelector("textarea");
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [continuation?.id, continuation?.task, task.id]);
   const continues = continuing != null && mentioned?.bot.id === continuing.botId;
   const mention = useFileMention(project?.id, text, setText, slash.ref, bots);
   const [error, setError] = useState<string | null>(null);
@@ -230,20 +247,6 @@ export function Composer({
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
         <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
-        <BotRequestCards
-          task={task}
-          onReply={blocked ? undefined : (run, name) => {
-            const botId = run.meta?.["bot.id"];
-            if (!botId) return;
-            setContinuing({ id: run.id, botId, name });
-            setText(`@${name} `);
-            requestAnimationFrame(() => {
-              const el = formRef.current?.querySelector("textarea");
-              el?.focus();
-              el?.setSelectionRange(el.value.length, el.value.length);
-            });
-          }}
-        />
         {mentioned && !blocked && (
           <div className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span>{t(continues ? "bots.mention.continues" : "bots.mention.asks", { bot: mentioned.bot.name })}</span>

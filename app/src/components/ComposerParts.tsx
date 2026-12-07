@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "@ui-sdk/react/toast";
 import { ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Button } from "@ui-sdk/react/button";
@@ -17,13 +18,13 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@ui-sdk/react/menu";
-import { AGENT_LABEL, type AgentKind, type Attachment, type Bot, type Autonomy, type ModelInfo } from "@/api";
+import { AGENT_LABEL, type AgentKind, type Attachment, type Bot, type Autonomy, type ModelInfo, type Task } from "@/api";
 import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
 import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
-import { useModels, usePrefetchModels } from "@/lib/daemon";
+import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
 import { insertReference, typedMention } from "@/lib/file-match";
-import { insertBotMention } from "@/lib/bot-mention";
+import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
@@ -563,5 +564,38 @@ export function useFileMention(
         onPickBot={bots ? (bot) => apply(insertBotMention(text, bot, bots, mention)) : undefined}
       />
     ),
+  };
+}
+
+/**
+ * O `@bot` na primeira mensagem (chat novo e conversa do projeto). O resultado do bot só volta a uma conversa que já
+ * tem sessão, então ela abre com um aviso ao agent (o pedido é do bot, não dele) e, criada, o pedido vai ao bot como
+ * subtarefa dela, sem contexto; daí em diante é o `@bot` da conversa aberta (`Composer`).
+ */
+export function useOpeningBot(text: string, enabled = true) {
+  const { t } = useTranslation();
+  const bots = useBots(enabled).data;
+  const runBot = useRunBot();
+  const asked = bots ? botMention(text, bots) : null;
+  return {
+    bots,
+    asked,
+    /** A primeira mensagem da conversa: com a menção, o aviso ao agent; sem ela, o texto. */
+    opening: asked
+      ? t(asked.prompt ? "bots.mention.opening" : "bots.mention.openingMission", { bot: asked.bot.name, prompt: asked.prompt })
+      : text.trim(),
+    hint: asked ? <p className="text-muted-fg text-xs">{t("bots.mention.opens", { bot: asked.bot.name })}</p> : null,
+    /** Pede ao bot citado como subtarefa de `task`. A conversa já abriu: a falha vira aviso, e ela segue. */
+    ask: async (task: Task) => {
+      if (!asked) return;
+      try {
+        await runBot.mutateAsync({
+          botId: asked.bot.id,
+          input: { prompt: asked.prompt, source: "manual", parent_id: task.id, context: false, client_ref: `ask-${task.id}` },
+        });
+      } catch (e) {
+        toast.error(t("bots.mention.askFailed", { bot: asked.bot.name }), { description: (e as Error).message });
+      }
+    },
   };
 }
