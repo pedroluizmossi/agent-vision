@@ -506,7 +506,7 @@ export function ServiceDialog({
                     value={r.name}
                     onValueChange={(name) => setRow(r.key, { name })}
                     onPaste={pasteIntoName}
-                    placeholder="NOME"
+                    placeholder={t("services.form.envNamePlaceholder")}
                     spellCheck={false}
                     className={cx("w-2/5 min-w-0", mono)}
                   />

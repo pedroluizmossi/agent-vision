@@ -38,7 +38,7 @@ impl LanguageProfile for GoProfile {
                     files,
                     &source,
                     dir,
-                    module.rsplit('/').next(),
+                    module_name(module),
                     "go run .".into(),
                 ));
             }
@@ -195,9 +195,26 @@ fn workspace_members(files: &ProjectFiles, folder: &str, text: &str) -> Option<V
     (!in_block).then_some(members)
 }
 
+/// Nome do módulo para o serviço: o último trecho do caminho, pulando o sufixo de versão maior
+/// (`github.com/acme/api/v2` é `api`, não `v2`).
+fn module_name(module: &str) -> Option<&str> {
+    let mut parts = module.rsplit('/');
+    let last = parts.next()?;
+    let major = last.strip_prefix('v').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if major { parts.next().or(Some(last)) } else { Some(last) }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::service_profiles::suggestions;
+
+    #[test]
+    fn nome_do_modulo_pula_a_versao_maior() {
+        assert_eq!(super::module_name("github.com/acme/api/v2"), Some("api"));
+        assert_eq!(super::module_name("github.com/acme/api"), Some("api"));
+        assert_eq!(super::module_name("v2"), Some("v2"));
+        assert_eq!(super::module_name("github.com/acme/vault"), Some("vault"));
+    }
 
     #[test]
     fn pacotes_executaveis_em_workspace() {

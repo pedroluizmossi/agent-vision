@@ -50,6 +50,12 @@ pub fn looks_secret(name: &str) -> bool {
         || ["PAT", "PASS"].iter().any(|w| word(w))
 }
 
+/// O padrão de `${VAR:-padrão}`, se houver.
+fn env_default(value: &str) -> Option<String> {
+    let inner = value.trim().strip_prefix("${")?.strip_suffix('}')?;
+    inner.split_once(":-").map(|(_, default)| default.to_owned())
+}
+
 /// A variável citada em `${VAR}`, `${VAR:-padrão}` ou `$VAR`, se o valor for só isso.
 fn env_reference(value: &str) -> Option<String> {
     let value = value.trim();
@@ -150,6 +156,12 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
                 }
                 Some(var) if looks_secret(key) => {
                     warnings.push(format!("a variável {key} (de ${var}) não foi importada: a conexão leva uma credencial só"));
+                }
+                // `${LOG_LEVEL:-info}`: o daemon não tem a variável do usuário, mas o padrão escrito vale.
+                Some(var) if crate::model::valid_env_name(key) && env_default(value).is_some() => {
+                    let default = env_default(value).unwrap_or_default();
+                    warnings.push(format!("a variável {key} ficou com o padrão de ${var}: {default}"));
+                    env.insert(key.clone(), default);
                 }
                 Some(_) => warnings.push(format!("a variável {key} cita outra variável e não foi importada")),
                 None if looks_secret(key) => {
@@ -364,6 +376,17 @@ mod tests {
         }
     }
     use serde_json::json;
+
+    #[test]
+    fn variavel_comum_com_padrao_fica_com_o_padrao() {
+        let servers = json!({ "s": { "command": "srv", "env": { "LOG_LEVEL": "${LOG_LEVEL:-info}", "MODO": "${MODO}", "PATH": "/opt/bin" } } });
+        let found = from_mcp_servers("claude", &servers);
+        let ConnectionTransport::Stdio { env, .. } = &found[0].connection.transport else { panic!() };
+        assert_eq!(env.get("LOG_LEVEL").map(String::as_str), Some("info"));
+        assert_eq!(env.get("PATH").map(String::as_str), Some("/opt/bin"));
+        assert!(!env.contains_key("MODO"), "sem padrão, não há o que copiar");
+        assert!(found[0].connection.note.is_none(), "nada de segredo ficou de fora");
+    }
 
     #[test]
     fn claude_http_com_bearer_por_variavel_e_stdio_com_segredo_literal() {

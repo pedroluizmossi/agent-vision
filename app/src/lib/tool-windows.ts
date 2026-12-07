@@ -273,7 +273,10 @@ export const toolWindows = {
         stashed: { visible: layout.visible, floating: layout.floating },
       });
     } else if (layout.stashed) {
-      set({ ...layout, visible: layout.stashed.visible, floating: layout.stashed.floating, stashed: null });
+      // Conferida com as posições de agora: uma janela movida (ou que mudou de modo) enquanto tudo estava escondido
+      // não volta para a faixa antiga.
+      const visible = readVisible(layout.stashed.visible, layout.windows, "docked");
+      set({ ...layout, visible, floating: readFloating(layout.stashed.floating, layout.windows), stashed: null });
     }
   },
   reset() {

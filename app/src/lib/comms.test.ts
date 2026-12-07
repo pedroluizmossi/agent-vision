@@ -92,3 +92,9 @@ test("as iniciais do avatar têm contraste em toda a roda de cores", () => {
   expect(contrast("oklch(1 0 0)", "oklch(0 0 0)")).toBeCloseTo(21, 3);
   for (const color of colors) expect(contrast(ink, color)).toBeGreaterThanOrEqual(4.5);
 });
+
+test("ordena pela data, com e sem fração de segundo", () => {
+  const whole = msg({ id: "a", sent_at: "2026-12-01T10:00:00Z" });
+  const fraction = msg({ id: "b", sent_at: "2026-12-01T10:00:00.700Z" });
+  expect(sortMessages([fraction, whole]).map((x) => x.id)).toEqual(["a", "b"]);
+});

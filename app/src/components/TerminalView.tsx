@@ -85,7 +85,8 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
                 api
                   .closeTerminal(terminal.id)
                   .then(() =>
-                    reopen.mutateAsync({ agent: terminal.agent, cwd: terminal.cwd, session_id: terminal.session_id }),
+                    // O terminal de uma tarefa volta como terminal dela (turno com o MCP da tarefa), não como sessão solta.
+                    reopen.mutateAsync({ agent: terminal.agent, cwd: terminal.cwd, session_id: terminal.session_id, task_id: terminal.task_id }),
                   )
                   .catch((e: Error) => toast.error(t("terminal.reopenError"), { description: e.message }))
               }

@@ -694,7 +694,8 @@ fn locate(lines: &[String], start: u32, end: u32, quote: &str) -> Option<(u32, u
         return Some((start, end));
     }
     let low = start.saturating_sub(LINE_TOLERANCE).max(1);
-    let high = (end + LINE_TOLERANCE).min(count);
+    // Linha vinda do modelo (até `u32::MAX`): somar sem estourar.
+    let high = end.saturating_add(LINE_TOLERANCE).min(count);
     if low > high {
         return None;
     }

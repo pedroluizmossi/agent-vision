@@ -349,6 +349,9 @@ pub fn cli_name(link: &av_core::cli_link::CliLink) -> String {
 
 /// O estado das CLIs ligadas ao agent-vision.
 pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
+    // Uma largura para todas as linhas: com conta (`Claude Code (claude-work)`) o nome é maior, e a coluna do
+    // estado sairia em outra posição.
+    let width = links.iter().map(|l| cli_name(l).chars().count()).max().unwrap_or(0).max(12);
     links
         .iter()
         .map(|l| {
@@ -366,7 +369,6 @@ pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
             };
             let lost = if l.linked && !l.command_found { ", programa não encontrado (av mcp install)" } else { "" };
             let name = cli_name(l);
-            let width = name.chars().count().max(12);
             format!("{name:<width$} {state}{lost}\n{:<width$} skill: {skill}\n", "")
         })
         .collect()
@@ -517,7 +519,8 @@ pub fn waiting_text(w: av_core::WaitReason) -> &'static str {
 
 /// O detalhe de `av show`. `asks`: os pedidos de permissão abertos ([`open_permissions`]).
 pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
-    let row = |k: &str, v: String| println!("{:<11} {v}", format!("{k}:").dimmed());
+    // 13: cabe `delegada por:`, o rótulo mais longo; com menos, a linha dele sai torta.
+    let row = |k: &str, v: String| println!("{:<13} {v}", format!("{k}:").dimmed());
     row("id", t.id.to_string());
     row("agent", t.spec.agent.label().to_string());
     row("função", t.spec.role.clone().unwrap_or("-".into()));

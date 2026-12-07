@@ -48,7 +48,9 @@ export function ActivityPanel() {
   const watch = useWorkWatch().data;
   const mentions = watch?.mentions ?? [];
   const now = useNow(60_000);
-  const empty = jobs.length + running.length + queued.length + services.length + terminals.length + mentions.length === 0;
+  // Os agendamentos também aparecem aqui: sem eles na conta, "nada rodando" vinha junto com a lista deles.
+  const schedules = upcomingSchedules(useSchedules().data ?? [], Number.POSITIVE_INFINITY).length;
+  const empty = jobs.length + running.length + queued.length + services.length + terminals.length + mentions.length + schedules === 0;
 
   return (
     <section aria-label={t("activity.title")} className="bg-bg flex h-full min-h-0 flex-col">

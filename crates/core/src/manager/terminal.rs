@@ -68,19 +68,22 @@ impl TerminalMark {
     fn follow(&mut self, agent: crate::AgentKind, file: PathBuf) {
         self.state = ParseState::default();
         self.offset = 0;
-        let before: String = match read_from(&file, 0) {
-            Some((text, _)) => {
+        // Contado nos bytes do arquivo: o texto convertido (`from_utf8_lossy`) muda de tamanho com um byte
+        // inválido, e o offset seguinte começaria no meio de uma linha.
+        let (before, kept) = match read_bytes(&file, 0) {
+            Some(bytes) => {
                 let mut kept = 0;
-                for line in text.split_inclusive('\n') {
-                    if line_time(line).is_some_and(|at| at >= self.opened_at) { break }
+                for line in bytes.split_inclusive(|b| *b == b'\n') {
+                    if line_time(&String::from_utf8_lossy(line)).is_some_and(|at| at >= self.opened_at) { break }
                     kept += line.len();
                 }
+                let text = String::from_utf8_lossy(&bytes[..kept]).into_owned();
                 // Um arquivo só com linhas novas (sem nenhuma anterior com horário) entra inteiro.
-                if text[..kept].lines().any(|l| line_time(l).is_some()) { text[..kept].to_owned() } else { String::new() }
+                if text.lines().any(|l| line_time(l).is_some()) { (text, kept) } else { (String::new(), 0) }
             }
-            None => String::new(),
+            None => (String::new(), 0),
         };
-        self.offset = before.len() as u64;
+        self.offset = kept as u64;
         parse_lines(agent, &before, &mut self.state);
         self.file = Some(file);
     }
@@ -99,6 +102,12 @@ fn born_after(file: &Path, opened: DateTime<Utc>) -> bool {
 
 /// Lê `file` a partir de `offset`, só até a última linha completa.
 fn read_from(file: &std::path::Path, offset: u64) -> Option<(String, u64)> {
+    let bytes = read_bytes(file, offset)?;
+    Some((String::from_utf8_lossy(&bytes).into_owned(), offset + bytes.len() as u64))
+}
+
+/// Os bytes de `file` a partir de `offset`, só até a última linha completa.
+fn read_bytes(file: &std::path::Path, offset: u64) -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(file).ok()?;
     let len = f.metadata().ok()?.len();
@@ -108,7 +117,7 @@ fn read_from(file: &std::path::Path, offset: u64) -> Option<(String, u64)> {
     f.read_to_end(&mut bytes).ok()?;
     let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
     bytes.truncate(complete);
-    Some((String::from_utf8_lossy(&bytes).into_owned(), offset + complete as u64))
+    Some(bytes)
 }
 
 impl Manager {

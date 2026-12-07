@@ -102,10 +102,10 @@ export function recurrenceText(t: TFunction, recurrence: Recurrence): string {
   }
 }
 
-/** Próxima hora cheia (a partir de uma hora adiante), em ISO. */
+/** Próxima hora cheia a partir de uma hora adiante (às 10:59, 12:00, e não 11:00), em ISO. */
 export function nextFullHour(now = Date.now()): string {
   const d = new Date(now + 60 * 60_000);
-  d.setMinutes(0, 0, 0);
+  if (d.getMinutes() || d.getSeconds() || d.getMilliseconds()) d.setHours(d.getHours() + 1, 0, 0, 0);
   return d.toISOString();
 }
 
@@ -163,13 +163,14 @@ export type ScheduleProblem =
 
 /**
  * O que impede salvar, na ordem do editor. Pedido vazio só vale para bot (a missão basta). `saved`: a recorrência
- * já gravada (editando); como no daemon, a data passada só conta com o agendamento ligado e a recorrência mudada.
+ * já gravada (editando) e `savedEnabled`, se ela estava ligada; como no daemon, a data passada conta com o agendamento
+ * ligado e a recorrência mudada, ou ao religar um que estava desligado.
  */
-export function scheduleProblems(input: ScheduleInput, now = Date.now(), saved?: Recurrence): ScheduleProblem[] {
+export function scheduleProblems(input: ScheduleInput, now = Date.now(), saved?: Recurrence, savedEnabled = true): ScheduleProblem[] {
   const problems: ScheduleProblem[] = [];
   const name = input.name.trim();
   if (name === "" || [...name].length > MAX_SCHEDULE_NAME) problems.push({ kind: "name" });
-  const checkPast = input.enabled !== false && (!saved || JSON.stringify(saved) !== JSON.stringify(input.recurrence));
+  const checkPast = input.enabled !== false && (!saved || !savedEnabled || JSON.stringify(saved) !== JSON.stringify(input.recurrence));
   const recurrence = recurrenceProblem(input.recurrence, now, checkPast);
   if (recurrence) problems.push({ kind: "recurrence", problem: recurrence });
   if (input.target.kind === "bot") {

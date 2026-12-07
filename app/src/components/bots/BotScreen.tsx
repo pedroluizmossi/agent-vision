@@ -41,10 +41,11 @@ import {
   useSchedules,
 } from "@/lib/daemon";
 import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@/lib/docbot";
-import { dateTime, money, percent, relative } from "@/lib/format";
+import { dateTime, money, percent, relative, count } from "@/lib/format";
 import { RUN_ORIGINS, botStats } from "@/lib/bot-stats";
 import { targetsBot } from "@/lib/schedules";
 import { validateRootSearch } from "@/router-search";
+import { useCostDisplay } from "@/lib/cost";
 
 /**
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
@@ -301,7 +302,7 @@ function BotStatsView({ botId }: { botId: string }) {
   const { t } = useTranslation();
   const runs = useBotRuns(botId).data;
   if (!runs) return <p className="text-muted-fg text-sm">{t("bots.stats.loading")}</p>;
-  const stats = botStats(runs);
+  const stats = botStats(runs, useCostDisplay());
   if (!stats.runs) return <p className="text-muted-fg text-sm">{t("bots.stats.none")}</p>;
   const origins = RUN_ORIGINS.filter((origin) => stats.origins[origin] > 0);
   return (
@@ -309,7 +310,7 @@ function BotStatsView({ botId }: { botId: string }) {
       <dl className="grid grid-cols-3 gap-2">
         <div className="flex flex-col">
           <dt className="text-muted-fg text-xs">{t("bots.stats.runs")}</dt>
-          <dd className="font-medium tabular-nums">{stats.runs}</dd>
+          <dd className="font-medium tabular-nums">{count(stats.runs)}</dd>
         </div>
         <div className="flex flex-col">
           <dt className="text-muted-fg text-xs">{t("bots.stats.success")}</dt>

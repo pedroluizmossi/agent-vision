@@ -169,9 +169,12 @@ impl JdkLocations {
             if !java.is_file() {
                 continue;
             }
-            // `/usr/bin/java` → `/usr/lib/jvm/<jdk>/bin/java`: o JDK é a pasta dois níveis acima.
-            let real = crate::paths::canonicalize(&java).ok()?;
-            return probe(real.parent()?.parent()?);
+            // `/usr/bin/java` → `/usr/lib/jvm/<jdk>/bin/java`: o JDK é a pasta dois níveis acima. No JDK 8 o
+            // `java` fica em `<jdk>/jre/bin/java`, e o JDK é um nível acima do `jre`.
+            let Ok(real) = crate::paths::canonicalize(&java) else { continue };
+            let Some(home) = real.parent().and_then(Path::parent) else { continue };
+            let jdk = probe(home).or_else(|| (home.file_name()? == "jre").then(|| home.parent()).flatten().and_then(probe));
+            return jdk;
         }
         None
     }
@@ -273,6 +276,17 @@ pub(crate) mod tests {
             assert_eq!(by_path.current().map(|j| j.major), Some(21));
         }
         assert_eq!(JdkLocations::default().current(), None);
+        // JDK 8 do Debian: o `java` do PATH aponta para `<jdk>/jre/bin/java`.
+        let jdk8 = dir.path().join("java-8");
+        fake_jdk(&jdk8, "1.8.0_392");
+        fs::create_dir_all(jdk8.join("jre/bin")).unwrap();
+        fs::write(jdk8.join(format!("jre/bin/java{EXE}")), "").unwrap();
+        let bin8 = dir.path().join("bin8");
+        fs::create_dir_all(&bin8).unwrap();
+        if av_fake_cli::symlink(&jdk8.join(format!("jre/bin/java{EXE}")), &bin8.join(format!("java{EXE}"))) {
+            let by_path = JdkLocations { path: Some(bin8.into_os_string()), ..Default::default() };
+            assert_eq!(by_path.current().map(|j| j.major), Some(8));
+        }
         assert!(split_dirs(&std::env::join_paths(["/a", "", "/b"]).unwrap()).len() == 2);
     }
 }

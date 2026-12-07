@@ -330,10 +330,9 @@ fn preferred(stem: &str) -> bool {
 }
 
 fn has_main(text: &str) -> bool {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    ["public static void main(String", "static public void main(String", "public static void main( String", "public static void main(final String"]
-        .iter()
-        .any(|p| flat.contains(p))
+    // Sem espaço em volta do `(` e sem `final` (`public final static void main (final String[] a)`).
+    let flat = text.split_whitespace().filter(|w| *w != "final").collect::<Vec<_>>().join(" ").replace(" (", "(").replace("( ", "(").replace("(final ", "(");
+    ["public static void main(String", "static public void main(String"].iter().any(|p| flat.contains(p))
 }
 
 fn package_of(text: &str) -> Option<String> {
@@ -513,6 +512,14 @@ mod tests {
     use super::*;
     use crate::service_profiles::jdk::JdkLocations;
     use crate::service_profiles::jdk::tests::fake_jdk;
+
+    #[test]
+    fn main_com_espaco_ou_final() {
+        assert!(has_main("public static void main (String[] args) {}"));
+        assert!(has_main("public final static void main(final String... args) {}"));
+        assert!(has_main("static public void main(\n  String[] a) {}"));
+        assert!(!has_main("public static void mainly(String[] a) {}"));
+    }
 
     #[test]
     fn pacote_com_bom_e_comentario() {

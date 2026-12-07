@@ -67,10 +67,10 @@ export function SystemPanel({ active }: { active: boolean }) {
               )}
               {usage.length > 0 && <Row label={t("settings.system.usage")}>{usage.join(" · ")}</Row>}
               {health?.db_bytes != null && <Row label={t("settings.system.dbSize")}>{bytes(health.db_bytes)}</Row>}
-              {health?.subscribers != null && <Row label={t("settings.system.subscribers")}>{health.subscribers}</Row>}
+              {health?.subscribers != null && <Row label={t("settings.system.subscribers")}>{count(health.subscribers)}</Row>}
               {health?.bus_lagged != null && (
                 <Row label={t("settings.system.busLagged")}>
-                  <span className={cx(health.bus_lagged > 0 && "text-failed")}>{health.bus_lagged}</span>
+                  <span className={cx(health.bus_lagged > 0 && "text-failed")}>{count(health.bus_lagged)}</span>
                 </Row>
               )}
               <Row label={t("settings.system.database")} mono>{info.db_path}</Row>
@@ -93,9 +93,9 @@ export function SystemPanel({ active }: { active: boolean }) {
           </h3>
           <dl className="border-line grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
             <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
-            <Row label={t("settings.system.maxDepth")}>{limits.max_depth}</Row>
-            <Row label={t("settings.system.maxActive")}>{limits.max_active}</Row>
-            <Row label={t("settings.system.maxTreeTasks")}>{limits.max_tree_tasks}</Row>
+            <Row label={t("settings.system.maxDepth")}>{count(limits.max_depth)}</Row>
+            <Row label={t("settings.system.maxActive")}>{count(limits.max_active)}</Row>
+            <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
             <Row label={t("settings.system.maxCost")}>
               {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
             </Row>
@@ -112,7 +112,7 @@ export function SystemPanel({ active }: { active: boolean }) {
               {t("settings.system.seconds", { count: limits.retry_delay_secs ?? 10 })}
             </Row>
             <Row label={t("settings.system.maxRunning")}>
-              {limits.max_running != null ? limits.max_running : t("settings.system.noLimit")}
+              {limits.max_running != null ? count(limits.max_running) : t("settings.system.noLimit")}
             </Row>
             {limits.bot_runs_per_hour != null && (
               <Row label={t("settings.system.botRunsPerHour")}>

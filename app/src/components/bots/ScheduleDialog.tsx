@@ -83,7 +83,7 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
   }, [open, editing?.id]);
 
   // O alvo travado num bot ainda não salvo fica sem id até o bot ser criado.
-  const problems = scheduleProblems(draft, Date.now(), editing?.recurrence).filter((p) => !(lockBot && p.kind === "bot"));
+  const problems = scheduleProblems(draft, Date.now(), editing?.recurrence, editing?.enabled).filter((p) => !(lockBot && p.kind === "bot"));
   const set = (patch: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...patch }));
   const shown = (kind: ScheduleProblem["kind"]) => (tried ? problems.find((p) => p.kind === kind) : undefined);
   const recurrenceIssue = problems.find((p) => p.kind === "recurrence");

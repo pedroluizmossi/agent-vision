@@ -49,14 +49,16 @@ export function limitView(limit: UsageLimit, warnPercent: number, now: number): 
   return { window: limit.window, percent, resetsAt: limit.resets_at, level, renewed: false };
 }
 
-/** A janela mais crítica de um agent, se alguma pede aviso. */
+/** A janela mais crítica de um agent, na conta escolhida (`null`: a principal), se alguma pede aviso. */
 export function limitAlert(
   all: AgentLimits[] | undefined,
   agent: AgentKind,
   warnPercent: number,
   now: number,
+  account: string | null = null,
 ): LimitView | null {
-  const entry = all?.find((l) => l.agent === agent);
+  // Os limites são por conta: a primeira do agent pode não ser a do envio.
+  const entry = all?.find((l) => l.agent === agent && (l.account ?? null) === (account || null));
   if (!entry) return null;
   let worst: LimitView | null = null;
   for (const limit of entry.limits) {

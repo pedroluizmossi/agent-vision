@@ -99,7 +99,8 @@ export function SearchView({ q }: { q: string }) {
                 >
                   <span className="flex flex-wrap items-center gap-2">
                     <AgentChip agent={session.agent} />
-                    <span className="min-w-0 flex-1 truncate font-medium">{session.title ?? t("search.sessions.untitled")}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{/* Título vazio (`""`) também é sem título. */}
+                    {session.title || t("search.sessions.untitled")}</span>
                     {session.cwd && <span className="text-muted-fg truncate text-xs">{projectName(projects, session.cwd)}</span>}
                     <span className="text-muted-fg text-xs">{relative(new Date(session.updated_at_ms).toISOString(), now)}</span>
                   </span>

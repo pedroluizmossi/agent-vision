@@ -1,5 +1,7 @@
 import type { Task } from "@/api";
 import i18n from "@/lib/i18n";
+// O Codex no Windows manda `C:\\repo\\src\\a.rs`: o nome sai pela regra de caminhos (`lib/paths.ts`).
+import { basename } from "@/lib/paths";
 
 type LocaleFormatters = {
   locale: string;
@@ -221,7 +223,7 @@ export function toolSummary(input: unknown): string {
   // Lista de mudanças em arquivos (`file_change` do Codex): os nomes, com + para criado e − para apagado.
   if (Array.isArray(input) && input.length > 0 && input.every((c) => typeof (c as { path?: unknown })?.path === "string")) {
     return (input as { path: string; kind?: string }[])
-      .map(({ path, kind }) => `${kind === "add" ? "+" : kind === "delete" ? "−" : ""}${path.split("/").pop() || path}`)
+      .map(({ path, kind }) => `${kind === "add" ? "+" : kind === "delete" ? "−" : ""}${basename(path)}`)
       .join(", ");
   }
   if (typeof input === "object" && !Array.isArray(input)) {

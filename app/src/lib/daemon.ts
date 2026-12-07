@@ -462,7 +462,10 @@ export function useSaveIntegrationSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (settings: IntegrationSettings) => api.saveIntegrationSettings(settings),
-    onSuccess: () => {
+    onSuccess: (settings) => {
+      // O formulário volta a mostrar o cache ao salvar: com o valor gravado já nele, não pisca o antigo até o
+      // refetch (e uma edição nesse intervalo não parte do valor velho).
+      qc.setQueryData<Awaited<ReturnType<typeof api.integrationSettings>>>(keys.integrationSettings, (old) => old && { ...old, settings });
       void qc.invalidateQueries({ queryKey: keys.integrationSettings });
       // As fontes e as listas dos projetos dependem da configuração.
       void qc.invalidateQueries({ queryKey: ["integrations"] });

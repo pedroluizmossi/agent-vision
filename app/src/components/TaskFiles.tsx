@@ -29,6 +29,7 @@ import {
 } from "@/lib/task-workspace";
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
+import { joinPath, samePath } from "@/lib/paths";
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -131,7 +132,8 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
     editable: worktree == null || worktree.state === "active",
     workspace,
     update,
-    onReference: (path) => onReference(worktree && worktree.dir !== worktree.path ? `${worktree.path}/${path}` : path),
+    // Pela regra de caminhos (`lib/paths.ts`): no Windows o separador é `\\` e a comparação ignora maiúsculas e a barra do fim.
+    onReference: (path) => onReference(worktree && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
     // Com worktree os caminhos partem da raiz dela, que corresponde ao repositório do projeto.
     ask: { cwd: task.cwd, path: (path) => projectRelative(path, worktree?.repo ?? task.cwd, projectPath) },
   };

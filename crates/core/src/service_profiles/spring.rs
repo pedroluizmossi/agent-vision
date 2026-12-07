@@ -356,6 +356,8 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
     let mut values = HashMap::new();
     let mut parents = Vec::new();
     let mut first = true;
+    let mut list: Option<usize> = None;
+    let is_item = |line: &str| line == "-" || line.starts_with("- ");
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -367,6 +369,18 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
         }
         first = false;
         let indent = raw.len() - raw.trim_start().len();
+        // Listas (`include:\n  - health`, rotas do gateway) não mudam nenhum escalar: os itens e o que vem
+        // recuado dentro deles ficam de fora, em vez de invalidar o arquivo inteiro.
+        if let Some(at) = list {
+            if indent > at || (indent == at && is_item(line)) {
+                continue;
+            }
+            list = None;
+        }
+        if is_item(line) {
+            list = Some(indent);
+            continue;
+        }
         let (key, value) = line.split_once(':')?;
         if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
             return None;
@@ -671,6 +685,15 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn listas_do_yaml_nao_invalidam_os_escalares() {
+        let text = "management:\n  endpoints:\n    web:\n      exposure:\n        include:\n          - health\n          - info\nspring:\n  cloud:\n    gateway:\n      routes:\n      - id: x\n        uri: http://a\nserver:\n  port: 8181\n";
+        let values = yaml_scalars(text).unwrap();
+        assert_eq!(values.get("server.port").map(String::as_str), Some("8181"));
+        assert!(!values.contains_key("spring.cloud.gateway.routes.uri"));
+        assert!(!values.keys().any(|k| k.contains("include.")));
+    }
     use crate::service_profiles::suggestions_posix as suggestions;
 
     const BOOT_POM: &str = r#"<project>

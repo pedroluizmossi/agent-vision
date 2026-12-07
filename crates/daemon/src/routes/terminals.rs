@@ -40,7 +40,11 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
         spec.cwd = task.run_dir().to_owned();
         spec.session_id.clone_from(&task.session_id);
         spec.config_dir = task.spec.account.as_deref().and_then(|a| s.manager.claude_home_for(a));
-        return task_terminal(s, spec, task_id).await;
+        // Numa task própria: o turno aberto por `begin_terminal_turn` só fecha quando o PTY existe (ou falha).
+        // Se o cliente desistir do pedido no meio, a tarefa não pode ficar "rodando" até o daemon reiniciar.
+        return tokio::spawn(task_terminal(s, spec, task_id))
+            .await
+            .unwrap_or_else(|e| Err(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("falha ao abrir o terminal: {e}")).into()));
     }
     // Sessão do Claude Code de outra conta: o `--resume` só acha a sessão na pasta dela.
     if spec.agent == Some(AgentKind::ClaudeCode)

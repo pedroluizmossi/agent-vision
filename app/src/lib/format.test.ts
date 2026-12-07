@@ -64,3 +64,7 @@ test("quanto falta conta horas e, a partir de um dia, dias de calendário", asyn
   expect(fromNow(new Date(2026, 11, 10, 9, 0).toISOString(), now)).toBe("em 4 dias");
   await i18n.changeLanguage("en");
 });
+
+test("resumo das mudanças do Codex com caminho do Windows mostra só o nome", () => {
+  expect(toolSummary([{ path: "C:\\repo\\src\\a.rs", kind: "update" }, { path: "/r/b.ts", kind: "add" }])).toBe("a.rs, +b.ts");
+});

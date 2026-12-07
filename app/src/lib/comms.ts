@@ -50,8 +50,13 @@ export function useCommsPending(days: number) {
 /** Horário que ordena a mensagem: o envio, ou a chegada quando só o destinatário foi visto. */
 export const messageTime = (m: AgentMessage) => m.sent_at ?? m.delivered_at ?? m.read_at;
 
+/** Pela data, não pelo texto: `…T10:00:00Z` (sem fração) vem depois de `…T10:00:00.700Z` na comparação de texto. */
 export function sortMessages(list: AgentMessage[]): AgentMessage[] {
-  return [...list].sort((a, b) => (messageTime(a) ?? "").localeCompare(messageTime(b) ?? "") || a.id.localeCompare(b.id));
+  const at = (m: AgentMessage) => {
+    const time = messageTime(m);
+    return time ? Date.parse(time) : -Infinity;
+  };
+  return [...list].sort((a, b) => at(a) - at(b) || a.id.localeCompare(b.id));
 }
 
 export type Direction = "sent" | "received" | "other";

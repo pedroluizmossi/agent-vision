@@ -383,9 +383,16 @@ function useStop(task: Task, text: string, setText: (text: string) => void) {
     try {
       const back = (task.queue ?? []).filter((item) => !item.attachments?.length);
       if (back.length) {
-        const joined = back.map((item) => item.text).join("\n\n");
-        setText(text.trim() ? `${text.trimEnd()}\n\n${joined}` : joined);
-        await Promise.all(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
+        // Só volta para a caixa o que de fato saiu da fila: o que o daemon recusou seguiria na fila e seria
+        // enviado duas vezes.
+        const results = await Promise.allSettled(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
+        const removed = back.filter((_, i) => results[i].status === "fulfilled");
+        if (removed.length) {
+          const joined = removed.map((item) => item.text).join("\n\n");
+          setText(text.trim() ? `${text.trimEnd()}\n\n${joined}` : joined);
+        }
+        const refused = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (refused) toast.error(t("task.queue.error"), { description: refused.reason instanceof Error ? refused.reason.message : String(refused.reason) });
       }
       await cancel.mutateAsync(task.id);
     } catch (e) {
@@ -478,6 +485,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
   const { t } = useTranslation();
   const unqueue = useUnqueueMessage();
   const act = useQueueAction();
+  const failed = (e: Error) => toast.error(t("task.queue.error"), { description: e.message });
   const flip = useFlip<HTMLOListElement>();
   const queue = task.queue ?? [];
   if (!queue.length) return null;
@@ -487,6 +495,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
     <section aria-label={t("task.queue.title", { count: queue.length })} className="flex flex-col gap-1.5">
       <h3 className="text-muted-fg text-xs font-medium">{t("task.queue.title", { count: queue.length })}</h3>
       {held && <p className="text-cancelled text-xs">{t("task.queue.held")}</p>}
+      {/* A fila pode ter mudado no daemon (mensagem já enviada): a recusa aparece em vez de sumir. */}
       <ol ref={flip} className="flex flex-col gap-1">
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
@@ -494,15 +503,15 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
             {!!item.attachments?.length && (
               <span className="text-muted-fg shrink-0 text-xs">{t("task.queue.attachments", { count: item.attachments.length })}</span>
             )}
-            <QueueButton label={t("task.queue.sendNow")} disabled={busy} onClick={() => act.mutate({ id: task.id, item: item.id })}>
+            <QueueButton label={t("task.queue.sendNow")} disabled={busy} onClick={() => act.mutate({ id: task.id, item: item.id }, { onError: failed })}>
               <SendHorizontalIcon aria-hidden className="size-3.5" />
             </QueueButton>
             {queue.length > 1 && (
               <>
-                <QueueButton label={t("task.queue.up")} disabled={busy || i === 0} onClick={() => act.mutate({ id: task.id, item: item.id, to: i - 1 })}>
+                <QueueButton label={t("task.queue.up")} disabled={busy || i === 0} onClick={() => act.mutate({ id: task.id, item: item.id, to: i - 1 }, { onError: failed })}>
                   <ArrowUpIcon aria-hidden className="size-3.5" />
                 </QueueButton>
-                <QueueButton label={t("task.queue.down")} disabled={busy || i === queue.length - 1} onClick={() => act.mutate({ id: task.id, item: item.id, to: i + 1 })}>
+                <QueueButton label={t("task.queue.down")} disabled={busy || i === queue.length - 1} onClick={() => act.mutate({ id: task.id, item: item.id, to: i + 1 }, { onError: failed })}>
                   <ArrowDownIcon aria-hidden className="size-3.5" />
                 </QueueButton>
               </>
@@ -511,12 +520,12 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
               <QueueButton
                 label={t("task.queue.edit")}
                 disabled={busy}
-                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(item.text), () => {})}
+                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(item.text), failed)}
               >
                 <PencilIcon aria-hidden className="size-3.5" />
               </QueueButton>
             )}
-            <QueueButton label={t("task.queue.remove")} disabled={busy} onClick={() => unqueue.mutate({ id: task.id, item: item.id })}>
+            <QueueButton label={t("task.queue.remove")} disabled={busy} onClick={() => unqueue.mutate({ id: task.id, item: item.id }, { onError: failed })}>
               <XIcon aria-hidden className="size-3.5" />
             </QueueButton>
           </li>

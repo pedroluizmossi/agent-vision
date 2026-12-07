@@ -1941,14 +1941,24 @@ impl FailureKind {
     pub fn classify(text: &str) -> Option<Self> {
         let text = text.to_lowercase();
         let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
+        // Código HTTP só como número inteiro: `214290 tokens` ou `req_4011` não são 429 nem 401.
+        let code = |code: &str| {
+            text.match_indices(code).any(|(at, _)| {
+                let before = text[..at].chars().next_back();
+                let after = text[at + code.len()..].chars().next();
+                !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+            })
+        };
+        let context = has(&["prompt is too long", "context length", "context window", "context_length", "maximum context"]);
         if text.contains(TIMEOUT_MARK) {
             Some(Self::Timeout)
-        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "429", "limit reached", "limit will reset"]) {
-            Some(Self::RateLimit)
-        } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "401", "login required"]) {
-            Some(Self::Auth)
-        } else if has(&["prompt is too long", "context length", "context window", "context_length", "maximum context"]) {
+        } else if context {
+            // Antes de limite e login: a mensagem de contexto cita a contagem de tokens, que pode ter `429` dentro.
             Some(Self::Context)
+        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "limit reached", "limit will reset"]) || code("429") {
+            Some(Self::RateLimit)
+        } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "login required"]) || code("401") {
+            Some(Self::Auth)
         } else if has(&["econnrefused", "enotfound", "network", "connection refused", "connection reset", "fetch failed", "timed out", "getaddrinfo", "dns error"]) {
             Some(Self::Network)
         } else {
@@ -2611,6 +2621,10 @@ mod failure_tests {
         assert_eq!(FailureKind::classify("Claude AI usage limit reached|1764000000"), Some(FailureKind::RateLimit));
         assert_eq!(FailureKind::classify("Invalid API key · Please run /login"), Some(FailureKind::Auth));
         assert_eq!(FailureKind::classify("Prompt is too long"), Some(FailureKind::Context));
+        // A contagem de tokens tem `429` dentro: é contexto, não limite de taxa.
+        assert_eq!(FailureKind::classify("prompt is too long: 214290 tokens > 200000 maximum"), Some(FailureKind::Context));
+        assert_eq!(FailureKind::classify("erro no pedido req_4011abc"), None);
+        assert_eq!(FailureKind::classify("HTTP 401: credenciais"), Some(FailureKind::Auth));
         assert_eq!(FailureKind::classify("stream error: connect ECONNREFUSED 1.2.3.4:443"), Some(FailureKind::Network));
         assert_eq!(FailureKind::classify("o teste falhou"), None);
     }

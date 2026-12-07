@@ -483,10 +483,11 @@ pub fn overlap(gap: &Gap, others: &[Gap], facts: &dyn Fn(&Gap) -> Option<String>
         })
         .collect();
     let subject = fold(&gap.subject);
-    if let Some(after) = facts(gap).map(|a| fold(&a)) {
+    if let Some(after) = facts(gap) {
+        // O mesmo valor dito de outro jeito (`60 minutos` e `1 hora`) não é conflito: a regra é a de `same_value`.
         let conflict = near
             .iter()
-            .find(|o| fold(&o.subject) == subject && facts(o).is_some_and(|other| fold(&other) != after));
+            .find(|o| fold(&o.subject) == subject && facts(o).is_some_and(|other| !same_value(&other, &after)));
         if let Some(other) = conflict {
             return Overlap::Conflict(other.id);
         }
@@ -1164,7 +1165,10 @@ mod tests {
         assert_eq!(overlap(&mine, &[older.clone(), rival.clone()], &after), Overlap::Conflict(rival.id));
         // Mesmo assunto e mesmo valor: só espera.
         let same = |_: &Gap| Some("1 h".to_owned());
-        assert_eq!(overlap(&mine, &[older.clone(), rival], &same), Overlap::After(older.id));
+        assert_eq!(overlap(&mine, &[older.clone(), rival.clone()], &same), Overlap::After(older.id));
+        // O mesmo valor dito de outro jeito também não é conflito.
+        let worded = |g: &Gap| Some(if g.request_id == s.request.id { "1 hora" } else { "60 minutos" }.to_owned());
+        assert_eq!(overlap(&mine, &[older.clone(), rival], &worded), Overlap::After(older.id));
         // Outro arquivo ou outro destino: nada.
         let elsewhere = Gap { path: "b.md".into(), ..older.clone() };
         let other_target = Gap { target_project: Uuid::new_v4(), ..older };
