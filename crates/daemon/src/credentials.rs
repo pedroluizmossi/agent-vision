@@ -103,9 +103,11 @@ async fn run(command: &[String]) -> Result<String, String> {
     let mut stdout = child.stdout.take().expect("stdout com pipe");
     let mut stderr = child.stderr.take().expect("stderr com pipe");
     let outcome = tokio::time::timeout(COMMAND_TIMEOUT, async {
-        let mut out = Vec::new();
         let mut err = Vec::new();
-        let read_out = async {
+        // Dono do pipe: ao passar do teto ele fecha, e o comando, que travaria escrevendo num pipe cheio
+        // (sem fechar o stderr nem terminar), recebe EPIPE e sai. Senão o erro seria sempre o do prazo.
+        let read_out = async move {
+            let mut out = Vec::new();
             let mut buf = [0u8; 8192];
             loop {
                 let n = stdout.read(&mut buf).await.unwrap_or(0);
@@ -113,16 +115,16 @@ async fn run(command: &[String]) -> Result<String, String> {
                     break;
                 }
                 if out.len() + n > MAX_OUTPUT {
-                    return Err(());
+                    return (Err(()), out);
                 }
                 out.extend_from_slice(&buf[..n]);
             }
-            Ok(())
+            (Ok(()), out)
         };
         let read_err = async {
             let _ = (&mut stderr).take(8192).read_to_end(&mut err).await;
         };
-        let (read, ()) = tokio::join!(read_out, read_err);
+        let ((read, out), ()) = tokio::join!(read_out, read_err);
         let status = child.wait().await;
         (read, status, out, err)
     })
@@ -187,5 +189,16 @@ mod tests {
         assert!(credentials.get(&sh(dir.path(), "true")).await.unwrap_err().contains("não imprimiu nada"));
         let missing = CredentialSource::Command { command: vec!["/nao/existe".into()] };
         assert!(credentials.get(&missing).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn saida_grande_demais_e_erro_de_tamanho_e_nao_de_prazo() {
+        let credentials = Credentials::new(Duration::from_secs(60));
+        let dir = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        // Escreve sem parar: com o pipe cheio, travaria até o prazo de 20 s.
+        let error = credentials.get(&sh(dir.path(), "yes segredo")).await.unwrap_err();
+        assert!(error.contains("imprimiu mais de"), "{error}");
+        assert!(started.elapsed() < COMMAND_TIMEOUT, "esperou o prazo inteiro");
     }
 }

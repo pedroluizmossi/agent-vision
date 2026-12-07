@@ -1864,6 +1864,9 @@ async fn limpeza_apaga_tarefas_antigas_com_subtarefas_e_poupa_revisao() {
     assert!(mgr.get_task(review).is_ok());
     assert!(mgr.get_task(recent).is_ok());
     assert_eq!(mgr.prune(30, true, true).unwrap().tasks, 1);
+    // Um número de dias além da faixa das datas não derruba o daemon.
+    assert_eq!(mgr.prune(u32::MAX, true, true).unwrap().tasks, 0);
+    mgr.prune_journal_speeches(u32::MAX).unwrap();
     assert!(matches!(mgr.prune(0, false, true), Err(av_core::ManagerError::Invalid(_))));
 }
 
@@ -2326,6 +2329,28 @@ async fn relatorio_de_worktrees_mostra_abertas_com_tamanho_e_orfas() {
     let after = mgr.worktree_report().await.unwrap();
     assert!(after.open.iter().all(|w| w.task.id != task.id));
     std::fs::remove_dir_all(orphan).ok();
+}
+
+#[tokio::test]
+async fn repeticao_diaria_com_horario_ja_passado_ainda_agenda_a_proxima() {
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}""#,
+    );
+    let mgr = manager(bin);
+    // O minuto atual, já com alguns segundos passados: o envio aceita e roda na hora.
+    let at = chrono::Utc::now() - chrono::Duration::seconds(20);
+    let task = mgr.submit(TaskSpec { start_at: Some(at), repeat_daily: true, ..spec() }).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Completed);
+    let next: Vec<_> = mgr
+        .list_tasks(10, None, &all())
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.id != task.id && t.spec.start_at.is_some())
+        .collect();
+    assert_eq!(next.len(), 1, "uma próxima repetição, só uma");
+    assert_eq!(next[0].spec.start_at.unwrap(), at + chrono::Duration::days(1));
+    mgr.cancel(next[0].id).unwrap();
 }
 
 #[tokio::test]

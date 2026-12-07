@@ -227,6 +227,10 @@ pub fn safe_file_name(name: Option<&str>, mime: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' })
         .collect();
+    // `..` seguido é recusado depois na leitura do anexo (`attachment_mime`): vira um `.` só.
+    while clean.contains("..") {
+        clean = clean.replace("..", ".");
+    }
     clean = clean.trim_matches(|c| c == '.' || c == '-').to_owned();
     if clean.is_empty() {
         clean = "arquivo".into();
@@ -240,6 +244,11 @@ pub fn safe_file_name(name: Option<&str>, mime: &str) -> String {
     };
     let room = MAX_FILE_NAME.saturating_sub(ext.len() + 1).max(1);
     let stem: String = stem.chars().take(room).collect();
+    // O corte pode parar num `.`, que com o da extensão viraria `..`.
+    let stem = match stem.trim_end_matches('.') {
+        "" => "arquivo",
+        stem => stem,
+    };
     format!("{stem}.{ext}")
 }
 
@@ -738,6 +747,19 @@ mod tests {
         assert_eq!(safe_file_name(Some("captura"), "image/jpeg"), "captura.jpg");
         let long = safe_file_name(Some(&format!("{}.rs", "a".repeat(200))), "");
         assert!(long.len() <= MAX_FILE_NAME && long.ends_with(".rs"));
+    }
+
+    #[test]
+    fn nome_limpo_sempre_passa_na_leitura_do_anexo() {
+        let hex = "0123456789abcdef0123456789abcdef";
+        assert_eq!(safe_file_name(Some("notas..v2.txt"), ""), "notas.v2.txt");
+        // O corte do nome longo cai num `.`.
+        let room = MAX_FILE_NAME - 3;
+        let cut = format!("{}.{}.md", "a".repeat(room - 1), "b".repeat(10));
+        for name in ["notas..v2.txt", "a...b", cut.as_str()] {
+            let clean = safe_file_name(Some(name), "");
+            assert!(attachment_mime(&format!("{hex}-{clean}")).is_ok(), "{name} -> {clean}");
+        }
     }
 
     #[test]

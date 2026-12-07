@@ -963,7 +963,11 @@ export function useDaemonSync(): Connection {
 
 // A resposta de criar uma tarefa pode chegar depois de o WebSocket já ter trazido estados mais novos dela.
 function addTask(qc: QueryClient, task: Task) {
-  if (!cachedTask(qc, task.id)) upsertTask(qc, task);
+  // Chats não ficam na lista paginada: o estado mais novo deles está em `keys.task` ou na lista de conversas.
+  const known = qc.getQueryData<Task | null>(keys.task(task.id))
+    ?? cachedTask(qc, task.id)
+    ?? qc.getQueryData<Task[]>(keys.chats)?.find((t) => t.id === task.id);
+  if (!known) upsertTask(qc, task);
 }
 
 /** Último evento das tarefas rodando; relido a cada 30 s enquanto houver alguma. */

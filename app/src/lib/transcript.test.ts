@@ -134,6 +134,18 @@ describe("createTranscript", () => {
     expect(other.map(messageText)).toEqual(["c"]);
   });
 
+  test("evento já lido trocado no cache (contagens do Codex) refaz a conversa", () => {
+    seq = 0;
+    const transcript = createTranscript();
+    const call = ev({ type: "tool_call", id: null, name: "file_change", input: { changes: [{ path: "a.rs", kind: "update" }] } });
+    const events = [ev({ type: "user_message", text: "edite" }), call];
+    updateTranscript(transcript, task, events);
+    const counted = { ...call, input: { changes: [{ path: "a.rs", kind: "update", added: 3, removed: 1 }] } } as TaskEvent;
+    const after = updateTranscript(transcript, task, events.map((e) => (e === call ? counted : e)));
+    const part = after[1].parts.find((p) => p.type === "tool-call");
+    expect(part && "input" in part && JSON.stringify(part.input)).toContain("\"added\":3");
+  });
+
   test("anexos do pedido ficam nos metadados", () => {
     seq = 0;
     const attachments = [{ name: "a.png", path: "/x/a.png", mime: "image/png" }];

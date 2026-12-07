@@ -399,7 +399,7 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
             let (toolbox, _) = terminal_sources(&s, &query).await.0.toolbox().await;
             serve(&s, method, params, &toolbox, true, None).await
         }
-        "prompts/list" | "prompts/get" => hub_prompts(&s, cwd, params).await,
+        "prompts/list" | "prompts/get" => hub_prompts(&s, cwd, method == "prompts/get", params).await,
         other => Err((-32601, format!("método não suportado: {other}"))),
     };
     reply(id, result)
@@ -407,9 +407,14 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
 
 /// As skills do terminal como prompts MCP (no Claude Code, comandos de barra). A resposta é JSON-RPC:
 /// a falha vira erro `-32603`, não um status HTTP, por isso não passa por `off_runtime`.
-async fn hub_prompts(s: &AppState, cwd: Option<String>, params: &Value) -> Result<Value, (i64, String)> {
+async fn hub_prompts(s: &AppState, cwd: Option<String>, get: bool, params: &Value) -> Result<Value, (i64, String)> {
     let manager = s.manager.clone();
-    let wanted = params["name"].as_str().map(str::to_owned);
+    // Lista ou um prompt pelo método, não pela presença do nome: `prompts/get` sem nome é erro de parâmetro.
+    let wanted = match (get, params["name"].as_str()) {
+        (true, None) => return Err((-32602, "falta o nome do prompt".into())),
+        (true, Some(name)) => Some(name.to_owned()),
+        (false, _) => None,
+    };
     tokio::task::spawn_blocking(move || -> Result<Value, (i64, String)> {
         let internal = |e: av_core::ManagerError| (-32603, e.to_string());
         let (_, names, _) = manager.terminal_tools(cwd.as_deref()).map_err(internal)?;

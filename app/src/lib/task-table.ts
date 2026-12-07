@@ -43,8 +43,9 @@ export type TablePeriod = (typeof TABLE_PERIODS)[number];
 /** Filtra pelo texto (prompt, função, id) e pelo período de criação (dia local). */
 export function filterTasks(tasks: Task[], text: string, period: TablePeriod, now: Date): Task[] {
   const q = text.trim().toLowerCase();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const since = period === "today" ? start : period === "week" ? start - 6 * 86_400_000 : period === "month" ? start - 29 * 86_400_000 : -Infinity;
+  // Meia-noite local de `days` dias atrás, pelo calendário (o horário de verão muda a duração do dia).
+  const dayStart = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime();
+  const since = period === "today" ? dayStart(0) : period === "week" ? dayStart(6) : period === "month" ? dayStart(29) : -Infinity;
   return tasks.filter((t) =>
     Date.parse(t.created_at) >= since
     && (!q || t.prompt.toLowerCase().includes(q) || (t.role ?? "").toLowerCase().includes(q) || t.id.startsWith(q)),

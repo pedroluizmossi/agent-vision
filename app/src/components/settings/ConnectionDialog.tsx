@@ -146,6 +146,8 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
   const toggleOffered = (tool: string, on: boolean, all: string[]) => {
     const current = draft.tools.length === 0 ? all : draft.tools;
     const next = on ? [...current.filter((x) => x !== tool), tool] : current.filter((x) => x !== tool);
+    // Lista vazia quer dizer "todas": desmarcar a última ligaria todas de novo. A última fica marcada.
+    if (next.length === 0) return;
     set("tools", next.length === all.length ? [] : next);
   };
   const readsOnly = (tool: string, hint: boolean) => (draft.readTools ? draft.readTools.includes(tool) : hint);
@@ -358,6 +360,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
                       label={t("connections.offer")}
                       name={tool.name}
                       checked={offered(tool.name)}
+                      disabled={offered(tool.name) && all.filter(offered).length === 1}
                       onChange={(v) => toggleOffered(tool.name, v, all)}
                     />
                     <CheckRow
@@ -406,10 +409,10 @@ function ToggleRow({ label, description, checked, onChange }: { label: string; d
   );
 }
 
-function CheckRow({ label, name, checked, onChange }: { label: string; name: string; checked: boolean; onChange: (v: boolean) => void }) {
+function CheckRow({ label, name, checked, disabled, onChange }: { label: string; name: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className={cx("flex shrink-0 items-center gap-1.5 text-xs", !checked && "text-muted-fg")}>
-      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} aria-label={`${label}: ${name}`}>
+      <Checkbox checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v === true)} aria-label={`${label}: ${name}`}>
         <CheckboxIndicator>
           <CheckIcon aria-hidden="true" />
         </CheckboxIndicator>

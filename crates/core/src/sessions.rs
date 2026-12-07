@@ -582,10 +582,11 @@ fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     use std::io::{Seek, SeekFrom};
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
-    let start = len.saturating_sub(max);
+    // Lê um byte antes do corte: se ele for `\n`, a primeira linha do trecho já está inteira e fica.
+    let start = len.saturating_sub(max).saturating_sub(u64::from(len > max));
     file.seek(SeekFrom::Start(start))?;
     let mut buf = Vec::with_capacity((len - start) as usize);
-    file.take(max).read_to_end(&mut buf)?;
+    file.take(len - start).read_to_end(&mut buf)?;
     if start > 0 {
         let cut = buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1);
         buf.drain(..cut);
@@ -1226,7 +1227,11 @@ pub(crate) fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLim
             let resets_at = w["resets_at"]
                 .as_i64()
                 .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-                .or_else(|| w["resets_in_seconds"].as_i64().map(|s| chrono::Utc::now() + chrono::Duration::seconds(s)));
+                .or_else(|| {
+                    // Valor fora da faixa (linha corrompida) não pode derrubar a leitura: `seconds` e `+` dão panic.
+                    let s = chrono::Duration::try_seconds(w["resets_in_seconds"].as_i64()?)?;
+                    chrono::Utc::now().checked_add_signed(s)
+                });
             Some(UsageLimit {
                 window,
                 used_percent: Some(used.clamp(0.0, 100.0)),
@@ -1790,6 +1795,18 @@ mod folder_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn read_tail_guarda_a_linha_que_comeca_no_corte() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("log.jsonl");
+        std::fs::write(&path, "primeira\nsegunda\nterceira\n").unwrap();
+        // Os últimos 17 bytes começam exatamente em `segunda`.
+        assert_eq!(super::read_tail(&path, 17).unwrap(), b"segunda\nterceira\n");
+        // No meio de uma linha, ela fica de fora.
+        assert_eq!(super::read_tail(&path, 15).unwrap(), b"terceira\n");
+        assert_eq!(super::read_tail(&path, 100).unwrap(), b"primeira\nsegunda\nterceira\n");
+    }
+
     use super::*;
 
     fn texts(events: Vec<ConversationEvent>) -> Vec<String> {

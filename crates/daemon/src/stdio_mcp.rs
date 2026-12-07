@@ -36,7 +36,7 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Linhas da saída de erro guardadas por servidor.
 const STDERR_LINES: usize = 40;
 /// Páginas de `tools/list` lidas (cada uma com o `nextCursor` da anterior).
-const MAX_PAGES: usize = 10;
+pub(crate) const MAX_PAGES: usize = 10;
 /// Padrão de `AV_STDIO_IDLE_SECS`.
 pub(crate) const DEFAULT_IDLE_SECS: u64 = 600;
 
@@ -111,9 +111,12 @@ impl Handler for ServerHandler {
         if method == "notifications/tools/list_changed"
             && let Some(server) = self.server.lock().unwrap().upgrade()
         {
-            // Relê o catálogo no próximo pedido.
+            // Relê o catálogo no próximo pedido. As instruções vêm do `initialize` e não mudam com a lista:
+            // saem daqui antes de o estado virar `Starting`.
+            let mut instructions = None;
             server.state.send_modify(|state| {
-                if matches!(state, State::Ready(_)) {
+                if let State::Ready(catalog) = state {
+                    instructions = catalog.instructions.take();
                     *state = State::Starting;
                 }
             });
@@ -123,13 +126,7 @@ impl Handler for ServerHandler {
                     && let Some(peer) = server.peer()
                 {
                     let next = match list_tools(&peer).await {
-                        Ok(tools) => {
-                            let instructions = match &*server.state.borrow() {
-                                State::Ready(c) => c.instructions.clone(),
-                                _ => None,
-                            };
-                            State::Ready(SourceCatalog { tools, instructions, skipped: Vec::new() })
-                        }
+                        Ok(tools) => State::Ready(SourceCatalog { tools, instructions, skipped: Vec::new() }),
                         Err(e) => State::Failed(e),
                     };
                     server.state.send_replace(next);

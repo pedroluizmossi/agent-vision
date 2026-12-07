@@ -37,10 +37,16 @@ export function chordOf(event: KeyLike): Chord | null {
 
 /** Põe os modificadores na ordem certa e em minúsculas: `Shift+Mod+K` vira `mod+shift+k`. */
 export function normalizeChord(text: string): Chord {
-  const parts = text.trim().toLowerCase().split("+").filter(Boolean);
-  const name = parts.pop() ?? "";
+  const [parts, name] = splitChord(text.trim().toLowerCase());
   const mods = MODIFIERS.filter((m) => parts.includes(m) || (m === "mod" && (parts.includes("ctrl") || parts.includes("cmd"))));
   return [...mods, name === " " ? "space" : name].join("+");
+}
+
+/** Modificadores e tecla. A própria tecla `+` vem no fim (`mod++`, ou só `+`): não é separador. */
+function splitChord(chord: string): [string[], string] {
+  const plus = chord === "+" || chord.endsWith("++");
+  const parts = (plus ? chord.slice(0, -1) : chord).split("+").filter(Boolean);
+  return plus ? [parts, "+"] : [parts, parts.pop() ?? ""];
 }
 
 export function parseBinding(binding: string): Chord[] {
@@ -63,8 +69,7 @@ const KEY_LABEL: Record<string, string> = {
 };
 
 export function formatChord(chord: Chord, apple: boolean): string {
-  const parts = chord.split("+");
-  const name = parts.pop() ?? "";
+  const [parts, name] = splitChord(chord);
   const key = KEY_LABEL[name] ?? name.toUpperCase();
   const mods = parts.map((m) =>
     m === "mod" ? (apple ? "⌘" : "Ctrl") : m === "alt" ? (apple ? "⌥" : "Alt") : apple ? "⇧" : "Shift",

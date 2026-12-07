@@ -203,8 +203,9 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
                   <li key={file.path}>
                     <Button
                       aria-pressed={active === file.path}
-                      // Arquivo novo não tem com o que comparar: abre direto para editar.
-                      onClick={() => open(file.path, file.change === "added" ? "edit" : "diff")}
+                      // Arquivo novo não tem com o que comparar: abre direto para editar (se a worktree ainda dá
+                      // para editar; encerrada, o arquivo não está no disco e fica o patch).
+                      onClick={() => open(file.path, file.change === "added" && files.editable ? "edit" : "diff")}
                       className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
                     >
                       <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.path}</span>
@@ -530,6 +531,14 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         ask={ask}
       />
     );
+  } else if (!editable && !content) {
+    // Worktree encerrada: a leitura do disco nem roda, e o editor ficaria carregando para sempre.
+    body = change ? (
+      <div className="h-full overflow-auto">
+        <FilePatch text={change.patch} />
+        {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
+      </div>
+    ) : <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
   } else {
     body = !content ? <Loading error={query.error} /> : (
       <CodeEditor

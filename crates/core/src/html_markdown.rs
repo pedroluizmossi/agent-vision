@@ -132,7 +132,15 @@ impl<'a> Iterator for Tokens<'a> {
             }
             if rest[1] == b'!' || rest[1] == b'?' {
                 let end = if rest.starts_with(b"<!--") {
-                    self.html[self.pos + 4..].find("-->").map(|i| i + 7)
+                    // `<!-->` e `<!--->` fecham na hora (comentário vazio, como no navegador).
+                    let body = &self.html[self.pos + 4..];
+                    if body.starts_with('>') {
+                        Some(5)
+                    } else if body.starts_with("->") {
+                        Some(6)
+                    } else {
+                        body.find("-->").map(|i| i + 7)
+                    }
                 } else {
                     self.html[self.pos..].find('>').map(|i| i + 1)
                 };
@@ -1334,6 +1342,11 @@ mod tests {
         assert_eq!(md("a<b>(x)</b>b"), "a(x)b");
         assert_eq!(md("<b>a</b><i>b</i>"), "**a**b");
         assert_eq!(md("<b><i>a</i></b>"), "***a***");
+    }
+
+    #[test]
+    fn comentario_vazio_fecha_na_hora() {
+        assert_eq!(md("<p>a<!-->b</p><p>c<!--->d</p>"), "ab\n\ncd");
     }
 
     #[test]

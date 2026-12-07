@@ -73,7 +73,8 @@ export function FileReferencePicker({
           className="flex min-h-0 flex-col gap-2">
           <CommandInput aria-label={t("delegate.searchFile")} placeholder={t("delegate.searchFilePlaceholder")} />
           <CommandEmpty className="text-muted-fg p-2 text-sm">
-            {index.isPending ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noFile")}
+            {/* Sem projeto a busca de arquivos fica desligada e o Query continua `pending` para sempre. */}
+            {projectId && index.isPending ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noFile")}
           </CommandEmpty>
           <CommandList className="max-h-72 overflow-y-auto">
             {botMatches.length > 0 ? (

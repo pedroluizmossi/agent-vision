@@ -43,9 +43,11 @@ pub struct ConnectionCandidate {
 /// Nome de variável ou cabeçalho que costuma guardar segredo.
 pub fn looks_secret(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    ["TOKEN", "KEY", "SECRET", "PASSWORD", "PASSWD", "PASS", "PAT", "AUTH", "CREDENTIAL", "COOKIE"]
-        .iter()
-        .any(|word| upper.contains(word))
+    // `PAT` e `PASS` só como palavra inteira (`GH_PAT`, `DB_PASS`): no meio do nome pegariam `PATH`,
+    // `NODE_PATH`, `CLASSPATH` e `BYPASS`, que não são segredo.
+    let word = |w: &str| upper.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| part == w);
+    ["TOKEN", "KEY", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL", "COOKIE"].iter().any(|w| upper.contains(w))
+        || ["PAT", "PASS"].iter().any(|w| word(w))
 }
 
 /// A variável citada em `${VAR}`, `${VAR:-padrão}` ou `$VAR`, se o valor for só isso.
@@ -351,6 +353,16 @@ pub fn discover(sources: &Sources) -> Vec<ConnectionCandidate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caminhos_nao_sao_segredo() {
+        for name in ["PATH", "NODE_PATH", "PYTHONPATH", "CLASSPATH", "BYPASS_CACHE"] {
+            assert!(!looks_secret(name), "{name}");
+        }
+        for name in ["GH_PAT", "DB_PASS", "API_KEY", "Authorization", "X-Api-Key", "MY_TOKEN"] {
+            assert!(looks_secret(name), "{name}");
+        }
+    }
     use serde_json::json;
 
     #[test]

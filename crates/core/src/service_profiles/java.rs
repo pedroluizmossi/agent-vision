@@ -337,10 +337,12 @@ fn has_main(text: &str) -> bool {
 }
 
 fn package_of(text: &str) -> Option<String> {
-    for line in text.lines() {
+    // Editores do Windows gravam o BOM no começo, que o `trim` não tira.
+    for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("package ") {
-            return Some(rest.trim().trim_end_matches(';').trim().to_owned());
+            // Até o `;`: depois dele pode vir um comentário (`package a.b; // ...`).
+            return Some(rest.split(';').next().unwrap_or_default().trim().to_owned());
         }
         if line.starts_with("import ") || line.contains("class ") {
             break;
@@ -511,6 +513,12 @@ mod tests {
     use super::*;
     use crate::service_profiles::jdk::JdkLocations;
     use crate::service_profiles::jdk::tests::fake_jdk;
+
+    #[test]
+    fn pacote_com_bom_e_comentario() {
+        assert_eq!(package_of("\u{feff}package com.x;\nimport a.B;").as_deref(), Some("com.x"));
+        assert_eq!(package_of("package com.y; // serviço\nclass A {}").as_deref(), Some("com.y"));
+    }
     use crate::service_profiles::suggestions_with;
 
     fn write(root: &Path, rel: &str, text: &str) {

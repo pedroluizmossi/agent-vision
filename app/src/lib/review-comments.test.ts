@@ -25,6 +25,18 @@ test("numera as linhas do patch como no arquivo", () => {
   ]);
 });
 
+test("o aviso de fim de arquivo sem quebra de linha não conta como linha", () => {
+  const lines = patchLines("@@ -1,2 +1,2 @@\n b\n-c\n\\ No newline at end of file\n+d\n\\ No newline at end of file\n");
+  expect(lines.map((l) => [l.kind, l.line])).toEqual([
+    ["hunk", null],
+    ["context", 1],
+    ["del", 2],
+    ["hunk", null],
+    ["add", 2],
+    ["hunk", null],
+  ]);
+});
+
 test("mensagem ordena por arquivo e linha, cita o código e marca linhas removidas", () => {
   const lines = patchLines(patch);
   const message = reviewMessage(

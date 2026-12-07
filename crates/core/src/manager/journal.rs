@@ -63,7 +63,7 @@ impl Manager {
 
     /// Apaga as falas com mais de `days` dias.
     pub fn prune_journal_speeches(&self, days: u32) -> Result<usize> {
-        let before = Utc::now() - chrono::Duration::days(i64::from(days));
+        let before = super::task_data::days_ago(days);
         Ok(off_runtime(|| self.inner.store.prune_journal_speeches(before))?)
     }
 

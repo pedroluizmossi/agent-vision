@@ -3,7 +3,7 @@ export interface PatchLine {
   index: number;
   text: string;
   kind: "add" | "del" | "context" | "hunk";
-  /** Número no arquivo novo; nas linhas removidas, no antigo. `null` no cabeçalho do trecho. */
+  /** Número no arquivo novo; nas linhas removidas, no antigo. `null` no cabeçalho do trecho e nos avisos (`\ No newline...`). */
   line: number | null;
 }
 
@@ -29,6 +29,8 @@ export function patchLines(patch: string): PatchLine[] {
       newLine = Number(hunk[2]);
       return { index, text, kind: "hunk", line: null };
     }
+    // `\ No newline at end of file`: aviso do diff, não é linha de nenhum dos arquivos.
+    if (text.startsWith("\\")) return { index, text, kind: "hunk", line: null };
     if (text.startsWith("+")) return { index, text, kind: "add", line: newLine++ };
     if (text.startsWith("-")) return { index, text, kind: "del", line: oldLine++ };
     oldLine++;

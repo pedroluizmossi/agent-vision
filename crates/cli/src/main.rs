@@ -1614,8 +1614,7 @@ fn find_template<'a>(templates: &'a [TaskTemplate], query: &str) -> anyhow::Resu
     if let Some(t) = templates.iter().find(|t| t.input.name.to_lowercase() == query.to_lowercase()) {
         return Ok(t);
     }
-    let prefix = query.to_ascii_lowercase();
-    let matches: Vec<&TaskTemplate> = templates.iter().filter(|t| t.id.to_string().starts_with(&prefix)).collect();
+    let matches: Vec<&TaskTemplate> = templates.iter().filter(|t| args::id_prefix(t.id, query)).collect();
     match matches.as_slice() {
         [t] => Ok(t),
         [] => bail!("nenhum modelo de tarefa chamado `{query}` (veja `av templates`)"),
@@ -1631,8 +1630,7 @@ fn find_project<'a>(projects: &'a [Project], query: &str) -> anyhow::Result<&'a 
         [] => {}
         _ => bail!("há {} projetos chamados `{query}`; use o id", by_name.len()),
     }
-    let prefix = query.to_ascii_lowercase();
-    let matches: Vec<&Project> = projects.iter().filter(|p| p.id.to_string().starts_with(&prefix)).collect();
+    let matches: Vec<&Project> = projects.iter().filter(|p| args::id_prefix(p.id, query)).collect();
     match matches.as_slice() {
         [p] => Ok(p),
         [] => bail!("nenhum projeto chamado `{query}`"),

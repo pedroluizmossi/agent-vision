@@ -105,6 +105,8 @@ export function createTranscript() {
   let published: TranscriptMessage[] = [];
   let processed = 0;
   let lastSeq = -1;
+  /** O último array recebido: evento já lido trocado no cache (contagens do Codex) refaz a conversa. */
+  let seen: ReadonlyArray<TranscriptEvent> = [];
   let assistant: TranscriptMessage | null = null;
   let turn: TurnMetadata | null = null;
   let turns = 0;
@@ -331,7 +333,9 @@ export function createTranscript() {
      */
     update(events: ReadonlyArray<TranscriptEvent>, initialPrompt?: { text: string; ts: string }): TranscriptMessage[] {
       const continues = events.length >= processed && (processed === 0 || events[processed - 1]?.seq === lastSeq);
-      if (!continues) reset();
+      const replaced = continues && events !== seen && seen.length >= processed && events.some((e, i) => i < processed && e !== seen[i]);
+      seen = events;
+      if (!continues || replaced) reset();
       if (events.length === processed && published.length) return published;
       for (let i = processed; i < events.length; i++) {
         const e = events[i];

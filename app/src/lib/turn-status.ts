@@ -27,7 +27,9 @@ export function turnStatus(task: Pick<Task, "status" | "waiting">, messages: Rea
   if (streaming?.thinking) return { kind: "thinking" };
   if (streaming) return { kind: "writing" };
   const answered = new Set(last.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
-  const pending = last.parts.findLast((p): p is ToolCall => p.type === "tool-call" && !answered.has(p.id));
+  // `file_change` e `web_search` do Codex chegam já concluídos e nunca recebem resultado.
+  const pending = last.parts.findLast((p): p is ToolCall =>
+    p.type === "tool-call" && !answered.has(p.id) && p.name !== "file_change" && p.name !== "web_search");
   if (pending) return { kind: "tool", name: pending.name, detail: toolSummary(pending.input) };
   return { kind: "working" };
 }

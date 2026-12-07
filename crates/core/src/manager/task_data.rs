@@ -14,6 +14,11 @@ use crate::store::StoreFilter;
 
 use super::{Manager, ManagerError, Result};
 
+/// `days` dias atrás; um número fora da faixa das datas (o `days` vem da API) vira a menor data, sem panic.
+pub(super) fn days_ago(days: u32) -> chrono::DateTime<Utc> {
+    Utc::now().checked_sub_signed(chrono::Duration::days(i64::from(days))).unwrap_or(chrono::DateTime::<Utc>::MIN_UTC)
+}
+
 impl Manager {
     /// Primeiro ID e número de candidatos entre as tarefas visíveis na lista padrão.
     pub fn task_prefix_matches(&self, prefix: &str) -> Result<(Option<Uuid>, i64)> {
@@ -166,7 +171,7 @@ impl Manager {
         if days == 0 {
             return Err(ManagerError::Invalid("informe pelo menos 1 dia".into()));
         }
-        let before = Utc::now() - chrono::Duration::days(i64::from(days));
+        let before = days_ago(days);
         let mut report = PruneReport { dry_run, ..PruneReport::default() };
         for task in self.inner.store.prune_candidates(before, include_review)? {
             let below = self.descendants(&task)?;

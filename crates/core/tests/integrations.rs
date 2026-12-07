@@ -88,8 +88,9 @@ async fn lista_e_busca_issues_pelo_gh_do_remote_do_projeto() {
     let calls: Vec<&str> = calls.lines().collect();
     assert_eq!(calls.iter().filter(|c| c.starts_with("issue list")).count(), 2, "{calls:?}");
     assert!(calls[0].contains("--repo dono/app --state open"), "{}", calls[0]);
-    assert!(calls[0].ends_with("--search login"), "{}", calls[0]);
-    assert!(calls.last().unwrap().contains("--assignee @me --search login"), "{calls:?}");
+    // Mais recentes primeiro, para a vigia saber o que saiu de verdade de uma lista cortada.
+    assert!(calls[0].ends_with("--search login sort:updated-desc"), "{}", calls[0]);
+    assert!(calls.last().unwrap().contains("--assignee @me --search login sort:updated-desc"), "{calls:?}");
 
     std::fs::remove_dir_all(project).unwrap();
 }

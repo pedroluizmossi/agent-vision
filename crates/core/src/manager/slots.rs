@@ -84,7 +84,8 @@ impl Slots {
     pub(super) fn position(&self, key: Uuid, task: Uuid, limit: usize) -> Option<usize> {
         let groups = self.groups();
         let group = groups.by_key.get(&key)?;
-        let at = group.waiting.iter().position(|w| w.task == task)?;
+        // As estacionadas (esperando dependência ou projeto pausado) o `try_acquire` pula: não contam na frente.
+        let at = group.waiting.iter().filter(|w| !w.parked || w.task == task).position(|w| w.task == task)?;
         let free = limit.saturating_sub(group.busy());
         (at >= free).then(|| at - free + 1)
     }
@@ -197,6 +198,17 @@ mod tests {
         assert!(!tickets[2].try_acquire(2), "cheio");
         drop(tickets);
         assert!(slots.groups().by_key.is_empty(), "nada fica para trás");
+    }
+
+    #[test]
+    fn posicao_na_fila_nao_conta_as_estacionadas() {
+        let (slots, key) = ids();
+        let tasks: Vec<Uuid> = (0..3).map(|_| Uuid::new_v4()).collect();
+        let tickets: Vec<Ticket> = tasks.iter().map(|t| slots.enqueue(key, *t)).collect();
+        assert!(tickets[0].try_acquire(1));
+        tickets[1].park(true);
+        // A 3ª é a próxima a abrir: a 2ª espera outra coisa.
+        assert_eq!(slots.position(key, tasks[2], 1), Some(1));
     }
 
     #[test]

@@ -142,10 +142,15 @@ fn people(item: &WorkItem) -> Option<String> {
 pub fn diff(before: &[WorkItem], after: &[WorkItem], limit: usize, at: DateTime<Utc>) -> Vec<WorkItemChange> {
     use WorkItemChangeKind as K;
     let old: HashMap<&str, &WorkItem> = before.iter().map(|item| (item.id.as_str(), item)).collect();
+    // Com a lista anterior cheia, um item mais antigo que o último dela já existia: só entrou na janela
+    // porque outro saiu.
+    let floor = if before.len() >= limit { before.iter().filter_map(updated).min() } else { None };
     let mut out = Vec::new();
     for item in after {
         let Some(prev) = old.get(item.id.as_str()) else {
-            out.push(change(item, K::Added, None, None, at));
+            if !floor.is_some_and(|floor| updated(item).is_some_and(|when| when < floor)) {
+                out.push(change(item, K::Added, None, None, at));
+            }
             continue;
         };
         let mut field = |kind, from: Option<String>, to: Option<String>| {
@@ -166,15 +171,20 @@ pub fn diff(before: &[WorkItem], after: &[WorkItem], limit: usize, at: DateTime<
     }
     let current: HashSet<&str> = after.iter().map(|item| item.id.as_str()).collect();
     // Com a lista cheia, só o que é mais recente que o último que ficou saiu de verdade.
-    let oldest = after.iter().filter_map(|item| item.updated_at.as_deref()).min();
+    let oldest = after.iter().filter_map(updated).min();
     for prev in before.iter().filter(|item| !current.contains(item.id.as_str())) {
-        let left = after.len() < limit
-            || matches!((prev.updated_at.as_deref(), oldest), (Some(when), Some(oldest)) if when > oldest);
+        let left = after.len() < limit || matches!((updated(prev), oldest), (Some(when), Some(oldest)) if when > oldest);
         if left {
             out.push(change(prev, K::Removed, None, None, at));
         }
     }
     out
+}
+
+/// `updated_at` como data: o texto não compara direito (o Azure DevOps corta os zeros das frações,
+/// `…:08.97Z` contra `…:08.971Z`).
+fn updated(item: &WorkItem) -> Option<DateTime<chrono::FixedOffset>> {
+    DateTime::parse_from_rfc3339(item.updated_at.as_deref()?).ok()
 }
 
 /// Menções que não estavam na leitura anterior.
@@ -228,6 +238,26 @@ mod tests {
     }
 
     #[test]
+    fn item_antigo_que_entra_na_janela_cheia_nao_e_novo() {
+        // Teto 2: o 1 saiu, e o 3 (mais antigo que tudo o que estava na lista) só entrou na janela.
+        let before = [item("1", "2026-01-03T00:00:00Z"), item("2", "2026-01-02T00:00:00Z")];
+        let after = [item("2", "2026-01-02T00:00:00Z"), item("3", "2026-01-01T00:00:00Z")];
+        assert_eq!(kinds(&diff(&before, &after, 2, Utc::now())), [("1".to_owned(), K::Removed)]);
+        // Um item de verdade novo (mais recente) entra.
+        let after = [item("4", "2026-01-04T00:00:00Z"), item("2", "2026-01-02T00:00:00Z")];
+        assert!(kinds(&diff(&before, &after, 2, Utc::now())).contains(&("4".to_owned(), K::Added)));
+    }
+
+    #[test]
+    fn datas_com_fracoes_diferentes_comparam_como_datas() {
+        // Em texto, `.97Z` > `.971Z`; como data, .970 < .971.
+        let before = [item("1", "2026-01-01T00:00:08.97Z"), item("2", "2026-01-01T00:00:09Z")];
+        let after = [item("2", "2026-01-01T00:00:09Z"), item("3", "2026-01-01T00:00:08.971Z")];
+        let changes = kinds(&diff(&before, &after, 2, Utc::now()));
+        assert!(!changes.contains(&("1".to_owned(), K::Removed)), "{changes:?}");
+    }
+
+    #[test]
     fn aponta_campos_que_mudaram_e_ignora_a_revisao() {
         let before = [item("1", "2026-12-01T10:00:00Z"), item("2", "2026-12-01T09:00:00Z")];
         let mut moved = item("1", "2026-12-01T11:00:00Z");
@@ -259,11 +289,12 @@ mod tests {
         // Teto 2: o 3 mudou e empurrou o 2, que é mais antigo que o último da lista.
         let after = [item("3", "2026-12-01T12:00:00Z"), item("1", "2026-12-01T10:00:00Z")];
         assert_eq!(kinds(&diff(&before, &after, 2, Utc::now())), [("3".into(), K::Added)]);
-        // O 1 é mais recente que o último que ficou: saiu de verdade (fechado, por exemplo).
+        // O 1 é mais recente que o último que ficou: saiu de verdade (fechado, por exemplo). O 4, mais antigo
+        // que tudo o que a lista cheia mostrava, já existia: só entrou na janela.
         let after = [item("3", "2026-12-01T12:00:00Z"), item("4", "2026-12-01T07:00:00Z")];
         assert_eq!(
             kinds(&diff(&before, &after, 2, Utc::now())),
-            [("3".into(), K::Added), ("4".into(), K::Added), ("1".into(), K::Removed), ("2".into(), K::Removed)]
+            [("3".into(), K::Added), ("1".into(), K::Removed), ("2".into(), K::Removed)]
         );
     }
 

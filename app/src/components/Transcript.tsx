@@ -715,8 +715,9 @@ const AssistantMessage = memo(function AssistantMessage({
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
 
       {level !== "detailed" &&
-        turn?.errors.map((error) => (
-          <p key={error} className="text-failed flex items-center gap-2 text-sm">
+        // O mesmo erro pode repetir no turno (tentativas): a posição é a chave, e a lista só cresce no fim.
+        turn?.errors.map((error, i) => (
+          <p key={i} className="text-failed flex items-center gap-2 text-sm">
             <AlertTriangleIcon className="size-4 shrink-0" />
             {error}
           </p>

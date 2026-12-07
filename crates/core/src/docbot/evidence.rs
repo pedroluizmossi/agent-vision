@@ -163,20 +163,21 @@ fn match_parts(pattern: &[&str], path: &[&str]) -> bool {
         None => path.is_empty(),
         Some((&"**", rest)) => (0..=path.len()).any(|skip| match_parts(rest, &path[skip..])),
         Some((first, rest)) => {
-            path.split_first().is_some_and(|(name, tail)| match_name(first.as_bytes(), name.as_bytes()) && match_parts(rest, tail))
+            path.split_first().is_some_and(|(name, tail)| match_name(&first.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>()) && match_parts(rest, tail))
         }
     }
 }
 
-/// `*` e `?` dentro de um nome, sem recursão exponencial (volta só ao último `*`).
-fn match_name(pattern: &[u8], name: &[u8]) -> bool {
+/// `*` e `?` dentro de um nome, sem recursão exponencial (volta só ao último `*`). Por caractere: `?`
+/// casa com `é` inteiro, não com o primeiro byte dele.
+fn match_name(pattern: &[char], name: &[char]) -> bool {
     let (mut p, mut n) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while n < name.len() {
-        if p < pattern.len() && (pattern[p] == b'?' || pattern[p] == name[n]) {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
             p += 1;
             n += 1;
-        } else if p < pattern.len() && pattern[p] == b'*' {
+        } else if p < pattern.len() && pattern[p] == '*' {
             star = Some((p, n));
             p += 1;
         } else if let Some((sp, sn)) = star {
@@ -187,7 +188,7 @@ fn match_name(pattern: &[u8], name: &[u8]) -> bool {
             return false;
         }
     }
-    pattern[p..].iter().all(|&c| c == b'*')
+    pattern[p..].iter().all(|&c| c == '*')
 }
 
 /// Casa com algum dos padrões; lista vazia usa `default`.
@@ -1239,6 +1240,7 @@ mod tests {
         assert!(glob_match("src/auth/*.rs", "src/auth/token.rs"));
         assert!(!glob_match("src/auth/*.rs", "src/auth/inner/token.rs"));
         assert!(glob_match("docs/?.md", "docs/a.md"));
+        assert!(glob_match("docs/caf?.md", "docs/café.md"));
         assert!(!glob_match("**/*.md", "content/a.mdx"));
         assert!(glob_match("examples/**/*.ts", "examples/refresh.ts"));
         assert!(matches_any(&[], &DEFAULT_READ, "a/b.mdx"));
