@@ -164,3 +164,60 @@ test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma e
     }),
   );
 });
+
+test("no chat novo, o @ lista os bots e a menção abre a conversa com o pedido ao bot como subtarefa dela", async () => {
+  vi.spyOn(api, "taskTree").mockResolvedValue([base]);
+  const created: Task = { ...base, chat: true };
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const runBot = vi.spyOn(api, "runBot").mockResolvedValue(run);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/chat?project=${project.id}`] }))} />
+    </QueryClientProvider>,
+  );
+  const form = await screen.findByRole("form", { name: "Novo chat" });
+  const message = within(form).getByRole("textbox", { name: "Mensagem" }) as HTMLTextAreaElement;
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("projeto"));
+  fireEvent.focus(message);
+  fireEvent.input(message, { target: { value: "@" } });
+  const option = await screen.findByRole("option", { name: /Revisor/ });
+  expect(option.closest("[role=group]")?.textContent).toContain("Bots");
+  fireEvent.click(option);
+  await waitFor(() => expect(message.value).toBe("@Revisor "));
+
+  fireEvent.input(message, { target: { value: "@Revisor revise o diff" } });
+  expect(await within(form).findByText("A conversa abre com um pedido ao Revisor, não ao agent. O resultado volta para ela.")).toBeTruthy();
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  // A conversa abre com o aviso ao agent, e o pedido vai ao bot como subtarefa dela, sem contexto.
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    chat: true,
+    cwd: project.path,
+    prompt: expect.stringMatching(/^Pedi ao bot Revisor: revise o diff\n\n.*Não faça o pedido você mesmo/s),
+  })));
+  await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", {
+    prompt: "revise o diff", source: "manual", parent_id: created.id, context: false, client_ref: `ask-${created.id}`,
+  }));
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Novo chat" })).toBeNull());
+});
+
+test("no chat novo, a menção com anexo não abre a conversa", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(base);
+  vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/chat?project=${project.id}`] }))} />
+    </QueryClientProvider>,
+  );
+  const form = await screen.findByRole("form", { name: "Novo chat" });
+  const message = within(form).getByRole("textbox", { name: "Mensagem" });
+  fireEvent.focus(message);
+  fireEvent.change(form.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["x"], "tela.png", { type: "image/png" })] } });
+  expect(await within(form).findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+  fireEvent.input(message, { target: { value: "@Revisor revise o diff" } });
+  await within(form).findByText(/A conversa abre com um pedido ao Revisor/);
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  expect(await within(form).findByText("Anexos não vão ao bot: envie o pedido só com texto.")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+});

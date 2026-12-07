@@ -21,7 +21,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { taskName } from "@/lib/task-name";
 import { ChatView } from "./ChatView";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
-import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { StatusDot } from "./StatusBadge";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none";
@@ -114,16 +114,22 @@ function StartConversation({ project, history, onStarted }: {
   const submit = useSubmitTask();
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
   const keys = useHistoryKeys([...new Set(history.filter(Boolean))], prompt, setPrompt);
-  const mention = useFileMention(project.id, prompt, setPrompt);
+  // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
+  const bot = useOpeningBot(prompt);
+  const mention = useFileMention(project.id, prompt, setPrompt, undefined, bot.bots);
   const canSend = prompt.trim() !== "" && !submit.isPending && !draft.uploading;
 
   const send = async () => {
     if (!canSend) return;
     setError(null);
+    if (bot.asked && draft.ready.length > 0) {
+      setError(t("bots.mention.noAttachments"));
+      return;
+    }
     try {
       const task = await submit.mutateAsync({
         agent,
-        prompt: prompt.trim(),
+        prompt: bot.opening,
         cwd: project.path,
         autonomy,
         // A coordenadora roda na pasta do projeto: quem trabalha isolado são as subtarefas.
@@ -134,6 +140,7 @@ function StartConversation({ project, history, onStarted }: {
           : { model: settings.defaultModels[agent] ?? null }),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
+      await bot.ask(task);
       setPrompt("");
       onStarted(task);
     } catch (e) {
@@ -184,6 +191,7 @@ function StartConversation({ project, history, onStarted }: {
           className={MESSAGE_FIELD}
         />
       </MessageBox>
+      {bot.hint}
       <ComposerLine>
         <span>{coordinator ? t("projectConversation.coordinator", { name: coordinator.name }) : t("projectConversation.noPreset")}</span>
         <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={blocked} />

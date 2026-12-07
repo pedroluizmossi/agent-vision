@@ -91,6 +91,9 @@ termina, o resultado é entregue à conversa, que continua com ele num turno nov
   **Descartar as mudanças** quando ele trabalhou numa worktree.
 - **Responder ao bot** continua a mesma execução, na mesma sessão do bot, em vez de abrir outra: o próximo
   `@<bot>` vai para ela (**Fazer um pedido novo** desfaz).
+- **Na primeira mensagem** (chat novo e conversa do projeto): o `@` também lista os bots. Como o resultado só volta a
+  uma conversa que já existe, ela abre com um aviso ao agent (o pedido é do bot, e ele só confirma que vai esperar) e o
+  pedido vai ao bot logo em seguida, como subtarefa dela e sem contexto. Anexos não vão ao bot.
 
 A execução nunca roda com mais autonomia do que a conversa: numa conversa só leitura, o bot também só lê. Ela
 conta nos limites de subtarefas da conversa (níveis, quantidade e custo), como uma delegação.
