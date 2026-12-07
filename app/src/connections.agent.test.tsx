@@ -145,6 +145,12 @@ test("conexão nova: testa, escolhe a ferramenta de leitura e salva com credenci
   const readCriar = await within(form).findByRole("checkbox", { name: "Só lê: criar" });
   expect(readCriar.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(within(form).getByRole("checkbox", { name: "Oferecer: criar" }));
+  // A última oferecida não desmarca: lista vazia quer dizer "todas" e ligaria tudo de novo.
+  const buscar = within(form).getByRole("checkbox", { name: "Oferecer: buscar" });
+  expect(buscar.getAttribute("aria-checked")).toBe("true");
+  expect(buscar.getAttribute("aria-disabled") === "true" || buscar.hasAttribute("disabled") || buscar.hasAttribute("data-disabled")).toBe(true);
+  fireEvent.click(buscar);
+  expect(within(form).getByRole("checkbox", { name: "Oferecer: criar" }).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
 
   await waitFor(() => expect(create).toHaveBeenCalled());

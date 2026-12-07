@@ -107,7 +107,8 @@ impl WorkWatch {
             .values()
             .flat_map(|b| b.mentions.iter().flatten().map(|item| WorkItemMention::new(item, b.projects.clone())))
             .collect();
-        mentions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        // O `dedup_by` só junta vizinhos: o desempate por provedor e id põe as cópias lado a lado.
+        mentions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| (&a.provider, &a.id).cmp(&(&b.provider, &b.id))));
         mentions.dedup_by(|a, b| a.provider == b.provider && a.id == b.id);
         WorkWatchStatus { interval_secs: self.secs, boards, changes: state.changes.iter().cloned().collect(), mentions }
     }

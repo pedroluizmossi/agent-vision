@@ -185,8 +185,9 @@ impl ServicesSource {
             input.health_url = Some(url);
         }
         if let Some(command) = text("prepare") {
-            let cwd = input.prepare.as_ref().map(|p| p.cwd.clone()).unwrap_or_default();
-            input.prepare = Some(av_core::ServicePrepare { command, cwd, every_start: true });
+            // O agent não manda `every_start`: o de um serviço existente fica como o usuário deixou.
+            let (cwd, every_start) = input.prepare.as_ref().map_or((String::new(), true), |p| (p.cwd.clone(), p.every_start));
+            input.prepare = Some(av_core::ServicePrepare { command, cwd, every_start });
         }
         let service = Manager::normalize_service_input(input).map_err(|e| e.to_string())?;
         let notes: Option<String> = text("notes").map(|n| n.trim().chars().take(MAX_NOTES).collect()).filter(|n: &String| !n.is_empty());

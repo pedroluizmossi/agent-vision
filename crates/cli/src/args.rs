@@ -93,7 +93,7 @@ pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str
     } else if let Some(p) = projects.iter().find(|p| p.name.eq_ignore_ascii_case(query)) {
         vec![p]
     } else {
-        projects.iter().filter(|p| !query.is_empty() && p.id.simple().to_string().starts_with(&query.to_lowercase())).collect()
+        projects.iter().filter(|p| id_prefix(p.id, query)).collect()
     };
     match found.as_slice() {
         [one] => Ok(one),
@@ -124,7 +124,7 @@ pub fn find_named<'a, T>(
         .iter()
         .filter(|i| {
             let id = key(i).1;
-            !prefix.is_empty() && (id.to_string().starts_with(&prefix) || id.simple().to_string().starts_with(&prefix))
+            id_prefix(id, &prefix)
         })
         .collect();
     match found.as_slice() {
@@ -139,7 +139,7 @@ pub fn find_api_token<'a>(tokens: &'a [av_core::store::ApiToken], query: &str) -
     let query = query.trim().to_lowercase();
     let found: Vec<&av_core::store::ApiToken> = tokens
         .iter()
-        .filter(|t| !query.is_empty() && (t.id.to_string().starts_with(&query) || t.id.simple().to_string().starts_with(&query)))
+        .filter(|t| id_prefix(t.id, &query))
         .collect();
     match found.as_slice() {
         [one] => Ok(one),
@@ -282,8 +282,24 @@ pub fn template_values(prompt: &str, vars: &[(String, String)]) -> anyhow::Resul
     Ok(values)
 }
 
+/// O id começa com `query`, com ou sem hífens (`av projects --json` mostra com, o resto da CLI sem).
+/// Consulta vazia não casa com nada.
+pub fn id_prefix(id: uuid::Uuid, query: &str) -> bool {
+    let query = query.to_ascii_lowercase();
+    !query.is_empty() && (id.to_string().starts_with(&query) || id.simple().to_string().starts_with(&query))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prefixo_do_id_casa_com_e_sem_hifens() {
+        let id = uuid::Uuid::parse_str("3f2a1b4c-9d8e-4000-8000-000000000001").unwrap();
+        assert!(id_prefix(id, "3f2a1b4c-9d"));
+        assert!(id_prefix(id, "3F2A1B4C9D8E"));
+        assert!(!id_prefix(id, ""));
+        assert!(!id_prefix(id, "3f2b"));
+    }
+
 
     #[test]
     fn desligar_so_mexe_nas_contas_ligadas() {

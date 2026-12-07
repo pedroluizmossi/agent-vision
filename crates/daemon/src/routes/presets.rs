@@ -67,10 +67,12 @@ async fn run_template(
     body: axum::body::Bytes,
 ) -> ApiResult {
     // Corpo opcional: vazio roda no projeto do modelo.
-    let body = match body.is_empty() {
+    // Só espaços ou `null` também contam como vazio (`curl -d ''`, um cliente que manda `null`).
+    let body = match body.iter().all(u8::is_ascii_whitespace) {
         true => RunTemplateBody::default(),
-        false => serde_json::from_slice::<RunTemplateBody>(&body)
-            .map_err(|e| error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")))?,
+        false => serde_json::from_slice::<Option<RunTemplateBody>>(&body)
+            .map_err(|e| error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")))?
+            .unwrap_or_default(),
     };
     // Plugin: o teto vale para a tarefa que o modelo monta, e ela leva a marca de origem.
     let options = av_core::SubmitOptions { meta: origin_meta(&caller).into_iter().collect(), ..Default::default() };

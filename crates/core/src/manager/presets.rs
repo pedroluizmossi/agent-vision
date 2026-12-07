@@ -47,7 +47,9 @@ impl Manager {
             return invalid("`ask` só existe no Claude Code");
         }
         let mut delegates_to = input.delegates_to;
-        delegates_to.dedup();
+        // `dedup` só tira repetidos vizinhos (`[a, b, a]` ficaria igual); a ordem escolhida fica.
+        let mut seen = std::collections::HashSet::new();
+        delegates_to.retain(|target| seen.insert(*target));
         if delegates_to.iter().any(|target| Some(*target) == id || !all.iter().any(|p| p.id == *target)) {
             return invalid("um preset só pode delegar para outros presets que existem");
         }

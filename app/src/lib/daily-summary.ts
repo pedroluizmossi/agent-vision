@@ -12,8 +12,9 @@ export type SummaryPeriod = (typeof SUMMARY_PERIODS)[number];
 export function periodRange(period: SummaryPeriod, now: Date): [Date, Date] {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (period === "today") return [start, now];
-  if (period === "yesterday") return [new Date(start.getTime() - 86_400_000), start];
-  return [new Date(start.getTime() - 6 * 86_400_000), now];
+  // Pelo calendário, não por 24 h: na troca do horário de verão o dia tem 23 ou 25 horas.
+  if (period === "yesterday") return [new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), start];
+  return [new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6), now];
 }
 
 function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [string, Task[]][] {

@@ -148,7 +148,8 @@ impl FilterQuery {
                 .transpose()?
                 .unwrap_or(false),
             source: match (parse(self.source), parse(self.source_ids)) {
-                (None, None) if self.source_home.is_none() && self.source_related.is_none() => None,
+                // Vazios contam como ausentes, como nos outros filtros (`parse`).
+                (None, None) if parse(self.source_home.clone()).is_none() && parse(self.source_related.clone()).is_none() => None,
                 (Some(provider), Some(ids)) => {
                     let ids: Vec<String> =
                         ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();

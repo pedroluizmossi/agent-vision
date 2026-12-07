@@ -158,11 +158,16 @@ async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<S
     let mut stdout = child.stdout.take().expect("stdout").take(MAX_RESULT_BYTES as u64 + 1);
     let mut stderr = child.stderr.take().expect("stderr").take(64 * 1024);
     let work = async {
-        let mut out = Vec::new();
         let mut err = Vec::new();
-        let read_out = stdout.read_to_end(&mut out);
+        // Dono do pipe: lido o byte além do teto, ele fecha e a CLI (que travaria escrevendo num pipe cheio,
+        // sem fechar o stderr) sai. Senão passar do limite viraria sempre "não respondeu no prazo".
+        let read_out = async move {
+            let mut out = Vec::new();
+            let read = stdout.read_to_end(&mut out).await;
+            (read, out)
+        };
         let read_err = stderr.read_to_end(&mut err);
-        let (a, b) = tokio::join!(read_out, read_err);
+        let ((a, out), b) = tokio::join!(read_out, read_err);
         a.and(b).map_err(|e| format!("falha ao ler a saída do ai-memory: {e}"))?;
         let status = child.wait().await.map_err(|e| format!("falha ao esperar o ai-memory: {e}"))?;
         Ok::<_, String>((status, out, err))

@@ -87,7 +87,8 @@ export function LiveNarrationPanel() {
     sameUrl(value.base_url, "base_url" in provider ? provider.base_url : configuration.defaults.base_url))?.id ?? null;
   const baseHost = hostOf(value.base_url);
   const credentialFilled = value.cred === "none"
-    || (value.cred === "stored" ? storedKey !== null
+    // A chave salva só vale para o host dela (o daemon não a manda para outro endereço), como no resumo.
+    || (value.cred === "stored" ? storedKey !== null && storedKey.host === baseHost
       : value.cred === "env" ? value.credVar.trim() !== "" : value.credCommand.trim() !== "");
   const valid = value.base_url.trim() && value.model.trim() && credentialFilled && fields.every(({ key, min, max, step }) => {
     const number = Number(value[key]);

@@ -353,20 +353,20 @@ impl Builder {
 
     fn flush_answer(&mut self) {
         if let Some((at, text)) = self.answer.take() {
-            self.push(at, EvidenceKind::Answer, clip(&text, MAX_ANSWER));
+            self.push(at, EvidenceKind::Answer, clip(&redact(&text), MAX_ANSWER));
         }
     }
 
     fn request(&mut self, at: u64, text: &str) {
         self.flush_answer();
-        self.push(at, EvidenceKind::Request, clip(text, MAX_REQUEST));
+        self.push(at, EvidenceKind::Request, clip(&redact(text), MAX_REQUEST));
     }
 
     /// Uma entrega de subtarefas no histórico da CLI: fecha o turno, mas quem fala não é o usuário.
     fn delivery(&mut self, at: u64, text: &str) {
         self.flush_answer();
         let text = text.strip_prefix(crate::comms::DELIVERY_PREFIX).unwrap_or(text);
-        self.push(at, EvidenceKind::Subtask, format!("entrega de subtarefas: {}", clip(text, MAX_REQUEST)));
+        self.push(at, EvidenceKind::Subtask, format!("entrega de subtarefas: {}", clip(&redact(text), MAX_REQUEST)));
     }
 
     fn message(&mut self, at: u64, text: &str) {
@@ -400,10 +400,13 @@ impl Builder {
             Some(command) => command.clone(),
             None => serde_json::to_string(input).unwrap_or_default(),
         };
-        self.push(at, EvidenceKind::Tool, format!("{name} {}", one_line(&args, MAX_TOOL_ARGS)));
+        self.push(at, EvidenceKind::Tool, format!("{name} {}", one_line(&redact(&args), MAX_TOOL_ARGS)));
     }
 
     fn tool_result(&mut self, at: u64, id: Option<&str>, output: &str, is_error: bool) {
+        // O filtro de segredos reconhece o token pelo começo (`ghp_`, `sk-`...): passa antes do corte,
+        // senão um corte no meio do token deixa o resto dele sem prefixo e fora do filtro.
+        let output = &redact(output);
         if let Some(command) = id.and_then(|id| self.tests.remove(id)) {
             let state = if is_error { "falhou" } else { "passou" };
             let tail: String = {
@@ -482,7 +485,7 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
             EventKind::Message { text } => builder.message(at, text),
             EventKind::ToolCall { id, name, input, .. } => builder.tool_call(at, id.as_deref(), name, input),
             EventKind::ToolResult { id, output, is_error, .. } => builder.tool_result(at, id.as_deref(), output, *is_error),
-            EventKind::Error { message } => builder.push(at, EvidenceKind::Error, clip(message, MAX_ERROR)),
+            EventKind::Error { message } => builder.push(at, EvidenceKind::Error, clip(&redact(message), MAX_ERROR)),
             EventKind::Result { text, is_error, cost_usd, duration_ms, .. } => {
                 if let Some(text) = text.as_deref().filter(|text| !text.trim().is_empty()) {
                     builder.answer = Some((at, text.to_owned()));
@@ -879,6 +882,18 @@ mod tests {
             "status": "completed", "created_at": Utc::now(), "started_at": null, "finished_at": null,
             "exit_code": 0, "session_id": null, "cost_usd": 0.5, "summary": "pronto", "retry_of": null
         })).unwrap()
+    }
+
+    #[test]
+    fn segredo_cortado_no_fim_da_saida_do_teste_nao_vaza() {
+        let token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij";
+        // A janela dos últimos 600 caracteres começa no meio do token, depois do prefixo `ghp_`.
+        let output = format!("{token}\n{}", "x".repeat(MAX_TEST_OUTPUT - 21));
+        let mut builder = Builder::default();
+        builder.tool_call(1, Some("t"), "Bash", &json!({ "command": "cargo test" }));
+        builder.tool_result(2, Some("t"), &output, false);
+        let text: String = builder.finish().items.iter().map(|i| i.text.clone()).collect();
+        assert!(!text.contains("QRSTUVWXYZabcdefghij"), "{text}");
     }
 
     #[test]

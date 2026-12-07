@@ -364,7 +364,7 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | POST | `/api/templates` | Cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}`. |
 | PUT | `/api/templates/{id}` | Substitui o modelo. |
 | DELETE | `/api/templates/{id}` | Apaga o modelo. |
-| POST | `/api/templates/{id}/run` | Envia uma tarefa a partir do modelo `{project_id?, vars?}`. `vars` preenche os `{{nome}}` do prompt; sem projeto, usa o do modelo. |
+| POST | `/api/templates/{id}/run` | Envia uma tarefa a partir do modelo `{project_id?, vars?}` (corpo opcional: vazio, só espaços ou `null` valem como `{}`). `vars` preenche os `{{nome}}` do prompt; sem projeto, usa o do modelo. |
 | POST | `/api/templates/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
 
 ### Avatares

@@ -373,9 +373,11 @@ impl Runner {
                     }
                 }
             }
-            if self.task.spec.repeat_daily {
-                off_runtime(|| self.mgr.schedule_next(&self.task));
-            }
+        }
+        // A repetição sai do primeiro turno também quando o horário já passou (escolhido no minuto atual,
+        // ou o daemon estava fora na hora): senão a série acaba ali.
+        if self.task.spec.repeat_daily && self.task.spec.start_at.is_some() && self.task.started_at.is_none() {
+            off_runtime(|| self.mgr.schedule_next(&self.task));
         }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
         // O turno que leva entregas continua um trabalho que já esperou tudo isso.

@@ -485,6 +485,10 @@ fn list_files(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
+        // O `break` lá embaixo só sai desta pasta: sem isto, cada pasta ainda na pilha passaria do teto.
+        if out.len() >= MAX_LISTED {
+            break;
+        }
         let Ok(entries) = std::fs::read_dir(&current) else { continue };
         for entry in entries.flatten() {
             let Ok(kind) = entry.file_type() else { continue };

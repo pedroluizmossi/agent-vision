@@ -267,7 +267,8 @@ impl Remote {
         } else {
             // SSH no formato scp. No GHE.com o usuário pode ser o nome do tenant.
             let (authority, path) = url.split_once(':')?;
-            (authority.split_once('@')?.1, path)
+            // O usuário é opcional (`github.com:dono/repo.git` usa o da config do ssh).
+            (authority.rsplit_once('@').map_or(authority, |(_, host)| host), path)
         };
         let host = host.to_ascii_lowercase();
         let parts: Vec<&str> = path.trim_matches('/').split('/').filter(|p| !p.is_empty()).collect();
@@ -1919,9 +1920,14 @@ impl Integration for GitHub {
             if self.assigned_to_me {
                 args.extend(["--assignee", "@me"]);
             }
-            if let Some(q) = query {
-                args.extend(["--search", q]);
-            }
+            // Mais recentes primeiro, como no Azure DevOps: a vigia (`work_watch::diff`) conta com essa ordem
+            // para saber o que saiu de verdade de uma lista cortada no teto.
+            let search = match query {
+                Some(q) if q.contains("sort:") => q.to_owned(),
+                Some(q) => format!("{q} sort:updated-desc"),
+                None => "sort:updated-desc".to_owned(),
+            };
+            args.extend(["--search", &search]);
             parse_gh_list(&json(&self.run(&args).await?)?)
         })
     }
@@ -2318,7 +2324,7 @@ impl Integration for AzureDevOps {
             // A discussão do Azure DevOps é HTML: quebras de linha viram <br>.
             let html = html_escape(body).replace('\n', "<br>");
             let scope = &self.scope;
-            let args = ["boards", "work-item", "update", "--id", id, "--discussion", &html, "--org", &scope.organization, "-o", "none"];
+            let args = ["boards", "work-item", "update", "--id", id, &format!("--discussion={html}"), "--org", &scope.organization, "-o", "none"];
             run(&self.program, &args).await?;
             Ok(())
         })
@@ -3010,6 +3016,7 @@ mod tests {
         };
         assert_eq!(Remote::parse("https://github.com/dono/app.git"), Some(gh("dono", "app")));
         assert_eq!(Remote::parse("git@github.com:dono/app.git"), Some(gh("dono", "app")));
+        assert_eq!(Remote::parse("github.com:dono/app.git"), Some(gh("dono", "app")));
         assert_eq!(Remote::parse("ssh://git@github.com/dono/app"), Some(gh("dono", "app")));
 
         let remote = Remote::AzureDevops {

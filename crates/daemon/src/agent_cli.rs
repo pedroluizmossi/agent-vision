@@ -82,16 +82,20 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         let mut lines = av_core::process::CappedLines::new(stdout, MAX_LINE_BYTES);
         let mut state = av_core::adapters::ParseState::default();
         let (mut text, mut last_message, mut cost_usd, mut tokens, mut error) = (None, None, None, None::<av_core::TokenUsage>, None);
+        // O último `result` foi de erro: o texto dele é a mensagem de erro, não a resposta.
+        let mut failed = false;
         while let Some(line) = lines.next_line().await? {
             let av_core::process::Line::Text(line) = line else { continue };
             for event in av_core::adapters::parse_line(agent, &line, &mut state) {
                 match event {
                     EventKind::Message { text } => last_message = Some(text),
                     EventKind::Result { text: result, is_error, cost_usd: cost, tokens: used, .. } => {
+                        failed = is_error;
                         if is_error {
-                            error = result.clone().or(Some("a CLI terminou com erro".into()));
+                            error = result.or(Some("a CLI terminou com erro".into()));
+                        } else {
+                            text = result.or(text);
                         }
-                        text = result.or(text);
                         cost_usd = cost.or(cost_usd);
                         tokens = used.or(tokens);
                     }
@@ -100,6 +104,7 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
                 }
             }
         }
+        let error = error.filter(|_| failed || text.is_none() && last_message.is_none());
         anyhow::Ok((text.or(last_message), cost_usd, tokens, error))
     };
     // A escrita e a leitura correm juntas e dentro do prazo: uma CLI que não lê a entrada não prende o daemon.
@@ -130,7 +135,7 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
     };
     let (text, cost_usd, tokens, error) = outcome?;
     let _ = child.wait().await;
-    if let Some(error) = error.filter(|_| text.is_none()) {
+    if let Some(error) = error {
         anyhow::bail!("{what} falhou: {}", av_core::journal::clip(&error, 300));
     }
     let text = text.filter(|t| !t.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("{what} não respondeu"))?;

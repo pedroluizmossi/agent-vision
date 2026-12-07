@@ -106,7 +106,8 @@ struct UsageQuery {
 }
 
 async fn usage(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
-    let days = q.days.unwrap_or(7);
+    // O mesmo recorte que o core aplica: a resposta diz os dias que de fato vieram.
+    let days = q.days.unwrap_or(7).clamp(1, av_core::manager::TOOL_CALLS_DAYS as u32);
     match blocking(&s.manager, move |m| m.connection_tool_usage(days)).await {
         Ok(usage) => Json(json!({ "days": days, "usage": usage, "running": s.connections.running() })).into_response(),
         Err(e) => manager_error(e),
@@ -242,7 +243,8 @@ async fn cli_links(State(s): State<AppState>) -> Response {
 /// O `av` que as CLIs vão abrir: o próprio executável quando o daemon é o `av daemon`; senão o `av` do PATH.
 fn av_binary() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    if exe.file_name().is_some_and(|n| n == "av") {
+    // `file_stem`: no Windows o executável é `av.exe`.
+    if exe.file_stem().is_some_and(|n| n == "av") {
         return Some(exe);
     }
     which::which("av").ok()
@@ -266,8 +268,11 @@ async fn set_link(s: AppState, agent: String, account: Option<String>, on: bool)
     let Ok(agent) = agent.parse::<AgentKind>() else {
         return error(StatusCode::NOT_FOUND, "agent desconhecido");
     };
-    let Some(av) = av_binary() else {
-        return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon; instale-a para ligar as CLIs");
+    // Desligar não abre o `av`: sem ele no PATH, ainda dá para desfazer uma ligação antiga.
+    let av = match av_binary() {
+        Some(av) => av,
+        None if !on => std::path::PathBuf::new(),
+        None => return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon; instale-a para ligar as CLIs"),
     };
     links_response(blocking(&s.manager, move |m| m.set_cli_link(agent, account.as_deref(), on, &av)).await)
 }

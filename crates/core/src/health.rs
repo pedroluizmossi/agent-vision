@@ -146,7 +146,8 @@ pub fn summarize(rows: &[UsageRow], tasks: Vec<Task>, days: u32, today: NaiveDat
         let day = (task.created_at + TimeDelta::minutes(tz.into())).date_naive();
         if (first..=today).contains(&day) {
             current.add_task(&task, mode);
-            let model = task.spec.model.clone().filter(|m| !m.is_empty());
+            // O modelo que rodou, como nas linhas de uso: o pedido pode ser vazio (padrão da CLI) ou um apelido.
+            let model = task.model_used.clone().or_else(|| task.spec.model.clone()).filter(|m| !m.is_empty());
             groups.entry((task.spec.agent, model)).or_default().add_task(&task, mode);
             if task.status == TaskStatus::Failed { failures.push(task); }
         } else if (before..first).contains(&day) {

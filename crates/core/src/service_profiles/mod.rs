@@ -327,7 +327,8 @@ pub fn port_after(line: &str, markers: &[PortMarker]) -> Option<u16> {
         let text = match *marker {
             PortMarker::Number(mark) => {
                 let (_, rest) = line.split_once(mark)?;
-                let rest = rest.strip_prefix("(s)").unwrap_or(rest).trim_start_matches([':', ' ', '\t']);
+                // `port(s): 8080` (Boot 2), `port 8080` e, com mais de um conector, `ports 8080 (http), 8443` (Boot 3).
+                let rest = rest.strip_prefix("(s)").or_else(|| rest.strip_prefix("s ")).unwrap_or(rest).trim_start_matches([':', ' ', '\t']);
                 let end = rest.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(rest.len());
                 if rest[end..].starts_with(|ch: char| !ch.is_ascii_whitespace() && ch != '(') {
                     return None;
@@ -762,6 +763,7 @@ mod tests {
             ("Netty started on port(s): 8083", Some(8083)),
             ("Jetty started on port(s) 8084 (http/1.1) with context path '/'", Some(8084)),
             ("Undertow started on port(s) 8085 (http)", Some(8085)),
+            ("Tomcat started on ports 8086 (http), 8443 (https) with context path ''", Some(8086)),
             ("Tomcat initialized with port 8080 (http)", None),
             ("Tomcat started on port 99999", None),
             ("Tomcat started on port 0", None),

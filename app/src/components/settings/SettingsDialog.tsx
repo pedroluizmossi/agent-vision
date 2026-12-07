@@ -88,9 +88,10 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     const request = payload as { tab?: unknown; field?: unknown } | undefined;
     const def = typeof request?.field === "string" ? findSetting(request.field) : undefined;
     setQuery("");
+    // Abrir sem campo não pode destacar de novo um campo de uma abertura anterior.
+    setFocus(def?.id ?? null);
     if (def) {
       setTab(def.section);
-      setFocus(def.id);
     } else if (isOneOf(SETTINGS_SECTIONS, request?.tab)) {
       setTab(request.tab);
     }
@@ -126,6 +127,8 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     <Dialog open={open} onOpenChange={(next) => {
       if (next) setQuery("");
       setOpen(next);
+      // Fechada antes do fim do destaque: o timer foi cancelado e o campo ficaria marcado para a próxima vez.
+      if (!next) setFocus(null);
     }}>
       <DialogTrigger aria-label={t("settings.title")} title={t("settings.title")}>
         <SettingsIcon aria-hidden="true" />

@@ -122,6 +122,7 @@ pub use terminal::TerminalTurn;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
+pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
 use std::collections::HashMap;

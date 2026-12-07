@@ -12,6 +12,15 @@ import {
 const key = (key: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ key, code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra }) as KeyboardEvent;
 
+test("a própria tecla + sobrevive à gravação e à leitura", () => {
+  const chord = chordOf(key("+", { ctrlKey: true }));
+  expect(chord).toBe("mod++");
+  expect(normalizeChord(chord!)).toBe("mod++");
+  expect(normalizeChord("+")).toBe("+");
+  expect(normalizeChord("Shift+Ctrl++")).toBe("mod+shift++");
+  expect(formatBinding("mod++", false)).toEqual(["Ctrl++"]);
+});
+
 test("acordes: modificadores em ordem, Shift só onde muda a tecla, Alt pela posição física", () => {
   expect(chordOf(key("J", { ctrlKey: true, shiftKey: true }))).toBe("mod+shift+j");
   expect(chordOf(key("k", { metaKey: true }))).toBe("mod+k");

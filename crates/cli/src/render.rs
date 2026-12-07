@@ -98,7 +98,8 @@ fn one_line(s: &str, max: usize) -> String {
     if flat.chars().count() <= max {
         flat
     } else {
-        format!("{}…", flat.chars().take(max - 1).collect::<String>())
+        // `max` chega a 0 nas linhas muito fundas do `av watch`: sem `saturating_sub`, panic.
+        format!("{}…", flat.chars().take(max.saturating_sub(1)).collect::<String>())
     }
 }
 

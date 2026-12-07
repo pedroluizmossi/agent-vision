@@ -22,8 +22,15 @@ impl Manager {
         let mut spec = task.spec.clone();
         let Some(mut at) = spec.start_at else { return };
         let now = Utc::now();
+        // Pelo menos um dia: "começar agora" antes do horário já é a ocorrência de hoje.
+        at += chrono::Duration::days(1);
         while at <= now {
             at += chrono::Duration::days(1);
+        }
+        // Um reinício entre o agendamento e a abertura da CLI passa por aqui de novo: não repete a próxima.
+        let queued = self.inner.store.tasks_with_status(TaskStatus::Queued).unwrap_or_default();
+        if queued.iter().any(|t| t.spec.start_at == Some(at) && t.spec.repeat_daily && t.spec.prompt == spec.prompt && t.spec.cwd == spec.cwd) {
+            return;
         }
         spec.start_at = Some(at);
         // Sem os anexos, a repetição ainda vale: o pedido é o mesmo.

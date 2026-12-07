@@ -57,3 +57,16 @@ test("todo modelo de bot (menos o em branco) tem missão em inglês e em portugu
   );
   expect(missing).toEqual([]);
 });
+
+// Em português o i18next usa a categoria `many` (números grandes, como 1.000.000): sem ela, a chave
+// cai no texto cru. Todo plural em pt precisa de `_one`, `_many` e `_other`.
+test("todo plural em português tem _one, _many e _other", () => {
+  const missing = Object.entries(files).flatMap(([name, file]) => {
+    const keys = Object.keys(file.pt);
+    const bases = new Set(keys.filter((k) => /_(one|other)$/.test(k)).map((k) => k.replace(/_(one|other)$/, "")));
+    return [...bases].flatMap((base) =>
+      ["_one", "_many", "_other"].filter((suffix) => !keys.includes(base + suffix)).map((suffix) => `${name}: ${base}${suffix}`),
+    );
+  });
+  expect(missing).toEqual([]);
+});

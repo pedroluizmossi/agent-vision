@@ -528,8 +528,18 @@ impl CatalogCache {
         }
         let fetched = async {
             let session = client.initialize(endpoint, LIST_TIMEOUT).await?;
-            let listed = client.request(endpoint, &session, "tools/list", json!({}), LIST_TIMEOUT).await?;
-            let tools = listed["tools"].as_array().cloned().unwrap_or_default();
+            // Paginado como no stdio (`stdio_mcp::list_tools`): sem o `nextCursor`, só a primeira página entraria.
+            let mut tools = Vec::new();
+            let mut cursor: Option<String> = None;
+            for _ in 0..crate::stdio_mcp::MAX_PAGES {
+                let params = cursor.as_ref().map_or_else(|| json!({}), |c| json!({ "cursor": c }));
+                let page = client.request(endpoint, &session, "tools/list", params, LIST_TIMEOUT).await?;
+                tools.extend(page["tools"].as_array().cloned().unwrap_or_default());
+                match page["nextCursor"].as_str() {
+                    Some(next) if !next.is_empty() => cursor = Some(next.to_owned()),
+                    _ => break,
+                }
+            }
             let catalog = SourceCatalog { tools, instructions: session.instructions.clone(), ..Default::default() };
             Ok::<_, McpError>((session, catalog))
         }
