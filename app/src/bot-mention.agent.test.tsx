@@ -107,9 +107,11 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
   }
   await screen.findByRole("combobox", { name: "Buscar arquivos do projeto" });
   const option = await screen.findByRole("option", { name: /Revisor/ });
-  // Numa seção à parte dos arquivos.
+  // Numa seção à parte dos arquivos, antes deles (os arquivos de um projeto são centenas).
   expect(option.closest("[role=group]")?.textContent).toContain("Bots");
-  expect((await screen.findByRole("option", { name: /README/ })).closest("[role=group]")?.textContent).toContain("Arquivos");
+  const file = await screen.findByRole("option", { name: /README/ });
+  expect(file.closest("[role=group]")?.textContent).toContain("Arquivos");
+  expect(screen.getAllByRole("option").indexOf(option)).toBeLessThan(screen.getAllByRole("option").indexOf(file));
   fireEvent.click(option);
   await waitFor(() => expect(field().value).toBe("@Revisor "));
 
@@ -125,13 +127,37 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
   await waitFor(() => expect(field().value).toBe(""));
 });
 
-test("o cartão mostra o pedido ao bot com o andamento e o link da tarefa", async () => {
+test("o cartão do pedido ao bot fica no histórico, no horário do pedido, com o andamento e o link da tarefa", async () => {
+  // O pedido foi feito entre a pergunta (00:00:01) e uma resposta posterior do agent.
+  const later: TaskEvent[] = [
+    ...events,
+    { type: "user_message", text: "e agora?", task_id: base.id, seq: 5, ts: "2026-11-24T00:10:00Z" },
+    { type: "message", text: "Agora nada.", task_id: base.id, seq: 6, ts: "2026-11-24T00:10:01Z" },
+  ] as TaskEvent[];
+  vi.spyOn(api, "events").mockResolvedValue(later);
+  vi.spyOn(api, "taskTree").mockResolvedValue([base, { ...run, created_at: "2026-11-24T00:05:00Z" }]);
+  renderTask();
+  const card = await screen.findByRole("article", { name: "Pedido ao Revisor" });
+  expect(within(card).getByText(/revise o diff/)).toBeTruthy();
+  expect(within(card).getByRole("link", { name: "Abrir tarefa" }).getAttribute("href")).toContain(run.id);
+  const history = screen.getByRole("list", { name: "Conversa com o agent" });
+  const items = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+  const at = items.findIndex((li) => li.contains(card));
+  expect(items[at - 1].textContent).toContain("Há um arquivo.");
+  expect(items[at + 1].textContent).toContain("e agora?");
+  // Fora do campo da conversa.
+  expect(field().closest("form")?.contains(card)).toBe(false);
+});
+
+test("o × esconde o cartão do pedido ao bot, e ele continua escondido ao reabrir", async () => {
+  localStorage.removeItem("av.hiddenBotRequests");
   vi.spyOn(api, "taskTree").mockResolvedValue([base, run]);
   renderTask();
-  const cards = await screen.findByRole("list", { name: "Pedidos a bots nesta conversa" });
-  expect(within(cards).getByText("Pedido ao Revisor")).toBeTruthy();
-  expect(within(cards).getByText(/revise o diff/)).toBeTruthy();
-  expect(within(cards).getByRole("link", { name: "Abrir tarefa" }).getAttribute("href")).toContain(run.id);
+  const card = await screen.findByRole("article", { name: "Pedido ao Revisor" });
+  fireEvent.click(within(card).getByRole("button", { name: "Esconder este pedido" }));
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Pedido ao Revisor" })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.hiddenBotRequests") ?? "[]")).toEqual([run.id]);
+  localStorage.removeItem("av.hiddenBotRequests");
 });
 
 test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma execução", async () => {
@@ -140,8 +166,8 @@ test("o cartão mostra o resumo, cancela o que roda e responde ao bot na mesma e
   const cancel = vi.spyOn(api, "cancel").mockResolvedValue(undefined as never);
   const runBot = vi.spyOn(api, "runBot").mockResolvedValue(done);
   renderTask();
-  const cards = await screen.findByRole("list", { name: "Pedidos a bots nesta conversa" });
-  const [first, second] = within(cards).getAllByRole("listitem");
+  await screen.findAllByRole("article", { name: "Pedido ao Revisor" });
+  const [first, second] = screen.getAllByRole("article", { name: "Pedido ao Revisor" });
   expect(within(first).getByText("Achei dois problemas no diff.")).toBeTruthy();
 
   fireEvent.click(within(second).getByRole("button", { name: "Cancelar" }));

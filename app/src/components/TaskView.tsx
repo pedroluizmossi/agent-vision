@@ -97,6 +97,7 @@ import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { SummaryPanel } from "./SummaryPanel";
 import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
+import { useBotRequests } from "./BotRequestCards";
 import { pluginOrigin } from "@/lib/task-origin";
 
 /** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
@@ -140,6 +141,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
+  // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
+  const bots = useBotRequests(task, archived || worktreeClosed, (text) => update((state) => ({ ...state, message: text })));
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
@@ -314,7 +317,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
                   taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
-                  permissionDock={!archived} />
+                  permissionDock={!archived} extras={bots.extras} />
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
@@ -351,6 +354,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         closed={worktreeClosed}
         onSend={chat.send}
         messages={chat.messages}
+        continuing={bots.continuing}
+        onContinuingChange={bots.setContinuing}
       />}
       </div>
 

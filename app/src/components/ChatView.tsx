@@ -28,6 +28,7 @@ import { Transcript } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
+import { useBotRequests } from "./BotRequestCards";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -51,6 +52,8 @@ export function ChatView({ task, compact = false, details }: {
   const running = !isIdle(task.status);
   const spent = costText(taskParts(task), useCostDisplay());
   const closed = task.worktree != null && task.worktree.state !== "active";
+  // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
+  const bots = useBotRequests(task, closed, (text) => update((state) => ({ ...state, message: text })));
   // Parar fica no campo (Esc); com subtarefas ativas, o campo não oferece, e o botão daqui cancela tudo.
   const activeBelow = useActiveSubtasks(task);
   const cancelAll = running && activeBelow;
@@ -109,7 +112,7 @@ export function ChatView({ task, compact = false, details }: {
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} />
+            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} extras={bots.extras} />
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>
@@ -131,6 +134,8 @@ export function ChatView({ task, compact = false, details }: {
         closed={closed}
         onSend={chat.send}
         messages={chat.messages}
+        continuing={bots.continuing}
+        onContinuingChange={bots.setContinuing}
       />
     </div>
   );
