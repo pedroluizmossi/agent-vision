@@ -15,6 +15,7 @@ import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "@/components/ModelFields";
 import { BrandDot } from "@/components/StatusBadge";
 import { Section } from "./Section";
+import { AgentFace } from "@/components/TaskFace";
 
 /** Agent, conta do Claude Code, modelo e autonomia. */
 export const AgentSection = memo(function AgentSection({
@@ -64,7 +65,7 @@ export const AgentSection = memo(function AgentSection({
               className="h-auto min-w-0 flex-1 flex-col gap-0 py-1.5"
             >
               <span className="inline-flex max-w-full items-center gap-1.5 truncate font-medium">
-                <BrandDot brand={AGENT_BRAND[a.kind]} />
+                <AgentFace agent={a.kind} size="xs" fallback={<BrandDot brand={AGENT_BRAND[a.kind]} />} />
                 {a.label}
               </span>
               <span className="text-muted-fg max-w-full truncate font-mono text-xs">

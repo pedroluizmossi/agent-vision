@@ -12,7 +12,7 @@ import { useModelName } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusDot } from "@/components/StatusBadge";
-import { BotMark } from "@/components/bots/BotOrigin";
+import { TaskMark } from "@/components/TaskFace";
 import { LabelList } from "@/components/TaskLabels";
 import { CELL, taskSearch } from "./list-view";
 import { RowActions, type RowAction } from "./RowActions";
@@ -113,7 +113,7 @@ export const ExecutionRow = memo(function ExecutionRow({
               <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
             </Button>
             <StatusDot status={task.status} />
-            <BotMark task={task} />
+            <TaskMark task={task} />
             <Link
               to="/tasks/$taskId"
               params={{ taskId: task.id }}

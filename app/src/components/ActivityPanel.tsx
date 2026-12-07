@@ -25,6 +25,7 @@ import { UpcomingSchedule } from "./bots/BotsHome";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { WorkItemKind } from "./work-items/WorkItemKind";
+import { AgentFace, TaskMark } from "./TaskFace";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const ROW = "flex min-w-0 flex-col gap-1 px-3 py-2";
@@ -89,8 +90,9 @@ export function ActivityPanel() {
             <li key={terminal.id}>
               <Link to="/terminals/$terminalId" params={{ terminalId: terminal.id }} search={(s) => s}
                 className={cx(ROW, "hover:bg-muted/60")}>
-                <span className="truncate text-sm">
-                  {terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle")}
+                <span className="flex min-w-0 items-center gap-1.5 truncate text-sm">
+                  {terminal.agent && <AgentFace agent={terminal.agent} size="xs" />}
+                  <span className="truncate">{terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle")}</span>
                 </span>
                 <span className="text-muted-fg truncate text-xs">{basename(terminal.cwd)}</span>
               </Link>
@@ -153,6 +155,7 @@ function TaskRow({ task }: { task: Task }) {
         <span className="truncate text-sm">{taskName(task)}</span>
         <span className="text-muted-fg flex items-center gap-2 text-xs">
           <StatusBadge status={task.status} />
+          <TaskMark task={task} />
           <span>{AGENT_LABEL[task.agent]}</span>
         </span>
       </Link>

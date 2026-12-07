@@ -14,7 +14,8 @@ import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
-import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
+import { AgentFace } from "./TaskFace";
 
 export interface Folder {
   key: string;
@@ -79,21 +80,27 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
   const projects = useProjects().data ?? [];
   const project = folder ? projectOf(folder.path, projects) : null;
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
-  const mention = useFileMention(project?.id, prompt, setPrompt);
-  const agentOk = agents.some((a) => a.kind === agent);
-  // O teto das sessões vivas só importa para oferecer Perguntar: pede ao daemon quando o formulário é usado, não ao
+  // O teto das sessões vivas e os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao
   // abrir a Home.
   const [engaged, setEngaged] = useState(false);
+  // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
+  const bot = useOpeningBot(prompt, engaged);
+  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots);
+  const agentOk = agents.some((a) => a.kind === agent);
   const liveSessions = useLiveLimits(agent === "claude_code" && engaged).sessions;
   const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
 
   const send = async () => {
     if (!canSend || !folder) return;
     setError(null);
+    if (bot.asked && draft.ready.length > 0) {
+      setError(t("bots.mention.noAttachments"));
+      return;
+    }
     try {
       const task = await submit.mutateAsync({
         agent,
-        prompt: prompt.trim(),
+        prompt: bot.opening,
         cwd: folder.path,
         autonomy,
         chat: true,
@@ -101,6 +108,7 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
         ...(options.effort ? { effort: options.effort } : {}),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
+      await bot.ask(task);
       onStarted(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -165,11 +173,13 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
           className={MESSAGE_FIELD}
         />
       </MessageBox>
+      {bot.hint}
       <ComposerLine>
         <LineSelect
           label={t("chat.agent")}
           value={agentOk ? agent : null}
           items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
+          icon={agentOk ? <AgentFace agent={agent} size="xs" /> : undefined}
           placeholder={t("delegate.agent")}
           onChange={(value) => {
             setAgent(value as AgentKind);

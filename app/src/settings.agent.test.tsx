@@ -1157,3 +1157,34 @@ test("a aba Notificações mostra a permissão do sistema e pede só por clique"
   expect(await dialog.findByText("Negada")).toBeTruthy();
   expect(dialog.getByText(/A permissão foi negada/)).toBeTruthy();
 });
+
+test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de cada CLI é escolhido e validado na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings()).toMatchObject({ agentFaces: true, faceStatusRing: false, cliFaces: {} });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+
+  expect(await dialog.findByText("Rostos dos agents")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("switch", { name: "Estado no rosto" }));
+  await waitFor(() => expect(loadUserSettings().faceStatusRing).toBe(true));
+
+  // O rosto do Codex: escolher uma arte grava só ele.
+  const codex = dialog.getByText("Codex", { selector: "span" }).parentElement!;
+  fireEvent.click(within(codex).getByRole("button", { name: "Trocar o avatar" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Gato" }));
+  await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "cat" } }));
+
+  fireEvent.click(dialog.getByRole("switch", { name: "Mostrar os rostos dos agents" }));
+  await waitFor(() => expect(loadUserSettings().agentFaces).toBe(false));
+  expect((dialog.getByRole("switch", { name: "Estado no rosto" }) as HTMLButtonElement).disabled
+    || dialog.getByRole("switch", { name: "Estado no rosto" }).getAttribute("aria-disabled") === "true").toBe(true);
+
+  localStorage.setItem("av.settings", JSON.stringify({
+    agentFaces: "sim",
+    cliFaces: { codex: { kind: "art", id: "cat" }, omp: { kind: "icon", icon: "bot" }, gemini: { kind: "art", id: "owl" }, claude_code: "fox" },
+  }));
+  expect(loadUserSettings()).toMatchObject({ agentFaces: true, cliFaces: { codex: { kind: "art", id: "cat" } } });
+});

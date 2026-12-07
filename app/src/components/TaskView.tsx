@@ -59,6 +59,7 @@ import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { subtaskFace, TaskFace, TaskFaceLine } from "./TaskFace";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
@@ -97,6 +98,7 @@ import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { SummaryPanel } from "./SummaryPanel";
 import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
+import { useBotRequests } from "./BotRequestCards";
 import { pluginOrigin } from "@/lib/task-origin";
 
 /** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
@@ -140,6 +142,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
+  // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
+  const bots = useBotRequests(task, archived || worktreeClosed, (text) => update((state) => ({ ...state, message: text })));
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
@@ -202,6 +206,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       */}
       <ConversationHeader
         top={<TaskWorkTrail task={task} />}
+        lead={<TaskFace task={task} size="md" status={task.status} />}
         title={<>
           <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
@@ -313,8 +318,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
-                  taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
-                  permissionDock={!archived} />
+                  taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
+                  permissionDock={!archived} extras={bots.extras} />
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
@@ -351,6 +356,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         closed={worktreeClosed}
         onSend={chat.send}
         messages={chat.messages}
+        continuing={bots.continuing}
+        onContinuingChange={bots.setContinuing}
       />}
       </div>
 
@@ -380,7 +387,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           {view === "summary" ? (
             <div className="px-4 py-4"><SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} /></div>
           ) : view === "comms" ? (
-            <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} /></div>
+            <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} tasks={tree} /></div>
           ) : view === "timeline" ? (
             <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>
           ) : (
@@ -388,6 +395,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <div className="px-4 pt-4">
                 {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
                 <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
+                  <TaskFace task={task} size="sm" />
                   <AgentChip agent={task.agent} />
                   {task.role && (
                     <span className="capitalize">

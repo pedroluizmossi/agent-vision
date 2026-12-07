@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type Preset, type Project, type Task, type TaskEvent, type TaskWorktree } from "@/api";
+import { ApiError, api, type Bot, type Preset, type Project, type Task, type TaskEvent, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -108,6 +108,34 @@ function renderAt(path: string) {
   );
   return router;
 }
+
+test("sem conversa, a primeira mensagem com @bot abre o coordenador e pede ao bot como subtarefa dele", async () => {
+  const created: Task = { ...base, id: "c0000000-0000-0000-0000-000000000008", status: "queued" };
+  vi.spyOn(api, "bots").mockResolvedValue([{ id: "b1", name: "Revisor", description: "", avatar: null } as unknown as Bot]);
+  const submit = vi.spyOn(api, "submit").mockImplementation(async () => {
+    conversations = [created];
+    all = [created];
+    return created;
+  });
+  const runBot = vi.spyOn(api, "runBot").mockResolvedValue({ ...created, id: "b0000000-0000-0000-0000-000000000001", parent_id: created.id });
+  renderAt(`/projects/${project.id}/conversation`);
+  await screen.findByText(/Tech lead divide o trabalho em subtarefas/);
+
+  const result = await agent.act({
+    steps: [{ ref: "Mensagem para o coordenador", action: "setValue", args: ["@Revisor revise o checkout"] }],
+  });
+  expect(result.ok, result.error?.message).toBe(true);
+  expect(await screen.findByText("A conversa abre com um pedido ao Revisor, não ao agent. O resultado volta para ela.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Começar a conversa" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    preset_id: "lead",
+    meta,
+    prompt: expect.stringMatching(/^Pedi ao bot Revisor: revise o checkout\n\n/),
+  })));
+  await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", {
+    prompt: "revise o checkout", source: "manual", parent_id: created.id, context: false, client_ref: `ask-${created.id}`,
+  }));
+});
 
 test("sem conversa, a primeira mensagem abre o coordenador na raiz do projeto, marcado como conversa", async () => {
   const created: Task = { ...base, id: "c0000000-0000-0000-0000-000000000009", prompt: "Revise o fluxo de pedidos", status: "queued" };

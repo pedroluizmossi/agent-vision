@@ -12,6 +12,7 @@ import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/li
 import { taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { StatusDot } from "./StatusBadge";
+import { TaskFace } from "./TaskFace";
 
 const SUMMARY_ORDER: TaskStatus[] = ["running", "queued", "waiting", "blocked", "review", "completed", "failed", "cancelled"];
 const SUMMARY_TEXT: Record<TaskStatus, string> = {
@@ -100,6 +101,8 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
         )}
         <StatusDot status={task.status} />
         <span className="sr-only">{t(`task.status.${task.status}`)}: </span>
+        {/* Quem fez cada parte: o rosto do bot, do preset ou da CLI (some com a preferência desligada). */}
+        <TaskFace task={task} size="xs" />
         <span className={cx("min-w-0 flex-1 truncate", current && "font-medium")}>{taskName(task)}</span>
         {/* O resto está na dica e para leitores de tela: na largura do painel, só cabem estado, título e tempo. */}
         <span className="sr-only">{details.join(" · ")}</span>
