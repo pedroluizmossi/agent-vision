@@ -198,6 +198,12 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", block: "text", label: "settings.textCaret", description: "settings.textCaretDescription",
     disabledWhen: (s) => s.reduceMotion === "always",
   }),
+  onOff("agentFaces", { section: "appearance", block: "faces", label: "settings.agentFaces", description: "settings.agentFacesDescription" }),
+  onOff("faceStatusRing", {
+    section: "appearance", block: "faces", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
+    disabledWhen: (s) => !s.agentFaces,
+  }),
+  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "appearance", block: "faces", label: "settings.cliFaces", description: "settings.cliFacesDescription" },
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   {
     id: "codeFont", kind: "custom", keys: ["codeFont", "codeFontName"], layout: "stacked",

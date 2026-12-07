@@ -21,7 +21,7 @@ import { defaultCsvSeparator } from "@/lib/usage-csv";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { EntityAvatar } from "./EntityAvatar";
-import { BotMark } from "./bots/BotOrigin";
+import { TaskMark } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -238,7 +238,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             <tr key={task.id} data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
               <td className="max-w-80 py-1.5">
                 <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block truncate">{taskTitle(task)}</Link>
-                <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)} <BotMark task={task} /></span>
+                <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)} <TaskMark task={task} /></span>
               </td>
               <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
               <td className="py-1.5">

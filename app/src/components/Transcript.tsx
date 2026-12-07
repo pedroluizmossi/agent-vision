@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -99,6 +99,10 @@ interface Props {
   animateNew?: boolean;
   /** As pastas conhecidas (worktree, repositório, pasta da tarefa ou da sessão): os arquivos mudados aparecem relativos a elas. */
   roots?: ReadonlyArray<string | null | undefined>;
+  /** Rosto e nome de quem responde (`TaskFaceLine`), acima de cada resposta. Fica no `li`: a mensagem não muda por ele. */
+  face?: ReactNode;
+  /** Rosto de uma subtarefa pelo id, para as linhas de entrega. */
+  taskFace?: (id: string) => ReactNode;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -108,7 +112,7 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace }: Props) {
   const { t } = useTranslation();
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
   const rootKey = JSON.stringify((rootList ?? []).filter(Boolean));
@@ -132,8 +136,9 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           {messages.map((m) => (
             <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
               {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
-              {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} />}
+              {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
               {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
+              {m.role === "assistant" && face}
               {m.role === "user" ? (
                 <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
               ) : (
@@ -194,14 +199,22 @@ function SectionDivider({ section }: { section: "terminal" | "app" }) {
 }
 
 /** Resultados de subtarefas que o daemon trouxe: uma linha que abre, nunca um balão do usuário. */
-function DeliveryRow({ items, taskLabel }: { items: DeliveryItem[]; taskLabel?: (id: string) => string | undefined }) {
+function DeliveryRow({ items, taskLabel, taskFace }: {
+  items: DeliveryItem[];
+  taskLabel?: (id: string) => string | undefined;
+  taskFace?: (id: string) => ReactNode;
+}) {
   const { t } = useTranslation();
   const name = (id: string) => taskLabel?.(id) ?? shortId(id);
+  // Quem entregou: até três rostos lado a lado no lugar do ícone da caixa de entrada.
+  const faces = taskFace ? [...new Set(items.map((item) => item.child))].slice(0, 3).map((id) => [id, taskFace(id)] as const).filter(([, node]) => node) : [];
   return (
     <Collapsible className="border-line mb-3 rounded-lg border">
       <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
-        <InboxIcon aria-hidden className="size-3.5 shrink-0" />
+        {faces.length > 0 ? (
+          <span className="flex shrink-0 -space-x-1.5">{faces.map(([id, node]) => <Fragment key={id}>{node}</Fragment>)}</span>
+        ) : <InboxIcon aria-hidden className="size-3.5 shrink-0" />}
         <span className="min-w-0 truncate">
           {t("transcript.deliveries", { count: items.length })}
           {items.length === 1 && ` · ${name(items[0]!.child)}`}
@@ -214,6 +227,7 @@ function DeliveryRow({ items, taskLabel }: { items: DeliveryItem[]; taskLabel?: 
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 {item.status ? (
                   <>
+                    {taskFace?.(item.child)}
                     <StatusBadge status={item.status} className="shrink-0" />
                     <Link to="/tasks/$taskId" params={{ taskId: item.child }} search={(s) => s} className="min-w-0 truncate">
                       {name(item.child)}

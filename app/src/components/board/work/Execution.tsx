@@ -4,7 +4,7 @@ import { isSettled, type Task } from "@/api";
 import { StallBadge } from "@/components/StallBadge";
 import { QuestionBadge } from "@/components/QuestionBadge";
 import { AgentChip, StatusBadge } from "@/components/StatusBadge";
-import { BotMark } from "@/components/bots/BotOrigin";
+import { TaskMark } from "@/components/TaskFace";
 import { WaitReason } from "@/components/WaitReason";
 import { useNow } from "@/hooks/use-now";
 import { currentActivity } from "@/lib/board";
@@ -45,7 +45,7 @@ export function Execution({ id, className }: { id: string; className?: string })
           <AgentChip agent={task.agent} />
           <StatusBadge status={task.status} />
         </Link>
-        <BotMark task={task} />
+        <TaskMark task={task} />
         <span className="ms-auto"><When task={task} /></span>
       </div>
       <WaitReason task={task} />

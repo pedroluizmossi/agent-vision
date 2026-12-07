@@ -91,17 +91,22 @@ function Badge({ origin, className }: { origin: TaskOrigin; className?: string }
  * Só o rosto do bot, para linhas e cartões densos (lateral, quadro, mural). O nome e a origem ficam no `title` e para
  * leitores de tela; não é link, para não competir com o link da tarefa na mesma linha.
  */
-export function BotMark({ task, className }: { task: Pick<Task, "meta">; className?: string }) {
+export function BotMark({ task, className, face }: {
+  task: Pick<Task, "meta">;
+  className?: string;
+  /** Outro rosto no lugar do do bot (o `TaskFace`), mantendo o `title` e o texto para leitores de tela. */
+  face?: ReactNode;
+}) {
   const origin = taskOrigin(task);
   if (!origin) return null;
-  return <Mark origin={origin} className={className} />;
+  return <Mark origin={origin} className={className} face={face} />;
 }
 
-function Mark({ origin, className }: { origin: TaskOrigin; className?: string }) {
+function Mark({ origin, className, face }: { origin: TaskOrigin; className?: string; face?: ReactNode }) {
   const { bot, name, full } = useOriginText(origin);
   return (
     <span title={full} data-bot-mark="" className={cx("inline-flex shrink-0 items-center", className)}>
-      <Face origin={origin} avatar={bot?.avatar} name={name} />
+      {face ?? <Face origin={origin} avatar={bot?.avatar} name={name} />}
       <span className="sr-only">{full}</span>
     </span>
   );

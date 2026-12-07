@@ -1,5 +1,5 @@
 import { readKeymap, type Keymap } from "@/lib/keymap";
-import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
+import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -163,6 +163,12 @@ export type UserSettings = {
   textAnimation: TextAnimation;
   /** Cursor no fim da resposta enquanto o agent escreve. */
   textCaret: boolean;
+  /** Rosto de quem trabalha (bot, preset ou CLI) nas tarefas, na conversa e no mural (`components/TaskFace.tsx`). */
+  agentFaces: boolean;
+  /** Anel na cor do estado em volta do rosto, que pulsa enquanto a tarefa roda. */
+  faceStatusRing: boolean;
+  /** Rosto escolhido para cada CLI; sem escolha, o padrão de `lib/agent-faces.ts`. */
+  cliFaces: Partial<Record<AgentKind, Avatar>>;
   /** Blocos de ferramentas da conversa começam fechados ou abertos. */
   toolGroups: ToolGroups;
   /** Imagens das ferramentas à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
@@ -326,6 +332,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: "system",
   textAnimation: "fade",
   textCaret: true,
+  agentFaces: true,
+  faceStatusRing: false,
+  cliFaces: {},
   toolGroups: "collapsed",
   toolImages: "inline",
   toolDiffs: "inline",
@@ -470,6 +479,9 @@ export function loadUserSettings(): UserSettings {
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
     textCaret: bool(values.textCaret, d.textCaret),
+    agentFaces: bool(values.agentFaces, d.agentFaces),
+    faceStatusRing: bool(values.faceStatusRing, d.faceStatusRing),
+    cliFaces: readCliFaces(values.cliFaces),
     toolGroups: oneOf(TOOL_GROUPS, values.toolGroups, d.toolGroups),
     toolImages: oneOf(TOOL_IMAGES, values.toolImages, d.toolImages),
     toolDiffs: oneOf(TOOL_DIFFS, values.toolDiffs, d.toolDiffs),
@@ -568,6 +580,22 @@ function readModels(value: unknown): Partial<Record<AgentKind, string>> {
   const out: Partial<Record<AgentKind, string>> = {};
   for (const [agent, model] of Object.entries(value)) {
     if (isAgentKind(agent) && typeof model === "string" && model.trim() && model.length <= 120) out[agent] = model.trim();
+  }
+  return out;
+}
+
+/** Só avatares bem formados; o que o app não conhece (arte de outra versão) cai no padrão ao mostrar (`shownAvatar`). */
+function readCliFaces(value: unknown): Partial<Record<AgentKind, Avatar>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Partial<Record<AgentKind, Avatar>> = {};
+  const text = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 80;
+  for (const [agent, raw] of Object.entries(value)) {
+    if (!isAgentKind(agent) || !raw || typeof raw !== "object") continue;
+    const face = raw as Record<string, unknown>;
+    if ((face.kind === "art" || face.kind === "image") && text(face.id)) out[agent] = { kind: face.kind, id: face.id as string };
+    else if (face.kind === "icon" && text(face.icon) && text(face.color)) {
+      out[agent] = { kind: "icon", icon: face.icon as string, color: face.color as string };
+    }
   }
   return out;
 }

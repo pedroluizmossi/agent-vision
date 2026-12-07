@@ -8,6 +8,8 @@ import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, type AgentKind } from "@/api";
+import { AvatarButton } from "@/components/AvatarPicker";
+import { CLI_FACE } from "@/lib/agent-faces";
 import { KeymapSettings } from "@/components/KeymapSettings";
 import { TerminalEffectsField } from "@/components/TerminalEffectsField";
 import { useAgents, usePresets } from "@/lib/daemon";
@@ -512,6 +514,31 @@ function ClaudeAccount({ settings, update, disabled, label, description }: Custo
   );
 }
 
+/** O rosto de cada CLI (`lib/agent-faces.ts`): escolher grava em `cliFaces`; "Usar o padrão" volta à arte padrão. */
+function CliFaces({ settings, update, label, description }: CustomProps) {
+  const set = (agent: AgentKind, avatar: (typeof CLI_FACE)[AgentKind] | null) => {
+    const next = { ...settings.cliFaces };
+    if (avatar) next[agent] = avatar;
+    else delete next[agent];
+    update({ cliFaces: next });
+  };
+  return (
+    <FieldSet disabled={!settings.agentFaces}>
+      <FieldLegend>{label}</FieldLegend>
+      {description && <FieldDescription>{description}</FieldDescription>}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
+          <div key={agent} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
+            <AvatarButton value={settings.cliFaces[agent] ?? CLI_FACE[agent]} onChange={(avatar) => set(agent, avatar)}
+              name={AGENT_LABEL[agent]} size="md" />
+            <span className="min-w-0 truncate">{AGENT_LABEL[agent]}</span>
+          </div>
+        ))}
+      </div>
+    </FieldSet>
+  );
+}
+
 function Keymap({ settings, update }: CustomProps) {
   return <KeymapSettings value={settings.keymap} onChange={(keymap) => update({ keymap })} />;
 }
@@ -536,4 +563,5 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   notifyPermission: NotifyPermission,
   claudeAccount: ClaudeAccount,
   keymap: Keymap,
+  cliFaces: CliFaces,
 };

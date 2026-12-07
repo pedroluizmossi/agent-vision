@@ -51,7 +51,7 @@ import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ProjectIcon } from "./ProjectIcon";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
-import { BotMark } from "./bots/BotOrigin";
+import { TaskMark } from "./TaskFace";
 import { LabelList } from "./TaskLabels";
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
@@ -815,8 +815,8 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
         </>}
         metaClassName="ps-4"
         meta={<>
+        <TaskMark task={t} className="-my-0.5" />{" "}
         <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
-        <BotMark task={t} className="-my-0.5" />{" "}
         {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
         {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
         {t.parent_id && !nested && (

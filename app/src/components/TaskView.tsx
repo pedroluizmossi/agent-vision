@@ -59,6 +59,7 @@ import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { subtaskFace, TaskFace, TaskFaceLine } from "./TaskFace";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
@@ -202,6 +203,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       */}
       <ConversationHeader
         top={<TaskWorkTrail task={task} />}
+        lead={<TaskFace task={task} size="md" status={task.status} />}
         title={<>
           <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
@@ -313,7 +315,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
-                  taskLabel={(id) => labels.get(id)} awaiting={task.status === "waiting" ? pending : 0}
+                  taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                   permissionDock={!archived} />
               </ScrollAreaContent>
             </ScrollAreaViewport>
@@ -388,6 +390,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <div className="px-4 pt-4">
                 {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
                 <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
+                  <TaskFace task={task} size="sm" />
                   <AgentChip agent={task.agent} />
                   {task.role && (
                     <span className="capitalize">

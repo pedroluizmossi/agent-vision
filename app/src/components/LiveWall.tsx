@@ -37,7 +37,7 @@ import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
-import { BotMark } from "./bots/BotOrigin";
+import { TaskFace, TaskMark } from "./TaskFace";
 import { TaskWorkChip } from "./WorkTrail";
 import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
 import { waitText } from "./WaitReason";
@@ -329,6 +329,7 @@ function LiveEmpty({ tasks }: { tasks: Task[] }) {
                   className="hover:bg-muted flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm no-underline"
                 >
                   <StatusBadge status={task.status} />
+                  <TaskMark task={task} />
                   <AgentChip agent={task.agent} />
                   <span className="min-w-0 flex-1 truncate">{taskTitle(task)}</span>
                   <time dateTime={task.finished_at ?? task.created_at} className="text-muted-fg shrink-0 text-xs tabular-nums">
@@ -538,9 +539,11 @@ function HelperStrip({ label, states, children }: { label: string; states: Helpe
 }
 
 /** Um ajudante na faixa: estado, de quem é, a última coisa que fez e o tempo. */
-function HelperRow({ flipId, state, meta, title, last, time, children }: {
+function HelperRow({ flipId, state, meta, title, last, time, face, children }: {
   /** Identidade do ajudante para a animação da faixa (`useFlip`). */
   flipId: string;
+  /** O rosto do ajudante (`TaskFace`), depois do ponto de estado. */
+  face?: ReactNode;
   state: HelperState;
   meta?: string | null;
   title: string;
@@ -552,6 +555,7 @@ function HelperRow({ flipId, state, meta, title, last, time, children }: {
   return (
     <li aria-label={title} data-flip-id={flipId} className={cx("flex min-w-0 items-center gap-2 px-3 py-0.5", state !== "active" && "text-muted-fg")}>
       <HelperDot state={state} />
+      {face}
       {children(<span className="truncate font-medium" title={title}>{title}</span>)}
       <span className="text-muted-fg min-w-0 flex-1 truncate" title={last}>{last}</span>
       {meta && <span className="text-muted-fg hidden shrink-0 font-mono sm:inline">{meta}</span>}
@@ -561,8 +565,9 @@ function HelperRow({ flipId, state, meta, title, last, time, children }: {
 }
 
 /** Um ajudante no modo foco: o cabeçalho dele e as próprias últimas linhas. */
-function HelperPanel({ flipId, state, meta, title, time, lines, empty, children }: {
+function HelperPanel({ flipId, state, meta, title, time, lines, empty, face, children }: {
   flipId: string;
+  face?: ReactNode;
   state: HelperState;
   meta?: string | null;
   title: string;
@@ -575,6 +580,7 @@ function HelperPanel({ flipId, state, meta, title, time, lines, empty, children 
     <li aria-label={title} data-flip-id={flipId} className="border-line flex flex-col rounded-md border">
       <div className="border-line flex min-w-0 items-center gap-2 border-b px-2.5 py-1.5 text-xs">
         <HelperDot state={state} />
+        {face}
         {children(<span className="truncate font-medium" title={title}>{title}</span>)}
         <span className="flex-1" />
         {meta && <span className="text-muted-fg shrink-0 font-mono">{meta}</span>}
@@ -619,7 +625,7 @@ function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: 
   const link = (label: ReactNode) => (
     <Link to="/tasks/$taskId" params={{ taskId: task.id }} className={helperLink}>{label}</Link>
   );
-  const shared = { flipId: task.id, state, title, meta: AGENT_LABEL[task.agent], time: duration(task, now) };
+  const shared = { flipId: task.id, state, title, meta: AGENT_LABEL[task.agent], time: duration(task, now), face: <TaskFace task={task} size="xs" /> };
   return panel ? (
     <HelperPanel {...shared} lines={lines} empty={waitText(task, t) ?? t("live.waiting")}>{link}</HelperPanel>
   ) : (
@@ -751,8 +757,8 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   return (
     <li aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <TaskMark task={task} size="md" status={task.status} />
         <AgentChip agent={task.agent} />
-        <BotMark task={task} />
         <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate text-sm font-medium no-underline hover:underline">
           {taskTitle(task)}
         </Link>
