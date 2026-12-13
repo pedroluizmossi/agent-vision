@@ -15,6 +15,7 @@ import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
 import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/components/ConversationHeader";
 import { SessionDetails } from "@/components/SessionDetails";
+import { MessageDraft } from "./PluginSurfaces";
 import { ProposalFolder } from "@/components/ServiceProposal";
 import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
@@ -85,7 +86,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.data && (conversation.data.length > 0
           ? (
             <ProposalFolder value={session.cwd}>
-              <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
+              <MessageDraft cwd={session.cwd ?? ""}>
+                <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
+              </MessageDraft>
             </ProposalFolder>
           )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}

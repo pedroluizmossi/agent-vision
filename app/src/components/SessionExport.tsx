@@ -7,9 +7,9 @@ import type { LocalSession } from "@/lib/sessions";
 import { sessionMarkdown } from "@/lib/session-markdown";
 
 /** Exporta a conversa de uma sessão local em Markdown: copiar ou baixar. */
-export function SessionExport({ session }: { session: LocalSession }) {
+export function useSessionExport() {
   const { t } = useTranslation();
-  const run = async (action: string) => {
+  return async (session: LocalSession, action: string) => {
     try {
       const events = await api.sessionConversation(session.agent, session.id);
       const md = sessionMarkdown(session, events, {
@@ -33,8 +33,13 @@ export function SessionExport({ session }: { session: LocalSession }) {
       toast.error(t("export.error"), { description: e instanceof Error ? e.message : undefined });
     }
   };
+}
+
+export function SessionExport({ session }: { session: LocalSession }) {
+  const { t } = useTranslation();
+  const run = useSessionExport();
   return (
-    <Menu onAction={(value) => void run(String(value))}>
+    <Menu onAction={(value) => void run(session, String(value))}>
       <MenuTrigger>
         <FileTextIcon aria-hidden /> {t("export.menu")}
       </MenuTrigger>

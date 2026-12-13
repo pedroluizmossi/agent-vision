@@ -1,3 +1,5 @@
+import { DeleteTaskDialog, TaskMenu } from "./menus/TaskMenu";
+import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { usePluginActions } from "./PluginActions";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -18,15 +20,6 @@ import {
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  createAlertDialogController,
-} from "@ui-sdk/react/alert-dialog";
 import { createDialogController } from "@ui-sdk/react/dialog";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
@@ -45,10 +38,10 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
+import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { dateTime, shortId } from "@/lib/format";
@@ -210,9 +203,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         top={<TaskWorkTrail task={task} />}
         lead={<TaskFace task={task} size="md" status={task.status} />}
         title={<>
-          <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <TaskMenu task={task}><h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
-          </h1>
+          </h1></TaskMenu>
           <RenameTaskButton task={task} />
         </>}
         status={<>
@@ -319,9 +312,13 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
-                <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
-                  taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
-                  permissionDock={!archived} extras={bots.extras} />
+                <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
+                  <MessageActions key={task.id} task={task.id}>
+                    <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
+                      taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
+                      permissionDock={!archived} extras={bots.extras} />
+                  </MessageActions>
+                </MessageDraft>
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
@@ -510,7 +507,7 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
   const exportTask = useTaskExport(task);
   const openInEditor = useOpenInEditor({ task: task.id });
   const [comment] = useState(() => createDialogController());
-  const [remove] = useState(newDeleteController);
+  const [remove, setRemove] = useState(false);
   return (
     <>
       {plugins.dialog}
@@ -566,13 +563,13 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
             </MenuSubContent>
           </MenuSub>
           <MenuSeparator />
-          <MenuItem onSelect={() => remove.open()} className="text-failed">
+          <MenuItem onSelect={() => setRemove(true)} className="text-failed">
             <Trash2Icon aria-hidden className="size-3.5" /> {t("task.delete")}
           </MenuItem>
         </MenuContent>
       </Menu>
       {task.source && <SourceCommentDialog task={task} controller={comment} />}
-      <DeleteTaskDialog task={task} subtasks={subtasks} controller={remove} />
+      {remove && <DeleteTaskDialog task={task} subtasks={subtasks} close={() => setRemove(false)} />}
     </>
   );
 }
@@ -587,39 +584,3 @@ function ChatBadge({ task }: { task: Task }) {
     </span>
   );
 }
-
-
-const newDeleteController = () => createAlertDialogController();
-
-function DeleteTaskDialog({ task, subtasks, controller }: {
-  task: Task;
-  subtasks: number;
-  controller: ReturnType<typeof newDeleteController>;
-}) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const remove = useDeleteTask();
-  return (
-    <AlertDialog controller={controller} onOpenChange={(open, details) => {
-      if (open || details.returnValue !== "confirm") return;
-      remove
-        .mutateAsync(task.id)
-        .then(() => navigate({ to: "/", search: (s) => s }))
-        .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
-    }}>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">
-          {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}
-          {subtasks > 0 && ` ${t("task.deleteSubtasks", { count: subtasks })}`}
-        </AlertDialogDescription>
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">{t("task.deleteConfirm")}</AlertDialogClose>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-

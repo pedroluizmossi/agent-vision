@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { PluginPanelData, PluginInteraction } from "@/api";
+import type { PluginPanelData, PluginInteraction, PluginMenuContext } from "@/api";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type PluginAction } from "@/api";
 import { usePlugins } from "@/lib/plugins";
@@ -14,16 +14,16 @@ export function PluginShortcut({ id, label, run }: { id: string; label: string; 
   return null;
 }
 
-export function usePluginActions(location: PluginAction["location"], enabled: boolean, task?: string) {
+export function usePluginActions(location: PluginAction["location"], enabled: boolean, task?: string, menuContext?: PluginMenuContext) {
   const { t } = useTranslation();
-  const [panel, setPanel] = useState<{ title: string; data: PluginPanelData; plugin: string; action: string; task?: string }>();
+  const [panel, setPanel] = useState<{ title: string; data: PluginPanelData; plugin: string; action: string; task?: string; menuContext?: PluginMenuContext }>();
   const { data } = usePlugins(enabled);
   const items = (data ?? []).flatMap((p) => p.status === "enabled" ? (p.actions ?? [])
     .filter((a) => a.location === location || (location === "palette" && a.location === "screen"))
     .map((a) => ({ ...a, plugin: p.id, key: p.id + "/" + a.id, title: p.id + " · " + a.label })) : []);
   const run = (item: (typeof items)[number]) => {
-    void api.pluginAction(item.plugin, item.id, task)
-      .then((result) => setPanel({ title: item.title, data: result, plugin: item.plugin, action: item.id, task }))
+    void (menuContext ? api.pluginAction(item.plugin, item.id, task, false, undefined, menuContext) : api.pluginAction(item.plugin, item.id, task))
+      .then((result) => setPanel({ title: item.title, data: result, plugin: item.plugin, action: item.id, task, menuContext }))
       .catch((error: Error) => toast.error(error.message));
   };
   const dialog = panel && (
@@ -45,7 +45,8 @@ export type PanelContext = { surface: "dashboard" | "chat"; project_id?: string 
 export const surfaceKey = (plugin: string, action: string, task?: string, project?: string) =>
   ["plugin-surface", plugin, action, task, project];
 
-export function PluginPanel({ data: original, plugin, action, task, screen = false, dismiss, context }: {
+export function PluginPanel({ data: original, plugin, action, task, screen = false, dismiss, context, menuContext }: {
+  menuContext?: PluginMenuContext;
   context?: PanelContext;
   dismiss?: () => void;
   data: PluginPanelData; plugin: string; action: string; task?: string; screen?: boolean;
@@ -61,9 +62,11 @@ export function PluginPanel({ data: original, plugin, action, task, screen = fal
       else void client.invalidateQueries({ queryKey: ["plugin-screen", plugin] });
       void client.invalidateQueries({ queryKey: ["plugin-badge", plugin] });
     },
-    mutationFn: (input: PluginInteraction) => context
-      ? api.pluginAction(plugin, action, task, true, input, context)
-      : api.pluginAction(plugin, action, task, screen, input),
+    mutationFn: (input: PluginInteraction) => {
+      if (menuContext) return api.pluginAction(plugin, action, task, false, input, menuContext);
+      if (context) return api.pluginAction(plugin, action, task, true, input, context);
+      return api.pluginAction(plugin, action, task, screen, input);
+    },
   });
   const [result, setResult] = useState<PluginPanelData>();
   const data = screen ? original : result ?? original;

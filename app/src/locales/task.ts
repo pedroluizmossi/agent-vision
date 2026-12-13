@@ -1,4 +1,12 @@
 export const en = {
+  "contextMenu.deleteChildren": "Any subtasks will also be deleted.",
+  "terminal.clear": "Clear terminal",
+  "terminal.paste": "Paste into terminal",
+  "terminal.pasteError": "Could not paste into the terminal",
+  "contextMenu.actions": "Context actions",
+  "contextMenu.quote": "Quote in reply",
+  "contextMenu.copyId": "Copy ID",
+  "contextMenu.stop": "Interrupt {{name}} and all its subtasks?",
   "question.badge": "asked a question",
   "question.title": "Ended the turn with a question",
   "question.hint": "The work is not done. Answer in the conversation and the agent continues the same session.",
@@ -784,6 +792,14 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "contextMenu.deleteChildren": "Se houver subtarefas, elas também serão apagadas.",
+  "terminal.clear": "Limpar terminal",
+  "terminal.paste": "Colar no terminal",
+  "terminal.pasteError": "Não foi possível colar no terminal",
+  "contextMenu.actions": "Ações de contexto",
+  "contextMenu.quote": "Citar na resposta",
+  "contextMenu.copyId": "Copiar ID",
+  "contextMenu.stop": "Interromper {{name}} e todas as suas subtarefas?",
   "question.badge": "fez uma pergunta",
   "question.title": "Terminou o turno com uma pergunta",
   "question.hint": "O trabalho não acabou. Responda pela conversa, e o agent continua a mesma sessão.",

@@ -795,3 +795,14 @@ test("o serviço que uma conversa subiu mostra quem foi e leva a ela", async () 
   fireEvent.click(button);
   expect(await screen.findByRole("complementary", { name: "Detalhes da conversa" })).toBeTruthy();
 });
+
+test("o clique direito opera o serviço da linha sem mudar o log escolhido", async () => {
+  const worker = service({ id: "s2", name: "Worker", status: "running", pid: 7 });
+  vi.spyOn(api, "services").mockResolvedValue([service({ status: "stopped" }), worker]);
+  const stop = vi.spyOn(api, "stopService").mockResolvedValue({ ...worker, status: "stopped", pid: null });
+  renderApp();
+  const win = await panel();
+  fireEvent.contextMenu(await win.findByRole("button", { name: "Parar Worker" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Parar" }));
+  await waitFor(() => expect(stop).toHaveBeenCalledWith("s2"));
+});

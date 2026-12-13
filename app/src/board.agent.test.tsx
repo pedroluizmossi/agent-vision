@@ -831,3 +831,11 @@ test("sem o planejamento nas telas de execução, a coluna do item some", async 
   expect(screen.queryByRole("columnheader", { name: "Item" })).toBeNull();
   expect(within(rowOf("revisor")).queryByText("avulsa")).toBeNull();
 });
+
+test("o clique direito na execução oferece as ações da mesma linha", async () => {
+  await openBoard();
+  const retry = vi.spyOn(api, "retry").mockResolvedValue(makeTask("nova", "queued", { retry_of: failed.id }));
+  fireEvent.contextMenu(rowOf("testador"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Reenviar como nova" }));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith(failed.id));
+});

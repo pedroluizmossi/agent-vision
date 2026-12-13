@@ -580,3 +580,27 @@ test("o painel do chat permite inserir ou confirmar o envio para a conversa atua
     { id: "sent", values: {} }, { surface: "chat", project_id: undefined }));
   expect(insert).not.toHaveBeenCalled();
 });
+
+test("o menu de projeto repassa o alvo aprovado também ao interagir com o painel", async () => {
+  setupDaemon();
+  vi.mocked(api.projects).mockResolvedValue([{ id: "p1", name: "site", path: "/site", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "info", label: "Detalhes do projeto", location: "project" },
+    { id: "file", label: "Detalhes do arquivo", location: "file" },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({
+    text: "Dados do site", fields: {}, blocks: [{ type: "button", id: "refresh", label: "Atualizar dados" }],
+  });
+  renderApp();
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "Projeto site" }));
+  const item = await screen.findByRole("menuitem", { name: "workflow · Detalhes do projeto" });
+  expect(screen.queryByText(/Detalhes do arquivo/)).toBeNull();
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(item);
+  const context = { surface: "project", project_id: "p1" };
+  await screen.findByText("Dados do site");
+  expect(invoke).toHaveBeenCalledWith("workflow", "info", undefined, false, undefined, context);
+  fireEvent.click(await screen.findByRole("button", { name: "Atualizar dados" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "info", undefined, false,
+    { id: "refresh", values: {} }, context));
+});

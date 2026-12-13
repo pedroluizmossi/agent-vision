@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { EllipsisIcon, ExternalLinkIcon, GitBranchIcon, GitMergeIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
 import { isSettled, type Task } from "@/api";
 import { taskTitle } from "@/lib/task-actions";
@@ -30,48 +30,41 @@ export function RowActions({ task, onAction }: { task: Task; onAction: (action: 
       >
         {label}
       </Button>
-      <Menu
-        onAction={(value) => {
-          if (value === "open") open();
-          else if (value === "review" || value === "merge" || value === "cancel" || value === "retry") onAction(value, task);
-        }}
+      <MenuTrigger
+        aria-label={t("board.actions", { title })}
+        className="text-muted-fg size-6 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none"
       >
-        <MenuTrigger
-          aria-label={t("board.actions", { title })}
-          className="text-muted-fg size-6 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none"
-        >
-          <EllipsisIcon aria-hidden className="size-3.5" />
-        </MenuTrigger>
-        <MenuContent className="min-w-48">
-          <MenuItem value="open">
-            <ExternalLinkIcon aria-hidden className="size-3.5" />
-            {t("board.open")}
+        <EllipsisIcon aria-hidden className="size-3.5" />
+      </MenuTrigger>
+      <MenuContent className="min-w-48">
+        <MenuItem onSelect={open}>
+          <ExternalLinkIcon aria-hidden className="size-3.5" />
+          {t("board.open")}
+        </MenuItem>
+        {task.worktree && task.worktree.state !== "discarded" && (
+          <MenuItem onSelect={() => onAction("review", task)}>
+            <GitBranchIcon aria-hidden className="size-3.5" />
+            {t("review.open")}
           </MenuItem>
-          {task.worktree && task.worktree.state !== "discarded" && (
-            <MenuItem value="review">
-              <GitBranchIcon aria-hidden className="size-3.5" />
-              {t("review.open")}
-            </MenuItem>
-          )}
-          {reviewing && (
-            <MenuItem value="merge" data-agent-confirm={t("review.mergeTitle")}>
-              <GitMergeIcon aria-hidden className="size-3.5" />
-              {t("review.merge")}
-            </MenuItem>
-          )}
-          {settled ? (
-            <MenuItem value="retry">
-              <RotateCcwIcon aria-hidden className="size-3.5" />
-              {t("task.retry")}
-            </MenuItem>
-          ) : (
-            <MenuItem value="cancel" className="text-failed" data-agent-confirm={t("task.cancelConfirm")}>
-              <SquareIcon aria-hidden className="size-3.5" />
-              {t("task.cancel")}
-            </MenuItem>
-          )}
-        </MenuContent>
-      </Menu>
+        )}
+        {reviewing && (
+          <MenuItem onSelect={() => onAction("merge", task)} data-agent-confirm={t("review.mergeTitle")}>
+            <GitMergeIcon aria-hidden className="size-3.5" />
+            {t("review.merge")}
+          </MenuItem>
+        )}
+        {settled ? (
+          <MenuItem onSelect={() => onAction("retry", task)}>
+            <RotateCcwIcon aria-hidden className="size-3.5" />
+            {t("task.retry")}
+          </MenuItem>
+        ) : (
+          <MenuItem onSelect={() => onAction("cancel", task)} className="text-failed" data-agent-confirm={t("task.cancelConfirm")}>
+            <SquareIcon aria-hidden className="size-3.5" />
+            {t("task.cancel")}
+          </MenuItem>
+        )}
+      </MenuContent>
     </>
   );
 }

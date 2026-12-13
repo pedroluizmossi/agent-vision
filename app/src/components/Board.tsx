@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { Menu, MenuContent, MenuContextTrigger, MenuItem } from "@ui-sdk/react/menu";
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
@@ -50,18 +51,30 @@ export function Board({ projectId }: { projectId?: string }) {
     } as Parameters<typeof navigate>[0]);
   };
   const Current = VIEW[view];
+  const changeView = (next: BoardViewId) => {
+    setStored(next);
+    go({ view: next, item: null });
+  };
   return (
     <section className="flex min-h-0 min-w-0 flex-col">
       <header className="border-line flex flex-wrap items-center gap-3 border-b px-4 py-3 md:px-8">
-        <h1 className="text-xl font-semibold">{t("board.title")}</h1>
+        <Menu>
+          <MenuContextTrigger aria-label={t("board.views")} tabIndex={0}>
+            <h1 className="text-xl font-semibold">{t("board.title")}</h1>
+          </MenuContextTrigger>
+          <MenuContent>
+            {BOARD_VIEWS.map((v) => (
+              <MenuItem key={v} disabled={v === view} onSelect={() => changeView(v)}>{t(`board.view.${v}`)}</MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
         <SegmentedControl
           aria-label={t("board.views")}
           value={view}
           onValueChange={(value) => {
             const next = BOARD_VIEWS.find((v) => v === value);
             if (!next) return;
-            setStored(next);
-            go({ view: next, item: null });
+            changeView(next);
           }}
         >
           <SegmentedControlIndicator />

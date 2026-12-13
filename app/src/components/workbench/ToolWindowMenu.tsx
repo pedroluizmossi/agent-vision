@@ -1,7 +1,7 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { EllipsisVerticalIcon } from "lucide-react";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { cx } from "@/lib/cx";
 import { ANCHORS, TOOL_WINDOWS, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 
@@ -22,26 +22,28 @@ export function useToolWindow(): ToolWindowInfo | null {
  * Opções de uma janela de ferramentas: mudar de posição, ocupar a tela, flutuar e ocultar. Cada
  * janela põe este menu no próprio cabeçalho.
  */
-export function ToolWindowMenu({ id: given, className }: { id?: string; className?: string }) {
+export function ToolWindowMenu({ id: given, className, children }: { children?: ReactNode; id?: string; className?: string }) {
   const { t } = useTranslation();
   const info = useToolWindow();
   const layout = useLayout();
   const id = given ?? info?.id;
   const spec = TOOL_WINDOWS.find((s) => s.id === id);
   const window = id ? layout.windows[id] : undefined;
-  if (!id || !spec || !window) return null;
+  if (!id || !spec || !window) return children ?? null;
   const title = t(spec.title);
   const floating = window.mode === "floating";
   const maximized = layout.maximized === id;
   return (
     <Menu>
-      <MenuTrigger
-        aria-label={t("toolWindow.options", { title })}
-        title={t("toolWindow.options", { title })}
-        className={cx("text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none", className)}
-      >
-        <EllipsisVerticalIcon aria-hidden className="size-4" />
-      </MenuTrigger>
+      <MenuContextTrigger className="contents" aria-label={t("toolWindow.options", { title })}>
+        {children ?? <MenuTrigger
+          aria-label={t("toolWindow.options", { title })}
+          title={t("toolWindow.options", { title })}
+          className={cx("text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none", className)}
+        >
+          <EllipsisVerticalIcon aria-hidden className="size-4" />
+        </MenuTrigger>}
+      </MenuContextTrigger>
       <MenuContent className="min-w-52">
         <MenuSub>
           <MenuSubTrigger>{t("toolWindow.moveTo")}</MenuSubTrigger>

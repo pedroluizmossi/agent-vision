@@ -442,3 +442,50 @@ test("sem repositório git, a sessão mostra o aviso e deixa navegar por Todos",
   expect(await within(panel).findByRole("treeitem", { name: "README.md" })).toBeTruthy();
   expect(list).toHaveBeenCalledWith("p1", "");
 });
+
+test("o menu age na tarefa clicada sem trocar a conversa aberta", async () => {
+  const active = makeTask(1);
+  const other = makeTask(2);
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([active, other]);
+  vi.spyOn(api, "task").mockResolvedValue(active);
+  const pin = vi.spyOn(api, "annotateTask").mockResolvedValue({ ...other, pinned: true });
+  renderApp(`/tasks/${active.id}`);
+  await screen.findByRole("heading", { name: active.prompt });
+  const list = within(await screen.findByRole("listbox", { name: "Tarefas — app" }));
+  fireEvent.contextMenu(await list.findByText(other.prompt));
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.queryByRole("menuitem", { name: "Cancelar" })).toBeNull();
+  fireEvent.click(menu.getByRole("menuitem", { name: "Fixar no topo da lateral" }));
+  await waitFor(() => expect(pin).toHaveBeenCalledWith(other.id, { pinned: true }));
+  expect(screen.getByRole("heading", { name: active.prompt })).toBeTruthy();
+});
+
+test("cancelar pelo menu da lateral pede confirmação para a tarefa e as subtarefas", async () => {
+  const task = { ...makeTask(1), status: "running" as const };
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  renderApp();
+  const list = within(await screen.findByRole("listbox", { name: "Tarefas — app" }));
+  fireEvent.contextMenu(await list.findByText(task.prompt));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Cancelar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(cancel).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar tudo" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
+});
+
+test("Shift+F10 abre as opções do projeto e Escape fecha sem remover", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  const remove = vi.spyOn(api, "removeProject").mockResolvedValue(undefined);
+  renderApp();
+  const header = await screen.findByRole("button", { name: "Projeto app" });
+  header.focus();
+  fireEvent.keyDown(header, { key: "F10", code: "F10", shiftKey: true });
+  const item = await screen.findByRole("menuitem", { name: "Remover projeto" });
+  fireEvent.keyDown(item, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Remover projeto" })).toBeNull());
+  expect(remove).not.toHaveBeenCalled();
+});

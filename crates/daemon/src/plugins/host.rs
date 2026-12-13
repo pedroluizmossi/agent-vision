@@ -953,9 +953,9 @@ impl Hosts {
     pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, String> {
         use super::extensions::Location;
         let location = input.location()?;
-        let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface } = input;
+        let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface, resource } = input;
         let host = self.demand_host(id, Demand::Extension).await?;
-        let contextual = matches!(location, Location::Chat | Location::Message);
+        let contextual = matches!(location, Location::Chat | Location::Message | Location::Project | Location::Session | Location::File);
         let project = if contextual || task.is_some() {
             let manager = self.manager.clone();
             tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
@@ -983,6 +983,9 @@ impl Hosts {
         if let Some(surface) = surface {
             params["surface"] = json!(surface);
             params["project_id"] = json!(project);
+        }
+        if let Some(resource) = resource {
+            params["resource"] = json!(resource);
         }
         if let Some(input) = interaction {
             if !peer.supports("ui_blocks") { return Err("interação não negociada".into()); }

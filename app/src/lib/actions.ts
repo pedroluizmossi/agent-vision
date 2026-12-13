@@ -58,6 +58,8 @@ export interface ActionDef {
   always?: boolean;
   /** Aparece na paleta; padrão: sim, quando tem quem trate. */
   palette?: boolean;
+  /** Exige um alvo explícito. Não oferece atalho sem ele. */
+  contextual?: boolean;
   run?: ActionHandler;
   enabled?: (ctx: ActionContext) => boolean;
 }
@@ -96,7 +98,7 @@ export function registerPluginAction(id: string, label: string) {
 }
 
 export function actionCatalog(): ActionDef[] {
-  return [...catalog.values()];
+  return [...catalog.values()].filter((def) => !def.contextual);
 }
 
 export function getAction(id: string): ActionDef | undefined {
@@ -186,10 +188,10 @@ export function runAction(id: string, payload?: unknown): boolean {
   return handler.run(ctx) !== false;
 }
 
-export function isActionEnabled(id: string): boolean {
+export function isActionEnabled(id: string, payload?: unknown): boolean {
   const handler = handlerOf(id);
   if (!handler) return false;
-  return !handler.enabled || handler.enabled(actionContext());
+  return !handler.enabled || handler.enabled(actionContext({ payload }));
 }
 
 export function targetKind(target: EventTarget | null): TargetKind | null {

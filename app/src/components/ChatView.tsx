@@ -24,7 +24,7 @@ import { useTaskWorkspace } from "@/lib/task-workspace";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
-import { PluginChat, MessageActions } from "./PluginSurfaces";
+import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
 import { Transcript } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
@@ -118,10 +118,12 @@ export function ChatView({ task, compact = false, details }: {
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <MessageActions key={task.id} task={compact ? undefined : task.id}>
-            <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
-              face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
-            </MessageActions>
+            <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
+              <MessageActions key={task.id} task={compact ? undefined : task.id}>
+                <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                  face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
+              </MessageActions>
+            </MessageDraft>
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>

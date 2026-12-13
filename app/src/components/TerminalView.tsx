@@ -5,6 +5,8 @@ import { Terminal, type ILink, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
+import { Menu, MenuContent, MenuContextTrigger, MenuItem } from "@ui-sdk/react/menu";
+import { copyText } from "./menus/ActionMenu";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
@@ -61,6 +63,19 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   const reopen = useOpenTerminal();
   const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
   const [exitCode, setExitCode] = useState(terminal.exit_code);
+  const [term, setTerm] = useState<Terminal>();
+  const end = () => void close.mutateAsync(terminal.id)
+    .then(() => navigate({ to: "/", search: (s) => s }))
+    .catch((e: Error) => toast.error(t("terminal.closeError"), { description: e.message }));
+  const paste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      term?.paste(text);
+      term?.focus();
+    } catch (e) {
+      toast.error(t("terminal.pasteError"), { description: String(e) });
+    }
+  };
   const label = terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle");
 
   return (
@@ -68,48 +83,52 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
       aria-labelledby="terminal-title"
       className="grid min-h-0 min-w-0 grid-rows-[max-content_minmax(0,1fr)]"
     >
-      <header className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 md:px-8">
-        <h1 id="terminal-title" className="sr-only">{label}</h1>
-        {terminal.agent ? <AgentChip agent={terminal.agent} /> : <SquareTerminalIcon aria-hidden className="text-muted-fg size-4" />}
-        <code className="text-muted-fg min-w-0 truncate font-mono text-xs" title={terminal.cwd}>
-          {terminal.cwd}
-        </code>
-        <p role="status" className="text-muted-fg text-xs">
-          {exitCode == null ? t("terminal.running") : t("terminal.exited", { code: exitCode })}
-        </p>
-        <div className="ml-auto flex items-center gap-2">
-          {exitCode != null && (
+      <Menu>
+        <MenuContextTrigger render={<header />} aria-label={label} className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 md:px-8">
+          <h1 id="terminal-title" className="sr-only">{label}</h1>
+          {terminal.agent ? <AgentChip agent={terminal.agent} /> : <SquareTerminalIcon aria-hidden className="text-muted-fg size-4" />}
+          <code className="text-muted-fg min-w-0 truncate font-mono text-xs" title={terminal.cwd}>
+            {terminal.cwd}
+          </code>
+          <p role="status" className="text-muted-fg text-xs">
+            {exitCode == null ? t("terminal.running") : t("terminal.exited", { code: exitCode })}
+          </p>
+          <div className="ml-auto flex items-center gap-2">
+            {exitCode != null && (
+              <Button
+                disabled={reopen.isPending}
+                onClick={() =>
+                  api
+                    .closeTerminal(terminal.id)
+                    .then(() =>
+                      // O terminal de uma tarefa volta como terminal dela (turno com o MCP da tarefa), não como sessão solta.
+                      reopen.mutateAsync({ agent: terminal.agent, cwd: terminal.cwd, session_id: terminal.session_id, task_id: terminal.task_id }),
+                    )
+                    .catch((e: Error) => toast.error(t("terminal.reopenError"), { description: e.message }))
+                }
+              >
+                <RotateCcwIcon /> {t("terminal.reopen")}
+              </Button>
+            )}
             <Button
-              disabled={reopen.isPending}
-              onClick={() =>
-                api
-                  .closeTerminal(terminal.id)
-                  .then(() =>
-                    // O terminal de uma tarefa volta como terminal dela (turno com o MCP da tarefa), não como sessão solta.
-                    reopen.mutateAsync({ agent: terminal.agent, cwd: terminal.cwd, session_id: terminal.session_id, task_id: terminal.task_id }),
-                  )
-                  .catch((e: Error) => toast.error(t("terminal.reopenError"), { description: e.message }))
-              }
+              className={exitCode == null ? "text-failed" : undefined}
+              data-agent-confirm={exitCode == null ? t("terminal.closeConfirm") : undefined}
+              disabled={close.isPending}
+              onClick={end}
             >
-              <RotateCcwIcon /> {t("terminal.reopen")}
+              <XIcon /> {t("terminal.close")}
             </Button>
-          )}
-          <Button
-            className={exitCode == null ? "text-failed" : undefined}
-            data-agent-confirm={exitCode == null ? t("terminal.closeConfirm") : undefined}
-            disabled={close.isPending}
-            onClick={() =>
-              close
-                .mutateAsync(terminal.id)
-                .then(() => navigate({ to: "/", search: (s) => s }))
-                .catch((e: Error) => toast.error(t("terminal.closeError"), { description: e.message }))
-            }
-          >
-            <XIcon /> {t("terminal.close")}
-          </Button>
-        </div>
-      </header>
-      <TerminalScreen key={appearance} id={terminal.id} label={label} onExit={setExitCode} />
+          </div>
+        </MenuContextTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => void copyText(terminal.cwd)}>{t("sidebar.copyPath")}</MenuItem>
+          <MenuItem disabled={!term || exitCode != null} data-agent-confirm={t("terminal.paste")} onSelect={() => void paste()}>{t("terminal.paste")}</MenuItem>
+          <MenuItem disabled={!term} onSelect={() => term?.clear()}>{t("terminal.clear")}</MenuItem>
+          <MenuItem disabled={close.isPending} data-agent-confirm={exitCode == null ? t("terminal.closeConfirm") : undefined}
+            onSelect={end} className="text-failed">{t("terminal.close")}</MenuItem>
+        </MenuContent>
+      </Menu>
+      <TerminalScreen onTerminal={setTerm} key={appearance} id={terminal.id} label={label} onExit={setExitCode} />
     </section>
   );
 }

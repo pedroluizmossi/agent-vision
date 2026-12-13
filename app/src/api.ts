@@ -762,6 +762,11 @@ export interface PluginDiagnostics {
   history: { at: string; finished: string; status: "ok" | "retry" | "sent"; delivery_id: string }[];
 }
 
+export type PluginMenuContext =
+  | { surface: "project"; project_id: string }
+  | { surface: "session"; project_id: string; resource: { kind: "session"; agent: AgentKind; id: string } }
+  | { surface: "file"; project_id?: string; resource: { kind: "file"; path: string } };
+
 export interface PluginAction {
   navigation?: boolean;
   icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle";
@@ -770,7 +775,7 @@ export interface PluginAction {
   window?: boolean;
   id: string;
   label: string;
-  location: "palette" | "task" | "screen" | "dashboard" | "chat" | "message";
+  location: "palette" | "project" | "file" | "session" | "task" | "screen" | "dashboard" | "chat" | "message";
 }
 
 export interface PluginInfo {
@@ -1584,7 +1589,7 @@ export const api = {
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
-  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
       method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),
     }),

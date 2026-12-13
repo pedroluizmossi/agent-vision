@@ -26,7 +26,7 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
         || actions.iter().any(|a| {
             ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
                 || (a.badge && !a.sidebar && a.location != Location::Chat)
-                || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task))
+                || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task | Location::Project | Location::File | Location::Session))
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
                 || a.label.trim().is_empty()
@@ -235,6 +235,9 @@ pub enum Location {
     Dashboard,
     Chat,
     Message,
+    Project,
+    File,
+    Session,
 }
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()

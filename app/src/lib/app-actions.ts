@@ -124,7 +124,7 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "tasks",
     keywords: ["new", "nova", "task"],
     keys: ["n"],
-    run: () => runCommand("delegate"),
+    run: ({ payload }) => runCommand("delegate", payload),
   },
   {
     id: "tasks.stopAll",

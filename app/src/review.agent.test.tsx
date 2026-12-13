@@ -431,3 +431,19 @@ test("fechar a aba com alterações por salvar pergunta antes de descartar", asy
   await waitFor(() => expect(save).toHaveBeenCalledWith(task.id, "src/titulo.ts", { text: "editado\n", revision: "rev1" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Arquivos abertos" })).toBeNull());
 });
+
+test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  vi.spyOn(api, "taskFiles").mockResolvedValue({ entries: [{ name: "código.ts", directory: false }], truncated: false });
+  const read = vi.spyOn(api, "taskFile");
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  const panel = within(screen.getByRole("complementary", { name: "Arquivos" }));
+  fireEvent.click(panel.getByRole("tab", { name: "Todos" }));
+  fireEvent.contextMenu(await panel.findByText("código.ts"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar caminho" }));
+  expect(writeText).toHaveBeenCalledWith("código.ts");
+  expect(read).not.toHaveBeenCalled();
+});

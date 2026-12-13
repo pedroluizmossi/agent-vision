@@ -33,7 +33,7 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
@@ -413,85 +413,88 @@ function ServiceRow({
   const name = service.name;
 
   return (
-    <li className={cx("group flex min-w-0 items-center gap-1 px-2", selected && "bg-muted")}>
-      <button
-        type="button"
-        aria-current={selected || undefined}
-        onClick={onSelect}
-        title={service.command}
-        className="focus-visible:outline-primary flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-start focus-visible:outline-2"
-      >
-        <span className="flex max-w-full min-w-0 items-center gap-2">
-          <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", dotOf(service))} />
-          <span className="truncate text-sm font-medium">{name}</span>
-        </span>
-        <span className="text-muted-fg max-w-full truncate ps-4 text-xs tabular-nums">
-          {[status, ...meta].join(" · ")}
-        </span>
-      </button>
-      <div className="flex shrink-0 items-center">
-        {service.started_by && live && <StartedBy taskId={service.started_by} />}
-        {service.port != null && (
-          <Button
-            aria-label={t("services.openPort", { port: service.port })}
-            title={portUrl(service.port)}
-            onClick={() => void openExternal(portUrl(service.port!))}
-            className={cx(ghost, "gap-1 text-xs tabular-nums")}
-          >
-            :{service.port}
-            <ExternalLinkIcon aria-hidden className="size-3" />
-          </Button>
-        )}
-        {controls.stop || service.status === "stopping" ? (
-          <Button
-            aria-label={t("services.stopNamed", { name })}
-            title={t("services.stop")}
-            disabled={busy || !controls.stop}
-            onClick={() => onAction("stop")}
-            className={cx(ghost, "text-failed")}
-          >
-            <SquareIcon aria-hidden className="size-4" />
-          </Button>
-        ) : (
-          <Button
-            aria-label={t("services.startNamed", { name })}
-            title={t("services.start")}
-            disabled={busy || !controls.start}
-            onClick={() => onAction("start")}
-            className={cx(ghost, "text-running")}
-          >
-            <PlayIcon aria-hidden className="size-4" />
-          </Button>
-        )}
-        <Button
-          aria-label={t("services.restartNamed", { name })}
-          title={t("services.restart")}
-          disabled={busy || !controls.restart}
-          onClick={() => onAction("restart")}
-          className={ghost}
+    <Menu>
+      <MenuContextTrigger render={<li />} className={cx("group flex min-w-0 items-center gap-1 px-2", selected && "bg-muted")}>
+        <button
+          type="button"
+          aria-current={selected || undefined}
+          onClick={onSelect}
+          title={service.command}
+          className="focus-visible:outline-primary flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-start focus-visible:outline-2"
         >
-          <RotateCwIcon aria-hidden className="size-4" />
-        </Button>
-        <Menu>
+          <span className="flex max-w-full min-w-0 items-center gap-2">
+            <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", dotOf(service))} />
+            <span className="truncate text-sm font-medium">{name}</span>
+          </span>
+          <span className="text-muted-fg max-w-full truncate ps-4 text-xs tabular-nums">
+            {[status, ...meta].join(" · ")}
+          </span>
+        </button>
+        <div className="flex shrink-0 items-center">
+          {service.started_by && live && <StartedBy taskId={service.started_by} />}
+          {service.port != null && (
+            <Button
+              aria-label={t("services.openPort", { port: service.port })}
+              title={portUrl(service.port)}
+              onClick={() => void openExternal(portUrl(service.port!))}
+              className={cx(ghost, "gap-1 text-xs tabular-nums")}
+            >
+              :{service.port}
+              <ExternalLinkIcon aria-hidden className="size-3" />
+            </Button>
+          )}
+          {controls.stop || service.status === "stopping" ? (
+            <Button
+              aria-label={t("services.stopNamed", { name })}
+              title={t("services.stop")}
+              disabled={busy || !controls.stop}
+              onClick={() => onAction("stop")}
+              className={cx(ghost, "text-failed")}
+            >
+              <SquareIcon aria-hidden className="size-4" />
+            </Button>
+          ) : (
+            <Button
+              aria-label={t("services.startNamed", { name })}
+              title={t("services.start")}
+              disabled={busy || !controls.start}
+              onClick={() => onAction("start")}
+              className={cx(ghost, "text-running")}
+            >
+              <PlayIcon aria-hidden className="size-4" />
+            </Button>
+          )}
+          <Button
+            aria-label={t("services.restartNamed", { name })}
+            title={t("services.restart")}
+            disabled={busy || !controls.restart}
+            onClick={() => onAction("restart")}
+            className={ghost}
+          >
+            <RotateCwIcon aria-hidden className="size-4" />
+          </Button>
           <MenuTrigger aria-label={t("services.options", { name })} title={t("services.options", { name })} className={ghost}>
             <EllipsisVerticalIcon aria-hidden className="size-4" />
           </MenuTrigger>
-          <MenuContent className="min-w-40">
-            <MenuItem onSelect={onEdit}>
-              <PencilIcon aria-hidden /> {t("services.edit")}
-            </MenuItem>
-            {service.prepare && (
-              <MenuItem disabled={busy || !controls.prepare} onSelect={() => onAction("prepare")}>
-                <HammerIcon aria-hidden /> {t("services.prepareOnly")}
-              </MenuItem>
-            )}
-            <MenuItem onSelect={onDelete}>
-              <TrashIcon aria-hidden /> {t("services.delete")}
-            </MenuItem>
-          </MenuContent>
-        </Menu>
-      </div>
-    </li>
+        </div>
+      </MenuContextTrigger>
+      <MenuContent className="min-w-40">
+        <MenuItem disabled={busy || !controls.start} onSelect={() => onAction("start")}>{t("services.start")}</MenuItem>
+        <MenuItem disabled={busy || !controls.stop} onSelect={() => onAction("stop")}>{t("services.stop")}</MenuItem>
+        <MenuItem disabled={busy || !controls.restart} onSelect={() => onAction("restart")}>{t("services.restart")}</MenuItem>
+        <MenuItem onSelect={onEdit}>
+          <PencilIcon aria-hidden /> {t("services.edit")}
+        </MenuItem>
+        {service.prepare && (
+          <MenuItem disabled={busy || !controls.prepare} onSelect={() => onAction("prepare")}>
+            <HammerIcon aria-hidden /> {t("services.prepareOnly")}
+          </MenuItem>
+        )}
+        <MenuItem onSelect={onDelete}>
+          <TrashIcon aria-hidden /> {t("services.delete")}
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }
 

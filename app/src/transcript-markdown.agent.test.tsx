@@ -26,3 +26,22 @@ test("libera copiar e baixar o bloco que chegou com a conversa aberta", async ()
   fireEvent.click(copy);
   expect(writeText).toHaveBeenCalledWith("pedido original\n");
 });
+
+test("o clique direito sobre código só copia o trecho e preserva a seleção nativa", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const messages = createTranscript().update([{
+    seq: 1, ts: "2026-12-01T00:00:00Z", type: "message", text: "Exemplo\n\n```text\nlinha única\n```",
+  }]);
+  render(<Transcript messages={messages} running={false} />);
+  const pre = (await screen.findByText("linha única")).closest("pre")!;
+  const selection = window.getSelection()!;
+  selection.selectAllChildren(pre);
+  expect(fireEvent.contextMenu(pre)).toBe(true);
+  expect(screen.queryByRole("menu")).toBeNull();
+  selection.removeAllRanges();
+  fireEvent.contextMenu(pre);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar" }));
+  expect(writeText).toHaveBeenCalledWith(pre.textContent);
+});

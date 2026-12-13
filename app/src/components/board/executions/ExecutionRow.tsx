@@ -1,3 +1,4 @@
+import { Menu, MenuContextTrigger } from "@ui-sdk/react/menu";
 import { memo, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -68,99 +69,101 @@ export const ExecutionRow = memo(function ExecutionRow({
   const cell = "py-1.5 text-xs";
   return (
     <>
-      <div
-        role="row"
-        data-task-row={task.id}
-        data-flip-id={task.id}
-        data-status={task.status}
-        data-selected={selected ? "" : undefined}
-        data-cursor={cursor ? "" : undefined}
-        onFocus={() => {
-          ops.cursor(task.id);
-          tree.peek();
-        }}
-        onPointerEnter={tree.peek}
-        className="av-enter border-line hover:bg-muted/40 data-selected:bg-primary/5 data-cursor:outline-primary flex scroll-mt-16 flex-wrap items-start gap-x-3 border-b px-2 data-cursor:outline-2 @xl:flex-nowrap data-cursor:-outline-offset-2"
-      >
-        <div role="cell" className={cx(CELL.agent, cell)}>
-          <div className="flex items-center gap-1.5">
-            <TaskMark task={task} metadata />
-            <TaskCli task={task} />
+      <Menu>
+        <MenuContextTrigger
+          role="row"
+          data-task-row={task.id}
+          data-flip-id={task.id}
+          data-status={task.status}
+          data-selected={selected ? "" : undefined}
+          data-cursor={cursor ? "" : undefined}
+          onFocus={() => {
+            ops.cursor(task.id);
+            tree.peek();
+          }}
+          onPointerEnter={tree.peek}
+          className="av-enter border-line hover:bg-muted/40 data-selected:bg-primary/5 data-cursor:outline-primary flex scroll-mt-16 flex-wrap items-start gap-x-3 border-b px-2 data-cursor:outline-2 @xl:flex-nowrap data-cursor:-outline-offset-2"
+        >
+          <div role="cell" className={cx(CELL.agent, cell)}>
+            <div className="flex items-center gap-1.5">
+              <TaskMark task={task} metadata />
+              <TaskCli task={task} />
+            </div>
+            {model && <p className="text-muted-fg truncate" title={t("board.model")}>{model}</p>}
           </div>
-          {model && <p className="text-muted-fg truncate" title={t("board.model")}>{model}</p>}
-        </div>
-        <div role="cell" className={cx(CELL.title, cell)}>
-          <div className="flex min-w-0 items-center gap-1.5">
-            {selected !== undefined && (
-              <Checkbox
-                checked={selected}
-                aria-label={t("board.selectTask", { title })}
-                onCheckedChange={(checked, details) => {
-                  const event = details.event;
-                  ops.pick(task.status, task.id, checked === true, !!event && "shiftKey" in event && event.shiftKey === true);
-                }}
-                className="shrink-0"
+          <div role="cell" className={cx(CELL.title, cell)}>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {selected !== undefined && (
+                <Checkbox
+                  checked={selected}
+                  aria-label={t("board.selectTask", { title })}
+                  onCheckedChange={(checked, details) => {
+                    const event = details.event;
+                    ops.pick(task.status, task.id, checked === true, !!event && "shiftKey" in event && event.shiftKey === true);
+                  }}
+                  className="shrink-0"
+                >
+                  <CheckboxIndicator>
+                    <CheckIcon aria-hidden />
+                  </CheckboxIndicator>
+                </Checkbox>
+              )}
+              <Button
+                aria-label={t("executions.details", { title })}
+                aria-expanded={open}
+                aria-controls={open ? detailsId : undefined}
+                onClick={() => setOpen(!open)}
+                className="text-muted-fg size-5 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none"
               >
-                <CheckboxIndicator>
-                  <CheckIcon aria-hidden />
-                </CheckboxIndicator>
-              </Checkbox>
-            )}
-            <Button
-              aria-label={t("executions.details", { title })}
-              aria-expanded={open}
-              aria-controls={open ? detailsId : undefined}
-              onClick={() => setOpen(!open)}
-              className="text-muted-fg size-5 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none"
-            >
-              <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
-            </Button>
-            <StatusDot status={task.status} />
-            <Link
-              to="/tasks/$taskId"
-              params={{ taskId: task.id }}
-              search={taskSearch}
-              data-task-link=""
-              title={title}
-              className={cx("min-w-0 truncate text-sm font-medium no-underline hover:underline", task.role && "first-letter:uppercase")}
-            >
-              {title}
-            </Link>
-            {task.turns > 1 && (
-              <span
-                className="text-muted-fg inline-flex shrink-0 items-center gap-1 tabular-nums"
-                title={t("board.turns", { count: task.turns })}
+                <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
+              </Button>
+              <StatusDot status={task.status} />
+              <Link
+                to="/tasks/$taskId"
+                params={{ taskId: task.id }}
+                search={taskSearch}
+                data-task-link=""
+                title={title}
+                className={cx("min-w-0 truncate text-sm font-medium no-underline hover:underline", task.role && "first-letter:uppercase")}
               >
-                <MessagesSquareIcon aria-hidden className="size-3" />
-                <span className="sr-only">{t("board.turns", { count: task.turns })}</span>
-                <span aria-hidden>{count(task.turns)}</span>
-              </span>
-            )}
+                {title}
+              </Link>
+              {task.turns > 1 && (
+                <span
+                  className="text-muted-fg inline-flex shrink-0 items-center gap-1 tabular-nums"
+                  title={t("board.turns", { count: task.turns })}
+                >
+                  <MessagesSquareIcon aria-hidden className="size-3" />
+                  <span className="sr-only">{t("board.turns", { count: task.turns })}</span>
+                  <span aria-hidden>{count(task.turns)}</span>
+                </span>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-col gap-1 ps-6.5">
+              {task.role && <p className="text-muted-fg truncate" title={task.prompt}>{task.prompt}</p>}
+              <LabelList labels={task.labels} onPick={ops.label} />
+              {tree.subtasks && tree.subtasks.length > 0 && <SubtaskSummary subtasks={tree.subtasks} />}
+              {tree.summary && (
+                <div className="max-w-sm">
+                  <TreeProgress summary={tree.summary} hideDone={!!tree.subtasks} />
+                </div>
+              )}
+            </div>
           </div>
-          <div className="flex min-w-0 flex-col gap-1 ps-6.5">
-            {task.role && <p className="text-muted-fg truncate" title={task.prompt}>{task.prompt}</p>}
-            <LabelList labels={task.labels} onPick={ops.label} />
-            {tree.subtasks && tree.subtasks.length > 0 && <SubtaskSummary subtasks={tree.subtasks} />}
-            {tree.summary && (
-              <div className="max-w-sm">
-                <TreeProgress summary={tree.summary} hideDone={!!tree.subtasks} />
-              </div>
-            )}
-          </div>
-        </div>
-        {showItem && (
-          <div role="cell" className={cx(CELL.item, cell)}>
-            {work && <RowItem task={task} {...work} onItem={ops.item} />}
-          </div>
-        )}
-        {showProject && (
-          <div role="cell" className={cx(CELL.project, cell, "text-muted-fg truncate")} title={project}>{project}</div>
-        )}
-        <div role="cell" className={cx(CELL.now, "ps-6.5 pb-1.5 text-xs empty:hidden @xl:ps-0 @xl:pt-1.5")}><RowNow task={task} /></div>
-        <div role="cell" className={cx(CELL.time, cell, "text-muted-fg tabular-nums")}><RowTime task={task} /></div>
-        <div role="cell" className={cx(CELL.cost, cell, "text-muted-fg tabular-nums")}>{price}</div>
-        <div role="cell" className={cx(CELL.actions, "py-1")}><RowActions task={task} onAction={ops.act} /></div>
-      </div>
+          {showItem && (
+            <div role="cell" className={cx(CELL.item, cell)}>
+              {work && <RowItem task={task} {...work} onItem={ops.item} />}
+            </div>
+          )}
+          {showProject && (
+            <div role="cell" className={cx(CELL.project, cell, "text-muted-fg truncate")} title={project}>{project}</div>
+          )}
+          <div role="cell" className={cx(CELL.now, "ps-6.5 pb-1.5 text-xs empty:hidden @xl:ps-0 @xl:pt-1.5")}><RowNow task={task} /></div>
+          <div role="cell" className={cx(CELL.time, cell, "text-muted-fg tabular-nums")}><RowTime task={task} /></div>
+          <div role="cell" className={cx(CELL.cost, cell, "text-muted-fg tabular-nums")}>{price}</div>
+          <div role="cell" className={cx(CELL.actions, "py-1")}><RowActions task={task} onAction={ops.act} /></div>
+        </MenuContextTrigger>
+      </Menu>
       {open && (
         <div role="row" id={detailsId}>
           <div role="cell" aria-label={t("executions.details", { title })}>

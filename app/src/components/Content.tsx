@@ -1,3 +1,4 @@
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { createContext, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -68,41 +69,43 @@ export function CodeBlock({
   const lines = useHighlightedCode(value, language);
   const [copied, setCopied] = useState(false);
   return (
-    <figure
-      className={cx(
-        "group relative overflow-hidden rounded-lg border text-xs",
-        error ? "border-danger/50 text-danger" : "border-input",
-      )}
-    >
-      <figcaption className="sr-only">{label}</figcaption>
-      <pre className="max-h-80 overflow-auto px-3 py-2.5 font-mono leading-relaxed whitespace-pre-wrap break-words">
-        <code>
-          {lines.map((line, i) => (
-            // Linhas não têm identidade além da posição no bloco.
-            <span key={i} className="block min-h-lh">
-              {line}
-            </span>
-          ))}
-        </code>
-      </pre>
-      <Tooltip closeOnPress={false}>
-        <TooltipTrigger
-          render={
-            <Button
-              aria-label={t("content.copyLabel", { label })}
-              className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-              onClick={async () => {
-                await navigator.clipboard.writeText(value);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            />
-          }
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </TooltipTrigger>
-        <TooltipContent>{t(copied ? "content.copied" : "content.copy")}</TooltipContent>
-      </Tooltip>
-    </figure>
+    <ActionMenu target={{ kind: "code", text: value, copy: copyText }}>
+      <figure
+        className={cx(
+          "group relative overflow-hidden rounded-lg border text-xs",
+          error ? "border-danger/50 text-danger" : "border-input",
+        )}
+      >
+        <figcaption className="sr-only">{label}</figcaption>
+        <pre className="max-h-80 overflow-auto px-3 py-2.5 font-mono leading-relaxed whitespace-pre-wrap break-words">
+          <code>
+            {lines.map((line, i) => (
+              // Linhas não têm identidade além da posição no bloco.
+              <span key={i} className="block min-h-lh">
+                {line}
+              </span>
+            ))}
+          </code>
+        </pre>
+        <Tooltip closeOnPress={false}>
+          <TooltipTrigger
+            render={
+              <Button
+                aria-label={t("content.copyLabel", { label })}
+                className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(value);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }}
+              />
+            }
+          >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+          </TooltipTrigger>
+          <TooltipContent>{t(copied ? "content.copied" : "content.copy")}</TooltipContent>
+        </Tooltip>
+      </figure>
+    </ActionMenu>
   );
 }

@@ -21,7 +21,7 @@ import {
   type Anchor,
   type Layout,
 } from "@/lib/tool-windows";
-import { ToolWindowContext } from "./ToolWindowMenu";
+import { ToolWindowContext, ToolWindowMenu } from "./ToolWindowMenu";
 
 const PANEL = "grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0";
 const DRAG_TYPE = "application/x-av-tool-window";
@@ -125,34 +125,36 @@ function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; i
   const label = plugin ? plugin.label : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
   const visible = isVisible(layout, id) && (!plugin || plugin.selected);
   return (
-    <Tooltip delay={300}>
-      <TooltipTrigger
-        render={
-          <Button
-            draggable
-            data-stripe-button={id}
-            aria-label={label}
-            aria-pressed={visible}
-            onClick={() => plugin && !visible ? plugin.show() : toolWindows.toggle(id, { focus: true })}
-            onDragStart={(event) => {
-              event.dataTransfer.setData(DRAG_TYPE, id);
-              event.dataTransfer.effectAllowed = "move";
-            }}
-            className="text-fg hover:bg-muted focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:text-primary relative size-8 border-transparent bg-transparent p-0 shadow-none focus-visible:outline-2"
-          />
-        }
-      >
-        <Icon aria-hidden className="size-[18px]" />
-        {count > 0 && (
-          <span aria-hidden className="bg-primary text-primary-fg rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums">
-            {count > 99 ? "99+" : count}
-          </span>
-        )}
-      </TooltipTrigger>
-      <TooltipContent side={anchor === "right" ? "left" : "right"}>
-        {keys ? `${label} (${keys})` : label}
-      </TooltipContent>
-    </Tooltip>
+    <ToolWindowMenu id={id}>
+      <Tooltip delay={300}>
+        <TooltipTrigger
+          render={
+            <Button
+              draggable
+              data-stripe-button={id}
+              aria-label={label}
+              aria-pressed={visible}
+              onClick={() => plugin && !visible ? plugin.show() : toolWindows.toggle(id, { focus: true })}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(DRAG_TYPE, id);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              className="text-fg hover:bg-muted focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:text-primary relative size-8 border-transparent bg-transparent p-0 shadow-none focus-visible:outline-2"
+            />
+          }
+        >
+          <Icon aria-hidden className="size-[18px]" />
+          {count > 0 && (
+            <span aria-hidden className="bg-primary text-primary-fg rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums">
+              {count > 99 ? "99+" : count}
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipContent side={anchor === "right" ? "left" : "right"}>
+          {keys ? `${label} (${keys})` : label}
+        </TooltipContent>
+      </Tooltip>
+    </ToolWindowMenu>
   );
 }
 

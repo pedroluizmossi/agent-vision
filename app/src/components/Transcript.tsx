@@ -41,7 +41,7 @@ import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
-import { MessageButtons } from "./PluginSurfaces";
+import { MessageButtons, MessageMenu } from "./PluginSurfaces";
 import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
@@ -318,7 +318,7 @@ function ResultCard({ result }: { result: TaskResult }) {
           <CopyButton text={result.text} label={t(result.failed ? "task.copyReason" : "task.copyResult")} />
         </span>
       </header>
-      <Markdown text={result.text} />
+      <MessageMenu text={result.text}><Markdown text={result.text} /></MessageMenu>
     </section>
   );
 }
@@ -340,9 +340,11 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
     <div className="group flex flex-col items-end gap-1">
       {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
       {text && (
-        <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
-          {text}
-        </div>
+        <MessageMenu text={text}>
+          <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+            {text}
+          </div>
+        </MessageMenu>
       )}
       <div className="flex items-center gap-2">
         {text && <MessageButtons text={text} />}
@@ -898,7 +900,7 @@ function TextPart({ text, live, caret, busy }: { text: string; live: boolean; ca
   }, [live, busy]);
   return (
     <div aria-live={busy ? "polite" : undefined} aria-busy={busy || undefined}>
-      <Markdown text={text} live={live && (busy || !entered)} caret={caret} />
+      <MessageMenu text={text}><Markdown text={text} live={live && (busy || !entered)} caret={caret} /></MessageMenu>
     </div>
   );
 }

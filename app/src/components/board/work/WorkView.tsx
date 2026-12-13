@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Menu, MenuContent, MenuContextTrigger, MenuItem } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
@@ -153,6 +154,7 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
   const toggleColumn = (column: string) =>
     update({ collapsed: prefs.collapsed.includes(column) ? prefs.collapsed.filter((c) => c !== column) : [...prefs.collapsed, column] });
   const shared: Shared = {
+    create: all.length ? () => setCreating(true) : undefined,
     index,
     projects: projectId ? [] : all,
     itemId,
@@ -331,6 +333,7 @@ function Choice<T extends string>({ label, value, options, onChange }: {
 }
 
 interface Shared {
+  create?: () => void;
   index: WorkIndex;
   /** Vazio quando o quadro é de um projeto só: o nome não ajuda. */
   projects: Project[];
@@ -345,7 +348,7 @@ interface Shared {
 
 type Lists = Readonly<Record<string, readonly string[]>>;
 
-function Cards({ lists, lane, column, folded, quiet = false, index, projects, itemId, onItem, renderEntry, className }: Pick<Shared, "index" | "projects" | "itemId" | "onItem" | "renderEntry"> & {
+function Cards({ create, lists, lane, column, folded, quiet = false, index, projects, itemId, onItem, renderEntry, className }: Pick<Shared, "create" | "index" | "projects" | "itemId" | "onItem" | "renderEntry"> & {
   lists: Lists;
   lane: WorkLane;
   column: WorkColumn;
@@ -356,7 +359,7 @@ function Cards({ lists, lane, column, folded, quiet = false, index, projects, it
 }) {
   const { t } = useTranslation();
   const id = listId(lane.key, column);
-  return (
+  const list = (
     <BoardList
       value={id}
       aria-label={t(`boardWork.column.${column}`)}
@@ -372,6 +375,13 @@ function Cards({ lists, lane, column, folded, quiet = false, index, projects, it
       })}
     </BoardList>
   );
+  if (!create || folded || lists[id]?.length) return list;
+  return <Menu>
+    <MenuContextTrigger className="contents" aria-label={t(`boardWork.column.${column}`)}>{list}</MenuContextTrigger>
+    <MenuContent>
+      <MenuItem onSelect={create}>{t("plannedWork.create")}</MenuItem>
+    </MenuContent>
+  </Menu>;
 }
 
 function DropHint({ column }: { column: WorkColumn }) {

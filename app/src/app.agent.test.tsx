@@ -435,3 +435,16 @@ test("o que conta como sessão ativa segue a configuração", async () => {
   await screen.findByRole("listbox", { name: "Sessões — projeto" });
   expect(activity()).toBeNull();
 });
+
+test("citar pelo menu mantém o rascunho e não envia a resposta", async () => {
+  const sent = vi.spyOn(api, "sendMessage");
+  renderApp();
+  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
+  const edit = await agent.act({ steps: [{ ref: "Continuar a conversa", action: "setValue", args: ["Rascunho"] }] });
+  expect(edit.ok, edit.error?.message).toBe(true);
+  expect(box.value).toBe("Rascunho");
+  fireEvent.contextMenu(await screen.findByText("Há um arquivo."));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Citar na resposta" }));
+  expect(box.value).toBe("Rascunho\n\n> Há um arquivo.\n\n");
+  expect(sent).not.toHaveBeenCalled();
+});

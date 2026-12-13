@@ -87,6 +87,30 @@ canto do cabeçalho.
 O que a lateral mostra se ajusta em **Configurações → Lateral** (ver
 [Configurações do app](../../referencia/configuracoes-do-app.md#lateral)).
 
+## Menus de contexto
+
+Clique com o botão direito no item que quer usar. Se a conversa A está aberta, clicar com o
+botão direito na tarefa B e escolher **Fixar no topo da lateral** fixa B e mantém A aberta.
+No cabeçalho de projeto também dá para usar o botão ⋯ ou focar o nome e pressionar
+`Shift+F10`. Use as setas para escolher e `Esc` para fechar.
+
+| Onde clicar | Ações disponíveis conforme o estado do item |
+| --- | --- |
+| Projeto na lateral | Visão geral, conversa, delegar, abrir editor ou terminal, copiar caminho e remover com confirmação. Uma pasta fora dos projetos oferece cadastro. |
+| Tarefa na lateral ou título na tabela e na conversa | Abrir, editar e reenviar, fixar, baixar a conversa, reenviar como nova, cancelar ou excluir. O menu pede confirmação para cancelar ou excluir, inclusive quando há subtarefas. |
+| Sessão na lateral | Abrir, baixar a conversa, retomar no terminal quando há pasta e copiar o ID. |
+| Arquivo na árvore, na lista de alterações ou na aba | Abrir, copiar caminho relativo, referenciar no chat, pedir ao agent ou fechar a aba. Fechar com rascunho mantém a confirmação. |
+| Mensagem ou código | Copiar e abrir uma tarefa com o texto preenchido. Em uma conversa editável, **Citar na resposta** acrescenta a mensagem ao rascunho sem enviar. Uma seleção parcial mantém o menu nativo. |
+| Quadro | No título, mudar a visão. Na visão Trabalho, abrir o cartão, copiar o ID ou criar um item a partir de uma coluna vazia. Em Execuções, a linha compartilha as ações do botão ⋯. |
+| Work item ou serviço | Abrir o mesmo menu de ações da linha, inclusive mudar o estado na origem ou iniciar, parar e reiniciar um serviço. |
+| Bot | Pedir ao bot, editar ou agendar. |
+| Faixa de ferramentas | Mover, maximizar, restaurar, destacar ou ocultar a janela, conforme o modo. |
+| Aba do painel inferior | Maximizar, restaurar ou fechar. Fechar uma aba de terminal encerra o processo. |
+| Cabeçalho do terminal | Copiar o caminho, colar, limpar ou encerrar. Dentro do terminal e do editor de código continuam valendo os controles próprios de cada um. |
+
+Os [plugins habilitados](../../referencia/extensoes.md) podem acrescentar opções. Ações de
+mensagem mostram o trecho para revisão antes do envio ao plugin.
+
 ## Cabeçalho e título da janela
 
 - As contagens do cabeçalho (em execução, concluídas, com falha), dos filtros da lateral e do título da

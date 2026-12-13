@@ -1,3 +1,4 @@
+import { ActionMenu } from "./menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "@tanstack/react-router";
@@ -66,9 +67,14 @@ export function BottomPanel() {
           {state.tabs.length > 0 && (
             <TabsList aria-label={t("panel.tabs")} className="flex min-w-0 flex-1 overflow-x-auto border-0">
               {state.tabs.map((tab) => (
-                <TabsTab key={tab.id} value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
-                  <TabLabel tab={tab} />
-                </TabsTab>
+                <ActionMenu key={tab.id} target={{
+                  kind: "tab", terminal: tab.kind === "terminal", close: () => closeTab(tab), maximized: state.maximized,
+                  maximize: () => { panel.select(tab.id); panel.setMaximized(!state.maximized); },
+                }}>
+                  <TabsTab value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
+                    <TabLabel tab={tab} />
+                  </TabsTab>
+                </ActionMenu>
               ))}
             </TabsList>
           )}

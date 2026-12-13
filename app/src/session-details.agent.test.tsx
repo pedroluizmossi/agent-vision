@@ -169,3 +169,13 @@ test("em segundo plano: compacto não mostra", async () => {
   await act(async () => {});
   expect(list.queryByText(/Em segundo plano/)).toBeNull();
 });
+
+test("o menu copia o ID da sessão clicada sem navegar", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const { list, router } = await open({});
+  fireEvent.contextMenu(await list.findByText("Sessão espera"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar ID" }));
+  expect(writeText).toHaveBeenCalledWith("espera");
+  expect(router.state.location.pathname).toBe("/");
+});

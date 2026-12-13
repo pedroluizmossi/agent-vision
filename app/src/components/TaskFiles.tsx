@@ -1,3 +1,4 @@
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -161,10 +162,18 @@ export function useProjectFiles(project: Project | undefined): FilesContext {
   };
 }
 
+function askAbout(files: FilesContext, path: string) {
+  const target = files.ask;
+  if (!target) return;
+  return () => runCommand("delegate", {
+    kind: "prefill", cwd: target.cwd, prompt: "@" + target.path(path) + " ",
+  } satisfies DelegatePrefill);
+}
+
 /** Painel lateral: o que mudou e a árvore da pasta. Escolher um arquivo abre uma aba no editor. */
 export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: () => void }) {
   const { t } = useTranslation();
-  const { scope, changes, workspace: { filesOpen, tab, active }, update } = files;
+  const { changes, workspace: { filesOpen, tab, active }, update } = files;
   const review = "query" in changes ? changes.query : null;
   const open = (path: string, mode: FileTab["mode"]) => update((state) => openFile(state, path, mode));
 
@@ -203,22 +212,28 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
               <ul>
                 {review.data?.files.map((file) => (
                   <li key={file.path}>
-                    <Button
-                      aria-pressed={active === file.path}
-                      // Arquivo novo não tem com o que comparar: abre direto para editar (se a worktree ainda dá
-                      // para editar; encerrada, o arquivo não está no disco e fica o patch).
-                      onClick={() => open(file.path, file.change === "added" && files.editable ? "edit" : "diff")}
-                      className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
-                    >
-                      <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.path}</span>
-                      {!file.binary && (
-                        <span className="shrink-0 text-xs tabular-nums">
-                          <span className="text-completed">+{file.additions}</span>{" "}
-                          <span className="text-failed">−{file.deletions}</span>
-                        </span>
-                      )}
-                      <span className="text-muted-fg shrink-0 text-xs">{t(`review.change.${file.change}`)}</span>
-                    </Button>
+                    <ActionMenu target={{
+                      kind: "file", scope: files.scope, path: file.path, ask: askAbout(files, file.path), copy: copyText,
+                      open: () => open(file.path, file.change === "added" && files.editable ? "edit" : "diff"),
+                      reference: files.onReference && (() => files.onReference?.(file.path)),
+                    }}>
+                      <Button
+                        aria-pressed={active === file.path}
+                        // Arquivo novo não tem com o que comparar: abre direto para editar (se a worktree ainda dá
+                        // para editar; encerrada, o arquivo não está no disco e fica o patch).
+                        onClick={() => open(file.path, file.change === "added" && files.editable ? "edit" : "diff")}
+                        className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
+                      >
+                        <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.path}</span>
+                        {!file.binary && (
+                          <span className="shrink-0 text-xs tabular-nums">
+                            <span className="text-completed">+{file.additions}</span>{" "}
+                            <span className="text-failed">−{file.deletions}</span>
+                          </span>
+                        )}
+                        <span className="text-muted-fg shrink-0 text-xs">{t(`review.change.${file.change}`)}</span>
+                      </Button>
+                    </ActionMenu>
                   </li>
                 ))}
               </ul>
@@ -229,7 +244,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
         <TabsPanel value="all" keepMounted className="min-h-0 flex-1 overflow-auto">
           {files.editable ? (
             <FileTree
-              scope={scope}
+              files={files}
               active={filesOpen && tab === "all"}
               selected={active ?? undefined}
               onSelect={(path) => open(path, "edit")}
@@ -304,37 +319,43 @@ function OpenFiles({ files }: { files: FilesContext }) {
           const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
           const selected = tab.path === current?.path;
           return (
-            <div
-              key={tab.path}
-              className={cx(
-                "border-line flex shrink-0 items-center border-e",
-                selected ? "text-fg shadow-[inset_0_-2px_0_var(--color-primary)]" : "bg-muted/50 text-muted-fg",
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                title={tab.path}
-                onClick={() => update((state) => ({ ...state, active: tab.path }))}
-                onAuxClick={(event) => { if (event.button === 1) close(tab.path); }}
-                className="flex items-center gap-1.5 py-1.5 ps-3 pe-1 font-mono text-xs"
+            <ActionMenu key={tab.path} target={{
+              kind: "file", scope, path: tab.path, ask: askAbout(files, tab.path), copy: copyText,
+              open: () => update((state) => ({ ...state, active: tab.path })),
+              reference: files.onReference && (() => files.onReference?.(tab.path)),
+              close: () => close(tab.path),
+            }}>
+              <div
+                className={cx(
+                  "border-line flex shrink-0 items-center border-e",
+                  selected ? "text-fg shadow-[inset_0_-2px_0_var(--color-primary)]" : "bg-muted/50 text-muted-fg",
+                )}
               >
-                <FileIcon aria-hidden className="size-3.5" />
-                {name}
-                {tab.mode === "diff" && <span className="text-muted-fg">{t("editor.diffTag")}</span>}
-                {Object.hasOwn(drafts, tab.path) && <DraftMark workspaceKey={files.workspaceKey} path={tab.path} />}
-              </button>
-              <button
-                type="button"
-                aria-label={t("editor.close", { name })}
-                title={t("editor.close", { name })}
-                onClick={() => close(tab.path)}
-                className="hover:bg-muted me-1 rounded p-0.5 opacity-60 hover:opacity-100"
-              >
-                <XIcon aria-hidden className="size-3.5" />
-              </button>
-            </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  title={tab.path}
+                  onClick={() => update((state) => ({ ...state, active: tab.path }))}
+                  onAuxClick={(event) => { if (event.button === 1) close(tab.path); }}
+                  className="flex items-center gap-1.5 py-1.5 ps-3 pe-1 font-mono text-xs"
+                >
+                  <FileIcon aria-hidden className="size-3.5" />
+                  {name}
+                  {tab.mode === "diff" && <span className="text-muted-fg">{t("editor.diffTag")}</span>}
+                  {Object.hasOwn(drafts, tab.path) && <DraftMark workspaceKey={files.workspaceKey} path={tab.path} />}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("editor.close", { name })}
+                  title={t("editor.close", { name })}
+                  onClick={() => close(tab.path)}
+                  className="hover:bg-muted me-1 rounded p-0.5 opacity-60 hover:opacity-100"
+                >
+                  <XIcon aria-hidden className="size-3.5" />
+                </button>
+              </div>
+            </ActionMenu>
           );
         })}
       </div>
@@ -609,13 +630,14 @@ function Loading({ error }: { error?: Error | null }) {
   return <p role="status" className="av-shimmer text-muted-fg p-3 text-sm">{t("taskFiles.loading")}</p>;
 }
 
-function FileTree({ scope, active, selected, onSelect }: {
-  scope: FileScope;
+function FileTree({ active, selected, onSelect, files }: {
+  files: FilesContext;
   active: boolean;
   selected?: string;
   onSelect: (path: string) => void;
 }) {
   const { t } = useTranslation();
+  const { scope } = files;
   const [expanded, setExpanded] = useState<string[]>([]);
   const paths = ["", ...expanded];
   const dirs = useQueries({
@@ -643,19 +665,21 @@ function FileTree({ scope, active, selected, onSelect }: {
         expanded={expanded}
         onExpandedChange={setExpanded}
       >
-        <FileTreeItems parent="" listings={listings} />
+        <FileTreeItems parent="" listings={listings} files={files} open={onSelect} />
       </Tree>
     </>
   );
 }
 
-function FileTreeItems({ parent, listings }: {
+function FileTreeItems({ parent, listings, ...actions }: {
+  files: FilesContext;
+  open: (path: string) => void;
   parent: string;
   listings: Map<string, TaskFileListing | undefined>;
 }) {
   return listings.get(parent)?.entries.map(({ name, directory }) => {
     const path = parent + name + (directory ? "/" : "");
-    return (
+    const item = (
       <TreeItem key={path} value={path}>
         <TreeItemLabel title={name} className="min-w-0">
           {directory ? (
@@ -666,8 +690,15 @@ function FileTreeItems({ parent, listings }: {
           ) : <FileIcon aria-hidden />}
           <span className="truncate font-mono text-xs">{name}</span>
         </TreeItemLabel>
-        {directory && <TreeGroup><FileTreeItems parent={path} listings={listings} /></TreeGroup>}
+        {directory && <TreeGroup><FileTreeItems parent={path} listings={listings} {...actions} /></TreeGroup>}
       </TreeItem>
     );
+    // O conteúdo do menu fica fora do TreeItem para o clique não selecionar também o arquivo.
+    if (directory) return item;
+    return <ActionMenu key={path} target={{
+      kind: "file", path, scope: actions.files.scope, ask: askAbout(actions.files, path), copy: copyText,
+      open: () => actions.open(path),
+      reference: actions.files.onReference && (() => actions.files.onReference?.(path)),
+    }}>{item}</ActionMenu>;
   });
 }

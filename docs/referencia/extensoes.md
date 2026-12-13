@@ -53,7 +53,25 @@ Com restrição de projeto, coloque as referências de credenciais dentro do pro
 
 ## Ações
 
-Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais de tarefas encerradas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
+Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais e os menus contextuais de tarefas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
+
+Para oferecer uma opção no menu de contexto, registre a ação com a `location` correspondente.
+Por exemplo, `{"id":"historico","label":"Ver histórico","location":"file"}`. O clique chama
+`ui/action` com `surface` igual à localização, além do `id` da ação.
+
+| Localização | Identificação enviada |
+| --- | --- |
+| `project` | `project_id` do projeto cadastrado |
+| `file` | `resource: {"kind":"file","path":"src/main.rs"}` e o projeto ou a tarefa da aba |
+| `session` | `project_id` e `resource: {"kind":"session","agent":"codex","id":"abc"}` |
+
+O app envia um único vínculo por arquivo, `task_id` ou `project_id`. Com tarefa, o daemon
+resolve o projeto a partir da pasta dela. O daemon confere o cadastro, a localização aprovada e
+as restrições por projeto a cada chamada, inclusive nas interações seguintes do painel.
+O caminho é relativo, com separador `/` e sem `..`. A identificação não concede acesso ao disco
+nem inclui o conteúdo do arquivo ou o histórico da sessão. Trate os identificadores como dados
+não confiáveis.
+
 
 O resultado da ação abre um painel com texto simples e blocos opcionais. O objeto opcional `fields` aceita até 32 pares de rótulo e texto. HTML e scripts nunca são interpretados.
 

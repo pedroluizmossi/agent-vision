@@ -17,11 +17,11 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
+import { MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, MessagesSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, HandIcon, HourglassIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
@@ -35,7 +35,11 @@ import { useFlip } from "@/lib/use-flip";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
 import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
-import { terminalsQuery } from "@/lib/terminals";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
+import { useOpenInEditor } from "./OpenInEditor";
+import { useSessionExport } from "./SessionExport";
+import { TaskMenu } from "./menus/TaskMenu";
+import { terminalsQuery, useOpenTerminal } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, count, elapsed } from "@/lib/format";
 import { trimPath } from "@/lib/paths";
@@ -384,81 +388,41 @@ function ProjectGroup({
   const addProject = useAddProject();
   const navigate = useNavigate();
 
-  const onAction = (value: unknown) => {
-    if (value === "overview" && project) {
-      void navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
-    } else if (value === "conversation" && project) {
-      void navigate({ to: "/projects/$projectId/conversation", params: { projectId: project.id } });
-    } else if (value === "copy-path") {
-      navigator.clipboard.writeText(cwd).then(
-        () => toast.success(t("sidebar.pathCopied")),
-        (e: Error) => toast.error(t("sidebar.copyError"), { description: e.message }),
-      );
-    } else if (value === "add") {
-      addProject.mutateAsync(cwd).catch((e: Error) =>
-        toast.error(t("projects.addError"), { description: e.message }),
-      );
-    } else if (value === "remove") {
-      setConfirmRemove(true);
-    }
-  };
-
+  const editor = useOpenInEditor({ project: project?.id ?? "" });
+  const terminal = useOpenTerminal();
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-line rounded-lg border">
-      <Menu onAction={onAction}>
-        <MenuContextTrigger className="group/header flex items-center gap-1 pr-1">
-          <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
-            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
-            <ProjectIcon name={name} dim={!project} className="size-4" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{name}</span>
-              {project ? <GitSummary project={project} live={open} /> : (
-                <span className="text-muted-fg block truncate text-xs">{t("sidebar.outsideProjects", { path: cwd })}</span>
-              )}
-            </span>
-            <Activity group={group} indicator={indicator} />
-          </CollapsibleTrigger>
-          <MenuTrigger
-            aria-label={t("sidebar.projectOptions", { name })}
-            title={t("sidebar.projectOptionsHint")}
-            className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 opacity-0 shadow-none group-hover/header:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
-          >
-            <EllipsisIcon aria-hidden className="size-3.5" />
-          </MenuTrigger>
-        </MenuContextTrigger>
-        <MenuContent className="min-w-44">
-          {project && (
-            <MenuItem value="overview">
-              <LayoutDashboardIcon aria-hidden className="size-3.5" />
-              {t("sidebar.projectOverview")}
-            </MenuItem>
-          )}
-          {project && (
-            <MenuItem value="conversation">
-              <MessagesSquareIcon aria-hidden className="size-3.5" />
-              {t("projectConversation.open")}
-            </MenuItem>
-          )}
-          <MenuItem value="copy-path">
-            <CopyIcon aria-hidden className="size-3.5" />
-            {t("sidebar.copyPath")}
-          </MenuItem>
-          {project ? (
-            <>
-              <MenuSeparator />
-              <MenuItem value="remove" className="text-failed">
-                <FolderXIcon aria-hidden className="size-3.5" />
-                {t("sidebar.removeProject")}
-              </MenuItem>
-            </>
-          ) : (
-            <MenuItem value="add" disabled={addProject.isPending}>
-              <FolderPlusIcon aria-hidden className="size-3.5" />
-              {t("sidebar.addAsProject")}
-            </MenuItem>
-          )}
-        </MenuContent>
-      </Menu>
+      <ActionMenu className="group/header flex items-center gap-1 pr-1" target={{
+        kind: "project", project, cwd, editor, adding: addProject.isPending,
+        open: () => project && void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }),
+        conversation: () => project && void navigate({ to: "/projects/$projectId/conversation", params: { projectId: project.id } }),
+        copy: (text) => void copyText(text, "sidebar.pathCopied"),
+        add: () => addProject.mutate(cwd, { onError: (e) => toast.error(t("projects.addError"), { description: e.message }) }),
+        remove: () => setConfirmRemove(true),
+        opening: terminal.isPending,
+        terminal: () => terminal.mutate({ agent: null, cwd, session_id: null }, {
+          onError: (e) => toast.error(t("terminal.openError"), { description: e.message }),
+        }),
+      }}>
+        <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+          <ProjectIcon name={name} dim={!project} className="size-4" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{name}</span>
+            {project ? <GitSummary project={project} live={open} /> : (
+              <span className="text-muted-fg block truncate text-xs">{t("sidebar.outsideProjects", { path: cwd })}</span>
+            )}
+          </span>
+          <Activity group={group} indicator={indicator} />
+        </CollapsibleTrigger>
+        <MenuTrigger
+          aria-label={t("sidebar.projectOptions", { name })}
+          title={t("sidebar.projectOptionsHint")}
+          className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 opacity-0 shadow-none group-hover/header:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+        >
+          <EllipsisIcon aria-hidden className="size-3.5" />
+        </MenuTrigger>
+      </ActionMenu>
       {project && <RemoveProjectDialog project={project} open={confirmRemove} onOpenChange={setConfirmRemove} />}
       {/* O padding fica dentro: na caixa animada, ele seria o piso da altura e o cartão daria um pulo no fim. */}
       <CollapsiblePanel>
@@ -609,7 +573,7 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
       {project && <ChatItems project={project} label={label} stateKey={`${group.key}:chats`} />}
       <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
-      {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
+      {project && <SessionItems projectId={project.id} sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
 }
@@ -788,56 +752,58 @@ function NestedToggle({ value, name, total, text, open, mark }: {
 function TaskOption({ task: t, progress, nested = false }: { task: Task; progress?: ChildProgress; nested?: boolean }) {
   const { t: translate } = useTranslation();
   return (
-    <ListboxItem
-      value={t.id}
-      label={taskName(t)}
-      data-flip-id={t.id}
-      className={cx(
-        // Sem largura fixa: a lista é uma coluna que estica os itens, e a margem da subtarefa
-        // encolhe o cartão em vez de empurrá-lo para fora (w-full + ms-4 passava da borda).
-        "av-enter group flex min-w-0 flex-col gap-1 self-stretch rounded-lg border border-line px-2.5 py-2 text-left",
-        "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
-        nested && "ms-4",
-      )}
-    >
-      <SidebarRow
-        mark={<TaskMark task={t} metadata />}
-        title={<>
-          {t.pinned && (
-            <>
-              <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
-              <span className="sr-only">{translate("sidebar.pinned")} </span>
-            </>
-          )}
-          {taskHeading(t)}
-        </>}
-        extra={<>
-          <LabelList labels={t.labels} />{" "}
-          {t.status === "failed" && t.failure && (
-            <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
-          )}
-          {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
-          {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
-        </>}
-        meta={<>
-        <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} />
-        <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
-        <TaskCli task={t} variant="plain" />{" "}
-        {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
-        {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
-        {t.parent_id && !nested && (
-          <span className="inline-flex shrink-0 items-center gap-1">
-            <CornerDownRightIcon aria-hidden className="size-3" />
-            {translate("sidebar.subtask")}
+    <TaskMenu task={t}>
+      <ListboxItem
+        value={t.id}
+        label={taskName(t)}
+        data-flip-id={t.id}
+        className={cx(
+          // Sem largura fixa: a lista é uma coluna que estica os itens, e a margem da subtarefa
+          // encolhe o cartão em vez de empurrá-lo para fora (w-full + ms-4 passava da borda).
+          "av-enter group flex min-w-0 flex-col gap-1 self-stretch rounded-lg border border-line px-2.5 py-2 text-left",
+          "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
+          nested && "ms-4",
+        )}
+      >
+        <SidebarRow
+          mark={<TaskMark task={t} metadata />}
+          title={<>
+            {t.pinned && (
+              <>
+                <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
+                <span className="sr-only">{translate("sidebar.pinned")} </span>
+              </>
+            )}
+            {taskHeading(t)}
+          </>}
+          extra={<>
+            <LabelList labels={t.labels} />{" "}
+            {t.status === "failed" && t.failure && (
+              <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
+            )}
+            {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
+            {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
+          </>}
+          meta={<>
+          <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} />
+          <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
+          <TaskCli task={t} variant="plain" />{" "}
+          {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
+          {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
+          {t.parent_id && !nested && (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <CornerDownRightIcon aria-hidden className="size-3" />
+              {translate("sidebar.subtask")}
+            </span>
+          )}{" "}
+          {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
+          <span className="ml-auto shrink-0 tabular-nums">
+            {isSettled(t.status) ? <Ago iso={t.created_at} /> : <TaskDuration task={t} />}
           </span>
-        )}{" "}
-        {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
-        <span className="ml-auto shrink-0 tabular-nums">
-          {isSettled(t.status) ? <Ago iso={t.created_at} /> : <TaskDuration task={t} />}
-        </span>
-        </>}
-      />
-    </ListboxItem>
+          </>}
+        />
+      </ListboxItem>
+    </TaskMenu>
   );
 }
 
@@ -1023,13 +989,17 @@ function sessionTip(stats: SessionStats, t: TFunction): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function SessionItems({ sessions: all, live, label, stateKey }: {
+function SessionItems({ projectId, sessions: all, live, label, stateKey }: {
+  projectId: string;
+
   sessions: LocalSession[];
   live: ReadonlyMap<string, ActiveSession>;
   label: string;
   stateKey: string;
 }) {
   const { t: translate } = useTranslation();
+  const terminal = useOpenTerminal();
+  const download = useSessionExport();
   const flip = useFlip<HTMLDivElement>();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
@@ -1094,20 +1064,28 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                   const children = childrenOf(session);
                   const open = !!expanded[`session:${key}`];
                   const items = [
-                    <ListboxItem
-                      key={`${session.agent}:${session.id}`}
-                      value={`${session.agent}:${session.id}`}
-                      data-flip-id={`${session.agent}:${session.id}`}
-                      label={title}
-                      className="border-line flex flex-col gap-1 rounded-lg border px-3 py-2 text-left data-highlighted:bg-muted data-selected:border-primary"
-                    >
-                      <SessionCardBody
-                        session={session}
-                        live={live.get(sessionKey(session.agent, session.id))}
-                        stats={stats?.get(sessionKey(session.agent, session.id))}
-                        models={models}
-                      />
-                    </ListboxItem>,
+                    <ActionMenu key={key} target={{
+                      kind: "session", session, projectId, copy: copyText, download: () => void download(session, "download"),
+                      open: () => void navigate({ to: "/sessions/$agent/$sessionId", params: { agent: session.agent, sessionId: session.id }, search: (s) => s }),
+                      opening: terminal.isPending,
+                      terminal: () => session.cwd && terminal.mutate({ agent: session.agent, cwd: session.cwd, session_id: session.id }, {
+                        onError: (e) => toast.error(translate("terminal.openError"), { description: e.message }),
+                      }),
+                    }}>
+                      <ListboxItem
+                        value={`${session.agent}:${session.id}`}
+                        data-flip-id={`${session.agent}:${session.id}`}
+                        label={title}
+                        className="border-line flex flex-col gap-1 rounded-lg border px-3 py-2 text-left data-highlighted:bg-muted data-selected:border-primary"
+                      >
+                        <SessionCardBody
+                          session={session}
+                          live={live.get(sessionKey(session.agent, session.id))}
+                          stats={stats?.get(sessionKey(session.agent, session.id))}
+                          models={models}
+                        />
+                      </ListboxItem>
+                    </ActionMenu>,
                   ];
                   if (children.length > 0) {
                     items.push(

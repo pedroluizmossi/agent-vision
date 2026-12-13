@@ -1,3 +1,4 @@
+import { ActionMenu } from "../menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { BugIcon, CalendarClockIcon, FileTextIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
@@ -79,60 +80,62 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   // Nenhum ligado, mas há gatilhos ou agendamentos desligados: dizer isso, não "só quando você pede".
   const allOff = (bot.triggers ?? []).length > 0 || schedules.some((s) => targetsBot(s, bot.id));
   return (
-    <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
-      <div className="flex items-start gap-4">
-        <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Link to="/bots/$botId" params={{ botId: bot.id }} className="hover:text-primary truncate text-base font-semibold no-underline hover:underline">
-            {bot.name}
-          </Link>
-          <BotState paused={bot.paused} running={running} pending={pending} />
-          {/* O agent com que o bot roda, com o caminho até ele em Agents. */}
-          <span className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
-            <span>{t("bots.overview.agent")}:</span>
-            {agent ? (
-              <Link to="/agents" search={(s) => ({ ...validateRootSearch(s), preset: agent.id })}
-                className="text-fg flex min-w-0 items-center gap-1 no-underline hover:underline">
-                <EntityAvatar avatar={agent.avatar} name={agent.name} size="xs" />
-                <span className="truncate">{agent.name}</span>
-              </Link>
-            ) : <span>{t("bots.overview.agentNone")}</span>}
-          </span>
-          {bot.description && <p className="text-muted-fg line-clamp-3 text-sm">{bot.description}</p>}
+    <ActionMenu target={{ kind: "bot", id: bot.id }}>
+      <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
+        <div className="flex items-start gap-4">
+          <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Link to="/bots/$botId" params={{ botId: bot.id }} className="hover:text-primary truncate text-base font-semibold no-underline hover:underline">
+              {bot.name}
+            </Link>
+            <BotState paused={bot.paused} running={running} pending={pending} />
+            {/* O agent com que o bot roda, com o caminho até ele em Agents. */}
+            <span className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
+              <span>{t("bots.overview.agent")}:</span>
+              {agent ? (
+                <Link to="/agents" search={(s) => ({ ...validateRootSearch(s), preset: agent.id })}
+                  className="text-fg flex min-w-0 items-center gap-1 no-underline hover:underline">
+                  <EntityAvatar avatar={agent.avatar} name={agent.name} size="xs" />
+                  <span className="truncate">{agent.name}</span>
+                </Link>
+              ) : <span>{t("bots.overview.agentNone")}</span>}
+            </span>
+            {bot.description && <p className="text-muted-fg line-clamp-3 text-sm">{bot.description}</p>}
+          </div>
         </div>
-      </div>
-      <ul aria-label={t("bots.card.triggers", { name: bot.name })} className="flex flex-wrap gap-1.5">
-        {chips.length === 0 ? (
-          <li className="text-muted-fg inline-flex items-center gap-1.5 text-xs">
-            <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t(allOff ? "bots.card.triggersOff" : "bots.card.onlyAsk")}
-          </li>
-        ) : chips.map((chip) => {
-          const Icon = CHIP_ICON[chip.kind];
-          return (
-            <li key={chip.key} title={chip.hint} className="border-line bg-muted/40 inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2 py-0.5 text-xs">
-              <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
-              <span className="truncate">{chip.text}</span>
+        <ul aria-label={t("bots.card.triggers", { name: bot.name })} className="flex flex-wrap gap-1.5">
+          {chips.length === 0 ? (
+            <li className="text-muted-fg inline-flex items-center gap-1.5 text-xs">
+              <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t(allOff ? "bots.card.triggersOff" : "bots.card.onlyAsk")}
             </li>
-          );
-        })}
-      </ul>
-      <RecentRuns runs={recent} botName={bot.name} />
-      <dl className="text-muted-fg grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-        <dt>{t("bots.card.lastRun")}</dt>
-        <dd className="tabular-nums" title={last_run ? dateTime(last_run) : undefined}>
-          {last_run ? relative(last_run, now) : t("bots.card.never")}
-        </dd>
-        <dt>{t("bots.card.nextSchedule")}</dt>
-        <dd className="tabular-nums" title={next_schedule ? dateTime(next_schedule) : undefined}>
-          {next_schedule ? fromNow(next_schedule, now) : t("bots.card.noSchedule")}
-        </dd>
-      </dl>
-      <div className="mt-auto flex flex-wrap gap-2">
-        <Button onClick={() => runCommand("bot-run", { botId: bot.id })}>
-          <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.card.ask", { name: bot.name })}</span>
-        </Button>
-      </div>
-    </li>
+          ) : chips.map((chip) => {
+            const Icon = CHIP_ICON[chip.kind];
+            return (
+              <li key={chip.key} title={chip.hint} className="border-line bg-muted/40 inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2 py-0.5 text-xs">
+                <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+                <span className="truncate">{chip.text}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <RecentRuns runs={recent} botName={bot.name} />
+        <dl className="text-muted-fg grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+          <dt>{t("bots.card.lastRun")}</dt>
+          <dd className="tabular-nums" title={last_run ? dateTime(last_run) : undefined}>
+            {last_run ? relative(last_run, now) : t("bots.card.never")}
+          </dd>
+          <dt>{t("bots.card.nextSchedule")}</dt>
+          <dd className="tabular-nums" title={next_schedule ? dateTime(next_schedule) : undefined}>
+            {next_schedule ? fromNow(next_schedule, now) : t("bots.card.noSchedule")}
+          </dd>
+        </dl>
+        <div className="mt-auto flex flex-wrap gap-2">
+          <Button onClick={() => runCommand("bot-run", { botId: bot.id })}>
+            <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.card.ask", { name: bot.name })}</span>
+          </Button>
+        </div>
+      </li>
+    </ActionMenu>
   );
 }
 
