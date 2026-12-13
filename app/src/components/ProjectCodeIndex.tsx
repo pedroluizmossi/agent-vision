@@ -15,10 +15,6 @@ import { cx } from "@/lib/cx";
 import { relative } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { DelegateDependentsDialog } from "./DelegateDependentsDialog";
-import { defineControl } from "@/lib/control-actions";
-const refreshAction = defineControl("projectCodeIndex.refresh", "codeIndex.refresh");
-const delegateFixAction = defineControl("projectCodeIndex.delegateFix", "codeIndex.delegateFix");
-const delegateUpdateAction = defineControl("projectCodeIndex.delegateUpdate", "codeIndex.delegateUpdate");
 
 /** Quantas bibliotecas vulneráveis aparecem antes de "Mostrar todas". */
 const VULNS_VISIBLE = 4;
@@ -65,6 +61,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
 }) {
   const { t } = useTranslation();
   const { repo } = overview;
+  // Reler e delegar a correção são da tela: o prompt sai do que ela mostra, e o Delegar é a ação `tasks.delegate`.
   const delegate = (prompt: string) => runAction("tasks.delegate", { kind: "prefill", prompt, cwd: project.path });
 
   return (
@@ -79,7 +76,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
           </div>
           <Meta overview={overview} />
         </div>
-        <Button aria-label={t("codeIndex.refresh")} title={t("codeIndex.refresh")} {...refreshAction.button(onRefresh, { disabled: refreshing })}
+        <Button aria-label={t("codeIndex.refresh")} title={t("codeIndex.refresh")} onClick={onRefresh} disabled={refreshing}
           className="shrink-0 border-transparent bg-transparent">
           <RefreshCwIcon aria-hidden className={cx(refreshing && "animate-spin")} />
         </Button>
@@ -344,10 +341,10 @@ function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview
             </Button>
           )}
           {vulns.libs.length > 0 && (
-            <Button {...delegateFixAction.button(() => onDelegate(vulnPrompt(overview.repo.display_name, vulns, {
+            <Button onClick={() => onDelegate(vulnPrompt(overview.repo.display_name, vulns, {
               intro: (repo) => t("codeIndex.fixIntro", { repo }),
               instructions: t("codeIndex.fixInstructions"),
-            })))}>
+            }))}>
               <WrenchIcon aria-hidden /> {t("codeIndex.delegateFix")}
             </Button>
           )}
@@ -409,10 +406,10 @@ function OutdatedLibs({ overview, onDelegate }: { overview: CodeIndexOverview; o
         <span className="bg-queued/15 text-queued rounded-pill px-2 py-0.5 text-xs tabular-nums">
           {t("codeIndex.outdatedCount", { count: libs.length })}
         </span>
-        <Button className="ms-auto" {...delegateUpdateAction.button(() => onDelegate(outdatedPrompt(overview.repo.display_name, libs, {
+        <Button className="ms-auto" onClick={() => onDelegate(outdatedPrompt(overview.repo.display_name, libs, {
           intro: (repo) => t("codeIndex.outdatedIntro", { repo }),
           instructions: t("codeIndex.outdatedInstructions"),
-        })))}>
+        }))}>
           <SendIcon aria-hidden /> {t("codeIndex.delegateUpdate")}
         </Button>
       </header>
