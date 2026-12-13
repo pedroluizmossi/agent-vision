@@ -164,7 +164,12 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 
 - **Onde declarar.** Ações globais (navegação, janelas, diálogos) ficam em `lib/app-actions.ts`. As
   de um domínio ficam num arquivo próprio em `lib/actions/` (`tasks.ts`, `sessions.ts`, `projects.ts`,
-  `schedules.ts`, `bots.ts`, `planned.ts`, `work-items.ts`), importado por `app-actions.ts`. A definição traz
+  `schedules.ts`, `bots.ts`, `planned.ts`, `work-items.ts`, `links.ts`, `connections.ts`, `skills.ts`,
+  `plugins.ts`, `api-tokens.ts`, `services.ts`, `presets.ts`, `docbot.ts`, `cli-links.ts`, `jobs.ts`), importado
+  por `app-actions.ts`. Para um recurso simples (`{ kind, [campo]: objeto }`), `lib/actions/resource.ts` dá o
+  leitor do alvo (`targetReader`) e a fábrica das definições (`resourceAction`, com `rule` para sumir pelo
+  estado do recurso). Os ids `plugin.*` são dos itens que os plugins contribuem: os de plugin instalado começam
+  por `plugins.`. A definição traz
   `id`, `title`, `icon`, `menu` (tipo do alvo, grupo e ordem no menu de contexto), `visible` (some),
   `enabled` (desliga), `confirm` (texto de `data-agent-confirm`: a chave, ou `[chave, valores]` para
   interpolar), `destructive` e, se o nome depende do alvo, `titleFor`. O `title` é uma chave sem
@@ -177,15 +182,24 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
   separados, mesmo parecidos: o item planejado (`planned`) e o work item de fora (`work-item`).
 - **Um host por domínio.** Quem executa é um componente montado uma vez no `AppShell`
   (`router.tsx`), dentro das preferências: `TaskActionHost`, `SessionActionHost`, `ProjectActionHost`,
-  `ScheduleActionHost`, `BotActionHost`, `PlannedWorkActionHost`, `WorkItemActionHost` e, para plugins,
-  o `PluginActionHost`. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)`
-  para cada ação, lê o alvo e é dono dos diálogos (cancelar, apagar, renomear, responder...). Enquanto uma
-  mutação roda, o host desliga a ação daquele alvo e chama `invalidateActions()` para botões e menus
-  abertos relerem. A definição e o host podem restringir; nenhum libera o que o outro barrou.
+  `ScheduleActionHost`, `BotActionHost`, `PlannedWorkActionHost`, `WorkItemActionHost`, `LinkActionHost`,
+  `ConnectionActionHost`, `SkillActionHost`, `PluginAdminActionHost`, `ApiTokenActionHost`, `ServiceActionHost`,
+  `PresetActionHost`, `DocbotActionHost`, `CliLinkActionHost`, `JobActionHost` e, para as contribuições dos
+  plugins, o `PluginActionHost`. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)`
+  (ou `useTargetHandler(id, leitor, run, enabled)`, de `lib/action-host.ts`) para cada ação, lê o alvo e é dono
+  dos diálogos (cancelar, apagar, renomear, editar, responder...). Enquanto uma mutação roda, o host desliga a
+  ação daquele alvo e chama `invalidateActions()` para botões e menus abertos relerem (`useBusyKeys` faz as
+  duas coisas). A definição e o host podem restringir; nenhum libera o que o outro barrou.
+- **A recusa continua no recurso.** Quando a tela mostrava o erro do daemon ao lado do recurso (o cartão do
+  plugin, o parecer do bot de documentação, o bloco das CLIs), o hook de mutação ganha uma `mutationKey` e a tela
+  lê a última mutação daquele alvo do cache do Query (`lib/mutation-state.ts`: `useLastError`,
+  `useLastMutation`, `usePendingVariables`). O host roda e não precisa devolver nada à tela; o resto vai em toast.
 - **O que depende da tela aberta.** O host do shell dá o comportamento de qualquer lugar, e a tela que sabe
   fazer melhor registra o próprio `useActionHandler` para a mesma ação enquanto está montada (o último a
   montar tem a vez): `planned.open` leva ao Plano do projeto, mas com o quadro aberto o `Board` abre o
-  detalhe ali, na visão atual.
+  detalhe ali, na visão atual. Uma tela que fica montada fechada registra só enquanto está à vista (`id` nulo
+  no resto do tempo): o editor de presets e o diálogo de modelos assumem as ações de preset e de modelo para
+  escolher o próximo, abrir a cópia ou fechar ao rodar.
 - **Na tela.** Use `ActionButton` (botão; aceita `children`, `label`, `hint`, `pressed`, `variant`,
   `noIcon`), `ActionMenuItem` (item de um menu da tela, como o "Mais") e `ActionMenu`/`MenuItems` (o menu
   de contexto do alvo, que junta as ações com `menu` daquele tipo e as dos plugins). Para disparar por
@@ -203,12 +217,13 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
   rascunho, os arquivos daquela tarefa); operação de domínio nova vai para uma ação nomeada com alvo só de
   dado.
 - **`defineControl`** (`lib/control-actions.ts`) fica só onde um botão e um item de menu precisam da mesma
-  regra presa ao estado da tela (salvar um arquivo, reabrir ou fechar o terminal) e nas operações que ainda
-  não ganharam ação nomeada.
+  regra presa ao estado da tela: salvar o arquivo aberto (`taskFiles.save`) e reabrir ou fechar o terminal
+  (`terminal.reopen`, `terminal.close`). Não acrescente outro: operação nova vira ação nomeada.
 - **Quando não é ação.** Estado local da tela (expandir, ordenar, filtros, trocar de aba ou de passo, zoom,
-  editar um campo, cancelar ou voltar num diálogo) e fluxos presos à tela (trazer um item para o
-  planejamento, o vínculo externo no detalhe, a origem da tarefa) são handlers comuns (`onClick`), sem
-  passar pelo catálogo.
+  editar um campo, reler uma lista, cancelar, voltar ou confirmar dentro de um diálogo) e fluxos presos à tela
+  (trazer um item para o planejamento, o vínculo externo no detalhe, a origem da tarefa, criar ou importar
+  pelo formulário da tela, a contagem e o apagar da limpeza, o prompt que o code-index monta para o Delegar)
+  são handlers comuns (`onClick`), sem passar pelo catálogo.
 - O `PluginActionHost` registra as contribuições autorizadas de paleta, tela e menu. O rótulo do plugin é
   texto puro, a chamada leva apenas o contexto da superfície aprovada e o daemon continua validando as
   permissões.

@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type ApiToken, type Connection, type LinkSummary, type PluginInfo, type Skill } from "@/api";
+import {
+  api, type ApiToken, type CliLink, type Connection, type DocRequest, type Gap, type Job, type LinkSummary, type PluginInfo, type Preset,
+  type Service, type Skill, type TaskTemplate,
+} from "@/api";
 import { resolveTargetMenu } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
@@ -78,6 +81,38 @@ test("vínculos, conexões, skills, plugins e tokens listam as ações pelo alvo
   const entry = { id: "w", name: "W", version: "1", description: "", runtime: "node" };
   expect(ids({ kind: "official-plugin", entry })).toEqual(["plugins.install"]);
   expect(ids({ kind: "api-token", token: { id: "t1", name: "ci" } as ApiToken })).toEqual(["apiToken.revoke"]);
+});
+
+test("serviços, presets, modelos, bot de documentação, CLIs e jobs listam as ações pelo alvo", async () => {
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  const service = { id: "s1", name: "api", status: "running" } as Service;
+  // Só com o id (o mural), editar e apagar ficam de fora: precisam do serviço carregado.
+  expect(ids({ kind: "service", id: "s1" })).not.toContain("services.edit");
+  expect(ids({ kind: "service", id: "s1", service })).toEqual(expect.arrayContaining(["services.edit", "services.delete"]));
+  const preset = { id: "p1", name: "Revisor" } as Preset;
+  expect(ids({ kind: "preset", preset })).toEqual(["preset.useNow", "preset.duplicate", "preset.delete"]);
+  expect(resolveTargetMenu({ kind: "preset", preset }).find((item) => item.id === "preset.delete")?.confirm)
+    .toBe("Apagar o preset Revisor? As tarefas já criadas a partir dele não mudam.");
+  expect(ids({ kind: "template", template: { id: "t1", name: "Revisar" } as TaskTemplate }))
+    .toEqual(["template.run", "template.duplicate", "template.delete"]);
+  const request = { id: "r1", state: "merged" } as DocRequest;
+  expect(ids({ kind: "doc-request", request })).toEqual(["docRequest.reanalyze", "docRequest.markReleased"]);
+  expect(ids({ kind: "doc-request", request: { ...request, state: "open" } })).toEqual(["docRequest.reanalyze"]);
+  // Com a análise rodando, reanalisar espera.
+  expect(resolveTargetMenu({ kind: "doc-request", request, running: true })[0].disabled).toBe(true);
+  const gap = { id: "g1", state: "open", link: { edit: "propose" } } as unknown as Gap;
+  expect(ids({ kind: "gap", gap, targetName: "docs" })).toEqual(["gap.prepare", "gap.ignore"]);
+  const cli = { agent: "codex", available: true, linked: true, command_found: false, skill: "current" } as CliLink;
+  expect(resolveTargetMenu({ kind: "cli", cli, av: true }).map((item) => [item.id, item.title])).toEqual([
+    ["cli.relink", "connections.menu.relink"], ["cli.link", "connections.menu.unlink"], ["cli.skillRemove", "connections.menu.skillRemove"],
+  ]);
+  // Sem a `av` no PATH do daemon, não há o que registrar.
+  expect(resolveTargetMenu({ kind: "cli", cli: { ...cli, linked: false }, av: false }).find((item) => item.id === "cli.link")?.disabled).toBe(true);
+  const job = { id: "j1", status: "running", cancellable: true, cancel_requested: false } as Job;
+  expect(ids({ kind: "job", job })).toEqual(["job.cancel"]);
+  expect(resolveTargetMenu({ kind: "job", job: { ...job, cancel_requested: true } })[0].disabled).toBe(true);
+  expect(ids({ kind: "job", job: { ...job, status: "done" } })).toEqual([]);
 });
 
 test("ligar a conexão pelo interruptor e pelo menu é a mesma ação, desligada nos dois enquanto salva", async () => {
