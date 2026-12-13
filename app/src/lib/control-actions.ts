@@ -4,8 +4,12 @@ type Options = { disabled?: boolean; confirm?: string };
 type Invoke = () => unknown;
 const owner = Symbol("action");
 
-// Uma definição por operação, com a execução vinculada à instância da linha.
-// O catálogo nunca retém a linha, o evento ou os dados de um formulário.
+/**
+ * Uma regra presa ao estado da tela, para um botão e um item de menu que precisam dela iguais: salvar o arquivo
+ * aberto (`taskFiles.save`) e reabrir ou fechar o terminal (`terminal.reopen`, `terminal.close`). A execução fica
+ * vinculada à instância (o catálogo nunca retém a linha, o evento ou os dados de um formulário). Operação de
+ * domínio não vem para cá: vira ação nomeada com alvo só de dado (`lib/actions/`).
+ */
 export function defineControl(name: string, title: string) {
   const id = "control." + name;
   type Binding = Options & { [owner]: string; invoke: Invoke };
@@ -36,10 +40,5 @@ export function defineControl(name: string, title: string) {
   return {
     bind,
     button: (run: Invoke, options?: Options) => bind(run, options).button,
-    item: (run: Invoke, options?: Options) => bind(run, options).item,
-    menu: <T,>(run: (value: T) => unknown) => ({
-      "data-action-id": id,
-      onAction: (value: T) => { runAction(id, { [owner]: id, invoke: () => run(value) }, "menu"); },
-    }),
   };
 }
