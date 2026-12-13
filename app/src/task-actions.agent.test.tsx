@@ -101,3 +101,16 @@ test("reenviar pelo botão e pelo menu de contexto é a mesma ação, desligada 
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   expect(success).toHaveBeenCalledWith("Reenviada como nova tarefa");
 });
+
+test("projetos e sessões também listam as ações pelo alvo de dado", async () => {
+  renderApp();
+  await screen.findByRole("region", { name: "Agora" });
+  const ids = (target: Parameters<typeof resolveTargetMenu>[0]) => resolveTargetMenu(target).map((item) => item.id);
+  const project = { id: "p1", name: "app", path: "/home/dev/app", created_at: "2026-11-24T00:00:00Z" };
+  expect(ids({ kind: "project", project, cwd: project.path })).toEqual(expect.arrayContaining(["project.pause", "project.remove", "project.openTerminal"]));
+  expect(ids({ kind: "project", project, cwd: project.path })).not.toContain("project.add");
+  // Pasta fora dos projetos: só copiar o caminho e cadastrar.
+  expect(ids({ kind: "project", cwd: "/tmp/solta" })).toEqual(["project.copyPath", "project.add"]);
+  // Sem a sessão carregada, só abrir e copiar o id.
+  expect(ids({ kind: "session", session: { agent: "codex", id: "s1" } })).toEqual(["session.open", "session.copyId"]);
+});

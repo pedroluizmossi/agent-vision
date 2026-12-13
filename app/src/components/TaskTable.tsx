@@ -26,8 +26,6 @@ import { TaskCli, TaskMark } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
-import { defineControl } from "@/lib/control-actions";
-const exportAction = defineControl("taskTable.export", "table.export");
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
 const ALL = "__all";
@@ -96,7 +94,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button aria-pressed={withSubtasks} onClick={() => setWithSubtasks(!withSubtasks)}>{t("table.subtasks")}</Button>
-          <Button {...exportAction.button(exportCsv, { disabled: rows.length === 0 })}>
+          <Button onClick={exportCsv} disabled={rows.length === 0}>
             <DownloadIcon aria-hidden className="size-4" /> {t("table.export")}
           </Button>
         </div>

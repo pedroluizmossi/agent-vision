@@ -1,9 +1,9 @@
-import { CopyIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { CopyIcon, type LucideIcon } from "lucide-react";
 import i18n from "@/lib/i18n";
 import { defineActions, resolveAction, runAction } from "@/lib/actions";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 
-import type { ActionTarget as MenuTarget, Open, Terminal } from "@/lib/action-target";
+import type { ActionTarget as MenuTarget, Open } from "@/lib/action-target";
 export type { ActionTarget as MenuTarget } from "@/lib/action-target";
 
 type Kind = MenuTarget["kind"];
@@ -39,30 +39,9 @@ function register<K extends Kind>(kind: K, items: Entry<Target<K>>[]) {
   }));
 }
 
-
 const delegate = (cwd: string, prompt = "") => runAction("tasks.delegate", { kind: "prefill", cwd, prompt } satisfies DelegatePrefill);
 const open = { id: "open", title: "board.open", group: 0, order: 0, run: (target: Open) => target.open() };
-const terminal = { id: "terminal", title: "terminal.open", icon: SquareTerminalIcon, group: 1, order: 2,
-  enabled: (target: Terminal) => !target.opening, run: (target: Terminal) => target.terminal() };
 
-register("project", [
-  { ...open, title: "sidebar.projectOverview", icon: LayoutDashboardIcon, when: (x) => !!x.project },
-  { id: "conversation", title: "projectConversation.open", icon: MessagesSquareIcon, group: 0, order: 1, when: (x) => !!x.project, run: (x) => x.conversation() },
-  { id: "delegate", title: "palette.delegate", group: 1, order: 0, when: (x) => !!x.project, run: (x) => delegate(x.cwd) },
-  { id: "editor", title: "editor.open", group: 1, order: 1, when: (x) => !!x.project, run: (x) => x.editor() },
-  { ...terminal, when: (x) => !!x.project },
-  { id: "copy", title: "sidebar.copyPath", icon: CopyIcon, group: 1, order: 3, run: (x) => x.copy(x.cwd) },
-  { id: "add", title: "sidebar.addAsProject", icon: FolderPlusIcon, group: 2, order: 0, when: (x) => !x.project, enabled: (x) => !x.adding, run: (x) => x.add() },
-  { id: "remove", title: "sidebar.removeProject", icon: FolderXIcon, group: 2, order: 1, destructive: true, when: (x) => !!x.project, run: (x) => x.remove() },
-]);
-register("session", [
-  { id: "resume", title: "session.continue", group: 0, order: 1, when: (x) => !!x.resume && !!x.session.cwd && !!x.projectId, run: (x) => x.resume?.() },
-  { id: "markdown", title: "export.copy", group: 1, order: 0, when: (x) => !!x.markdown, run: (x) => x.markdown?.() },
-  { id: "download", title: "export.download", group: 1, order: 1, when: (x) => !!x.download, run: (x) => x.download?.() },
-  { ...open, when: (x) => !!x.open, run: (x) => x.open?.() },
-  { ...terminal, when: (x) => !!x.terminal && !!x.session.cwd, enabled: (x) => !x.opening, run: (x) => x.terminal?.() },
-  { id: "copy", title: "contextMenu.copyId", icon: CopyIcon, group: 1, order: 3, when: (x) => !!x.copy, run: (x) => x.copy?.(x.session.id) },
-]);
 register("file", [
   { id: "edit", title: "taskFiles.edit", group: 0, order: 4, when: (x) => !!x.edit, run: (x) => x.edit?.() },
   { id: "diff", title: "taskFiles.diff", group: 0, order: 5, when: (x) => !!x.diff, run: (x) => x.diff?.() },

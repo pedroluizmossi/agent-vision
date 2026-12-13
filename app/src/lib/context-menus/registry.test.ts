@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 import { actionCatalog, runAction } from "@/lib/actions";
 import { resolveTargetMenu as resolveMenu } from "@/lib/actions";
 import "./registry";
+import "@/lib/app-actions";
 import type { MenuTarget } from "./registry";
 
 test("ordena por grupo e revalida a ação com o alvo recebido", () => {
@@ -20,11 +21,10 @@ test("ordena por grupo e revalida a ação com o alvo recebido", () => {
 });
 
 test("uma ação desabilitada não pode ser executada pelo catálogo", () => {
-  const target: MenuTarget = { kind: "project", cwd: "/site", opening: false, terminal: vi.fn(),
-    copy: vi.fn(), open: vi.fn(), conversation: vi.fn(), editor: vi.fn(), adding: true, add: vi.fn(), remove: vi.fn() };
+  const target: MenuTarget = { kind: "project", cwd: "/site" };
+  // Sem o host do domínio montado ninguém executa: a ação aparece desligada e o catálogo recusa.
   expect(resolveMenu(target).map(({ id, disabled }) => [id, disabled])).toEqual([
-    ["context.project.copy", false], ["context.project.add", true],
+    ["project.copyPath", true], ["project.add", true],
   ]);
-  expect(runAction("context.project.add", target)).toBe(false);
-  expect(target.add).not.toHaveBeenCalled();
+  expect(runAction("project.add", target)).toBe(false);
 });

@@ -21,6 +21,8 @@ import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, Radi
 import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TaskActionHost } from "@/components/TaskActionHost";
+import { SessionActionHost } from "@/components/SessionActionHost";
+import { ProjectActionHost } from "@/components/ProjectActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -302,6 +304,8 @@ function AppShell() {
           <SetupDialog connection={connection} />
           <CloseGuard />
           <TaskActionHost />
+          <SessionActionHost />
+          <ProjectActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

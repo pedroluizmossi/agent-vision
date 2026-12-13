@@ -1,16 +1,16 @@
 import type { ServiceAction } from "./services";
-import type { Project, Service } from "@/api";
-import type { LocalSession } from "@/lib/sessions";
+import type { Service } from "@/api";
+import type { SessionTarget } from "@/lib/actions/sessions";
+import type { ProjectTarget } from "@/lib/actions/projects";
 import type { TaskTarget } from "@/lib/actions/tasks";
 
 export type Open = { open: () => void };
 type Copy = { copy: (text: string) => void };
-export type Terminal = { terminal: () => void; opening: boolean };
 
 export type ActionTarget =
-  | ({ kind: "project"; project?: Project; editor: () => void; cwd: string; conversation: () => void; add: () => void; adding: boolean; remove: () => void } & Open & Copy & Terminal)
-  | ({ kind: "session"; session: LocalSession; projectId?: string } & Partial<Open & Copy & Terminal & { download: () => void; markdown: () => void; resume: () => void }>)
-  // Só dado: as ações de tarefa (`lib/actions/tasks.ts`) e o `TaskActionHost` fazem o resto.
+  // Só dado: as ações do domínio (`lib/actions/`) e o host dele fazem o resto.
+  | ProjectTarget
+  | SessionTarget
   | TaskTarget
   | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; edit?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)

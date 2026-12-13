@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { toast } from "@ui-sdk/react/toast";
+import { api, isSettled, type Project } from "@/api";
+import { invalidateActions, useActionHandler, type ActionContext } from "@/lib/actions";
+import { projectOfTarget, projectTargetOf, type ProjectTarget } from "@/lib/actions/projects";
+import { useAddProject, useProjects, useRemoveProject, useTasks } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
+import { useOpenTerminal } from "@/lib/terminals";
+import { downloadTasksCsv } from "./ExportTasksButton";
+import { copyText } from "./menus/ActionMenu";
+import { StopAllButton } from "./StopAllButton";
+
+type Modal = { kind: "remove" | "stop"; project: Project };
+
+/** Quem executa as ações de projeto (`lib/actions/projects.ts`), montado uma vez no shell. */
+export function ProjectActionHost() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const projects = useProjects().data ?? [];
+  const tasks = useTasks().data;
+  const add = useAddProject();
+  const terminal = useOpenTerminal();
+  const [modal, setModal] = useState<Modal>();
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => { invalidateActions(); }, [busy, tasks]);
+
+  const track = <T,>(key: string, work: () => Promise<T>) => {
+    setBusy((prev) => new Set(prev).add(key));
+    return work().finally(() => setBusy((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    }));
+  };
+  const error = (key: string) => (e: Error) => void toast.error(t(key), { description: e.message });
+  // Tarefas de topo ainda ativas no projeto: parar tudo só vale com alguma.
+  const active = (project: Project) => (tasks ?? []).filter((task) => !task.parent_id && !isSettled(task.status) &&
+    projectOf(task.cwd, projects)?.id === project.id).length;
+  const free = (op: string) => (ctx: ActionContext) => !busy.has(`${op}:${projectTargetOf(ctx)?.cwd}`);
+
+  // As listas abaixo são fixas: os hooks rodam sempre na mesma ordem.
+  const handle = (id: string, run: (project: Project, target: ProjectTarget) => unknown, enabled?: (ctx: ActionContext) => boolean) =>
+    useActionHandler(id, (ctx) => {
+      const target = projectTargetOf(ctx);
+      if (!target?.project) return false;
+      void run(target.project, target);
+    }, enabled);
+  handle("project.overview", (p) => navigate({ to: "/projects/$projectId", params: { projectId: p.id } }));
+  handle("project.conversation", (p) => navigate({ to: "/projects/$projectId/conversation", params: { projectId: p.id } }));
+  handle("project.board", (p) => navigate({ to: "/board/$projectId", params: { projectId: p.id } }));
+  handle("project.settings", (p) => navigate({ to: "/projects/$projectId", params: { projectId: p.id }, hash: "project-settings" }));
+  handle("project.openEditor", (project) => api.openProjectInEditor(project.id).then(
+    (r) => void toast.success(t("editor.opened"), { description: r.opened }), error("editor.error")));
+  handle("project.openTerminal", (_, target) => track(`terminal:${target.cwd}`, () =>
+    terminal.mutateAsync({ agent: null, cwd: target.cwd, session_id: null })).catch(error("terminal.openError")), free("terminal"));
+  handle("project.exportTasks", (project) => downloadTasksCsv({ project: project.id }, project.name, t, i18n.resolvedLanguage));
+  handle("project.pause", (project) => track(`pause:${project.path}`, () => api.pauseProject(project.id, !project.paused)).then(() => {
+    void qc.invalidateQueries({ queryKey: ["projects"] });
+    toast.success(t(project.paused ? "pause.resumed" : "pause.paused", { name: project.name }));
+  }, error("pause.error")), (ctx) => { const p = projectOfTarget(ctx); return !p || !busy.has(`pause:${p.path}`); });
+  handle("project.stopAll", (project) => setModal({ kind: "stop", project }),
+    (ctx) => { const p = projectOfTarget(ctx); return !!p && active(p) > 0; });
+  handle("project.remove", (project) => setModal({ kind: "remove", project }));
+  useActionHandler("project.copyPath", (ctx) => {
+    const target = projectTargetOf(ctx);
+    if (!target) return false;
+    void copyText(target.cwd, "sidebar.pathCopied");
+  });
+  useActionHandler("project.add", (ctx) => {
+    const target = projectTargetOf(ctx);
+    if (!target || target.project) return false;
+    void track(`add:${target.cwd}`, () => add.mutateAsync(target.cwd)).catch(error("projects.addError"));
+  }, free("add"));
+
+  const dismiss = () => setModal(undefined);
+  if (modal?.kind === "stop") {
+    return <StopAllButton key={modal.project.id} project={modal.project} active={active(modal.project)} dismiss={dismiss} />;
+  }
+  return modal?.kind === "remove" && <RemoveProjectDialog project={modal.project} close={dismiss} />;
+}
+
+function RemoveProjectDialog({ project, close }: { project: Project; close: () => void }) {
+  const { t } = useTranslation();
+  const removeProject = useRemoveProject();
+  return (
+    <AlertDialog open onOpenChange={(next, details) => {
+      if (next) return;
+      close();
+      if (details.returnValue === "confirm") {
+        removeProject.mutateAsync(project.id).catch((e: Error) =>
+          toast.error(t("sidebar.removeError"), { description: e.message }),
+        );
+      }
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{t("sidebar.removeConfirmTitle", { name: project.name })}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm">
+          <Trans t={t} i18nKey="sidebar.removeConfirmDescription" components={{ path: <code className="font-mono">{project.path}</code> }} />
+        </AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" className="text-failed">{t("sidebar.removeProject")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

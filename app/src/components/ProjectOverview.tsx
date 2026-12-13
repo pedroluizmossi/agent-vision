@@ -24,12 +24,6 @@ import { useCreateOverview, useDeleteJournal, useJournal } from "@/lib/journal";
 import { JobStatusLine } from "./JobStatusLine";
 import { Markdown } from "./Content";
 import { EstimateDetails } from "./SummaryPanel";
-import { defineControl } from "@/lib/control-actions";
-
-const generateAction = defineControl("projectOverview.generate", "overview.generate");
-const copyAction = defineControl("projectOverview.copy", "overview.copy");
-const deleteAction = defineControl("projectOverview.delete", "overview.delete");
-
 
 const PERIODS = ["day", "week", "month"] as const;
 type Period = (typeof PERIODS)[number];
@@ -118,7 +112,7 @@ export function ProjectOverview({ project }: { project: Project }) {
           <Switch checked={summarizeMissing} onCheckedChange={setSummarizeMissing}><SwitchThumb /></Switch>
           {t("overview.summarizeMissing")}
         </label>
-        <Button {...generateAction.button(ask, { disabled: running })} className="bg-primary text-primary-fg border-primary mb-0.5">
+        <Button onClick={ask} disabled={running} className="bg-primary text-primary-fg border-primary mb-0.5">
           <NewspaperIcon aria-hidden /> {t("overview.generate")}
         </Button>
       </div>
@@ -154,11 +148,11 @@ export function ProjectOverview({ project }: { project: Project }) {
               {entry.provider}{entry.model && ` · ${entry.model}`}{entry.cost_usd !== null && ` · ${money(entry.cost_usd)}`}
             </span>
             <Button className="ms-auto h-7 px-2" aria-label={t("overview.copy")} title={t("overview.copy")}
-              {...copyAction.button(() => void navigator.clipboard.writeText(entry.text).then(() => toast.success(t("taskSummary.copied"))))}>
+              onClick={() => void navigator.clipboard.writeText(entry.text).then(() => toast.success(t("taskSummary.copied")))}>
               <ClipboardCopyIcon aria-hidden className="size-3.5" />
             </Button>
             <Button className="h-7 px-2" aria-label={t("overview.delete")} title={t("overview.delete")}
-              {...deleteAction.button(() => remove.mutate(entry.id, { onSuccess: () => setSelected(null) }), { disabled: remove.isPending })}>
+              onClick={() => remove.mutate(entry.id, { onSuccess: () => setSelected(null) })} disabled={remove.isPending}>
               <Trash2Icon aria-hidden className="size-3.5" />
             </Button>
           </div>

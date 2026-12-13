@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
+import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useGithubStatus } from "@/lib/github-status";
@@ -16,10 +16,8 @@ import { count, money, relative, shortId } from "@/lib/format";
 import { rowCost, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
-import { OpenInEditor } from "./OpenInEditor";
-import { ExportTasksButton } from "./ExportTasksButton";
+import { ActionButton } from "./ActionButton";
 import { StopAllButton } from "./StopAllButton";
-import { PauseProjectButton } from "./PauseProjectButton";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { ProjectTools } from "./ProjectTools";
 import { QuickAsk } from "./QuickAsk";
@@ -88,10 +86,12 @@ export function ProjectView({ projectId }: { projectId: string }) {
           >
             <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
           </Button>
-          <PauseProjectButton project={project} />
+          <ActionButton id="project.pause" target={{ kind: "project", project, cwd: project.path }} pressed={!!project.paused} hint={t("pause.hint")}>
+            {project.paused ? <PlayIcon aria-hidden /> : <PauseIcon aria-hidden />} {t(project.paused ? "pause.resume" : "pause.pause")}
+          </ActionButton>
           <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
-          <OpenInEditor target={{ project: projectId }} />
-          <ExportTasksButton filter={{ project: projectId }} name={project.name} />
+          <ActionButton id="project.openEditor" target={{ kind: "project", project, cwd: project.path }} hint={t("editor.hint")} />
+          <ActionButton id="project.exportTasks" target={{ kind: "project", project, cwd: project.path }} />
           <Button render={<Link to="/board/$projectId" params={{ projectId }} search={(s) => ({ ...s, view: "plan" })} />}>
             <ListTreeIcon aria-hidden /> {t("plannedWork.title")}
           </Button>

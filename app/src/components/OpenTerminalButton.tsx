@@ -5,10 +5,6 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import type { TerminalTarget } from "@/api";
 import { useOpenTerminal } from "@/lib/terminals";
-import { defineControl } from "@/lib/control-actions";
-
-const openAction = defineControl("openTerminalButton.open", "terminal.open");
-
 
 // Fica fora do TerminalView para quem só mostra o botão não carregar o xterm.
 export function OpenTerminalButton({ menu, target }: { menu?: boolean; target: TerminalTarget }) {
@@ -18,11 +14,10 @@ export function OpenTerminalButton({ menu, target }: { menu?: boolean; target: T
     open
       .mutateAsync(target)
       .catch((e: Error) => toast.error(t("terminal.openError"), { description: e.message }));
-  const openActionProps = openAction.bind(() => void run(), { disabled: open.isPending });
-  if (menu) return <MenuItem {...openActionProps.item}>{t("terminal.open")}</MenuItem>;
+  if (menu) return <MenuItem onSelect={() => void run()} disabled={open.isPending}>{t("terminal.open")}</MenuItem>;
   return (
     <Button
-      {...openActionProps.button}
+      onClick={() => void run()} disabled={open.isPending}
     >
       <SquareTerminalIcon /> {t("terminal.open")}
     </Button>

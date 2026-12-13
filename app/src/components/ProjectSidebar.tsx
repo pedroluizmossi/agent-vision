@@ -1,7 +1,4 @@
 import { useProjectWorkspace } from "@/lib/task-workspace";
-import { PauseProjectButton } from "./PauseProjectButton";
-import { StopAllButton } from "./StopAllButton";
-import { ExportTasksButton } from "./ExportTasksButton";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
@@ -9,22 +6,13 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { Trans, useTranslation } from "react-i18next";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/react/alert-dialog";
+import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, HandIcon, HourglassIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
@@ -32,7 +20,7 @@ import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
 import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
-import { useAddProject, useLabels, useModels, useProjectChats, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { useLabels, useModels, useProjectChats, useProjectGit, useProjects, useTaskCounts, useTasks } from "@/lib/daemon";
 import { usePanel } from "@/lib/bottom-panel";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
@@ -40,11 +28,10 @@ import { useFlip } from "@/lib/use-flip";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
 import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
-import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { useOpenInEditor } from "./OpenInEditor";
+import { ActionMenu } from "./menus/ActionMenu";
 
 import { TaskMenu } from "./menus/TaskMenu";
-import { terminalsQuery, useOpenTerminal } from "@/lib/terminals";
+import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, count, elapsed } from "@/lib/format";
 import { trimPath } from "@/lib/paths";
@@ -63,10 +50,6 @@ import { ProjectIcon } from "./ProjectIcon";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 import { TaskCli, TaskMark } from "./TaskFace";
 import { LabelList } from "./TaskLabels";
-import { defineControl } from "@/lib/control-actions";
-const openChatAction = defineControl("projectSidebar.openChat", "contextMenu.actions");
-const boardAction = defineControl("projectSidebar.board", "projectView.board");
-const projectSettingsAction = defineControl("projectSidebar.projectSettings", "contextMenu.projectSettings");
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
 export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
@@ -391,28 +374,10 @@ function ProjectGroup({
   useEffect(() => {
     if (selection) setGroupOpen(group.key, true);
   }, [selection, group.key]);
-  const [stop, setStop] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const addProject = useAddProject();
-  const navigate = useNavigate();
-
-  const editor = useOpenInEditor({ project: project?.id ?? "" });
-  const terminal = useOpenTerminal();
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-line rounded-lg border">
-      {project && stop && <StopProject project={project} dismiss={() => setStop(false)} />}
-      <ActionMenu extra={project && <ProjectActions project={project} stop={() => setStop(true)} />} className="group/header flex items-center gap-1 pr-1" target={{
-        kind: "project", project, cwd, editor, adding: addProject.isPending,
-        open: () => project && void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }),
-        conversation: () => project && void navigate({ to: "/projects/$projectId/conversation", params: { projectId: project.id } }),
-        copy: (text) => void copyText(text, "sidebar.pathCopied"),
-        add: () => addProject.mutate(cwd, { onError: (e) => toast.error(t("projects.addError"), { description: e.message }) }),
-        remove: () => setConfirmRemove(true),
-        opening: terminal.isPending,
-        terminal: () => terminal.mutate({ agent: null, cwd, session_id: null }, {
-          onError: (e) => toast.error(t("terminal.openError"), { description: e.message }),
-        }),
-      }}>
+      <ActionMenu extra={project && <ProjectShortcuts project={project} />} className="group/header flex items-center gap-1 pr-1"
+        target={{ kind: "project", project, cwd }}>
         <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
           <ProjectIcon name={name} dim={!project} className="size-4" />
@@ -432,7 +397,6 @@ function ProjectGroup({
           <EllipsisIcon aria-hidden className="size-3.5" />
         </MenuTrigger>
       </ActionMenu>
-      {project && <RemoveProjectDialog project={project} open={confirmRemove} onOpenChange={setConfirmRemove} />}
       {/* O padding fica dentro: na caixa animada, ele seria o piso da altura e o cartão daria um pulo no fim. */}
       <CollapsiblePanel>
         <div className="space-y-2 px-2 pb-2">
@@ -475,33 +439,6 @@ function Activity({ group, indicator }: { group: Group; indicator: ActivityIndic
         ),
       )}
     </span>
-  );
-}
-
-function RemoveProjectDialog({ project, open, onOpenChange }: { project: Project; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t } = useTranslation();
-  const removeProject = useRemoveProject();
-  return (
-    <AlertDialog open={open} onOpenChange={(next, details) => {
-      onOpenChange(next);
-      if (!next && details.returnValue === "confirm") {
-        removeProject.mutateAsync(project.id).catch((e: Error) =>
-          toast.error(t("sidebar.removeError"), { description: e.message }),
-        );
-      }
-    }}>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("sidebar.removeConfirmTitle", { name: project.name })}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">
-          <Trans t={t} i18nKey="sidebar.removeConfirmDescription" components={{ path: <code className="font-mono">{project.path}</code> }} />
-        </AlertDialogDescription>
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">{t("sidebar.removeProject")}</AlertDialogClose>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
@@ -609,7 +546,7 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
         {page.visible.map((chat) => (
           <li key={chat.id}>
             <TaskMenu task={chat}><Button
-              {...openChatAction.button(() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s }))}
+              onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
               aria-current={chat.id === shown ? "true" : undefined}
               title={chat.prompt}
               className="aria-current:border-primary h-auto w-full justify-start rounded-lg px-2.5 py-1.5 text-left font-normal"
@@ -1109,32 +1046,17 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   );
 }
 
-function useActiveRoots(project: Project) {
-  const projects = useProjects().data ?? [];
-  return (useTasks().data ?? []).filter((task) => !task.parent_id && !isSettled(task.status) &&
-    projectOf(task.cwd, projects)?.id === project.id).length;
-}
-
-function StopProject({ project, dismiss }: { project: Project; dismiss: () => void }) {
-  return <StopAllButton project={project} active={useActiveRoots(project)} dismiss={dismiss} />;
-}
-
-function ProjectActions({ project, stop }: { project: Project; stop: () => void }) {
+/** Atalhos de navegação do projeto que não são ações do catálogo: o planejamento e os arquivos abertos. */
+function ProjectShortcuts({ project }: { project: Project }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const params = { projectId: project.id };
   const { update } = useProjectWorkspace(project.id);
-  const active = useActiveRoots(project);
   return <>
-    <MenuItem {...boardAction.item(() => void navigate({ to: "/board/$projectId", params }))}>{t("projectView.board")}</MenuItem>
     <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } })}>{t("plannedWork.title")}</MenuItem>
     <MenuItem onSelect={() => {
       update((state) => ({ ...state, filesOpen: true }));
       void navigate({ to: "/projects/$projectId", params });
     }}>{t("taskFiles.title")}</MenuItem>
-    <MenuItem {...projectSettingsAction.item(() => void navigate({ to: "/projects/$projectId", params, hash: "project-settings" }))}>{t("contextMenu.projectSettings")}</MenuItem>
-    <ExportTasksButton menu filter={{ project: project.id }} name={project.name} />
-    <PauseProjectButton menu project={project} />
-    <MenuItem onSelect={stop} disabled={!active} className="text-failed">{t("stopAll.button")}</MenuItem>
   </>;
 }
