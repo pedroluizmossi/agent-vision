@@ -32,6 +32,7 @@ import { ConnectionActionHost } from "@/components/ConnectionActionHost";
 import { SkillActionHost } from "@/components/SkillActionHost";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
+import { ServiceActionHost } from "@/components/ServiceActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -324,6 +325,7 @@ function AppShell() {
           <SkillActionHost />
           <PluginAdminActionHost />
           <ApiTokenActionHost />
+          <ServiceActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

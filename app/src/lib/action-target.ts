@@ -32,7 +32,7 @@ export type ActionTarget =
   | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; edit?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)
   | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)
-  | { kind: "service"; id: string; prepare?: boolean;
+  | { kind: "service"; id: string; prepare?: boolean; service?: Service;
       source?: { service: Service; busy: boolean; perform: (action: ServiceAction) => void } }
   | { kind: "bot"; id: string; bot?: Bot }
   | { kind: "tab"; terminal: boolean; close: () => void; maximize: () => void; maximized: boolean };

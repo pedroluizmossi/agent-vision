@@ -15,21 +15,11 @@ import {
   MinusIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PencilIcon,
   PlusIcon,
   SearchIcon,
   ServerIcon,
-  TrashIcon,
   XIcon,
 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
@@ -63,7 +53,6 @@ import {
   runKey,
   canRunService,
   serviceControls,
-  useDeleteService,
   usePendingServiceActions,
   useServiceAction,
   useServiceProfiles,
@@ -76,13 +65,6 @@ import { toolWindows, useLayout } from "@/lib/tool-windows";
 import { ServiceDialog, ServiceSuggestions } from "./ServiceDialog";
 import { ThemedTerminalScreen, type OutputTransform, type TerminalLink } from "./TerminalView";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
-import { defineControl } from "@/lib/control-actions";
-
-const newAction = defineControl("servicesPanel.new", "services.new");
-const createFirstAction = defineControl("servicesPanel.createFirst", "services.createFirst");
-const newInProjectAction = defineControl("servicesPanel.newInProject", "services.newInProject");
-const deleteAction = defineControl("servicesPanel.delete", "services.delete");
-const editAction = defineControl("servicesPanel.edit", "services.edit");
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -131,7 +113,6 @@ export function ServicesPanel() {
   const projects = useProjects().data ?? [];
   const run = useServiceAction();
   const pending = usePendingServiceActions();
-  const remove = useDeleteService();
   const layout = useLayout();
   const info = useToolWindow();
   const [selectedId, setSelectedId] = usePersistentState<string | null>(SELECTED_SERVICE_KEY, null);
@@ -140,8 +121,8 @@ export function ServicesPanel() {
   // A lista recolhida deixa a janela inteira para o log; a escolha fica guardada.
   const [listOpen, setListOpen] = usePersistentState("av.services.list", true);
   useActionHandler("services.toggleList", () => setListOpen((open) => !open));
+  // Criar é o formulário daqui; editar e apagar são ações do serviço (`ServiceActionHost`).
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [deleting, setDeleting] = useState<Service | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const list = services.data ?? [];
@@ -185,7 +166,6 @@ export function ServicesPanel() {
   const contextProject = known(selected?.project_id) ?? known(routeProject);
   const [suggestFor, setSuggestFor] = useState<string | null>(null);
   const suggestProject = known(suggestFor) ?? known(routeProject) ?? projects[0]?.id ?? null;
-  const openEdit = (service: Service) => setDialog((d) => ({ key: (d?.key ?? 0) + 1, service, projectId: null }));
 
   return (
     <section aria-label={t("services.title")} className="bg-bg flex h-full min-h-0 flex-col">
@@ -196,7 +176,8 @@ export function ServicesPanel() {
           <Button
             aria-label={t("services.new")}
             title={t("services.new")}
-            {...newAction.button(() => openNew(contextProject), { disabled: projects.length === 0 })}
+            onClick={() => openNew(contextProject)}
+            disabled={projects.length === 0}
             className={ghost}
           >
             <PlusIcon aria-hidden className="size-4" />
@@ -228,7 +209,7 @@ export function ServicesPanel() {
           <ServerIcon aria-hidden className="size-6" />
           <p>{t("services.empty")}</p>
           {projects.length === 0 && <p className="text-xs">{t("services.emptyNoProjects")}</p>}
-          <Button {...createFirstAction.button(() => openNew(suggestProject), { disabled: projects.length === 0 })} className="bg-primary text-primary-fg border-primary">
+          <Button onClick={() => openNew(suggestProject)} disabled={projects.length === 0} className="bg-primary text-primary-fg border-primary">
             <PlusIcon aria-hidden /> {t("services.createFirst")}
           </Button>
           {suggestProject && (
@@ -283,7 +264,7 @@ export function ServicesPanel() {
                     <Button
                       aria-label={t("services.newInProject", { name: group.project.name })}
                       title={t("services.newInProject", { name: group.project.name })}
-                      {...newInProjectAction.button(() => openNew(group.projectId))}
+                      onClick={() => openNew(group.projectId)}
                       className={cx(ghost, "p-0.5")}
                     >
                       <PlusIcon aria-hidden className="size-3.5" />
@@ -298,11 +279,6 @@ export function ServicesPanel() {
                       usage={showUsage ? usage?.services[service.id] : undefined}
                       selected={service.id === selected?.id}
                       onSelect={() => setSelectedId(service.id)}
-                      onEdit={() => openEdit(service)}
-                      onDelete={() => {
-                        remove.reset();
-                        setDeleting(service);
-                      }}
                     />
                   ))}
                 </ul>
@@ -331,32 +307,6 @@ export function ServicesPanel() {
           onSaved={(saved) => setSelectedId(saved.id)}
         />
       )}
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogBackdrop />
-        <AlertDialogContent className="modal-confirm">
-          <AlertDialogTitle className="text-lg font-semibold">
-            {t("services.deleteTitle", { name: deleting?.name ?? "" })}
-          </AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-fg flex flex-col gap-2 text-sm">
-            <span>{t("services.deleteDescription")}</span>
-            {deleting && hasProcess(deleting.status) && (
-              <span className="text-failed">{t("services.deleteRunning")}</span>
-            )}
-          </AlertDialogDescription>
-          {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
-          <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("services.cancel")}</AlertDialogClose>
-            <Button
-              className="text-failed"
-              {...deleteAction.button(() =>
-                deleting &&
-                remove.mutate(deleting, { onSuccess: () => setDeleting(null) }), { disabled: remove.isPending })}
-            >
-              <TrashIcon aria-hidden /> {t("services.delete")}
-            </Button>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </section>
   );
 }
@@ -398,22 +348,19 @@ function ServiceRow({
   usage,
   selected,
   onSelect,
-  onEdit,
-  onDelete,
 }: {
   service: Service;
   usage: ServiceUsage | undefined;
   selected: boolean;
   onSelect: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
 }) {
   const { t } = useTranslation();
   const live = hasProcess(service.status);
   // Só os serviços com processo pedem relógio (o tempo no ar).
   const now = useNow(live ? 1000 : 60_000);
   const controls = serviceControls(service.status);
-  const target = { kind: "service", id: service.id, prepare: !!service.prepare } as const;
+  // Com o serviço no alvo, o menu também oferece editar e apagar (`lib/actions/services.ts`).
+  const target = { kind: "service", id: service.id, prepare: !!service.prepare, service } as const;
   const [status, ...meta] = statusText(t, service, now, usage);
   const name = service.name;
   return (
@@ -467,12 +414,6 @@ function ServiceRow({
           <MenuItem onSelect={() => void copyText(portUrl(service.port!))}>{t("contextMenu.copyUrl")}</MenuItem>
         </>}
         <MenuItems target={target} />
-        <MenuItem {...editAction.item(onEdit)}>
-          <PencilIcon aria-hidden /> {t("services.edit")}
-        </MenuItem>
-        <MenuItem {...deleteAction.item(onDelete)}>
-          <TrashIcon aria-hidden /> {t("services.delete")}
-        </MenuItem>
       </MenuContent>
     </Menu>
   );
