@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -17,8 +17,8 @@ import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
-  ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, FIGURE_FONTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
-  fontName, isOneOf, type UserSettings,
+  ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
+  fontName, hexColor, isOneOf, surfaceTone, type MainSurface as MainSurfaceOption, type UserSettings,
 } from "@/lib/user-settings";
 
 export type CustomProps = {
@@ -171,6 +171,116 @@ function AccentPlaces({ settings, update, label, description }: CustomProps) {
         ))}
       </div>
     </FieldSet>
+  );
+}
+
+/** Miniatura do entorno (tema global) com o centro na superfície escolhida (`styles/main-surface.css`). */
+function MainSurfacePreview({ surface, customColor }: { surface: MainSurfaceOption; customColor: string }) {
+  const custom = surface === "custom";
+  const color = hexColor(customColor) || DEFAULT_MAIN_SURFACE_COLOR;
+  return (
+    <span aria-hidden="true" className="border-line bg-bg flex h-11 overflow-hidden rounded-sm border">
+      <span className="border-line w-3.5 shrink-0 border-r" />
+      <span className="flex flex-1 flex-col">
+        <span className="border-line h-2 shrink-0 border-b" />
+        <span
+          data-av-main-preview={surface === "theme" ? undefined : surface}
+          data-av-main-tone={custom ? surfaceTone(color) : undefined}
+          style={custom ? ({ "--av-main-bg": color } as CSSProperties) : undefined}
+          className="bg-bg flex flex-1 items-center p-1"
+        >
+          <span className="border-line flex h-full w-full flex-col justify-center gap-0.5 rounded-xs border bg-[var(--av-surface,var(--ui-background))] px-1">
+            <span className="bg-fg h-0.5 w-3/4 rounded-pill" />
+            <span className="bg-muted-fg h-0.5 w-1/2 rounded-pill" />
+          </span>
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** Cor da área central (`[data-workbench-main]`): opções prontas ou seletor livre em hex. */
+function MainSurface({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(settings.mainSurfaceColor);
+  useEffect(() => {
+    setDraft(settings.mainSurfaceColor);
+  }, [settings.mainSurfaceColor]);
+  const validDraft = hexColor(draft);
+  const invalid = draft.trim() !== "" && !validDraft;
+  const pickerColor = hexColor(settings.mainSurfaceColor) || DEFAULT_MAIN_SURFACE_COLOR;
+
+  const commitHex = () => {
+    if (validDraft) update({ mainSurface: "custom", mainSurfaceColor: validDraft });
+  };
+
+  return (
+    <div className="flex flex-col">
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        {description && <FieldDescription>{description}</FieldDescription>}
+        <RadioGroup
+          value={settings.mainSurface}
+          onValueChange={(v) => isOneOf(MAIN_SURFACES, v) && update({ mainSurface: v })}
+          className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+        >
+          {MAIN_SURFACES.map((surface) => (
+            <label
+              key={surface}
+              className="border-line flex flex-col gap-1.5 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+            >
+              <MainSurfacePreview surface={surface} customColor={pickerColor} />
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Radio value={surface}>
+                  <RadioIndicator />
+                </Radio>
+                <span className="truncate">{t(`settings.mainSurface.${surface}`)}</span>
+              </span>
+            </label>
+          ))}
+        </RadioGroup>
+      </Field>
+      {settings.mainSurface === "custom" && (
+        <div className="mt-2 flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label={t("settings.mainSurface.picker")}
+              value={pickerColor}
+              onChange={(event) => {
+                const next = hexColor(event.target.value);
+                if (next) {
+                  setDraft(next);
+                  update({ mainSurface: "custom", mainSurfaceColor: next });
+                }
+              }}
+              className="border-line h-9 w-11 shrink-0 cursor-pointer rounded-md border bg-transparent p-0.5"
+            />
+            <Input
+              aria-label={t("settings.mainSurface.hex")}
+              placeholder={DEFAULT_MAIN_SURFACE_COLOR}
+              value={draft}
+              maxLength={7}
+              aria-invalid={invalid || undefined}
+              className="max-w-36 font-mono"
+              onChange={(event) => {
+                const next = event.target.value;
+                setDraft(next);
+                const normalized = hexColor(next);
+                if (normalized && next.trim().replace(/^#/, "").length === 6) {
+                  update({ mainSurface: "custom", mainSurfaceColor: normalized });
+                }
+              }}
+              onBlur={commitHex}
+              onKeyDown={(event) => event.key === "Enter" && commitHex()}
+            />
+          </div>
+          <p className={cx("text-xs", invalid ? "text-failed" : "text-muted-fg")}>
+            {t(invalid ? "settings.mainSurface.invalid" : "settings.mainSurface.hint")}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -547,6 +657,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   preset: Preset,
   accent: Accent,
   accentPlaces: AccentPlaces,
+  mainSurface: MainSurface,
   titleFont: TitleFont,
   figureFont: FigureFont,
   uiFont: UiFont,

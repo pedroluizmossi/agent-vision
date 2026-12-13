@@ -16,6 +16,7 @@
       "data-av-code-font": "codeFont",
       "data-av-accent": "accent",
       "data-av-accent-places": "accentPlaces",
+      "data-av-main-surface": "mainSurface",
       "data-av-shape": "shape",
       "data-av-font-size": "fontSize",
       "data-av-density": "density",
@@ -41,6 +42,25 @@
       if (typeof font === "string") font = font.trim().replace(/\s+/g, " ");
       if (typeof font === "string" && font && font.length <= 60 && /^[\p{L}\p{N} ._-]+$/u.test(font)) {
         document.documentElement.style.setProperty(prop, '"' + font + '"');
+      }
+    }
+    // Cor personalizada da área central (`mainSurface === "custom"`), pela mesma regra de `hexColor`/`surfaceTone`.
+    if (saved.mainSurface === "custom" && typeof saved.mainSurfaceColor === "string") {
+      var raw = saved.mainSurfaceColor.trim().replace(/^#/, "");
+      var hex = /^[0-9a-f]{6}$/i.test(raw)
+        ? "#" + raw.toLowerCase()
+        : /^[0-9a-f]{3}$/i.test(raw)
+          ? "#" + raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2]
+          : "";
+      if (hex) {
+        hex = hex.toLowerCase();
+        var ch = function (o) {
+          var s = parseInt(hex.slice(o, o + 2), 16) / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        var lum = 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5);
+        document.documentElement.setAttribute("data-av-main-tone", lum > 0.32 ? "light" : "dark");
+        document.documentElement.style.setProperty("--av-main-bg", hex);
       }
     }
   } catch {

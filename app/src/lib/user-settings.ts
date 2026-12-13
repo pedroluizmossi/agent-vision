@@ -1,6 +1,8 @@
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
+import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
+export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
@@ -155,6 +157,10 @@ export type UserSettings = {
   codeFontName: string;
   accent: Accent;
   accentPlaces: readonly AccentPlace[];
+  /** Cor da área central (`[data-workbench-main]`), independente do tema global. */
+  mainSurface: MainSurface;
+  /** Cor hex (`#rrggbb`) da área central quando `mainSurface` é `"custom"`. */
+  mainSurfaceColor: string;
   shape: Shape;
   fontSize: FontSize;
   density: Density;
@@ -326,6 +332,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   codeFontName: "",
   accent: "preset",
   accentPlaces: [],
+  mainSurface: "theme",
+  mainSurfaceColor: DEFAULT_MAIN_SURFACE_COLOR,
   shape: "theme",
   fontSize: "md",
   density: "comfortable",
@@ -473,6 +481,8 @@ export function loadUserSettings(): UserSettings {
     accentPlaces: Array.isArray(values.accentPlaces)
       ? ACCENT_PLACES.filter((place) => (values.accentPlaces as unknown[]).includes(place))
       : d.accentPlaces,
+    mainSurface: oneOf(MAIN_SURFACES, values.mainSurface, d.mainSurface),
+    mainSurfaceColor: hexColor(values.mainSurfaceColor) || d.mainSurfaceColor,
     shape: oneOf(SHAPES, values.shape, d.shape),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
     density: oneOf(DENSITIES, values.density, d.density),
@@ -616,6 +626,7 @@ export const APPEARANCE = {
   "data-av-code-font": "codeFont",
   "data-av-accent": "accent",
   "data-av-accent-places": "accentPlaces",
+  "data-av-main-surface": "mainSurface",
   "data-av-shape": "shape",
   "data-av-font-size": "fontSize",
   "data-av-density": "density",
@@ -643,8 +654,18 @@ export function applyAppearance(root: HTMLElement, settings: UserSettings) {
     if (font) root.style.setProperty(name, `"${font}"`);
     else root.style.removeProperty(name);
   }
+  const mainBg = settings.mainSurface === "custom" ? hexColor(settings.mainSurfaceColor) : "";
+  if (mainBg) {
+    root.setAttribute("data-av-main-tone", surfaceTone(mainBg));
+    root.style.setProperty("--av-main-bg", mainBg);
+  } else {
+    root.removeAttribute("data-av-main-tone");
+    root.style.removeProperty("--av-main-bg");
+  }
   return () => {
     Object.keys(APPEARANCE).forEach((name) => root.removeAttribute(name));
     Object.keys(INSTALLED_FONTS).forEach((name) => root.style.removeProperty(name));
+    root.removeAttribute("data-av-main-tone");
+    root.style.removeProperty("--av-main-bg");
   };
 }

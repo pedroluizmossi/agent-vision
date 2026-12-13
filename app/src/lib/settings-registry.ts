@@ -161,6 +161,10 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "accentPlaces", kind: "custom", keys: ["accentPlaces"], layout: "stacked",
     section: "appearance", block: "theme", label: "settings.accentPlaces", description: "settings.accentPlacesDescription",
   },
+  {
+    id: "mainSurface", kind: "custom", keys: ["mainSurface", "mainSurfaceColor"], layout: "stacked",
+    section: "appearance", block: "theme", label: "settings.mainSurface", description: "settings.mainSurfaceDescription",
+  },
   choice("shape", SHAPES, (v, t) => t(`settings.shape.${v}`), {
     section: "appearance", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),

@@ -1,0 +1,112 @@
+/* Cor independente da área central (`[data-workbench-main]`), sem mudar o cabeçalho nem as laterais.
+   Cada opção pronta redefine só os tokens de superfície e leitura dentro do centro (e na miniatura
+   `[data-av-main-preview]` nas Configurações); "custom" deriva a paleta da cor escolhida (`--av-main-bg`)
+   e fixa `color-scheme` pelo tom (`data-av-main-tone`) para que status, marcas e sombras acompanhem. */
+
+:root[data-av-main-surface]:not([data-av-main-surface="theme"]) [data-workbench-main] {
+  background-color: var(--ui-background);
+  color: var(--ui-foreground);
+}
+
+/* Mais escuro no escuro (quase preto OLED) e papel branco limpo no claro. */
+:root[data-av-main-surface="deep"] [data-workbench-main],
+[data-av-main-preview="deep"] {
+  --ui-background: light-dark(oklch(0.992 0.002 265), oklch(0.115 0.004 265));
+  --ui-foreground: light-dark(oklch(0.16 0.008 265), oklch(0.96 0.003 265));
+  --ui-muted: light-dark(oklch(0.955 0.003 265), oklch(0.2 0.005 265));
+  --ui-muted-foreground: light-dark(oklch(0.46 0.012 265), oklch(0.74 0.008 265));
+  --ui-border: light-dark(oklch(0.89 0.005 265), oklch(0.265 0.006 265));
+  --ui-input: light-dark(oklch(0.58 0.01 265), oklch(0.52 0.01 265));
+  --av-surface: light-dark(oklch(0.972 0.003 265), oklch(0.165 0.005 265));
+}
+
+:root[data-av-main-surface="slate"] [data-workbench-main],
+[data-av-main-preview="slate"] {
+  --ui-background: light-dark(oklch(0.955 0.008 255), oklch(0.185 0.014 255));
+  --ui-foreground: light-dark(oklch(0.19 0.015 255), oklch(0.96 0.005 255));
+  --ui-muted: light-dark(oklch(0.918 0.01 255), oklch(0.27 0.016 255));
+  --ui-muted-foreground: light-dark(oklch(0.44 0.018 255), oklch(0.77 0.012 255));
+  --ui-border: light-dark(oklch(0.84 0.012 255), oklch(0.36 0.018 255));
+  --ui-input: light-dark(oklch(0.57 0.016 255), oklch(0.56 0.016 255));
+  --av-surface: light-dark(oklch(0.992 0.003 255), oklch(0.235 0.015 255));
+}
+
+:root[data-av-main-surface="navy"] [data-workbench-main],
+[data-av-main-preview="navy"] {
+  --ui-background: light-dark(oklch(0.952 0.016 250), oklch(0.175 0.032 252));
+  --ui-foreground: light-dark(oklch(0.19 0.025 252), oklch(0.96 0.008 250));
+  --ui-muted: light-dark(oklch(0.912 0.02 250), oklch(0.26 0.036 252));
+  --ui-muted-foreground: light-dark(oklch(0.43 0.028 252), oklch(0.77 0.02 250));
+  --ui-border: light-dark(oklch(0.835 0.022 250), oklch(0.35 0.036 252));
+  --ui-input: light-dark(oklch(0.56 0.024 252), oklch(0.57 0.024 252));
+  --av-surface: light-dark(oklch(0.99 0.006 250), oklch(0.222 0.034 252));
+}
+
+:root[data-av-main-surface="forest"] [data-workbench-main],
+[data-av-main-preview="forest"] {
+  --ui-background: light-dark(oklch(0.955 0.014 158), oklch(0.18 0.024 160));
+  --ui-foreground: light-dark(oklch(0.2 0.022 160), oklch(0.955 0.008 155));
+  --ui-muted: light-dark(oklch(0.916 0.018 158), oklch(0.265 0.028 160));
+  --ui-muted-foreground: light-dark(oklch(0.43 0.026 160), oklch(0.77 0.018 158));
+  --ui-border: light-dark(oklch(0.84 0.02 158), oklch(0.355 0.028 160));
+  --ui-input: light-dark(oklch(0.56 0.022 160), oklch(0.57 0.022 160));
+  --av-surface: light-dark(oklch(0.99 0.005 158), oklch(0.228 0.026 160));
+}
+
+:root[data-av-main-surface="warm"] [data-workbench-main],
+[data-av-main-preview="warm"] {
+  --ui-background: light-dark(oklch(0.955 0.016 78), oklch(0.19 0.018 58));
+  --ui-foreground: light-dark(oklch(0.21 0.02 58), oklch(0.955 0.008 78));
+  --ui-muted: light-dark(oklch(0.916 0.02 78), oklch(0.275 0.022 58));
+  --ui-muted-foreground: light-dark(oklch(0.44 0.024 60), oklch(0.78 0.016 74));
+  --ui-border: light-dark(oklch(0.84 0.022 76), oklch(0.365 0.022 60));
+  --ui-input: light-dark(oklch(0.56 0.022 65), oklch(0.58 0.018 68));
+  --av-surface: light-dark(oklch(0.99 0.006 80), oklch(0.238 0.02 58));
+}
+
+:root[data-av-main-surface="plum"] [data-workbench-main],
+[data-av-main-preview="plum"] {
+  --ui-background: light-dark(oklch(0.955 0.015 300), oklch(0.185 0.03 298));
+  --ui-foreground: light-dark(oklch(0.21 0.025 298), oklch(0.96 0.008 300));
+  --ui-muted: light-dark(oklch(0.916 0.02 300), oklch(0.27 0.034 298));
+  --ui-muted-foreground: light-dark(oklch(0.44 0.028 298), oklch(0.775 0.02 300));
+  --ui-border: light-dark(oklch(0.84 0.022 300), oklch(0.36 0.034 298));
+  --ui-input: light-dark(oklch(0.56 0.024 298), oklch(0.58 0.024 298));
+  --av-surface: light-dark(oklch(0.99 0.006 300), oklch(0.232 0.032 298));
+}
+
+:root[data-av-main-surface="rose"] [data-workbench-main],
+[data-av-main-preview="rose"] {
+  --ui-background: light-dark(oklch(0.956 0.015 12), oklch(0.185 0.028 12));
+  --ui-foreground: light-dark(oklch(0.21 0.024 12), oklch(0.96 0.008 12));
+  --ui-muted: light-dark(oklch(0.918 0.02 12), oklch(0.27 0.032 12));
+  --ui-muted-foreground: light-dark(oklch(0.44 0.026 12), oklch(0.775 0.018 12));
+  --ui-border: light-dark(oklch(0.842 0.022 12), oklch(0.36 0.032 12));
+  --ui-input: light-dark(oklch(0.56 0.024 12), oklch(0.58 0.022 12));
+  --av-surface: light-dark(oklch(0.99 0.006 12), oklch(0.232 0.03 12));
+}
+
+/* Cor personalizada: deriva cartões, áreas secundárias, bordas e texto mantendo o contraste. */
+:root[data-av-main-surface="custom"][data-av-main-tone="dark"] [data-workbench-main],
+[data-av-main-preview="custom"][data-av-main-tone="dark"] {
+  color-scheme: dark;
+  --ui-background: var(--av-main-bg);
+  --ui-foreground: oklch(0.96 0.004 265);
+  --ui-muted-foreground: oklch(0.77 0.008 265);
+  --av-surface: oklch(from var(--av-main-bg) clamp(0.16, calc(l + 0.055), 0.72) calc(c * 0.9) h);
+  --ui-muted: oklch(from var(--av-main-bg) clamp(0.21, calc(l + 0.095), 0.76) calc(c * 0.85) h);
+  --ui-border: oklch(from var(--av-main-bg) clamp(0.28, calc(l + 0.16), 0.82) calc(c * 0.7) h);
+  --ui-input: oklch(from var(--av-main-bg) clamp(0.48, calc(l + 0.3), 0.78) calc(c * 0.6) h);
+}
+
+:root[data-av-main-surface="custom"][data-av-main-tone="light"] [data-workbench-main],
+[data-av-main-preview="custom"][data-av-main-tone="light"] {
+  color-scheme: light;
+  --ui-background: var(--av-main-bg);
+  --ui-foreground: oklch(0.17 0.01 265);
+  --ui-muted-foreground: oklch(0.42 0.012 265);
+  --av-surface: oklch(from var(--av-main-bg) clamp(0.88, calc(l + 0.04), 1) calc(c * 0.5) h);
+  --ui-muted: oklch(from var(--av-main-bg) clamp(0.8, calc(l - 0.045), 0.95) calc(c * 0.85) h);
+  --ui-border: oklch(from var(--av-main-bg) clamp(0.7, calc(l - 0.13), 0.88) calc(c * 0.7) h);
+  --ui-input: oklch(from var(--av-main-bg) clamp(0.46, calc(l - 0.3), 0.62) calc(c * 0.6) h);
+}

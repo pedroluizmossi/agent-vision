@@ -13,13 +13,17 @@ afterEach(() => {
   localStorage.clear();
   for (const name of Object.keys(APPEARANCE)) root.removeAttribute(name);
   for (const name of Object.keys(INSTALLED_FONTS)) root.style.removeProperty(name);
+  root.removeAttribute("data-av-main-tone");
+  root.style.removeProperty("--av-main-bg");
 });
 const installed = () => Object.fromEntries(Object.keys(INSTALLED_FONTS).map((name) => [name, root.style.getPropertyValue(name)]));
 
 test("o script de abertura põe os mesmos atributos que o app", () => {
   const settings = {
     ...DEFAULT_SETTINGS,
-    theme: "dark", preset: PRESETS[3], titleFont: "overpass", figureFont: "dseg", accent: ACCENTS[4], accentPlaces: ["chrome", "blocks"], shape: "relief", fontSize: "lg", density: "compact",
+    theme: "dark", preset: PRESETS[3], titleFont: "overpass", figureFont: "dseg", accent: ACCENTS[4], accentPlaces: ["chrome", "blocks"],
+    mainSurface: "custom", mainSurfaceColor: "#1b263b",
+    shape: "relief", fontSize: "lg", density: "compact",
     radius: "md", reduceMotion: "always", codeFontSize: "15", textAnimation: "blur",
     uiFont: "custom", uiFontName: "Anthropic Sans", textFont: "source-serif", textFontName: "", codeFont: "custom", codeFontName: "JetBrainsMono Nerd Font",
   } as const;
@@ -29,14 +33,19 @@ test("o script de abertura põe os mesmos atributos que o app", () => {
   expect(fonts).toEqual({ "--av-installed-ui": '"Anthropic Sans"', "--av-installed-text": "", "--av-installed-code": '"JetBrainsMono Nerd Font"' });
   // Lista vira palavras separadas por espaço, para o CSS achar cada uma com `~=`.
   expect(applied["data-av-accent-places"]).toBe("chrome blocks");
+  expect(applied["data-av-main-surface"]).toBe("custom");
+  expect(applied["data-av-main-tone"]).toBe("dark");
+  expect(root.style.getPropertyValue("--av-main-bg")).toBe("#1b263b");
   undo();
   expect(attributes()).toEqual({});
   expect(Object.values(installed()).every((v) => v === "")).toBe(true);
+  expect(root.style.getPropertyValue("--av-main-bg")).toBe("");
 
   saveUserSettings(settings);
   boot();
   expect(attributes()).toEqual(applied);
   expect(installed()).toEqual(fonts);
+  expect(root.style.getPropertyValue("--av-main-bg")).toBe("#1b263b");
 });
 
 test("o nome da fonte instalada só passa com letras, números, espaço, ponto, hífen e sublinhado", () => {
