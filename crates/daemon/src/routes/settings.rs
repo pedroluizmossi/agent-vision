@@ -15,6 +15,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/config/import", post(import_config))
         .route("/api/prompts/favorites", get(favorite_prompts).put(set_favorite_prompts))
         .route("/api/label-rules", get(label_rules).put(set_label_rules))
+        .route("/api/blocked-models", get(blocked_models).put(set_blocked_models))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -44,6 +45,15 @@ async fn import_config(State(s): State<AppState>, Json(bundle): Json<av_core::bu
 /// Últimos limites de uso dos planos por assinatura, por agent.
 async fn usage_limits(State(s): State<AppState>) -> Json<Vec<av_core::AgentLimits>> {
     Json(s.manager.usage_limits())
+}
+
+/// Modelos bloqueados: configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
+async fn blocked_models(State(s): State<AppState>) -> Response {
+    respond(s.manager.blocked_models())
+}
+
+async fn set_blocked_models(State(s): State<AppState>, Json(blocked): Json<av_core::BlockedModels>) -> Response {
+    respond(s.manager.set_blocked_models(blocked))
 }
 
 async fn label_rules(State(s): State<AppState>) -> Response {

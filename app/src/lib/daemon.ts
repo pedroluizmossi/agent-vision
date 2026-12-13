@@ -125,6 +125,8 @@ export {
   useSetClaudeCacheTtl,
   useTerminalDelegation,
   useSetTerminalDelegation,
+  useBlockedModels,
+  useSetBlockedModels,
   useLabelRules,
   useSetLabelRules,
 } from "./daemon/settings";

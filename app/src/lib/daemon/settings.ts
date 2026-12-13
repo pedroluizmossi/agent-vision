@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Autonomy } from "@/api";
-import type { ClaudeAccountsSetting, LabelRule } from "@/api";
+import type { BlockedModels, ClaudeAccountsSetting, LabelRule } from "@/api";
 import type { CacheTtl } from "@/api";
 
 /** Contas do Claude Code em uso (pastas de configuração), guardadas no daemon. */
@@ -55,6 +55,23 @@ export function useSetTerminalDelegation() {
 }
 
 /** Regras de etiqueta automática, guardadas no daemon. */
+/** Os modelos bloqueados (`GET /api/blocked-models`). */
+export function useBlockedModels(enabled = true) {
+  return useQuery({ queryKey: ["blocked-models"], queryFn: () => api.blockedModels(), enabled });
+}
+
+/** Troca a lista de bloqueados; os catálogos são relidos, porque a marca `blocked` vem neles. */
+export function useSetBlockedModels() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (blocked: BlockedModels) => api.setBlockedModels(blocked),
+    onSuccess: (blocked) => {
+      qc.setQueryData(["blocked-models"], blocked);
+      void qc.invalidateQueries({ queryKey: ["models"] });
+    },
+  });
+}
+
 export function useLabelRules() {
   return useQuery({ queryKey: ["label-rules"], queryFn: () => api.labelRules() });
 }

@@ -686,6 +686,39 @@ async fn rejects_invalid_specs() {
 }
 
 #[tokio::test]
+async fn modelo_bloqueado_e_recusado_no_envio_e_na_troca() {
+    let mgr = manager(fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"oi","session_id":"s1"}'"#));
+    let blocked = av_core::BlockedModels {
+        models: [(AgentKind::ClaudeCode, vec![" claude-haiku-5-5 ".into(), "claude-haiku-5-5".into()])].into(),
+    };
+    let saved = mgr.set_blocked_models(blocked).unwrap();
+    assert_eq!(saved.models[&AgentKind::ClaudeCode], ["claude-haiku-5-5"]);
+
+    let mut pedido = spec();
+    pedido.model = Some("claude-haiku-5-5".into());
+    let err = mgr.submit(pedido).unwrap_err();
+    assert_eq!(err.code(), "model_blocked", "{err}");
+
+    // Outro modelo e o padrão da CLI passam; trocar a tarefa para o bloqueado é recusado.
+    let mut outro = spec();
+    outro.model = Some("claude-opus-5-5".into());
+    let task = mgr.submit(outro).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let options = av_core::MessageOptions { model: Some("claude-haiku-5-5".into()), ..Default::default() };
+    let err = mgr.send_message_with(task.id, "de novo".into(), options).unwrap_err();
+    assert_eq!(err.code(), "model_blocked", "{err}");
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    // Lista vazia desbloqueia.
+    mgr.set_blocked_models(av_core::BlockedModels::default()).unwrap();
+    let mut liberado = spec();
+    liberado.model = Some("claude-haiku-5-5".into());
+    assert!(mgr.submit(liberado).is_ok());
+}
+
+#[tokio::test]
 async fn bus_carries_updates() {
     let mgr = manager(fake_claude("true"));
     let mut rx = mgr.subscribe();

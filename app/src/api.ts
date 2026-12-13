@@ -90,6 +90,7 @@ import type {
   IntegrationProvider,
   IntegrationSettings,
   LabelCount,
+  BlockedModels,
   LabelRule,
   LimitStatus,
   LinkKind,
@@ -353,6 +354,7 @@ export type {
   IntegrationProvider,
   IntegrationSettings,
   LabelCount,
+  BlockedModels,
   LabelRule,
   LimitStatus,
   LinkKind,
@@ -1269,6 +1271,7 @@ const ERROR_CODES = new Set([
   "docbot_not_found",
   "schedule_not_found",
   "link_in_use",
+  "model_blocked",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
@@ -1966,6 +1969,10 @@ export const api = {
   /** Muda o teto ou desliga (`null`) a delegação pelos terminais no projeto. */
   setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
     request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
+  /** Modelos que nenhuma tarefa nova pode pedir, por CLI (o daemon recusa no envio). */
+  blockedModels: () => request<BlockedModels>("/blocked-models"),
+  setBlockedModels: (blocked: BlockedModels) =>
+    request<BlockedModels>("/blocked-models", { method: "PUT", body: JSON.stringify(blocked) }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

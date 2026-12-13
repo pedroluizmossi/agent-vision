@@ -410,6 +410,10 @@ impl Manager {
         }
         if let Some(model) = options.model {
             let model = model.trim();
+            // Trocar para um modelo bloqueado é uma escolha nova: recusa como no envio.
+            if task.spec.model.as_deref() != Some(model) {
+                self.check_model(task.spec.agent, Some(model))?;
+            }
             task.spec.model = (!model.is_empty()).then(|| model.to_owned());
         }
         if let Some(effort) = options.effort {

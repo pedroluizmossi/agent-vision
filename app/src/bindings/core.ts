@@ -282,6 +282,12 @@ reset_at?: string | null, };
 export type BenchmarkTier = "free" | "pro";
 
 /**
+ * Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na
+ * tabela `settings` e conferido no envio (`Manager::prepare_spec`), qualquer que seja a origem do pedido.
+ */
+export type BlockedModels = { models: Partial<Record<AgentKind, string[]>>, };
+
+/**
  * Um bot: um agent com identidade (nome, descrição, avatar), missão, alcance (os vínculos) e gatilhos. O
  * pedido direto e os agendamentos estão sempre disponíveis; os gatilhos de PR decidem o que ele faz sozinho.
  */
@@ -1472,7 +1478,12 @@ default_effort: string | null,
 /**
  * Preço por milhão de tokens, quando a CLI informa (Oh My Pi).
  */
-price?: ModelPrice | null, };
+price?: ModelPrice | null, 
+/**
+ * O usuário bloqueou o modelo ([`BlockedModels`]): tarefa nova não pode pedi-lo. Continua no catálogo
+ * para o custo e o histórico.
+ */
+blocked?: boolean, };
 
 /**
  * Preço de um modelo em dólares por milhão de tokens.

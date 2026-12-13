@@ -22,6 +22,7 @@ import { cheaperAlternative, matchModelBenchmark, useBenchmarks } from "@/lib/be
 import { day, money, percent, perMillion, score } from "@/lib/format";
 import { useModels } from "@/lib/daemon";
 import { groupByProvider } from "@/lib/model-groups";
+import { visibleModels } from "@/lib/model-visibility";
 import { modelBrand, providerBrand } from "@/lib/brands";
 import { useUserSettings } from "@/lib/settings-context";
 import { BrandDot } from "./StatusBadge";
@@ -55,8 +56,10 @@ export function ModelFields({
   const defaultModel = models.data?.find((m) => m.default);
   const chosenModel = models.data?.find((m) => m.id === model);
   const chosenBenchmark = model ? matchModelBenchmark(benchmarkList, model, chosenModel?.name) : undefined;
-  const modelGroups = groupByProvider(models.data ?? []);
-  const matched = (models.data ?? []).map((m) => ({ item: m, benchmark: matchModelBenchmark(benchmarkList, m.id, m.name) }));
+  // A lista não mostra os bloqueados; as buscas pelo id (nome, esforços) seguem no catálogo inteiro.
+  const listed = visibleModels(models.data ?? [], model);
+  const modelGroups = groupByProvider(listed);
+  const matched = listed.map((m) => ({ item: m, benchmark: matchModelBenchmark(benchmarkList, m.id, m.name) }));
   const anyMatched = matched.some((m) => m.benchmark);
   // Outro modelo desta CLI com índice parecido e bem mais barato de rodar.
   const alternative = cheaperAlternative(chosenBenchmark, matched.filter((m) => m.item.id !== model));

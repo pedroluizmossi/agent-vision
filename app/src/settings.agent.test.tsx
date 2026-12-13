@@ -34,6 +34,7 @@ function setupDaemon() {
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
+  vi.spyOn(api, "blockedModels").mockResolvedValue({ models: {} });
   vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -1201,4 +1202,24 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
     cliIdentity: "invalid", cliFaces: { codex: { kind: "art", id: "cat" }, omp: { kind: "icon", icon: "bot" }, gemini: { kind: "art", id: "owl" }, claude_code: "fox" },
   }));
   expect(loadUserSettings()).toMatchObject({ agentFaces: true, cliIdentity: "beside", cliFaces: { codex: { kind: "art", id: "cat" } } });
+});
+
+test("bloquear um modelo grava no daemon e desbloquear todos limpa a CLI", async () => {
+  setupDaemon();
+  vi.spyOn(api, "models").mockResolvedValue([
+    { id: "claude-opus-5-5", name: "Opus 5.5", description: null, provider: null, default: true, efforts: [], default_effort: null },
+    { id: "claude-haiku-5-5", name: "Haiku 5.5", description: null, provider: null, default: false, efforts: [], default_effort: null },
+  ]);
+  const save = vi.spyOn(api, "setBlockedModels").mockImplementation(async (blocked) => blocked);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  const panel = await screen.findByRole("region", { name: "Modelos bloqueados" });
+  fireEvent.click(within(panel).getByRole("button", { name: /Claude Code/ }));
+  fireEvent.click(await within(panel).findByRole("checkbox", { name: "Haiku 5.5" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ models: { claude_code: ["claude-haiku-5-5"] } }));
+  expect(await within(panel).findByText("1 bloqueado")).toBeTruthy();
+  fireEvent.click(within(panel).getByRole("button", { name: "Desbloquear todos" }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
 });

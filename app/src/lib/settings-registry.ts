@@ -297,6 +297,7 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
     section: "tasks", block: "delegate", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
+  { id: "blockedModels", kind: "panel", section: "tasks", block: "delegate", label: "blockedModels.title", description: "blockedModels.description" },
   {
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
     section: "tasks", block: "delegate", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",

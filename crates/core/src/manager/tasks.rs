@@ -499,6 +499,8 @@ impl Manager {
         if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
             return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
         }
+        // Vale para toda origem: app, `av`, MCP `delegate`, bots e agendamentos.
+        self.check_model(spec.agent, spec.model.as_deref())?;
         let cwd = expand_home(&spec.cwd);
         if !cwd.is_dir() {
             return Err(ManagerError::Invalid(format!(

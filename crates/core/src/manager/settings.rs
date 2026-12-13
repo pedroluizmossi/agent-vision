@@ -10,6 +10,11 @@ const INTEGRATIONS_KEY: &str = "integrations";
 /// Chave da tabela `settings` com os prompts favoritos.
 const FAVORITES_KEY: &str = "favorite_prompts";
 const LABEL_RULES_KEY: &str = "label_rules";
+/// Modelos bloqueados por CLI ([`crate::model::BlockedModels`]).
+const BLOCKED_MODELS_KEY: &str = "blocked_models";
+/// Ids bloqueados por CLI e tamanho de cada id.
+const MAX_BLOCKED_MODELS: usize = 200;
+const MAX_MODEL_ID: usize = 200;
 const MAX_LABEL_RULES: usize = 50;
 
 impl Manager {
@@ -19,6 +24,48 @@ impl Manager {
             Some(data) => serde_json::from_str(&data).unwrap_or_default(),
             None => T::default(),
         })
+    }
+
+    /// Os modelos que tarefa nova não pode pedir, por CLI.
+    pub fn blocked_models(&self) -> Result<crate::model::BlockedModels> {
+        self.load_setting(BLOCKED_MODELS_KEY)
+    }
+
+    /// Troca a lista de modelos bloqueados: ids sem espaços nas pontas nem repetidos, CLI sem nenhum sai.
+    pub fn set_blocked_models(&self, blocked: crate::model::BlockedModels) -> Result<crate::model::BlockedModels> {
+        let mut clean = crate::model::BlockedModels::default();
+        for (agent, ids) in blocked.models {
+            let mut list: Vec<String> = Vec::new();
+            for id in ids {
+                let id = id.trim().to_owned();
+                if id.is_empty() || id.chars().count() > MAX_MODEL_ID || id.chars().any(char::is_control) {
+                    return Err(ManagerError::Invalid(format!("id de modelo inválido para {}", agent.label())));
+                }
+                if !list.contains(&id) {
+                    list.push(id);
+                }
+            }
+            if list.len() > MAX_BLOCKED_MODELS {
+                return Err(ManagerError::Invalid(format!("no máximo {MAX_BLOCKED_MODELS} modelos bloqueados por agent")));
+            }
+            if !list.is_empty() {
+                clean.models.insert(agent, list);
+            }
+        }
+        self.save_setting(BLOCKED_MODELS_KEY, &clean)?;
+        Ok(clean)
+    }
+
+    /// Recusa um modelo bloqueado. `None` (o padrão da CLI) sempre passa: quem escolhe é a CLI.
+    pub(crate) fn check_model(&self, agent: crate::model::AgentKind, model: Option<&str>) -> Result<()> {
+        let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) else { return Ok(()) };
+        if self.blocked_models()?.blocks(agent, model) {
+            return Err(ManagerError::ModelBlocked(format!(
+                "o modelo {model} está bloqueado para o {} (Configurações → Tarefas)",
+                agent.label()
+            )));
+        }
+        Ok(())
     }
 
     /// Prompts favoritos do usuário (Delegar), na ordem em que foram guardados.

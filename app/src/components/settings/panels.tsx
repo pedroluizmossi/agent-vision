@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import type { IntegrationSettings } from "@/api";
+import { BlockedModelsSettings } from "@/components/BlockedModelsSettings";
 import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { CodeIndexSettings } from "@/components/CodeIndexSettings";
 import { IntegrationsSettings } from "@/components/IntegrationsSettings";
@@ -91,6 +92,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   liveNarration: () => <LiveNarrationPanel />,
   journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
+  blockedModels: () => <BlockedModelsSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,

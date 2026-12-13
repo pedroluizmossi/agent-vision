@@ -26,6 +26,7 @@ import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
 import { insertReference, typedMention } from "@/lib/file-match";
 import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
+import { visibleModels } from "@/lib/model-visibility";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
 import type { ContextDraft } from "./ContextChips";
@@ -391,7 +392,7 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
             <MenuItem disabled value="loading">{t("delegate.loadingModels")}</MenuItem>
           )}
           <ModelGroups
-            models={known}
+            models={visibleModels(known, model)}
             chosen={model}
             list={(items) => items.map((m) => (
               <MenuRadioItem key={m.id} value={m.id}>
@@ -501,7 +502,7 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
           </MenuItem>
         )}
         <ModelGroups
-          models={known}
+          models={visibleModels(known)}
           list={(items) => items.map((m) => (
             <MenuItem key={m.id} value={`${agent}:${m.id}`} onSelect={() => onChoose(m.id, known)}>
               <ModelName model={m} siblings={items} />

@@ -174,6 +174,7 @@ fn claude_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
             let is_default = !marked && default.is_some() && text(&m["resolvedModel"]) == default;
             marked |= is_default;
             Ok(ModelInfo {
+                blocked: false,
                 name: text(&m["displayName"]).unwrap_or_else(|| id.clone()),
                 description: text(&m["description"]),
                 provider: None,
@@ -194,6 +195,7 @@ fn codex_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
         .map(|m| {
             let id = required(m, "model")?;
             Ok(ModelInfo {
+                blocked: false,
                 name: text(&m["displayName"]).unwrap_or_else(|| id.clone()),
                 description: text(&m["description"]),
                 provider: None,
@@ -216,6 +218,7 @@ fn codex_config_defaults(models: &mut Vec<ModelInfo>, config: &Value) {
     if let Some(model) = text(&config["model"]) {
         if !models.iter().any(|m| m.id == model) {
             models.insert(0, ModelInfo {
+                blocked: false,
                 name: model.clone(),
                 description: None,
                 provider: None,
@@ -244,6 +247,7 @@ fn omp_catalog(payload: &Value) -> Result<Vec<ModelInfo>> {
         .map(|m| {
             let id = required(m, "selector")?;
             Ok(ModelInfo {
+                blocked: false,
                 name: text(&m["name"]).unwrap_or_else(|| id.clone()),
                 description: None,
                 provider: text(&m["provider"]),
@@ -289,6 +293,7 @@ fn agy_catalog(text: &str) -> Vec<ModelInfo> {
             let (id, name) = line.split_once('\t')?;
             let (id, name) = (id.trim(), name.trim());
             (!id.is_empty() && !id.contains(' ')).then(|| ModelInfo {
+                blocked: false,
                 id: id.to_owned(),
                 name: if name.is_empty() { id.to_owned() } else { name.to_owned() },
                 description: None,

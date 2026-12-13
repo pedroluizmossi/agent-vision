@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// CLI de agent que o orquestrador sabe dirigir.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum AgentKind {
@@ -2347,6 +2347,26 @@ pub struct ModelInfo {
     /// Preço por milhão de tokens, quando a CLI informa (Oh My Pi).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<ModelPrice>,
+    /// O usuário bloqueou o modelo ([`BlockedModels`]): tarefa nova não pode pedi-lo. Continua no catálogo
+    /// para o custo e o histórico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blocked: bool,
+}
+
+/// Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na
+/// tabela `settings` e conferido no envio (`Manager::prepare_spec`), qualquer que seja a origem do pedido.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BlockedModels {
+    #[serde(default)]
+    #[ts(type = "Partial<Record<AgentKind, string[]>>")]
+    pub models: std::collections::BTreeMap<AgentKind, Vec<String>>,
+}
+
+impl BlockedModels {
+    pub fn blocks(&self, agent: AgentKind, model: &str) -> bool {
+        self.models.get(&agent).is_some_and(|ids| ids.iter().any(|id| id == model))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]

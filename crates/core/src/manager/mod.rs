@@ -176,6 +176,9 @@ pub enum ManagerError {
     /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
     #[error("{0}")]
     LinkInUse(String),
+    /// O modelo pedido está na lista de bloqueados do usuário (`Manager::blocked_models`).
+    #[error("{0}")]
+    ModelBlocked(String),
     /// Publicar a lacuna antes do que o vínculo pede (`docbot::state::publish_gate`); o motivo vai para o
     /// usuário, que pode confirmar.
     #[error("{0}")]
@@ -213,6 +216,7 @@ impl ManagerError {
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
+            ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",
             ManagerError::Conflict(_) => "conflict",
             ManagerError::PermissionNotOpen(_) => "permission_not_open",
@@ -853,6 +857,16 @@ impl Manager {
                 crate::catalog::models(kind, &program).await.map_err(ManagerError::Internal)
             })
             .await
+            .map(|models| self.mark_blocked(kind, models))
+    }
+
+    /// Marca os bloqueados na hora da leitura: o cache guarda o catálogo da CLI como veio.
+    fn mark_blocked(&self, kind: AgentKind, mut models: Vec<crate::ModelInfo>) -> Vec<crate::ModelInfo> {
+        let blocked = self.blocked_models().unwrap_or_default();
+        for model in &mut models {
+            model.blocked = blocked.blocks(kind, &model.id);
+        }
+        models
     }
 
     /// Versão que a CLI informa em `--version` (primeira linha), para diagnosticar falhas.
@@ -887,7 +901,7 @@ impl Manager {
 
     /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.
     pub fn cached_models(&self, kind: AgentKind) -> Vec<crate::ModelInfo> {
-        self.inner.models.peek(&kind).unwrap_or_default()
+        self.mark_blocked(kind, self.inner.models.peek(&kind).unwrap_or_default())
     }
 
     fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
