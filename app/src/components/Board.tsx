@@ -1,5 +1,7 @@
 // O Quadro (ADR 0024): Plano, Trabalho e Execuções, com busca e projeto comuns e o detalhe do item ao
 // lado. Cada visão cuida dos próprios filtros; a visão e o item abertos ficam na URL.
+import { useActionHandler } from "@/lib/actions";
+import { isPlannedTarget } from "@/lib/actions/planned";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -15,7 +17,6 @@ import { useProjects } from "@/lib/daemon";
 import { ExecutionsView } from "./board/executions/ExecutionsView";
 import { PlanView } from "./board/plan/PlanView";
 import { WorkItemPanel } from "./board/plan/WorkItemPanel";
-import { WorkReplyProvider } from "./board/plan/WorkReply";
 import { WorkView } from "./board/work/WorkView";
 
 const ALL = "all";
@@ -50,6 +51,11 @@ export function Board({ projectId }: { projectId?: string }) {
       search: (s: Record<string, unknown>) => ({ ...s, view: next.view ?? view, item }),
     } as Parameters<typeof navigate>[0]);
   };
+  // Com o quadro aberto, abrir um item planejado mostra o detalhe aqui, na visão atual.
+  useActionHandler("planned.open", ({ payload }) => {
+    if (!isPlannedTarget(payload)) return false;
+    go({ item: payload.item.id });
+  });
   const Current = VIEW[view];
   const changeView = (next: BoardViewId) => {
     setStored(next);
@@ -117,14 +123,12 @@ export function Board({ projectId }: { projectId?: string }) {
           </Select>
         </div>
       </header>
-      <WorkReplyProvider>
         <div className="flex min-h-0 flex-1">
           <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", search.item && "max-lg:hidden")}>
             <Current projectId={projectId} q={q || undefined} itemId={search.item} onItem={(item) => go({ item })} />
           </div>
-          {search.item && <WorkItemPanel itemId={search.item} onClose={() => go({ item: null })} onItem={(item) => go({ item })} />}
+          {search.item && <WorkItemPanel itemId={search.item} onClose={() => go({ item: null })} />}
         </div>
-      </WorkReplyProvider>
     </section>
   );
 }

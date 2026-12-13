@@ -45,7 +45,7 @@ export function MenuItems({ target, extra }: { target: MenuTarget; extra?: React
         {index === danger && additions}
         {index > 0 && (index === danger || group !== items[index - 1].group) && <MenuSeparator />}
         <MenuItem disabled={disabled} data-action-id={id}
-          data-agent-confirm={confirm ? t(confirm) : undefined}
+          data-agent-confirm={confirm}
           className={destructive ? "text-failed" : undefined}
           onSelect={() => { run(); }}>
           {Icon && <Icon aria-hidden className="size-3.5" />}

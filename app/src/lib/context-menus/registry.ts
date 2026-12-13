@@ -1,5 +1,4 @@
 import { CopyIcon, type LucideIcon } from "lucide-react";
-import i18n from "@/lib/i18n";
 import { defineActions, resolveAction, runAction } from "@/lib/actions";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 
@@ -61,10 +60,6 @@ register("message", [
   { id: "copy", title: "transcript.copyMessage", icon: CopyIcon, group: 0, order: 0, run: (x) => x.copy(x.text) },
   { id: "delegate", title: "palette.delegate", group: 0, order: 2, run: (x) => delegate(x.cwd, x.text) },
 ]);
-register("work", [
-  open,
-  { id: "copy", title: "contextMenu.copyId", icon: CopyIcon, group: 1, order: 0, run: (x) => x.copy(x.id) },
-]);
 register("tab", [
   { id: "maximize", title: "panel.maximize", group: 0, order: 0, when: (x) => !x.maximized, run: (x) => x.maximize() },
   { id: "restore", title: "panel.restore", group: 0, order: 0, when: (x) => x.maximized, run: (x) => x.maximize() },
@@ -77,7 +72,7 @@ export function targetAction(target: MenuTarget, name: string) {
     const action = resolveAction(id, target, surface);
     return {
       "data-action-id": id,
-      "data-agent-confirm": action?.confirm ? i18n.t(action.confirm) : undefined,
+      "data-agent-confirm": action?.confirm,
       disabled: !action || action.disabled,
       hidden: !action,
     };

@@ -1,4 +1,3 @@
-import { WorkReplyProvider } from "./board/plan/WorkReply";
 import { WorkMenu } from "./board/plan/WorkActions";
 // Seção Backlog de um projeto na barra lateral: épicos, features e tarefas planejadas, com o
 // estado de cada item. Escolher um item abre o Plano do projeto com ele no detalhe.
@@ -44,7 +43,7 @@ function Rows({ nodes, index, onItem }: { nodes: Node[]; index: ReturnType<typeo
     const Icon = WORK_KIND_ICON[item.kind];
     return (
       <TreeItem key={value} value={value}>
-        <WorkMenu item={item} index={index} onItem={onItem}><TreeItemLabel className="min-w-0 gap-1.5 text-xs">
+        <WorkMenu item={item} index={index}><TreeItemLabel className="min-w-0 gap-1.5 text-xs">
           {children ? (
             <TreeItemIndicator />
           ) : (
@@ -72,7 +71,7 @@ export function SidebarBacklogTree({ projectId, nodes, label }: { projectId: str
   const [expanded, setExpanded] = useState(() => nodes.filter((n) => n.item.kind === "epic").map((n) => n.value));
   const value = params.projectId === projectId && typeof search.item === "string" ? search.item : null;
   return (
-    <WorkReplyProvider><Tree
+    <Tree
       aria-label={t("sidebar.projectBacklog", { name: label })}
       items={nodes}
       value={value}
@@ -86,6 +85,6 @@ export function SidebarBacklogTree({ projectId, nodes, label }: { projectId: str
       className="w-full"
     >
       <Rows nodes={nodes} index={index} onItem={onItem} />
-    </Tree></WorkReplyProvider>
+    </Tree>
   );
 }

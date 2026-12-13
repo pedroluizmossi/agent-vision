@@ -1,19 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { toast } from "@ui-sdk/react/toast";
 import { ChevronDownIcon } from "lucide-react";
 import type { IntegrationProvider, WorkItem } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
-import { workItemQuery } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { commonPrefix, filterList, groupList, parseTags, shortTitle, type ListFilters, type ListGroup } from "@/lib/work-item-list";
 import type { SourceTasksSummary, WorkItemsView } from "@/lib/work-items";
 import { unseenItems, useWorkWatch } from "@/lib/work-watch";
-import { delegateWorkItem } from "../WorkItems";
 import { WorkItemRow } from "./WorkItemRow";
 
 /**
@@ -40,11 +36,9 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
   onOpen: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const now = useNow(60_000);
   const settings = useUserSettings();
   const nav = useRef<HTMLElement>(null);
-  const [delegating, setDelegating] = useState<string | null>(null);
   const blocked = parseTags(settings.workItemBlockedTags);
   const fresh = unseenItems(useWorkWatch().data, provider, projectId);
   // Da lista inteira, para o título não mudar de tamanho ao filtrar.
@@ -73,17 +67,6 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
     if (next === undefined) return;
     event.preventDefault();
     list[next]?.focus();
-  };
-
-  const delegate = async (id: string) => {
-    setDelegating(id);
-    try {
-      delegateWorkItem(projectId, await qc.fetchQuery(workItemQuery(projectId, provider, id)));
-    } catch (e) {
-      toast.error(t("workItems.loadError"), { description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setDelegating(null);
-    }
   };
 
   const groupName = (group: ListGroup) =>
@@ -137,10 +120,8 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
                     summary={summaries.get(item.id)}
                     selected={selected === item.id}
                     compact={compact}
-                    delegating={delegating === item.id}
                     fresh={fresh.has(item.id)}
                     onOpen={() => onOpen(item.id)}
-                    onDelegate={() => void delegate(item.id)}
                   />
                 ))}
               </ul>

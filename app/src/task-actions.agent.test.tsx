@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type Bot, type Schedule, type Task } from "@/api";
+import { api, type Bot, type PlannedWorkItem, type Schedule, type Task, type WorkItem } from "@/api";
+import { indexWork } from "@/lib/planned-work";
 import { resolveTargetMenu } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -129,4 +130,26 @@ test("agendamentos e bots listam as ações pelo alvo, com o nome no estado", as
   expect(menu({ kind: "bot", id: bot.id, bot })).toContainEqual(["bot.togglePause", "bots.action.resume"]);
   // Só com o id, pausar e apagar ficam de fora: precisam do bot carregado.
   expect(menu({ kind: "bot", id: bot.id }).map(([id]) => id)).not.toContain("bot.delete");
+});
+
+test("o item planejado segue o estado e o índice de quem chama; o work item de fora é outro alvo", async () => {
+  renderApp();
+  await screen.findByRole("region", { name: "Agora" });
+  const work = (over: Partial<PlannedWorkItem> & Pick<PlannedWorkItem, "id" | "kind">): PlannedWorkItem => ({
+    project_id: "p1", title: over.id, description: "", parent_id: null, criteria: [], dependencies: [],
+    review_required: false, integration_required: false, status: "open", execution_id: null, note: null,
+    evidence: [], accepted_at: null, revision: 1, ...over,
+  });
+  const feature = work({ id: "f", kind: "feature", status: "in_review", execution_id: "run" });
+  const child = work({ id: "c", kind: "task", parent_id: "f", status: "in_progress" });
+  const index = indexWork({ items: [feature, child], executions: [], links: [] });
+  const menu = resolveTargetMenu({ kind: "planned", item: feature, index });
+  // O filho ainda não foi aceito: aceitar aparece, desligado; quebrar some porque já há filhos.
+  expect(menu.find((item) => item.id === "planned.accept")?.disabled).toBe(true);
+  expect(menu.map((item) => item.id)).not.toContain("planned.split");
+  const done = indexWork({ items: [feature, { ...child, status: "accepted" }], executions: [], links: [] });
+  expect(resolveTargetMenu({ kind: "planned", item: feature, index: done }).find((item) => item.id === "planned.accept")?.disabled).toBe(false);
+  const external = { id: "347", title: "Pagar com Pix", url: "https://dev.azure.com/x/347" } as WorkItem;
+  expect(resolveTargetMenu({ kind: "work-item", projectId: "p1", provider: "azure_devops", item: external }).map((item) => item.id))
+    .toEqual(["workItem.open", "workItem.copyId", "workItem.copyUrl", "workItem.delegate", "workItem.openInBrowser"]);
 });

@@ -25,6 +25,8 @@ import { SessionActionHost } from "@/components/SessionActionHost";
 import { ProjectActionHost } from "@/components/ProjectActionHost";
 import { ScheduleActionHost } from "@/components/ScheduleActionHost";
 import { BotActionHost } from "@/components/BotActionHost";
+import { PlannedWorkActionHost } from "@/components/PlannedWorkActionHost";
+import { WorkItemActionHost } from "@/components/WorkItemActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -310,6 +312,8 @@ function AppShell() {
           <ProjectActionHost />
           <ScheduleActionHost />
           <BotActionHost />
+          <PlannedWorkActionHost />
+          <WorkItemActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

@@ -92,7 +92,7 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
     return () => clearTimeout(id);
   }, [inboxText]);
   const inbox = useInbox(projects, index, { q: inboxQ || q, ready: !projectsQuery.isPending });
-  const actions = useWorkActions(index, onItem);
+  const actions = useWorkActions(index);
   const bring = useBring(actions.delegate);
   const settings = useUserSettings();
   const updateSettings = useUpdateUserSettings();
@@ -485,7 +485,7 @@ function Lanes({ lists, lanes, open, onOpen, totals, collapsed, onToggleColumn, 
                   <div className="ms-auto flex flex-wrap items-center gap-3">
                     {feature.execution_id && <Coordinator id={feature.execution_id} />}
                     {/* A feature que espera o usuário tem cartão na faixa, com as ações nele. */}
-                    {columnOf(feature) !== "attention" && <WorkActions item={feature} index={rest.index} onItem={rest.onItem} />}
+                    {columnOf(feature) !== "attention" && <WorkActions item={feature} index={rest.index} />}
                   </div>
                 )}
               </header>

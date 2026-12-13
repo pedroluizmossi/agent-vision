@@ -29,10 +29,6 @@ import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { isBuiltinProvider, itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceItemLabel, sourceName } from "@/lib/work-item-sources";
-import { defineControl } from "@/lib/control-actions";
-
-const unlinkAction = defineControl("workItems.unlink", "workItems.unlink");
-
 
 /** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps; o próprio id numa fonte de plugin. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
@@ -191,7 +187,7 @@ export function WorkItemPicker({
           <Button
             aria-label={t("workItems.unlink")}
             title={t("workItems.unlink")}
-            {...unlinkAction.button(() => onChange(null))}
+            onClick={() => onChange(null)}
             className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none"
           >
             <XIcon aria-hidden className="size-3.5" />

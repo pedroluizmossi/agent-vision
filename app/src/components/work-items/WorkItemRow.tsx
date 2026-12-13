@@ -1,36 +1,28 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useProjects } from "@/lib/daemon";
 import { useWorkIndex } from "@/lib/planned-work";
-import { copyText } from "../menus/ActionMenu";
 import { BringItems } from "../board/work/BringMenu";
 import { useBring } from "../board/work/use-inbox";
 import { inboxEntries, adoptable } from "../board/work/model";
 import { useWorkActions } from "../board/plan/WorkActions";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@ui-sdk/react/button";
-import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
-import { toast } from "@ui-sdk/react/toast";
-import { ChevronRightIcon, EllipsisVerticalIcon, ExternalLinkIcon, SendIcon } from "lucide-react";
+import { Menu, MenuContextTrigger, MenuContent, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
+import { ChevronRightIcon, EllipsisVerticalIcon, SendIcon } from "lucide-react";
 import type { IntegrationProvider, PlannedWorkItem, WorkItem } from "@/api";
 import { cx } from "@/lib/cx";
-import { openExternal } from "@/lib/links";
 import type { ShortTitle } from "@/lib/work-item-list";
 import type { SourceTasksSummary } from "@/lib/work-items";
 import { workItemNumber } from "../WorkItems";
 import { WorkItemKind } from "./WorkItemKind";
 import { WorkItemAge, WorkItemMeta } from "./WorkItemMeta";
 import { useStateMenu } from "./WorkItemState";
-import { defineControl } from "@/lib/control-actions";
-const delegateItemAction = defineControl("workItemRow.delegateItem", "workItems.delegateItem");
-const copyIdAction = defineControl("workItemRow.copyId", "contextMenu.copyId");
-const copyUrlAction = defineControl("workItemRow.copyUrl", "contextMenu.copyUrl");
-const openInBrowserAction = defineControl("workItemRow.openInBrowser", "workItems.openInBrowser");
+import { ActionButton, ActionMenuItem } from "../ActionButton";
 
 const action = "text-muted-fg hover:text-fg h-auto shrink-0 border-transparent bg-transparent px-1 py-1 shadow-none";
 
 /** Um item da lista. `place` é a coluna ou o estado, quando o grupo não o diz. */
-export function WorkItemRow({ projectId, provider, item, short, parent, place, showAssignees, blockedTags, now, summary, selected, compact, delegating, fresh = false, onOpen, onDelegate }: {
+export function WorkItemRow({ projectId, provider, item, short, parent, place, showAssignees, blockedTags, now, summary, selected, compact, fresh = false, onOpen }: {
   projectId: string;
   provider: IntegrationProvider;
   item: WorkItem;
@@ -45,11 +37,9 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   selected: boolean;
   /** Coluna estreita: a idade vai para a segunda linha, e as ações só aparecem no mouse ou no foco. */
   compact: boolean;
-  delegating: boolean;
   /** Mudou desde que o usuário abriu o item pela última vez (a vigia, `lib/work-watch.ts`). */
   fresh?: boolean;
   onOpen: () => void;
-  onDelegate: () => void;
 }) {
   const { t } = useTranslation();
   const [menu, setMenu] = useState(false);
@@ -57,7 +47,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   const state = useStateMenu({ projectId, provider, item, open: menu && states });
   const planning = usePlanning(projectId);
   const side = <WorkItemAge item={item} now={now} />;
-  const delegateItemActionProps = delegateItemAction.bind(onDelegate, { disabled: delegating });
+  const target = { kind: "work-item" as const, projectId, provider, item };
   return (
     <Menu open={menu} onOpenChange={setMenu}>
       <MenuContextTrigger render={<li />} disabled={state.pending} className={cx("group relative flex min-w-0 items-start gap-0.5 px-2", selected ? "bg-muted" : "hover:bg-muted/60")}>
@@ -101,28 +91,24 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
             compact && !menu && "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
           )}
         >
-          <Button aria-label={t("workItems.delegateItem", { title: item.title })} title={t("workItems.delegate")} {...delegateItemActionProps.button} className={action}>
+          <ActionButton id="workItem.delegate" target={target} aria-label={t("workItems.delegateItem", { title: item.title })}
+            hint={t("workItems.delegate")} className={action}>
             <SendIcon aria-hidden className="size-3.5" />
-          </Button>
+          </ActionButton>
           <MenuTrigger aria-label={t("workItems.actions", { title: item.title })} disabled={state.pending} className={action}>
             <EllipsisVerticalIcon aria-hidden className="size-3.5" />
           </MenuTrigger>
         </span>
       </MenuContextTrigger>
       <MenuContent>
-        <MenuItem {...copyIdAction.item(() => void copyText(item.id))}>{t("contextMenu.copyId")}</MenuItem>
-        {item.url && <MenuItem {...copyUrlAction.item(() => void copyText(item.url))}>{t("contextMenu.copyUrl")}</MenuItem>}
+        <ActionMenuItem id="workItem.copyId" target={target}>{t("contextMenu.copyId")}</ActionMenuItem>
+        <ActionMenuItem id="workItem.copyUrl" target={target}>{t("contextMenu.copyUrl")}</ActionMenuItem>
         {menu && <PlanningItems projectId={projectId} item={item} provider={provider} summary={summary} planning={planning} />}
-        <MenuItem {...delegateItemActionProps.item}>
+        <ActionMenuItem id="workItem.delegate" target={target}>
           <SendIcon aria-hidden className="size-3.5" />
           {t("workItems.delegate")}
-        </MenuItem>
-        {item.url && (
-          <MenuItem {...openInBrowserAction.item(() => { openExternal(item.url).catch((e: Error) => toast.error(t("workItems.openError"), { description: e.message })); })}>
-            <ExternalLinkIcon aria-hidden className="size-3.5" />
-            {t("workItems.openInBrowser")}
-          </MenuItem>
-        )}
+        </ActionMenuItem>
+        <ActionMenuItem id="workItem.openInBrowser" target={target} />
         <MenuSub open={states} onOpenChange={setStates}>
           <MenuSubTrigger>
             <span className="flex-1">{t("workItems.state.button")}</span>
@@ -148,12 +134,12 @@ function usePlanning(projectId: string) {
   return { bring, delegate, plan };
 }
 
-function PlanningItems({ projectId, item, provider, summary, planning: { bring, delegate, plan } }: {
+function PlanningItems({ projectId, item, provider, summary, planning: { bring, delegate } }: {
   projectId: string; item: WorkItem; provider: IntegrationProvider; summary?: SourceTasksSummary;
   planning: ReturnType<typeof usePlanning>;
 }) {
   const index = useWorkIndex();
-  const actions = useWorkActions(index, plan);
+  const actions = useWorkActions(index);
   useEffect(() => { delegate.current = actions.delegate; });
   const projects = useProjects().data ?? [];
   const entry = inboxEntries([{ projectIds: [projectId], provider, items: [item] }], index)[0];

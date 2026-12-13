@@ -12,7 +12,7 @@ import { WorkDetails } from "./WorkDetails";
 /** Onde o Esc já tem dono: um diálogo, menu ou lista abertos a partir do painel. */
 const OWN_ESCAPE = "dialog, [role=dialog], [role=alertdialog], [role=listbox], [role=menu], [aria-expanded=true]";
 
-export function WorkItemPanel({ itemId, onClose, onItem }: { itemId: string; onClose: () => void; onItem: (id: string) => void }) {
+export function WorkItemPanel({ itemId, onClose }: { itemId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const overview = useWorkOverview();
   const index = useWorkIndex();
@@ -54,7 +54,7 @@ export function WorkItemPanel({ itemId, onClose, onItem }: { itemId: string; onC
         </Button>
       </header>
       {item ? (
-        <WorkDetails key={item.id} item={item} index={index} onItem={onItem} />
+        <WorkDetails key={item.id} item={item} index={index} />
       ) : overview.isError ? (
         <p role="alert" className="text-failed p-4 text-sm">{overview.error.message}</p>
       ) : (

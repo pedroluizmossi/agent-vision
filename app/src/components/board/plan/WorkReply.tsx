@@ -1,6 +1,6 @@
-// O diálogo de "Pedir ajustes" e "Responder". Fica na casca do quadro, e não no cartão: depois de
-// devolver o item ele muda de coluna, e o diálogo (com o texto digitado) precisa sobreviver a isso.
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+// O diálogo de "Pedir ajustes" e "Responder". É do `PlannedWorkActionHost`, no shell, e não do cartão: depois
+// de devolver o item ele muda de coluna, e o diálogo (com o texto digitado) precisa sobreviver a isso.
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -11,27 +11,8 @@ import { toast } from "@ui-sdk/react/toast";
 import { api, type PlannedWorkItem } from "@/api";
 import { keys, useSendMessage } from "@/lib/daemon";
 import { invalidatePlannedWork, saveWork } from "@/lib/planned-work";
-import { defineControl } from "@/lib/control-actions";
 
-const onlyReturnAction = defineControl("workReply.onlyReturn", "plannedWork.reply.onlyReturn");
-
-
-const ReplyContext = createContext<((item: PlannedWorkItem) => void) | null>(null);
-
-/** Abre o diálogo; `null` fora do quadro. */
-export const useWorkReply = () => useContext(ReplyContext);
-
-export function WorkReplyProvider({ children }: { children: ReactNode }) {
-  const [item, setItem] = useState<PlannedWorkItem | null>(null);
-  return (
-    <ReplyContext value={setItem}>
-      {children}
-      {item && <ReplyDialog key={item.id} item={item} onClose={() => setItem(null)} />}
-    </ReplyContext>
-  );
-}
-
-function ReplyDialog({ item, onClose }: { item: PlannedWorkItem; onClose: () => void }) {
+export function ReplyDialog({ item, onClose }: { item: PlannedWorkItem; onClose: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const send = useSendMessage();
@@ -92,7 +73,7 @@ function ReplyDialog({ item, onClose }: { item: PlannedWorkItem; onClose: () => 
           <div className="flex flex-wrap justify-end gap-2">
             <DialogClose disabled={pending}>{t(returned ? "plannedWork.reply.close" : "projects.cancel")}</DialogClose>
             {review && item.execution_id && !returned && (
-              <Button {...onlyReturnAction.button(() => void submit(""), { disabled: pending })}>{t("plannedWork.reply.onlyReturn")}</Button>
+              <Button onClick={() => void submit("")} disabled={pending}>{t("plannedWork.reply.onlyReturn")}</Button>
             )}
             <Button type="submit" data-variant="solid" disabled={pending || (!!item.execution_id && !body)}>
               {t(item.execution_id ? "plannedWork.reply.send" : "plannedWork.reply.onlyReturn")}

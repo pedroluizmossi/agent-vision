@@ -6,15 +6,8 @@ import type { PlannedWorkItem } from "@/api";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog";
-import { defineControl } from "@/lib/control-actions";
 
-const markDoneConfirmAction = defineControl("markDone.markDoneConfirm", "plannedWork.markDoneConfirm");
-
-
-export function canMarkDone(item: PlannedWorkItem, children: number) {
-  return !item.execution_id && (item.status === "open" || item.status === "in_progress") &&
-    (item.kind === "task" || children === 0);
-}
+export { canMarkDone } from "@/lib/actions/planned";
 
 export function MarkDone({ item, disabled, onConfirm, dismiss }: { dismiss?: () => void; item: PlannedWorkItem; disabled: boolean; onConfirm: (integrated: boolean) => void }) {
   const { t } = useTranslation();
@@ -35,7 +28,8 @@ export function MarkDone({ item, disabled, onConfirm, dismiss }: { dismiss?: () 
         )}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose data-variant="solid" value="confirm" {...markDoneConfirmAction.button(() => onConfirm(integrated), { disabled: item.integration_required && !integrated, confirm: description })}>
+          <AlertDialogClose data-variant="solid" value="confirm" onClick={() => onConfirm(integrated)}
+            disabled={item.integration_required && !integrated} data-agent-confirm={description}>
             {t("plannedWork.markDoneConfirm")}
           </AlertDialogClose>
         </div>

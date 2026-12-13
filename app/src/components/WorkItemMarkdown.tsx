@@ -12,8 +12,6 @@ import { useObjectUrl } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { Markdown } from "./Content";
-import { defineControl } from "@/lib/control-actions";
-const openInBrowserAction = defineControl("workItemMarkdown.openInBrowser", "workItems.openInBrowser");
 
 /** O item de onde o texto veio: com ele, o daemon busca as imagens. */
 export interface WorkItemImageSource {
@@ -148,7 +146,7 @@ function OpenInBrowser({ url }: { url: string }) {
   const { t } = useTranslation();
   return (
     <Button className="h-auto px-2 py-0.5 text-xs"
-      {...openInBrowserAction.button(() => openExternal(url).catch((e: Error) => toast.error(t("workItems.openError"), { description: e.message })))}>
+      onClick={() => openExternal(url).catch((e: Error) => toast.error(t("workItems.openError"), { description: e.message }))}>
       <ExternalLinkIcon aria-hidden className="size-3.5" /> <span>{t("workItems.openInBrowser")}</span>
     </Button>
   );

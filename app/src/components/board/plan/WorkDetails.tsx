@@ -1,15 +1,14 @@
 // O item por inteiro, dentro do painel: o que entregar, o aceite, as execuções e o vínculo externo.
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { MarkDone, canMarkDone } from "./MarkDone";
-import { Button } from "@ui-sdk/react/button";
+import { canMarkDone } from "./MarkDone";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { toast } from "@ui-sdk/react/toast";
 import { PlayIcon } from "lucide-react";
-import { api, type PlannedWorkAction, type PlannedWorkItem } from "@/api";
+import { type PlannedWorkItem } from "@/api";
 import { PlannedWorkEditor } from "@/components/PlannedWorkEditor";
 import { PlannedWorkExternal } from "@/components/PlannedWorkExternal";
 import { AgentChip, StatusBadge } from "@/components/StatusBadge";
@@ -19,22 +18,12 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { cx } from "@/lib/cx";
 import { useTask } from "@/lib/daemon";
 import { count, dateTime } from "@/lib/format";
-import { canExecute, descendantTasks, pendingDependencies, saveWork, type WorkIndex } from "@/lib/planned-work";
-import { useWorkActions } from "./WorkActions";
-import { defineControl } from "@/lib/control-actions";
+import { descendantTasks, pendingDependencies, saveWork, type WorkIndex } from "@/lib/planned-work";
+import { ActionButton } from "@/components/ActionButton";
 
-const acceptAction = defineControl("workDetails.accept", "plannedWork.accept");
-const requestChangesAction = defineControl("workDetails.requestChanges", "plannedWork.requestChanges");
-const replyAction = defineControl("workDetails.reply", "plannedWork.reply");
-const reopenAction = defineControl("workDetails.reopen", "plannedWork.reopen");
-const openAction = defineControl("workDetails.open", "contextMenu.actions");
-const delegateAction = defineControl("workDetails.delegate", "contextMenu.actions");
-
-
-export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; index: WorkIndex; onItem: (id: string) => void }) {
+export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: WorkIndex }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const actions = useWorkActions(index, onItem);
   const execution = useTask(item.execution_id ?? "");
   const items = useMemo(() => index.items.filter((work) => work.project_id === item.project_id), [index.items, item.project_id]);
   const children = items.filter((work) => work.parent_id === item.id);
@@ -42,21 +31,9 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
   const link = index.links.get(item.id);
   const heading = useRef<HTMLHeadingElement>(null);
   const [integrated, setIntegrated] = useState(false);
-  // "Marcar como feita" confirma a integração no próprio diálogo, antes do estado atualizar.
-  const confirmedOutside = useRef(false);
-  const transition = useMutation({
-    mutationFn: (action: PlannedWorkAction) => api.transitionPlannedWork(item.project_id, item.id, {
-      action,
-      ...(action === "accept" && item.integration_required && { integrated: integrated || confirmedOutside.current }),
-    }),
-    onSettled: () => { confirmedOutside.current = false; },
-    onSuccess: (work) => {
-      void saveWork(client, work);
-      setIntegrated(false);
-      heading.current?.focus();
-      toast.success(t(`plannedWork.transitionDone.${work.status}`));
-    },
-  });
+  const target = { kind: "planned" as const, item, index, integrated };
+  // O item mudou de estado (aceito, devolvido, reaberto): a confirmação da integração volta ao início.
+  useEffect(() => { setIntegrated(false); }, [item.status]);
   const dependencies = item.dependencies.map((id) => ({ id, work: index.byId.get(id) }));
   const blocked = pendingDependencies(item, index.byId).length > 0;
   const acceptedChildren = children.filter((work) => work.status === "accepted").length;
@@ -88,7 +65,7 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
             {t("plannedWork.childrenProgress", { accepted: count(acceptedChildren), total: count(children.length) })}
           </p>
           <ul className="mt-1 flex flex-col gap-1">
-            {children.map((work) => <li key={work.id}><WorkRef work={work} onItem={onItem} /></li>)}
+            {children.map((work) => <li key={work.id}><WorkRef work={work} index={index} /></li>)}
           </ul>
         </div>
       )}
@@ -100,7 +77,7 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
             <ul className="mt-1 flex flex-col gap-1">
               {dependencies.map(({ id, work }) => (
                 <li key={id} className="text-sm">
-                  {work ? <WorkRef work={work} onItem={onItem} />
+                  {work ? <WorkRef work={work} index={index} />
                     : <span className="text-muted-fg">{t("plannedWork.unavailableDependency", { id })}</span>}
                 </li>
               ))}
@@ -133,48 +110,26 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
           </Field>
         )}
         <div className="flex flex-wrap gap-2">
-          {canReview && (
-            <Button data-variant="solid"
-              {...acceptAction.button(() => transition.mutate("accept"), { disabled: transition.isPending || blocked || acceptedChildren < children.length || (item.integration_required && !integrated), confirm: t("plannedWork.confirmAccept", { title: item.title }) })}>
-              {t("plannedWork.accept")}
-            </Button>
-          )}
-          {canReview && (
-            <Button {...requestChangesAction.button(() => actions.reply(item), { disabled: transition.isPending })}>
-              {t("plannedWork.requestChanges")}
-            </Button>
-          )}
-          {item.status === "waiting" && item.execution_id && execution.data !== null && (
-            <Button data-variant="solid" {...replyAction.button(() => actions.reply(item))}>{t("plannedWork.reply")}</Button>
-          )}
-          {manual && (
-            <MarkDone item={item} disabled={transition.isPending || blocked} onConfirm={(integratedOutside) => {
-              confirmedOutside.current = integratedOutside;
-              transition.mutate("accept");
-            }} />
-          )}
-          {item.status === "accepted" && (
-            <Button
-              {...reopenAction.button(() => transition.mutate("reopen"), { disabled: transition.isPending, confirm: t("plannedWork.confirmReopen", { title: item.title }) })}>
-              {t("plannedWork.reopen")}
-            </Button>
-          )}
+          <ActionButton id="planned.accept" target={target} variant="solid" noIcon>{t("plannedWork.accept")}</ActionButton>
+          <ActionButton id="planned.requestChanges" target={target} noIcon />
+          {execution.data !== null && <ActionButton id="planned.reply" target={target} variant="solid" noIcon />}
+          {manual && <ActionButton id="planned.markDone" target={target} variant="ghost" noIcon />}
+          <ActionButton id="planned.reopen" target={target} noIcon />
         </div>
-        {transition.isError && <p role="alert" className="text-failed text-sm">{transition.error.message}</p>}
       </div>
-      <WorkExecution item={item} index={index} onDelegate={actions.delegate} />
+      <WorkExecution item={item} index={index} />
       <PlannedWorkExternal item={item} />
     </section>
   );
 }
 
-function WorkRef({ work, onItem }: { work: PlannedWorkItem; onItem: (id: string) => void }) {
+function WorkRef({ work, index }: { work: PlannedWorkItem; index: WorkIndex }) {
   const { t } = useTranslation();
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-      <Button data-variant="ghost" className="h-auto max-w-full px-1 py-0.5" {...openAction.button(() => onItem(work.id))}>
+      <ActionButton id="planned.open" target={{ kind: "planned", item: work, index }} variant="ghost" className="h-auto max-w-full px-1 py-0.5">
         <span className="truncate" title={work.title}>{work.title}</span>
-      </Button>
+      </ActionButton>
       <span className={cx("text-xs", WORK_STATUS_TEXT[work.status])}>{t(`plannedWork.status.${work.status}`)}</span>
     </span>
   );
@@ -194,7 +149,7 @@ function TextList({ title, values, empty }: { title: string; values: string[]; e
 }
 
 /** Aceite sem execução: o usuário afirma que o trabalho foi feito fora do agent-vision. */
-function WorkExecution({ item, index, onDelegate }: { item: PlannedWorkItem; index: WorkIndex; onDelegate: (item: PlannedWorkItem) => void }) {
+function WorkExecution({ item, index }: { item: PlannedWorkItem; index: WorkIndex }) {
   const { t } = useTranslation();
   const coordinates = item.kind !== "task";
   const recorded = index.executionsOf.get(item.id) ?? [];
@@ -215,11 +170,9 @@ function WorkExecution({ item, index, onDelegate }: { item: PlannedWorkItem; ind
           {all.toReversed().map((id) => <li key={id}><Attempt id={id} current={id === item.execution_id} /></li>)}
         </ul>
       ) : <p className="text-muted-fg text-sm" role="status">{t("plannedWork.noExecution")}</p>}
-      {canExecute(item) && (
-        <Button className="self-start" data-variant={item.execution_id ? undefined : "solid"} {...delegateAction.button(() => onDelegate(item))}>
-          <PlayIcon aria-hidden /> {label}
-        </Button>
-      )}
+      <ActionButton id="planned.execute" target={{ kind: "planned", item, index }} className="self-start" variant={item.execution_id ? undefined : "solid"}>
+        <PlayIcon aria-hidden /> {label}
+      </ActionButton>
     </div>
   );
 }

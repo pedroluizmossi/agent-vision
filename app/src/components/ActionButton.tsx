@@ -21,6 +21,9 @@ interface Props {
   hint?: string;
   /** Botão de alternar (fixar, por exemplo). */
   pressed?: boolean;
+  variant?: "solid" | "ghost";
+  /** Só o texto, sem o ícone da ação (botões pequenos de linha). */
+  noIcon?: boolean;
   "aria-label"?: string;
 }
 
@@ -29,16 +32,16 @@ interface Props {
  * da ação; o alvo pertence à linha, mesmo quando o foco ou a seleção estão em outra. A ação que não se aplica
  * ao alvo não aparece.
  */
-export function ActionButton({ id, target, className, label, iconOnly, icon, children, hint, pressed, "aria-label": ariaLabel }: Props) {
+export function ActionButton({ id, target, className, label, iconOnly, icon, children, hint, pressed, variant, noIcon, "aria-label": ariaLabel }: Props) {
   const { t } = useTranslation();
   const action = useResolvedAction(id, target, "button");
   if (!action) return null;
   const { def, disabled, confirm, run } = action;
-  const Icon = icon ?? def.icon;
+  const Icon = noIcon ? undefined : icon ?? def.icon;
   const title = def.label ?? t(action.title);
   return (
-    <Button className={className} disabled={disabled} onClick={() => { run(); }} data-action-id={id} aria-pressed={pressed}
-      data-agent-confirm={confirm ? t(confirm) : undefined}
+    <Button className={className} disabled={disabled} onClick={() => { run(); }} data-action-id={id} aria-pressed={pressed} data-variant={variant}
+      data-agent-confirm={confirm}
       aria-label={ariaLabel ?? (iconOnly ? label ?? title : undefined)} title={hint ?? (iconOnly ? title : undefined)}>
       {children ?? <>
         {Icon && <Icon aria-hidden className="size-4" />}
@@ -58,7 +61,7 @@ export function ActionMenuItem({ id, target, className, children, hint }: Pick<P
   return (
     <MenuItem disabled={disabled} onSelect={() => { run(); }} data-action-id={id} title={hint}
       className={className ?? (def.destructive ? "text-failed" : undefined)}
-      data-agent-confirm={confirm ? t(confirm) : undefined}>
+      data-agent-confirm={confirm}>
       {children ?? <>
         {Icon && <Icon aria-hidden className="size-3.5" />}
         {def.label ?? t(action.title)}

@@ -28,14 +28,11 @@ import { itemNumber } from "@/lib/work-item-sources";
 import { unseenItems, useMarkWorkItemSeen, useWorkWatch } from "@/lib/work-watch";
 import type { ItemSource } from "@/lib/work-items";
 import { WorkItemMarkdown } from "../WorkItemMarkdown";
-import { ProviderIcon, delegateWorkItem, workItemNumber } from "../WorkItems";
+import { ProviderIcon, workItemNumber } from "../WorkItems";
 import { RunList, RunTotals, useItemRuns } from "./WorkItemRuns";
 import { WorkItemKind } from "./WorkItemKind";
 import { StateMenu } from "./WorkItemState";
-import { defineControl } from "@/lib/control-actions";
-const delegateAction = defineControl("workItemDetail.delegate", "workItems.delegate");
-const openInBrowserAction = defineControl("workItemDetail.openInBrowser", "workItems.openInBrowser");
-const pullAction = defineControl("workItemDetail.pull", "workItems.pull");
+import { ActionButton } from "../ActionButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -109,14 +106,14 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
               </ul>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" {...delegateAction.button(() => delegateWorkItem(projectId, data))}>
+              <ActionButton id="workItem.delegate" target={{ kind: "work-item", projectId, provider, item: data }}
+                className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm">
                 <SendIcon aria-hidden className="size-3.5" /> {t("workItems.delegate")}
-              </Button>
-              {data.url && (
-                <Button className="h-auto px-2.5 py-1 text-sm" {...openInBrowserAction.button(() => open(data.url, t("workItems.openError")))}>
-                  <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
-                </Button>
-              )}
+              </ActionButton>
+              <ActionButton id="workItem.openInBrowser" target={{ kind: "work-item", projectId, provider, item: data }}
+                className="h-auto px-2.5 py-1 text-sm">
+                <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
+              </ActionButton>
               <StateMenu projectId={projectId} provider={provider} item={data} />
             </div>
           </header>
@@ -180,7 +177,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
                   <li key={pull.url ?? pull.number}>
                     <button
                       type="button"
-                      {...pullAction.button(() => open(pull.url ?? data.url, t("workItems.openError")))}
+                      onClick={() => open(pull.url ?? data.url, t("workItems.openError"))}
                       className={cx(ROW, "hover:bg-muted cursor-pointer")}
                     >
                       <GitPullRequestIcon aria-hidden className="text-completed size-4 shrink-0" />
@@ -225,7 +222,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
                     <button
                       type="button"
                       title={t("workItems.openInBrowser")}
-                      {...openInBrowserAction.button(() => open(file.url, t("workItems.openError")))}
+                      onClick={() => open(file.url, t("workItems.openError"))}
                       className={cx(ROW, "hover:bg-muted cursor-pointer")}
                     >
                       <PaperclipIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />

@@ -56,7 +56,7 @@ export function WorkCard({ item, index, project, current, onItem }: {
   const attempts = (index.executionsOf.get(item.id) ?? []).filter((id) => id !== item.execution_id).length;
   const attention = item.status === "waiting" || item.status === "in_review";
   return (
-    <WorkMenu item={item} index={index} onItem={onItem}>
+    <WorkMenu item={item} index={index}>
       <BoardCard
         value={item.id}
         data-flip-id={item.id}
@@ -96,7 +96,7 @@ export function WorkCard({ item, index, project, current, onItem }: {
         {item.execution_id && <Execution id={item.execution_id} />}
         {attempts > 0 && <p className="text-muted-fg text-xs">{t("boardWork.attempts", { count: attempts })}</p>}
         <div className="relative z-1 cursor-default self-start empty:hidden">
-          <WorkActions item={item} index={index} onItem={onItem} />
+          <WorkActions item={item} index={index} />
         </div>
       </BoardCard>
     </WorkMenu>

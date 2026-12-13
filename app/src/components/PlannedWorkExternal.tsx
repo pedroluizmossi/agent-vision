@@ -17,11 +17,6 @@ import { dateTime } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { invalidatePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { itemNumber, sourceName } from "@/lib/work-item-sources";
-import { defineControl } from "@/lib/control-actions";
-const openAction = defineControl("plannedWorkExternal.open", "contextMenu.actions");
-const readRemoteAction = defineControl("plannedWorkExternal.readRemote", "plannedWork.external.readRemote");
-const publishConfirmAction = defineControl("plannedWorkExternal.publishConfirm", "plannedWork.external.publishConfirm");
-const unlinkAction = defineControl("plannedWorkExternal.unlink", "plannedWork.external.unlink");
 
 const STATUSES: PlannedWorkStatus[] = ["open", "in_progress", "waiting", "in_review", "accepted"];
 const MODES = ["manual", "automatic"] as const;
@@ -278,9 +273,9 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
       {linked ? (
         <>
           {url ? (
-            <Button className="self-start" {...openAction.button(() => {
+            <Button className="self-start" onClick={() => {
               void openExternal(url.href).catch((error: Error) => toast.error(t("workItems.openError"), { description: error.message }));
-            })}><ExternalLinkIcon aria-hidden /> {target}</Button>
+            }}><ExternalLinkIcon aria-hidden /> {target}</Button>
           ) : <p className="text-sm">{target}</p>}
           <div className="text-muted-fg flex flex-col gap-1 text-xs">
             <p>{t("plannedWork.external.modeSummary", { mode: t(`plannedWork.external.mode.${policy?.mode ?? "manual"}`) })}</p>
@@ -290,7 +285,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
           {linked.error && <p role="status" className="text-failed text-sm">{t("plannedWork.external.syncError", { error: linked.error })}</p>}
           {policies.isError && <p role="alert" className="text-failed text-sm">{policies.error.message}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button {...readRemoteAction.button(() => action.mutate("inbound"), { disabled: action.isPending })}>
+            <Button onClick={() => action.mutate("inbound")} disabled={action.isPending}>
               {t("plannedWork.external.readRemote")}
             </Button>
             <AlertDialog>
@@ -302,14 +297,14 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
                 <div className="flex justify-end gap-2">
                   <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
                   <AlertDialogClose data-variant="solid" value="confirm"
-                    {...publishConfirmAction.button(() => { if (outboundState) action.mutate("outbound"); }, { confirm: outboundDescription })}>
+                    onClick={() => { if (outboundState) action.mutate("outbound"); }} data-agent-confirm={outboundDescription}>
                     {t("plannedWork.external.publishConfirm")}
                   </AlertDialogClose>
                 </div>
               </AlertDialogContent>
             </AlertDialog>
             <Button
-              {...unlinkAction.button(() => action.mutate("unlink"), { disabled: action.isPending, confirm: t("plannedWork.external.unlinkConfirm", { target }) })}>
+              onClick={() => action.mutate("unlink")} disabled={action.isPending} data-agent-confirm={t("plannedWork.external.unlinkConfirm", { target })}>
               {t("plannedWork.external.unlink")}
             </Button>
           </div>

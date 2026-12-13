@@ -5,11 +5,6 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PlusIcon, XIcon } from "lucide-react";
 import { MAX_NEW_WORK_ITEMS } from "@/lib/planned-work-assistant";
-import { defineControl } from "@/lib/control-actions";
-
-const removeAction = defineControl("plannedWorkChildren.remove", "plannedWork.children.remove");
-const addAction = defineControl("plannedWorkChildren.add", "contextMenu.actions");
-
 
 export interface WorkChildDraft {
   key: number;
@@ -57,7 +52,7 @@ function ChildList({ kind, items, onChange, makeChild, full }: ChildrenProps) {
                 <Input required value={item.title} onValueChange={(title) => patch({ title })} />
               </Field>
               <Button aria-label={t("plannedWork.children.remove", { item: label })}
-                {...removeAction.button(() => onChange(items.filter(({ key }) => key !== item.key)))}><XIcon aria-hidden /></Button>
+                onClick={() => onChange(items.filter(({ key }) => key !== item.key))}><XIcon aria-hidden /></Button>
             </div>
             <Field>
               <FieldLabel>{t("plannedWork.description")}</FieldLabel>
@@ -72,7 +67,7 @@ function ChildList({ kind, items, onChange, makeChild, full }: ChildrenProps) {
           </fieldset>
         );
       })}
-      <Button className="self-start" {...addAction.button(() => onChange([...items, makeChild(kind)]), { disabled: full })}>
+      <Button className="self-start" onClick={() => onChange([...items, makeChild(kind)])} disabled={full}>
         <PlusIcon aria-hidden /> {t(kind === "feature" ? "plannedWork.children.addFeature" : "plannedWork.children.addTask")}
       </Button>
     </div>

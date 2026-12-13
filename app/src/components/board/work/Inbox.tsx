@@ -1,6 +1,5 @@
-import { MenuItem } from "@ui-sdk/react/menu";
+import { ActionMenuItem } from "@/components/ActionButton";
 import { RowMenu } from "@/components/menus/ActionMenu";
-import { copyText } from "@/components/menus/ActionMenu";
 // A Entrada: o que está aberto no Azure, no GitHub e nas fontes de plugin e ainda não foi trazido.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -19,21 +18,15 @@ import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import type { WorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
-import { toolWindows } from "@/lib/tool-windows";
 import { commonPrefix, parseTags, shortTitle } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
-import { selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
+import { useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { BoardCard, BoardList } from "../board-parts";
 import { BringItems, BringMenu, type BringRequest } from "./BringMenu";
 import { ColumnTitle } from "./ColumnTitle";
 import { INBOX, adoptable, bringScope, type InboxEntry, type InboxGroup } from "./model";
 import type { Inbox as InboxData, InboxNotice } from "./use-inbox";
 import { CARD, ExternalNumber } from "./WorkCard";
-import { defineControl } from "@/lib/control-actions";
-const openAction = defineControl("inbox.open", "contextMenu.actions");
-const boardOpenAction = defineControl("inbox.boardOpen", "board.open");
-const copyIdAction = defineControl("inbox.copyId", "contextMenu.copyId");
-const copyUrlAction = defineControl("inbox.copyUrl", "contextMenu.copyUrl");
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none";
 
@@ -192,7 +185,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
           {inbox.brought.map((item) => (
             <p key={item.id} className="min-w-0">
               {t("boardWork.alreadyBrought")}{" "}
-              <button type="button" className="text-fg cursor-pointer text-start underline-offset-2 hover:underline" {...openAction.button(() => onItem(item.id))}>{item.title}</button>
+              <button type="button" className="text-fg cursor-pointer text-start underline-offset-2 hover:underline" onClick={() => onItem(item.id)}>{item.title}</button>
             </p>
           ))}
           {!inbox.empty && quiet && !inbox.searching && (
@@ -238,10 +231,7 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
   const settings = useUserSettings();
   const [view] = useWorkItemsView();
   const { item } = entry;
-  const open = () => {
-    selectWorkItem({ projectId: entry.projectIds[0]!, provider: entry.provider, id: item.id });
-    toolWindows.show("workItems", { focus: true });
-  };
+  const target = { kind: "work-item" as const, projectId: entry.projectIds[0]!, provider: entry.provider, item };
   const short = (title: string) => (settings.workItemShortTitles ? shortTitle(title, common) : { title, context: [] });
   const { title, context } = short(item.title);
   const own = projects.filter((project) => entry.projectIds.includes(project.id));
@@ -251,12 +241,10 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
     executions: adoptable(entry, summary, index, projects),
     onTarget: (projectId: string) => onTarget(entry, projectId),
   };
-  const { t } = useTranslation();
   return (
     <RowMenu items={<>
-      <MenuItem {...boardOpenAction.item(open)}>{t("board.open")}</MenuItem>
-      <MenuItem {...copyIdAction.item(() => void copyText(item.id))}>{t("contextMenu.copyId")}</MenuItem>
-      {item.url && <MenuItem {...copyUrlAction.item(() => void copyText(item.url))}>{t("contextMenu.copyUrl")}</MenuItem>}
+      {(["workItem.open", "workItem.copyId", "workItem.copyUrl"] as const).map((id) =>
+        <ActionMenuItem key={id} id={id} target={target} className="" />)}
       <BringItems {...bring} />
     </>}><BoardCard value={entry.key} data-flip-id={entry.key} data-brand={sourceBrand(entry.provider)} className={CARD}>
       <span className="flex min-w-0 items-start gap-2">
@@ -266,7 +254,7 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
           draggable={false}
           onClick={(e) => {
             e.preventDefault();
-            open();
+            runAction("workItem.open", target);
           }}
           title={item.title}
           className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium break-words no-underline after:absolute after:inset-0"

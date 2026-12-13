@@ -16,11 +16,6 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ATTENTION_STATUSES, pendingDependencies, saveWork, workProgress, type WorkIndex, type WorkTreeNode } from "@/lib/planned-work";
 import { itemNumber } from "@/lib/work-item-sources";
 import { WorkActions, WorkMenu } from "./WorkActions";
-import { defineControl } from "@/lib/control-actions";
-const openAction = defineControl("planRow.open", "contextMenu.actions");
-const openExternalAction = defineControl("planRow.openExternal", "boardPlan.openExternal");
-const cancelAction = defineControl("planRow.cancel", "projects.cancel");
-const addTaskToAction = defineControl("planRow.addTaskTo", "boardPlan.addTaskTo");
 
 export interface PlanRowContext {
   index: WorkIndex;
@@ -50,7 +45,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
   const listId = `plan-${item.id}`;
   return (
     <li>
-      <WorkMenu item={item} index={index} onItem={onItem}><div
+      <WorkMenu item={item} index={index}><div
         // O clique no espaço vazio da linha também abre; o teclado usa o botão do título.
         onClick={(event) => {
           const target = event.target as HTMLElement;
@@ -82,7 +77,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
           data-branch={branch ? (open ? "open" : "closed") : undefined}
           aria-current={item.id === itemId ? "true" : undefined}
           title={item.title}
-          {...openAction.button(() => onItem(item.id))}
+          onClick={() => onItem(item.id)}
           className="min-w-32 truncate text-start text-sm font-medium"
         >
           {item.title}
@@ -96,7 +91,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
           {item.status !== "accepted" && item.execution_id && <CurrentExecution id={item.execution_id} coordinates={item.kind !== "task"} />}
           {item.kind !== "task" && <RowProgress item={item} index={index} />}
           <RowStatus item={item} />
-          <WorkActions item={item} index={index} onItem={onItem} />
+          <WorkActions item={item} index={index} />
         </span>
       </div></WorkMenu>
       {open && (
@@ -119,9 +114,9 @@ function ExternalRef({ link }: { link: PlannedWorkLink }) {
       type="button"
       aria-label={t("boardPlan.openExternal", { number })}
       className="text-primary shrink-0 text-xs underline-offset-2 hover:underline"
-      {...openExternalAction.button(() => {
+      onClick={() => {
         void openExternal(url.href).catch((error: Error) => toast.error(t("workItems.openError"), { description: error.message }));
-      })}
+      }}
     >
       {number}
     </button>
@@ -204,11 +199,11 @@ function AddTask({ feature, level }: { feature: PlannedWorkItem; level: number }
           <Input autoFocus value={title} onValueChange={setTitle} className="min-w-48 flex-1"
             aria-label={t("boardPlan.newTaskTitle", { title: feature.title })} placeholder={t("plannedWork.itemTitle")} />
           <Button type="submit" disabled={!title.trim() || create.isPending}>{t("boardPlan.add")}</Button>
-          <Button data-variant="ghost" {...cancelAction.button(close)}>{t("projects.cancel")}</Button>
+          <Button data-variant="ghost" onClick={close}>{t("projects.cancel")}</Button>
           {create.isError && <p role="alert" className="text-failed w-full text-sm">{create.error.message}</p>}
         </form>
       ) : (
-        <button ref={trigger} type="button" {...addTaskToAction.button(() => setOpen(true))} aria-label={t("boardPlan.addTaskTo", { title: feature.title })}
+        <button ref={trigger} type="button" onClick={() => setOpen(true)} aria-label={t("boardPlan.addTaskTo", { title: feature.title })}
           className="text-muted-fg hover:text-fg ms-7 flex items-center gap-1 text-xs">
           <PlusIcon aria-hidden className="size-3.5" /> <span>{t("boardPlan.addTask")}</span>
         </button>

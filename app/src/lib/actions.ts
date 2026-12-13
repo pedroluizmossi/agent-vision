@@ -1,4 +1,5 @@
 import type { ActionTarget } from "./action-target";
+import i18n from "@/lib/i18n";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -40,6 +41,12 @@ export interface ActionContext {
 /** `false` diz que a ação não se aplica agora: a tecla segue para o próximo candidato (ou para a página). */
 export type ActionHandler = (ctx: ActionContext) => void | boolean;
 
+/** Chave i18n, ou chave e valores para interpolar. */
+export type ActionText = string | [key: string, values: Record<string, unknown>];
+
+const translate = (text: ActionText | undefined) =>
+  text === undefined ? undefined : typeof text === "string" ? i18n.t(text) : i18n.t(text[0], text[1]);
+
 export interface ActionDef {
   id: string;
   /** Chave i18n do nome (paleta e tela de atalhos). */
@@ -70,7 +77,8 @@ export interface ActionDef {
   /** Nome que depende do alvo (encerrar ou reabrir, por exemplo); chave i18n ou, com `label`, texto. */
   titleFor?: (ctx: ActionContext) => string | undefined;
   destructive?: boolean;
-  confirm?: (ctx: ActionContext) => string | undefined;
+  /** O que um agent confirma antes de executar: chave i18n, ou chave e valores. */
+  confirm?: (ctx: ActionContext) => ActionText | undefined;
   visible?: (ctx: ActionContext) => boolean;
   // Um alvo explícito pode ter executor próprio mesmo com a janela de atalhos fechada.
   forTarget?: (payload: unknown) => { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean } | undefined;
@@ -217,7 +225,7 @@ function evaluate(def: ActionDef, ctx: ActionContext) {
   if (handler?.visible && !handler.visible(ctx)) return;
   const run = handler?.run ?? def.run;
   const disabled = !run || def.enabled?.(ctx) === false || handler?.enabled?.(ctx) === false;
-  return { disabled, confirm: def.confirm?.(ctx), title: def.titleFor?.(ctx), run };
+  return { disabled, confirm: translate(def.confirm?.(ctx)), title: def.titleFor?.(ctx), run };
 }
 
 export function resolveAction(id: string, payload?: unknown, surface: ActionSurface = "command") {
