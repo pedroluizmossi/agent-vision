@@ -384,9 +384,7 @@ impl ActionInput {
         if let Some(resource) = &self.resource {
             return match (context, resource) {
                 ((Some(File), false, Some(_), None) | (Some(File), false, None, Some(_)), MenuResource::File { path })
-                    if path.len() <= 4096 && !path.chars().any(char::is_control)
-                        && !path.contains(['\\', ':'])
-                        && path.split('/').all(|part| !matches!(part, "" | "." | "..")) => Ok(File),
+                    if relative_path(path) => Ok(File),
                 ((Some(Session), false, None, Some(_)), MenuResource::Session { id, .. })
                     if !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control) => Ok(Session),
                 _ => Err("recurso de menu inválido".into()),
@@ -403,6 +401,13 @@ impl ActionInput {
             _ => Err("contexto de ação inválido".into()),
         }
     }
+}
+
+/// Caminho relativo à pasta, com `/`. O `:` é válido no nome de um arquivo, menos como unidade (`C:`) no começo.
+fn relative_path(path: &str) -> bool {
+    let drive = matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    path.len() <= 4096 && !drive && !path.chars().any(char::is_control) && !path.contains('\\')
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 #[test]
@@ -429,9 +434,13 @@ fn contexto_de_menu_exige_um_unico_alvo_compativel() {
     assert!(location(file.clone()).is_err());
     file["task_id"] = json!(null);
     assert_eq!(location(file.clone()), Ok(Location::File));
-    for path in ["../a", "/a", "C:/a", "a/./b", ""] {
+    for path in ["../a", "/a", "C:/a", "c:a", "a\\b", "a/./b", "a//b", ""] {
         file["resource"]["path"] = json!(path);
         assert!(location(file.clone()).is_err());
+    }
+    for path in ["docs/12:30.md", "ab:c", "src/x:y/z.rs"] {
+        file["resource"]["path"] = json!(path);
+        assert_eq!(location(file.clone()), Ok(Location::File));
     }
     let mut session = json!({"surface":"session","project_id":id,"resource":{"kind":"session","agent":"codex","id":"abc"}});
     assert_eq!(location(session.clone()), Ok(Location::Session));

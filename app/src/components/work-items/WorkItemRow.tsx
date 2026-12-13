@@ -6,13 +6,13 @@ import { BringItems } from "../board/work/BringMenu";
 import { useBring } from "../board/work/use-inbox";
 import { inboxEntries, adoptable } from "../board/work/model";
 import { useWorkActions } from "../board/plan/WorkActions";
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronRightIcon, EllipsisVerticalIcon, ExternalLinkIcon, SendIcon } from "lucide-react";
-import type { IntegrationProvider, WorkItem } from "@/api";
+import type { IntegrationProvider, PlannedWorkItem, WorkItem } from "@/api";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
 import type { ShortTitle } from "@/lib/work-item-list";
@@ -50,6 +50,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   const [menu, setMenu] = useState(false);
   const [states, setStates] = useState(false);
   const state = useStateMenu({ projectId, provider, item, open: menu && states });
+  const planning = usePlanning(projectId);
   const side = <WorkItemAge item={item} now={now} />;
   return (
     <Menu open={menu} onOpenChange={setMenu}>
@@ -105,7 +106,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
       <MenuContent>
         <MenuItem onSelect={() => void copyText(item.id)}>{t("contextMenu.copyId")}</MenuItem>
         {item.url && <MenuItem onSelect={() => void copyText(item.url)}>{t("contextMenu.copyUrl")}</MenuItem>}
-        {menu && <PlanningItems projectId={projectId} item={item} provider={provider} summary={summary} />}
+        {menu && <PlanningItems projectId={projectId} item={item} provider={provider} summary={summary} planning={planning} />}
         <MenuItem disabled={delegating} onSelect={onDelegate}>
           <SendIcon aria-hidden className="size-3.5" />
           {t("workItems.delegate")}
@@ -130,14 +131,24 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   );
 }
 
-function PlanningItems({ projectId, item, provider, summary }: {
-  projectId: string; item: WorkItem; provider: IntegrationProvider; summary?: SourceTasksSummary;
-}) {
+type DelegateWork = RefObject<((item: PlannedWorkItem) => void) | undefined>;
+
+// Trazer fica na linha, não no menu: o menu fecha (e desmonta estas opções) antes de a importação voltar.
+function usePlanning(projectId: string) {
   const navigate = useNavigate();
-  const index = useWorkIndex();
   const plan = (id: string) => void navigate({ to: "/board/$projectId", params: { projectId }, search: { view: "plan", item: id } });
+  const delegate: DelegateWork = useRef(undefined);
+  const bring = useBring((saved) => delegate.current?.(saved), (saved) => plan(saved.id));
+  return { bring, delegate, plan };
+}
+
+function PlanningItems({ projectId, item, provider, summary, planning: { bring, delegate, plan } }: {
+  projectId: string; item: WorkItem; provider: IntegrationProvider; summary?: SourceTasksSummary;
+  planning: ReturnType<typeof usePlanning>;
+}) {
+  const index = useWorkIndex();
   const actions = useWorkActions(index, plan);
-  const bring = useBring(actions.delegate, (saved) => plan(saved.id));
+  useEffect(() => { delegate.current = actions.delegate; });
   const projects = useProjects().data ?? [];
   const entry = inboxEntries([{ projectIds: [projectId], provider, items: [item] }], index)[0];
   if (!entry) return null;

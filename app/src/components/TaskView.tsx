@@ -248,7 +248,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {!archived && !settled && cancelButton}
               <CloseTaskButton key={task.id} task={task} />
               {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
-              <MoreActions task={task} subtasks={below.length}
+              <MoreActions task={task} subtasks={below.length} followUp={!archived}
                 onRetry={!archived && settled ? () =>
                   retry
                     .mutateAsync(task.id)
@@ -482,11 +482,13 @@ function HeldDelivery({ task }: { task: Task }) {
 }
 
 /** Ações menos usadas de uma tarefa encerrada, num menu só; os diálogos ficam fora dele. */
-function MoreActions({ task, subtasks, onRetry }: {
+function MoreActions({ task, subtasks, onRetry, followUp }: {
   task: Task;
   subtasks: number;
   /** Reenviar como nova (tarefa encerrada e não arquivada). */
   onRetry?: () => void;
+  /** Continuar em tarefa nova. */
+  followUp: boolean;
 }) {
   const { t } = useTranslation();
   const plugins = usePluginActions("task", true, task.id);
@@ -510,7 +512,7 @@ function MoreActions({ task, subtasks, onRetry }: {
           <MenuItem onSelect={() => runCommand("delegate", task)}>
             <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
           </MenuItem>
-          <TaskMoreItems task={task} comment={comment} />
+          <TaskMoreItems task={task} comment={comment} followUp={followUp} />
           <MenuSub>
             <MenuSubTrigger>
               <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}

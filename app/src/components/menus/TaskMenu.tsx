@@ -24,13 +24,15 @@ import { taskName } from "@/lib/task-name";
 import { useTaskExport } from "../TaskExport";
 import { ActionContent, ContextRoot, copyText } from "./ActionMenu";
 
-export function TaskMoreItems({ task, comment }: { task: Task; comment: DialogController }) {
+/** `followUp` ausente: só com a tarefa parada e aberta (o menu de contexto). */
+export function TaskMoreItems({ task, comment, followUp = isIdle(task.status) && !task.closed_at }: {
+  task: Task; comment: DialogController; followUp?: boolean;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const compareWith = compareCandidates(task, useTasks().data ?? []);
   const continueTask = useFollowUp(task);
   const openInEditor = useOpenInEditor({ task: task.id });
-  const followUp = isIdle(task.status) && !task.closed_at;
   return <>
     {followUp && (
       <MenuItem disabled={continueTask.busy} onSelect={continueTask.open}>
