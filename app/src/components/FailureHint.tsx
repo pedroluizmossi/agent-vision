@@ -4,25 +4,16 @@ import { toast } from "@ui-sdk/react/toast";
 import { AlertTriangleIcon, CopyIcon, MessageSquarePlusIcon, RotateCwIcon } from "lucide-react";
 import type { AgentKind, Task } from "@/api";
 import { runAction } from "@/lib/actions";
-import { useRetryTask } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-const freshAction = defineControl("failureHint.fresh", "failure.fresh");
-const retryAction = defineControl("failureHint.retry", "failure.retry");
+import { ActionButton } from "./ActionButton";
 
 const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
 
 /** Numa tarefa que falhou por um motivo reconhecido (limite, login, rede, contexto), diz o que fazer. */
 export function FailureHint({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const retry = useRetryTask();
   if (task.status !== "failed" || !task.failure) return null;
   const kind = task.failure;
   // Num timeout, reenviar repetiria o mesmo limite: o botão abre o Delegar para ajustar.
-  const resend = () =>
-    retry.mutateAsync(task.id).then(
-      () => toast.success(t("failure.retried")),
-      (e: Error) => toast.error(t("failure.retryError"), { description: e.message }),
-    );
   const fresh = () => runAction("tasks.delegate", {
     kind: "prefill",
     prompt: t("failure.freshPrompt", { prompt: task.prompt, summary: task.summary ?? "" }),
@@ -51,13 +42,13 @@ export function FailureHint({ task }: { task: Task }) {
           <RotateCwIcon aria-hidden /> {t("task.editRetry")}
         </Button>
       ) : kind === "context" ? (
-        <Button {...freshAction.button(fresh)}>
+        <Button onClick={fresh}>
           <MessageSquarePlusIcon aria-hidden /> {t("failure.fresh")}
         </Button>
       ) : (
-        <Button {...retryAction.button(() => void resend(), { disabled: retry.isPending })}>
+        <ActionButton id="task.retry" target={{ kind: "task", task }}>
           <RotateCwIcon aria-hidden /> {t("failure.retry")}
-        </Button>
+        </ActionButton>
       )}
     </div>
   );

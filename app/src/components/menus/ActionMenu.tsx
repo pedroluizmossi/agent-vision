@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
 import type { PluginMenuContext } from "@/api";
-import { resolveMenu, type MenuTarget } from "@/lib/context-menus/registry";
+// As ações `context.*` se registram ao carregar o registro.
+import "@/lib/context-menus/registry";
+import type { MenuTarget } from "@/lib/context-menus/registry";
+import { useTargetMenu } from "@/lib/actions";
 import { PluginMenuItems } from "../PluginActions";
 import i18n from "@/lib/i18n";
 
@@ -32,7 +35,7 @@ function pluginTarget(target: MenuTarget): { task?: string; context?: PluginMenu
 
 export function MenuItems({ target, extra }: { target: MenuTarget; extra?: ReactNode }) {
   const { t } = useTranslation();
-  const items = resolveMenu(target);
+  const items = useTargetMenu(target);
   const danger = items.findIndex((item) => item.destructive);
   const additions = (Array.isArray(extra) ? extra.length > 0 : !!extra) && <><MenuSeparator />{extra}</>;
   return <>
@@ -41,7 +44,7 @@ export function MenuItems({ target, extra }: { target: MenuTarget; extra?: React
       return <Fragment key={id}>
         {index === danger && additions}
         {index > 0 && (index === danger || group !== items[index - 1].group) && <MenuSeparator />}
-        <MenuItem disabled={disabled}
+        <MenuItem disabled={disabled} data-action-id={id}
           data-agent-confirm={confirm ? t(confirm) : undefined}
           className={destructive ? "text-failed" : undefined}
           onSelect={() => { run(); }}>

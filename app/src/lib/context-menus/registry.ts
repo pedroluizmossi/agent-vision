@@ -1,7 +1,6 @@
-import { CopyIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, PinIcon, PinOffIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
-import { bulkApplies } from "@/lib/bulk";
+import { CopyIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
 import i18n from "@/lib/i18n";
-import { defineActions, resolveAction, resolveTargetMenu, runAction } from "@/lib/actions";
+import { defineActions, resolveAction, runAction } from "@/lib/actions";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 
 import type { ActionTarget as MenuTarget, Open, Terminal } from "@/lib/action-target";
@@ -40,7 +39,6 @@ function register<K extends Kind>(kind: K, items: Entry<Target<K>>[]) {
   }));
 }
 
-export const resolveMenu = resolveTargetMenu;
 
 const delegate = (cwd: string, prompt = "") => runAction("tasks.delegate", { kind: "prefill", cwd, prompt } satisfies DelegatePrefill);
 const open = { id: "open", title: "board.open", group: 0, order: 0, run: (target: Open) => target.open() };
@@ -56,24 +54,6 @@ register("project", [
   { id: "copy", title: "sidebar.copyPath", icon: CopyIcon, group: 1, order: 3, run: (x) => x.copy(x.cwd) },
   { id: "add", title: "sidebar.addAsProject", icon: FolderPlusIcon, group: 2, order: 0, when: (x) => !x.project, enabled: (x) => !x.adding, run: (x) => x.add() },
   { id: "remove", title: "sidebar.removeProject", icon: FolderXIcon, group: 2, order: 1, destructive: true, when: (x) => !!x.project, run: (x) => x.remove() },
-]);
-register("task", [
-  { id: "rename", title: "task.rename", group: 0, order: 2, when: (x) => !!x.rename, run: (x) => x.rename?.() },
-  { id: "review", title: "review.open", group: 0, order: 3, when: (x) => !!x.review && !!x.task.worktree && x.task.worktree.state !== "discarded", run: (x) => x.review?.() },
-  { id: "prompt", title: "task.copyPrompt", group: 1, order: 2, when: (x) => !!x.copyPrompt, run: (x) => x.copyPrompt?.() },
-  { id: "markdown", title: "export.copy", group: 1, order: 3, when: (x) => !!x.exportTask, run: (x) => x.exportTask?.("copy") },
-  { id: "conversation", title: "export.copyChat", group: 1, order: 4, when: (x) => !!x.exportTask, run: (x) => x.exportTask?.("copy-chat") },
-  { id: "link", title: "export.copyLink", group: 1, order: 5, when: (x) => !!x.exportTask, run: (x) => x.exportTask?.("link") },
-  { ...open, when: (x) => !!x.open, run: (x) => x.open?.() },
-  { id: "merge", title: "review.merge", group: 2, order: 2, confirm: () => "review.mergeTitle",
-    when: (x) => !!x.merge && bulkApplies("merge", x.task), run: (x) => x.merge?.() },
-  { id: "edit", title: "task.editRetry", group: 0, order: 1, run: (x) => runAction("tasks.delegate", x.task) },
-  { id: "pin", title: "task.pin", icon: PinIcon, group: 1, order: 0, when: (x) => !!x.pin && !x.task.pinned, enabled: (x) => !x.pinning, run: (x) => x.pin?.() },
-  { id: "unpin", title: "task.unpin", icon: PinOffIcon, group: 1, order: 0, when: (x) => !!x.pin && !!x.task.pinned, enabled: (x) => !x.pinning, run: (x) => x.pin?.() },
-  { id: "export", title: "export.download", group: 1, order: 1, when: (x) => !!x.exportTask, run: (x) => x.exportTask?.("download") },
-  { id: "retry", title: "task.retry", group: 2, order: 0, when: (x) => !!x.retry && bulkApplies("retry", x.task) && !x.task.closed_at, enabled: (x) => !x.pending, run: (x) => x.retry?.() },
-  { id: "delete", title: "task.delete", group: 3, order: 0, destructive: true, when: (x) => !!x.remove && bulkApplies("delete", x.task), run: (x) => x.remove?.() },
-  { id: "cancel", title: "task.cancel", confirm: () => "task.cancelConfirm", group: 2, order: 1, destructive: true, when: (x) => !!x.cancel && bulkApplies("cancel", x.task), enabled: (x) => !x.pending, run: (x) => x.cancel?.() },
 ]);
 register("session", [
   { id: "resume", title: "session.continue", group: 0, order: 1, when: (x) => !!x.resume && !!x.session.cwd && !!x.projectId, run: (x) => x.resume?.() },

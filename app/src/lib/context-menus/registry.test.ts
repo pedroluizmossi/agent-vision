@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
 import { actionCatalog, runAction } from "@/lib/actions";
-import { resolveMenu, type MenuTarget } from "./registry";
+import { resolveTargetMenu as resolveMenu } from "@/lib/actions";
+import "./registry";
+import type { MenuTarget } from "./registry";
 
 test("ordena por grupo e revalida a ação com o alvo recebido", () => {
   const copy = vi.fn();

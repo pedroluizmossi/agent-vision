@@ -1,4 +1,3 @@
-import { MenuItem } from "@ui-sdk/react/menu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PencilIcon, SquareKanbanIcon } from "lucide-react";
@@ -6,35 +5,19 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { toast } from "@ui-sdk/react/toast";
 import type { Task } from "@/api";
 import { cx } from "@/lib/cx";
-import { useAnnotateTask, usePromoteChat } from "@/lib/daemon";
+import { useAnnotateTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
-import { defineControl } from "@/lib/control-actions";
-
-const promoteAction = defineControl("conversationActions.promote", "panel.promote");
-
+import { ActionButton } from "./ActionButton";
 
 /** Põe um chat do painel no quadro e nas listas (**Virar tarefa**). */
-export function PromoteChatButton({ menu, task, className }: { menu?: boolean; task: Task; className?: string }) {
+export function PromoteChatButton({ task, className }: { task: Task; className?: string }) {
   const { t } = useTranslation();
-  const promote = usePromoteChat();
-  const run = () =>
-    promote
-      .mutateAsync(task.id)
-      .then(() => toast.success(t("panel.promoted")))
-      .catch((e: Error) => toast.error(t("panel.promoteError"), { description: e.message }));
-  const promoteActionProps = promoteAction.bind(() => void run(), { disabled: promote.isPending });
-  if (menu) return <MenuItem {...promoteActionProps.item}>{t("panel.promote")}</MenuItem>;
   return (
-    <Button
-      className={className}
-      title={t("panel.promoteHint")}
-      {...promoteActionProps.button}
-    >
+    <ActionButton id="task.promote" target={{ kind: "task", task }} className={className} hint={t("panel.promoteHint")}>
       <SquareKanbanIcon aria-hidden className="size-3.5" /> {t("panel.promote")}
-    </Button>
+    </ActionButton>
   );
 }
 

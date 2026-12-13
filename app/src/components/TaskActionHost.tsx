@@ -1,0 +1,214 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import { createDialogController } from "@ui-sdk/react/dialog";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { toast } from "@ui-sdk/react/toast";
+import { AGENT_LABEL, api, isIdle, isSettled, type Task } from "@/api";
+import { invalidateActions, runAction, useActionHandler, type ActionContext } from "@/lib/actions";
+import { fullTaskOf, taskOf, type TaskData } from "@/lib/actions/tasks";
+import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
+import {
+  useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
+  useDeleteTask, useTaskTree, useTasks,
+} from "@/lib/daemon";
+import { followUpPrompt } from "@/lib/follow-up";
+import { useUserSettings } from "@/lib/settings-context";
+import { descendants } from "@/lib/task-tree";
+import { taskName } from "@/lib/task-name";
+import { useOpenTerminal } from "@/lib/terminals";
+import { RenameForm } from "./ConversationActions";
+import { copyText } from "./menus/ActionMenu";
+import { ReviewDialog } from "./ReviewDialog";
+import { SourceCommentDialog } from "./SourceCommentDialog";
+import { exportTask, type ExportAction } from "./TaskExport";
+import { taskTitle } from "@/lib/task-actions";
+import { taskSearch } from "./board/executions/list-view";
+
+type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename"; task: Task };
+
+/**
+ * Quem executa as ações de tarefa (`lib/actions/tasks.ts`), montado uma vez no shell. Nenhuma linha registra
+ * handler: o alvo diz a tarefa, e os diálogos (cancelar, apagar, renomear, revisar, comentar) ficam aqui.
+ */
+export function TaskActionHost() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const tasks = useTasks().data;
+  const ask = useUserSettings().commentOnClose === "ask";
+  const retry = useRetryTask();
+  const cancel = useCancelTask();
+  const merge = useMergeWorktree();
+  const annotate = useAnnotateTask();
+  const close = useCloseTask();
+  const promote = usePromoteChat();
+  const deliveries = useRetryDeliveries();
+  const terminal = useOpenTerminal();
+  const [modal, setModal] = useState<Modal>();
+  const [commenting, setCommenting] = useState<Task>();
+  const [comment] = useState(() => createDialogController());
+  // Uma operação por tarefa de cada vez: o botão e o item do menu da mesma tarefa ficam desligados juntos.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => { invalidateActions(); }, [busy]);
+  useEffect(() => { if (commenting) comment.open(); }, [commenting, comment]);
+
+  const track = <T,>(key: string, work: () => Promise<T>) => {
+    setBusy((prev) => new Set(prev).add(key));
+    return work().finally(() => setBusy((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    }));
+  };
+  const error = (key: string) => (e: Error) => void toast.error(t(key), { description: e.message });
+  const free = (op: string) => (ctx: ActionContext) => { const task = taskOf(ctx); return !!task && !busy.has(`${op}:${task.id}`); };
+  // A visão e o item abertos são do Quadro e não vão para a tela da tarefa.
+  const open = (id: string) => void navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: taskSearch });
+
+  // As listas abaixo são fixas: os hooks rodam sempre na mesma ordem.
+  const handleData = (id: string, run: (task: TaskData, ctx: ActionContext) => unknown, op?: string) =>
+    useActionHandler(id, (ctx) => {
+      const task = taskOf(ctx);
+      if (!task) return false;
+      void run(task, ctx);
+    }, op ? free(op) : undefined);
+  // As que precisam da tarefa inteira (a definição já as esconde com o resumo).
+  const handle = (id: string, run: (task: Task, ctx: ActionContext) => unknown, op?: string) =>
+    useActionHandler(id, (ctx) => {
+      const task = fullTaskOf(ctx);
+      if (!task) return false;
+      void run(task, ctx);
+    }, op ? free(op) : undefined);
+
+  const doCancel = (task: TaskData) => track(`cancel:${task.id}`, () => cancel.mutateAsync(task.id))
+    .then(() => void toast(t("board.cancelled")), error("task.cancelError"));
+  const doExport = (action: ExportAction) => (task: TaskData) => track(`export:${task.id}`, () => exportTask(task, action, t));
+
+  handleData("task.open", (task) => open(task.id));
+  handle("task.rename", (task) => setModal({ kind: "rename", task }));
+  handleData("task.review", (task) => setModal({ kind: "review", task }));
+  handle("task.delete", (task) => setModal({ kind: "delete", task }));
+  // O botão fica ao lado da tarefa e carrega a confirmação para agents; no menu e na paleta, pergunta antes.
+  handleData("task.cancel", (task, ctx) => ctx.surface === "button" ? doCancel(task) : setModal({ kind: "cancel", task }), "cancel");
+  handleData("task.retry", (task, ctx) => track(`retry:${task.id}`, () => retry.mutateAsync(task.id)).then((next) => {
+    // Quem está na tarefa vai para a nova; das listas, só o aviso.
+    if (ctx.params.taskId === task.id) open(next.id);
+    else toast.success(t("home.retried"));
+  }, error("task.retryError")), "retry");
+  handleData("task.merge", (task) => track(`merge:${task.id}`, () => merge.mutateAsync(task.id))
+    .then(() => void toast.success(t("board.merged", { title: taskTitle(task) })), error("review.mergeError")), "merge");
+  const pin = (task: Task) => track(`pin:${task.id}`, () => annotate.mutateAsync({ id: task.id, pinned: !task.pinned }))
+    .catch(error("task.annotateError"));
+  handle("task.pin", pin, "pin");
+  handle("task.unpin", pin, "pin");
+  handleData("task.export", doExport("download"), "export");
+  handleData("task.copyMarkdown", doExport("copy"), "export");
+  handleData("task.copyChat", doExport("copy-chat"), "export");
+  handleData("task.copyLink", doExport("link"), "export");
+  handle("task.copyPrompt", (task) => copyText(task.prompt));
+  handleData("task.openEditor", (task) => api.openTaskInEditor(task.id).then(
+    (r) => void toast.success(t("editor.opened"), { description: r.opened }), error("editor.error")));
+  handle("task.openTerminal", (task) => track(`terminal:${task.id}`, () => terminal.mutateAsync({
+    agent: task.agent, cwd: task.worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id,
+  })).catch(error("terminal.openError")), "terminal");
+  handle("task.promote", (task) => track(`promote:${task.id}`, () => promote.mutateAsync(task.id))
+    .then(() => void toast.success(t("panel.promoted")), error("panel.promoteError")), "promote");
+  handleData("task.startNow", (task) => track(`start:${task.id}`, () => api.startNow(task.id))
+    .then(() => void toast.success(t("wait.startedNow")), error("wait.startNowError")), "start");
+  handle("task.toggleClosed", (task) => track(`close:${task.id}`, () => close.mutateAsync({ id: task.id, closed: !task.closed_at }))
+    .then((saved) => {
+      // Com item vinculado, encerrar abre o comentário para o usuário revisar; nada sai sozinho.
+      if (ask && !saved.commented_at && saved.closed_at && isSettled(saved.status) && saved.source) setCommenting(saved);
+    }, error("taskClose.error")), "close");
+  handle("task.comment", (task) => setCommenting(task));
+  handle("task.continue", (task) => track(`continue:${task.id}`, async () => {
+    // Sem worktree aberta não há diff para listar; a revisão falhar não impede continuar.
+    const files = task.worktree?.state === "active" ? await api.taskReview(task.id).then((r) => r.files, () => []) : [];
+    runAction("tasks.delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), cwd: task.cwd });
+  }), "continue");
+  handle("task.resume", (task) => track(`resume:${task.id}`, () => api.sendMessage(task.id, t("resume.message")))
+    .then(() => void toast.success(t("resume.done")), error("resume.error")), "resume");
+  handleData("task.retryDelivery", (task) => track(`delivery:${task.id}`, () => deliveries.mutateAsync(task.id))
+    .catch(error("task.retryDeliveryError")), "delivery");
+  useActionHandler("task.compare", (ctx) => {
+    const task = fullTaskOf(ctx);
+    if (!task) return false;
+    const ids = [task.id, ...compareCandidates(task, tasks ?? []).map((c) => c.id)].slice(0, MAX_COMPARE);
+    void navigate({ to: "/compare", search: { ids: ids.join(",") } });
+  }, undefined, (ctx) => {
+    const task = fullTaskOf(ctx);
+    return !!task && compareCandidates(task, tasks ?? []).length > 0;
+  });
+  // A lista de tarefas muda quem tem com o que comparar.
+  useEffect(() => { invalidateActions(); }, [tasks]);
+
+  const dismiss = () => setModal(undefined);
+  return <>
+    {commenting?.source && <SourceCommentDialog key={commenting.id} task={commenting} controller={comment} />}
+    {modal?.kind === "review" && modal.task.worktree &&
+      <ReviewDialog task={modal.task} worktree={modal.task.worktree} open onOpenChange={(next) => { if (!next) dismiss(); }} />}
+    {modal?.kind === "rename" && <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
+      <DialogBackdrop />
+      <DialogContent className="modal-sm">
+        <RenameForm task={modal.task} close={dismiss} heading={<DialogTitle>{t("task.rename")}</DialogTitle>} />
+      </DialogContent>
+    </Dialog>}
+    {modal?.kind === "delete" && <RemoveDialog task={modal.task} close={dismiss} />}
+    {modal?.kind === "cancel" && <AlertDialog open onOpenChange={(next, details) => {
+      if (next) return;
+      dismiss();
+      if (details.returnValue === "confirm" && !isSettled(modal.task.status)) void doCancel(modal.task);
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle>{t("task.cancelAllTitle")}</AlertDialogTitle>
+        <AlertDialogDescription>{t("contextMenu.stop", { name: taskName(modal.task) })}</AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("shortcuts.close")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" data-agent-confirm={t("task.cancelConfirm")} disabled={isSettled(modal.task.status)}
+            className="text-failed">{t("task.cancelAll")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>}
+  </>;
+}
+
+function RemoveDialog({ task, close }: { task: Task; close: () => void }) {
+  const tree = useTaskTree(task);
+  return <DeleteTaskDialog task={task} subtasks={tree.data && descendants(tree.data, task.id).length} close={close} />;
+}
+
+function DeleteTaskDialog({ task, subtasks, close }: {
+  task: Task; subtasks?: number; close: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { taskId } = useParams({ strict: false });
+  const remove = useDeleteTask();
+  return (
+    <AlertDialog open onOpenChange={(open, details) => {
+      if (open) return;
+      close();
+      if (details.returnValue !== "confirm" || !isIdle(task.status)) return;
+      remove.mutateAsync(task.id)
+        .then(() => taskId === task.id && void navigate({ to: "/", search: (s) => s }))
+        .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm">
+          <strong>{taskName(task)}</strong>{" "}
+          {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}
+          {subtasks == null ? " " + t("contextMenu.deleteChildren")
+            : subtasks > 0 && " " + t("task.deleteSubtasks", { count: subtasks })}
+        </AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" disabled={!isIdle(task.status)} data-agent-confirm={t("task.deleteTitle")} className="text-failed">{t("task.deleteConfirm")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

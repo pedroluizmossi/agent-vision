@@ -20,6 +20,7 @@ import { Button } from "@ui-sdk/react/button";
 import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
+import { TaskActionHost } from "@/components/TaskActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -300,6 +301,7 @@ function AppShell() {
           </PluginStripes>
           <SetupDialog connection={connection} />
           <CloseGuard />
+          <TaskActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

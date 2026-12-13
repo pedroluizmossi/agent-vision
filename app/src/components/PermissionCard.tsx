@@ -14,10 +14,6 @@ import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 import type { PermissionEntry } from "@/lib/transcript";
 import { CodeBlock } from "./Content";
 import { QuestionAnswers, QuestionCard } from "./QuestionCard";
-import { defineControl } from "@/lib/control-actions";
-
-const allowAction = defineControl("permissionCard.allow", "permission.allow");
-const denyEscAction = defineControl("permissionCard.denyEsc", "permission.denyEsc");
 
 /** Até onde o motivo de uma negação vai ao agent; o daemon recusa mais que isso. */
 const MESSAGE_MAX = 2000;
@@ -192,17 +188,17 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
       <PreviewView preview={preview} tool={entry.tool} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" autoFocus={docked} {...allowAction.button(() => send({ decision: "allow" }), { disabled: closed })}>
+        <Button data-variant="solid" autoFocus={docked} onClick={() => send({ decision: "allow" })} disabled={closed}>
           {t("permission.allow")}
         </Button>
         {offered.map(({ index, label }) => (
-          <Button key={index} {...allowAction.button(() => send({ decision: "allow", suggestion: index }), { disabled: closed })}>
+          <Button key={index} onClick={() => send({ decision: "allow", suggestion: index })} disabled={closed}>
             {t(label.key, label.values)}
           </Button>
         ))}
         <Button
           className="text-failed"
-          {...denyEscAction.button(() => send(reason ? { decision: "deny", message: reason } : { decision: "deny" }), { disabled: closed })}
+          onClick={() => send(reason ? { decision: "deny", message: reason } : { decision: "deny" })} disabled={closed}
           title={docked && !reason ? t("permission.denyEsc") : undefined}
         >
           {t(reason ? "permission.denyWithMessage" : "permission.deny")}

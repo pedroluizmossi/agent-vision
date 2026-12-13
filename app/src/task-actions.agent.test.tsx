@@ -1,0 +1,103 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toast } from "@ui-sdk/react/toast";
+import { api, type Task } from "@/api";
+import { resolveTargetMenu } from "@/lib/actions";
+import { createAppRouter } from "@/router";
+import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
+
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor() {
+    queueMicrotask(() => this.onopen?.());
+  }
+  close() {}
+}
+
+const failed: Task = { ...taskDefaults,
+  id: "11111111-0000-0000-0000-000000000001",
+  agent: "codex",
+  prompt: "migre o banco",
+  cwd: "/home/dev/app",
+  status: "failed",
+  created_at: "2026-11-24T08:00:00Z",
+  role: null,
+  model: null,
+  autonomy: "read_only",
+  started_at: "2026-11-24T08:00:00Z",
+  finished_at: "2026-11-24T08:10:00Z",
+  exit_code: 1,
+  session_id: null,
+  cost_usd: null,
+  summary: null,
+  retry_of: null,
+  turns: 1,
+};
+const running: Task = { ...failed, id: "22222222-0000-0000-0000-000000000002", prompt: "rode os testes", status: "running", finished_at: null };
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue([failed]);
+  vi.spyOn(api, "tasks").mockResolvedValue([failed]);
+  vi.spyOn(api, "task").mockResolvedValue(failed);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "app", path: "/home/dev/app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderApp() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+}
+
+test("as ações de uma tarefa saem do catálogo pelo estado dela", async () => {
+  renderApp();
+  await screen.findByRole("region", { name: "Agora" });
+  const ids = (task: Task) => resolveTargetMenu({ kind: "task", task }).map((item) => item.id);
+  expect(ids(failed)).toEqual(expect.arrayContaining(["task.retry", "task.delete", "task.pin", "task.toggleClosed"]));
+  expect(ids(failed)).not.toContain("task.cancel");
+  expect(ids(running)).toContain("task.cancel");
+  expect(ids(running)).not.toContain("task.retry");
+  // Encerrada pelo usuário, só reabre: reenviar sai da lista.
+  expect(ids({ ...failed, closed_at: "2026-11-24T09:00:00Z" })).not.toContain("task.retry");
+  // O resumo do painel inicial não traz o que fixar e encerrar precisam.
+  expect(resolveTargetMenu({ kind: "task", task: failed, summary: true }).map((item) => item.id)).not.toContain("task.pin");
+});
+
+test("reenviar pelo botão e pelo menu de contexto é a mesma ação, desligada nos dois enquanto roda", async () => {
+  const success = vi.spyOn(toast, "success");
+  let finish!: (task: Task) => void;
+  const retry = vi.spyOn(api, "retry").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  renderApp();
+  const attention = within(await screen.findByRole("region", { name: "Agora" }));
+  const button = await attention.findByRole("button", { name: "Reenviar migre o banco" });
+  expect(button.getAttribute("data-action-id")).toBe("task.retry");
+
+  fireEvent.click(button);
+  await waitFor(() => expect(retry).toHaveBeenCalledWith(failed.id));
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
+
+  fireEvent.contextMenu(attention.getByRole("link", { name: /migre o banco/ }));
+  const item = await screen.findByRole("menuitem", { name: "Reenviar como nova" });
+  expect(item.getAttribute("data-action-id")).toBe("task.retry");
+  expect(item.getAttribute("aria-disabled") ?? String((item as HTMLButtonElement).disabled)).toBe("true");
+
+  finish({ ...failed, id: "33333333-0000-0000-0000-000000000003", status: "queued" });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  expect(success).toHaveBeenCalledWith("Reenviada como nova tarefa");
+});

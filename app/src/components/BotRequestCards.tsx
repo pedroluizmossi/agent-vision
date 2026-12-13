@@ -10,11 +10,6 @@ import { useBots, useCancelTask, useDiscardWorktree, useMergeWorktree, useTaskTr
 import type { TimelineItem } from "@/lib/transcript-extras";
 import { EntityAvatar } from "./EntityAvatar";
 import { StatusDot } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-const cancelAction = defineControl("botRequestCards.cancel", "bots.request.cancel");
-const replyAction = defineControl("botRequestCards.reply", "bots.request.reply");
-const mergeAction = defineControl("botRequestCards.merge", "bots.request.merge");
-const discardAction = defineControl("botRequestCards.discard", "bots.request.discard");
 
 /** Caracteres do resumo do resultado no cartão. */
 const SUMMARY = 220;
@@ -130,19 +125,19 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
           {t("bots.request.open")}
         </Link>
         {!settled && (
-          <Button className={ACTION} {...cancelAction.button(() => run(cancel.mutateAsync(request.id)), { disabled: cancel.isPending })}>
+          <Button className={ACTION} onClick={() => run(cancel.mutateAsync(request.id))} disabled={cancel.isPending}>
             {t("bots.request.cancel")}
           </Button>
         )}
         {settled && onReply && request.session_id && (
-          <Button className={ACTION} {...replyAction.button(() => onReply(request, name))}>{t("bots.request.reply")}</Button>
+          <Button className={ACTION} onClick={() => onReply(request, name)}>{t("bots.request.reply")}</Button>
         )}
         {worktree && (
           <>
-            <Button className={ACTION} {...mergeAction.button(() => run(merge.mutateAsync(request.id)), { disabled: merge.isPending })}>
+            <Button className={ACTION} onClick={() => run(merge.mutateAsync(request.id))} disabled={merge.isPending}>
               {t("bots.request.merge")}
             </Button>
-            <Button className={ACTION} {...discardAction.button(() => run(discard.mutateAsync(request.id)), { disabled: discard.isPending })}>
+            <Button className={ACTION} onClick={() => run(discard.mutateAsync(request.id))} disabled={discard.isPending}>
               {t("bots.request.discard")}
             </Button>
           </>

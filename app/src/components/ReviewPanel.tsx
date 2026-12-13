@@ -19,9 +19,6 @@ import { toolWindows } from "@/lib/tool-windows";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
-import { defineControl } from "@/lib/control-actions";
-const mergeIntoAction = defineControl("reviewPanel.mergeInto", "review.mergeInto");
-const askFixAction = defineControl("reviewPanel.askFix", "reviewQueue.askFix");
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const small = "h-auto px-2 py-1 text-xs";
@@ -167,8 +164,8 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
   return (
     <li aria-label={name} className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
       <TaskLink task={task} extra={<>
-        {check && block === null && <MenuItem {...mergeIntoAction.item(() => setMerging(true), { disabled: merge.isPending })}>{t("review.mergeInto", { branch })}</MenuItem>}
-        {block === "conflicts" && task.session_id && <MenuItem {...askFixAction.item(() => setFixing(true), { disabled: send.isPending })}>{t("reviewQueue.askFix")}</MenuItem>}
+        {check && block === null && <MenuItem onSelect={() => setMerging(true)} disabled={merge.isPending}>{t("review.mergeInto", { branch })}</MenuItem>}
+        {block === "conflicts" && task.session_id && <MenuItem onSelect={() => setFixing(true)} disabled={send.isPending}>{t("reviewQueue.askFix")}</MenuItem>}
       </>}>
         {check && (
           <span className="tabular-nums">

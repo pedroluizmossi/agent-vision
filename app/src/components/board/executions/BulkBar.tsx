@@ -7,9 +7,6 @@ import { cx } from "@/lib/cx";
 import { useBulkActions } from "@/lib/task-actions";
 import { BulkMessage } from "./BulkMessage";
 import type { Selection } from "./list-view";
-import { defineControl } from "@/lib/control-actions";
-
-const applyAction = defineControl("bulkBar.apply", "contextMenu.actions");
 
 const BULK_ICON: Record<BulkAction, typeof SquareIcon> = {
   cancel: SquareIcon,
@@ -56,7 +53,7 @@ export function BulkBar({ selection }: { selection: Selection }) {
         return (
           <ToolbarButton
             key={action}
-            {...applyAction.button(() => void act(action), { disabled: busy || n === 0, confirm: confirm && t(confirm) })}
+            onClick={() => void act(action)} disabled={busy || n === 0} data-agent-confirm={confirm && t(confirm)}
             className={cx((action === "cancel" || action === "delete") && "text-failed")}
           >
             <Icon aria-hidden className="size-3.5" />

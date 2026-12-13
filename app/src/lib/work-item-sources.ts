@@ -58,9 +58,13 @@ export function sourceItemLabel(t: TFunction, provider: IntegrationProvider) {
 }
 
 /** Texto da ação de comentar na origem. */
+/** A chave i18n de "comentar no item" da fonte. */
+export function sourceCommentKey(provider: IntegrationProvider) {
+  return builtin(provider)?.comment ?? "sourceComment.open.other";
+}
+
 export function sourceCommentLabel(t: TFunction, provider: IntegrationProvider) {
-  const known = builtin(provider);
-  return known ? t(known.comment) : t("sourceComment.open.other");
+  return t(sourceCommentKey(provider));
 }
 
 /** Título do board da fonte no painel da sprint do quadro. */

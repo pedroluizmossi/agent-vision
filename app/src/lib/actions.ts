@@ -67,6 +67,8 @@ export interface ActionDef {
   contextual?: boolean;
   pluginMenu?: "task" | "project" | "session" | "file";
   menu?: { kind: ActionTarget["kind"]; group: number; order: number; title?: string };
+  /** Nome que depende do alvo (encerrar ou reabrir, por exemplo); chave i18n ou, com `label`, texto. */
+  titleFor?: (ctx: ActionContext) => string | undefined;
   destructive?: boolean;
   confirm?: (ctx: ActionContext) => string | undefined;
   visible?: (ctx: ActionContext) => boolean;
@@ -77,7 +79,8 @@ export interface ActionDef {
 }
 
 const catalog = new Map<string, ActionDef>();
-const handlers = new Map<string, Array<{ run: ActionHandler; enabled?: (ctx: ActionContext) => boolean }>>();
+type Handler = { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean; visible?: (ctx: ActionContext) => boolean };
+const handlers = new Map<string, Handler[]>();
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -90,6 +93,14 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+
+/**
+ * O estado de quem trata mudou (uma mutação começou ou terminou): botões e menus abertos releem
+ * `enabled`/`visible`.
+ */
+export function invalidateActions() {
+  changed();
+}
 
 /** Acrescenta (ou substitui, pelo id) definições ao catálogo. */
 export function defineActions(defs: readonly ActionDef[]) {
@@ -133,15 +144,18 @@ export function useResolvedAction(id: string, target: ActionTarget, surface: "bu
  * Trata a ação enquanto o componente está montado. O último a montar tem a vez (o editor em foco
  * pode assumir `editor.save`, por exemplo).
  */
-export function useActionHandler(id: string | null, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean) {
-  const latest = useRef({ run, enabled });
-  latest.current = { run, enabled };
+export function useActionHandler(id: string | null, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean,
+  visible?: (ctx: ActionContext) => boolean) {
+  const latest = useRef({ run, enabled, visible });
+  latest.current = { run, enabled, visible };
   const hasEnabled = !!enabled;
+  const hasVisible = !!visible;
   useEffect(() => {
     if (!id) return;
-    const entry = {
+    const entry: Handler = {
       run: (ctx: ActionContext) => latest.current.run(ctx),
       enabled: hasEnabled ? (ctx: ActionContext) => latest.current.enabled?.(ctx) ?? true : undefined,
+      visible: hasVisible ? (ctx: ActionContext) => latest.current.visible?.(ctx) ?? true : undefined,
     };
     const stack = handlers.get(id) ?? [];
     handlers.set(id, [...stack, entry]);
@@ -152,7 +166,7 @@ export function useActionHandler(id: string | null, run: ActionHandler, enabled?
       else handlers.delete(id);
       changed();
     };
-  }, [id, hasEnabled]);
+  }, [id, hasEnabled, hasVisible]);
 }
 
 export function useDialogAction(id: string | null, open: (payload: unknown) => void, enabled?: () => boolean) {
@@ -198,10 +212,12 @@ function evaluate(def: ActionDef, ctx: ActionContext) {
   if (ctx.surface === "palette" && def.palette === false) return;
   if (def.contextual && ctx.payload == null) return;
   if (def.visible && !def.visible(ctx)) return;
-  const handler = def.forTarget?.(ctx.payload) ?? handlers.get(def.id)?.at(-1);
+  const handler: Handler | undefined = def.forTarget?.(ctx.payload) ?? handlers.get(def.id)?.at(-1);
+  // Quem trata também pode esconder: só ele sabe, por exemplo, se há com o que comparar.
+  if (handler?.visible && !handler.visible(ctx)) return;
   const run = handler?.run ?? def.run;
   const disabled = !run || def.enabled?.(ctx) === false || handler?.enabled?.(ctx) === false;
-  return { disabled, confirm: def.confirm?.(ctx), run };
+  return { disabled, confirm: def.confirm?.(ctx), title: def.titleFor?.(ctx), run };
 }
 
 export function resolveAction(id: string, payload?: unknown, surface: ActionSurface = "command") {
@@ -210,15 +226,21 @@ export function resolveAction(id: string, payload?: unknown, surface: ActionSurf
   const state = evaluate(def, actionContext({ payload, surface }));
   if (!state) return;
   return { id, def, disabled: state.disabled, confirm: state.confirm, destructive: def.destructive,
-    run: () => runAction(id, payload, surface) };
+    title: state.title ?? def.menu?.title ?? def.title, run: () => runAction(id, payload, surface) };
 }
 
 export function resolveTargetMenu(target: ActionTarget) {
   return [...catalog.values()].flatMap(({ id, menu }) => {
     if (!menu || menu.kind !== target.kind) return [];
     const state = resolveAction(id, target, "menu");
-    return state ? [{ ...state, group: menu.group, order: menu.order, title: menu.title ?? state.def.title }] : [];
+    return state ? [{ ...state, group: menu.group, order: menu.order }] : [];
   }).sort((a, b) => a.group - b.group || a.order - b.order);
+}
+
+/** O menu do alvo, atualizado quando quem trata muda de estado (uma mutação termina, por exemplo). */
+export function useTargetMenu(target: ActionTarget) {
+  useSyncExternalStore(subscribe, () => version);
+  return resolveTargetMenu(target);
 }
 
 function dispatch(id: string, ctx: ActionContext): boolean {

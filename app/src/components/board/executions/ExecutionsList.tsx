@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { CheckCheckIcon, ChevronRightIcon } from "lucide-react";
@@ -10,9 +10,7 @@ import { count } from "@/lib/format";
 import { cardWork, workOf, type WorkIndex } from "@/lib/planned-work";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
-import { useTaskActions } from "@/lib/task-actions";
 import { useFlip } from "@/lib/use-flip";
-import { ReviewDialog } from "@/components/ReviewDialog";
 import { StatusDot } from "@/components/StatusBadge";
 import { ExecutionRow, type RowOps } from "./ExecutionRow";
 import { CELL, type ColumnQuery, type ListView } from "./list-view";
@@ -45,8 +43,6 @@ export function ExecutionsList({
   const { t } = useTranslation();
   const { selection, cursor, work, collapsed } = view;
   const projects = useProjects().data;
-  const actions = useTaskActions();
-  const [reviewing, setReviewing] = useState<Task | null>(null);
   // Uma referência só para os grupos todos: a linha que muda de estado desliza até o novo.
   const flip = useFlip<HTMLDivElement>({ enter: false });
 
@@ -54,8 +50,6 @@ export function ExecutionsList({
   const register = selection?.register;
   useEffect(() => register?.(source, byId), [register, source, byId]);
 
-  // A versão mais nova da tarefa, que o WebSocket mantém no grupo.
-  const reviewed = reviewing && (byId.get(reviewing.id) ?? reviewing);
   const grouped = !useUserSettings().boardSubtasks;
   const recentSubtasks = useBoardSubtasks(grouped).data;
   const parents = useMemo(
@@ -63,14 +57,10 @@ export function ExecutionsList({
     [byId, grouped, recentSubtasks],
   );
 
-  const latest = useRef({ view, lists, actions });
-  latest.current = { view, lists, actions };
+  const latest = useRef({ view, lists });
+  latest.current = { view, lists };
   const ops = useMemo<RowOps>(
     () => ({
-      act: (action, task) => {
-        if (action === "review") setReviewing(task);
-        else void latest.current.actions[action](task);
-      },
       label: (value) => latest.current.view.onLabel(value),
       item: (id) => latest.current.view.onItem(id),
       cursor: (id) => latest.current.view.onCursor(id),
@@ -182,14 +172,6 @@ export function ExecutionsList({
           );
         })}
       </div>
-      {reviewed?.worktree && (
-        <ReviewDialog
-          task={reviewed}
-          worktree={reviewed.worktree}
-          open
-          onOpenChange={(open) => !open && setReviewing(null)}
-        />
-      )}
     </>
   );
 }

@@ -57,9 +57,6 @@ import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from ".
 import { waitText, waitsForYou, WaitReason } from "./WaitReason";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const pinAction = defineControl("liveWall.pin", "contextMenu.actions");
 
 /** Uma subtarefa que terminou segue na faixa da tarefa mãe por este tempo. */
 const SUBTASK_LINGER_MS = 5 * 60_000;
@@ -258,7 +255,7 @@ export function LiveWall() {
       onFocus: () => setFocusKey(card.key),
       pin: card.kind === "agent" && (
         <Button className={cx(cardButton, fixed && "text-primary")} aria-label={label} title={label} aria-pressed={fixed}
-          {...pinAction.button(() => setPinned((prev) => fixed ? prev.filter((key) => key !== card.key) : [...prev, card.key]))}>
+          onClick={() => setPinned((prev) => fixed ? prev.filter((key) => key !== card.key) : [...prev, card.key])}>
           <Pin aria-hidden className="size-3.5" />
         </Button>
       ),

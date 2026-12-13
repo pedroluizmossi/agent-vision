@@ -1,8 +1,9 @@
-import { targetAction } from "@/lib/context-menus/registry";
-import { DeleteTaskDialog, TaskMenu, TaskMoreItems } from "./menus/TaskMenu";
+import { TaskMenu } from "./menus/TaskMenu";
+import { ActionButton, ActionMenuItem } from "./ActionButton";
+import { runAction } from "@/lib/actions";
 import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,13 +13,9 @@ import {
   FileTextIcon,
   FolderOpenIcon,
   PanelRightIcon,
-  PencilLineIcon,
-  RotateCcwIcon,
   SquareIcon,
-  Trash2Icon,
 } from "lucide-react";
-import { createDialogController } from "@ui-sdk/react/dialog";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuContent, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
 import {
   ScrollArea,
@@ -33,12 +30,10 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { toast } from "@ui-sdk/react/toast";
-import { useNavigate } from "@tanstack/react-router";
 import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree } from "@/lib/daemon";
+import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { dateTime, shortId } from "@/lib/format";
 import { useTaskChat } from "@/lib/task-chat";
@@ -54,8 +49,7 @@ import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
 import { CopyButton } from "./CopyButton";
-import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
-import { SourceCommentDialog } from "./SourceCommentDialog";
+import { ExportItems, ExportMenu } from "./TaskExport";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
@@ -86,8 +80,6 @@ import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
 import { useBotRequests } from "./BotRequestCards";
 import { pluginOrigin } from "@/lib/task-origin";
-import { defineControl } from "@/lib/control-actions";
-const retryDeliveryAction = defineControl("taskView.retryDelivery", "task.retryDelivery");
 
 /** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
 type TaskPanelView = "details" | "timeline" | "comms" | "summary";
@@ -95,10 +87,7 @@ const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms", "
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const chat = useTaskChat(task, events);
-  const cancel = useCancelTask();
-  const retry = useRetryTask();
   const { workspace: { filesOpen, message }, update } = useTaskWorkspace(task);
   const setFilesOpen = (open: boolean) => update((state) => ({ ...state, filesOpen: open }));
   const filesTrigger = useRef<HTMLButtonElement>(null);
@@ -157,29 +146,24 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     setView(next);
     if (!detailsOpen) setDetailsOpen(true);
   };
-  const cancelTask = () =>
-    cancel.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.cancelError"), { description: e.message }));
-  const stop = targetAction({ kind: "task", task, pending: cancel.isPending, cancel: cancelTask }, "cancel");
+  const target = { kind: "task" as const, task };
   // A rota de cancelar alcança as subtarefas: com alguma ativa, o botão diz isso e pergunta antes.
   const cancelButton = activeBelow > 0 || (!running && !settled) ? (
     <Confirm
       trigger={<><SquareIcon aria-hidden /> {t("task.cancelAll")}</>}
       triggerClassName="text-failed"
-      disabled={cancel.isPending}
+      disabled={false}
       title={t("task.cancelAllTitle")}
       // Sem subtarefa ativa, "0 subtarefas ativas também são interrompidas" não diz nada.
       description={activeBelow > 0 ? t("task.cancelAllDescription", { count: activeBelow }) : t("task.cancelAllNoActive")}
       confirm={t("task.cancelAll")}
       destructive
-      onConfirm={stop.run}
+      onConfirm={() => runAction("task.cancel", target, "button")}
     />
   ) : (
-    <Button
-      className="text-failed"
-      {...stop.button}
-    >
+    <ActionButton id="task.cancel" target={target} className="text-failed">
       <SquareIcon /> {t("task.cancel")}
-    </Button>
+    </ActionButton>
   );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
   const iconButton = HEADER_ICON_BUTTON;
@@ -250,14 +234,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {!archived && !settled && cancelButton}
               <CloseTaskButton key={task.id} task={task} />
               {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
-              <MoreActions task={task} subtasks={below.length} followUp={!archived}
-                onRetry={!archived && settled ? () =>
-                  retry
-                    .mutateAsync(task.id)
-                    .then((t) => navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }))
-                    .catch((e: Error) => toast.error(t("task.retryError"), { description: e.message }))
-                  : undefined}
-              />
+              <MoreActions task={task} />
             </>
           )}
         // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
@@ -464,7 +441,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 /** Por que a entrega está retida, e o pedido de tentar de novo. */
 function HeldDelivery({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const retry = useRetryDeliveries();
   const held = (useDeliveries(task.id, true).data ?? []).filter((delivery) => delivery.state === "held");
   const reasons = [...new Set(held.map((delivery) => {
     const key = deliveryReasonKey(delivery);
@@ -473,67 +449,36 @@ function HeldDelivery({ task }: { task: Task }) {
   return (
     <div role="status" className="text-blocked flex flex-wrap items-center gap-2 text-sm">
       <span className="min-w-0">{reasons.length > 0 ? reasons.join(" · ") : t("task.held")}</span>
-      <Button
-        {...retryDeliveryAction.button(() => retry.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.retryDeliveryError"), { description: e.message })), { disabled: retry.isPending })}
-      >
-        <RotateCcwIcon aria-hidden /> {t("task.retryDelivery")}
-      </Button>
+      <ActionButton id="task.retryDelivery" target={{ kind: "task", task }} />
     </div>
   );
 }
 
-/** Ações menos usadas de uma tarefa encerrada, num menu só; os diálogos ficam fora dele. */
-function MoreActions({ task, subtasks, onRetry, followUp }: {
-  task: Task;
-  subtasks: number;
-  /** Reenviar como nova (tarefa encerrada e não arquivada). */
-  onRetry?: () => void;
-  /** Continuar em tarefa nova. */
-  followUp: boolean;
-}) {
+/** Ações menos usadas de uma tarefa parada, num menu só; quem executa (e abre os diálogos) é o `TaskActionHost`. */
+function MoreActions({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const exportTask = useTaskExport(task);
-  const target = { kind: "task" as const, task, retry: onRetry, remove: () => setRemove(true), exportTask };
-  const [comment] = useState(() => createDialogController());
-  const [remove, setRemove] = useState(false);
+  const target = { kind: "task" as const, task };
   return (
-    <>
-      <Menu>
-        <MenuTrigger>
-          <EllipsisIcon aria-hidden /> {t("task.more")}
-        </MenuTrigger>
-        <MenuContent className="min-w-60">
-          <PluginMenuItems source={{ task: task.id }} />
-          {onRetry && (
-            <MenuItem {...targetAction(target, "retry").item}>
-              <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}
-            </MenuItem>
-          )}
-          <MenuItem {...targetAction(target, "edit").item}>
-            <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
-          </MenuItem>
-          <TaskMoreItems task={task} comment={comment} followUp={followUp} />
-          <MenuSub>
-            <MenuSubTrigger>
-              <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}
-            </MenuSubTrigger>
-            <MenuSubContent className="min-w-56">
-              {EXPORT_ITEMS.map(({ action, id, label, icon: Icon }) => (
-                <MenuItem key={action} {...targetAction(target, id).item}>
-                  <Icon aria-hidden className="size-3.5" /> {t(label)}
-                </MenuItem>
-              ))}
-            </MenuSubContent>
-          </MenuSub>
-          <MenuSeparator />
-          <MenuItem {...targetAction(target, "delete").item} className="text-failed">
-            <Trash2Icon aria-hidden className="size-3.5" /> {t("task.delete")}
-          </MenuItem>
-        </MenuContent>
-      </Menu>
-      {task.source && <SourceCommentDialog task={task} controller={comment} />}
-      {remove && <DeleteTaskDialog task={task} subtasks={subtasks} close={() => setRemove(false)} />}
-    </>
+    <Menu>
+      <MenuTrigger>
+        <EllipsisIcon aria-hidden /> {t("task.more")}
+      </MenuTrigger>
+      <MenuContent className="min-w-60">
+        <PluginMenuItems source={{ task: task.id }} />
+        {["task.retry", "task.edit", "task.continue", "task.compare", "task.comment", "task.openEditor"].map((id) =>
+          <ActionMenuItem key={id} id={id} target={target} className="" />)}
+        <MenuSub>
+          <MenuSubTrigger>
+            <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}
+          </MenuSubTrigger>
+          <MenuSubContent className="min-w-56">
+            <ExportItems task={task} />
+          </MenuSubContent>
+        </MenuSub>
+        <MenuSeparator />
+        <ActionMenuItem id="task.delete" target={target} />
+      </MenuContent>
+    </Menu>
   );
 }
 

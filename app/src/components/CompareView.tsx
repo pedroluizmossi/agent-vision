@@ -23,9 +23,6 @@ import { cx } from "@/lib/cx";
 import { AGENT_LABEL, isSettled, type FileDiff, type Task, type TaskReview } from "@/api";
 import { Markdown } from "./Content";
 import { AgentChip, StatusBadge } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-const mergeAction = defineControl("compareView.merge", "compare.merge");
-const discardOthersAction = defineControl("compareView.discardOthers", "compare.discardOthers");
 
 const LETTERS = "ABCD";
 const CRITERIA = [
@@ -275,7 +272,7 @@ function MergeButton({ task, name }: { task: Task; name: string }) {
         </div>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" data-variant="solid" {...mergeAction.button(() => void run())}>
+          <AlertDialogClose value="confirm" data-variant="solid" onClick={() => void run()}>
             {t("compare.merge")}
           </AlertDialogClose>
         </div>
@@ -307,7 +304,7 @@ function DiscardOthers({ tasks }: { tasks: Task[] }) {
         </div>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed" {...discardOthersAction.button(() => void run())}>
+          <AlertDialogClose value="confirm" className="text-failed" onClick={() => void run()}>
             {t("compare.discardOthers")}
           </AlertDialogClose>
         </div>

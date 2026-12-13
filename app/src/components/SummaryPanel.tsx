@@ -33,11 +33,6 @@ import {
   useJournal,
   type SummarySection,
 } from "@/lib/journal";
-import { defineControl } from "@/lib/control-actions";
-
-const updateAction = defineControl("summaryPanel.update", "taskSummary.update");
-const regenerateAction = defineControl("summaryPanel.regenerate", "taskSummary.regenerate");
-const deleteAction = defineControl("summaryPanel.delete", "taskSummary.delete");
 
 type Action = { update: boolean };
 
@@ -204,17 +199,15 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
   };
 
   const copyItem = (kind: "markdown" | "pr" | "commit") => ({ onSelect: () => void copy(kind), disabled: !summary });
-  const regenerateActionProps = regenerateAction.bind(() => ask(false), { disabled: running });
-  const deleteActionProps = deleteAction.bind(deleteVersion, { disabled: remove.isPending, confirm: t("taskSummary.delete") });
   return (
     <section aria-label={t("taskSummary.title")} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         {entry ? (
           <>
-            <Button {...updateAction.button(() => ask(true), { disabled: running })}>
+            <Button onClick={() => ask(true)} disabled={running}>
               <RefreshCwIcon aria-hidden /> {t("taskSummary.update")}
             </Button>
-            <Button {...regenerateActionProps.button}>
+            <Button onClick={() => ask(false)} disabled={running}>
               <SparklesIcon aria-hidden /> {t("taskSummary.regenerate")}
             </Button>
             <Menu>
@@ -244,12 +237,12 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
               </Select>
             )}
             <Button aria-label={t("taskSummary.delete")} title={t("taskSummary.delete")} className="ms-auto"
-              {...deleteActionProps.button}>
+              onClick={deleteVersion} disabled={remove.isPending} data-agent-confirm={t("taskSummary.delete")}>
               <Trash2Icon aria-hidden />
             </Button>
           </>
         ) : (
-          <Button {...regenerateActionProps.button} className="bg-primary text-primary-fg border-primary">
+          <Button onClick={() => ask(false)} disabled={running} className="bg-primary text-primary-fg border-primary">
             <SparklesIcon aria-hidden /> {t("taskSummary.generate")}
           </Button>
         )}
@@ -264,8 +257,8 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
           <RowMenu items={<>
       {summary && (["markdown", "pr", "commit"] as const).map((kind) =>
         <MenuItem key={kind} {...copyItem(kind)}>{t(`taskSummary.copy.${kind}`)}</MenuItem>)}
-      <MenuItem {...regenerateActionProps.item}>{t("taskSummary.regenerate")}</MenuItem>
-      <MenuItem className="text-failed" {...deleteActionProps.item}>{t("taskSummary.delete")}</MenuItem>
+      <MenuItem onSelect={() => ask(false)} disabled={running}>{t("taskSummary.regenerate")}</MenuItem>
+      <MenuItem className="text-failed" onSelect={deleteVersion} disabled={remove.isPending} data-agent-confirm={t("taskSummary.delete")}>{t("taskSummary.delete")}</MenuItem>
     </>}><p className="text-muted-fg text-xs">
             {t("taskSummary.meta", {
               version: entry.version,

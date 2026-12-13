@@ -5,31 +5,6 @@ import { bulkSummary, bulkTargets, canMessage, runBulk, type BulkAction, type Bu
 import { itemTitle } from "@/lib/task-name";
 import { useCancelTask, useDeleteTask, useMergeWorktree, useRetryTask } from "@/lib/daemon";
 
-/** Cancelar, reenviar e mesclar com os avisos de sucesso e erro, para as telas que listam tarefas. */
-export function useTaskActions() {
-  const { t } = useTranslation();
-  const cancel = useCancelTask();
-  const retry = useRetryTask();
-  const merge = useMergeWorktree();
-  return {
-    cancel: (task: Pick<Task, "id">) =>
-      cancel.mutateAsync(task.id).then(
-        () => void toast(t("board.cancelled")),
-        (e: Error) => void toast.error(t("task.cancelError"), { description: e.message }),
-      ),
-    retry: (task: Pick<Task, "id">) =>
-      retry.mutateAsync(task.id).then(
-        () => void toast.success(t("home.retried")),
-        (e: Error) => void toast.error(t("task.retryError"), { description: e.message }),
-      ),
-    merge: (task: Task) =>
-      merge.mutateAsync(task.id).then(
-        () => void toast.success(t("board.merged", { title: taskTitle(task) })),
-        (e: Error) => void toast.error(t("review.mergeError"), { description: e.message }),
-      ),
-  };
-}
-
 /**
  * Uma ação em várias tarefas de uma vez: só nas que ela se aplica, com pouca concorrência e
  * um único aviso no fim com o resumo, em vez de um por tarefa.
@@ -70,4 +45,4 @@ export function useBulkMessage() {
   };
 }
 
-export const taskTitle = (task: Task) => itemTitle(task) || task.role || task.prompt;
+export const taskTitle = (task: Pick<Task, "source" | "parent_id" | "role" | "prompt">) => itemTitle(task) || task.role || task.prompt;

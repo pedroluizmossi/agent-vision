@@ -16,7 +16,8 @@ import {
 import { isIdle, type Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { useCancelTask, useTaskEvents, useTaskTree } from "@/lib/daemon";
+import { useTaskEvents, useTaskTree } from "@/lib/daemon";
+import { ActionButton } from "./ActionButton";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
@@ -31,9 +32,6 @@ import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
 import { useBotRequests } from "./BotRequestCards";
-import { defineControl } from "@/lib/control-actions";
-
-const cancelAllAction = defineControl("chatView.cancelAll", "task.cancelAll");
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -52,7 +50,6 @@ export function ChatView({ task, compact = false, details }: {
   const eventsQuery = useTaskEvents(task.id);
   const events = eventsQuery.data ?? [];
   const chat = useTaskChat(task, events);
-  const cancel = useCancelTask();
   const { workspace: { message }, update } = useTaskWorkspace(task);
   const running = !isIdle(task.status);
   const spent = costText(taskParts(task), useCostDisplay());
@@ -87,12 +84,9 @@ export function ChatView({ task, compact = false, details }: {
             insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
             submit={closed ? undefined : chat.send} />}
           {cancelAll && (
-            <Button
-              className={cx(ghost, "text-failed text-xs")}
-              {...cancelAllAction.button(() => cancel.mutate(task.id), { confirm: t("task.cancelAllTitle") })}
-            >
+            <ActionButton id="task.cancel" target={{ kind: "task", task }} className={cx(ghost, "text-failed text-xs")}>
               <SquareIcon aria-hidden className="size-3.5" /> {t("task.cancelAll")}
-            </Button>
+            </ActionButton>
           )}
           {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
           <Button

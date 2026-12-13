@@ -49,8 +49,6 @@ import {
   useHistoryKeys,
 } from "./ComposerParts";
 import { AgentFace } from "./TaskFace";
-import { defineControl } from "@/lib/control-actions";
-const retryAction = defineControl("composer.retry", "task.composer.retry");
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
@@ -278,7 +276,7 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              {...retryAction.button(() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {}), { disabled: sending })}
+              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {})} disabled={sending}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
             </Button>

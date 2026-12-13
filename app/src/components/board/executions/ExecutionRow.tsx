@@ -16,7 +16,7 @@ import { StatusDot } from "@/components/StatusBadge";
 import { TaskCli, TaskMark } from "@/components/TaskFace";
 import { LabelList } from "@/components/TaskLabels";
 import { CELL, taskSearch } from "./list-view";
-import { RowActions, type RowAction } from "./RowActions";
+import { RowActions } from "./RowActions";
 import { RowDetails } from "./RowDetails";
 import { RowItem } from "./RowItem";
 import { RowNow } from "./RowNow";
@@ -27,7 +27,6 @@ import { useTreeSummary } from "./use-tree-summary";
 
 /** O que a linha pede à lista. Um objeto só e estável, para o `memo` da linha valer. */
 export interface RowOps {
-  act: (action: RowAction, task: Task) => void;
   label: (label: string) => void;
   item: (id: string) => void;
   cursor: (id: string) => void;
@@ -69,7 +68,7 @@ export const ExecutionRow = memo(function ExecutionRow({
   const cell = "py-1.5 text-xs";
   return (
     <>
-      <TaskMenu task={task} onCancel={() => ops.act("cancel", task)} onRetry={() => ops.act("retry", task)} onMerge={() => ops.act("merge", task)}>
+      <TaskMenu task={task}>
         <div
           role="row"
           data-task-row={task.id}
@@ -161,7 +160,7 @@ export const ExecutionRow = memo(function ExecutionRow({
           <div role="cell" className={cx(CELL.now, "ps-6.5 pb-1.5 text-xs empty:hidden @xl:ps-0 @xl:pt-1.5")}><RowNow task={task} /></div>
           <div role="cell" className={cx(CELL.time, cell, "text-muted-fg tabular-nums")}><RowTime task={task} /></div>
           <div role="cell" className={cx(CELL.cost, cell, "text-muted-fg tabular-nums")}>{price}</div>
-          <div role="cell" className={cx(CELL.actions, "py-1")}><RowActions task={task} onAction={ops.act} /></div>
+          <div role="cell" className={cx(CELL.actions, "py-1")}><RowActions task={task} /></div>
         </div>
       </TaskMenu>
       {open && (

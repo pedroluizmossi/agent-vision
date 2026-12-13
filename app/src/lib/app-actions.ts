@@ -43,6 +43,7 @@ import {
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
 import { toolWindows } from "@/lib/tool-windows";
+import { TASK_ACTIONS } from "@/lib/actions/tasks";
 
 /** O evento que `conversation.stop` manda ao campo da conversa em foco (`Composer` escuta). */
 export const STOP_EVENT = "av:conversation-stop";
@@ -411,4 +412,4 @@ export const APP_ACTIONS: ActionDef[] = [
   ).map(([id, title, keys]): ActionDef => ({ id, title, category: "board", keys: [...keys], scope: "board", palette: false })),
 ];
 
-defineActions(APP_ACTIONS);
+defineActions([...APP_ACTIONS, ...TASK_ACTIONS]);

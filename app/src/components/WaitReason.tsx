@@ -1,18 +1,11 @@
-import { MenuItem } from "@ui-sdk/react/menu";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
-import { Button } from "@ui-sdk/react/button";
-import { toast } from "@ui-sdk/react/toast";
 import { HourglassIcon, PlayIcon, ShieldQuestionIcon } from "lucide-react";
-import { api, type Task } from "@/api";
+import { type Task } from "@/api";
 import type { WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
-import { defineControl } from "@/lib/control-actions";
-
-const startNowAction = defineControl("waitReason.startNow", "wait.startNow");
-
+import { ActionButton } from "./ActionButton";
 
 type WaitingTask = Pick<Task, "status" | "waiting" | "after" | "start_at">;
 
@@ -60,27 +53,11 @@ export function WaitReason({ task, className }: { task: WaitingTask; className?:
 }
 
 /** Fura a espera de uma tarefa na fila: o daemon abre a CLI já, fora da fila do projeto. */
-export function StartNowButton({ menu, task }: { menu?: boolean; task: Task }) {
+export function StartNowButton({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  // Só a fila pode ser furada; o segundo plano é trabalho da CLI.
-  if (task.status !== "queued" || !waitText(task, t)) return null;
-  const start = async () => {
-    setBusy(true);
-    try {
-      await api.startNow(task.id);
-      toast.success(t("wait.startedNow"));
-    } catch (e) {
-      toast.error(t("wait.startNowError"), { description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const startNowActionProps = startNowAction.bind(() => void start(), { disabled: busy });
-  if (menu) return <MenuItem {...startNowActionProps.item}>{t("wait.startNow")}</MenuItem>;
   return (
-    <Button className="h-7 px-2 text-xs" {...startNowActionProps.button} title={t("wait.startNowHint")}>
+    <ActionButton id="task.startNow" target={{ kind: "task", task }} className="h-7 px-2 text-xs" hint={t("wait.startNowHint")}>
       <PlayIcon aria-hidden /> {t("wait.startNow")}
-    </Button>
+    </ActionButton>
   );
 }

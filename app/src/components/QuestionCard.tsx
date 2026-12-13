@@ -13,9 +13,6 @@ import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { timeOfDay } from "@/lib/format";
 import { answerOf, type Question } from "@/lib/questions";
 import type { PermissionEntry } from "@/lib/transcript";
-import { defineControl } from "@/lib/control-actions";
-
-const sendAction = defineControl("questionCard.send", "question.send");
 
 /** Até onde a resposta escrita vai; o daemon recusa mais que isso. */
 const ANSWER_MAX = 2000;
@@ -134,7 +131,7 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
       })}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" {...sendAction.button(() => send({ decision: "allow", answers }), { disabled: closed || !complete })}>
+        <Button data-variant="solid" onClick={() => send({ decision: "allow", answers })} disabled={closed || !complete}>
           {t("question.send")}
         </Button>
         <Button data-variant="ghost" className="text-muted-fg" onClick={() => send({ decision: "deny" })} disabled={closed}
