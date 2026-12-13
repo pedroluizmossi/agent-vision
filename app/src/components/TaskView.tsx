@@ -1,6 +1,6 @@
 import { DeleteTaskDialog, TaskMenu, TaskMoreItems } from "./menus/TaskMenu";
 import { MessageActions, MessageDraft } from "./PluginSurfaces";
-import { usePluginActions } from "./PluginActions";
+import { PluginMenuItems } from "./PluginActions";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -491,19 +491,17 @@ function MoreActions({ task, subtasks, onRetry, followUp }: {
   followUp: boolean;
 }) {
   const { t } = useTranslation();
-  const plugins = usePluginActions("task", true, task.id);
   const exportTask = useTaskExport(task);
   const [comment] = useState(() => createDialogController());
   const [remove, setRemove] = useState(false);
   return (
     <>
-      {plugins.dialog}
       <Menu>
         <MenuTrigger>
           <EllipsisIcon aria-hidden /> {t("task.more")}
         </MenuTrigger>
         <MenuContent className="min-w-60">
-          {plugins.items.map((a) => <MenuItem key={a.key} onSelect={() => plugins.run(a)}>{a.title}</MenuItem>)}
+          <PluginMenuItems source={{ task: task.id }} />
           {onRetry && (
             <MenuItem onSelect={onRetry}>
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}

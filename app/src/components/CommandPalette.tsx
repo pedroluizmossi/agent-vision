@@ -1,4 +1,3 @@
-import { PluginShortcut, usePluginActions } from "./PluginActions";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -43,7 +42,6 @@ import { StopAllButton } from "@/components/StopAllButton";
 import { runCommand, useCommand } from "@/lib/commands";
 import { Button } from "@ui-sdk/react/button";
 import {
-  hasHandler,
   isActionEnabled,
   runAction,
   useActionCatalog,
@@ -86,7 +84,6 @@ export function CommandPalette() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const plugins = usePluginActions("palette", true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
@@ -105,21 +102,16 @@ export function CommandPalette() {
   });
   const catalog = useActionCatalog();
   const { keymap, enabled: keyboardShortcuts } = useShortcutConfig();
-  const available = catalog.filter((def) => def.palette !== false && hasHandler(def.id) && isActionEnabled(def.id));
+  const available = catalog.filter((def) => isActionEnabled(def.id, undefined, "palette"));
   const go = available.filter((def) => def.category === "go");
   const actions = available.filter((def) => def.category !== "go" && def.category !== "board");
 
   const run = (value: string) => {
     setOpen(false);
     const [kind, id] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
-    if (kind === "plugin") {
-      const action = plugins.items.find((a) => a.key === id);
-      if (action?.location === "screen") {
-        void navigate({ to: "/plugins/$pluginId/$screenId", params: { pluginId: action.plugin, screenId: action.id } });
-      } else if (action) setTimeout(() => plugins.run(action), 0);
-    } else if (kind === "action") {
+    if (kind === "action") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
-      setTimeout(() => runAction(id), 0);
+      setTimeout(() => runAction(id, undefined, "palette"), 0);
     } else if (kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: id } });
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
     else if (kind === "work") {
@@ -140,7 +132,7 @@ export function CommandPalette() {
   };
 
   const item = (def: ActionDef) => {
-    const label = t(def.title);
+    const label = def.label ?? t(def.title);
     const keys = keysOf(def, keymap);
     return (
       <CommandItem key={def.id} value={`action:${def.id}`} label={label} keywords={def.keywords}>
@@ -153,9 +145,6 @@ export function CommandPalette() {
 
   return (
     <>
-      {plugins.items.map((item) => <PluginShortcut key={item.key} id={"plugin." + item.key}
-        label={item.title} run={() => run("plugin:" + item.key)} />)}
-      {plugins.dialog}
       <Dialog open={open} onOpenChange={(next) => {
         if (next) setQuery("");
         setOpen(next);
@@ -201,9 +190,6 @@ export function CommandPalette() {
               <CommandGroup>
                 <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
                 {actions.map(item)}
-                {plugins.items.map((a) => (
-                  <CommandItem key={a.key} value={`plugin:${a.key}`} label={a.title}>{a.title}<ActionKeys id={"plugin." + a.key} /></CommandItem>
-                ))}
               </CommandGroup>
               {templates.length > 0 && <CommandSeparator />}
               {templates.length > 0 && (

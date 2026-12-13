@@ -1,3 +1,5 @@
+import { getAction, resolveAction, runAction } from "@/lib/actions";
+import { PLUGINS_KEY } from "@/lib/plugins";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -598,9 +600,32 @@ test("o menu de projeto repassa o alvo aprovado também ao interagir com o paine
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(item);
   const context = { surface: "project", project_id: "p1" };
+  expect(runAction("plugin.workflow/info")).toBe(false);
+  expect(runAction("plugin.workflow/info", { task: "t1" })).toBe(false);
   await screen.findByText("Dados do site");
   expect(invoke).toHaveBeenCalledWith("workflow", "info", undefined, false, undefined, context);
   fireEvent.click(await screen.findByRole("button", { name: "Atualizar dados" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "info", undefined, false,
     { id: "refresh", values: {} }, context));
+});
+
+test("revogar um plugin invalida também uma ação já resolvida e remove o atalho", async () => {
+  setupDaemon();
+  const id = "plugin.workflow/info";
+  const plugin: PluginInfo = { ...enabled, actions: [{ id: "info", label: "task.retry", location: "palette" }] };
+  vi.spyOn(api, "plugins").mockResolvedValue([plugin]);
+  const invoke = vi.spyOn(api, "pluginAction");
+  const client = new QueryClient();
+  const router = createAppRouter(createMemoryHistory());
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  await waitFor(() => expect(getAction(id)?.label).toBe("workflow · task.retry"));
+  const item = resolveAction(id, undefined, "palette")!;
+  expect(item.disabled).toBe(false);
+  act(() => {
+    client.setQueryData(PLUGINS_KEY, [disabled]);
+    expect(item.run()).toBe(false);
+  });
+  await waitFor(() => expect(getAction(id)).toBeUndefined());
+  expect(runAction(id)).toBe(false);
+  expect(invoke).not.toHaveBeenCalled();
 });

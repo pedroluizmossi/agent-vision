@@ -1,4 +1,6 @@
-import { copyText } from "./menus/ActionMenu";
+import { ActionButton } from "./ActionButton";
+import { isTarget } from "@/lib/action-target";
+import { copyText, MenuItems } from "./menus/ActionMenu";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -9,18 +11,14 @@ import {
   ChevronUpIcon,
   EllipsisVerticalIcon,
   ExternalLinkIcon,
-  HammerIcon,
   ListCollapseIcon,
   MinusIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PencilIcon,
-  PlayIcon,
   PlusIcon,
-  RotateCwIcon,
   SearchIcon,
   ServerIcon,
-  SquareIcon,
   TrashIcon,
   XIcon,
 } from "lucide-react";
@@ -44,7 +42,7 @@ import type { SearchAddon } from "@xterm/addon-search";
 import { api, type Project, type Service, type ServiceSuggestion, type ServiceUsage } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useActionHandler } from "@/lib/actions";
+import { useActionHandler, type ActionContext } from "@/lib/actions";
 import { colorResolver } from "@/lib/appearance";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
@@ -141,25 +139,35 @@ export function ServicesPanel() {
   const list = services.data ?? [];
   const showUsage = useUserSettings().serviceUsage;
   const usage = useResourceUsage(showUsage && list.some((s) => hasProcess(s.status))).data;
-  const selected = list.find((s) => s.id === selectedId) ?? list[0] ?? null;
+  const byId = new Map(list.map((service) => [service.id, service]));
+  const selected = (selectedId ? byId.get(selectedId) : undefined) ?? list[0] ?? null;
   const groups = groupByProject(list, projects);
   // Nas laterais a janela é estreita: a lista fica em cima do log.
   const side = (layout.windows.services?.anchor ?? "bottom") !== "bottom" && !info?.maximized && !info?.floating;
 
-  const act = (service: Service, action: ServiceAction) => {
+  const serviceFor = ({ payload }: ActionContext) => {
+    if (payload === undefined) return selected;
+    return isTarget(payload, "service") ? byId.get(payload.id) : undefined;
+  };
+  const available = (action: ServiceAction) => (ctx: ActionContext) => {
+    const service = serviceFor(ctx);
+    return !!service && !pending[service.id] && (action !== "prepare" || !!service.prepare)
+      && serviceControls(service.status)[action];
+  };
+  const perform = (action: ServiceAction) => (ctx: ActionContext) => {
+    const service = serviceFor(ctx);
+    if (!service) return false;
     setSelectedId(service.id);
-    if (pending[service.id] || !serviceControls(service.status)[action]) return false;
     setErrors(({ [service.id]: _, ...rest }) => rest);
     run.mutate(
       { id: service.id, action },
       { onError: (e) => setErrors((all) => ({ ...all, [service.id]: e.message })) },
     );
   };
-  const onSelected = (action: ServiceAction) => () => (selected ? act(selected, action) : false);
-  useActionHandler("services.start", onSelected("start"));
-  useActionHandler("services.stop", onSelected("stop"));
-  useActionHandler("services.restart", onSelected("restart"));
-  useActionHandler("services.prepare", () => (selected?.prepare ? act(selected, "prepare") : false));
+  useActionHandler("services.start", perform("start"), available("start"));
+  useActionHandler("services.stop", perform("stop"), available("stop"));
+  useActionHandler("services.restart", perform("restart"), available("restart"));
+  useActionHandler("services.prepare", perform("prepare"), available("prepare"));
 
   const openNew = (projectId: string | null = null, suggestion?: ServiceSuggestion) =>
     setDialog((d) => ({ key: (d?.key ?? 0) + 1, service: null, projectId, suggestion }));
@@ -283,9 +291,7 @@ export function ServicesPanel() {
                       service={service}
                       usage={showUsage ? usage?.services[service.id] : undefined}
                       selected={service.id === selected?.id}
-                      pending={pending[service.id]}
                       onSelect={() => setSelectedId(service.id)}
-                      onAction={(action) => act(service, action)}
                       onEdit={() => openEdit(service)}
                       onDelete={() => {
                         remove.reset();
@@ -302,7 +308,6 @@ export function ServicesPanel() {
               service={selected}
               error={errors[selected.id]}
               onDismissError={() => setErrors(({ [selected.id]: _, ...rest }) => rest)}
-              onStart={() => act(selected, "start")}
             />
           )}
         </div>
@@ -389,18 +394,14 @@ function ServiceRow({
   service,
   usage,
   selected,
-  pending,
   onSelect,
-  onAction,
   onEdit,
   onDelete,
 }: {
   service: Service;
   usage: ServiceUsage | undefined;
   selected: boolean;
-  pending: ServiceAction | undefined;
   onSelect: () => void;
-  onAction: (action: ServiceAction) => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -409,7 +410,7 @@ function ServiceRow({
   // Só os serviços com processo pedem relógio (o tempo no ar).
   const now = useNow(live ? 1000 : 60_000);
   const controls = serviceControls(service.status);
-  const busy = pending !== undefined;
+  const target = { kind: "service", id: service.id, prepare: !!service.prepare } as const;
   const [status, ...meta] = statusText(t, service, now, usage);
   const name = service.name;
 
@@ -445,35 +446,13 @@ function ServiceRow({
             </Button>
           )}
           {controls.stop || service.status === "stopping" ? (
-            <Button
-              aria-label={t("services.stopNamed", { name })}
-              title={t("services.stop")}
-              disabled={busy || !controls.stop}
-              onClick={() => onAction("stop")}
-              className={cx(ghost, "text-failed")}
-            >
-              <SquareIcon aria-hidden className="size-4" />
-            </Button>
+            <ActionButton id="services.stop" target={target} iconOnly label={t("services.stopNamed", { name })}
+              className={cx(ghost, "text-failed")} />
           ) : (
-            <Button
-              aria-label={t("services.startNamed", { name })}
-              title={t("services.start")}
-              disabled={busy || !controls.start}
-              onClick={() => onAction("start")}
-              className={cx(ghost, "text-running")}
-            >
-              <PlayIcon aria-hidden className="size-4" />
-            </Button>
+            <ActionButton id="services.start" target={target} iconOnly label={t("services.startNamed", { name })}
+              className={cx(ghost, "text-running")} />
           )}
-          <Button
-            aria-label={t("services.restartNamed", { name })}
-            title={t("services.restart")}
-            disabled={busy || !controls.restart}
-            onClick={() => onAction("restart")}
-            className={ghost}
-          >
-            <RotateCwIcon aria-hidden className="size-4" />
-          </Button>
+          <ActionButton id="services.restart" target={target} iconOnly label={t("services.restartNamed", { name })} className={ghost} />
           <MenuTrigger aria-label={t("services.options", { name })} title={t("services.options", { name })} className={ghost}>
             <EllipsisVerticalIcon aria-hidden className="size-4" />
           </MenuTrigger>
@@ -485,17 +464,10 @@ function ServiceRow({
           <MenuItem onSelect={() => void openExternal(portUrl(service.port!))}>{t("services.openPort", { port: service.port })}</MenuItem>
           <MenuItem onSelect={() => void copyText(portUrl(service.port!))}>{t("contextMenu.copyUrl")}</MenuItem>
         </>}
-        <MenuItem disabled={busy || !controls.start} onSelect={() => onAction("start")}>{t("services.start")}</MenuItem>
-        <MenuItem disabled={busy || !controls.stop} onSelect={() => onAction("stop")}>{t("services.stop")}</MenuItem>
-        <MenuItem disabled={busy || !controls.restart} onSelect={() => onAction("restart")}>{t("services.restart")}</MenuItem>
+        <MenuItems target={target} />
         <MenuItem onSelect={onEdit}>
           <PencilIcon aria-hidden /> {t("services.edit")}
         </MenuItem>
-        {service.prepare && (
-          <MenuItem disabled={busy || !controls.prepare} onSelect={() => onAction("prepare")}>
-            <HammerIcon aria-hidden /> {t("services.prepareOnly")}
-          </MenuItem>
-        )}
         <MenuItem onSelect={onDelete}>
           <TrashIcon aria-hidden /> {t("services.delete")}
         </MenuItem>
@@ -508,12 +480,10 @@ function ServiceLog({
   service,
   error,
   onDismissError,
-  onStart,
 }: {
   service: Service;
   error: string | undefined;
   onDismissError: () => void;
-  onStart: () => void;
 }) {
   const { t } = useTranslation();
   const label = t("services.logOf", { name: service.name });
@@ -618,9 +588,7 @@ function ServiceLog({
       ) : (
         <div className="text-muted-fg flex flex-col items-center justify-center gap-3 p-6 text-center text-sm">
           <p>{t("services.neverRan")}</p>
-          <Button disabled={!serviceControls(service.status).start} onClick={onStart}>
-            <PlayIcon aria-hidden /> {t("services.start")}
-          </Button>
+          <ActionButton id="services.start" target={{ kind: "service", id: service.id }} />
         </div>
       )}
     </section>

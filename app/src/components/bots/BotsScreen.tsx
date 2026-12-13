@@ -1,3 +1,4 @@
+import { ActionButton } from "../ActionButton";
 import { useState } from "react";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useNavigate } from "@tanstack/react-router";
@@ -143,9 +144,7 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
           </dd>
         </dl>
         <div className="mt-auto flex flex-wrap gap-2">
-          <Button onClick={() => runCommand("bot-run", { botId: bot.id })}>
-            <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.card.ask", { name: bot.name })}</span>
-          </Button>
+          <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} label={t("bots.card.ask", { name: bot.name })} />
         </div>
       </li>
     </ActionMenu>

@@ -1,3 +1,4 @@
+import { ActionButton } from "../ActionButton";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentCard } from "@/components/bots/AgentCard";
@@ -152,9 +153,7 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => runCommand("bot-run", { botId: bot.id })} className={PRIMARY}>
-          <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.ask")}</span>
-        </Button>
+        <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} className={PRIMARY} />
         {docs && (
           <Button onClick={() => runCommand("docbot-analyze", { botId: bot.id })}>
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
@@ -164,9 +163,7 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
           {bot.paused ? <PlayIcon aria-hidden className="size-4" /> : <PauseIcon aria-hidden className="size-4" />}
           <span>{bot.paused ? t("bots.action.resume") : t("bots.action.pause")}</span>
         </Button>
-        <Button onClick={() => runCommand("bot-wizard", { botId: bot.id })}>
-          <PencilIcon aria-hidden className="size-4" /> <span>{t("bots.action.edit")}</span>
-        </Button>
+        <ActionButton id="bots.edit" target={{ kind: "bot", id: bot.id }} />
         <DeleteBot bot={bot} />
       </div>
       {missing.map((field) => <p key={field} className="text-cancelled basis-full text-sm">{t(`bots.missing.${field}`)}</p>)}
@@ -228,9 +225,7 @@ function Overview({ bot }: { bot: Bot }) {
       <Block
         title={t("bots.overview.triggers")}
         action={(
-          <Button onClick={() => runCommand("schedule-edit", { botId: bot.id })} className="text-xs">
-            <CalendarClockIcon aria-hidden className="size-3.5" /> <span>{t("schedules.action.new")}</span>
-          </Button>
+          <ActionButton id="schedules.new" target={{ kind: "bot", id: bot.id }} className="text-xs" label={t("schedules.action.new")} />
         )}
       >
         <ul className="flex flex-col gap-1.5 text-sm">

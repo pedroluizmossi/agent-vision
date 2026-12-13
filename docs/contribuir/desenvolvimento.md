@@ -156,6 +156,26 @@ Guias para mudanças comuns:
   `keydown` global.
 - `localStorage` só para preferências de UI (chaves `av.*`); tarefas, projetos e histórico vêm da API.
 
+### Ações do app
+
+Cadastre cada operação em `app/src/lib/app-actions.ts` com um id estável. A paleta, os atalhos,
+os botões e os menus usam `lib/actions.ts` para consultar a disponibilidade e conferi-la novamente
+ao executar. Para ações exclusivas de uma linha, use o registro tipado em
+`lib/context-menus/registry.ts`. Ele publica no mesmo catálogo e marca a ação como `contextual`
+para que ela fique fora da paleta e da configuração de atalhos.
+
+- Declare o alvo em `lib/action-target.ts`. Em `menu`, informe o tipo do alvo, grupo, ordem e
+  um rótulo curto se necessário. Use `ActionButton` com o mesmo id e alvo. O botão e o menu
+  de um serviço enviam o id da linha. Sem alvo explícito, o atalho usa a seleção da janela.
+- Use `visible` para omitir e `enabled` para desabilitar. Se a operação depender de uma tela,
+  registre `useActionHandler` nela. A regra da tela e a da definição precisam permitir a execução.
+  A chave `confirm` alimenta `data-agent-confirm`. Mantenha a confirmação interativa no fluxo da operação.
+- Para abrir um diálogo que recebe `useCommand`, use `dialogCommand`. As chamadas existentes
+  a `runCommand` passam pela ação global associada antes de emitir o sinal.
+- O `PluginActionHost` registra as contribuições autorizadas de paleta, tela e menu. O rótulo
+  do plugin é texto puro. A chamada leva apenas o contexto da superfície aprovada e o daemon
+  continua responsável por validar as permissões.
+
 ### Configurações junto com a funcionalidade
 
 Ao criar ou mudar uma funcionalidade, veja se ela tem uma escolha que o usuário pode querer diferente:

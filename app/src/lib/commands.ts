@@ -1,3 +1,4 @@
+import { actionCatalog, runAction, type ActionContext } from "./actions";
 import { useEffect, useRef } from "react";
 
 // Sinais para componentes que guardam o próprio estado (diálogos com gatilho próprio). As ações
@@ -11,7 +12,22 @@ type CommandDetail = { command: AppCommand; payload?: unknown };
 
 /** `payload` vai junto para quem escuta (ex.: a tarefa que preenche o Delegar). */
 export function runCommand(command: AppCommand, payload?: unknown) {
+  const action = actionCatalog().find((def) => def.command === command);
+  if (action) {
+    runAction(action.id, payload);
+    return;
+  }
+  emitCommand(command, payload);
+}
+
+/** Sinal final para os diálogos. Não volta a despachar a ação. */
+function emitCommand(command: AppCommand, payload?: unknown) {
   window.dispatchEvent(new CustomEvent<CommandDetail>(EVENT, { detail: { command, payload } }));
+}
+
+/** O botão legado que chama runCommand também respeita a disponibilidade da ação. */
+export function dialogCommand(command: AppCommand, input: (ctx: ActionContext) => unknown = (ctx) => ctx.payload) {
+  return { command, run: (ctx: ActionContext) => emitCommand(command, input(ctx)) };
 }
 
 export function useCommand(command: AppCommand, handler: (payload?: unknown) => void) {

@@ -1,25 +1,10 @@
 import { CopyIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, PinIcon, PinOffIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
-import type { Project, Task } from "@/api";
 import { bulkApplies } from "@/lib/bulk";
-import { defineActions, isActionEnabled, runAction } from "@/lib/actions";
-import { runCommand } from "@/lib/commands";
-import type { LocalSession } from "@/lib/sessions";
+import { defineActions, resolveTargetMenu, runAction } from "@/lib/actions";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 
-type Open = { open: () => void };
-type Copy = { copy: (text: string) => void };
-type Terminal = { terminal: () => void; opening: boolean };
-
-export type MenuTarget =
-  | ({ kind: "project"; project?: Project; editor: () => void; cwd: string; conversation: () => void; add: () => void; adding: boolean; remove: () => void } & Open & Copy & Terminal)
-  | ({ kind: "session"; session: LocalSession; download: () => void; markdown: () => void; resume: () => void; projectId?: string } & Open & Copy & Terminal)
-  | ({ kind: "task"; task: Task; pin: () => void; pinning: boolean; retry: () => void; cancel: () => void; pending: boolean; remove: () => void; rename: () => void; copyPrompt: () => void; review: () => void; exportTask: (action: "download" | "copy" | "copy-chat" | "link") => void } & Open)
-  | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; edit?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
-  | ({ kind: "code"; text: string; cwd?: string } & Copy)
-  | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)
-  | ({ kind: "work"; id: string } & Open & Copy)
-  | { kind: "bot"; id: string }
-  | { kind: "tab"; terminal: boolean; close: () => void; maximize: () => void; maximized: boolean };
+import type { ActionTarget as MenuTarget, Open, Terminal } from "@/lib/action-target";
+export type { ActionTarget as MenuTarget } from "@/lib/action-target";
 
 type Kind = MenuTarget["kind"];
 type Target<K extends Kind> = Extract<MenuTarget, { kind: K }>;
@@ -36,30 +21,25 @@ interface Entry<T> {
   run: (target: T) => void;
 }
 
-const entries: { kind: Kind; id: string; group: number; order: number; destructive?: boolean; confirm: (target: MenuTarget) => string | undefined; visible: (target: MenuTarget) => boolean }[] = [];
-
 // A lista de ações é estática. O alvo (inclusive os callbacks) pertence à linha que abriu o menu.
 function register<K extends Kind>(kind: K, items: Entry<Target<K>>[]) {
   defineActions(items.map((item) => {
     const id = `context.${kind}.${item.id}`;
     const matches = (target: unknown): target is Target<K> =>
       !!target && typeof target === "object" && "kind" in target && target.kind === kind;
-    const visible = (target: MenuTarget) => matches(target) && (item.when?.(target) ?? true);
-    const confirm = (target: MenuTarget) => matches(target) ? item.confirm?.(target) : undefined;
-    entries.push({ kind, id, group: item.group, order: item.order, destructive: item.destructive, visible, confirm });
     return {
       id, title: item.title, icon: item.icon, contextual: true, category: "view" as const,
-      enabled: ({ payload }) => matches(payload) && visible(payload) && (item.enabled?.(payload) ?? true),
+      menu: { kind, group: item.group, order: item.order },
+      destructive: item.destructive,
+      confirm: ({ payload }) => matches(payload) ? item.confirm?.(payload) : undefined,
+      visible: ({ payload }) => matches(payload) && (item.when?.(payload) ?? true),
+      enabled: ({ payload }) => matches(payload) && (item.enabled?.(payload) ?? true),
       run: ({ payload }) => matches(payload) && item.run(payload),
     };
   }));
 }
 
-export function resolveMenu(target: MenuTarget) {
-  return entries.filter((item) => item.kind === target.kind && item.visible(target))
-    .sort((a, b) => a.group - b.group || a.order - b.order)
-    .map((item) => ({ ...item, confirm: item.confirm(target), disabled: !isActionEnabled(item.id, target) }));
-}
+export const resolveMenu = resolveTargetMenu;
 
 const delegate = (cwd: string, prompt = "") => runAction("tasks.delegate", { kind: "prefill", cwd, prompt } satisfies DelegatePrefill);
 const open = { id: "open", title: "board.open", group: 0, order: 0, run: (target: Open) => target.open() };
@@ -121,11 +101,6 @@ register("message", [
 register("work", [
   open,
   { id: "copy", title: "contextMenu.copyId", icon: CopyIcon, group: 1, order: 0, run: (x) => x.copy(x.id) },
-]);
-register("bot", [
-  { id: "run", title: "bots.action.ask", group: 0, order: 0, run: (x) => runCommand("bot-run", { botId: x.id }) },
-  { id: "edit", title: "bots.action.edit", group: 0, order: 1, run: (x) => runCommand("bot-wizard", { botId: x.id }) },
-  { id: "schedule", title: "home.bots.newSchedule", group: 0, order: 2, run: (x) => runCommand("schedule-edit", { botId: x.id }) },
 ]);
 register("tab", [
   { id: "maximize", title: "panel.maximize", group: 0, order: 0, when: (x) => !x.maximized, run: (x) => x.maximize() },

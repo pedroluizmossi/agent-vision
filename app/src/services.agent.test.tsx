@@ -1,3 +1,4 @@
+import { resolveAction } from "@/lib/actions";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -8,7 +9,7 @@ import { createAppRouter } from "@/router";
 import { serviceInput } from "@/components/ServiceDialog";
 import { useDaemonSync } from "@/lib/daemon";
 import {
-  serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
+  SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
   useServiceSuggestions, useUpdateService,
 } from "@/lib/services";
 import { loadUserSettings } from "@/lib/user-settings";
@@ -80,6 +81,7 @@ function renderApp() {
       <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const panel = async () => within(await screen.findByRole("region", { name: "Serviços" }));
@@ -805,4 +807,20 @@ test("o clique direito opera o serviço da linha sem mudar o log escolhido", asy
   fireEvent.contextMenu(await win.findByRole("button", { name: "Parar Worker" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Parar" }));
   await waitFor(() => expect(stop).toHaveBeenCalledWith("s2"));
+});
+
+test("uma ação aberta antes da remoção da linha não opera o serviço selecionado", async () => {
+  const selected = service({ status: "running", pid: 7 });
+  const worker = service({ id: "s2", name: "Worker", status: "running", pid: 8 });
+  vi.spyOn(api, "services").mockResolvedValue([selected, worker]);
+  const stop = vi.spyOn(api, "stopService");
+  const client = renderApp();
+  const win = await panel();
+  await win.findByRole("button", { name: "Parar Worker" });
+  const action = resolveAction("services.stop", { kind: "service", id: "s2" }, "menu")!;
+  expect(action.disabled).toBe(false);
+  act(() => { client.setQueryData(SERVICES_KEY, [selected]); });
+  await waitFor(() => expect(win.queryByRole("button", { name: "Parar Worker" })).toBeNull());
+  expect(action.run()).toBe(false);
+  expect(stop).not.toHaveBeenCalled();
 });

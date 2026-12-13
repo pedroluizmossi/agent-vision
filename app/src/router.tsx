@@ -17,6 +17,7 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
+import { PluginActionHost } from "@/components/PluginActions";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -250,6 +251,7 @@ function AppShell() {
           </Button>
           {settings.showActivityButton && <ActivityButton countSubtasks={settings.countSubtasks} />}
           <DndButton />
+          <PluginActionHost />
           <CommandPalette />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
