@@ -1,6 +1,6 @@
 // Plugins (Configurações → Plugins). O aviso `plugins_changed` do WebSocket (estado de execução) invalida a
 // lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { api, type ApiScope, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
@@ -35,16 +35,43 @@ export function useEnablePlugin() {
   });
 }
 
+// Desligar, reiniciar e instalar rodam no `PluginAdminActionHost`; o cartão e o catálogo leem o erro daqui.
+const OP_KEY = ["plugin-op"] as const;
+const INSTALL_KEY = ["plugin-install"] as const;
+
 export function useDisablePlugin() {
   const update = useListUpdate();
-  return useMutation({ mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
+  return useMutation({ mutationKey: [...OP_KEY, "disable"], mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
 }
 
 /** Reinicia o processo de um plugin ligado (também o tira de "Caiu"); o daemon responde com o antigo encerrado. */
 export function useRestartPlugin() {
   const update = useListUpdate();
-  return useMutation({ mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
+  return useMutation({ mutationKey: [...OP_KEY, "restart"], mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
 }
+
+/** Instala um plugin do catálogo oficial, sem ligar. */
+export function useInstallOfficialPlugin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: INSTALL_KEY,
+    mutationFn: (id: string) => api.installOfficialPlugin(id),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
+  });
+}
+
+/** A recusa do daemon na última operação pedida (`OP_KEY` com o id, ou a última instalação), se falhou. */
+function useLastError(filter: readonly unknown[], id?: string): Error | null {
+  const states = useMutationState({
+    filters: { mutationKey: filter, predicate: (m) => id === undefined || m.state.variables === id },
+    select: (m) => m.state,
+  });
+  const last = states.at(-1);
+  return last?.status === "error" ? last.error : null;
+}
+
+export const usePluginOpError = (id: string) => useLastError(OP_KEY, id);
+export const useInstallError = () => useLastError(INSTALL_KEY);
 
 export function usePluginConfig(id: string, enabled: boolean) {
   return useQuery({ queryKey: [...KEY, id, "config"], queryFn: () => api.pluginConfig(id), enabled, retry: false });

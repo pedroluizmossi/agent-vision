@@ -227,9 +227,10 @@ test("skill importada: atualiza da CLI, mostra onde é usada e confirma a exclus
   await waitFor(() => expect(imported).toHaveBeenCalledWith("claude", "deploy", { path: fromClaude.path, target: "deploy" }));
 
   fireEvent.click(within(card).getByRole("button", { name: "Apagar deploy" }));
-  expect(within(card).getByText("Apagar também a tira de: Revisor, site.")).toBeTruthy();
-  fireEvent.click(within(card).getByRole("button", { name: "Cancelar" }));
-  expect(within(card).queryByRole("button", { name: "Confirmar exclusão" })).toBeNull();
+  const confirm = await screen.findByRole("alertdialog", { name: "Apagar deploy?" });
+  expect(within(confirm).getByText("Apagar também a tira de: Revisor, site.")).toBeTruthy();
+  fireEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Apagar deploy?" })).toBeNull());
   expect(remove).not.toHaveBeenCalled();
 });
 

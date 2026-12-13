@@ -9,8 +9,6 @@ import { api, type PluginAction } from "@/api";
 import { PluginDiagnostics } from "./PluginDiagnostics";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useProjects } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-const revokeAction = defineControl("pluginExtensions.revoke", "plugins.revoke");
 
 type Policy = Record<string, unknown>;
 const numbers = ["interval_secs", "cpu_secs", "address_space_mib", "file_mib"] as const;
@@ -130,7 +128,8 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
           {invalid && <p role="alert">{t("plugins.invalidPolicy")}</p>}
           <div className="flex flex-wrap gap-2">
             <Button onClick={preview}>{t("plugins.reviewPolicy")}</Button>
-            <Button {...revokeAction.button(() => setReview({}))}>{t("plugins.revoke")}</Button>
+            {/* Revogar é um passo do formulário: mostra a política vazia para revisar antes de aplicar. */}
+            <Button onClick={() => setReview({})}>{t("plugins.revoke")}</Button>
           </div>
           {save.isSuccess && <p role="status">{t("plugins.configSaved")}</p>}
         </>

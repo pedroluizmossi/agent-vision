@@ -1,16 +1,9 @@
 import { MenuItem } from "@ui-sdk/react/menu";
 import { RowMenu } from "@/components/menus/ActionMenu";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, CheckIcon, CopyIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/react/alert-dialog";
+import { AlertTriangleIcon, CheckIcon, CopyIcon, KeyRoundIcon, PlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
@@ -18,14 +11,8 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
 import type { ApiToken, CreatedApiToken } from "@/api";
-import { runsAgents, scopeLabel, useApiScopes, useApiTokens, useCreateApiToken, useRevokeApiToken } from "@/lib/api-tokens";
+import { runsAgents, scopeLabel, useApiScopes, useApiTokens, useCreateApiToken } from "@/lib/api-tokens";
 import { dateTime } from "@/lib/format";
-import { defineControl } from "@/lib/control-actions";
-
-const newAction = defineControl("apiTokensPanel.new", "apiTokens.new");
-const revokeConfirmAction = defineControl("apiTokensPanel.revokeConfirm", "apiTokens.revokeConfirm");
-const revokeAction = defineControl("apiTokensPanel.revoke", "apiTokens.revoke");
-const copyAction = defineControl("apiTokensPanel.copy", "contextMenu.actions");
 
 /** O daemon recusa nomes maiores (`POST /api/tokens`). */
 const NAME_MAX = 64;
@@ -37,19 +24,9 @@ const NAME_MAX = 64;
 export function ApiTokensPanel() {
   const { t } = useTranslation();
   const tokens = useApiTokens();
-  const revoke = useRevokeApiToken();
+  // Criar é o formulário daqui; revogar é a ação do token (`ApiTokenActionHost`), com a confirmação.
   const [creating, setCreating] = useState(false);
-  const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const list = tokens.data ?? [];
-
-  const confirmRevoke = async (token: ApiToken) => {
-    try {
-      await revoke.mutateAsync(token.id);
-      toast.success(t("apiTokens.revoked", { name: token.name }));
-    } catch {
-      // O erro aparece abaixo da lista.
-    }
-  };
 
   return (
     <section aria-labelledby="api-tokens-title" className="flex flex-col gap-3">
@@ -59,10 +36,7 @@ export function ApiTokensPanel() {
           <p className="text-muted-fg text-sm">{t("apiTokens.description")}</p>
         </div>
         <Button
-          {...newAction.button(() => {
-            revoke.reset();
-            setCreating(true);
-          })}
+          onClick={() => setCreating(true)}
           className="bg-primary text-primary-fg border-primary shrink-0"
         >
           <PlusIcon aria-hidden /> {t("apiTokens.new")}
@@ -78,54 +52,24 @@ export function ApiTokensPanel() {
       ) : (
         <ul className="flex flex-col gap-2" aria-label={t("apiTokens.list")}>
           {list.map((token) => (
-            <TokenRow key={token.id} token={token} onRevoke={() => setRevoking(token)} />
+            <TokenRow key={token.id} token={token} />
           ))}
         </ul>
       )}
-      {revoke.isError && (
-        <p role="alert" className="text-failed text-sm">
-          {t("projects.errorWithDetail", { message: t("apiTokens.revokeError"), detail: revoke.error.message })}
-        </p>
-      )}
-
       <CreateTokenDialog open={creating} onClose={() => setCreating(false)} />
-
-      <AlertDialog open={revoking !== null} onOpenChange={(next) => !next && setRevoking(null)}>
-        <AlertDialogBackdrop />
-        <AlertDialogContent className="modal-confirm">
-          <div className="space-y-1">
-            <AlertDialogTitle className="text-lg font-semibold">
-              {t("apiTokens.revokeTitle", { name: revoking?.name ?? "" })}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-muted-fg text-sm">{t("apiTokens.revokeDescription")}</AlertDialogDescription>
-          </div>
-          <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-            <AlertDialogClose
-              value="confirm"
-              className="text-failed"
-              {...revokeConfirmAction.button(() => {
-                if (revoking) void confirmRevoke(revoking);
-              })}
-            >
-              {t("apiTokens.revokeConfirm")}
-            </AlertDialogClose>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </section>
   );
 }
 
-function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }) {
+function TokenRow({ token }: { token: ApiToken }) {
   const { t } = useTranslation();
   const known = useApiScopes().data;
   const [details, setDetails] = useState(false);
-  const revokeActionProps = revokeAction.bind(onRevoke);
+  const target = { kind: "api-token" as const, token };
   return (
     <RowMenu items={<>
       <MenuItem onSelect={() => setDetails(!details)}>{t("apiTokens.scopes")}</MenuItem>
-      <MenuItem className="text-failed" {...revokeActionProps.item}>{t("apiTokens.revoke")}</MenuItem>
+      <ActionMenuItem id="apiToken.revoke" target={target} />
     </>}><li aria-label={token.name} className="border-line flex items-start justify-between gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1.5">
         <span className="flex items-center gap-1.5 text-sm font-medium break-all">
@@ -149,9 +93,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
           {token.last_used_at ? t("apiTokens.lastUsed", { date: dateTime(token.last_used_at) }) : t("apiTokens.neverUsed")}
         </p>
       </div>
-      <Button {...revokeActionProps.button} aria-label={t("apiTokens.revokeLabel", { name: token.name })} className="text-failed shrink-0">
-        <Trash2Icon aria-hidden /> <span>{t("apiTokens.revoke")}</span>
-      </Button>
+      <ActionButton id="apiToken.revoke" target={target} aria-label={t("apiTokens.revokeLabel", { name: token.name })} className="text-failed shrink-0" />
     </li></RowMenu>
   );
 }
@@ -220,7 +162,7 @@ function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => vo
               <code aria-label={t("apiTokens.created.value")} className="bg-muted min-w-0 flex-1 rounded-sm px-2 py-1.5 font-mono text-xs break-all select-all">
                 {created.token}
               </code>
-              <Button {...copyAction.button(() => void copy())} className="shrink-0">
+              <Button onClick={() => void copy()} className="shrink-0">
                 {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
                 <span>{t(copied ? "apiTokens.created.copied" : "apiTokens.created.copy")}</span>
               </Button>

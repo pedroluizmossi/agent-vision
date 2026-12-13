@@ -1,29 +1,22 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@ui-sdk/react/button";
+import { useQuery } from "@tanstack/react-query";
 import { api, type PluginInfo } from "@/api";
-import { PLUGINS_KEY } from "@/lib/plugins";
-import { defineControl } from "@/lib/control-actions";
+import { ActionButton } from "@/components/ActionButton";
+import { useInstallError } from "@/lib/plugins";
 
-const installAction = defineControl("pluginCatalog.install", "plugins.install");
-
-
+/** O catálogo oficial; instalar é a ação `plugins.install` (`PluginAdminActionHost`), que não liga o plugin. */
 export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
-  const client = useQueryClient();
   const catalog = useQuery({
     queryKey: ["official-plugins"], queryFn: api.pluginCatalog, enabled: open, retry: false,
   });
-  const install = useMutation({
-    mutationFn: api.installOfficialPlugin,
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: PLUGINS_KEY }); },
-  });
+  const installError = useInstallError();
   return <details className="rounded-md border border-line p-3 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer font-medium">{t("plugins.official")}</summary>
     {catalog.isPending && <p role="status">{t("plugins.loading")}</p>}
-    {(catalog.error || install.error) && <p role="alert" className="text-failed">{(catalog.error ?? install.error)?.message}</p>}
+    {(catalog.error || installError) && <p role="alert" className="text-failed">{(catalog.error ?? installError)?.message}</p>}
     {catalog.data && <p className="mt-2 text-muted-fg">{t(catalog.data.plugins.length ? "plugins.catalogHelp" : "plugins.noOfficial")}</p>}
     <ul className="divide-y divide-line">
       {catalog.data?.plugins.map((entry) => <li key={entry.id} className="flex items-center gap-3 py-3">
@@ -33,7 +26,7 @@ export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
         </div>
         {installed.some((p) => p.id === entry.id) ?
           <span className="text-muted-fg">{t("plugins.installed")}</span> :
-          <Button {...installAction.button(() => install.mutate(entry.id), { disabled: install.isPending })}>{t("plugins.install")}</Button>}
+          <ActionButton id="plugins.install" target={{ kind: "official-plugin", entry }} noIcon />}
       </li>)}
     </ul>
   </details>;

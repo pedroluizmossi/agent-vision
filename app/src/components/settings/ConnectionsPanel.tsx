@@ -1,4 +1,3 @@
-import { MenuItem } from "@ui-sdk/react/menu";
 import { RowMenu } from "@/components/menus/ActionMenu";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +7,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, type Connection, type ConnectionCandidate, type ConnectionToolUsage } from "@/api";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
 import {
@@ -15,21 +15,11 @@ import {
   useConnectionCandidates,
   useConnectionUsage,
   useConnections,
-  useDeleteConnection,
-  useSaveConnection,
 } from "@/lib/connections";
+import { useResolvedAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { count, dateTime, relative } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
-import { defineControl } from "@/lib/control-actions";
-
-const importAction = defineControl("connectionsPanel.import", "connections.import");
-const newAction = defineControl("connectionsPanel.new", "connections.new");
-const toggleAction = defineControl("connectionsPanel.toggle", "contextMenu.actions");
-const editAction = defineControl("connectionsPanel.edit", "connections.edit");
-const deleteAction = defineControl("connectionsPanel.delete", "connections.delete");
-const confirmDeleteAction = defineControl("connectionsPanel.confirmDelete", "connections.confirmDelete");
-const reloadAction = defineControl("connectionsPanel.reload", "connections.reload");
 
 const USAGE_DAYS = 7;
 
@@ -41,7 +31,7 @@ export function ConnectionsPanel() {
   const { t } = useTranslation();
   const connections = useConnections();
   const usage = useConnectionUsage(USAGE_DAYS);
-  const [editing, setEditing] = useState<Connection | null>(null);
+  // Criar e importar são formulários daqui; ligar, editar e apagar são ações da conexão (`ConnectionActionHost`).
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const list = connections.data ?? [];
@@ -54,10 +44,10 @@ export function ConnectionsPanel() {
           <p className="text-muted-fg text-sm">{t("connections.description")}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button {...importAction.button(() => setImporting(true))}>
+          <Button onClick={() => setImporting(true)}>
             <DownloadIcon aria-hidden className="size-4" /> {t("connections.import")}
           </Button>
-          <Button {...newAction.button(() => setCreating(true))} className="bg-primary text-primary-fg border-primary">
+          <Button onClick={() => setCreating(true)} className="bg-primary text-primary-fg border-primary">
             <PlusIcon aria-hidden className="size-4" /> {t("connections.new")}
           </Button>
         </div>
@@ -79,7 +69,6 @@ export function ConnectionsPanel() {
               connection={c}
               usage={(usage.data?.usage ?? []).filter((u) => u.source === `mcp:${c.name}`)}
               running={usage.data?.running.includes(c.name) ?? false}
-              onEdit={() => setEditing(c)}
             />
           ))}
         </ul>
@@ -87,7 +76,7 @@ export function ConnectionsPanel() {
 
       <UsageBlock usage={usage.data?.usage ?? []} />
 
-      <ConnectionDialog open={creating || editing !== null} editing={editing} onClose={() => { setCreating(false); setEditing(null); }} />
+      <ConnectionDialog open={creating} editing={null} onClose={() => setCreating(false)} />
       <ConnectionImportDialog open={importing} onClose={() => setImporting(false)} existing={list} />
     </section>
   );
@@ -97,17 +86,15 @@ function transportText(c: Connection): string {
   return c.transport.kind === "http" ? c.transport.url : joinCommand(c.transport.command);
 }
 
-function ConnectionCard({ connection: c, usage, running, onEdit }: {
+function ConnectionCard({ connection: c, usage, running }: {
   connection: Connection;
   usage: ConnectionToolUsage[];
   running: boolean;
-  onEdit: () => void;
 }) {
   const { t } = useTranslation();
-  const save = useSaveConnection();
-  const remove = useDeleteConnection();
-  const [confirming, setConfirming] = useState(false);
-  const toggle = (enabled: boolean) => save.mutate({ previous: c.name, input: { ...c, enabled } });
+  const target = { kind: "connection" as const, connection: c };
+  // O interruptor é a mesma ação do item "Desativar"/"Ativar" do menu, desligado junto enquanto salva.
+  const toggle = useResolvedAction("connection.toggle", target, "button");
   const calls = usage.reduce((n, u) => n + u.calls, 0);
   const errors = usage.reduce((n, u) => n + u.errors, 0);
   const pills = [
@@ -116,13 +103,13 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
     c.transport.kind === "stdio" && running && t("connections.pill.running"),
   ].filter((p): p is string => !!p);
 
-  const editActionProps = editAction.bind(onEdit);
-  const deleteActionProps = deleteAction.bind(() => setConfirming(true), { disabled: confirming });
+  const edit = t("connections.edit", { name: c.name });
+  const remove = t("connections.delete", { name: c.name });
   return (
     <RowMenu items={<>
-      <MenuItem {...toggleAction.item(() => toggle(!c.enabled), { disabled: save.isPending })}>{t(c.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
-      <MenuItem {...editActionProps.item}>{t("connections.edit", { name: c.name })}</MenuItem>
-      <MenuItem className="text-failed" {...deleteActionProps.item}>{t("connections.delete", { name: c.name })}</MenuItem>
+      <ActionMenuItem id="connection.toggle" target={target} />
+      <ActionMenuItem id="connection.edit" target={target}>{edit}</ActionMenuItem>
+      <ActionMenuItem id="connection.delete" target={target}>{remove}</ActionMenuItem>
     </>}><li aria-label={c.name} className={cx("border-line flex flex-col gap-1.5 rounded-lg border p-3", !c.enabled && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{c.name}</span>
@@ -133,27 +120,19 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
         <span className="ml-auto flex items-center gap-1">
           <Switch
             aria-label={t("connections.enabledFor", { name: c.name })}
+            data-action-id="connection.toggle"
             checked={c.enabled}
-            disabled={save.isPending}
-            onCheckedChange={toggle}
+            disabled={!toggle || toggle.disabled}
+            onCheckedChange={() => { toggle?.run(); }}
           >
             <SwitchThumb />
           </Switch>
-          <Button aria-label={t("connections.edit", { name: c.name })} title={t("connections.edit", { name: c.name })} {...editActionProps.button}>
+          <ActionButton id="connection.edit" target={target} aria-label={edit} hint={edit}>
             <PencilIcon aria-hidden className="size-4" />
-          </Button>
-          {confirming ? (
-            <Button
-              {...confirmDeleteAction.button(() => void remove.mutateAsync(c.name).catch(() => setConfirming(false)))}
-              className="text-failed"
-            >
-              {t("connections.confirmDelete")}
-            </Button>
-          ) : (
-            <Button aria-label={t("connections.delete", { name: c.name })} title={t("connections.delete", { name: c.name })} {...deleteActionProps.button}>
-              <Trash2Icon aria-hidden className="size-4" />
-            </Button>
-          )}
+          </ActionButton>
+          <ActionButton id="connection.delete" target={target} aria-label={remove} hint={remove}>
+            <Trash2Icon aria-hidden className="size-4" />
+          </ActionButton>
         </span>
       </div>
       {c.description && <p className="text-sm">{c.description}</p>}
@@ -251,7 +230,7 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
           <DialogDescription className="text-muted-fg text-sm">{t("connections.importDescription")}</DialogDescription>
         </div>
         <div className="flex justify-end">
-          <Button aria-label={t("connections.reload")} title={t("connections.reload")} {...reloadAction.button(() => void candidates.refetch(), { disabled: candidates.isFetching })}>
+          <Button aria-label={t("connections.reload")} title={t("connections.reload")} onClick={() => void candidates.refetch()} disabled={candidates.isFetching}>
             <RefreshCwIcon aria-hidden className={cx("size-4", candidates.isFetching && "animate-spin motion-reduce:animate-none")} />
           </Button>
         </div>

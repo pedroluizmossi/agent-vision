@@ -50,6 +50,11 @@ import { SCHEDULE_ACTIONS } from "@/lib/actions/schedules";
 import { BOT_ACTIONS } from "@/lib/actions/bots";
 import { PLANNED_ACTIONS } from "@/lib/actions/planned";
 import { WORK_ITEM_ACTIONS } from "@/lib/actions/work-items";
+import { LINK_ACTIONS } from "@/lib/actions/links";
+import { CONNECTION_ACTIONS } from "@/lib/actions/connections";
+import { SKILL_ACTIONS } from "@/lib/actions/skills";
+import { PLUGIN_ACTIONS } from "@/lib/actions/plugins";
+import { API_TOKEN_ACTIONS } from "@/lib/actions/api-tokens";
 
 /** O evento que `conversation.stop` manda ao campo da conversa em foco (`Composer` escuta). */
 export const STOP_EVENT = "av:conversation-stop";
@@ -418,4 +423,5 @@ export const APP_ACTIONS: ActionDef[] = [
   ).map(([id, title, keys]): ActionDef => ({ id, title, category: "board", keys: [...keys], scope: "board", palette: false })),
 ];
 
-defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS]);
+defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS,
+  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS]);

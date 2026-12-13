@@ -27,6 +27,11 @@ import { ScheduleActionHost } from "@/components/ScheduleActionHost";
 import { BotActionHost } from "@/components/BotActionHost";
 import { PlannedWorkActionHost } from "@/components/PlannedWorkActionHost";
 import { WorkItemActionHost } from "@/components/WorkItemActionHost";
+import { LinkActionHost } from "@/components/LinkActionHost";
+import { ConnectionActionHost } from "@/components/ConnectionActionHost";
+import { SkillActionHost } from "@/components/SkillActionHost";
+import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
+import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -314,6 +319,11 @@ function AppShell() {
           <BotActionHost />
           <PlannedWorkActionHost />
           <WorkItemActionHost />
+          <LinkActionHost />
+          <ConnectionActionHost />
+          <SkillActionHost />
+          <PluginAdminActionHost />
+          <ApiTokenActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

@@ -439,7 +439,7 @@ test("catálogo instala sem ligar e não oferece substituir um id existente", as
   fireEvent.click(await view.findByText("Plugins oficiais"));
   fireEvent.click(await view.findByRole("button", { name: "Instalar" }));
   expect(await view.findByText("Instalado")).toBeTruthy();
-  expect(install).toHaveBeenCalledWith("workflow", expect.anything());
+  expect(install).toHaveBeenCalledWith("workflow");
   expect(enable).not.toHaveBeenCalled();
   expect(view.queryByRole("button", { name: "Instalar" })).toBeNull();
 });
