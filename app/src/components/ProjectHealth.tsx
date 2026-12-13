@@ -19,6 +19,11 @@ import {
 import { useCostDisplay } from "@/lib/cost";
 import { useProjectHealth } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const copyAction = defineControl("projectHealth.copy", "projectHealth.copy");
+const toggleAction = defineControl("projectHealth.toggle", "contextMenu.actions");
+
 
 const percent = (ratio: number) => `${count(Math.round(ratio * 100))}%`;
 const seconds = (s: number | null) => (s == null ? "—" : elapsed(s * 1000));
@@ -49,10 +54,10 @@ export function ProjectHealth({ project }: { project: Project }) {
         <h2 id="pv-health" className="flex items-center gap-2 text-sm font-medium">
           <HeartPulseIcon aria-hidden className="text-muted-fg size-4" /> {t("projectHealth.title")}
         </h2>
-        <Button className="ms-auto" onClick={() => {
+        <Button className="ms-auto" {...copyAction.button(() => {
           const md = healthMarkdown(summary, project.name, period, { money, percent, seconds: (v) => seconds(v), group: groupLabel }, (k, v) => String(t(k, v ?? {})));
           void navigator.clipboard.writeText(md).then(() => toast.success(t("projectHealth.copied")));
-        }}>
+        })}>
           <ClipboardCopyIcon aria-hidden /> {t("projectHealth.copy")}
         </Button>
         <SegmentedControl aria-label={t("usage.period")} value={String(period)}
@@ -92,7 +97,7 @@ export function ProjectHealth({ project }: { project: Project }) {
                     {(["group", "tasks", "success", "cost", "duration"] as const).map((key) => (
                       <th key={key} className={cx("py-1 font-medium", key !== "group" && "text-right")}
                         aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-                        <button type="button" onClick={() => toggle(key)} className="hover:text-fg inline-flex items-center gap-1">
+                        <button type="button" {...toggleAction.button(() => toggle(key))} className="hover:text-fg inline-flex items-center gap-1">
                           {t(`projectHealth.col.${key}`)}
                           {sort.key === key && (sort.dir === "asc"
                             ? <ArrowUpIcon aria-hidden className="size-3" />

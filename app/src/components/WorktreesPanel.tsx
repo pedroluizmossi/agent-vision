@@ -12,6 +12,12 @@ import { useDiscardWorktree } from "@/lib/daemon";
 import { bytes, relative } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { StatusBadge } from "./StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const discardAction = defineControl("worktrees.discard", "worktrees.discard");
+const refreshAction = defineControl("worktreesPanel.refresh", "worktrees.refresh");
+const confirmAction = defineControl("worktreesPanel.confirm", "worktrees.confirm");
+
 
 /** Worktrees abertas das tarefas, com tamanho e idade, para liberar espaço; e pastas órfãs. */
 export function WorktreesPanel() {
@@ -42,8 +48,7 @@ export function WorktreesPanel() {
         <Button
           aria-label={t("worktrees.refresh")}
           title={t("worktrees.refresh")}
-          disabled={report.isFetching}
-          onClick={() => void report.refetch()}
+          {...refreshAction.button(() => void report.refetch(), { disabled: report.isFetching })}
           className="text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none"
         >
           <RefreshCwIcon aria-hidden className="size-3.5" />
@@ -58,9 +63,13 @@ export function WorktreesPanel() {
           </p>
           {open.length > 0 && (
             <ul aria-label={t("worktrees.title")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
-              {open.map(({ task, size_bytes, size_partial }) => (
+              {open.map(({ task, size_bytes, size_partial }) => {
+                const discardTree = discardAction.bind(() => setConfirming(task.id), {
+                  disabled: !isSettled(task.status) || discard.isPending,
+                });
+                return (
                 <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-                  <TaskMenu task={task} extra={<MenuItem className="text-failed" disabled={!isSettled(task.status) || discard.isPending} onSelect={() => setConfirming(task.id)}>{t("worktrees.discard", { branch: task.worktree?.branch })}</MenuItem>}><span className="flex min-w-0 flex-1 flex-col">
+                  <TaskMenu task={task} extra={<MenuItem className="text-failed" {...discardTree.item}>{t("worktrees.discard", { branch: task.worktree?.branch })}</MenuItem>}><span className="flex min-w-0 flex-1 flex-col">
                     <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="truncate">{taskTitle(task)}</Link>
                     <span className="text-muted-fg truncate font-mono text-xs">{task.worktree?.branch}</span>
                   </span>
@@ -72,24 +81,23 @@ export function WorktreesPanel() {
                   {confirming === task.id ? (
                     <Button
                       className="text-failed"
-                      data-agent-confirm={t("worktrees.confirm", { branch: task.worktree?.branch })}
-                      onClick={() => void remove(task.id)}
+                      {...confirmAction.button(() => void remove(task.id), { confirm: t("worktrees.confirm", { branch: task.worktree?.branch }) })}
                     >
                       <Trash2Icon aria-hidden /> {t("worktrees.confirm", { branch: task.worktree?.branch })}
                     </Button>
                   ) : (
                     <Button
-                      disabled={!isSettled(task.status) || discard.isPending}
                       title={isSettled(task.status) ? undefined : t(isIdle(task.status) ? "review.unsettled" : "review.running")}
                       aria-label={t("worktrees.discard", { branch: task.worktree?.branch })}
-                      onClick={() => setConfirming(task.id)}
+                      {...discardTree.button}
                       className="text-failed"
                     >
                       <Trash2Icon aria-hidden />
                     </Button>
                   )}</TaskMenu>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           {report.data.orphans.length > 0 && (

@@ -5,7 +5,7 @@ import { Terminal, type ILink, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
-import { TerminalMenu } from "./menus/TerminalMenu";
+import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
@@ -24,6 +24,7 @@ import {
   type TerminalStatus,
 } from "@/lib/terminal-shader";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
+
 
 // Ícones das TUIs (Nerd Fonts) ficam na área de uso privado do Unicode, que a Geist Mono não tem.
 // O WebKitGTK acha uma fonte do sistema que tenha o caractere; o Firefox não faz isso nessa área e
@@ -76,6 +77,8 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
     .catch((e: Error) => toast.error(t("terminal.closeError"), { description: e.message }));
   const label = terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle");
 
+  const controls = terminalActions(restart, reopen.isPending, end, close.isPending,
+    exitCode == null ? t("terminal.closeConfirm") : undefined);
   return (
     <section
       aria-labelledby="terminal-title"
@@ -95,17 +98,14 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
           <div className="ml-auto flex items-center gap-2">
             {exitCode != null && (
               <Button
-                disabled={reopen.isPending}
-                onClick={restart}
+                {...controls.reopen.button}
               >
                 <RotateCcwIcon /> {t("terminal.reopen")}
               </Button>
             )}
             <Button
               className={exitCode == null ? "text-failed" : undefined}
-              data-agent-confirm={exitCode == null ? t("terminal.closeConfirm") : undefined}
-              disabled={close.isPending}
-              onClick={end}
+              {...controls.close.button}
             >
               <XIcon /> {t("terminal.close")}
             </Button>

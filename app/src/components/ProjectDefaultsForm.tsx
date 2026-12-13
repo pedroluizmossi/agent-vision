@@ -6,6 +6,10 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, isAgentKind, type Project, type ProjectDefaults } from "@/api";
 import { usePresets, useUpdateProject } from "@/lib/daemon";
+import { defineControl } from "@/lib/control-actions";
+
+const saveAction = defineControl("projectDefaultsForm.save", "projectDefaults.save");
+
 
 const ANY = "any";
 
@@ -73,7 +77,7 @@ export function ProjectDefaultsForm({ project }: { project: Project }) {
         <FieldDescription>{t("projectDefaults.dailyCapHint")}</FieldDescription>
       </Field>
       <div className="flex items-center gap-3">
-        <Button disabled={!dirty || capInvalid || update.isPending} onClick={() => void save()} className="bg-primary text-primary-fg border-primary">
+        <Button {...saveAction.button(() => void save(), { disabled: !dirty || capInvalid || update.isPending })} className="bg-primary text-primary-fg border-primary">
           {t("projectDefaults.save")}
         </Button>
         {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}

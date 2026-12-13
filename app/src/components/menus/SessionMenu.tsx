@@ -11,6 +11,11 @@ import { useOpenTerminal } from "@/lib/terminals";
 import { ContinueSessionDialog } from "../ContinueSessionDialog";
 import { useSessionExport } from "../SessionExport";
 import { ActionContent, ContextRoot, copyText } from "./ActionMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const openAction = defineControl("sessionMenu.open", "board.open");
+const copyIdAction = defineControl("sessionMenu.copyId", "contextMenu.copyId");
+
 
 type Ref = Pick<LocalSession, "agent" | "id">;
 
@@ -25,8 +30,8 @@ function SessionLookup({ agent, id, open }: { agent: AgentKind; id: string; open
   const { t } = useTranslation();
   const navigate = useNavigate();
   return session ? <SessionActions session={session} open={open} /> : <MenuContent>
-    <MenuItem onSelect={() => void navigate({ to: "/sessions/$agent/$sessionId", params: { agent, sessionId: id } })}>{t("board.open")}</MenuItem>
-    <MenuItem onSelect={() => void copyText(id)}>{t("contextMenu.copyId")}</MenuItem>
+    <MenuItem {...openAction.item(() => void navigate({ to: "/sessions/$agent/$sessionId", params: { agent, sessionId: id } }))}>{t("board.open")}</MenuItem>
+    <MenuItem {...copyIdAction.item(() => void copyText(id))}>{t("contextMenu.copyId")}</MenuItem>
   </MenuContent>;
 }
 

@@ -26,7 +26,7 @@ import { RequestStateBadge, VerdictBadge } from "@/components/docbot/DocbotBadge
 import { PendingList } from "@/components/docbot/PendingList";
 import { RequestReport } from "@/components/docbot/RequestReport";
 import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, reviewsDocs, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import {
   useBot,
@@ -44,6 +44,12 @@ import { RUN_ORIGINS, botStats } from "@/lib/bot-stats";
 import { targetsBot } from "@/lib/schedules";
 import { validateRootSearch } from "@/router-search";
 import { useCostDisplay } from "@/lib/cost";
+import { defineControl } from "@/lib/control-actions";
+
+const resumeAction = defineControl("botScreen.resume", "bots.action.resume");
+const openRequestsAction = defineControl("botScreen.openRequests", "bots.runs.openRequests");
+const openAction = defineControl("botScreen.open", "contextMenu.actions");
+
 
 /**
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
@@ -155,11 +161,11 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
       <div className="flex flex-wrap gap-2">
         <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} className={PRIMARY} />
         {docs && (
-          <Button onClick={() => runCommand("docbot-analyze", { botId: bot.id })}>
+          <Button onClick={() => runAction("docbot.analyze", { botId: bot.id })}>
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
           </Button>
         )}
-        <Button disabled={save.isPending} onClick={toggle}>
+        <Button {...resumeAction.button(toggle, { disabled: save.isPending })}>
           {bot.paused ? <PlayIcon aria-hidden className="size-4" /> : <PauseIcon aria-hidden className="size-4" />}
           <span>{bot.paused ? t("bots.action.resume") : t("bots.action.pause")}</span>
         </Button>
@@ -250,7 +256,7 @@ function Overview({ bot }: { bot: Bot }) {
           ))}
         </ul>
         {(triggers.some((tr) => !tr.enabled) || schedules.some((s) => !s.enabled)) && (
-          <Button className="mt-2 w-fit text-xs" onClick={() => runCommand("bot-wizard", { botId: bot.id, step: "triggers" })}>
+          <Button className="mt-2 w-fit text-xs" onClick={() => runAction("bots.new", { botId: bot.id, step: "triggers" })}>
             <PencilIcon aria-hidden className="size-3.5" /> <span>{t("bots.overview.editTriggers")}</span>
           </Button>
         )}
@@ -318,7 +324,7 @@ function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void })
     return (
       <div className="flex flex-col items-start gap-2">
         <p className="text-muted-fg text-sm">{t("bots.runs.docsEmpty")}</p>
-        <Button onClick={onRequests}>{t("bots.runs.openRequests")}</Button>
+        <Button {...openRequestsAction.button(onRequests)}>{t("bots.runs.openRequests")}</Button>
       </div>
     );
   }
@@ -389,7 +395,7 @@ function RequestRow({ request, selected, onOpen }: { request: DocRequest; select
         type="button"
         aria-current={selected ? "true" : undefined}
         aria-label={label}
-        onClick={onOpen}
+        {...openAction.button(onOpen)}
         className={cx(
           "flex w-full flex-col gap-1 px-3 py-2 text-left outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary",
           selected && "bg-primary/5",

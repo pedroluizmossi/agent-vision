@@ -4,7 +4,7 @@ import { api, type Bot, type Schedule } from "@/api";
 import type { BotTemplateId } from "@/lib/bots";
 import type { WizardStep } from "@/components/bots/BotWizard";
 import { BOT_TEMPLATES } from "@/lib/bots";
-import { useCommand } from "@/lib/commands";
+import { useDialogAction } from "@/lib/actions";
 import { keys } from "@/lib/daemon";
 import { emptySchedule } from "@/lib/schedules";
 
@@ -47,7 +47,7 @@ export function BotDialogs() {
   const fetchBot = (id: string) => qc.fetchQuery({ queryKey: keys.bot(id), queryFn: () => api.bot(id) });
   const fetchSchedules = () => qc.fetchQuery({ queryKey: keys.schedules, queryFn: () => api.schedules() });
 
-  useCommand("bot-wizard", (payload) => {
+  useDialogAction("bots.new", (payload) => {
     const botId = field(payload, "botId");
     const template = BOT_TEMPLATES.find((id) => id === field(payload, "template"));
     const step = field(payload, "step") === "triggers" ? "triggers" : undefined;
@@ -58,7 +58,7 @@ export function BotDialogs() {
     }
     void fetchBot(botId).then((bot) => setWizard({ n, bot, step }), () => undefined);
   });
-  useCommand("bot-run", (payload) =>
+  useDialogAction("bots.run", (payload) =>
     setAsk({
       n: next(),
       botId: field(payload, "botId"),
@@ -67,7 +67,7 @@ export function BotDialogs() {
       droppedAttachments: count(payload, "droppedAttachments"),
       onSent: callback(payload, "onSent"),
     }));
-  useCommand("schedule-edit", (payload) => {
+  useDialogAction("schedules.new", (payload) => {
     const scheduleId = field(payload, "scheduleId");
     const botId = field(payload, "botId");
     const projectId = field(payload, "projectId");

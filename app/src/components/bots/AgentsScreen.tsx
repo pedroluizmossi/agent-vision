@@ -9,7 +9,7 @@ import { EntityAvatar } from "@/components/EntityAvatar";
 import { PresetEditor } from "@/components/PresetsDialog";
 import { BotsArea } from "@/components/bots/BotsArea";
 import { botsUsingAgent } from "@/lib/agents";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useBots } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { validateRootSearch } from "@/router-search";
@@ -66,7 +66,7 @@ function AgentBots({ preset }: { preset: Preset }) {
           ))}
         </ul>
       )}
-      <Button className="w-fit" onClick={() => runCommand("bot-wizard", { presetId: preset.id })}>
+      <Button className="w-fit" onClick={() => runAction("bots.new", { presetId: preset.id })}>
         <BotMessageSquareIcon aria-hidden /> {t("agents.bots.create")}
       </Button>
     </FieldSet>

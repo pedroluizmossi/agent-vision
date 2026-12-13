@@ -30,6 +30,19 @@ import {
   validSkillName,
 } from "@/lib/skills";
 import { useQueryClient } from "@tanstack/react-query";
+import { defineControl } from "@/lib/control-actions";
+
+const importAction = defineControl("skillsPanel.import", "skills.import");
+const newAction = defineControl("skillsPanel.new", "skills.new");
+const editAction = defineControl("skillsPanel.edit", "skills.edit");
+const deleteAction = defineControl("skillsPanel.delete", "skills.delete");
+const updateConfirmAction = defineControl("skillsPanel.updateConfirm", "skills.updateConfirm");
+const cancelAction = defineControl("skillsPanel.cancel", "skills.cancel");
+const confirmDeleteAction = defineControl("skillsPanel.confirmDelete", "skills.confirmDelete");
+const saveAction = defineControl("skillsPanel.save", "skills.save");
+const importSelectNewAction = defineControl("skillsPanel.importSelectNew", "skills.importSelectNew");
+const importPickedAction = defineControl("skillsPanel.importPicked", "skills.importPicked");
+
 
 const TEMPLATE = "---\nname: \ndescription: \n---\n\n";
 const SKILL_MD = "SKILL.md";
@@ -74,10 +87,10 @@ export function SkillsPanel() {
           {dir && <p className="text-muted-fg text-xs break-all">{t("skills.dir", { dir })}</p>}
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button onClick={() => setImporting(true)}>
+          <Button {...importAction.button(() => setImporting(true))}>
             <DownloadIcon aria-hidden className="size-4" /> {t("skills.import")}
           </Button>
-          <Button onClick={() => setCreating(true)} className="bg-primary text-primary-fg border-primary">
+          <Button {...newAction.button(() => setCreating(true))} className="bg-primary text-primary-fg border-primary">
             <PlusIcon aria-hidden className="size-4" /> {t("skills.new")}
           </Button>
         </div>
@@ -141,10 +154,12 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
     }
   };
 
+  const editActionProps = editAction.bind(onEdit);
+  const deleteActionProps = deleteAction.bind(() => setConfirming(true), { disabled: confirming });
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={onEdit}>{t("skills.edit", { name: skill.name })}</MenuItem>
-      <MenuItem disabled={confirming} className="text-failed" onSelect={() => setConfirming(true)}>{t("skills.delete", { name: skill.name })}</MenuItem>
+      <MenuItem {...editActionProps.item}>{t("skills.edit", { name: skill.name })}</MenuItem>
+      <MenuItem className="text-failed" {...deleteActionProps.item}>{t("skills.delete", { name: skill.name })}</MenuItem>
     </>}><li aria-label={skill.name} className="border-line flex flex-col gap-1.5 rounded-lg border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{skill.name}</span>
@@ -158,11 +173,11 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
           <span title={t("skills.editedHint")} className="border-line text-muted-fg rounded-pill border px-2 text-xs">{t("skills.edited")}</span>
         )}
         <span className="ml-auto flex items-center gap-1">
-          <Button aria-label={t("skills.edit", { name: skill.name })} title={t("skills.edit", { name: skill.name })} onClick={onEdit}>
+          <Button aria-label={t("skills.edit", { name: skill.name })} title={t("skills.edit", { name: skill.name })} {...editActionProps.button}>
             <PencilIcon aria-hidden className="size-4" />
           </Button>
           {!confirming && (
-            <Button aria-label={t("skills.delete", { name: skill.name })} title={t("skills.delete", { name: skill.name })} onClick={() => setConfirming(true)}>
+            <Button aria-label={t("skills.delete", { name: skill.name })} title={t("skills.delete", { name: skill.name })} {...deleteActionProps.button}>
               <Trash2Icon aria-hidden className="size-4" />
             </Button>
           )}
@@ -174,10 +189,10 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <RefreshCwIcon aria-hidden className="text-primary size-4" />
           <span>{t("skills.upstreamChanged", { origin: label(source.origin, source.place, source.place_name) })}</span>
-          <Button onClick={() => void update()} disabled={importSkill.isPending} className={confirmUpdate ? "text-failed" : undefined}>
+          <Button {...updateConfirmAction.button(() => void update(), { disabled: importSkill.isPending })} className={confirmUpdate ? "text-failed" : undefined}>
             {confirmUpdate ? t("skills.updateConfirm") : t("skills.update")}
           </Button>
-          {confirmUpdate && <Button onClick={() => setConfirmUpdate(false)}>{t("skills.cancel")}</Button>}
+          {confirmUpdate && <Button {...cancelAction.button(() => setConfirmUpdate(false))}>{t("skills.cancel")}</Button>}
         </div>
       )}
       {source && skill.upstream === "missing" && (
@@ -201,15 +216,15 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
           <span className="min-w-0 flex-1">
             {usedBy.length > 0 ? t("skills.deleteRefs", { names: usedBy.join(", ") }) : t("skills.deleteNoRefs")}
           </span>
-          <Button onClick={() => setConfirming(false)}>{t("skills.cancel")}</Button>
+          <Button {...cancelAction.button(() => setConfirming(false))}>{t("skills.cancel")}</Button>
           <Button
-            onClick={() => {
+            {...confirmDeleteAction.button(() => {
               setError(null);
               void remove.mutateAsync(skill.name).catch((e: unknown) => {
                 setConfirming(false);
                 failed(e);
               });
-            }}
+            })}
             className="text-failed"
           >
             {t("skills.confirmDelete")}
@@ -356,8 +371,7 @@ function SkillDialog({ open, name, onClose }: { open: boolean; name: string | nu
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>
           <Button
-            onClick={() => void submit()}
-            disabled={saving || nameError || skillMd.trim() === "" || target === ""}
+            {...saveAction.button(() => void submit(), { disabled: saving || nameError || skillMd.trim() === "" || target === "" })}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("skills.save")}
@@ -452,7 +466,7 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
                 {fresh.length > 0 && (
                   <Button
                     className="text-xs"
-                    onClick={() => setPicked((p) => Object.fromEntries([...Object.entries(p), ...fresh.map((c) => [c.path, c.name])]))}
+                    {...importSelectNewAction.button(() => setPicked((p) => Object.fromEntries([...Object.entries(p), ...fresh.map((c) => [c.path, c.name])])))}
                   >
                     {t("skills.importSelectNew")}
                   </Button>
@@ -533,8 +547,7 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>
           <Button
-            disabled={importSkill.isPending || chosen.length === 0 || repeated.length > 0 || invalid.length > 0}
-            onClick={() => void run()}
+            {...importPickedAction.button(() => void run(), { disabled: importSkill.isPending || chosen.length === 0 || repeated.length > 0 || invalid.length > 0 })}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("skills.importPicked", { count: chosen.length })}

@@ -8,6 +8,12 @@ import { PlusIcon, TrashIcon } from "lucide-react";
 import { AGENT_LABEL, isAgentKind, type LabelRule } from "@/api";
 import { useLabelRules, useProjects, useSetLabelRules } from "@/lib/daemon";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { defineControl } from "@/lib/control-actions";
+
+const removeAction = defineControl("labelRulesSettings.remove", "labelRules.remove");
+const addAction = defineControl("labelRulesSettings.add", "labelRules.add");
+const saveAction = defineControl("labelRulesSettings.save", "labelRules.save");
+
 
 /** Valor do Select para "qualquer" (o Select não aceita string vazia como item). */
 const ANY = "*";
@@ -94,10 +100,10 @@ export function LabelRulesSettings() {
                 </Select>
               </Field>
               <div className="sm:col-span-2">
-                <Button aria-label={t("labelRules.remove", { n })} onClick={() => {
+                <Button aria-label={t("labelRules.remove", { n })} {...removeAction.button(() => {
                   setDraft(draft.filter((_, i) => i !== index));
                   setStatus(null);
-                }}>
+                })}>
                   <TrashIcon aria-hidden="true" /> {t("labelRules.removeShort")}
                 </Button>
               </div>
@@ -106,13 +112,13 @@ export function LabelRulesSettings() {
         })}
       </ul>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={draft.length >= MAX_RULES} onClick={() => {
+        <Button {...addAction.button(() => {
           setDraft([...draft, { label: "", prompt_contains: null, project: null, agent: null }]);
           setStatus(null);
-        }}>
+        }, { disabled: draft.length >= MAX_RULES })}>
           <PlusIcon aria-hidden="true" /> {t("labelRules.add")}
         </Button>
-        <Button disabled={save.isPending || !dirty} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button {...saveAction.button(() => void submit(), { disabled: save.isPending || !dirty })} className="bg-primary text-primary-fg border-primary">
           {t("labelRules.save")}
         </Button>
         {status && (

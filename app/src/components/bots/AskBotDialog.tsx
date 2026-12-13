@@ -9,7 +9,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { Bot } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useBots, usePresets, useProjects, useRunBot } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
 
@@ -93,7 +93,7 @@ export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, p
         {bots.isSuccess && list.length === 0 ? (
           <div className="flex flex-col items-start gap-2">
             <p className="text-muted-fg text-sm">{t("bots.ask.noBots")}</p>
-            <DialogClose onClick={() => runCommand("bot-wizard")}>{t("bots.action.new")}</DialogClose>
+            <DialogClose onClick={() => runAction("bots.new")}>{t("bots.action.new")}</DialogClose>
           </div>
         ) : (
           <form

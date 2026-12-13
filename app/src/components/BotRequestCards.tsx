@@ -10,6 +10,14 @@ import { useBots, useCancelTask, useDiscardWorktree, useMergeWorktree, useTaskTr
 import type { TimelineItem } from "@/lib/transcript-extras";
 import { EntityAvatar } from "./EntityAvatar";
 import { StatusDot } from "./StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const hideAction = defineControl("botRequestCards.hide", "bots.request.hide");
+const cancelAction = defineControl("botRequestCards.cancel", "bots.request.cancel");
+const replyAction = defineControl("botRequestCards.reply", "bots.request.reply");
+const mergeAction = defineControl("botRequestCards.merge", "bots.request.merge");
+const discardAction = defineControl("botRequestCards.discard", "bots.request.discard");
+
 
 /** Caracteres do resumo do resultado no cartão. */
 const SUMMARY = 220;
@@ -115,7 +123,7 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
             {t(settled ? "bots.request.done" : "bots.request.working", { status: t(`task.status.${request.status}`) })}
           </span>
         </span>
-        <Button className={`${ACTION} shrink-0`} aria-label={t("bots.request.hide")} title={t("bots.request.hide")} onClick={onHide}>
+        <Button className={`${ACTION} shrink-0`} aria-label={t("bots.request.hide")} title={t("bots.request.hide")} {...hideAction.button(onHide)}>
           <XIcon aria-hidden className="size-3.5" />
         </Button>
       </div>
@@ -125,19 +133,19 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
           {t("bots.request.open")}
         </Link>
         {!settled && (
-          <Button className={ACTION} disabled={cancel.isPending} onClick={() => run(cancel.mutateAsync(request.id))}>
+          <Button className={ACTION} {...cancelAction.button(() => run(cancel.mutateAsync(request.id)), { disabled: cancel.isPending })}>
             {t("bots.request.cancel")}
           </Button>
         )}
         {settled && onReply && request.session_id && (
-          <Button className={ACTION} onClick={() => onReply(request, name)}>{t("bots.request.reply")}</Button>
+          <Button className={ACTION} {...replyAction.button(() => onReply(request, name))}>{t("bots.request.reply")}</Button>
         )}
         {worktree && (
           <>
-            <Button className={ACTION} disabled={merge.isPending} onClick={() => run(merge.mutateAsync(request.id))}>
+            <Button className={ACTION} {...mergeAction.button(() => run(merge.mutateAsync(request.id)), { disabled: merge.isPending })}>
               {t("bots.request.merge")}
             </Button>
-            <Button className={ACTION} disabled={discard.isPending} onClick={() => run(discard.mutateAsync(request.id))}>
+            <Button className={ACTION} {...discardAction.button(() => run(discard.mutateAsync(request.id)), { disabled: discard.isPending })}>
               {t("bots.request.discard")}
             </Button>
           </>

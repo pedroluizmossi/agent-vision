@@ -14,7 +14,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { CopyIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react";
 import type { Project, TaskTemplate, TemplateInput } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { runCommand, useCommand } from "@/lib/commands";
+import { runAction, useDialogAction } from "@/lib/actions";
 import { templateVariables } from "@/lib/template-vars";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
@@ -28,6 +28,14 @@ import {
   useTemplates,
 } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const cancelEditAction = defineControl("templatesDialog.cancelEdit", "templates.cancelEdit");
+const startTemplateAction = defineControl("templatesDialog.run", "templates.run");
+const editAction = defineControl("templatesDialog.edit", "templates.edit");
+const duplicateAction = defineControl("templatesDialog.duplicate", "templates.duplicate");
+const deleteAction = defineControl("templatesDialog.delete", "templates.delete");
+
 
 /** Projeto em que o modelo roda: o dele, o último usado no Delegar ou o primeiro. */
 export function templateProject(template: TaskTemplate, projects: Project[], last: string | null): Project | null {
@@ -49,7 +57,7 @@ export function useLaunchTemplate() {
   const launch = async (template: TaskTemplate, vars?: Record<string, string>) => {
     // Com variáveis e sem valores, quem pede os valores é o diálogo de variáveis.
     if (!vars && templateVariables(template.prompt).length > 0) {
-      runCommand("template-vars", template);
+      runAction("templates.variables", template);
       return false;
     }
     const project = templateProject(template, projects, last);
@@ -72,7 +80,7 @@ function TemplateVarsDialog() {
   const [template, setTemplate] = useState<TaskTemplate | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const { launch, pending } = useLaunchTemplate();
-  useCommand("template-vars", (payload) => {
+  useDialogAction("templates.variables", (payload) => {
     const next = payload as TaskTemplate;
     setValues({});
     // Depois que outro diálogo (a paleta) fechar.
@@ -148,7 +156,7 @@ function TemplateEditor({ template, onDone }: { template: TaskTemplate; onDone: 
       </Field>
       {error && <p role="alert" className="text-failed text-sm">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button onClick={onDone}>{t("templates.cancelEdit")}</Button>
+        <Button {...cancelEditAction.button(onDone)}>{t("templates.cancelEdit")}</Button>
         <Button type="submit" disabled={!ready} className="bg-primary text-primary-fg border-primary">
           {t("templates.saveChanges")}
         </Button>
@@ -160,7 +168,7 @@ function TemplateEditor({ template, onDone }: { template: TaskTemplate; onDone: 
 export function TemplatesDialog() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  useCommand("templates", () => setOpen(true));
+  useDialogAction("tasks.templates", () => setOpen(true));
   const { data: templates = [] } = useTemplates();
   const { data: projects = [] } = useProjects();
   const [last] = usePersistentState<string | null>("av.lastProject", null);
@@ -214,42 +222,38 @@ export function TemplatesDialog() {
                   <Button
                     aria-label={t("templates.run", { name: template.name })}
                     title={t("templates.run", { name: template.name })}
-                    disabled={pending || !project}
-                    onClick={async () => {
+                    {...startTemplateAction.button(async () => {
                       if (await launch(template)) setOpen(false);
-                    }}
+                    }, { disabled: pending || !project })}
                   >
                     <PlayIcon aria-hidden />
                   </Button>
                   <Button
                     aria-label={t("templates.edit", { name: template.name })}
                     title={t("templates.edit", { name: template.name })}
-                    onClick={() => setEditing(template.id)}
+                    {...editAction.button(() => setEditing(template.id))}
                   >
                     <PencilIcon aria-hidden />
                   </Button>
                   <Button
                     aria-label={t("templates.duplicate", { name: template.name })}
                     title={t("templates.duplicate", { name: template.name })}
-                    disabled={duplicate.isPending}
-                    onClick={() =>
+                    {...duplicateAction.button(() =>
                       duplicate
                         .mutateAsync(template.id)
                         .then((copy) => {
                           setEditing(copy.id);
                           toast.success(t("templates.duplicated", { name: copy.name }));
                         })
-                        .catch((e: Error) => toast.error(t("templates.duplicateError"), { description: e.message }))
-                    }
+                        .catch((e: Error) => toast.error(t("templates.duplicateError"), { description: e.message })), { disabled: duplicate.isPending })}
                   >
                     <CopyIcon aria-hidden />
                   </Button>
                   <Button
                     aria-label={t("templates.delete", { name: template.name })}
                     title={t("templates.delete", { name: template.name })}
-                    data-agent-confirm={t("templates.delete", { name: template.name })}
                     className="text-failed"
-                    onClick={() => remove.mutate(template.id)}
+                    {...deleteAction.button(() => remove.mutate(template.id), { confirm: t("templates.delete", { name: template.name }) })}
                   >
                     <Trash2Icon aria-hidden />
                   </Button>

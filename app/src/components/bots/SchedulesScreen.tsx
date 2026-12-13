@@ -15,7 +15,7 @@ import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { AgendaGuide } from "@/components/bots/BotsGuide";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { StatusBadge } from "@/components/StatusBadge";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
 import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
@@ -23,6 +23,15 @@ import { projectName } from "@/lib/docbot";
 import { dateTime, fromNow, relative, shortTime, weekdayDay, count } from "@/lib/format";
 import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
 import { useNow } from "@/hooks/use-now";
+import { defineControl } from "@/lib/control-actions";
+
+const runNowAction = defineControl("schedulesScreen.runNow", "schedules.row.runNow");
+const titleAction = defineControl("schedulesScreen.title", "schedules.history.title");
+const editAction = defineControl("schedulesScreen.edit", "schedules.row.edit");
+const toggleAction = defineControl("schedulesScreen.toggle", "contextMenu.actions");
+const deleteAction = defineControl("schedulesScreen.delete", "schedules.row.delete");
+const confirmAction = defineControl("schedulesScreen.confirm", "schedules.delete.confirm");
+
 
 /** Quantas execuções o histórico de um agendamento mostra. */
 const HISTORY_LIMIT = 10;
@@ -42,7 +51,7 @@ export function SchedulesScreen() {
       title={t("schedules.screen.title")}
       subtitle={t("schedules.screen.subtitle")}
       actions={(
-        <Button onClick={() => runCommand("schedule-edit")} className={PRIMARY}>
+        <Button onClick={() => runAction("schedules.new")} className={PRIMARY}>
           <PlusIcon aria-hidden className="size-4" /> <span>{t("schedules.action.new")}</span>
         </Button>
       )}
@@ -154,15 +163,17 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
   const gone = useTargetGone(schedule);
   const [history, setHistory] = useState(false);
   const toggle = (enabled: boolean) => save.mutate({ id: schedule.id, input: { ...scheduleInputOf(schedule), enabled } });
-  const edit = () => runCommand("schedule-edit", { scheduleId: schedule.id });
+  const edit = () => runAction("schedules.new", { scheduleId: schedule.id });
   const [deleting, setDeleting] = useState(false);
+  const runNowActionProps = runNowAction.bind(() => run.mutate(schedule.id), { disabled: run.isPending });
+  const editActionProps = editAction.bind(edit);
   return (
     <RowMenu items={<>
-      <MenuItem disabled={run.isPending} onSelect={() => run.mutate(schedule.id)}>{t("schedules.row.runNow")}</MenuItem>
-      <MenuItem onSelect={() => setHistory(!history)}>{t("schedules.history.title")}</MenuItem>
-      <MenuItem onSelect={edit}>{t("schedules.row.edit", { name: schedule.name })}</MenuItem>
-      <MenuItem disabled={save.isPending} onSelect={() => toggle(!schedule.enabled)}>{t(schedule.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
-      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("schedules.row.delete", { name: schedule.name })}</MenuItem>
+      <MenuItem {...runNowActionProps.item}>{t("schedules.row.runNow")}</MenuItem>
+      <MenuItem {...titleAction.item(() => setHistory(!history))}>{t("schedules.history.title")}</MenuItem>
+      <MenuItem {...editActionProps.item}>{t("schedules.row.edit", { name: schedule.name })}</MenuItem>
+      <MenuItem {...toggleAction.item(() => toggle(!schedule.enabled), { disabled: save.isPending })}>{t(schedule.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
+      <MenuItem className="text-failed" {...deleteAction.item(() => setDeleting(true))}>{t("schedules.row.delete", { name: schedule.name })}</MenuItem>
     </>}><li aria-label={schedule.name} className={cx("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3", !schedule.enabled && "opacity-70")}>
       <Collapsible open={history} onOpenChange={setHistory} className="contents">
       <Switch
@@ -195,11 +206,11 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
           <HistoryIcon aria-hidden className="size-4" /> <span>{t("schedules.history.title")}</span>
           <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
         </CollapsibleTrigger>
-        <Button disabled={run.isPending} onClick={() => run.mutate(schedule.id)}>
+        <Button {...runNowActionProps.button}>
           <PlayIcon aria-hidden className="size-4" /> <span>{t("schedules.row.runNow")}</span>
         </Button>
         <Button aria-label={t("schedules.row.edit", { name: schedule.name })} title={t("schedules.row.edit", { name: schedule.name })}
-          onClick={edit}>
+          {...editActionProps.button}>
           <PencilIcon aria-hidden className="size-4" />
         </Button>
         <DeleteSchedule open={deleting} setOpen={setDeleting} schedule={schedule} />
@@ -305,8 +316,8 @@ function DeleteSchedule({ open, setOpen, schedule }: { open: boolean; setOpen: (
         {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("schedules.delete.title", { name: schedule.name })}
-            onClick={() => void remove.mutateAsync(schedule.id).then(() => setOpen(false), () => undefined)}>
+          <Button className="text-failed"
+            {...confirmAction.button(() => void remove.mutateAsync(schedule.id).then(() => setOpen(false), () => undefined), { disabled: remove.isPending, confirm: t("schedules.delete.title", { name: schedule.name }) })}>
             {t("schedules.delete.confirm")}
           </Button>
         </div>

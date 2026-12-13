@@ -16,6 +16,14 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ATTENTION_STATUSES, pendingDependencies, saveWork, workProgress, type WorkIndex, type WorkTreeNode } from "@/lib/planned-work";
 import { itemNumber } from "@/lib/work-item-sources";
 import { WorkActions, WorkMenu } from "./WorkActions";
+import { defineControl } from "@/lib/control-actions";
+
+const expandAction = defineControl("planRow.expand", "contextMenu.actions");
+const openAction = defineControl("planRow.open", "contextMenu.actions");
+const openExternalAction = defineControl("planRow.openExternal", "boardPlan.openExternal");
+const cancelAction = defineControl("planRow.cancel", "projects.cancel");
+const addTaskToAction = defineControl("planRow.addTaskTo", "boardPlan.addTaskTo");
+
 
 export interface PlanRowContext {
   index: WorkIndex;
@@ -63,8 +71,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
             aria-label={t(open ? "boardPlan.collapse" : "boardPlan.expand", { title: item.title })}
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
-            disabled={!toggle}
-            onClick={() => toggle?.(item.id)}
+            {...expandAction.button(() => toggle?.(item.id), { disabled: !toggle })}
             className="text-muted-fg hover:text-fg flex size-5 shrink-0 items-center justify-center"
           >
             <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
@@ -78,7 +85,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
           data-branch={branch ? (open ? "open" : "closed") : undefined}
           aria-current={item.id === itemId ? "true" : undefined}
           title={item.title}
-          onClick={() => onItem(item.id)}
+          {...openAction.button(() => onItem(item.id))}
           className="min-w-32 truncate text-start text-sm font-medium"
         >
           {item.title}
@@ -115,9 +122,9 @@ function ExternalRef({ link }: { link: PlannedWorkLink }) {
       type="button"
       aria-label={t("boardPlan.openExternal", { number })}
       className="text-primary shrink-0 text-xs underline-offset-2 hover:underline"
-      onClick={() => {
+      {...openExternalAction.button(() => {
         void openExternal(url.href).catch((error: Error) => toast.error(t("workItems.openError"), { description: error.message }));
-      }}
+      })}
     >
       {number}
     </button>
@@ -200,11 +207,11 @@ function AddTask({ feature, level }: { feature: PlannedWorkItem; level: number }
           <Input autoFocus value={title} onValueChange={setTitle} className="min-w-48 flex-1"
             aria-label={t("boardPlan.newTaskTitle", { title: feature.title })} placeholder={t("plannedWork.itemTitle")} />
           <Button type="submit" disabled={!title.trim() || create.isPending}>{t("boardPlan.add")}</Button>
-          <Button data-variant="ghost" onClick={close}>{t("projects.cancel")}</Button>
+          <Button data-variant="ghost" {...cancelAction.button(close)}>{t("projects.cancel")}</Button>
           {create.isError && <p role="alert" className="text-failed w-full text-sm">{create.error.message}</p>}
         </form>
       ) : (
-        <button ref={trigger} type="button" onClick={() => setOpen(true)} aria-label={t("boardPlan.addTaskTo", { title: feature.title })}
+        <button ref={trigger} type="button" {...addTaskToAction.button(() => setOpen(true))} aria-label={t("boardPlan.addTaskTo", { title: feature.title })}
           className="text-muted-fg hover:text-fg ms-7 flex items-center gap-1 text-xs">
           <PlusIcon aria-hidden className="size-3.5" /> <span>{t("boardPlan.addTask")}</span>
         </button>

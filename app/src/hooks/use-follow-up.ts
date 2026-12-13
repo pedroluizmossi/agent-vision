@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Task } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { followUpPrompt } from "@/lib/follow-up";
 
 /**
@@ -16,7 +16,7 @@ export function useFollowUp(task: Task) {
     // Sem worktree aberta não há diff para listar; a revisão falhar não impede continuar.
     const files = task.worktree?.state === "active" ? await api.taskReview(task.id).then((r) => r.files, () => []) : [];
     setBusy(false);
-    runCommand("delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), cwd: task.cwd });
+    runAction("tasks.delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), cwd: task.cwd });
   };
   return { busy, open: () => void open() };
 }

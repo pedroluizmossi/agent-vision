@@ -63,6 +63,19 @@ import { ProjectIcon } from "./ProjectIcon";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 import { TaskCli, TaskMark } from "./TaskFace";
 import { LabelList } from "./TaskLabels";
+import { defineControl } from "@/lib/control-actions";
+
+const refreshSessionsAction = defineControl("projectSidebar.refreshSessions", "sidebar.refreshSessions");
+const loadTasksAction = defineControl("projectSidebar.loadTasks", "contextMenu.actions");
+const showMoreAction = defineControl("projectSidebar.showMore", "sidebar.showMore");
+const showLessAction = defineControl("projectSidebar.showLess", "sidebar.showLess");
+const openChatAction = defineControl("projectSidebar.openChat", "contextMenu.actions");
+const boardAction = defineControl("projectSidebar.board", "projectView.board");
+const titleAction = defineControl("projectSidebar.title", "plannedWork.title");
+const taskFilesTitleAction = defineControl("projectSidebar.taskFilesTitle", "taskFiles.title");
+const projectSettingsAction = defineControl("projectSidebar.projectSettings", "contextMenu.projectSettings");
+const buttonAction = defineControl("projectSidebar.button", "stopAll.button");
+
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
 export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
@@ -226,8 +239,7 @@ export function ProjectSidebar({
               <Button
                 aria-label={t("sidebar.refreshSessions")}
                 title={t("sidebar.refreshSessions")}
-                onClick={() => sessions.refetch()}
-                disabled={sessions.isFetching}
+                {...refreshSessionsAction.button(() => sessions.refetch(), { disabled: sessions.isFetching })}
                 className="size-7 p-0"
               >
                 <RotateCwIcon aria-hidden className="size-3.5" />
@@ -351,8 +363,7 @@ export function ProjectSidebar({
         ))}
         {tasks.hasNextPage && (
           <Button
-            onClick={() => void tasks.fetchNextPage()}
-            disabled={tasks.isFetchingNextPage}
+            {...loadTasksAction.button(() => void tasks.fetchNextPage(), { disabled: tasks.isFetchingNextPage })}
             className="w-full text-xs"
           >
             {t(tasks.isFetchingNextPage ? "sidebar.loadingOlderTasks" : "sidebar.loadOlderTasks")}
@@ -560,12 +571,12 @@ function ShowMore({ remaining, more, less }: { remaining: number; more: () => vo
   return (
     <div className="flex gap-2">
       {remaining > 0 && (
-        <Button onClick={more} className="flex-1 text-xs">
+        <Button {...showMoreAction.button(more)} className="flex-1 text-xs">
           {t("sidebar.showMore", { count: remaining })}
         </Button>
       )}
       {less && (
-        <Button onClick={less} className="flex-1 text-xs">
+        <Button {...showLessAction.button(less)} className="flex-1 text-xs">
           {t("sidebar.showLess")}
         </Button>
       )}
@@ -607,7 +618,7 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
         {page.visible.map((chat) => (
           <li key={chat.id}>
             <TaskMenu task={chat}><Button
-              onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
+              {...openChatAction.button(() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s }))}
               aria-current={chat.id === shown ? "true" : undefined}
               title={chat.prompt}
               className="aria-current:border-primary h-auto w-full justify-start rounded-lg px-2.5 py-1.5 text-left font-normal"
@@ -1124,15 +1135,15 @@ function ProjectActions({ project, stop }: { project: Project; stop: () => void 
   const { update } = useProjectWorkspace(project.id);
   const active = useActiveRoots(project);
   return <>
-    <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params })}>{t("projectView.board")}</MenuItem>
-    <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } })}>{t("plannedWork.title")}</MenuItem>
-    <MenuItem onSelect={() => {
+    <MenuItem {...boardAction.item(() => void navigate({ to: "/board/$projectId", params }))}>{t("projectView.board")}</MenuItem>
+    <MenuItem {...titleAction.item(() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } }))}>{t("plannedWork.title")}</MenuItem>
+    <MenuItem {...taskFilesTitleAction.item(() => {
       update((state) => ({ ...state, filesOpen: true }));
       void navigate({ to: "/projects/$projectId", params });
-    }}>{t("taskFiles.title")}</MenuItem>
-    <MenuItem onSelect={() => void navigate({ to: "/projects/$projectId", params, hash: "project-settings" })}>{t("contextMenu.projectSettings")}</MenuItem>
+    })}>{t("taskFiles.title")}</MenuItem>
+    <MenuItem {...projectSettingsAction.item(() => void navigate({ to: "/projects/$projectId", params, hash: "project-settings" }))}>{t("contextMenu.projectSettings")}</MenuItem>
     <ExportTasksButton menu filter={{ project: project.id }} name={project.name} />
     <PauseProjectButton menu project={project} />
-    <MenuItem disabled={!active} onSelect={stop} className="text-failed">{t("stopAll.button")}</MenuItem>
+    <MenuItem {...buttonAction.item(stop, { disabled: !active })} className="text-failed">{t("stopAll.button")}</MenuItem>
   </>;
 }

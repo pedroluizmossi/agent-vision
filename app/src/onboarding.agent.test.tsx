@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentLogin, type ClaudeAccounts, type Preset, type Project, type Task } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { getSetupState, type SetupStep } from "@/lib/setup-wizard";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
@@ -109,7 +109,7 @@ const stepTitle = (name: string) => screen.findByRole("heading", { name: new Reg
 /** Abre o assistente num passo, como a paleta e o cartão Primeiros passos fazem. */
 async function openStep(step: SetupStep) {
   await screen.findByRole("button", { name: "Configurações" });
-  act(() => runCommand("setup", step));
+  act(() => runAction("help.setup", step));
 }
 
 test("o primeiro passo troca idioma e tema na hora, e o assistente passa a falar o idioma escolhido", async () => {

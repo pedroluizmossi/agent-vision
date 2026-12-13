@@ -10,6 +10,10 @@ import type { ServiceProposal as Proposal } from "@/lib/service-proposal";
 import { selectService, useServices } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
 import { ServiceDialog } from "./ServiceDialog";
+import { defineControl } from "@/lib/control-actions";
+
+const openAction = defineControl("serviceProposal.open", "serviceProposal.open");
+
 
 const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 
@@ -56,15 +60,15 @@ export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal;
         {saved ? (
           <Button
             className="h-7 px-2 text-xs"
-            onClick={() => {
+            {...openAction.button(() => {
               selectService(current.id);
               toolWindows.show("services", { focus: true });
-            }}
+            })}
           >
             {t("serviceProposal.open")}
           </Button>
         ) : (
-          <Button className="h-7 px-2 text-xs" disabled={!project} onClick={() => setOpen(true)}>
+          <Button className="h-7 px-2 text-xs" {...openAction.button(() => setOpen(true), { disabled: !project })}>
             {t(current ? "serviceProposal.reviewChange" : "serviceProposal.review")}
           </Button>
         )}

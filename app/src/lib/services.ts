@@ -188,6 +188,10 @@ export function useDeleteService() {
 
 export type ServiceAction = "start" | "stop" | "restart" | "prepare";
 
+export function canRunService(service: Service, action: ServiceAction, busy: boolean) {
+  return !busy && (action !== "prepare" || !!service.prepare) && serviceControls(service.status)[action];
+}
+
 const RUN: Record<ServiceAction, (id: string) => Promise<Service>> = {
   start: (id) => api.startService(id),
   stop: (id) => api.stopService(id),

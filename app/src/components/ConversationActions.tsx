@@ -11,6 +11,10 @@ import type { Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAnnotateTask, usePromoteChat } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
+import { defineControl } from "@/lib/control-actions";
+
+const promoteAction = defineControl("conversationActions.promote", "panel.promote");
+
 
 /** Põe um chat do painel no quadro e nas listas (**Virar tarefa**). */
 export function PromoteChatButton({ menu, task, className }: { menu?: boolean; task: Task; className?: string }) {
@@ -21,13 +25,13 @@ export function PromoteChatButton({ menu, task, className }: { menu?: boolean; t
       .mutateAsync(task.id)
       .then(() => toast.success(t("panel.promoted")))
       .catch((e: Error) => toast.error(t("panel.promoteError"), { description: e.message }));
-  if (menu) return <MenuItem disabled={promote.isPending} onSelect={() => void run()}>{t("panel.promote")}</MenuItem>;
+  const promoteActionProps = promoteAction.bind(() => void run(), { disabled: promote.isPending });
+  if (menu) return <MenuItem {...promoteActionProps.item}>{t("panel.promote")}</MenuItem>;
   return (
     <Button
       className={className}
-      disabled={promote.isPending}
       title={t("panel.promoteHint")}
-      onClick={run}
+      {...promoteActionProps.button}
     >
       <SquareKanbanIcon aria-hidden className="size-3.5" /> {t("panel.promote")}
     </Button>

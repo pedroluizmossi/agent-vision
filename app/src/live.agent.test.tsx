@@ -1,3 +1,5 @@
+import { useActionHandler } from "@/lib/actions";
+import { renderHook } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -218,7 +220,7 @@ test("sem nada rodando, o mural convida a delegar e lista as últimas que termin
   const ok: Task = { ...done, finished_at: "2026-11-24T01:00:00Z" };
   const { router } = setup([ok, failed]);
   const delegate = vi.fn();
-  window.addEventListener("av:command", delegate);
+
 
   const heading = await screen.findByRole("heading", { name: "Nada rodando agora" });
   expect(screen.queryByRole("switch", { name: "Incluir subtarefas" })).toBeNull();
@@ -227,9 +229,10 @@ test("sem nada rodando, o mural convida a delegar e lista as últimas que termin
   expect(links.map((l) => l.textContent)).toEqual([expect.stringContaining("deu errado"), expect.stringContaining("já terminou")]);
   expect(links[0].textContent).toContain("Falhou");
 
+  const hook = renderHook(() => useActionHandler("tasks.delegate", delegate));
   fireEvent.click(within(heading.parentElement!).getByRole("button", { name: "Delegar tarefa" }));
-  window.removeEventListener("av:command", delegate);
-  expect(delegate.mock.calls.some(([e]) => (e as CustomEvent).detail.command === "delegate")).toBe(true);
+  hook.unmount();
+  expect(delegate).toHaveBeenCalledOnce();
   fireEvent.click(links[1]);
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${done.id}`));
 });

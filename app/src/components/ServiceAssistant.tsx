@@ -10,6 +10,12 @@ import { isRunning, useCancelJob, useJobs, useStartJob } from "@/lib/jobs";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
 import { ModelFields } from "./ModelFields";
+import { defineControl } from "@/lib/control-actions";
+
+const applyAction = defineControl("serviceAssistant.apply", "services.assist.apply");
+const cancelAction = defineControl("serviceAssistant.cancel", "services.assist.cancel");
+const askAction = defineControl("serviceAssistant.ask", "contextMenu.actions");
+
 
 /** O rascunho que o job devolveu em `result`, se tiver o formato esperado. */
 export function assistDraft(result: unknown): ServiceDraft | null {
@@ -127,7 +133,7 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
               </p>
             ) : (
               <Button className="bg-primary text-primary-fg border-primary h-auto self-start px-2.5 py-1 text-xs"
-                onClick={() => { onApply(draft); setApplied(job!.id); }}>
+                {...applyAction.button(() => { onApply(draft); setApplied(job!.id); })}>
                 {t("services.assist.apply")}
               </Button>
             )}
@@ -137,11 +143,11 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
       <footer className="border-line flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
         <span className="text-muted-fg text-xs tabular-nums">{spent && t("services.assist.cost", { cost: spent })}</span>
         {running ? (
-          <Button disabled={!job || job.cancel_requested || cancel.isPending} onClick={() => job && cancel.mutate(job.id)}>
+          <Button {...cancelAction.button(() => job && cancel.mutate(job.id), { disabled: !job || job.cancel_requested || cancel.isPending })}>
             {t("services.assist.cancel")}
           </Button>
         ) : (
-          <Button className="gap-1.5" disabled={!agent} onClick={ask}>
+          <Button className="gap-1.5" {...askAction.button(ask, { disabled: !agent })}>
             <SparklesIcon aria-hidden className="size-3.5" /> {t(draft ? "services.assist.again" : "services.assist.ask")}
           </Button>
         )}

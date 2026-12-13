@@ -9,6 +9,11 @@ import { AgentChip } from "@/components/StatusBadge";
 import { useAddProject, useProjectFileIndex, useProjectGit, useProjectIntegrations, useProjects, useSessionFolders } from "@/lib/daemon";
 import { relative } from "@/lib/format";
 import { cx } from "@/lib/cx";
+import { defineControl } from "@/lib/control-actions";
+
+const chooseNamedAction = defineControl("projectStep.chooseNamed", "setup.project.chooseNamed");
+const addFolderAction = defineControl("projectStep.addFolder", "setup.project.addFolder");
+
 
 /**
  * Passo 2: cadastrar a pasta (o mesmo formulário do **Adicionar projeto**) ou uma das pastas onde as CLIs já
@@ -52,7 +57,7 @@ export function ProjectStep({ chosen, onChoose }: { chosen: Project | undefined;
                   {chosen?.id === project.id ? (
                     <span className="text-completed text-xs">{t("setup.project.chosen")}</span>
                   ) : (
-                    <Button onClick={() => onChoose(project)} className="text-xs"
+                    <Button {...chooseNamedAction.button(() => onChoose(project))} className="text-xs"
                       aria-label={t("setup.project.chooseNamed", { name: project.name })}>
                       <span>{t("setup.project.choose")}</span>
                     </Button>
@@ -86,8 +91,7 @@ export function ProjectStep({ chosen, onChoose }: { chosen: Project | undefined;
                   </span>
                 </div>
                 <Button
-                  onClick={() => void addFolder(folder)}
-                  disabled={adding !== null}
+                  {...addFolderAction.button(() => void addFolder(folder), { disabled: adding !== null })}
                   aria-label={t("setup.project.addFolder", { path: folder.path })}
                   className="text-xs"
                 >

@@ -7,6 +7,10 @@ import { FieldDescription, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { AgentKind, Autonomy } from "@/api";
+import { defineControl } from "@/lib/control-actions";
+
+const commandsAddAction = defineControl("presetCommands.commandsAdd", "presets.commandsAdd");
+
 
 /** `*`: qualquer comando (a mesma marca do daemon, `ANY_COMMAND`). */
 export const ANY_COMMAND = "*";
@@ -109,7 +113,7 @@ export function PresetCommands({ commands, agent, autonomy, onChange, onAutonomy
               />
               {customInvalid && <p role="alert" className="text-failed text-xs">{t("presets.commandsInvalid")}</p>}
             </div>
-            <Button onClick={add} disabled={name === "" || customInvalid}>
+            <Button {...commandsAddAction.button(add, { disabled: name === "" || customInvalid })}>
               <PlusIcon aria-hidden="true" />
               {t("presets.commandsAdd")}
             </Button>

@@ -1,3 +1,4 @@
+import { targetAction } from "@/lib/context-menus/registry";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -13,17 +14,18 @@ export function PinButton({ task }: { task: Task }) {
   const { t } = useTranslation();
   const annotate = useAnnotateTask();
   const pinned = !!task.pinned;
+  const action = targetAction({
+    kind: "task", task, pinning: annotate.isPending,
+    pin: () => annotate.mutate({ id: task.id, pinned: !pinned }, {
+      onError: (e) => toast.error(t("task.annotateError"), { description: e.message }),
+    }),
+  }, pinned ? "unpin" : "pin");
   return (
     <Button
       aria-pressed={pinned}
       aria-label={t(pinned ? "task.unpin" : "task.pin")}
       title={t(pinned ? "task.unpin" : "task.pin")}
-      disabled={annotate.isPending}
-      onClick={() =>
-        annotate.mutateAsync({ id: task.id, pinned: !pinned }).catch((e: Error) =>
-          toast.error(t("task.annotateError"), { description: e.message }),
-        )
-      }
+      {...action.button}
       className={pinned ? "text-primary" : "text-muted-fg"}
     >
       {pinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}

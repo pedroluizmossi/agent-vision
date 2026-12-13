@@ -5,6 +5,10 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { PauseIcon, PlayIcon } from "lucide-react";
 import { api, type Project } from "@/api";
+import { defineControl } from "@/lib/control-actions";
+
+const toggleAction = defineControl("pauseProjectButton.toggle", "contextMenu.actions");
+
 
 /** Pausa (tarefas novas esperam na fila) ou retoma o projeto. */
 export function PauseProjectButton({ menu, project }: { menu?: boolean; project: Project }) {
@@ -19,9 +23,10 @@ export function PauseProjectButton({ menu, project }: { menu?: boolean; project:
       },
       (e: Error) => toast.error(t("pause.error"), { description: e.message }),
     );
-  if (menu) return <MenuItem onSelect={() => void toggle()}>{t(paused ? "pause.resume" : "pause.pause")}</MenuItem>;
+  const toggleActionProps = toggleAction.bind(() => void toggle());
+  if (menu) return <MenuItem {...toggleActionProps.item}>{t(paused ? "pause.resume" : "pause.pause")}</MenuItem>;
   return (
-    <Button aria-pressed={paused} onClick={() => void toggle()} title={t("pause.hint")}>
+    <Button aria-pressed={paused} {...toggleActionProps.button} title={t("pause.hint")}>
       {paused ? <PlayIcon aria-hidden /> : <PauseIcon aria-hidden />} {t(paused ? "pause.resume" : "pause.pause")}
     </Button>
   );

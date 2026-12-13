@@ -227,7 +227,7 @@ export interface DraftWorkItem {
   block: string;
 }
 
-/** Payload de `runCommand("delegate")` que abre o Delegar com o item já escolhido. */
+/** Payload de `runAction("tasks.delegate")` que abre o Delegar com o item já escolhido. */
 export interface DelegateWorkItem {
   kind: "work-item";
   projectId: string;

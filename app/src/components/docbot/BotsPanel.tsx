@@ -2,8 +2,14 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { BotMessageSquareIcon, CalendarClockIcon, LinkIcon, PlusIcon } from "lucide-react";
 import { DialogClose } from "@ui-sdk/react/dialog";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useBots } from "@/lib/daemon";
+import { defineControl } from "@/lib/control-actions";
+
+const openBotsAction = defineControl("botsPanel.openBots", "bots.settings.openBots");
+const openLinksAction = defineControl("botsPanel.openLinks", "bots.settings.openLinks");
+const openSchedulesAction = defineControl("botsPanel.openSchedules", "bots.settings.openSchedules");
+
 
 /**
  * Configurações → Bots: os bots, os vínculos e os agendamentos têm telas próprias (ADR 0034); aqui fica o caminho
@@ -23,16 +29,16 @@ export function BotsPanel() {
         {bots.isSuccess && <p className="text-muted-fg text-sm">{t("bots.settings.count", { count })}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
-        <DialogClose onClick={() => runCommand("bot-wizard")} className="bg-primary text-primary-fg border-primary">
+        <DialogClose onClick={() => runAction("bots.new")} className="bg-primary text-primary-fg border-primary">
           <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
         </DialogClose>
-        <DialogClose onClick={() => open("/bots")}>
+        <DialogClose {...openBotsAction.button(() => open("/bots"))}>
           <BotMessageSquareIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openBots")}</span>
         </DialogClose>
-        <DialogClose onClick={() => open("/links")}>
+        <DialogClose {...openLinksAction.button(() => open("/links"))}>
           <LinkIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openLinks")}</span>
         </DialogClose>
-        <DialogClose onClick={() => open("/schedules")}>
+        <DialogClose {...openSchedulesAction.button(() => open("/schedules"))}>
           <CalendarClockIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openSchedules")}</span>
         </DialogClose>
       </div>

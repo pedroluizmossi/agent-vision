@@ -22,13 +22,17 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, ListChecksIcon, XIcon } from "lucide-react";
 import type { IntegrationProvider, WorkItem, WorkItemRef } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
 import { StatusDot } from "./StatusBadge";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { isBuiltinProvider, itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceItemLabel, sourceName } from "@/lib/work-item-sources";
+import { defineControl } from "@/lib/control-actions";
+
+const unlinkAction = defineControl("workItems.unlink", "workItems.unlink");
+
 
 /** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps; o próprio id numa fonte de plugin. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
@@ -37,7 +41,7 @@ export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?
 
 /** Abre o Delegar com o projeto e o item já escolhidos. */
 export function delegateWorkItem(projectId: string, item: WorkItem) {
-  runCommand("delegate", { kind: "work-item", projectId, item } satisfies DelegateWorkItem);
+  runAction("tasks.delegate", { kind: "work-item", projectId, item } satisfies DelegateWorkItem);
 }
 
 /** Quantas tarefas saíram do item, com a cor do estado (rodando, se alguma está ativa). */
@@ -187,7 +191,7 @@ export function WorkItemPicker({
           <Button
             aria-label={t("workItems.unlink")}
             title={t("workItems.unlink")}
-            onClick={() => onChange(null)}
+            {...unlinkAction.button(() => onChange(null))}
             className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none"
           >
             <XIcon aria-hidden className="size-3.5" />

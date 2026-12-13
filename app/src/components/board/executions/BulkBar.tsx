@@ -7,6 +7,11 @@ import { cx } from "@/lib/cx";
 import { useBulkActions } from "@/lib/task-actions";
 import { BulkMessage } from "./BulkMessage";
 import type { Selection } from "./list-view";
+import { defineControl } from "@/lib/control-actions";
+
+const applyAction = defineControl("bulkBar.apply", "contextMenu.actions");
+const clearAction = defineControl("bulkBar.clear", "board.bulk.clear");
+
 
 const BULK_ICON: Record<BulkAction, typeof SquareIcon> = {
   cancel: SquareIcon,
@@ -53,9 +58,7 @@ export function BulkBar({ selection }: { selection: Selection }) {
         return (
           <ToolbarButton
             key={action}
-            disabled={busy || n === 0}
-            onClick={() => void act(action)}
-            data-agent-confirm={confirm && t(confirm)}
+            {...applyAction.button(() => void act(action), { disabled: busy || n === 0, confirm: confirm && t(confirm) })}
             className={cx((action === "cancel" || action === "delete") && "text-failed")}
           >
             <Icon aria-hidden className="size-3.5" />
@@ -65,7 +68,7 @@ export function BulkBar({ selection }: { selection: Selection }) {
       })}
       <BulkMessage tasks={tasks} disabled={busy} onDone={(ids) => selection.set(ids, false)} />
       <ToolbarSeparator />
-      <ToolbarButton onClick={() => selection.set([...selection.selected], false)}>
+      <ToolbarButton {...clearAction.button(() => selection.set([...selection.selected], false))}>
         <XIcon aria-hidden className="size-3.5" />
         {t("board.bulk.clear")}
       </ToolbarButton>

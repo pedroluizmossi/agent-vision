@@ -16,6 +16,11 @@ import { useUserSettings } from "@/lib/settings-context";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { Markdown } from "./Content";
 import { ModelFields } from "./ModelFields";
+import { defineControl } from "@/lib/control-actions";
+
+const restartAction = defineControl("plannedWorkAssistant.restart", "plannedWork.assistant.restart");
+const applyFieldAction = defineControl("plannedWorkAssistant.applyField", "plannedWork.assistant.applyField");
+
 
 interface Exchange {
   question: string;
@@ -199,14 +204,14 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
       </div>
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {!agent && agentsQuery.isSuccess && !taskId && <p className="text-muted-fg text-sm">{t("plannedWork.assistant.noAgent")}</p>}
-      {restart && <Button disabled={requestPending} onClick={() => {
+      {restart && <Button {...restartAction.button(() => {
         setTaskId("");
         setExchanges([]);
         attachments.take();
         historyKeys.reset();
         send.reset();
         submit.reset();
-      }}>{t("plannedWork.assistant.restart")}</Button>}
+      }, { disabled: requestPending })}>{t("plannedWork.assistant.restart")}</Button>}
       <form className="max-h-[60%] overflow-y-auto overscroll-contain"
         onSubmit={(event) => { event.preventDefault(); void ask(); }}
         onDragOver={attachments.onDragOver}
@@ -284,7 +289,7 @@ function Proposal({ proposal, draft, base, items, apply }: {
         ? <ProposedChildren children={proposal.value} />
         : <p className="text-sm whitespace-pre-wrap">{display ?? t("plannedWork.children.empty")}</p>}
       {unchanged || stale ? <p className="text-muted-fg text-xs">{t(unchanged ? "plannedWork.assistant.inDraft" : "plannedWork.assistant.stale")}</p> : (
-        <Button className="self-start" aria-label={t("plannedWork.assistant.applyField", { field: label })} onClick={() => apply(proposal)}>
+        <Button className="self-start" aria-label={t("plannedWork.assistant.applyField", { field: label })} {...applyFieldAction.button(() => apply(proposal))}>
           {t("plannedWork.assistant.apply")}
         </Button>
       )}

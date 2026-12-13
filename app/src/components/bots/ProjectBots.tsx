@@ -8,7 +8,7 @@ import { BotMessageSquareIcon, CalendarPlusIcon, ListTodoIcon, PlusIcon } from "
 import type { Avatar, Project, Schedule } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { projectBots, projectSchedules } from "@/lib/bot-origin";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useBots, useSchedules } from "@/lib/daemon";
 import { dateTime, fromNow } from "@/lib/format";
@@ -37,10 +37,10 @@ export function ProjectBots({ project }: { project: Pick<Project, "id" | "name">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="pv-bots" className="text-sm font-medium">{t("botFollow.project.title")}</h2>
         <div className="flex flex-wrap items-center gap-1">
-          <Button className={SMALL} onClick={() => runCommand("bot-run", { projectId: project.id })}>
+          <Button className={SMALL} onClick={() => runAction("bots.run", { projectId: project.id })}>
             <BotMessageSquareIcon aria-hidden className="size-3.5" /> {t("botFollow.askBot")}
           </Button>
-          <Button className={SMALL} onClick={() => runCommand("schedule-edit", { projectId: project.id })}>
+          <Button className={SMALL} onClick={() => runAction("schedules.new", { projectId: project.id })}>
             <CalendarPlusIcon aria-hidden className="size-3.5" /> {t("schedules.action.new")}
           </Button>
         </div>
@@ -48,7 +48,7 @@ export function ProjectBots({ project }: { project: Pick<Project, "id" | "name">
       {mine.length === 0 && timed.length === 0 ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-muted-fg text-sm">{t("botFollow.project.empty")}</p>
-          <Button className={SMALL} onClick={() => runCommand("bot-wizard", { projectId: project.id })}>
+          <Button className={SMALL} onClick={() => runAction("bots.new", { projectId: project.id })}>
             <PlusIcon aria-hidden className="size-3.5" /> {t("bots.action.new")}
           </Button>
         </div>
@@ -65,7 +65,7 @@ export function ProjectBots({ project }: { project: Pick<Project, "id" | "name">
                     {bot.paused && ` · ${t("botFollow.project.paused")}`}
                   </span>
                   <Button className={cx(SMALL, "ms-auto shrink-0")} aria-label={t("bots.card.ask", { name: bot.name })}
-                    onClick={() => runCommand("bot-run", { botId: bot.id, projectId: project.id })}>
+                    onClick={() => runAction("bots.run", { botId: bot.id, projectId: project.id })}>
                     {t("bots.ask.submit")}
                   </Button>
                 </li>

@@ -5,6 +5,15 @@ import { AGENT_LABEL, type CliLink } from "@/api";
 import { CopyButton } from "@/components/CopyButton";
 import { type CliTarget, useCliLinks, useSetCliLink, useSetCliSessionHooks, useSetCliSkill } from "@/lib/connections";
 import { cx } from "@/lib/cx";
+import { defineControl } from "@/lib/control-actions";
+
+const relinkAction = defineControl("cliLinksBlock.relink", "connections.relink");
+const linkAction = defineControl("cliLinksBlock.link", "contextMenu.actions");
+const skillAction = defineControl("cliLinksBlock.skill", "contextMenu.actions");
+const hooksAction = defineControl("cliLinksBlock.hooks", "contextMenu.actions");
+const skillRemoveAction = defineControl("cliLinksBlock.skillRemove", "connections.skillRemove");
+const recheckAction = defineControl("cliLinksBlock.recheck", "contextMenu.actions");
+
 
 type Tone = "ok" | "warn" | "off";
 
@@ -72,27 +81,27 @@ export function CliLinksBlock() {
               </div>
               <div className={cx("flex flex-wrap gap-2", busy && "opacity-70")}>
                 {relink && (
-                  <Button disabled={busy || !links.data?.av || !cli.available} onClick={() => link(cli, true)}>
+                  <Button {...relinkAction.button(() => link(cli, true), { disabled: busy || !links.data?.av || !cli.available })}>
                     {t("connections.relink", { cli: name })}
                   </Button>
                 )}
-                <Button disabled={busy || (!cli.available && !cli.linked) || !links.data?.av} onClick={() => link(cli, !cli.linked)}>
+                <Button {...linkAction.button(() => link(cli, !cli.linked), { disabled: busy || (!cli.available && !cli.linked) || !links.data?.av })}>
                   {t(cli.linked ? "connections.unlink" : "connections.link", { cli: name })}
                 </Button>
                 {/* Ligar já instala a skill: o botão à parte é para a CLI que já estava ligada. */}
                 {(cli.skill === "outdated" || (cli.skill === "missing" && cli.linked)) && (
-                  <Button disabled={busy} onClick={() => skill(cli, true)}>
+                  <Button {...skillAction.button(() => skill(cli, true), { disabled: busy })}>
                     {t(cli.skill === "outdated" ? "connections.skillUpdate" : "connections.skillInstall", { cli: name })}
                   </Button>
                 )}
                 {cli.session_hooks != null && (
-                  <Button disabled={busy || (!cli.session_hooks && (!cli.available || !links.data?.av))}
-                    onClick={() => hooks(cli, !cli.session_hooks)}>
+                  <Button
+                    {...hooksAction.button(() => hooks(cli, !cli.session_hooks), { disabled: busy || (!cli.session_hooks && (!cli.available || !links.data?.av)) })}>
                     {t(cli.session_hooks ? "connections.sessionHooksRemove" : "connections.sessionHooksEnable", { cli: name })}
                   </Button>
                 )}
                 {cli.skill === "current" && (
-                  <Button disabled={busy} onClick={() => skill(cli, false)}>{t("connections.skillRemove", { cli: name })}</Button>
+                  <Button {...skillRemoveAction.button(() => skill(cli, false), { disabled: busy })}>{t("connections.skillRemove", { cli: name })}</Button>
                 )}
               </div>
             </li>
@@ -131,7 +140,7 @@ function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => voi
         <li><Trans i18nKey="connections.noAvPath" components={CODE} /></li>
         <li><Trans i18nKey="connections.noAvRestart" components={CODE} /></li>
       </ol>
-      <Button onClick={onRecheck} disabled={checking} className="self-start text-xs">
+      <Button {...recheckAction.button(onRecheck, { disabled: checking })} className="self-start text-xs">
         <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
         <span>{t(checking ? "connections.noAvChecking" : "connections.noAvRecheck")}</span>
       </Button>

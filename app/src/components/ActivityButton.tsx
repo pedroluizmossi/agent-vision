@@ -1,3 +1,4 @@
+import { runAction } from "@/lib/actions";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { ActivityIcon } from "lucide-react";
@@ -5,7 +6,7 @@ import { cx } from "@/lib/cx";
 import { useTaskCounts } from "@/lib/daemon";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { hasProcess, useServices } from "@/lib/services";
-import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { isVisible, useLayout } from "@/lib/tool-windows";
 
 /**
  * Quantas coisas rodam agora (jobs, tarefas e serviços); abre a janela Atividade. Fica no topo, fora do
@@ -24,7 +25,7 @@ export function ActivityButton({ countSubtasks }: { countSubtasks: boolean }) {
       aria-label={label}
       title={label}
       aria-pressed={isVisible(layout, "activity")}
-      onClick={() => toolWindows.toggle("activity", { focus: true })}
+      onClick={() => runAction("view.toggleActivity", undefined, "button")}
       className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1 border-transparent bg-transparent px-1.5 shadow-none"
     >
       <ActivityIcon aria-hidden className={cx(jobs > 0 && "text-running motion-safe:animate-pulse")} />

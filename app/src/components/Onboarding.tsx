@@ -2,9 +2,15 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { CheckCircle2Icon, CircleIcon, WandSparklesIcon, XIcon } from "lucide-react";
 import type { AgentInfo, Project, Task } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useCliLinks, useConnections } from "@/lib/connections";
 import { pendingItems, updateSetupState, useSetupState, type SetupStep } from "@/lib/setup-wizard";
+import { defineControl } from "@/lib/control-actions";
+
+const openWizardAction = defineControl("onboarding.openWizard", "onboarding.openWizard");
+const hideAction = defineControl("onboarding.hide", "onboarding.hide");
+const openAction = defineControl("onboarding.open", "contextMenu.actions");
+
 
 /**
  * Primeiros passos: o que falta do assistente de configuração (CLI, projeto, padrões, ligações opcionais e a
@@ -26,7 +32,7 @@ export function Onboarding({ agents, projects, tasks }: { agents: AgentInfo[]; p
   });
   const next = items.find((item) => !item.done);
   if (!visible || !next) return null;
-  const open = (step?: SetupStep) => runCommand("setup", step);
+  const open = (step?: SetupStep) => runAction("help.setup", step);
   return (
     <section aria-labelledby="onboarding-title" className="border-line bg-muted flex flex-col gap-3 rounded-lg border p-4">
       <div className="flex items-start justify-between gap-3">
@@ -35,10 +41,10 @@ export function Onboarding({ agents, projects, tasks }: { agents: AgentInfo[]; p
           <p className="text-muted-fg text-sm">{t("onboarding.subtitle")}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button onClick={() => open()} className="h-7 text-xs">
+          <Button {...openWizardAction.button(() => open())} className="h-7 text-xs">
             <WandSparklesIcon aria-hidden className="size-3.5" /> <span>{t("onboarding.openWizard")}</span>
           </Button>
-          <Button aria-label={t("onboarding.hide")} title={t("onboarding.hide")} onClick={() => updateSetupState((s) => ({ ...s, cardHidden: true }))}
+          <Button aria-label={t("onboarding.hide")} title={t("onboarding.hide")} {...hideAction.button(() => updateSetupState((s) => ({ ...s, cardHidden: true })))}
             className="h-7 border-transparent bg-transparent px-1 shadow-none">
             <XIcon aria-hidden />
           </Button>
@@ -58,7 +64,7 @@ export function Onboarding({ agents, projects, tasks }: { agents: AgentInfo[]; p
               {item.optional && <span className="text-muted-fg"> {t("onboarding.optional")}</span>}
             </span>
             {!item.done && (
-              <Button onClick={() => open(item.step)} className={item === next ? "bg-primary text-primary-fg border-primary ms-auto" : "ms-auto"}>
+              <Button {...openAction.button(() => open(item.step))} className={item === next ? "bg-primary text-primary-fg border-primary ms-auto" : "ms-auto"}>
                 {t(`onboarding.action.${item.key}`)}
               </Button>
             )}

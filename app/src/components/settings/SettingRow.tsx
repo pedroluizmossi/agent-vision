@@ -12,6 +12,10 @@ import { CUSTOM_SETTINGS, InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
 import { choiceControl, findSetting, isModified, resetPatch, type SettingDef } from "@/lib/settings-registry";
 import type { UserSettings } from "@/lib/user-settings";
+import { defineControl } from "@/lib/control-actions";
+
+const resetAction = defineControl("settingRow.reset", "settings.reset");
+
 
 type Update = (patch: Partial<UserSettings>) => void;
 
@@ -41,7 +45,7 @@ export function SettingRow({ def, settings, update }: { def: SettingDef; setting
           <Button
             aria-label={t("settings.reset", { label })}
             title={t("settings.reset", { label })}
-            onClick={() => update(resetPatch([def]))}
+            {...resetAction.button(() => update(resetPatch([def])))}
             className="text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none"
           >
             <RotateCcwIcon aria-hidden className="size-3.5" />

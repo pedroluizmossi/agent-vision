@@ -16,6 +16,11 @@ import { toolWindows } from "@/lib/tool-windows";
 import { sourceBoardTitle, sourceBrand, sourceName } from "@/lib/work-item-sources";
 import { groupWorkItems, orderColumns, selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { count } from "@/lib/format";
+import { defineControl } from "@/lib/control-actions";
+
+const closeAction = defineControl("sprintPanel.close", "boardWork.sprint.close");
+const openAction = defineControl("sprintPanel.open", "contextMenu.actions");
+
 
 export function SprintPanel({ projectId: boardProject, projects, index, onItem, onClose }: {
   projectId?: string;
@@ -65,7 +70,7 @@ export function SprintPanel({ projectId: boardProject, projects, index, onItem, 
           <Button
             aria-label={t("boardWork.sprint.close")}
             title={t("boardWork.sprint.close")}
-            onClick={onClose}
+            {...closeAction.button(onClose)}
             className="text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none"
           >
             <XIcon aria-hidden className="size-4" />
@@ -139,7 +144,7 @@ function SprintItem({ item, work, summary, onOpen }: {
     <li>
       <button
         type="button"
-        onClick={onOpen}
+        {...openAction.button(onOpen)}
         title={t(work ? "boardWork.sprint.openPlanned" : "itemsBoard.openItem")}
         className="border-line bg-bg hover:border-input flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-2 py-1.5 text-start text-xs"
       >

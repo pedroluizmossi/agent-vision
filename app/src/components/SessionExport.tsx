@@ -1,3 +1,4 @@
+import { targetAction } from "@/lib/context-menus/registry";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
@@ -39,13 +40,13 @@ export function SessionExport({ session }: { session: LocalSession }) {
   const { t } = useTranslation();
   const run = useSessionExport();
   return (
-    <Menu onAction={(value) => void run(session, String(value))}>
+    <Menu>
       <MenuTrigger>
         <FileTextIcon aria-hidden /> {t("export.menu")}
       </MenuTrigger>
       <MenuContent className="min-w-48">
-        <MenuItem value="copy"><ClipboardCopyIcon aria-hidden className="size-3.5" />{t("export.copy")}</MenuItem>
-        <MenuItem value="download"><DownloadIcon aria-hidden className="size-3.5" />{t("export.download")}</MenuItem>
+        <MenuItem value="copy" {...targetAction({ kind: "session", session, markdown: () => run(session, "copy") }, "markdown").item}><ClipboardCopyIcon aria-hidden className="size-3.5" />{t("export.copy")}</MenuItem>
+        <MenuItem value="download" {...targetAction({ kind: "session", session, download: () => run(session, "download") }, "download").item}><DownloadIcon aria-hidden className="size-3.5" />{t("export.download")}</MenuItem>
       </MenuContent>
     </Menu>
   );

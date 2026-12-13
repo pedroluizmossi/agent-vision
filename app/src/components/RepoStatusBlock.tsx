@@ -4,6 +4,10 @@ import { RefreshCwIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { needsAttention, useGithubStatus } from "@/lib/github-status";
 import { GithubStatusError, RepoStatusSummary } from "./RepoStatusSummary";
+import { defineControl } from "@/lib/control-actions";
+
+const refreshAction = defineControl("repoStatusBlock.refresh", "contextMenu.actions");
+
 
 export function RepoStatusBlock() {
   const { t } = useTranslation();
@@ -20,10 +24,9 @@ export function RepoStatusBlock() {
         <Button
           aria-label={refreshLabel}
           title={refreshLabel}
-          disabled={isFetching}
           focusableWhenDisabled
           pendingAnnouncement={t("home.repoStatus.loading")}
-          onClick={refresh}
+          {...refreshAction.button(refresh, { disabled: isFetching })}
         >
           <RefreshCwIcon aria-hidden className={isFetching ? "motion-safe:animate-spin" : undefined} />
         </Button>

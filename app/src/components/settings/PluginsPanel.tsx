@@ -34,6 +34,17 @@ import {
   useRestartPlugin,
   useSavePluginConfig,
 } from "@/lib/plugins";
+import { defineControl } from "@/lib/control-actions";
+
+const reloadAction = defineControl("pluginsPanel.reload", "plugins.reload");
+const extensionsAction = defineControl("pluginsPanel.extensions", "plugins.extensions");
+const restartAction = defineControl("pluginsPanel.restart", "plugins.restart");
+const approveAction = defineControl("pluginsPanel.approve", "contextMenu.actions");
+const settingsAction = defineControl("pluginsPanel.settings", "plugins.settings");
+const logsAction = defineControl("pluginsPanel.logs", "plugins.logs");
+const disableAction = defineControl("pluginsPanel.disable", "plugins.disable");
+const confirmAction = defineControl("pluginsPanel.confirm", "plugins.approve.confirm");
+
 
 /**
  * Plugins da pasta do daemon: estado, estado de execução (o daemon os roda no sandbox), aprovação das
@@ -55,8 +66,7 @@ export function PluginsPanel() {
         <Button
           aria-label={t("plugins.reload")}
           title={t("plugins.reload")}
-          disabled={plugins.isFetching}
-          onClick={() => void plugins.refetch()}
+          {...reloadAction.button(() => void plugins.refetch(), { disabled: plugins.isFetching })}
           className="shrink-0"
         >
           <RefreshCwIcon aria-hidden className={cx("size-4", plugins.isFetching && "animate-spin motion-reduce:animate-none")} />
@@ -122,16 +132,22 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
   const name = manifest?.name ?? plugin.id;
   const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
 
+  const extensionsActionProps = extensionsAction.bind(() => toggle("extensions"));
+  const restartActionProps = restartAction.bind(() => restart.mutate(plugin.id), { disabled: restart.isPending });
+  const approveActionProps = approveAction.bind(onApprove);
+  const settingsActionProps = settingsAction.bind(() => toggle("config"));
+  const logsActionProps = logsAction.bind(() => toggle("logs"));
+  const disableActionProps = disableAction.bind(() => disable.mutate(plugin.id), { disabled: disable.isPending });
   return (
     <RowMenu disabled={!manifest} items={<>
       {plugin.status === "enabled" ? <>
-        <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>
-        <MenuItem disabled={restart.isPending} onSelect={() => restart.mutate(plugin.id)}>{t("plugins.restart")}</MenuItem>
-      </> : <MenuItem onSelect={onApprove}>{t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}</MenuItem>}
-      {plugin.has_settings && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
-      <MenuItem onSelect={() => toggle("logs")}>{t("plugins.logs")}</MenuItem>
+        <MenuItem {...extensionsActionProps.item}>{t("plugins.extensions")}</MenuItem>
+        <MenuItem {...restartActionProps.item}>{t("plugins.restart")}</MenuItem>
+      </> : <MenuItem {...approveActionProps.item}>{t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}</MenuItem>}
+      {plugin.has_settings && <MenuItem {...settingsActionProps.item}>{t("plugins.settings")}</MenuItem>}
+      <MenuItem {...logsActionProps.item}>{t("plugins.logs")}</MenuItem>
       {(plugin.status === "enabled" || plugin.status === "needs_approval") &&
-        <MenuItem disabled={disable.isPending} onSelect={() => disable.mutate(plugin.id)}>{t("plugins.disable")}</MenuItem>}
+        <MenuItem {...disableActionProps.item}>{t("plugins.disable")}</MenuItem>}
     </>}><li
       data-plugin={plugin.id}
       aria-label={name}
@@ -186,32 +202,32 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
         <div className="flex flex-wrap items-center gap-2">
           {plugin.status === "enabled" ? (
             <>
-              <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
+              <Button {...disableActionProps.button}>
                 <PowerOffIcon aria-hidden /> {t("plugins.disable")}
               </Button>
-              <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
+              <Button aria-expanded={open === "extensions"} {...extensionsActionProps.button}>
                 <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
               </Button>
-              <Button disabled={restart.isPending} onClick={() => restart.mutate(plugin.id)}>
+              <Button {...restartActionProps.button}>
                 <RotateCwIcon aria-hidden /> {t("plugins.restart")}
               </Button>
             </>
           ) : (
-            <Button onClick={onApprove} className="bg-primary text-primary-fg border-primary">
+            <Button {...approveActionProps.button} className="bg-primary text-primary-fg border-primary">
               <PowerIcon aria-hidden /> {t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}
             </Button>
           )}
           {plugin.status === "needs_approval" && (
-            <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
+            <Button {...disableActionProps.button}>
               <PowerOffIcon aria-hidden /> {t("plugins.disable")}
             </Button>
           )}
           {plugin.has_settings && (
-            <Button aria-expanded={open === "config"} onClick={() => toggle("config")}>
+            <Button aria-expanded={open === "config"} {...settingsActionProps.button}>
               {t("plugins.settings")}
             </Button>
           )}
-          <Button aria-expanded={open === "logs"} onClick={() => toggle("logs")}>
+          <Button aria-expanded={open === "logs"} {...logsActionProps.button}>
             {t("plugins.logs")}
           </Button>
         </div>
@@ -391,8 +407,7 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
             <div className="flex justify-end gap-2">
               <DialogClose>{t("projects.cancel")}</DialogClose>
               <Button
-                disabled={enable.isPending || enable.isError}
-                onClick={() => void confirm()}
+                {...confirmAction.button(() => void confirm(), { disabled: enable.isPending || enable.isError })}
                 className="bg-primary text-primary-fg border-primary"
               >
                 {t("plugins.approve.confirm")}

@@ -10,6 +10,16 @@ import { projectOf } from "@/lib/projects";
 import { sourceItemLabel } from "@/lib/work-item-sources";
 import { MAX_RELATED } from "@/lib/work-items";
 import { WorkItemLink, WorkItemPicker } from "./WorkItems";
+import { defineControl } from "@/lib/control-actions";
+
+const changeAction = defineControl("taskSource.change", "taskSource.change");
+const unlinkAction = defineControl("taskSource.unlink", "workItems.unlink");
+const makeMainAction = defineControl("taskSource.makeMain", "taskSource.makeMain");
+const removeRelatedAction = defineControl("taskSource.removeRelated", "taskSource.removeRelated");
+const addRelatedAction = defineControl("taskSource.addRelated", "taskSource.addRelated");
+const cancelAction = defineControl("taskSource.cancel", "projects.cancel");
+const linkAction = defineControl("taskSource.link", "taskSource.link");
+
 
 /** O item de origem nos detalhes da tarefa: vincular, trocar e desvincular. Na execução planejada, só mostra. */
 export function TaskSource({ task }: { task: Task }) {
@@ -43,14 +53,14 @@ export function TaskSource({ task }: { task: Task }) {
           <span className="flex min-w-0 items-center gap-1">
             <WorkItemLink source={source} className="flex-1" />
             {canPick && !picking && (
-              <Button aria-label={t("taskSource.change")} title={t("taskSource.change")} disabled={busy}
-                onClick={() => setPicking("source")} className={icon}>
+              <Button aria-label={t("taskSource.change")} title={t("taskSource.change")}
+                {...changeAction.button(() => setPicking("source"), { disabled: busy })} className={icon}>
                 <PencilIcon aria-hidden className="size-3.5" />
               </Button>
             )}
             {!planned && (
-              <Button aria-label={t("workItems.unlink")} title={t("workItems.unlink")} disabled={busy}
-                onClick={() => void set(null)} className={icon}>
+              <Button aria-label={t("workItems.unlink")} title={t("workItems.unlink")}
+                {...unlinkAction.button(() => void set(null), { disabled: busy })} className={icon}>
                 <XIcon aria-hidden className="size-3.5" />
               </Button>
             )}
@@ -62,13 +72,11 @@ export function TaskSource({ task }: { task: Task }) {
               <li key={`${ref.provider} ${ref.id}`} className="flex min-w-0 items-center gap-1">
                 <WorkItemLink source={ref} className="text-muted-fg flex-1" />
                 {canPick && (
-                  <Button aria-label={t("taskSource.makeMain", { id: ref.id })} title={t("taskSource.makeMain", { id: ref.id })}
-                    disabled={busy} onClick={() => void set(ref)} className={icon}>
+                  <Button aria-label={t("taskSource.makeMain", { id: ref.id })} title={t("taskSource.makeMain", { id: ref.id })} {...makeMainAction.button(() => void set(ref), { disabled: busy })} className={icon}>
                     <ArrowUpIcon aria-hidden className="size-3.5" />
                   </Button>
                 )}
-                <Button aria-label={t("taskSource.removeRelated", { id: ref.id })} title={t("taskSource.removeRelated", { id: ref.id })}
-                  disabled={busy} onClick={() => void setRelated(ref, false)} className={icon}>
+                <Button aria-label={t("taskSource.removeRelated", { id: ref.id })} title={t("taskSource.removeRelated", { id: ref.id })} {...removeRelatedAction.button(() => void setRelated(ref, false), { disabled: busy })} className={icon}>
                   <XIcon aria-hidden className="size-3.5" />
                 </Button>
               </li>
@@ -76,18 +84,18 @@ export function TaskSource({ task }: { task: Task }) {
           </ul>
         )}
         {source && canAdd && !picking && related.length < MAX_RELATED && (
-          <Button className="self-start" onClick={() => setPicking("related")}>
+          <Button className="self-start" {...addRelatedAction.button(() => setPicking("related"))}>
             <PlusIcon aria-hidden /> {t("taskSource.addRelated")}
           </Button>
         )}
         {canAdd && picking && (
           <>
             <WorkItemPicker projectId={project.id} value={null} onChange={(item) => item && void (picking === "source" ? set(item) : setRelated(item, true))} />
-            <Button className="self-start" onClick={() => setPicking(null)}>{t("projects.cancel")}</Button>
+            <Button className="self-start" {...cancelAction.button(() => setPicking(null))}>{t("projects.cancel")}</Button>
           </>
         )}
         {canPick && !source && !picking && (
-          <Button className="self-start" onClick={() => setPicking("source")}>
+          <Button className="self-start" {...linkAction.button(() => setPicking("source"))}>
             <LinkIcon aria-hidden /> {t("taskSource.link")}
           </Button>
         )}

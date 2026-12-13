@@ -1,3 +1,5 @@
+import { runAction } from "@/lib/actions";
+import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -43,8 +45,6 @@ import {
 } from "@/lib/daemon";
 import { SetupDialog } from "@/components/setup/SetupDialog";
 import { compareIds } from "@/lib/compare";
-import { useCommand } from "@/lib/commands";
-import { configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import "@/lib/app-actions";
 import { cx } from "@/lib/cx";
 import { useCostToday } from "@/lib/cost-today";
@@ -64,6 +64,10 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
+import { defineControl } from "@/lib/control-actions";
+
+const fullscreenAction = defineControl("router.fullscreen", "panel.fullscreen");
+
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
@@ -137,13 +141,9 @@ function AppShell() {
   const layout = useLayout();
   const pluginWindows = usePluginWindows();
   const sidebarCollapsed = !isVisible(layout, "projects");
-  const toggleSidebar = () => toolWindows.toggle("projects");
-  useCommand("toggle-sidebar", toggleSidebar);
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
   const docked = panelState.open && !panelState.maximized;
-  useCommand("toggle-panel", panel.toggle);
-  useCommand("new-chat", panel.newChat);
   useActionRouting();
   useLayoutEffect(
     () => configureShortcuts({ keymap: settings.keymap, enabled: settings.keyboardShortcuts }),
@@ -154,7 +154,7 @@ function AppShell() {
   const botsArea = pathname === "/links" || pathname === "/agents";
   const navigate = useNavigate();
   // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
-  useCommand("presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
+  useDialogAction("tasks.presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
   const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
   const failed = counts?.failed ?? 0;
   const ongoingHint = (["waiting", "blocked"] as const)
@@ -171,7 +171,7 @@ function AppShell() {
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           aria-pressed={!sidebarCollapsed}
-          onClick={toggleSidebar}
+          onClick={() => runAction("view.toggleSidebar", undefined, "button")}
           className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
         >
           {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
@@ -234,7 +234,7 @@ function AppShell() {
             aria-label={t("panel.fullscreen")}
             title={t("panel.fullscreenHint")}
             aria-pressed={fullscreen}
-            onClick={panel.toggleFullscreen}
+            {...fullscreenAction.button(panel.toggleFullscreen)}
             className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1.5 border-transparent bg-transparent px-2 shadow-none"
           >
             <SquareTerminalIcon aria-hidden />
@@ -244,7 +244,7 @@ function AppShell() {
             aria-label={t("panel.toggle")}
             title={t("panel.toggleHint")}
             aria-pressed={docked}
-            onClick={panel.toggle}
+            onClick={() => runAction("view.togglePanel", undefined, "button")}
             className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none aria-pressed:text-fg"
           >
             <PanelBottomIcon aria-hidden />

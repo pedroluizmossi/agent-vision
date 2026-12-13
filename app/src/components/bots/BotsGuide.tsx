@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useBotSummaries, useSchedules } from "@/lib/daemon";
 import { ANY_BOT } from "@/lib/task-table";
 import { validateRootSearch } from "@/router-search";
@@ -92,7 +92,7 @@ export function BotsGuide() {
     {
       id: "create",
       icon: BotIcon,
-      action: <Button className={ACTION} onClick={() => runCommand("bot-wizard")}>{t("bots.action.new")}</Button>,
+      action: <Button className={ACTION} onClick={() => runAction("bots.new")}>{t("bots.action.new")}</Button>,
     },
     {
       id: "link",
@@ -128,7 +128,7 @@ export function AgendaGuide() {
     {
       id: "target",
       icon: TargetIcon,
-      action: <Button className={ACTION} onClick={() => runCommand("schedule-edit")}>{t("agenda.guide.target.action")}</Button>,
+      action: <Button className={ACTION} onClick={() => runAction("schedules.new")}>{t("agenda.guide.target.action")}</Button>,
     },
     { id: "when", icon: RepeatIcon },
     { id: "follow", icon: ListChecksIcon },

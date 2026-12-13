@@ -5,6 +5,11 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { FieldDescription, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { TERMINAL_EFFECTS, type TerminalEffect } from "@/lib/terminal-shader";
 import { TerminalShaderField } from "./TerminalShaderField";
+import { defineControl } from "@/lib/control-actions";
+
+const terminalEffectUpAction = defineControl("terminalEffectsField.terminalEffectUp", "settings.terminalEffectUp");
+const terminalEffectDownAction = defineControl("terminalEffectsField.terminalEffectDown", "settings.terminalEffectDown");
+
 
 /**
  * Efeitos do terminal: liga vários ao mesmo tempo e escolhe a ordem da cadeia. Os ligados vêm primeiro,
@@ -56,16 +61,14 @@ export function TerminalEffectsField({
                   <span className="text-muted-fg text-xs tabular-nums">{t("settings.terminalEffectStep", { step: index + 1 })}</span>
                   <Button
                     aria-label={t("settings.terminalEffectUp", { name })}
-                    disabled={index === 0}
-                    onClick={() => move(index, -1)}
+                    {...terminalEffectUpAction.button(() => move(index, -1), { disabled: index === 0 })}
                     className="size-7 p-0"
                   >
                     <ArrowUpIcon aria-hidden="true" className="size-3.5" />
                   </Button>
                   <Button
                     aria-label={t("settings.terminalEffectDown", { name })}
-                    disabled={index === effects.length - 1}
-                    onClick={() => move(index, 1)}
+                    {...terminalEffectDownAction.button(() => move(index, 1), { disabled: index === effects.length - 1 })}
                     className="size-7 p-0"
                   >
                     <ArrowDownIcon aria-hidden="true" className="size-3.5" />

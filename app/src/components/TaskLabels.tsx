@@ -14,6 +14,11 @@ import type { Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAnnotateTask, useLabels } from "@/lib/daemon";
 import { MAX_LABEL_LEN, MAX_LABELS, normalizeLabel } from "@/lib/labels";
+import { defineControl } from "@/lib/control-actions";
+
+const labelAction = defineControl("taskLabels.label", "contextMenu.actions");
+const labelRemoveAction = defineControl("taskLabels.labelRemove", "task.labelRemove");
+
 
 const CHIP = "border-line bg-muted text-muted-fg inline-flex max-w-full items-center gap-1 rounded-pill border px-2 text-xs leading-5";
 
@@ -43,7 +48,7 @@ export function LabelChip({
       type="button"
       title={title}
       aria-label={title}
-      onClick={onClick}
+      {...labelAction.button(onClick)}
       className={cx(CHIP, "hover:border-primary hover:text-fg cursor-pointer", className)}
     >
       {content}
@@ -123,8 +128,7 @@ export function TaskLabels({ task }: { task: Task }) {
                 <Button
                   aria-label={t("task.labelRemove", { label })}
                   title={t("task.labelRemove", { label })}
-                  disabled={annotate.isPending}
-                  onClick={() => void save(labels.filter((l) => l !== label))}
+                  {...labelRemoveAction.button(() => void save(labels.filter((l) => l !== label)), { disabled: annotate.isPending })}
                   className="text-muted-fg size-4 min-h-0 shrink-0 rounded-pill border-0 bg-transparent p-0 shadow-none"
                 >
                   <XIcon aria-hidden className="size-3" />

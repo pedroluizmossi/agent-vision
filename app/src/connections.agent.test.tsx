@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -284,7 +284,7 @@ test("o preset escolhe conexões e skills pelo nome", async () => {
   renderApp();
 
   await screen.findByRole("navigation", { name: "Navegação principal" });
-  runCommand("presets");
+  runAction("tasks.presets");
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   const dialog = within(document.body);
   const connections = within(await dialog.findByRole("group", { name: "Conexões" }));

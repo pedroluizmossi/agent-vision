@@ -4,6 +4,10 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { SheetIcon } from "lucide-react";
 import { api, type TaskFilter } from "@/api";
+import { defineControl } from "@/lib/control-actions";
+
+const buttonAction = defineControl("exportTasksButton.button", "exportTasks.button");
+
 
 /** Baixa as tarefas do filtro em CSV; em português usa `;` (o Excel daqui espera vírgula decimal). */
 export function ExportTasksButton({ menu, filter, name }: { menu?: boolean; filter: TaskFilter; name: string }) {
@@ -22,9 +26,10 @@ export function ExportTasksButton({ menu, filter, name }: { menu?: boolean; filt
       toast.error(t("exportTasks.error"), { description: e instanceof Error ? e.message : undefined });
     }
   };
-  if (menu) return <MenuItem onSelect={() => void download()}>{t("exportTasks.button")}</MenuItem>;
+  const buttonActionProps = buttonAction.bind(() => void download());
+  if (menu) return <MenuItem {...buttonActionProps.item}>{t("exportTasks.button")}</MenuItem>;
   return (
-    <Button onClick={() => void download()}>
+    <Button {...buttonActionProps.button}>
       <SheetIcon aria-hidden /> {t("exportTasks.button")}
     </Button>
   );

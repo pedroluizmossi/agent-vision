@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Dialog, DialogBackdrop, DialogContent } from "@ui-sdk/react/dialog";
-import { useCommand } from "@/lib/commands";
+import { useDialogAction } from "@/lib/actions";
 import { useProjects, useTasks, type Connection } from "@/lib/daemon";
 import { isSetupStep, opensAlone, opensOffline, updateSetupState, useSetupState, type SetupStep } from "@/lib/setup-wizard";
 
@@ -40,7 +40,7 @@ export function SetupDialog({ connection }: { connection: Connection }) {
     // `open` fica de fora: fechar à mão não pode reabrir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alone, offline, loaded]);
-  useCommand("setup", (payload) => {
+  useDialogAction("help.setup", (payload) => {
     byOffline.current = false;
     setStep(isSetupStep(payload) ? payload : SETUP_FIRST);
     setOpen(true);

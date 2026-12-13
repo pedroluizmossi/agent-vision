@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleDashedIcon, SkipForwardIcon, UnplugIcon, XIcon } from "lucide-react";
 import { DAEMON_ADDR, type Project } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useAgents, useProjects, type Connection } from "@/lib/daemon";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { SETUP_STEPS, markStep, needsDaemon, updateSetupState, useSetupState, type SetupStep } from "@/lib/setup-wizard";
@@ -16,6 +16,14 @@ import { FirstTaskStep } from "./FirstTaskStep";
 import { LinksStep } from "./LinksStep";
 import { PreferencesStep } from "./PreferencesStep";
 import { ProjectStep } from "./ProjectStep";
+import { defineControl } from "@/lib/control-actions";
+
+const dismissAction = defineControl("setupWizard.dismiss", "setup.dismiss");
+const stepAction = defineControl("setupWizard.step", "contextMenu.actions");
+const backAction = defineControl("setupWizard.back", "setup.back");
+const skipAction = defineControl("setupWizard.skip", "contextMenu.actions");
+const nextAction = defineControl("setupWizard.next", "setup.next");
+
 
 /**
  * Assistente de configuração, dentro do modal do `SetupDialog`: idioma e tema, agents, projeto, padrões do
@@ -66,7 +74,7 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
     if (!chosen) return;
     updateSetupState((s) => markStep(s, "task", "done"));
     finish("done");
-    runCommand("delegate", {
+    runAction("tasks.delegate", {
       kind: "prefill", prompt, cwd: chosen.path, ...(role && { role }), ...(readOnly && { autonomy: "read_only" }),
     });
   };
@@ -91,7 +99,7 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
         <Button
           aria-label={t("setup.dismiss")}
           title={t("setup.dismiss")}
-          onClick={() => finish("dismissed")}
+          {...dismissAction.button(() => finish("dismissed"))}
           className="text-muted-fg h-7 border-transparent bg-transparent px-1 shadow-none"
         >
           <XIcon aria-hidden className="size-4" />
@@ -108,7 +116,7 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
               return (
                 <li key={s}>
                   <Button
-                    onClick={() => onStep(s)}
+                    {...stepAction.button(() => onStep(s))}
                     aria-current={s === step ? "step" : undefined}
                     className="aria-[current=step]:bg-muted aria-[current=step]:text-fg text-muted-fg w-full justify-start gap-2 border-transparent bg-transparent text-left shadow-none"
                   >
@@ -152,16 +160,16 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
           </div>
           <footer className="border-line flex flex-wrap items-center gap-2 border-t px-5 py-3">
             {index > 0 && (
-              <Button onClick={() => onStep(SETUP_STEPS[index - 1]!)}>
+              <Button {...backAction.button(() => onStep(SETUP_STEPS[index - 1]!))}>
                 <ArrowLeftIcon aria-hidden className="size-4" /> <span>{t("setup.back")}</span>
               </Button>
             )}
             <div className="ms-auto flex gap-2">
-              <Button onClick={() => advance("skipped")}>
+              <Button {...skipAction.button(() => advance("skipped"))}>
                 <SkipForwardIcon aria-hidden className="size-4" /> <span>{t(last ? "setup.skipFinish" : "setup.skip")}</span>
               </Button>
               {!last && (
-                <Button onClick={() => advance("done")} className="bg-primary text-primary-fg border-primary">
+                <Button {...nextAction.button(() => advance("done"))} className="bg-primary text-primary-fg border-primary">
                   <span>{t("setup.next")}</span> <ArrowRightIcon aria-hidden className="size-4" />
                 </Button>
               )}

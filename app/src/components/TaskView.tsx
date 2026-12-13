@@ -1,3 +1,4 @@
+import { targetAction } from "@/lib/context-menus/registry";
 import { DeleteTaskDialog, TaskMenu, TaskMoreItems } from "./menus/TaskMenu";
 import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
@@ -55,7 +56,6 @@ import { TaskSource } from "./TaskSource";
 import { CopyButton } from "./CopyButton";
 import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
 import { SourceCommentDialog } from "./SourceCommentDialog";
-import { runCommand } from "@/lib/commands";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
@@ -86,6 +86,13 @@ import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
 import { useBotRequests } from "./BotRequestCards";
 import { pluginOrigin } from "@/lib/task-origin";
+import { defineControl } from "@/lib/control-actions";
+
+const resultAction = defineControl("taskView.result", "contextMenu.actions");
+const titleAction = defineControl("taskView.title", "taskFiles.title");
+const detailsAction = defineControl("taskView.details", "contextMenu.actions");
+const retryDeliveryAction = defineControl("taskView.retryDelivery", "task.retryDelivery");
+
 
 /** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
 type TaskPanelView = "details" | "timeline" | "comms" | "summary";
@@ -157,6 +164,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   };
   const cancelTask = () =>
     cancel.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.cancelError"), { description: e.message }));
+  const stop = targetAction({ kind: "task", task, pending: cancel.isPending, cancel: cancelTask }, "cancel");
   // A rota de cancelar alcança as subtarefas: com alguma ativa, o botão diz isso e pergunta antes.
   const cancelButton = activeBelow > 0 || (!running && !settled) ? (
     <Confirm
@@ -168,13 +176,12 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       description={activeBelow > 0 ? t("task.cancelAllDescription", { count: activeBelow }) : t("task.cancelAllNoActive")}
       confirm={t("task.cancelAll")}
       destructive
-      onConfirm={() => void cancelTask()}
+      onConfirm={stop.run}
     />
   ) : (
     <Button
       className="text-failed"
-      data-agent-confirm={t("task.cancelConfirm")}
-      onClick={() => void cancelTask()}
+      {...stop.button}
     >
       <SquareIcon /> {t("task.cancel")}
     </Button>
@@ -215,7 +222,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <StallBadge task={task} className="text-sm" />
             <QuestionBadge task={task} className="text-sm" />
             {result && !result.reply && (
-              <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
+              <Button {...resultAction.button(showResult)} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
                 <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
               </Button>
             )}
@@ -267,7 +274,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-controls="task-files"
               aria-label={t("taskFiles.title")}
               title={t("taskFiles.title")}
-              onClick={() => setFilesOpen(!filesOpen)}
+              {...titleAction.button(() => setFilesOpen(!filesOpen))}
               className={iconButton}
             >
               <FolderOpenIcon aria-hidden />
@@ -278,7 +285,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-controls="task-details"
               aria-label={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
               title={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
-              onClick={() => setDetailsOpen(!detailsOpen)}
+              {...detailsAction.button(() => setDetailsOpen(!detailsOpen))}
               className={iconButton}
             >
               <PanelRightIcon aria-hidden />
@@ -472,8 +479,7 @@ function HeldDelivery({ task }: { task: Task }) {
     <div role="status" className="text-blocked flex flex-wrap items-center gap-2 text-sm">
       <span className="min-w-0">{reasons.length > 0 ? reasons.join(" · ") : t("task.held")}</span>
       <Button
-        disabled={retry.isPending}
-        onClick={() => retry.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.retryDeliveryError"), { description: e.message }))}
+        {...retryDeliveryAction.button(() => retry.mutateAsync(task.id).catch((e: Error) => toast.error(t("task.retryDeliveryError"), { description: e.message })), { disabled: retry.isPending })}
       >
         <RotateCcwIcon aria-hidden /> {t("task.retryDelivery")}
       </Button>
@@ -492,6 +498,7 @@ function MoreActions({ task, subtasks, onRetry, followUp }: {
 }) {
   const { t } = useTranslation();
   const exportTask = useTaskExport(task);
+  const target = { kind: "task" as const, task, retry: onRetry, remove: () => setRemove(true), exportTask };
   const [comment] = useState(() => createDialogController());
   const [remove, setRemove] = useState(false);
   return (
@@ -503,11 +510,11 @@ function MoreActions({ task, subtasks, onRetry, followUp }: {
         <MenuContent className="min-w-60">
           <PluginMenuItems source={{ task: task.id }} />
           {onRetry && (
-            <MenuItem onSelect={onRetry}>
+            <MenuItem {...targetAction(target, "retry").item}>
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}
             </MenuItem>
           )}
-          <MenuItem onSelect={() => runCommand("delegate", task)}>
+          <MenuItem {...targetAction(target, "edit").item}>
             <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
           </MenuItem>
           <TaskMoreItems task={task} comment={comment} followUp={followUp} />
@@ -516,15 +523,15 @@ function MoreActions({ task, subtasks, onRetry, followUp }: {
               <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}
             </MenuSubTrigger>
             <MenuSubContent className="min-w-56">
-              {EXPORT_ITEMS.map(({ action, label, icon: Icon }) => (
-                <MenuItem key={action} onSelect={() => void exportTask(action)}>
+              {EXPORT_ITEMS.map(({ action, id, label, icon: Icon }) => (
+                <MenuItem key={action} {...targetAction(target, id).item}>
                   <Icon aria-hidden className="size-3.5" /> {t(label)}
                 </MenuItem>
               ))}
             </MenuSubContent>
           </MenuSub>
           <MenuSeparator />
-          <MenuItem onSelect={() => setRemove(true)} className="text-failed">
+          <MenuItem {...targetAction(target, "delete").item} className="text-failed">
             <Trash2Icon aria-hidden className="size-3.5" /> {t("task.delete")}
           </MenuItem>
         </MenuContent>

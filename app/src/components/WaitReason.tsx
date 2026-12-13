@@ -9,6 +9,10 @@ import { api, type Task } from "@/api";
 import type { WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
+import { defineControl } from "@/lib/control-actions";
+
+const startNowAction = defineControl("waitReason.startNow", "wait.startNow");
+
 
 type WaitingTask = Pick<Task, "status" | "waiting" | "after" | "start_at">;
 
@@ -72,9 +76,10 @@ export function StartNowButton({ menu, task }: { menu?: boolean; task: Task }) {
       setBusy(false);
     }
   };
-  if (menu) return <MenuItem disabled={busy} onSelect={() => void start()}>{t("wait.startNow")}</MenuItem>;
+  const startNowActionProps = startNowAction.bind(() => void start(), { disabled: busy });
+  if (menu) return <MenuItem {...startNowActionProps.item}>{t("wait.startNow")}</MenuItem>;
   return (
-    <Button className="h-7 px-2 text-xs" disabled={busy} onClick={() => void start()} title={t("wait.startNowHint")}>
+    <Button className="h-7 px-2 text-xs" {...startNowActionProps.button} title={t("wait.startNowHint")}>
       <PlayIcon aria-hidden /> {t("wait.startNow")}
     </Button>
   );

@@ -9,6 +9,11 @@ import { usePlugins } from "@/lib/plugins";
 import { useActionHandler } from "@/lib/actions";
 import { toolWindows } from "@/lib/tool-windows";
 import { count } from "@/lib/format";
+import { defineControl } from "@/lib/control-actions";
+
+const dockAction = defineControl("pluginWindows.dock", "plugins.dock");
+const activateAction = defineControl("pluginWindows.activate", "contextMenu.actions");
+
 
 export const pluginIcons = { list_checks: ListChecksIcon, notebook: NotebookIcon, timer: TimerIcon, calendar: CalendarIcon, puzzle: PuzzleIcon };
 export type PluginStripe = { key: string; label: string; icon: LucideIcon; selected: boolean; show: () => void };
@@ -52,10 +57,10 @@ export function usePluginWindows() {
             <span className="min-w-0 flex-1 truncate">{a.label}</span>
             {a.badge && <Badge plugin={a.plugin} id={a.id} />}
           </Link>
-          {a.window && <Button aria-label={t("plugins.dock", { label: a.label })} onClick={() => {
+          {a.window && <Button aria-label={t("plugins.dock", { label: a.label })} {...dockAction.button(() => {
             setActive(a.key);
             toolWindows.show("plugins", { focus: true });
-          }}><PanelRightOpenIcon aria-hidden className="size-4" /></Button>}
+          })}><PanelRightOpenIcon aria-hidden className="size-4" /></Button>}
         </div>)}
       </nav>
     ) : null,
@@ -63,7 +68,7 @@ export function usePluginWindows() {
       <div className="flex h-full min-h-0 flex-col">
         {windows.length > 1 && <div className="flex gap-1 overflow-auto border-b border-line p-2">
           {windows.map((a) => <Button key={a.key} title={a.title} aria-pressed={selected.key === a.key}
-            className="shrink-0 aria-pressed:bg-muted" onClick={() => setActive(a.key)}>{a.label}</Button>)}
+            className="shrink-0 aria-pressed:bg-muted" {...activateAction.button(() => setActive(a.key))}>{a.label}</Button>)}
         </div>}
         <Suspense fallback={null}><Screen pluginId={selected.plugin} screenId={selected.id} /></Suspense>
       </div>

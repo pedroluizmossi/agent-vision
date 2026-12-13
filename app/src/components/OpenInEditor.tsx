@@ -3,6 +3,10 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { CodeIcon } from "lucide-react";
 import { api } from "@/api";
+import { defineControl } from "@/lib/control-actions";
+
+const hintAction = defineControl("openInEditor.hint", "editor.hint");
+
 
 /** Abre a pasta (da tarefa ou do projeto) no editor configurado no daemon. */
 type EditorTarget = { task: string } | { project: string };
@@ -20,7 +24,7 @@ export function OpenInEditor({ target }: { target: EditorTarget }) {
   const { t } = useTranslation();
   const open = useOpenInEditor(target);
   return (
-    <Button onClick={() => void open()} title={t("editor.hint")}>
+    <Button {...hintAction.button(() => void open())} title={t("editor.hint")}>
       <CodeIcon aria-hidden /> {t("editor.open")}
     </Button>
   );

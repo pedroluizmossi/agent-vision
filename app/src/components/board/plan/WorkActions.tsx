@@ -10,12 +10,23 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type PlannedWorkItem } from "@/api";
 import { PlannedWorkEditorDialog } from "@/components/PlannedWorkEditor";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { usePresets, useTask } from "@/lib/daemon";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import { canExecute, childrenAccepted, delegateRequest, pendingDependencies, saveWork, type WorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
 import { useWorkReply } from "./WorkReply";
+import { defineControl } from "@/lib/control-actions";
+
+const acceptAction = defineControl("plannedWork.accept", "boardPlan.accept");
+const replyAction = defineControl("plannedWork.reply", "plannedWork.reply");
+const executeAction = defineControl("plannedWork.execute", "boardPlan.delegate");
+const splitAction = defineControl("workActions.split", "boardPlan.split");
+const editAction = defineControl("workActions.edit", "plannedWork.edit");
+const childAction = defineControl("workActions.child", "contextMenu.child");
+const markDoneAction = defineControl("workActions.markDone", "plannedWork.markDone");
+const reopenAction = defineControl("workActions.reopen", "plannedWork.reopen");
+
 
 export interface WorkActionHandlers {
   /** Aceita o item em revisão; com integração, filhos ou dependências a conferir, abre o detalhe. */
@@ -56,7 +67,7 @@ export function useWorkActions(index: WorkIndex, onItem: (id: string) => void): 
         return;
       }
       delegateRequest(item, i18n.resolvedLanguage?.startsWith("pt") ? "pt" : "en", coordinator?.id).then(
-        (request) => runCommand("delegate", request),
+        (request) => runAction("tasks.delegate", request),
         (error: Error) => void toast.error(t("plannedWork.actionFailed"), { description: error.message }),
       );
     },
@@ -77,28 +88,29 @@ export function WorkActions({ item, index, onItem, menu }: WorkProps & { menu?: 
   const { t } = useTranslation();
   const actions = useWorkActions(index, onItem);
   const execution = useTask(item.status === "accepted" ? "" : item.execution_id ?? "");
-  const command = (label: string, run: () => void, solid = false, confirm?: string) => menu
-    ? <MenuItem disabled={actions.pending} data-agent-confirm={confirm} onSelect={run}>{label}</MenuItem>
-    : <Button disabled={actions.pending} data-agent-confirm={confirm} data-variant={solid ? "solid" : undefined}
-        className={SMALL} onClick={run}>{label}</Button>;
+  const command = (action: typeof acceptAction, label: string, run: () => void, solid = false, confirm?: string) => {
+    const binding = action.bind(run, { disabled: actions.pending, confirm });
+    return menu ? <MenuItem {...binding.item}>{label}</MenuItem>
+      : <Button {...binding.button} data-variant={solid ? "solid" : undefined} className={SMALL}>{label}</Button>;
+  };
   if (item.status === "in_review") {
     const controls = <>
-      {command(t("boardPlan.accept"), () => actions.accept(item), true, t("plannedWork.confirmAccept", { title: item.title }))}
-      {command(t("plannedWork.requestChanges"), () => actions.reply(item))}
+      {command(acceptAction, t("boardPlan.accept"), () => actions.accept(item), true, t("plannedWork.confirmAccept", { title: item.title }))}
+      {command(replyAction, t("plannedWork.requestChanges"), () => actions.reply(item))}
     </>;
     return menu ? controls : <div className="flex flex-wrap items-center gap-1">{controls}</div>;
   }
   if (item.status === "waiting" && item.execution_id && execution.data !== null) {
-    return command(t("plannedWork.reply"), () => actions.reply(item), true);
+    return command(replyAction, t("plannedWork.reply"), () => actions.reply(item), true);
   }
   if (canExecute(item)) {
     const label = item.kind === "task"
       ? t(item.execution_id ? "boardPlan.retry" : "boardPlan.delegate")
       : t(item.execution_id ? "plannedWork.coordinateAgain" : `plannedWork.coordinate.${item.kind}`);
-    return command(label, () => actions.delegate(item));
+    return command(executeAction, label, () => actions.delegate(item));
   }
   const splits = item.kind !== "task" && item.status !== "accepted" && !index.items.some((work) => work.parent_id === item.id);
-  if (menu) return splits ? <MenuItem onSelect={() => menu("split")}>{t("boardPlan.split")}</MenuItem> : null;
+  if (menu) return splits ? <MenuItem {...splitAction.item(() => menu("split"))}>{t("boardPlan.split")}</MenuItem> : null;
   return splits ? <SplitWork item={item} index={index} /> : null;
 }
 
@@ -109,7 +121,7 @@ function SplitWork({ item, index }: { item: PlannedWorkItem; index: WorkIndex })
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button className={SMALL} onClick={() => setOpen(true)}>{t("boardPlan.split")}</Button>
+      <Button className={SMALL} {...splitAction.button(() => setOpen(true))}>{t("boardPlan.split")}</Button>
       {open && (
         <PlannedWorkEditorDialog
           projectId={item.project_id}
@@ -150,15 +162,15 @@ function WorkContent({ item, index, onItem, open }: WorkProps & { open: boolean 
   return <>
     <ActionContent open={open} target={{ kind: "work", id: item.id, open: () => onItem(item.id), copy: copyText }} extra={<>
       <WorkActions item={item} index={index} onItem={onItem} menu={setEditor} />
-      <MenuItem onSelect={() => setEditor("edit")}>{t("plannedWork.edit")}</MenuItem>
+      <MenuItem {...editAction.item(() => setEditor("edit"))}>{t("plannedWork.edit")}</MenuItem>
       {item.kind !== "task" && item.status !== "accepted" &&
-        <MenuItem onSelect={() => setEditor("child")}>{t("contextMenu.child")}</MenuItem>}
+        <MenuItem {...childAction.item(() => setEditor("child"))}>{t("contextMenu.child")}</MenuItem>}
       {canMarkDone(item, children.length) &&
-        <MenuItem disabled={transition.isPending || pendingDependencies(item, index.byId).length > 0}
-          onSelect={() => setDone(true)}>{t("plannedWork.markDone")}</MenuItem>}
+        <MenuItem
+          {...markDoneAction.item(() => setDone(true), { disabled: transition.isPending || pendingDependencies(item, index.byId).length > 0 })}>{t("plannedWork.markDone")}</MenuItem>}
       {item.status === "accepted" &&
-        <MenuItem disabled={transition.isPending} data-agent-confirm={t("plannedWork.confirmReopen", { title: item.title })}
-          onSelect={() => transition.mutate("reopen")}>{t("plannedWork.reopen")}</MenuItem>}
+        <MenuItem
+          {...reopenAction.item(() => transition.mutate("reopen"), { disabled: transition.isPending, confirm: t("plannedWork.confirmReopen", { title: item.title }) })}>{t("plannedWork.reopen")}</MenuItem>}
     </>} />
     {done && <MarkDone item={item} disabled={transition.isPending} dismiss={() => setDone(false)}
       onConfirm={(integrated) => transition.mutate(integrated)} />}

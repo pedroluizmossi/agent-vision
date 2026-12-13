@@ -23,6 +23,10 @@ import { ChatView } from "./ChatView";
 import { NewChatForm } from "./NewChatForm";
 import { StatusDot } from "./StatusBadge";
 import { AgentFace, TaskMark } from "./TaskFace";
+import { defineControl } from "@/lib/control-actions";
+
+const suggestionAction = defineControl("chatScreen.suggestion", "contextMenu.actions");
+
 
 const SUGGESTIONS = [
   { key: "architecture", icon: CompassIcon },
@@ -104,7 +108,7 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
               <button
                 key={key}
                 type="button"
-                onClick={() => pickSuggestion(t(`chat.suggest.${key}Prompt`))}
+                {...suggestionAction.button(() => pickSuggestion(t(`chat.suggest.${key}Prompt`)))}
                 className="border-line bg-bg/60 text-muted-fg hover:border-muted-fg/40 hover:bg-muted hover:text-fg focus-visible:outline-primary inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors focus-visible:outline-2"
               >
                 <Icon aria-hidden className="size-3.5 shrink-0" />

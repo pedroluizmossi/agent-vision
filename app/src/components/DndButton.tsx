@@ -5,6 +5,10 @@ import { BellIcon, BellOffIcon } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
 import { DND_EVENT, dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { timeOfDay } from "@/lib/format";
+import { defineControl } from "@/lib/control-actions";
+
+const hourAction = defineControl("dndButton.hour", "dnd.hour");
+
 
 /** Cala os avisos de fim de tarefa por um tempo, sem mexer nas configurações. */
 export function DndButton() {
@@ -19,12 +23,12 @@ export function DndButton() {
   const until = dndUntil(now);
   const label = until ? t("dnd.activeUntil", { time: timeOfDay(new Date(until).toISOString()) }) : t("dnd.label");
   return (
-    <Menu onAction={(value) => {
+    <Menu {...hourAction.menu((value) => {
       const current = Date.now();
       if (value === "hour") setDnd(current + 3_600_000);
       else if (value === "morning") setDnd(nextMorning(current));
       else setDnd(null);
-    }}>
+    })}>
       <MenuTrigger aria-label={label} title={label} className={until ? "text-primary" : undefined}>
         {until ? <BellOffIcon aria-hidden /> : <BellIcon aria-hidden />}
       </MenuTrigger>

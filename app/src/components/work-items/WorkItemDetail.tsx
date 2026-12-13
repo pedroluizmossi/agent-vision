@@ -32,6 +32,15 @@ import { ProviderIcon, delegateWorkItem, workItemNumber } from "../WorkItems";
 import { RunList, RunTotals, useItemRuns } from "./WorkItemRuns";
 import { WorkItemKind } from "./WorkItemKind";
 import { StateMenu } from "./WorkItemState";
+import { defineControl } from "@/lib/control-actions";
+
+const backAction = defineControl("workItemDetail.back", "workItems.back");
+const closeDetailAction = defineControl("workItemDetail.closeDetail", "workItems.closeDetail");
+const delegateAction = defineControl("workItemDetail.delegate", "workItems.delegate");
+const openInBrowserAction = defineControl("workItemDetail.openInBrowser", "workItems.openInBrowser");
+const pullAction = defineControl("workItemDetail.pull", "workItems.pull");
+const relativeAction = defineControl("workItemDetail.relative", "contextMenu.actions");
+
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -66,7 +75,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
     <article aria-label={data ? `${workItemNumber(data)} ${data.title}` : undefined} className="flex flex-col gap-4 p-3">
       {!beside && (
         <div>
-          <Button onClick={onBack} className={cx(ghost, "gap-1 text-xs")}>
+          <Button {...backAction.button(onBack)} className={cx(ghost, "gap-1 text-xs")}>
             <ArrowLeftIcon aria-hidden className="size-3.5" /> {t("workItems.back")}
           </Button>
         </div>
@@ -74,7 +83,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
       {beside && (
         // Fica à mão ao rolar, sem gastar uma linha.
         <div className="sticky top-2 z-1 -mb-4 flex h-0 justify-end">
-          <Button aria-label={t("workItems.closeDetail")} title={t("workItems.closeDetail")} onClick={onBack} className={cx(ghost, "bg-bg h-7")}>
+          <Button aria-label={t("workItems.closeDetail")} title={t("workItems.closeDetail")} {...closeDetailAction.button(onBack)} className={cx(ghost, "bg-bg h-7")}>
             <XIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -105,11 +114,11 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
               </ul>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" onClick={() => delegateWorkItem(projectId, data)}>
+              <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" {...delegateAction.button(() => delegateWorkItem(projectId, data))}>
                 <SendIcon aria-hidden className="size-3.5" /> {t("workItems.delegate")}
               </Button>
               {data.url && (
-                <Button className="h-auto px-2.5 py-1 text-sm" onClick={() => open(data.url, t("workItems.openError"))}>
+                <Button className="h-auto px-2.5 py-1 text-sm" {...openInBrowserAction.button(() => open(data.url, t("workItems.openError")))}>
                   <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
                 </Button>
               )}
@@ -176,7 +185,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
                   <li key={pull.url ?? pull.number}>
                     <button
                       type="button"
-                      onClick={() => open(pull.url ?? data.url, t("workItems.openError"))}
+                      {...pullAction.button(() => open(pull.url ?? data.url, t("workItems.openError")))}
                       className={cx(ROW, "hover:bg-muted cursor-pointer")}
                     >
                       <GitPullRequestIcon aria-hidden className="text-completed size-4 shrink-0" />
@@ -221,7 +230,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
                     <button
                       type="button"
                       title={t("workItems.openInBrowser")}
-                      onClick={() => open(file.url, t("workItems.openError"))}
+                      {...openInBrowserAction.button(() => open(file.url, t("workItems.openError")))}
                       className={cx(ROW, "hover:bg-muted cursor-pointer")}
                     >
                       <PaperclipIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
@@ -354,7 +363,7 @@ function RelativeButton({ provider, relative, onOpen }: {
   onOpen: (id: string) => void;
 }) {
   return (
-    <button type="button" title={relative.title} onClick={() => onOpen(relative.id)} className={cx(ROW, "hover:bg-muted cursor-pointer")}>
+    <button type="button" title={relative.title} {...relativeAction.button(() => onOpen(relative.id))} className={cx(ROW, "hover:bg-muted cursor-pointer")}>
       <WorkItemKind kind={relative.kind} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="line-clamp-2 font-medium break-words">{relative.title}</span>

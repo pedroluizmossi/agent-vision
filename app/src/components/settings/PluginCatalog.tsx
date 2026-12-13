@@ -4,6 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { api, type PluginInfo } from "@/api";
 import { PLUGINS_KEY } from "@/lib/plugins";
+import { defineControl } from "@/lib/control-actions";
+
+const installAction = defineControl("pluginCatalog.install", "plugins.install");
+
 
 export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
   const [open, setOpen] = useState(false);
@@ -29,7 +33,7 @@ export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
         </div>
         {installed.some((p) => p.id === entry.id) ?
           <span className="text-muted-fg">{t("plugins.installed")}</span> :
-          <Button disabled={install.isPending} onClick={() => install.mutate(entry.id)}>{t("plugins.install")}</Button>}
+          <Button {...installAction.button(() => install.mutate(entry.id), { disabled: install.isPending })}>{t("plugins.install")}</Button>}
       </li>)}
     </ul>
   </details>;

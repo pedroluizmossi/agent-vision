@@ -42,6 +42,13 @@ import {
   type IntervalUnit,
   type ScheduleProblem,
 } from "@/lib/schedules";
+import { defineControl } from "@/lib/control-actions";
+
+const addAction = defineControl("scheduleDialog.add", "schedules.dialog.add");
+const everyDayAction = defineControl("scheduleDialog.everyDay", "schedules.when.everyDay");
+const workdaysAction = defineControl("scheduleDialog.workdays", "schedules.when.workdays");
+const weekendAction = defineControl("scheduleDialog.weekend", "schedules.when.weekend");
+
 
 const NONE = "none";
 const PREVIEW_DELAY_MS = 300;
@@ -156,7 +163,7 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex justify-end gap-2">
           <DialogClose>{t("docbot.cancel")}</DialogClose>
-          <Button onClick={() => void submit()} disabled={save.isPending} className={PRIMARY}>
+          <Button {...addAction.button(() => void submit(), { disabled: save.isPending })} className={PRIMARY}>
             {onSubmit ? t("schedules.dialog.add") : t("schedules.dialog.save")}
           </Button>
         </div>
@@ -301,9 +308,9 @@ function WeekdaysField({ value, onChange }: { value: number[]; onChange: (weekda
       <span className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">{t("schedules.when.weekdays")}</span>
         <span className="flex flex-wrap gap-1">
-          <Button onClick={() => onChange([])} className="text-xs">{t("schedules.when.everyDay")}</Button>
-          <Button onClick={() => onChange([...WORKDAYS])} className="text-xs">{t("schedules.when.workdays")}</Button>
-          <Button onClick={() => onChange([...WEEKEND])} className="text-xs">{t("schedules.when.weekend")}</Button>
+          <Button {...everyDayAction.button(() => onChange([]))} className="text-xs">{t("schedules.when.everyDay")}</Button>
+          <Button {...workdaysAction.button(() => onChange([...WORKDAYS]))} className="text-xs">{t("schedules.when.workdays")}</Button>
+          <Button {...weekendAction.button(() => onChange([...WEEKEND]))} className="text-xs">{t("schedules.when.weekend")}</Button>
         </span>
       </span>
       <ToggleGroup

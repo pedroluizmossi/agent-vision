@@ -5,6 +5,10 @@ import type { TaskTemplate } from "@/api";
 import { useTemplates } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { BrandDot } from "@/components/StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const useAction = defineControl("templateMenu.use", "templates.use");
+
 
 /** "Usar modelo": preenche o formulário com um modelo salvo. */
 export function TemplateMenu({ onPick }: { onPick: (template: TaskTemplate) => void }) {
@@ -12,10 +16,10 @@ export function TemplateMenu({ onPick }: { onPick: (template: TaskTemplate) => v
   const { data: templates = [] } = useTemplates();
   if (templates.length === 0) return null;
   return (
-    <Menu onAction={(value) => {
+    <Menu {...useAction.menu((value) => {
       const template = templates.find((tpl) => tpl.id === value);
       if (template) onPick(template);
-    }}>
+    })}>
       <MenuTrigger className="shrink-0">
         <LayoutTemplateIcon aria-hidden /> {t("templates.use")}
       </MenuTrigger>

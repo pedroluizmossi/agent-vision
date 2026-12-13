@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type ModelInfo, type Preset, type Project, type Task, type TaskEvent } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
@@ -354,7 +354,7 @@ test("presets são criados e editados na tela Agents", async () => {
   renderApp();
   // A ação "Agents" (paleta, atalhos) leva à tela da área de bots.
   await screen.findByRole("navigation", { name: "Navegação principal" });
-  runCommand("presets");
+  runAction("tasks.presets");
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   const dialog = document.body;
 

@@ -21,6 +21,14 @@ import { workItemNumber } from "../WorkItems";
 import { WorkItemKind } from "./WorkItemKind";
 import { WorkItemAge, WorkItemMeta } from "./WorkItemMeta";
 import { useStateMenu } from "./WorkItemState";
+import { defineControl } from "@/lib/control-actions";
+
+const freshAction = defineControl("workItemRow.fresh", "workWatch.fresh");
+const delegateItemAction = defineControl("workItemRow.delegateItem", "workItems.delegateItem");
+const copyIdAction = defineControl("workItemRow.copyId", "contextMenu.copyId");
+const copyUrlAction = defineControl("workItemRow.copyUrl", "contextMenu.copyUrl");
+const openInBrowserAction = defineControl("workItemRow.openInBrowser", "workItems.openInBrowser");
+
 
 const action = "text-muted-fg hover:text-fg h-auto shrink-0 border-transparent bg-transparent px-1 py-1 shadow-none";
 
@@ -52,6 +60,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   const state = useStateMenu({ projectId, provider, item, open: menu && states });
   const planning = usePlanning(projectId);
   const side = <WorkItemAge item={item} now={now} />;
+  const delegateItemActionProps = delegateItemAction.bind(onDelegate, { disabled: delegating });
   return (
     <Menu open={menu} onOpenChange={setMenu}>
       <MenuContextTrigger render={<li />} disabled={state.pending} className={cx("group relative flex min-w-0 items-start gap-0.5 px-2", selected ? "bg-muted" : "hover:bg-muted/60")}>
@@ -60,7 +69,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
           data-work-item={item.id}
           aria-current={selected || undefined}
           title={item.title}
-          onClick={onOpen}
+          {...freshAction.button(onOpen)}
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start"
         >
           <WorkItemKind kind={item.kind} className="pt-0.5" />
@@ -95,7 +104,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
             compact && !menu && "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
           )}
         >
-          <Button aria-label={t("workItems.delegateItem", { title: item.title })} title={t("workItems.delegate")} disabled={delegating} onClick={onDelegate} className={action}>
+          <Button aria-label={t("workItems.delegateItem", { title: item.title })} title={t("workItems.delegate")} {...delegateItemActionProps.button} className={action}>
             <SendIcon aria-hidden className="size-3.5" />
           </Button>
           <MenuTrigger aria-label={t("workItems.actions", { title: item.title })} disabled={state.pending} className={action}>
@@ -104,15 +113,15 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
         </span>
       </MenuContextTrigger>
       <MenuContent>
-        <MenuItem onSelect={() => void copyText(item.id)}>{t("contextMenu.copyId")}</MenuItem>
-        {item.url && <MenuItem onSelect={() => void copyText(item.url)}>{t("contextMenu.copyUrl")}</MenuItem>}
+        <MenuItem {...copyIdAction.item(() => void copyText(item.id))}>{t("contextMenu.copyId")}</MenuItem>
+        {item.url && <MenuItem {...copyUrlAction.item(() => void copyText(item.url))}>{t("contextMenu.copyUrl")}</MenuItem>}
         {menu && <PlanningItems projectId={projectId} item={item} provider={provider} summary={summary} planning={planning} />}
-        <MenuItem disabled={delegating} onSelect={onDelegate}>
+        <MenuItem {...delegateItemActionProps.item}>
           <SendIcon aria-hidden className="size-3.5" />
           {t("workItems.delegate")}
         </MenuItem>
         {item.url && (
-          <MenuItem onSelect={() => { openExternal(item.url).catch((e: Error) => toast.error(t("workItems.openError"), { description: e.message })); }}>
+          <MenuItem {...openInBrowserAction.item(() => { openExternal(item.url).catch((e: Error) => toast.error(t("workItems.openError"), { description: e.message })); })}>
             <ExternalLinkIcon aria-hidden className="size-3.5" />
             {t("workItems.openInBrowser")}
           </MenuItem>

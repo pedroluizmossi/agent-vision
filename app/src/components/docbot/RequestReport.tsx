@@ -37,6 +37,12 @@ import {
 import { dateTime, money, relative } from "@/lib/format";
 import { useLatestJob } from "@/lib/jobs";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
+import { defineControl } from "@/lib/control-actions";
+
+const reanalyzeAction = defineControl("requestReport.reanalyze", "docbot.report.reanalyze");
+const refreshAction = defineControl("requestReport.refresh", "docbot.report.refresh");
+const markReleasedAction = defineControl("requestReport.markReleased", "docbot.markReleased");
+
 
 /** O parecer de um pedido: a análise em vigor, as lacunas com as ações, o que ficou de fora e o histórico. */
 export function RequestReport({ requestId }: { requestId: string }) {
@@ -97,15 +103,15 @@ function Report({ detail }: { detail: RequestDetail }) {
           {request.release_tag && <span>{t("docbot.report.release", { tag: request.release_tag })}</span>}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!!running || analyze.isPending} onClick={() => analyze.mutate({ id: request.id, force: true })}>
+          <Button {...reanalyzeAction.button(() => analyze.mutate({ id: request.id, force: true }), { disabled: !!running || analyze.isPending })}>
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.report.reanalyze")}</span>
           </Button>
-          <Button disabled={refresh.isPending} onClick={() => refresh.mutate(request.id)}>
+          <Button {...refreshAction.button(() => refresh.mutate(request.id), { disabled: refresh.isPending })}>
             <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
             <span>{t("docbot.report.refresh")}</span>
           </Button>
           {canMarkReleased(request) && (
-            <Button disabled={released.isPending} onClick={() => released.mutate(request.id)}>
+            <Button {...markReleasedAction.button(() => released.mutate(request.id), { disabled: released.isPending })}>
               <RocketIcon aria-hidden className="size-4" /> <span>{t("docbot.markReleased")}</span>
             </Button>
           )}

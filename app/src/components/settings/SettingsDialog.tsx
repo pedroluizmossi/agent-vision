@@ -35,7 +35,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
-import { useCommand } from "@/lib/commands";
+import { useDialogAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import {
   SECTION_GROUPS,
@@ -49,6 +49,11 @@ import {
   type SettingsSection,
 } from "@/lib/settings-registry";
 import { isOneOf, type UserSettings } from "@/lib/user-settings";
+import { defineControl } from "@/lib/control-actions";
+
+const resetSectionAction = defineControl("settingsDialog.resetSection", "settings.resetSection");
+const openSectionAction = defineControl("settingsDialog.openSection", "settings.openSection");
+
 
 const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
   general: SlidersHorizontalIcon,
@@ -84,7 +89,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   const [focus, setFocus] = useState<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
 
-  useCommand("settings", (payload) => {
+  useDialogAction("app.settings", (payload) => {
     const request = payload as { tab?: unknown; field?: unknown } | undefined;
     const def = typeof request?.field === "string" ? findSetting(request.field) : undefined;
     setQuery("");
@@ -245,8 +250,7 @@ function SectionReset({ section, settings, update }: { section: SettingsSection;
   const modified = defs.filter((def) => isModified(def, settings));
   return (
     <Button
-      disabled={modified.length === 0}
-      onClick={() => update(resetPatch(modified))}
+      {...resetSectionAction.button(() => update(resetPatch(modified)), { disabled: modified.length === 0 })}
       className="text-muted-fg h-auto gap-1.5 border-transparent bg-transparent px-2 py-1 text-xs shadow-none"
     >
       <RotateCcwIcon aria-hidden className="size-3.5" />
@@ -334,7 +338,7 @@ function SearchResults({ query, settings, update, onOpen }: {
                     {def.description && ` · ${t(def.description)}`}
                   </span>
                 </div>
-                <Button onClick={() => onOpen(section)} className="shrink-0">
+                <Button {...openSectionAction.button(() => onOpen(section))} className="shrink-0">
                   {t("settings.openSection", { section: t(`settings.tab.${section}`) })}
                 </Button>
               </div>

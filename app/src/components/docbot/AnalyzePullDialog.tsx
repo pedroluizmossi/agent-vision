@@ -7,7 +7,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, 
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { runCommand, useCommand } from "@/lib/commands";
+import { runAction, useDialogAction } from "@/lib/actions";
 import { useAnalyzeDocPull, useBots } from "@/lib/daemon";
 import { reviewsDocs } from "@/lib/bots";
 import { parsePullUrl, pullLabel } from "@/lib/docbot";
@@ -26,7 +26,7 @@ export function AnalyzePullDialog() {
   const bots = useBots(open);
   const analyze = useAnalyzeDocPull();
 
-  useCommand("docbot-analyze", (payload) => {
+  useDialogAction("docbot.analyze", (payload) => {
     const request = payload as { botId?: unknown } | undefined;
     setBotId(typeof request?.botId === "string" ? request.botId : null);
     setUrl("");
@@ -63,7 +63,7 @@ export function AnalyzePullDialog() {
         {bots.isSuccess && list.length === 0 ? (
           <div className="flex flex-col items-start gap-2">
             <p className="text-muted-fg text-sm">{t("docbot.analyze.noBots")}</p>
-            <DialogClose onClick={() => runCommand("bot-wizard", { template: "docs_review" })}>
+            <DialogClose onClick={() => runAction("bots.new", { template: "docs_review" })}>
               <PlusIcon aria-hidden className="size-4" /> <span>{t("docbot.analyze.createBot")}</span>
             </DialogClose>
           </div>

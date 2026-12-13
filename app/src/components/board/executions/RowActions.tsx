@@ -1,3 +1,4 @@
+import { targetAction } from "@/lib/context-menus/registry";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -19,13 +20,15 @@ export function RowActions({ task, onAction }: { task: Task; onAction: (action: 
   const open = () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: taskSearch });
   const main = !settled ? "cancel" : reviewing ? "merge" : task.status === "completed" ? "open" : "retry";
   const label = { cancel: t("task.cancel"), merge: t("review.merge"), open: t("board.open"), retry: t("executions.retry") }[main];
-  const confirm = main === "cancel" ? t("task.cancelConfirm") : main === "merge" ? t("review.mergeTitle") : undefined;
+  const action = targetAction({
+    kind: "task", task, open, retry: () => onAction("retry", task),
+    merge: () => onAction("merge", task), cancel: () => onAction("cancel", task),
+  }, main);
   return (
     <>
       <Button
         aria-label={t("executions.actionOn", { action: label, title })}
-        data-agent-confirm={confirm}
-        onClick={() => (main === "open" ? open() : onAction(main, task))}
+        {...action.button}
         className="h-6 min-h-0 px-2 text-xs"
       >
         {label}

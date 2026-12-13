@@ -17,6 +17,15 @@ import { dateTime } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { invalidatePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { itemNumber, sourceName } from "@/lib/work-item-sources";
+import { defineControl } from "@/lib/control-actions";
+
+const importRemoveAction = defineControl("plannedWorkExternal.importRemove", "plannedWork.external.importRemove");
+const importAddAction = defineControl("plannedWorkExternal.importAdd", "plannedWork.external.importAdd");
+const openAction = defineControl("plannedWorkExternal.open", "contextMenu.actions");
+const readRemoteAction = defineControl("plannedWorkExternal.readRemote", "plannedWork.external.readRemote");
+const publishConfirmAction = defineControl("plannedWorkExternal.publishConfirm", "plannedWork.external.publishConfirm");
+const unlinkAction = defineControl("plannedWorkExternal.unlink", "plannedWork.external.unlink");
+
 
 const STATUSES: PlannedWorkStatus[] = ["open", "in_progress", "waiting", "in_review", "accepted"];
 const MODES = ["manual", "automatic"] as const;
@@ -105,14 +114,14 @@ function ImportMapping({ rows, onChange }: { rows: ImportRow[]; onChange: (rows:
               onChange={(kind) => set(row.key, { kind })} />
           </div>
           <Button data-variant="ghost" aria-label={t("plannedWork.external.importRemove", { type: row.type || i + 1 })}
-            onClick={() => onChange(rows.filter(({ key }) => key !== row.key))}>
+            {...importRemoveAction.button(() => onChange(rows.filter(({ key }) => key !== row.key)))}>
             <XIcon aria-hidden className="size-4" />
           </Button>
         </div>
       ))}
-      <Button className="self-start" onClick={() => onChange([
+      <Button className="self-start" {...importAddAction.button(() => onChange([
         ...rows, { key: Math.max(-1, ...rows.map(({ key }) => key)) + 1, type: "", kind: "task" },
-      ])}>
+      ]))}>
         <PlusIcon aria-hidden /> {t("plannedWork.external.importAdd")}
       </Button>
     </fieldset>
@@ -273,9 +282,9 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
       {linked ? (
         <>
           {url ? (
-            <Button className="self-start" onClick={() => {
+            <Button className="self-start" {...openAction.button(() => {
               void openExternal(url.href).catch((error: Error) => toast.error(t("workItems.openError"), { description: error.message }));
-            }}><ExternalLinkIcon aria-hidden /> {target}</Button>
+            })}><ExternalLinkIcon aria-hidden /> {target}</Button>
           ) : <p className="text-sm">{target}</p>}
           <div className="text-muted-fg flex flex-col gap-1 text-xs">
             <p>{t("plannedWork.external.modeSummary", { mode: t(`plannedWork.external.mode.${policy?.mode ?? "manual"}`) })}</p>
@@ -285,7 +294,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
           {linked.error && <p role="status" className="text-failed text-sm">{t("plannedWork.external.syncError", { error: linked.error })}</p>}
           {policies.isError && <p role="alert" className="text-failed text-sm">{policies.error.message}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={action.isPending} onClick={() => action.mutate("inbound")}>
+            <Button {...readRemoteAction.button(() => action.mutate("inbound"), { disabled: action.isPending })}>
               {t("plannedWork.external.readRemote")}
             </Button>
             <AlertDialog>
@@ -296,15 +305,15 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
                 <AlertDialogDescription>{outboundDescription}</AlertDialogDescription>
                 <div className="flex justify-end gap-2">
                   <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-                  <AlertDialogClose data-variant="solid" value="confirm" data-agent-confirm={outboundDescription}
-                    onClick={() => { if (outboundState) action.mutate("outbound"); }}>
+                  <AlertDialogClose data-variant="solid" value="confirm"
+                    {...publishConfirmAction.button(() => { if (outboundState) action.mutate("outbound"); }, { confirm: outboundDescription })}>
                     {t("plannedWork.external.publishConfirm")}
                   </AlertDialogClose>
                 </div>
               </AlertDialogContent>
             </AlertDialog>
-            <Button disabled={action.isPending} data-agent-confirm={t("plannedWork.external.unlinkConfirm", { target })}
-              onClick={() => action.mutate("unlink")}>
+            <Button
+              {...unlinkAction.button(() => action.mutate("unlink"), { disabled: action.isPending, confirm: t("plannedWork.external.unlinkConfirm", { target }) })}>
               {t("plannedWork.external.unlink")}
             </Button>
           </div>

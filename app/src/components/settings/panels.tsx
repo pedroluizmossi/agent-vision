@@ -23,6 +23,10 @@ import { WandSparklesIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useIntegrationSettings, useSaveIntegrationSettings } from "@/lib/daemon";
+import { defineControl } from "@/lib/control-actions";
+
+const saveAction = defineControl("panels.save", "integrations.save");
+
 
 // As integrações ficam no daemon e podem ser recusadas por ele: rascunho com Salvar próprio, ao contrário
 // das preferências do app, que valem na hora.
@@ -78,7 +82,7 @@ function IntegrationsPanel() {
             {status.text}
           </p>
         )}
-        <Button disabled={!dirty || save.isPending} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button {...saveAction.button(() => void submit(), { disabled: !dirty || save.isPending })} className="bg-primary text-primary-fg border-primary">
           {t("integrations.save")}
         </Button>
       </div>

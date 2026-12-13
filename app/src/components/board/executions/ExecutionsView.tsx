@@ -20,6 +20,10 @@ import { ProjectLane } from "./ProjectLane";
 import { StateGroups } from "./StateGroups";
 import { useBoardKeys } from "./use-board-keys";
 import { useSelection } from "./use-selection";
+import { defineControl } from "@/lib/control-actions";
+
+const selectAction = defineControl("executionsView.select", "contextMenu.actions");
+
 
 const ALL = "all";
 
@@ -113,7 +117,7 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
             onChange={(next) => update({ groupBy: next })}
           />
         </div>
-        <Button onClick={selection.active ? selection.stop : selection.start} className="ms-auto">
+        <Button {...selectAction.button(selection.active ? selection.stop : selection.start)} className="ms-auto">
           {selection.active ? <CheckIcon aria-hidden /> : <ListChecksIcon aria-hidden />}
           {t(selection.active ? "board.selectDone" : "board.select")}
         </Button>

@@ -7,6 +7,10 @@ import { dateTime, timeOfDay } from "@/lib/format";
 import { liveLines, toolAction, toolDetail } from "@/lib/live";
 import { taskTitle } from "@/lib/task-actions";
 import { plainText } from "@/lib/work-item-list";
+import { defineControl } from "@/lib/control-actions";
+
+const focusAction = defineControl("liveTimeline.focus", "contextMenu.actions");
+
 
 export function LiveTimeline({ tasks, sessions, focus }: {
   tasks: Task[];
@@ -48,7 +52,7 @@ export function LiveTimeline({ tasks, sessions, focus }: {
       <ol className="divide-line divide-y">
         {entries.map(({ key, at, label, title, index }) => (
           <li key={`${key}:${at}:${index}`}>
-            <button type="button" onClick={() => focus(key)} className="hover:bg-muted flex w-full gap-3 rounded-md p-2 text-start text-xs">
+            <button type="button" {...focusAction.button(() => focus(key))} className="hover:bg-muted flex w-full gap-3 rounded-md p-2 text-start text-xs">
               <time className="text-muted-fg tabular-nums" dateTime={at} title={dateTime(at)}>{timeOfDay(at)}</time>
               <span className="min-w-0">
                 <span className="block truncate font-medium">{label}</span>

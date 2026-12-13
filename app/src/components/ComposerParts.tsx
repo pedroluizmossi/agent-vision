@@ -31,6 +31,13 @@ import { BrandDot } from "./StatusBadge";
 import type { ContextDraft } from "./ContextChips";
 import { ContextPicker } from "./ContextPicker";
 import { AgentFace } from "./TaskFace";
+import { defineControl } from "@/lib/control-actions";
+
+const removeAttachmentAction = defineControl("composerParts.removeAttachment", "task.composer.removeAttachment");
+const attachAction = defineControl("composerParts.attach", "task.composer.attach");
+const defaultModelNamedAction = defineControl("composerParts.defaultModelNamed", "delegate.defaultModelNamed");
+const chooseModelAction = defineControl("composerParts.chooseModel", "contextMenu.actions");
+
 
 /**
  * Peças do campo de mensagem, usadas na conversa (`Composer`) e nas primeiras mensagens (novo chat e
@@ -141,7 +148,7 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
       {!item.saved && <span className="sr-only">{t("task.composer.uploading")}</span>}
       <button
         type="button"
-        onClick={onRemove}
+        {...removeAttachmentAction.button(onRemove)}
         aria-label={t("task.composer.removeAttachment", { name })}
         className="bg-bg/80 text-fg absolute top-0.5 right-0.5 rounded-pill p-0.5"
       >
@@ -175,9 +182,8 @@ export function AttachButton({ draft, className, children }: {
       <Button
         aria-label={t("task.composer.attach")}
         title={t("task.composer.attach")}
-        disabled={draft.disabled}
         className={children ? className : cx(TOOL_BUTTON, className)}
-        onClick={() => input.current?.click()}
+        {...attachAction.button(() => input.current?.click(), { disabled: draft.disabled })}
       >
         <PaperclipIcon aria-hidden className={children ? "size-3.5" : "size-4"} />
         {children && <span>{children}</span>}
@@ -497,14 +503,14 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
       </MenuSubTrigger>
       <MenuSubContent className="min-w-52">
         {!loading && (
-          <MenuItem value={`${agent}:`} onSelect={() => onChoose("", known)}>
+          <MenuItem value={`${agent}:`} {...defaultModelNamedAction.item(() => onChoose("", known))}>
             {standard ? t("delegate.defaultModelNamed", { name: standard.name }) : t("delegate.defaultModel")}
           </MenuItem>
         )}
         <ModelGroups
           models={known}
           list={(items) => items.map((m) => (
-            <MenuItem key={m.id} value={`${agent}:${m.id}`} onSelect={() => onChoose(m.id, known)}>
+            <MenuItem key={m.id} value={`${agent}:${m.id}`} {...chooseModelAction.item(() => onChoose(m.id, known))}>
               <ModelName model={m} siblings={items} />
             </MenuItem>
           ))}

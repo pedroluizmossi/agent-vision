@@ -60,6 +60,11 @@ import { useUserSettings } from "@/lib/settings-context";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { UsageTable } from "./UsageTable";
 import i18n from "@/lib/i18n";
+import { defineControl } from "@/lib/control-actions";
+
+const scanSessionsAction = defineControl("usageView.scanSessions", "usage.scanSessions");
+const menuAction = defineControl("usageView.menu", "usage.csv.menu");
+
 
 type UsagePrefs = {
   period: UsagePeriod;
@@ -151,7 +156,7 @@ export function UsageView() {
             options={USAGE_SOURCES.map((s) => [s, t(`usage.source.${s}`)])}
             onChange={(v) => set({ source: v as UsageSource })} />
           {(prefs.source === "sessions" || prefs.source === "all") && (
-            <Button onClick={() => scan.start.mutate(undefined)} disabled={scan.running}>
+            <Button {...scanSessionsAction.button(() => scan.start.mutate(undefined), { disabled: scan.running })}>
               <RefreshCwIcon aria-hidden className={cx(scan.running && "animate-spin")} /> {t("usage.scanSessions")}
             </Button>
           )}
@@ -330,7 +335,7 @@ function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorC
     URL.revokeObjectURL(url);
   };
   return (
-    <Menu onAction={(value) => download(value as CsvKind)}>
+    <Menu {...menuAction.menu((value) => download(value as CsvKind))}>
       <MenuTrigger>
         <DownloadIcon aria-hidden /> {t("usage.csv.menu")}
       </MenuTrigger>

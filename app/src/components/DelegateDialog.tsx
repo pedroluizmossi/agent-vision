@@ -1,6 +1,6 @@
 import { ToolsSection } from "@/components/delegate/ToolsSection";
 import { memo, useRef, useState } from "react";
-import { runCommand, useCommand } from "@/lib/commands";
+import { runAction, useDialogAction } from "@/lib/actions";
 import { useTranslation } from "react-i18next";
 import { BotMessageSquareIcon, ChevronDownIcon, ListPlusIcon, PlusIcon, SendIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -43,6 +43,12 @@ import { RoleField } from "./delegate/RoleField";
 import { RunSection } from "./delegate/RunSection";
 import { SaveTemplatePopover } from "./delegate/SaveTemplatePopover";
 import { TemplateMenu } from "./delegate/TemplateMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const createAction = defineControl("delegateDialog.create", "plannedWork.create");
+const titleAction = defineControl("delegateDialog.title", "delegate.title");
+const orAskBotHintAction = defineControl("delegateDialog.orAskBotHint", "botFollow.orAskBotHint");
+
 
 const MemoWorkItemPicker = memo(WorkItemPicker);
 const MemoEstimateHint = memo(EstimateHint);
@@ -66,7 +72,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   // o rascunho do Delegar some, como num envio daqui.
   const askBot = () => {
     form.setOpen(false);
-    runCommand("bot-run", {
+    runAction("bots.run", {
       prompt: prompt.trim() || undefined,
       projectId: project?.id,
       droppedAttachments: form.attachments.pending.length,
@@ -74,7 +80,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     });
   };
 
-  useCommand("delegate", (payload) => {
+  useDialogAction("tasks.delegate", (payload) => {
     if (disabled || projects.length === 0) return;
     setDelegatingFromMenu(false);
     form.onOpenChange(true);
@@ -96,16 +102,16 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           <PlusIcon aria-hidden /> {t("work.new")} <ChevronDownIcon aria-hidden />
         </MenuTrigger>
         <MenuContent>
-          <MenuItem onSelect={() => setCreating(true)}>
+          <MenuItem {...createAction.item(() => setCreating(true))}>
             <ListPlusIcon aria-hidden /> {t("plannedWork.create")}
           </MenuItem>
-          <MenuItem onSelect={() => {
+          <MenuItem {...titleAction.item(() => {
             setDelegatingFromMenu(true);
             form.onOpenChange(true);
-          }}>
+          })}>
             <SendIcon aria-hidden /> {t("delegate.title")}
           </MenuItem>
-          <MenuItem onSelect={() => runCommand("bot-run", projectId ? { projectId } : undefined)}>
+          <MenuItem onSelect={() => runAction("bots.run", projectId ? { projectId } : undefined)}>
             <BotMessageSquareIcon aria-hidden /> {t("botFollow.askBot")}
           </MenuItem>
         </MenuContent>
@@ -225,7 +231,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {hasBots && !form.planned && (
-                <Button type="button" onClick={askBot} title={t("botFollow.orAskBotHint")}
+                <Button type="button" {...orAskBotHintAction.button(askBot)} title={t("botFollow.orAskBotHint")}
                   className="text-muted-fg hover:text-fg border-transparent bg-transparent px-2 shadow-none">
                   <BotMessageSquareIcon aria-hidden /> {t("botFollow.orAskBot")}
                 </Button>

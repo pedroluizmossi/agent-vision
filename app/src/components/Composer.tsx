@@ -49,6 +49,13 @@ import {
   useHistoryKeys,
 } from "./ComposerParts";
 import { AgentFace } from "./TaskFace";
+import { defineControl } from "@/lib/control-actions";
+
+const newRequestAction = defineControl("composer.newRequest", "bots.mention.newRequest");
+const retryAction = defineControl("composer.retry", "task.composer.retry");
+const stopAction = defineControl("composer.stop", "task.composer.stop");
+const queueAction = defineControl("composer.queue", "contextMenu.actions");
+
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
@@ -259,7 +266,7 @@ export function Composer({
           <div className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span>{t(continues ? "bots.mention.continues" : "bots.mention.asks", { bot: mentioned.bot.name })}</span>
             {continues && (
-              <Button className="h-auto border-transparent bg-transparent px-1 py-0 text-xs underline shadow-none" onClick={() => setContinuing(null)}>
+              <Button className="h-auto border-transparent bg-transparent px-1 py-0 text-xs underline shadow-none" {...newRequestAction.button(() => setContinuing(null))}>
                 {t("bots.mention.newRequest")}
               </Button>
             )}
@@ -276,8 +283,7 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              disabled={sending}
-              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {})}
+              {...retryAction.button(() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {}), { disabled: sending })}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
             </Button>
@@ -304,8 +310,7 @@ export function Composer({
                 <Button
                   aria-label={t("task.composer.stop")}
                   title={t("task.composer.stopHint")}
-                  disabled={stopper.busy}
-                  onClick={() => void stopper.stop()}
+                  {...stopAction.button(() => void stopper.stop(), { disabled: stopper.busy })}
                   className="text-failed size-8 shrink-0 p-0"
                 >
                   <SquareIcon aria-hidden className="size-3.5 fill-current" />
@@ -550,8 +555,7 @@ function QueueButton({ label, disabled, onClick, children }: { label: string; di
       className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
       aria-label={label}
       title={label}
-      disabled={disabled}
-      onClick={onClick}
+      {...queueAction.button(onClick, { disabled: disabled })}
     >
       {children}
     </Button>

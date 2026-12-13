@@ -12,14 +12,18 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { OctagonXIcon } from "lucide-react";
 import { api } from "@/api";
-import { useCommand } from "@/lib/commands";
+import { useDialogAction } from "@/lib/actions";
+import { defineControl } from "@/lib/control-actions";
+
+const confirmAction = defineControl("stopAllButton.confirm", "stopAll.confirm");
+
 
 /** Para todas as tarefas ativas (de um projeto ou de todos), depois de confirmar. */
 export function StopAllButton({ project, active, dismiss }: { dismiss?: () => void; project?: { id: string; name: string }; active: number }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(!!dismiss);
   // Na paleta, "Parar todas as tarefas" abre a confirmação global.
-  useCommand("stop-all", () => !project && setOpen(true));
+  useDialogAction(project ? null : "tasks.stopAll", () => setOpen(true));
   const stop = async () => {
     try {
       const { cancelled } = await api.cancelAll(project?.id);
@@ -45,7 +49,7 @@ export function StopAllButton({ project, active, dismiss }: { dismiss?: () => vo
         </div>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed" onClick={() => void stop()}>
+          <AlertDialogClose value="confirm" className="text-failed" {...confirmAction.button(() => void stop())}>
             {t("stopAll.confirm")}
           </AlertDialogClose>
         </div>

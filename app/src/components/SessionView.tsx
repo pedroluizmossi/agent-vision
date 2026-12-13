@@ -26,6 +26,12 @@ import { useProjects } from "@/lib/daemon";
 import { useSessionDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
 import { useLocalSession, useSessionConversation } from "@/lib/sessions";
+import { defineControl } from "@/lib/control-actions";
+
+const retryAction = defineControl("sessionView.retry", "session.retry");
+const titleAction = defineControl("sessionView.title", "taskFiles.title");
+const detailsAction = defineControl("sessionView.details", "contextMenu.actions");
+
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
 export function projectOfDir(projects: Project[] | undefined, cwd: string | null) {
@@ -79,7 +85,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.isError && (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-failed text-sm">{t("session.conversationError")}</p>
-            <Button onClick={() => list.refetch().then(() => conversation.refetch())} disabled={list.isFetching || conversation.isFetching}>
+            <Button {...retryAction.button(() => list.refetch().then(() => conversation.refetch()), { disabled: list.isFetching || conversation.isFetching })}>
               {t("session.retry")}
             </Button>
           </div>
@@ -136,7 +142,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
               aria-controls="task-files"
               aria-label={t("taskFiles.title")}
               title={t("taskFiles.title")}
-              onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
+              {...titleAction.button(() => update((state) => ({ ...state, filesOpen: !state.filesOpen })))}
               className={iconButton}
             >
               <FolderOpenIcon aria-hidden />
@@ -147,7 +153,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             aria-expanded={detailsOpen}
             aria-label={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
             title={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
-            onClick={() => setDetailsOpen(!detailsOpen)}
+            {...detailsAction.button(() => setDetailsOpen(!detailsOpen))}
             className={iconButton}
           >
             <PanelRightIcon aria-hidden />

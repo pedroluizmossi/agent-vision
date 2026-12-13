@@ -15,6 +15,11 @@ import type { IntegrationProvider, WorkItem, WorkItemState } from "@/api";
 import { cx } from "@/lib/cx";
 import { useSetWorkItemState, useWorkItemStates } from "@/lib/daemon";
 import { closesItem } from "@/lib/work-item-sources";
+import { defineControl } from "@/lib/control-actions";
+
+const currentAction = defineControl("workItemState.current", "workItems.state.current");
+const confirmAction = defineControl("workItemState.confirm", "workItems.state.confirm");
+
 
 /**
  * Muda o estado do item na origem: os estados vêm do daemon quando o menu abre (o atual marcado e
@@ -53,7 +58,7 @@ export function useStateMenu({ projectId, provider, item, open }: {
     <p className="text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.none")}</p>
   ) : (
     list.map((state) => (
-      <MenuItem key={state.id} disabled={state.current} onSelect={() => choose(state)}>
+      <MenuItem key={state.id} {...currentAction.item(() => choose(state), { disabled: state.current })}>
         <CheckIcon aria-hidden className={cx("size-3.5", !state.current && "invisible")} />
         {state.label}
         {state.current && <span className="sr-only"> ({t("workItems.state.current")})</span>}
@@ -74,7 +79,7 @@ export function useStateMenu({ projectId, provider, item, open }: {
         </div>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" onClick={() => confirming && apply(confirming)}>
+          <AlertDialogClose value="confirm" {...confirmAction.button(() => confirming && apply(confirming))}>
             {t("workItems.state.confirm", { state: confirming?.label ?? "" })}
           </AlertDialogClose>
         </div>

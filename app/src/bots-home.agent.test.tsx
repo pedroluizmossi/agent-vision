@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useActionHandler } from "@/lib/actions";
+import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -112,12 +113,14 @@ function renderApp(path = "/") {
   return router;
 }
 
-/** Os comandos que os atalhos disparam (os diálogos escutam o mesmo evento). */
 function commands() {
-  const seen: { command: string; payload?: unknown }[] = [];
-  const listener = (event: Event) => seen.push((event as CustomEvent<{ command: string; payload?: unknown }>).detail);
-  window.addEventListener("av:command", listener);
-  return { seen, stop: () => window.removeEventListener("av:command", listener) };
+  const seen: string[] = [];
+  const hook = renderHook(() => {
+    useActionHandler("bots.run", () => { seen.push("bots.run"); });
+    useActionHandler("schedules.new", () => { seen.push("schedules.new"); });
+    useActionHandler("bots.new", () => { seen.push("bots.new"); });
+  });
+  return { seen, stop: hook.unmount };
 }
 
 afterEach(() => {
@@ -169,7 +172,7 @@ test("os atalhos pedem a um bot e abrem um novo agendamento", async () => {
   fireEvent.click(await block.findByRole("button", { name: "Pedir a um bot…" }));
   fireEvent.click(block.getByRole("button", { name: "Novo agendamento" }));
   stop();
-  expect(seen.map((s) => s.command)).toEqual(["bot-run", "schedule-edit"]);
+  expect(seen).toEqual(["bots.run", "schedules.new"]);
 });
 
 test("sem bots nem agendamentos, o bloco explica em uma frase e leva a Novo bot", async () => {
@@ -183,7 +186,7 @@ test("sem bots nem agendamentos, o bloco explica em uma frase e leva a Novo bot"
   const { seen, stop } = commands();
   fireEvent.click(block.getByRole("button", { name: "Novo bot" }));
   stop();
-  expect(seen.map((s) => s.command)).toEqual(["bot-wizard"]);
+  expect(seen).toEqual(["bots.new"]);
 });
 
 test("enquanto o resumo dos bots carrega, o bloco espera: nem 'nenhum bot' nem 'Bot removido'", async () => {

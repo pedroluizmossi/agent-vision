@@ -6,6 +6,10 @@ import { Button } from "@ui-sdk/react/button";
 import type { Bot } from "@/api";
 import { useDeleteBot, useSaveBot, usePresets, useProjects } from "@/lib/daemon";
 import { botInputOf } from "@/lib/bots";
+import { defineControl } from "@/lib/control-actions";
+
+const confirmAction = defineControl("botActions.confirm", "bots.delete.confirm");
+
 
 export function useBotPause(bot: Bot) {
   const save = useSaveBot();
@@ -30,8 +34,8 @@ export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) 
         {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("bots.delete.title", { name: bot.name })}
-            onClick={() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/bots" }), () => undefined)}>
+          <Button className="text-failed"
+            {...confirmAction.button(() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/bots" }), () => undefined), { disabled: remove.isPending, confirm: t("bots.delete.title", { name: bot.name }) })}>
             {t("bots.delete.confirm")}
           </Button>
         </div>

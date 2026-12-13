@@ -13,6 +13,11 @@ import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { timeOfDay } from "@/lib/format";
 import { answerOf, type Question } from "@/lib/questions";
 import type { PermissionEntry } from "@/lib/transcript";
+import { defineControl } from "@/lib/control-actions";
+
+const sendAction = defineControl("questionCard.send", "question.send");
+const skipEscAction = defineControl("questionCard.skipEsc", "question.skipEsc");
+
 
 /** Até onde a resposta escrita vai; o daemon recusa mais que isso. */
 const ANSWER_MAX = 2000;
@@ -131,10 +136,10 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
       })}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" disabled={closed || !complete} onClick={() => send({ decision: "allow", answers })}>
+        <Button data-variant="solid" {...sendAction.button(() => send({ decision: "allow", answers }), { disabled: closed || !complete })}>
           {t("question.send")}
         </Button>
-        <Button data-variant="ghost" className="text-muted-fg" disabled={closed} onClick={() => send({ decision: "deny" })}
+        <Button data-variant="ghost" className="text-muted-fg" {...skipEscAction.button(() => send({ decision: "deny" }), { disabled: closed })}
           title={docked ? t("question.skipEsc") : undefined}>
           {t("question.skip")}
         </Button>

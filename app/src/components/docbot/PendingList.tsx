@@ -5,6 +5,11 @@ import type { BotPending } from "@/api";
 import { GapStateBadge, RequestStateBadge } from "@/components/docbot/DocbotBadges";
 import { useBotPending, useMarkBotRequestReleased, useProjects } from "@/lib/daemon";
 import { canMarkReleased, citationLabel, projectName, pullLabel } from "@/lib/docbot";
+import { defineControl } from "@/lib/control-actions";
+
+const markReleasedAction = defineControl("pendingList.markReleased", "docbot.markReleased");
+const openAction = defineControl("pendingList.open", "docbot.pending.open");
+
 
 /**
  * Pendências do bot, agrupadas por pedido na ordem do daemon (em produção sem docs, depois mesclado, depois
@@ -37,11 +42,11 @@ function PendingGroup({ group, onOpen }: { group: BotPending; onOpen: (requestId
         <span className="text-muted-fg text-xs">{t("docbot.pending.count", { count: gaps.length })}</span>
         <span className="ml-auto flex flex-wrap items-center gap-1">
           {canMarkReleased(request) && (
-            <Button disabled={released.isPending} onClick={() => released.mutate(request.id)}>
+            <Button {...markReleasedAction.button(() => released.mutate(request.id), { disabled: released.isPending })}>
               <RocketIcon aria-hidden className="size-4" /> <span>{t("docbot.markReleased")}</span>
             </Button>
           )}
-          <Button onClick={() => onOpen(request.id)}>
+          <Button {...openAction.button(() => onOpen(request.id))}>
             <FileTextIcon aria-hidden className="size-4" /> <span>{t("docbot.pending.open")}</span>
           </Button>
         </span>

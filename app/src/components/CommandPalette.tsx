@@ -39,11 +39,10 @@ import { cx } from "@/lib/cx";
 import { WORK_KIND_ICON, WORK_STATUS_TEXT } from "@/components/WorkTrail";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
 import { StopAllButton } from "@/components/StopAllButton";
-import { runCommand, useCommand } from "@/lib/commands";
 import { Button } from "@ui-sdk/react/button";
 import {
   isActionEnabled,
-  runAction,
+  runAction, useDialogAction,
   useActionCatalog,
   useShortcutConfig,
   type ActionDef,
@@ -53,6 +52,10 @@ import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings-registry";
 import { TaskMark } from "./TaskFace";
+import { defineControl } from "@/lib/control-actions";
+
+const customizeAction = defineControl("commandPalette.customize", "shortcuts.customize");
+
 
 const RECENT_TASKS = 30;
 
@@ -95,8 +98,8 @@ export function CommandPalette() {
   const idQuery = taskIdQuery(query);
   const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
 
-  useCommand("shortcuts", () => setHelpOpen(true));
-  useCommand("palette", () => {
+  useDialogAction("help.shortcuts", () => setHelpOpen(true));
+  useDialogAction("palette.open", () => {
     if (!open) setQuery("");
     setOpen(!open);
   });
@@ -121,7 +124,7 @@ export function CommandPalette() {
     else if (kind === "template") {
       const template = templates.find((tpl) => tpl.id === id);
       if (template) void launch(template);
-    } else if (kind === "setting") setTimeout(() => runCommand("settings", { field: id }), 0);
+    } else if (kind === "setting") setTimeout(() => runAction("app.settings", { field: id }), 0);
     else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
       void findTaskById(id, tasks).then((task) => {
@@ -317,10 +320,10 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
           </section>
         )}
         <div className="flex justify-end gap-2">
-          <Button onClick={() => {
+          <Button {...customizeAction.button(() => {
             onOpenChange(false);
-            setTimeout(() => runCommand("settings", { tab: "shortcuts" }), 0);
-          }}>{t("shortcuts.customize")}</Button>
+            setTimeout(() => runAction("app.settings", { tab: "shortcuts" }), 0);
+          })}>{t("shortcuts.customize")}</Button>
           <DialogClose>{t("shortcuts.close")}</DialogClose>
         </div>
       </DialogContent>

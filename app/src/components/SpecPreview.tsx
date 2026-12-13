@@ -5,6 +5,10 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { CopyIcon } from "lucide-react";
 import { api, type TaskPreview, type TaskSpecInput } from "@/api";
+import { defineControl } from "@/lib/control-actions";
+
+const copyAction = defineControl("specPreview.copy", "preview.copy");
+
 
 const commandLine = (preview: TaskPreview) =>
   [preview.program, ...preview.args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a))].join(" ");
@@ -49,7 +53,7 @@ export function SpecPreview({ spec, disabled }: { spec: () => TaskSpecInput; dis
                 <p className="text-muted-fg">{t("preview.command", { cwd: preview.cwd })}</p>
                 <Button
                   className="h-6 px-2 text-xs"
-                  onClick={() => void navigator.clipboard.writeText(commandLine(preview)).then(() => toast.success(t("preview.copied")))}
+                  {...copyAction.button(() => void navigator.clipboard.writeText(commandLine(preview)).then(() => toast.success(t("preview.copied"))))}
                 >
                   <CopyIcon aria-hidden className="size-3" /> {t("preview.copy")}
                 </Button>

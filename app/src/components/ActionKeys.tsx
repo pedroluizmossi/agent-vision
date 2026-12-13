@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { getAction, useActionCatalog, useShortcutConfig } from "@/lib/actions";
-import { isApple } from "@/lib/commands";
+import { isApple } from "@/lib/keymap";
 import { cx } from "@/lib/cx";
 import { formatBinding, keysOf } from "@/lib/keymap";
 

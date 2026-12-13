@@ -12,6 +12,14 @@ import { GapStateBadge } from "@/components/docbot/DocbotBadges";
 import { useGapAction, type GapAction } from "@/lib/daemon";
 import { canIgnore, canPrepare, canPublish, citationLabel, shortSha } from "@/lib/docbot";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
+import { defineControl } from "@/lib/control-actions";
+
+const prepareAction = defineControl("gapCard.prepare", "docbot.gap.prepare");
+const publishAction = defineControl("gapCard.publish", "docbot.gap.publish");
+const ignoreAction = defineControl("gapCard.ignore", "docbot.gap.ignore");
+const ignoreConfirmAction = defineControl("gapCard.ignoreConfirm", "docbot.gap.ignoreConfirm");
+const feedbackAction = defineControl("gapCard.feedback", "contextMenu.actions");
+
 
 /**
  * Uma lacuna do parecer: onde está a promessa (citação conferida no destino), por que ficou errada, a
@@ -93,12 +101,12 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
 
       <div className="flex flex-wrap items-center gap-2">
         {canPrepare(gap.state, gap.link.edit) && (
-          <Button disabled={action.isPending} onClick={() => void run({ kind: "prepare", id: gap.id })} className="bg-primary text-primary-fg border-primary">
+          <Button {...prepareAction.button(() => void run({ kind: "prepare", id: gap.id }), { disabled: action.isPending })} className="bg-primary text-primary-fg border-primary">
             <FilePenLineIcon aria-hidden className="size-4" /> <span>{t("docbot.gap.prepare")}</span>
           </Button>
         )}
         {canPublish(gap.state) && (
-          <Button disabled={action.isPending} onClick={() => setConfirming(true)} className="bg-primary text-primary-fg border-primary">
+          <Button {...publishAction.button(() => setConfirming(true), { disabled: action.isPending })} className="bg-primary text-primary-fg border-primary">
             <GitPullRequestArrowIcon aria-hidden className="size-4" /> <span>{t("docbot.gap.publish")}</span>
           </Button>
         )}
@@ -114,7 +122,7 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
           </a>
         )}
         {canIgnore(gap.state) && (
-          <Button disabled={action.isPending} onClick={() => { setReason(""); setIgnoring(true); }}>
+          <Button {...ignoreAction.button(() => { setReason(""); setIgnoring(true); }, { disabled: action.isPending })}>
             <EyeOffIcon aria-hidden className="size-4" /> <span>{t("docbot.gap.ignore")}</span>
           </Button>
         )}
@@ -157,8 +165,7 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
           <div className="flex justify-end gap-2">
             <DialogClose>{t("docbot.cancel")}</DialogClose>
             <Button
-              disabled={!reason.trim() || action.isPending}
-              onClick={() => void run({ kind: "ignore", id: gap.id, reason: reason.trim() }).then((ok) => ok && setIgnoring(false))}
+              {...ignoreConfirmAction.button(() => void run({ kind: "ignore", id: gap.id, reason: reason.trim() }).then((ok) => ok && setIgnoring(false)), { disabled: !reason.trim() || action.isPending })}
               className="bg-primary text-primary-fg border-primary"
             >
               {t("docbot.gap.ignoreConfirm")}
@@ -239,8 +246,7 @@ function FeedbackButton({ label, pressed, disabled, onClick, icon }: {
   return (
     <Button
       aria-pressed={pressed}
-      disabled={disabled}
-      onClick={onClick}
+      {...feedbackAction.button(onClick, { disabled: disabled })}
       className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg h-auto gap-1 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
     >
       {icon} <span>{label}</span>

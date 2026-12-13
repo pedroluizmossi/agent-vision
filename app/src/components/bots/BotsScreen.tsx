@@ -13,7 +13,7 @@ import { RecentRuns } from "@/components/bots/BotRuns";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { BOT_TEMPLATES, type BotTemplateId } from "@/lib/bots";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
 import { useBotSummaries, usePresets, useSchedules } from "@/lib/daemon";
@@ -21,6 +21,13 @@ import { validateRootSearch } from "@/router-search";
 import { targetsBot } from "@/lib/schedules";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
+import { defineControl } from "@/lib/control-actions";
+
+const historyAction = defineControl("botsScreen.history", "bots.tab.history");
+const toggleAction = defineControl("botsScreen.toggle", "contextMenu.actions");
+const deleteAction = defineControl("botsScreen.delete", "docbot.settings.delete");
+const templateAction = defineControl("botsScreen.template", "contextMenu.actions");
+
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
   docs_review: FileTextIcon,
@@ -52,7 +59,7 @@ export function BotsScreen() {
       title={t("bots.screen.title")}
       subtitle={t("bots.screen.subtitle")}
       actions={list.length > 0 && (
-        <Button onClick={() => runCommand("bot-wizard")} className={PRIMARY}>
+        <Button onClick={() => runAction("bots.new")} className={PRIMARY}>
           <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
         </Button>
       )}
@@ -89,10 +96,10 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   const allOff = (bot.triggers ?? []).length > 0 || schedules.some((s) => targetsBot(s, bot.id));
   return (
     <ActionMenu target={{ kind: "bot", id: bot.id }} extra={<>
-      <MenuItem onSelect={() => void navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { tab: "history" } })}>{t("bots.tab.history")}</MenuItem>
-      <MenuItem onSelect={() => runCommand("bot-wizard", { botId: bot.id, step: "triggers" })}>{t("bots.overview.editTriggers")}</MenuItem>
-      <MenuItem disabled={save.isPending} onSelect={toggle}>{t(bot.paused ? "bots.action.resume" : "bots.action.pause")}</MenuItem>
-      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("docbot.settings.delete", { name: bot.name })}</MenuItem>
+      <MenuItem {...historyAction.item(() => void navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { tab: "history" } }))}>{t("bots.tab.history")}</MenuItem>
+      <MenuItem onSelect={() => runAction("bots.new", { botId: bot.id, step: "triggers" })}>{t("bots.overview.editTriggers")}</MenuItem>
+      <MenuItem {...toggleAction.item(toggle, { disabled: save.isPending })}>{t(bot.paused ? "bots.action.resume" : "bots.action.pause")}</MenuItem>
+      <MenuItem className="text-failed" {...deleteAction.item(() => setDeleting(true))}>{t("docbot.settings.delete", { name: bot.name })}</MenuItem>
     </>}>
       {deleting && <DeleteBot bot={bot} dismiss={() => setDeleting(false)} />}
       <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
@@ -171,7 +178,7 @@ export function BotState({ paused, running, pending }: { paused: boolean; runnin
 
 /** O estado vazio: os modelos para começar (o passo a passo fica na ajuda "Como funciona", aberta sem bots). */
 function EmptyBots() {
-  return <TemplatePicker onPick={(template) => runCommand("bot-wizard", { template })} />;
+  return <TemplatePicker onPick={(template) => runAction("bots.new", { template })} />;
 }
 
 /** Os modelos do assistente, como botões grandes; também é o primeiro passo do Novo bot. */
@@ -187,7 +194,7 @@ export function TemplatePicker({ selected, onPick }: { selected?: BotTemplateId;
             <li key={id} className="flex">
               <Button
                 aria-pressed={selected === undefined ? undefined : selected === id}
-                onClick={() => onPick(id)}
+                {...templateAction.button(() => onPick(id))}
                 className="aria-pressed:border-primary aria-pressed:bg-primary/5 flex h-auto w-full flex-col items-start gap-1 p-3 text-left whitespace-normal"
               >
                 <span className="flex items-center gap-2 text-sm font-semibold">

@@ -1,4 +1,3 @@
-import { MenuItem } from "@ui-sdk/react/menu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { memo, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -25,6 +24,10 @@ import { RowTime } from "./RowTime";
 import { SubtaskSummary } from "./SubtaskSummary";
 import { TreeProgress } from "./TreeProgress";
 import { useTreeSummary } from "./use-tree-summary";
+import { defineControl } from "@/lib/control-actions";
+
+const detailsAction = defineControl("executionRow.details", "executions.details");
+
 
 /** O que a linha pede à lista. Um objeto só e estável, para o `memo` da linha valer. */
 export interface RowOps {
@@ -70,8 +73,7 @@ export const ExecutionRow = memo(function ExecutionRow({
   const cell = "py-1.5 text-xs";
   return (
     <>
-      <TaskMenu task={task} onCancel={() => ops.act("cancel", task)} onRetry={() => ops.act("retry", task)} extra={task.status === "review" &&
-        <MenuItem onSelect={() => ops.act("merge", task)} data-agent-confirm={t("review.mergeTitle")}>{t("review.merge")}</MenuItem>}>
+      <TaskMenu task={task} onCancel={() => ops.act("cancel", task)} onRetry={() => ops.act("retry", task)} onMerge={() => ops.act("merge", task)}>
         <div
           role="row"
           data-task-row={task.id}
@@ -114,7 +116,7 @@ export const ExecutionRow = memo(function ExecutionRow({
                 aria-label={t("executions.details", { title })}
                 aria-expanded={open}
                 aria-controls={open ? detailsId : undefined}
-                onClick={() => setOpen(!open)}
+                {...detailsAction.button(() => setOpen(!open))}
                 className="text-muted-fg size-5 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none"
               >
                 <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />

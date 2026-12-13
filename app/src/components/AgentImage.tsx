@@ -12,6 +12,10 @@ import { externalHttpsUrl } from "@/lib/links";
 import { isWindowsPath, relativeTo } from "@/lib/paths";
 import { ChangeRoots } from "./ChangedFiles";
 import { ImageCard, LoadedImage } from "./WorkItemMarkdown";
+import { defineControl } from "@/lib/control-actions";
+
+const previewAction = defineControl("agentImage.preview", "contextMenu.actions");
+
 
 /** A tarefa da conversa: com ela, o daemon busca as imagens que o agent citou. */
 export const AgentImageTask = createContext<string | null>(null);
@@ -51,7 +55,7 @@ function AgentImage({ src, alt }: { src: string; alt: string }) {
   if (shown) return <TaskImage taskId={taskId} source={url.href} alt={alt} />;
   const label = t("transcript.remoteImage.show", { host: url.host });
   return (
-    <Button className="my-1 h-auto max-w-full px-2 py-1 text-xs" title={alt || url.href} onClick={() => setShown(true)}>
+    <Button className="my-1 h-auto max-w-full px-2 py-1 text-xs" title={alt || url.href} {...previewAction.button(() => setShown(true))}>
       <ImageIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">{label}</span>
     </Button>

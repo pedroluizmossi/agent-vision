@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode } from "react";
-import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -19,6 +18,10 @@ import type { Project } from "@/api";
 import { useAddProject } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 import { FolderBrowser } from "@/components/FolderBrowser";
+import { defineControl } from "@/lib/control-actions";
+
+const browseAction = defineControl("addProjectDialog.browse", "projects.browse");
+
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
@@ -26,9 +29,6 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const [browsing, setBrowsing] = useState(false);
   // Cada abertura começa um formulário limpo.
   const [session, setSession] = useState(0);
-  useCommand("add-project", () => {
-    if (!disabled) setOpen(true);
-  });
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
@@ -134,7 +134,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
             className="min-w-0 flex-1 font-mono text-xs"
           />
           {canPickDirectory() ? (
-            <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
+            <Button type="button" {...browseAction.button(() => void browse(), { disabled: addProject.isPending })}>
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
           ) : (
@@ -142,8 +142,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
               ref={browseButton}
               type="button"
               aria-expanded={browsing !== null}
-              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()}
-              disabled={addProject.isPending}
+              {...browseAction.button(() => browsing === null ? setBrowsing(path) : closeBrowser(), { disabled: addProject.isPending })}
             >
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>

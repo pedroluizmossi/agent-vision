@@ -37,6 +37,14 @@ import { SprintPanel } from "./SprintPanel";
 import { useBring, useInbox } from "./use-inbox";
 import { WorkCard } from "./WorkCard";
 import { CreatePlannedWorkDialog } from "@/components/PlannedWorkEditor";
+import { defineControl } from "@/lib/control-actions";
+
+const sectionAction = defineControl("workView.section", "contextMenu.actions");
+const chooseAction = defineControl("workView.choose", "contextMenu.actions");
+const createAction = defineControl("workView.create", "plannedWork.create");
+const laneAction = defineControl("workView.lane", "contextMenu.actions");
+const featureAction = defineControl("workView.feature", "contextMenu.actions");
+
 
 /** Preferências da visão, guardadas no navegador (`av.boardWork`). */
 interface WorkPrefs {
@@ -240,7 +248,7 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
           {([["attention", totals.attention, "attention"], ["in_progress", totals.in_progress, "progress"], [INBOX, inbox.entries.length, "inbox"]] as const)
             .filter(([, total]) => total > 0)
             .map(([section, total, key]) => (
-              <Button key={section} onClick={() => goTo(section)} className={cx("h-auto border-transparent px-2 py-0.5 text-xs shadow-none", section === "attention" ? "bg-muted font-semibold" : "text-muted-fg bg-transparent")}>
+              <Button key={section} {...sectionAction.button(() => goTo(section))} className={cx("h-auto border-transparent px-2 py-0.5 text-xs shadow-none", section === "attention" ? "bg-muted font-semibold" : "text-muted-fg bg-transparent")}>
                 {t(`boardWork.summary.${key}`, { count: total })}
               </Button>
             ))}
@@ -289,12 +297,12 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
           <DialogDescription className="text-muted-fg text-sm">{t("boardWork.chooseProjectHint")}</DialogDescription>
           <div className="flex flex-col gap-2">
             {choosing && projects.filter((project) => choosing.entry.projectIds.includes(project.id)).map((project) => (
-              <Button key={project.id} onClick={() => {
+              <Button key={project.id} {...chooseAction.button(() => {
                 const { entry, run } = choosing;
                 setChoosing(null);
                 remember(entry, project.id);
                 run(project.id);
-              }}>{project.name}</Button>
+              })}>{project.name}</Button>
             ))}
           </div>
           <DialogClose className="self-end">{t("projects.cancel")}</DialogClose>
@@ -379,7 +387,7 @@ function Cards({ create, lists, lane, column, folded, quiet = false, index, proj
   return <Menu>
     <MenuContextTrigger className="contents" aria-label={t(`boardWork.column.${column}`)}>{list}</MenuContextTrigger>
     <MenuContent>
-      <MenuItem onSelect={create}>{t("plannedWork.create")}</MenuItem>
+      <MenuItem {...createAction.item(create)}>{t("plannedWork.create")}</MenuItem>
     </MenuContent>
   </Menu>;
 }
@@ -397,7 +405,7 @@ function EmptyPlan({ onCreate }: { onCreate?: () => void }) {
     <div className="flex flex-col items-start gap-2 px-3 py-1 text-sm">
       <p className="text-muted-fg">{t("boardWork.emptyPlan")}</p>
       {onCreate && (
-        <Button className="h-auto px-2 py-1 text-xs" onClick={onCreate}>
+        <Button className="h-auto px-2 py-1 text-xs" {...createAction.button(onCreate)}>
           <PlusIcon aria-hidden className="size-3.5" />
           {t("plannedWork.create")}
         </Button>
@@ -461,14 +469,14 @@ function Lanes({ lists, lanes, open, onOpen, totals, collapsed, onToggleColumn, 
                 <Button
                   aria-expanded={shown}
                   aria-label={t(shown ? "board.collapse" : "board.expand", { list: name })}
-                  onClick={() => onOpen(lane, !shown)}
+                  {...laneAction.button(() => onOpen(lane, !shown))}
                   className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none"
                 >
                   <Icon aria-hidden className="size-4" />
                 </Button>
                 <h3 className="min-w-0 truncate text-sm font-semibold">
                   {feature ? (
-                    <button type="button" className="cursor-pointer hover:underline" onClick={() => rest.onItem(feature.id)}>{name}</button>
+                    <button type="button" className="cursor-pointer hover:underline" {...featureAction.button(() => rest.onItem(feature.id))}>{name}</button>
                   ) : name}
                 </h3>
                 {lane.total > 0 && (

@@ -12,6 +12,11 @@ import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
 import { elapsed, money, relative } from "@/lib/format";
 import { isRunning, jobLabel, useCancelJob } from "@/lib/jobs";
+import { defineControl } from "@/lib/control-actions";
+
+const detailsAction = defineControl("jobItem.details", "contextMenu.details");
+const cancelAction = defineControl("jobItem.cancel", "activity.cancel");
+
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -41,11 +46,12 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
   const time = isRunning(job)
     ? elapsed(now - Date.parse(job.started_at))
     : relative(job.finished_at ?? job.started_at, now);
+  const cancelActionProps = cancelAction.bind(stop, { disabled: job.cancel_requested || cancel.isPending });
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={() => setDetails(!details)}>{t("contextMenu.details")}</MenuItem>
-      {isRunning(job) && job.cancellable && <MenuItem className="text-failed" disabled={job.cancel_requested || cancel.isPending}
-        onSelect={stop}>{t("activity.cancel")}</MenuItem>}
+      <MenuItem {...detailsAction.item(() => setDetails(!details))}>{t("contextMenu.details")}</MenuItem>
+      {isRunning(job) && job.cancellable && <MenuItem className="text-failed"
+        {...cancelActionProps.item}>{t("activity.cancel")}</MenuItem>}
     </>}><li className={cx("flex min-w-0 flex-col gap-1 px-3 py-2", className)} aria-label={label}>
       <span className="flex min-w-0 items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
@@ -53,8 +59,7 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
           <Button
             aria-label={t("activity.cancelJob", { job: label })}
             title={t("activity.cancel")}
-            disabled={job.cancel_requested || cancel.isPending}
-            onClick={stop}
+            {...cancelActionProps.button}
             className={ghost}
           >
             <SquareIcon aria-hidden className="size-3.5" />

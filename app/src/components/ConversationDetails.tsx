@@ -8,6 +8,10 @@ import { cx } from "@/lib/cx";
 import { ChatServers } from "./ChatServers";
 import { BranchMeta, ChangesSection, DETAIL_HEADING, useFolderGit } from "./DetailSections";
 import { Meta } from "./DetailMeta";
+import { defineControl } from "@/lib/control-actions";
+
+const closeAction = defineControl("conversationDetails.close", "contextMenu.actions");
+
 
 export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, children }: {
   id?: string;
@@ -27,7 +31,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
     )}>
       <div className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b px-3 py-2">
         {selector ?? <h2 className="text-sm font-medium">{label}</h2>}
-        <Button aria-label={close} title={close} onClick={onClose}
+        <Button aria-label={close} title={close} {...closeAction.button(onClose)}
           className="text-muted-fg size-7 self-start border-transparent bg-transparent p-0 shadow-none">
           <XIcon aria-hidden />
         </Button>

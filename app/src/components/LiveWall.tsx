@@ -1,3 +1,4 @@
+import { ActionButton } from "./ActionButton";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { DesktopBadge } from "./DesktopBadge";
@@ -15,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, ScrollTextIcon, SendIcon, ServerIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useChats, useRunningActivity, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { isUserChat } from "@/lib/chats";
@@ -28,7 +29,7 @@ import {
   hasProcess,
   portUrl,
   selectService,
-  serviceControls,
+  type ServiceAction,
   usePendingServiceActions,
   useServiceAction,
   useServiceProfiles,
@@ -42,7 +43,7 @@ import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { JobItem } from "./JobItem";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { count, compactCount, basename, duration, elapsed, relative, shortId } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
@@ -56,6 +57,17 @@ import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from ".
 import { waitText, waitsForYou, WaitReason } from "./WaitReason";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const pinAction = defineControl("liveWall.pin", "contextMenu.actions");
+const filterAction = defineControl("liveWall.filter", "contextMenu.actions");
+const resetAction = defineControl("liveWall.reset", "live.reset");
+const toggleAction = defineControl("liveWall.toggle", "contextMenu.actions");
+const focusAction = defineControl("liveWall.focus", "contextMenu.actions");
+const serviceLogAction = defineControl("liveWall.serviceLog", "live.serviceLog");
+const openPortAction = defineControl("liveWall.openPort", "services.openPort");
+const expandAction = defineControl("liveWall.expand", "contextMenu.actions");
+
 
 /** Uma subtarefa que terminou segue na faixa da tarefa mãe por este tempo. */
 const SUBTASK_LINGER_MS = 5 * 60_000;
@@ -254,7 +266,7 @@ export function LiveWall() {
       onFocus: () => setFocusKey(card.key),
       pin: card.kind === "agent" && (
         <Button className={cx(cardButton, fixed && "text-primary")} aria-label={label} title={label} aria-pressed={fixed}
-          onClick={() => setPinned((prev) => fixed ? prev.filter((key) => key !== card.key) : [...prev, card.key])}>
+          {...pinAction.button(() => setPinned((prev) => fixed ? prev.filter((key) => key !== card.key) : [...prev, card.key]))}>
           <Pin aria-hidden className="size-3.5" />
         </Button>
       ),
@@ -306,7 +318,7 @@ export function LiveWall() {
         <div className="border-line flex flex-wrap items-center gap-2 border-b pb-3">
           <div role="group" aria-label={t("live.filter")} className="flex flex-wrap gap-1">
             {filters.map((value) => (
-              <Button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}
+              <Button key={value} aria-pressed={filter === value} {...filterAction.button(() => setFilter(value))}
                 className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg aria-pressed:border-line h-8 border-transparent bg-transparent px-2 shadow-none">
                 {t(`live.${value}`)}{" "}
                 <span className={cx("tabular-nums", value === "running" && "text-running", value === "alerts" && "text-failed")}>
@@ -327,7 +339,7 @@ export function LiveWall() {
       {sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>}
       {filtered && visible.length === 0 && !focused ? (
         <div className="text-muted-fg flex flex-wrap items-center justify-center gap-3 py-8 text-sm">
-          {t("live.noMatches")} <Button onClick={reset}>{t("live.reset")}</Button>
+          {t("live.noMatches")} <Button {...resetAction.button(reset)}>{t("live.reset")}</Button>
         </div>
       ) : !busy ? (
         !sessionsQuery.isPending && <LiveEmpty tasks={tasks} />
@@ -407,7 +419,7 @@ function SectionTitle({ id, open, onToggle, children }: { id: string; open: bool
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   return (
     <h2 id={id} className="text-muted-fg text-xs font-medium">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="hover:text-fg flex items-center gap-1.5">
+      <button type="button" aria-expanded={open} {...toggleAction.button(onToggle)} className="hover:text-fg flex items-center gap-1.5">
         <Chevron aria-hidden className="size-3.5" /> {children}
       </button>
     </h2>
@@ -419,7 +431,7 @@ function FocusButton({ name, focused, onFocus }: { name: string; focused: boolea
   const { t } = useTranslation();
   const label = focused ? t("live.unfocus") : t("live.focus", { name });
   return (
-    <Button autoFocus={focused} className={cardButton} aria-label={label} title={label} aria-pressed={focused} onClick={onFocus}>
+    <Button autoFocus={focused} className={cardButton} aria-label={label} title={label} aria-pressed={focused} {...focusAction.button(onFocus)}>
       {focused ? <Minimize2Icon aria-hidden className="size-4" /> : <Maximize2Icon aria-hidden className="size-4" />}
     </Button>
   );
@@ -460,7 +472,7 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
         </span>
         <h2 className="text-base font-semibold">{t("live.emptyTitle")}</h2>
         <p className="text-muted-fg text-sm">{t("live.emptyText")}</p>
-        <Button className="bg-primary text-primary-fg border-primary" onClick={() => runCommand("delegate")}>
+        <Button className="bg-primary text-primary-fg border-primary" onClick={() => runAction("tasks.delegate")}>
           <SendIcon aria-hidden className="size-4" /> {t("live.delegate")}
         </Button>
       </div>}
@@ -553,7 +565,10 @@ function ServiceCard({
   const entries = useServiceTail(service, patterns);
   const action = useServiceAction();
   const pending = usePendingServiceActions()[service.id];
-  const controls = serviceControls(service.status);
+  const target = {
+    kind: "service" as const, id: service.id,
+    source: { service, busy: !!pending, perform: (kind: ServiceAction) => action.mutate({ id: service.id, action: kind }) },
+  };
   const started = service.started_at ? Date.parse(service.started_at) : NaN;
   const last = entries.at(-1);
   const list = useStickToEnd<HTMLOListElement>(`${compact}:${last?.n}:${last?.extra}:${focused}`);
@@ -572,28 +587,12 @@ function ServiceCard({
               className={cardButton}
               aria-label={t("live.serviceLog", { name: service.name })}
               title={t("live.serviceLog", { name: service.name })}
-              onClick={openLog}
+              {...serviceLogAction.button(openLog)}
             >
               <ScrollTextIcon aria-hidden className="size-4" />
             </Button>
-            <Button
-              className={cardButton}
-              aria-label={t("services.restartNamed", { name: service.name })}
-              title={t("services.restart")}
-              disabled={!controls.restart || !!pending}
-              onClick={() => action.mutate({ id: service.id, action: "restart" })}
-            >
-              <RotateCwIcon aria-hidden className="size-4" />
-            </Button>
-            <Button
-              className={cardButton}
-              aria-label={t("services.stopNamed", { name: service.name })}
-              title={t("services.stop")}
-              disabled={!controls.stop || !!pending}
-              onClick={() => action.mutate({ id: service.id, action: "stop" })}
-            >
-              <SquareIcon aria-hidden className="size-4" />
-            </Button>
+            <ActionButton id="services.restart" target={target} iconOnly label={t("services.restartNamed", { name: service.name })} className={cardButton} />
+            <ActionButton id="services.stop" target={target} iconOnly label={t("services.stopNamed", { name: service.name })} className={cardButton} />
             <FocusButton name={service.name} focused={focused} onFocus={onFocus} />
           </span>
         </div>
@@ -607,7 +606,7 @@ function ServiceCard({
               type="button"
               className="hover:text-fg flex shrink-0 items-center gap-1 font-mono underline-offset-2 hover:underline"
               aria-label={t("services.openPort", { port: service.port })}
-              onClick={() => void openExternal(portUrl(service.port!))}
+              {...openPortAction.button(() => void openExternal(portUrl(service.port!)))}
             >
               :{service.port} <ExternalLinkIcon aria-hidden className="size-3" />
             </button>
@@ -670,7 +669,7 @@ function HelperStrip({ label, states, children }: { label: string; states: Helpe
         type="button"
         aria-expanded={open}
         aria-label={label}
-        onClick={() => setOpen(!open)}
+        {...expandAction.button(() => setOpen(!open))}
         className="text-muted-fg hover:text-fg flex w-full items-center gap-2 px-3 py-1.5 text-left"
       >
         <Chevron aria-hidden className="size-3.5 shrink-0" />

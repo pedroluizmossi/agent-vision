@@ -9,6 +9,11 @@ import { CheckIcon, PlugZapIcon } from "lucide-react";
 import { api, type CodeIndexConnection, type CodeIndexSettings as Settings } from "@/api";
 import { keys } from "@/lib/daemon";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { defineControl } from "@/lib/control-actions";
+
+const testAction = defineControl("codeIndexSettings.test", "codeIndexSettings.test");
+const saveAction = defineControl("codeIndexSettings.save", "codeIndexSettings.save");
+
 
 /**
  * code-index na visão do projeto. A configuração fica no daemon; o login é o do `code-index login`
@@ -73,10 +78,10 @@ export function CodeIndexSettings() {
       </Field>
       <ConnectionLine connection={saved.data.connection} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy || !draft.enabled} onClick={() => void run("test")}>
+        <Button {...testAction.button(() => void run("test"), { disabled: busy || !draft.enabled })}>
           <PlugZapIcon aria-hidden /> {t("codeIndexSettings.test")}
         </Button>
-        <Button disabled={busy || !dirty} onClick={() => void run("save")} className="bg-primary text-primary-fg border-primary">
+        <Button {...saveAction.button(() => void run("save"), { disabled: busy || !dirty })} className="bg-primary text-primary-fg border-primary">
           {t("codeIndexSettings.save")}
         </Button>
         {status && (

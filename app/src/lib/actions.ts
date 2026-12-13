@@ -1,4 +1,3 @@
-import type { AppCommand } from "./commands";
 import type { ActionTarget } from "./action-target";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -51,7 +50,7 @@ export interface ActionDef {
   description?: string;
   icon?: LucideIcon;
   category: ActionCategory;
-  command?: AppCommand;
+  input?: (ctx: ActionContext) => unknown;
   keywords?: string[];
   /** Atalhos padrão; o usuário muda em Configurações → Atalhos. */
   keys?: string[];
@@ -71,6 +70,8 @@ export interface ActionDef {
   destructive?: boolean;
   confirm?: (ctx: ActionContext) => string | undefined;
   visible?: (ctx: ActionContext) => boolean;
+  // Um alvo explícito pode ter executor próprio mesmo com a janela de atalhos fechada.
+  forTarget?: (payload: unknown) => { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean } | undefined;
   run?: ActionHandler;
   enabled?: (ctx: ActionContext) => boolean;
 }
@@ -132,11 +133,12 @@ export function useResolvedAction(id: string, target: ActionTarget, surface: "bu
  * Trata a ação enquanto o componente está montado. O último a montar tem a vez (o editor em foco
  * pode assumir `editor.save`, por exemplo).
  */
-export function useActionHandler(id: string, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean) {
+export function useActionHandler(id: string | null, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean) {
   const latest = useRef({ run, enabled });
   latest.current = { run, enabled };
   const hasEnabled = !!enabled;
   useEffect(() => {
+    if (!id) return;
     const entry = {
       run: (ctx: ActionContext) => latest.current.run(ctx),
       enabled: hasEnabled ? (ctx: ActionContext) => latest.current.enabled?.(ctx) ?? true : undefined,
@@ -151,6 +153,10 @@ export function useActionHandler(id: string, run: ActionHandler, enabled?: (ctx:
       changed();
     };
   }, [id, hasEnabled]);
+}
+
+export function useDialogAction(id: string | null, open: (payload: unknown) => void, enabled?: () => boolean) {
+  useActionHandler(id, ({ payload }) => open(payload), enabled);
 }
 
 interface RouteSource {
@@ -192,7 +198,7 @@ function evaluate(def: ActionDef, ctx: ActionContext) {
   if (ctx.surface === "palette" && def.palette === false) return;
   if (def.contextual && ctx.payload == null) return;
   if (def.visible && !def.visible(ctx)) return;
-  const handler = handlers.get(def.id)?.at(-1);
+  const handler = def.forTarget?.(ctx.payload) ?? handlers.get(def.id)?.at(-1);
   const run = handler?.run ?? def.run;
   const disabled = !run || def.enabled?.(ctx) === false || handler?.enabled?.(ctx) === false;
   return { disabled, confirm: def.confirm?.(ctx), run };
@@ -218,7 +224,8 @@ export function resolveTargetMenu(target: ActionTarget) {
 function dispatch(id: string, ctx: ActionContext): boolean {
   const def = catalog.get(id);
   const state = def && evaluate(def, ctx);
-  return !!state?.run && !state.disabled && state.run(ctx) !== false;
+  if (!state?.run || state.disabled) return false;
+  return state.run(def?.input ? { ...ctx, payload: def.input(ctx) } : ctx) !== false;
 }
 
 export function runAction(id: string, payload?: unknown, surface: ActionSurface = "command"): boolean {

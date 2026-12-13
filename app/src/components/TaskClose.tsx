@@ -8,6 +8,10 @@ import { isSettled, type Task } from "@/api";
 import { useCloseTask } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { SourceCommentDialog } from "./SourceCommentDialog";
+import { defineControl } from "@/lib/control-actions";
+
+const toggleAction = defineControl("taskClose.toggle", "contextMenu.actions");
+
 
 /** Selo da tarefa encerrada pelo usuário, ou do pedido de encerrar no fim do turno. */
 export function ClosedBadge({ task }: { task: Task }) {
@@ -56,8 +60,8 @@ export function CloseTaskButton({ task }: { task: Task }) {
   const { label, toggle, closed, disabled, hint, dialog } = useTaskClose(task);
   return (
     <>
-      <Button disabled={disabled} title={hint}
-        onClick={() => void toggle()}
+      <Button title={hint}
+        {...toggleAction.button(() => void toggle(), { disabled: disabled })}
       >
         {closed ? <RotateCcwIcon aria-hidden /> : <CircleCheckIcon aria-hidden />} {label}
       </Button>

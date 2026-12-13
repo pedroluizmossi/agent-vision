@@ -4,6 +4,10 @@ import { ChevronsLeftRightIcon, ChevronsRightLeftIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import type { INBOX, WorkColumn } from "./model";
+import { defineControl } from "@/lib/control-actions";
+
+const toggleAction = defineControl("columnTitle.toggle", "contextMenu.actions");
+
 
 const DOT: Record<WorkColumn | typeof INBOX, string> = {
   inbox: "border border-muted-fg",
@@ -31,7 +35,7 @@ export function ColumnTitle({ column, total, folded, onToggle, children }: {
         aria-expanded={!folded}
         aria-label={toggle}
         title={toggle}
-        onClick={onToggle}
+        {...toggleAction.button(onToggle)}
         className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none"
       >
         <Icon aria-hidden className="size-3.5" />

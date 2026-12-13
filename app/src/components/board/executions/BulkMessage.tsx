@@ -8,6 +8,10 @@ import { MessageSquareIcon } from "lucide-react";
 import type { Task } from "@/api";
 import { canMessage } from "@/lib/bulk";
 import { useBulkMessage } from "@/lib/task-actions";
+import { defineControl } from "@/lib/control-actions";
+
+const messageSendAction = defineControl("bulkMessage.messageSend", "board.bulk.messageSend");
+
 
 /** Mesma mensagem para várias tarefas paradas (ex.: "rode os testes"), cada uma na sua conversa. */
 export function BulkMessage({ tasks, disabled, onDone }: { tasks: Task[]; disabled: boolean; onDone: (ids: string[]) => void }) {
@@ -47,7 +51,7 @@ export function BulkMessage({ tasks, disabled, onDone }: { tasks: Task[]; disabl
           onSubmit={() => void submit()}
           placeholder={t("board.bulk.messagePlaceholder")}
         />
-        <Button disabled={sending || !text.trim()} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button {...messageSendAction.button(() => void submit(), { disabled: sending || !text.trim() })} className="bg-primary text-primary-fg border-primary">
           {t("board.bulk.messageSend")}
         </Button>
       </PopoverContent>

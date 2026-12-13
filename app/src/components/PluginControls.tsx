@@ -6,9 +6,14 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useProjects, useTask, useTasks } from "@/lib/daemon";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import type { PluginBlock, PluginInput, PluginInteraction } from "@/api";
 import { StatusBadge } from "./StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const prepareAction = defineControl("pluginControls.prepare", "plugins.prepare");
+const moreTasksAction = defineControl("pluginControls.moreTasks", "plugins.moreTasks");
+
 
 type Control<T> = {
   block: Extract<PluginBlock, { type: T }>;
@@ -38,14 +43,14 @@ export function PluginDelegate({ block, busy, send, dismiss }: Control<"delegate
   const { data: projects } = useProjects();
   return <div className="grid justify-items-start gap-2">
     <p className="text-muted-fg">{t("plugins.shareTask")}</p>
-    <Button disabled={busy || !projects?.length} onClick={() => {
+    <Button {...prepareAction.button(() => {
       dismiss?.();
-      runCommand("delegate", {
+      runAction("tasks.delegate", {
         kind: "prefill", prompt: block.prompt, autonomy: "read_only",
         cwd: projects?.find((p) => p.id === block.project)?.path ?? "",
         onSubmitted: (task: string) => send({ id: block.id, values: { task } }),
       });
-    }}>{t("plugins.prepare")}</Button>
+    }, { disabled: busy || !projects?.length })}>{t("plugins.prepare")}</Button>
   </div>;
 }
 
@@ -76,8 +81,8 @@ function Reference({ field, busy }: { field: PluginInput; busy: boolean }) {
       <SelectTrigger aria-label={field.label}><SelectValue placeholder={t("plugins.choose")} /></SelectTrigger>
       <SelectContent>{choices.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
-    {field.kind === "task" && tasks.hasNextPage && <Button type="button" disabled={tasks.isFetchingNextPage}
-      onClick={() => void tasks.fetchNextPage()}>{t("plugins.moreTasks")}</Button>}
+    {field.kind === "task" && tasks.hasNextPage && <Button type="button"
+      {...moreTasksAction.button(() => void tasks.fetchNextPage(), { disabled: tasks.isFetchingNextPage })}>{t("plugins.moreTasks")}</Button>}
     <span className="text-xs text-muted-fg">{t("plugins.shareReference")}</span>
   </div>;
 }

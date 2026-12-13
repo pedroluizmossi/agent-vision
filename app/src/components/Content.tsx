@@ -8,6 +8,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cx } from "@/lib/cx";
 import { useTextMotion } from "@/lib/text-motion";
+import { defineControl } from "@/lib/control-actions";
+
+const copyLabelAction = defineControl("content.copyLabel", "content.copyLabel");
+
 
 const markdownLabels = Object.keys(defaultTranslations);
 
@@ -93,11 +97,11 @@ export function CodeBlock({
               <Button
                 aria-label={t("content.copyLabel", { label })}
                 className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                onClick={async () => {
+                {...copyLabelAction.button(async () => {
                   await navigator.clipboard.writeText(value);
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
-                }}
+                })}
               />
             }
           >

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, PlusIcon, Trash2Icon, CopyIcon, SendIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -44,6 +44,13 @@ import { AgentChip, BrandDot } from "./StatusBadge";
 import { AvatarButton } from "./AvatarPicker";
 import { EntityAvatar } from "./EntityAvatar";
 import { PresetCommands } from "./PresetCommands";
+import { defineControl } from "@/lib/control-actions";
+
+const newAction = defineControl("presetsDialog.new", "presets.new");
+const deleteAction = defineControl("presetsDialog.delete", "presets.delete");
+const duplicateAction = defineControl("presetsDialog.duplicate", "presets.duplicate");
+const useNowAction = defineControl("presetsDialog.useNow", "presets.useNow");
+
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 /** Valor do Listbox para o preset que ainda não foi salvo. */
@@ -204,7 +211,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             </ListboxItem>
           ))}
         </Listbox>
-        <Button onClick={() => edit(null)} className="shrink-0">
+        <Button {...newAction.button(() => edit(null))} className="shrink-0">
           <PlusIcon aria-hidden /> {t("presets.new")}
         </Button>
       </div>
@@ -427,16 +434,14 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           {current && (
             <Button
               className="text-failed mr-auto"
-              data-agent-confirm={t("presets.deleteConfirm", { name: current.name })}
-              onClick={() =>
+              {...deleteAction.button(() =>
                 remove
                   .mutateAsync(current.id)
                   .then(() => {
                     setSelected(null);
                     edit(others[0] ?? null);
                   })
-                  .catch((e: Error) => toast.error(t("presets.deleteError"), { description: e.message }))
-              }
+                  .catch((e: Error) => toast.error(t("presets.deleteError"), { description: e.message })), { confirm: t("presets.deleteConfirm", { name: current.name }) })}
             >
               <Trash2Icon aria-hidden /> {t("presets.delete")}
             </Button>
@@ -444,25 +449,23 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           {current && (
             <>
               <Button
-                disabled={duplicate.isPending}
-                onClick={() =>
+                {...duplicateAction.button(() =>
                   duplicate
                     .mutateAsync(current.id)
                     .then((copy) => {
                       edit(copy);
                       toast.success(t("presets.duplicated", { name: copy.name }));
                     })
-                    .catch((e: Error) => toast.error(t("presets.duplicateError"), { description: e.message }))
-                }
+                    .catch((e: Error) => toast.error(t("presets.duplicateError"), { description: e.message })), { disabled: duplicate.isPending })}
               >
                 <CopyIcon aria-hidden /> {t("presets.duplicate")}
               </Button>
               <Button
-                onClick={() => {
+                {...useNowAction.button(() => {
                   onUse?.();
                   // Depois de fechar o diálogo (quando há um): dois diálogos modais não abrem juntos.
-                  setTimeout(() => runCommand("delegate", { kind: "prefill", prompt: "", cwd: "", role: current.name }), 0);
-                }}
+                  setTimeout(() => runAction("tasks.delegate", { kind: "prefill", prompt: "", cwd: "", role: current.name }), 0);
+                })}
               >
                 <SendIcon aria-hidden /> {t("presets.useNow")}
               </Button>

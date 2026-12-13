@@ -3,7 +3,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { AlertTriangleIcon, InfoIcon } from "lucide-react";
 import type { UsageForecast } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useUsageForecast } from "@/lib/daemon";
 import { money, monthName, percent } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
@@ -92,7 +92,7 @@ function Projection({ forecast, budget, dayLabel }: { forecast: UsageForecast; b
           )}
         </p>
       ) : (
-        <Button className="h-auto w-fit px-2 py-0.5 text-xs" onClick={() => runCommand("settings", { field: "forecastBudget" })}>
+        <Button className="h-auto w-fit px-2 py-0.5 text-xs" onClick={() => runAction("app.settings", { field: "forecastBudget" })}>
           {t("usage.forecast.setBudget")}
         </Button>
       )}

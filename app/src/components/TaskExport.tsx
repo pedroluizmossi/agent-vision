@@ -1,3 +1,4 @@
+import { targetAction } from "@/lib/context-menus/registry";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
@@ -8,11 +9,11 @@ import { shortId } from "@/lib/format";
 
 export type ExportAction = "copy" | "copy-chat" | "download" | "link";
 
-export const EXPORT_ITEMS: { action: ExportAction; label: string; icon: typeof FileTextIcon; separated?: boolean }[] = [
-  { action: "copy", label: "export.copy", icon: ClipboardCopyIcon },
-  { action: "copy-chat", label: "export.copyChat", icon: MessageSquareTextIcon },
-  { action: "download", label: "export.download", icon: DownloadIcon },
-  { action: "link", label: "export.copyLink", icon: LinkIcon, separated: true },
+export const EXPORT_ITEMS: { action: ExportAction; id: string; label: string; icon: typeof FileTextIcon; separated?: boolean }[] = [
+  { action: "copy", id: "markdown", label: "export.copy", icon: ClipboardCopyIcon },
+  { action: "copy-chat", id: "conversation", label: "export.copyChat", icon: MessageSquareTextIcon },
+  { action: "download", id: "export", label: "export.download", icon: DownloadIcon },
+  { action: "link", id: "link", label: "export.copyLink", icon: LinkIcon, separated: true },
 ];
 
 /** Endereço completo da tarefa no app, para colar em outro lugar e voltar a ela. */
@@ -52,15 +53,15 @@ export function ExportMenu({ task }: { task: Task }) {
   const { t } = useTranslation();
   const run = useTaskExport(task);
   return (
-    <Menu onAction={(value) => void run(value as ExportAction)}>
+    <Menu>
       <MenuTrigger>
         <FileTextIcon aria-hidden /> {t("export.menu")}
       </MenuTrigger>
       <MenuContent className="min-w-56">
-        {EXPORT_ITEMS.map(({ action, label, icon: Icon, separated }) => (
+        {EXPORT_ITEMS.map(({ action, id, label, icon: Icon, separated }) => (
           <Fragment key={action}>
             {separated && <MenuSeparator />}
-            <MenuItem value={action}>
+            <MenuItem value={action} {...targetAction({ kind: "task", task, exportTask: run }, id).item}>
               <Icon aria-hidden className="size-3.5" />
               {t(label)}
             </MenuItem>

@@ -11,6 +11,10 @@ import { toast } from "@ui-sdk/react/toast";
 import { api, type PlannedWorkItem } from "@/api";
 import { keys, useSendMessage } from "@/lib/daemon";
 import { invalidatePlannedWork, saveWork } from "@/lib/planned-work";
+import { defineControl } from "@/lib/control-actions";
+
+const onlyReturnAction = defineControl("workReply.onlyReturn", "plannedWork.reply.onlyReturn");
+
 
 const ReplyContext = createContext<((item: PlannedWorkItem) => void) | null>(null);
 
@@ -88,7 +92,7 @@ function ReplyDialog({ item, onClose }: { item: PlannedWorkItem; onClose: () => 
           <div className="flex flex-wrap justify-end gap-2">
             <DialogClose disabled={pending}>{t(returned ? "plannedWork.reply.close" : "projects.cancel")}</DialogClose>
             {review && item.execution_id && !returned && (
-              <Button disabled={pending} onClick={() => void submit("")}>{t("plannedWork.reply.onlyReturn")}</Button>
+              <Button {...onlyReturnAction.button(() => void submit(""), { disabled: pending })}>{t("plannedWork.reply.onlyReturn")}</Button>
             )}
             <Button type="submit" data-variant="solid" disabled={pending || (!!item.execution_id && !body)}>
               {t(item.execution_id ? "plannedWork.reply.send" : "plannedWork.reply.onlyReturn")}

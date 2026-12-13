@@ -21,6 +21,15 @@ import { useTask } from "@/lib/daemon";
 import { count, dateTime } from "@/lib/format";
 import { canExecute, descendantTasks, pendingDependencies, saveWork, type WorkIndex } from "@/lib/planned-work";
 import { useWorkActions } from "./WorkActions";
+import { defineControl } from "@/lib/control-actions";
+
+const acceptAction = defineControl("workDetails.accept", "plannedWork.accept");
+const requestChangesAction = defineControl("workDetails.requestChanges", "plannedWork.requestChanges");
+const replyAction = defineControl("workDetails.reply", "plannedWork.reply");
+const reopenAction = defineControl("workDetails.reopen", "plannedWork.reopen");
+const openAction = defineControl("workDetails.open", "contextMenu.actions");
+const delegateAction = defineControl("workDetails.delegate", "contextMenu.actions");
+
 
 export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; index: WorkIndex; onItem: (id: string) => void }) {
   const { t } = useTranslation();
@@ -125,19 +134,18 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
         )}
         <div className="flex flex-wrap gap-2">
           {canReview && (
-            <Button data-variant="solid" data-agent-confirm={t("plannedWork.confirmAccept", { title: item.title })}
-              disabled={transition.isPending || blocked || acceptedChildren < children.length || (item.integration_required && !integrated)}
-              onClick={() => transition.mutate("accept")}>
+            <Button data-variant="solid"
+              {...acceptAction.button(() => transition.mutate("accept"), { disabled: transition.isPending || blocked || acceptedChildren < children.length || (item.integration_required && !integrated), confirm: t("plannedWork.confirmAccept", { title: item.title }) })}>
               {t("plannedWork.accept")}
             </Button>
           )}
           {canReview && (
-            <Button disabled={transition.isPending} onClick={() => actions.reply(item)}>
+            <Button {...requestChangesAction.button(() => actions.reply(item), { disabled: transition.isPending })}>
               {t("plannedWork.requestChanges")}
             </Button>
           )}
           {item.status === "waiting" && item.execution_id && execution.data !== null && (
-            <Button data-variant="solid" onClick={() => actions.reply(item)}>{t("plannedWork.reply")}</Button>
+            <Button data-variant="solid" {...replyAction.button(() => actions.reply(item))}>{t("plannedWork.reply")}</Button>
           )}
           {manual && (
             <MarkDone item={item} disabled={transition.isPending || blocked} onConfirm={(integratedOutside) => {
@@ -146,8 +154,8 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
             }} />
           )}
           {item.status === "accepted" && (
-            <Button data-agent-confirm={t("plannedWork.confirmReopen", { title: item.title })} disabled={transition.isPending}
-              onClick={() => transition.mutate("reopen")}>
+            <Button
+              {...reopenAction.button(() => transition.mutate("reopen"), { disabled: transition.isPending, confirm: t("plannedWork.confirmReopen", { title: item.title }) })}>
               {t("plannedWork.reopen")}
             </Button>
           )}
@@ -164,7 +172,7 @@ function WorkRef({ work, onItem }: { work: PlannedWorkItem; onItem: (id: string)
   const { t } = useTranslation();
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-      <Button data-variant="ghost" className="h-auto max-w-full px-1 py-0.5" onClick={() => onItem(work.id)}>
+      <Button data-variant="ghost" className="h-auto max-w-full px-1 py-0.5" {...openAction.button(() => onItem(work.id))}>
         <span className="truncate" title={work.title}>{work.title}</span>
       </Button>
       <span className={cx("text-xs", WORK_STATUS_TEXT[work.status])}>{t(`plannedWork.status.${work.status}`)}</span>
@@ -208,7 +216,7 @@ function WorkExecution({ item, index, onDelegate }: { item: PlannedWorkItem; ind
         </ul>
       ) : <p className="text-muted-fg text-sm" role="status">{t("plannedWork.noExecution")}</p>}
       {canExecute(item) && (
-        <Button className="self-start" data-variant={item.execution_id ? undefined : "solid"} onClick={() => onDelegate(item)}>
+        <Button className="self-start" data-variant={item.execution_id ? undefined : "solid"} {...delegateAction.button(() => onDelegate(item))}>
           <PlayIcon aria-hidden /> {label}
         </Button>
       )}

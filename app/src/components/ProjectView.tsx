@@ -11,7 +11,7 @@ import { useGithubStatus } from "@/lib/github-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
 import { projectOf } from "@/lib/projects";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { count, money, relative, shortId } from "@/lib/format";
 import { rowCost, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
@@ -33,6 +33,10 @@ import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
 import { ProjectBots } from "./bots/ProjectBots";
+import { defineControl } from "@/lib/control-actions";
+
+const titleAction = defineControl("projectView.title", "taskFiles.title");
+
 
 /**
  * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos
@@ -84,7 +88,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
             ref={filesTrigger}
             aria-expanded={filesOpen}
             aria-controls="task-files"
-            onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
+            {...titleAction.button(() => update((state) => ({ ...state, filesOpen: !state.filesOpen })))}
           >
             <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
           </Button>
@@ -101,7 +105,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <Button render={<Link to="/projects/$projectId/conversation" params={{ projectId }} search={(s) => s} />}>
             <MessagesSquareIcon aria-hidden /> {t("projectConversation.open")}
           </Button>
-          <Button className="bg-primary text-primary-fg border-primary" onClick={() => runCommand("delegate", { kind: "prefill", prompt: "", cwd: project.path })}>
+          <Button className="bg-primary text-primary-fg border-primary" onClick={() => runAction("tasks.delegate", { kind: "prefill", prompt: "", cwd: project.path })}>
             <PlusIcon aria-hidden /> {t("projectView.delegate")}
           </Button>
         </div>

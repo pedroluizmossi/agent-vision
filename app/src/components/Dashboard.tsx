@@ -41,7 +41,7 @@ import { CommsPendingPanel } from "./CommsPending";
 import { RepoStatusBlock } from "./RepoStatusBlock";
 import { BotsHomeBlock } from "./bots/BotsHome";
 import { modelBrand } from "@/lib/brands";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -63,6 +63,17 @@ import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ReviewDialog } from "./ReviewDialog";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
+import { defineControl } from "@/lib/control-actions";
+
+const reviewAction = defineControl("dashboard.review", "home.review");
+const retryAction = defineControl("dashboard.retry", "home.retry");
+const cancelAction = defineControl("dashboard.cancel", "home.cancel");
+const resetAction = defineControl("dashboard.reset", "home.layout.reset");
+const editAction = defineControl("dashboard.edit", "contextMenu.actions");
+const visibleAction = defineControl("dashboard.visible", "home.layout.visible");
+const moreAction = defineControl("dashboard.more", "home.quick.more");
+const titleAction = defineControl("dashboard.title", "delegate.title");
+
 
 const ROWS = 5;
 
@@ -113,11 +124,11 @@ export function Dashboard() {
                     : failed ? <span className="text-failed">{t("home.attentionReason.failed")}</span>
                     : waitsForYou(task) || task.asking ? false : undefined}
                   action={review ? (
-                    <Button aria-label={t("home.review", { title })} onClick={() => setReviewingId(task.id)}>
+                    <Button aria-label={t("home.review", { title })} {...reviewAction.button(() => setReviewingId(task.id))}>
                       <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
                     </Button>
                   ) : failed ? (
-                    <Button aria-label={t("home.retry", { title })} onClick={() => actions.retry(task)}>
+                    <Button aria-label={t("home.retry", { title })} {...retryAction.button(() => actions.retry(task))}>
                       <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
                     </Button>
                   ) : (
@@ -143,8 +154,7 @@ export function Dashboard() {
                 <Button
                   aria-label={t("home.cancel", { title: homeTitle(task) })}
                   title={t("task.cancel")}
-                  data-agent-confirm={t("task.cancelConfirm")}
-                  onClick={() => actions.cancel(task)}
+                  {...cancelAction.button(() => actions.cancel(task), { confirm: t("task.cancelConfirm") })}
                   className="text-failed"
                 >
                   <CircleStopIcon aria-hidden />
@@ -237,13 +247,13 @@ export function Dashboard() {
           </div>
           <div className="flex flex-wrap gap-2">
             {editing && (
-              <Button onClick={() => setLayout(null)}>
+              <Button {...resetAction.button(() => setLayout(null))}>
                 <RotateCcwIcon aria-hidden /> {t("home.layout.reset")}
               </Button>
             )}
             <Button
               aria-pressed={editing}
-              onClick={() => setEditing(!editing)}
+              {...editAction.button(() => setEditing(!editing))}
               className={editing ? "bg-primary text-primary-fg border-primary" : undefined}
             >
               {editing ? <CheckIcon aria-hidden /> : <LayoutDashboardIcon aria-hidden />}
@@ -360,7 +370,7 @@ function LayoutEditor({
                       aria-pressed={!hidden}
                       aria-label={t("home.layout.visible", { block: titles[block] })}
                       title={t(hidden ? "home.layout.hidden" : "home.layout.shown")}
-                      onClick={() => toggle(block)}
+                      {...visibleAction.button(() => toggle(block))}
                       className="text-muted-fg size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none"
                     >
                       {hidden ? <EyeOffIcon aria-hidden className="size-4" /> : <EyeIcon aria-hidden className="size-4" />}
@@ -419,7 +429,7 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
           <SegmentedControlItem value="delegate">{t("delegate.submit")}</SegmentedControlItem>
         </SegmentedControl>
         <Button aria-label={t("home.quick.more")} title={t("home.quick.more")} aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)} className="text-muted-fg hover:text-fg aria-expanded:bg-muted size-8 border-transparent bg-transparent p-0 shadow-none">
+          {...moreAction.button(() => setExpanded(!expanded))} className="text-muted-fg hover:text-fg aria-expanded:bg-muted size-8 border-transparent bg-transparent p-0 shadow-none">
           <SlidersHorizontalIcon aria-hidden />
         </Button>
       </div>
@@ -485,7 +495,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
   // A autonomia total não vai junto: ela vale só para o envio rápido.
   const moreOptions = () => {
     const prefill: DelegatePrefill = { kind: "prefill", prompt: prompt.trim() ? prompt : "", cwd: project?.path ?? "" };
-    runCommand("delegate", prefill);
+    runAction("tasks.delegate", prefill);
     setPrompt("");
   };
 
@@ -559,7 +569,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
               </Switch>
               {t("delegate.autonomy.full")}
             </label>
-            <Button type="button" disabled={disabled} onClick={moreOptions}>
+            <Button type="button" {...titleAction.button(moreOptions, { disabled: disabled })}>
               <SlidersHorizontalIcon aria-hidden /> {t("delegate.title")}
             </Button>
           </>

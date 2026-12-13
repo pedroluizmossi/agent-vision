@@ -20,6 +20,14 @@ import { toast } from "@ui-sdk/react/toast";
 import type { ApiToken, CreatedApiToken } from "@/api";
 import { runsAgents, scopeLabel, useApiScopes, useApiTokens, useCreateApiToken, useRevokeApiToken } from "@/lib/api-tokens";
 import { dateTime } from "@/lib/format";
+import { defineControl } from "@/lib/control-actions";
+
+const newAction = defineControl("apiTokensPanel.new", "apiTokens.new");
+const revokeConfirmAction = defineControl("apiTokensPanel.revokeConfirm", "apiTokens.revokeConfirm");
+const scopesAction = defineControl("apiTokensPanel.scopes", "apiTokens.scopes");
+const revokeAction = defineControl("apiTokensPanel.revoke", "apiTokens.revoke");
+const copyAction = defineControl("apiTokensPanel.copy", "contextMenu.actions");
+
 
 /** O daemon recusa nomes maiores (`POST /api/tokens`). */
 const NAME_MAX = 64;
@@ -53,10 +61,10 @@ export function ApiTokensPanel() {
           <p className="text-muted-fg text-sm">{t("apiTokens.description")}</p>
         </div>
         <Button
-          onClick={() => {
+          {...newAction.button(() => {
             revoke.reset();
             setCreating(true);
-          }}
+          })}
           className="bg-primary text-primary-fg border-primary shrink-0"
         >
           <PlusIcon aria-hidden /> {t("apiTokens.new")}
@@ -98,9 +106,9 @@ export function ApiTokensPanel() {
             <AlertDialogClose
               value="confirm"
               className="text-failed"
-              onClick={() => {
+              {...revokeConfirmAction.button(() => {
                 if (revoking) void confirmRevoke(revoking);
-              }}
+              })}
             >
               {t("apiTokens.revokeConfirm")}
             </AlertDialogClose>
@@ -115,10 +123,11 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
   const { t } = useTranslation();
   const known = useApiScopes().data;
   const [details, setDetails] = useState(false);
+  const revokeActionProps = revokeAction.bind(onRevoke);
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={() => setDetails(!details)}>{t("apiTokens.scopes")}</MenuItem>
-      <MenuItem className="text-failed" onSelect={onRevoke}>{t("apiTokens.revoke")}</MenuItem>
+      <MenuItem {...scopesAction.item(() => setDetails(!details))}>{t("apiTokens.scopes")}</MenuItem>
+      <MenuItem className="text-failed" {...revokeActionProps.item}>{t("apiTokens.revoke")}</MenuItem>
     </>}><li aria-label={token.name} className="border-line flex items-start justify-between gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1.5">
         <span className="flex items-center gap-1.5 text-sm font-medium break-all">
@@ -142,7 +151,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
           {token.last_used_at ? t("apiTokens.lastUsed", { date: dateTime(token.last_used_at) }) : t("apiTokens.neverUsed")}
         </p>
       </div>
-      <Button onClick={onRevoke} aria-label={t("apiTokens.revokeLabel", { name: token.name })} className="text-failed shrink-0">
+      <Button {...revokeActionProps.button} aria-label={t("apiTokens.revokeLabel", { name: token.name })} className="text-failed shrink-0">
         <Trash2Icon aria-hidden /> <span>{t("apiTokens.revoke")}</span>
       </Button>
     </li></RowMenu>
@@ -213,7 +222,7 @@ function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => vo
               <code aria-label={t("apiTokens.created.value")} className="bg-muted min-w-0 flex-1 rounded-sm px-2 py-1.5 font-mono text-xs break-all select-all">
                 {created.token}
               </code>
-              <Button onClick={() => void copy()} className="shrink-0">
+              <Button {...copyAction.button(() => void copy())} className="shrink-0">
                 {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
                 <span>{t(copied ? "apiTokens.created.copied" : "apiTokens.created.copy")}</span>
               </Button>

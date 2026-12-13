@@ -9,6 +9,14 @@ import { api, type PluginAction } from "@/api";
 import { PluginDiagnostics } from "./PluginDiagnostics";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useProjects } from "@/lib/daemon";
+import { defineControl } from "@/lib/control-actions";
+
+const backAction = defineControl("pluginExtensions.back", "plugins.back");
+const applyAction = defineControl("pluginExtensions.apply", "plugins.apply");
+const useSuggestionsAction = defineControl("pluginExtensions.useSuggestions", "plugins.useSuggestions");
+const reviewPolicyAction = defineControl("pluginExtensions.reviewPolicy", "plugins.reviewPolicy");
+const revokeAction = defineControl("pluginExtensions.revoke", "plugins.revoke");
+
 
 type Policy = Record<string, unknown>;
 const numbers = ["interval_secs", "cpu_secs", "address_space_mib", "file_mib"] as const;
@@ -87,8 +95,8 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
         <>
           <pre className="bg-muted max-h-72 overflow-auto rounded-md p-3 text-xs">{pretty(review)}</pre>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={save.isPending} onClick={() => { setReview(undefined); save.reset(); }}>{t("plugins.back")}</Button>
-            <Button disabled={save.isPending} className="bg-primary text-primary-fg" onClick={() => save.mutate(review)}>{t("plugins.apply")}</Button>
+            <Button {...backAction.button(() => { setReview(undefined); save.reset(); }, { disabled: save.isPending })}>{t("plugins.back")}</Button>
+            <Button className="bg-primary text-primary-fg" {...applyAction.button(() => save.mutate(review), { disabled: save.isPending })}>{t("plugins.apply")}</Button>
           </div>
         </>
       ) : (
@@ -116,7 +124,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
               <label className="grid gap-1">{t(`plugins.${name}`)}
                 <Textarea rows={3} className="font-mono text-xs" value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
               </label>
-              {name === "actions" && !!suggestions.length && <Button onClick={() => change("actions", pretty(suggestions))}>
+              {name === "actions" && !!suggestions.length && <Button {...useSuggestionsAction.button(() => change("actions", pretty(suggestions)))}>
                 {t("plugins.useSuggestions")}
               </Button>}
               {name === "projects" && <div className="text-muted-fg mt-1 text-xs">
@@ -127,8 +135,8 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
           ))}
           {invalid && <p role="alert">{t("plugins.invalidPolicy")}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={preview}>{t("plugins.reviewPolicy")}</Button>
-            <Button onClick={() => setReview({})}>{t("plugins.revoke")}</Button>
+            <Button {...reviewPolicyAction.button(preview)}>{t("plugins.reviewPolicy")}</Button>
+            <Button {...revokeAction.button(() => setReview({}))}>{t("plugins.revoke")}</Button>
           </div>
           {save.isSuccess && <p role="status">{t("plugins.configSaved")}</p>}
         </>

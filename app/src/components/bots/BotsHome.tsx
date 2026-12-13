@@ -12,7 +12,7 @@ import { ProjectIcon } from "@/components/ProjectIcon";
 import { StatusBadge } from "@/components/StatusBadge";
 import { botIdOf } from "@/lib/bot-origin";
 import { botRuns, upcomingSchedules } from "@/lib/bots-home";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useBotSummaries, usePresets, useProjects, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
@@ -52,11 +52,11 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
         {loaded && !empty && (
           <div className="flex flex-wrap items-center gap-1">
             {bots.length > 0 && (
-              <Button className={SMALL} onClick={() => runCommand("bot-run")}>
+              <Button className={SMALL} onClick={() => runAction("bots.run")}>
                 <BotMessageSquareIcon aria-hidden className="size-3.5" /> {t("home.bots.ask")}
               </Button>
             )}
-            <Button className={SMALL} onClick={() => runCommand("schedule-edit")}>
+            <Button className={SMALL} onClick={() => runAction("schedules.new")}>
               <CalendarPlusIcon aria-hidden className="size-3.5" /> {t("home.bots.newSchedule")}
             </Button>
           </div>
@@ -69,7 +69,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
       ) : empty ? (
         <div className={cx(EMPTY, "mt-2 flex flex-col items-start gap-2")}>
           <p>{t("home.bots.empty")}</p>
-          <Button className={SMALL} onClick={() => runCommand("bot-wizard")}>
+          <Button className={SMALL} onClick={() => runAction("bots.new")}>
             <PlusIcon aria-hidden className="size-3.5" /> {t("home.bots.newBot")}
           </Button>
         </div>

@@ -20,7 +20,7 @@ export interface AskLabels {
   truncated: (shown: number, total: number) => string;
 }
 
-/** Payload de `runCommand("delegate")` que só preenche o prompt e o projeto (e, se vier, a autonomia). */
+/** Payload de `runAction("tasks.delegate")` que só preenche o prompt e o projeto (e, se vier, a autonomia). */
 export interface DelegatePrefill {
   kind: "prefill";
   onSubmitted?: (taskId: string) => void;

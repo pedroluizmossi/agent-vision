@@ -13,7 +13,7 @@ import { ClipboardListIcon, MinusIcon, RefreshCwIcon } from "lucide-react";
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { useNow } from "@/hooks/use-now";
 import { useProjectWorkItems } from "@/hooks/use-project-work-items";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useProjects, useRefreshWorkItems } from "@/lib/daemon";
 import { toolWindows } from "@/lib/tool-windows";
@@ -27,6 +27,11 @@ import { WorkItemDetail } from "./work-items/WorkItemDetail";
 import { WorkItemFilters } from "./work-items/WorkItemFilters";
 import { WorkItemList } from "./work-items/WorkItemList";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const refreshAction = defineControl("workItemsPanel.refresh", "workItems.refresh");
+const hideAction = defineControl("workItemsPanel.hide", "workItems.hide");
+
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 /** A partir desta largura, lista e detalhe cabem lado a lado. */
@@ -83,20 +88,18 @@ export function WorkItemsPanel() {
           <Button
             aria-label={t("workItems.refresh")}
             title={t("workItems.refresh")}
-            disabled={!ready || refresh.isPending}
-            onClick={() =>
+            {...refreshAction.button(() =>
               projectId &&
               refresh.mutate(
                 { projectId, provider, q, filters },
                 { onError: (e) => toast.error(t("workItems.loadError"), { description: e.message }) },
-              )
-            }
+              ), { disabled: !ready || refresh.isPending })}
             className={ghost}
           >
             <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
           </Button>
           <ToolWindowMenu id="workItems" />
-          <Button aria-label={t("workItems.hide")} title={t("workItems.hide")} onClick={() => toolWindows.hide("workItems")} className={ghost}>
+          <Button aria-label={t("workItems.hide")} title={t("workItems.hide")} {...hideAction.button(() => toolWindows.hide("workItems"))} className={ghost}>
             <MinusIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -170,7 +173,7 @@ export function WorkItemsPanel() {
                   {sources.isPending ? null : !source ? (
                     <div className="text-muted-fg flex flex-col items-start gap-2 p-4 text-sm">
                       <p>{t("workItems.noSource", { project: project?.name ?? "" })}</p>
-                      <Button className="h-auto px-2 py-1 text-xs" onClick={() => runCommand("settings", { tab: "integrations" })}>
+                      <Button className="h-auto px-2 py-1 text-xs" onClick={() => runAction("app.settings", { tab: "integrations" })}>
                         {t("workItems.openSettings")}
                       </Button>
                     </div>

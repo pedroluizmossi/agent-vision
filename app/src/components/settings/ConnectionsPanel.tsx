@@ -21,6 +21,17 @@ import {
 import { cx } from "@/lib/cx";
 import { count, dateTime, relative } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
+import { defineControl } from "@/lib/control-actions";
+
+const importAction = defineControl("connectionsPanel.import", "connections.import");
+const newAction = defineControl("connectionsPanel.new", "connections.new");
+const toggleAction = defineControl("connectionsPanel.toggle", "contextMenu.actions");
+const editAction = defineControl("connectionsPanel.edit", "connections.edit");
+const deleteAction = defineControl("connectionsPanel.delete", "connections.delete");
+const confirmDeleteAction = defineControl("connectionsPanel.confirmDelete", "connections.confirmDelete");
+const reloadAction = defineControl("connectionsPanel.reload", "connections.reload");
+const importPickedAction = defineControl("connectionsPanel.importPicked", "connections.importPicked");
+
 
 const USAGE_DAYS = 7;
 
@@ -45,10 +56,10 @@ export function ConnectionsPanel() {
           <p className="text-muted-fg text-sm">{t("connections.description")}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button onClick={() => setImporting(true)}>
+          <Button {...importAction.button(() => setImporting(true))}>
             <DownloadIcon aria-hidden className="size-4" /> {t("connections.import")}
           </Button>
-          <Button onClick={() => setCreating(true)} className="bg-primary text-primary-fg border-primary">
+          <Button {...newAction.button(() => setCreating(true))} className="bg-primary text-primary-fg border-primary">
             <PlusIcon aria-hidden className="size-4" /> {t("connections.new")}
           </Button>
         </div>
@@ -107,11 +118,13 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
     c.transport.kind === "stdio" && running && t("connections.pill.running"),
   ].filter((p): p is string => !!p);
 
+  const editActionProps = editAction.bind(onEdit);
+  const deleteActionProps = deleteAction.bind(() => setConfirming(true), { disabled: confirming });
   return (
     <RowMenu items={<>
-      <MenuItem disabled={save.isPending} onSelect={() => toggle(!c.enabled)}>{t(c.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
-      <MenuItem onSelect={onEdit}>{t("connections.edit", { name: c.name })}</MenuItem>
-      <MenuItem disabled={confirming} className="text-failed" onSelect={() => setConfirming(true)}>{t("connections.delete", { name: c.name })}</MenuItem>
+      <MenuItem {...toggleAction.item(() => toggle(!c.enabled), { disabled: save.isPending })}>{t(c.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
+      <MenuItem {...editActionProps.item}>{t("connections.edit", { name: c.name })}</MenuItem>
+      <MenuItem className="text-failed" {...deleteActionProps.item}>{t("connections.delete", { name: c.name })}</MenuItem>
     </>}><li aria-label={c.name} className={cx("border-line flex flex-col gap-1.5 rounded-lg border p-3", !c.enabled && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{c.name}</span>
@@ -128,18 +141,18 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
           >
             <SwitchThumb />
           </Switch>
-          <Button aria-label={t("connections.edit", { name: c.name })} title={t("connections.edit", { name: c.name })} onClick={onEdit}>
+          <Button aria-label={t("connections.edit", { name: c.name })} title={t("connections.edit", { name: c.name })} {...editActionProps.button}>
             <PencilIcon aria-hidden className="size-4" />
           </Button>
           {confirming ? (
             <Button
-              onClick={() => void remove.mutateAsync(c.name).catch(() => setConfirming(false))}
+              {...confirmDeleteAction.button(() => void remove.mutateAsync(c.name).catch(() => setConfirming(false)))}
               className="text-failed"
             >
               {t("connections.confirmDelete")}
             </Button>
           ) : (
-            <Button aria-label={t("connections.delete", { name: c.name })} title={t("connections.delete", { name: c.name })} onClick={() => setConfirming(true)}>
+            <Button aria-label={t("connections.delete", { name: c.name })} title={t("connections.delete", { name: c.name })} {...deleteActionProps.button}>
               <Trash2Icon aria-hidden className="size-4" />
             </Button>
           )}
@@ -240,7 +253,7 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
           <DialogDescription className="text-muted-fg text-sm">{t("connections.importDescription")}</DialogDescription>
         </div>
         <div className="flex justify-end">
-          <Button aria-label={t("connections.reload")} title={t("connections.reload")} onClick={() => void candidates.refetch()} disabled={candidates.isFetching}>
+          <Button aria-label={t("connections.reload")} title={t("connections.reload")} {...reloadAction.button(() => void candidates.refetch(), { disabled: candidates.isFetching })}>
             <RefreshCwIcon aria-hidden className={cx("size-4", candidates.isFetching && "animate-spin motion-reduce:animate-none")} />
           </Button>
         </div>
@@ -286,8 +299,7 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            disabled={busy || picked.length === 0}
-            onClick={() => void run()}
+            {...importPickedAction.button(() => void run(), { disabled: busy || picked.length === 0 })}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("connections.importPicked", { count: picked.length })}

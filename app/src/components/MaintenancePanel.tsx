@@ -9,6 +9,11 @@ import { CheckIcon, Trash2Icon } from "lucide-react";
 import { api, type PruneReport } from "@/api";
 import { WorktreesPanel } from "./WorktreesPanel";
 import { ConfigBundlePanel } from "./ConfigBundlePanel";
+import { defineControl } from "@/lib/control-actions";
+
+const countAction = defineControl("maintenancePanel.count", "maintenance.count");
+const deleteAction = defineControl("maintenancePanel.delete", "maintenance.delete");
+
 
 const AGES = [7, 30, 90, 180] as const;
 
@@ -76,13 +81,11 @@ export function MaintenancePanel() {
         {t("maintenance.includeReview")}
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={() => void run(true)}>{t("maintenance.count")}</Button>
+        <Button {...countAction.button(() => void run(true), { disabled: busy })}>{t("maintenance.count")}</Button>
         {preview && preview.tasks > 0 && (
           <Button
-            disabled={busy}
             className="text-failed"
-            data-agent-confirm={t("maintenance.confirm", { count: preview.tasks })}
-            onClick={() => void run(false)}
+            {...deleteAction.button(() => void run(false), { disabled: busy, confirm: t("maintenance.confirm", { count: preview.tasks }) })}
           >
             <Trash2Icon aria-hidden /> {t("maintenance.delete", { count: preview.tasks })}
           </Button>

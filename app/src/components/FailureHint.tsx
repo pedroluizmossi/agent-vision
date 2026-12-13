@@ -3,8 +3,14 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { AlertTriangleIcon, CopyIcon, MessageSquarePlusIcon, RotateCwIcon } from "lucide-react";
 import type { AgentKind, Task } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useRetryTask } from "@/lib/daemon";
+import { defineControl } from "@/lib/control-actions";
+
+const copyLoginAction = defineControl("failureHint.copyLogin", "failure.copyLogin");
+const freshAction = defineControl("failureHint.fresh", "failure.fresh");
+const retryAction = defineControl("failureHint.retry", "failure.retry");
+
 
 const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
 
@@ -20,7 +26,7 @@ export function FailureHint({ task }: { task: Task }) {
       () => toast.success(t("failure.retried")),
       (e: Error) => toast.error(t("failure.retryError"), { description: e.message }),
     );
-  const fresh = () => runCommand("delegate", {
+  const fresh = () => runAction("tasks.delegate", {
     kind: "prefill",
     prompt: t("failure.freshPrompt", { prompt: task.prompt, summary: task.summary ?? "" }),
     cwd: task.cwd,
@@ -37,22 +43,22 @@ export function FailureHint({ task }: { task: Task }) {
           <Button
             aria-label={t("failure.copyLogin")}
             className="h-7 px-2"
-            onClick={() => void navigator.clipboard.writeText(LOGIN[task.agent]).then(() => toast.success(t("failure.copied")))}
+            {...copyLoginAction.button(() => void navigator.clipboard.writeText(LOGIN[task.agent]).then(() => toast.success(t("failure.copied"))))}
           >
             <CopyIcon aria-hidden className="size-3.5" />
           </Button>
         </span>
       )}
       {kind === "timeout" ? (
-        <Button onClick={() => runCommand("delegate", task)}>
+        <Button onClick={() => runAction("tasks.delegate", task)}>
           <RotateCwIcon aria-hidden /> {t("task.editRetry")}
         </Button>
       ) : kind === "context" ? (
-        <Button onClick={fresh}>
+        <Button {...freshAction.button(fresh)}>
           <MessageSquarePlusIcon aria-hidden /> {t("failure.fresh")}
         </Button>
       ) : (
-        <Button disabled={retry.isPending} onClick={() => void resend()}>
+        <Button {...retryAction.button(() => void resend(), { disabled: retry.isPending })}>
           <RotateCwIcon aria-hidden /> {t("failure.retry")}
         </Button>
       )}

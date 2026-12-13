@@ -8,13 +8,19 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { BotMessageSquareIcon, PlusIcon, SettingsIcon, XIcon } from "lucide-react";
 import { api, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { changedOptions, type TurnOptions } from "@/lib/task-chat";
 import { projectOf } from "@/lib/projects";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const newConversationAction = defineControl("helpPanel.newConversation", "help.newConversation");
+const closeAction = defineControl("helpPanel.close", "help.close");
+const sendAction = defineControl("helpPanel.send", "contextMenu.actions");
+
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 /** Valor do seletor para a conversa sem projeto (só o code-index). */
@@ -82,12 +88,12 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         </div>
         <div className="ms-auto flex items-center">
           {conversation && (
-            <Button className={ghost} aria-label={t("help.newConversation")} title={t("help.newConversation")} onClick={() => setChatId(null)}>
+            <Button className={ghost} aria-label={t("help.newConversation")} title={t("help.newConversation")} {...newConversationAction.button(() => setChatId(null))}>
               <PlusIcon aria-hidden className="size-4" />
             </Button>
           )}
           <ToolWindowMenu id="help" />
-          <Button className={ghost} aria-label={t("help.close")} title={t("help.close")} onClick={onClose}>
+          <Button className={ghost} aria-label={t("help.close")} title={t("help.close")} {...closeAction.button(onClose)}>
             <XIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -222,7 +228,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         {!indexReady && (
           <div className="bg-queued/10 text-queued flex items-start gap-2 rounded-md p-2 text-xs">
             <p className="flex-1">{project ? t("help.noIndex") : t("help.noIndexNoProject")}</p>
-            <Button className="h-auto shrink-0 px-2 py-1 text-xs" onClick={() => runCommand("settings")}>
+            <Button className="h-auto shrink-0 px-2 py-1 text-xs" onClick={() => runAction("app.settings")}>
               <SettingsIcon aria-hidden className="size-3.5" /> {t("help.configure")}
             </Button>
           </div>
@@ -233,8 +239,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
           <li key={text}>
             <button
               type="button"
-              disabled={nothingToRead || submit.isPending}
-              onClick={() => void send(text)}
+              {...sendAction.button(() => void send(text), { disabled: nothingToRead || submit.isPending })}
               className="border-line hover:bg-muted w-full rounded-md border px-3 py-2 text-start text-sm disabled:opacity-50"
             >
               {text}

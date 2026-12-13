@@ -22,6 +22,10 @@ import {
   type Layout,
 } from "@/lib/tool-windows";
 import { ToolWindowContext, ToolWindowMenu } from "./ToolWindowMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const toggleAction = defineControl("workbench.toggle", "contextMenu.actions");
+
 
 const PANEL = "grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0";
 const DRAG_TYPE = "application/x-av-tool-window";
@@ -134,7 +138,7 @@ function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; i
               data-stripe-button={id}
               aria-label={label}
               aria-pressed={visible}
-              onClick={() => plugin && !visible ? plugin.show() : toolWindows.toggle(id, { focus: true })}
+              {...toggleAction.button(() => plugin && !visible ? plugin.show() : toolWindows.toggle(id, { focus: true }))}
               onDragStart={(event) => {
                 event.dataTransfer.setData(DRAG_TYPE, id);
                 event.dataTransfer.effectAllowed = "move";

@@ -13,6 +13,10 @@ import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { accountLogin, preferredAgent, useSetupState } from "@/lib/setup-wizard";
 import { AgentFace } from "@/components/TaskFace";
 import { EntityAvatar } from "@/components/EntityAvatar";
+import { defineControl } from "@/lib/control-actions";
+
+const presetsManageAction = defineControl("defaultsStep.presetsManage", "setup.defaults.presetsManage");
+
 
 const AUTONOMIES: readonly Autonomy[] = ["read_only", "edit", "full"];
 const CARD = "border-line flex items-start gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary";
@@ -154,7 +158,7 @@ function Presets() {
           <h4 id="setup-presets" className="text-sm font-medium">{t("setup.defaults.presets")}</h4>
           <p className="text-muted-fg text-xs">{t("setup.defaults.presetsHint")}</p>
         </div>
-        <Button onClick={() => setManaging(true)} className="text-xs">
+        <Button {...presetsManageAction.button(() => setManaging(true))} className="text-xs">
           <LayersIcon aria-hidden className="size-3.5" />
           <span>{t("setup.defaults.presetsManage")}</span>
         </Button>

@@ -19,6 +19,15 @@ import { toolWindows } from "@/lib/tool-windows";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const refreshAction = defineControl("reviewPanel.refresh", "reviewQueue.refresh");
+const hideAction = defineControl("reviewPanel.hide", "reviewQueue.hide");
+const moreAction = defineControl("reviewPanel.more", "reviewQueue.more");
+const mergeIntoAction = defineControl("reviewPanel.mergeInto", "review.mergeInto");
+const askFixAction = defineControl("reviewPanel.askFix", "reviewQueue.askFix");
+const viewAction = defineControl("reviewPanel.view", "reviewQueue.view");
+
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const small = "h-auto px-2 py-1 text-xs";
@@ -65,12 +74,12 @@ export function ReviewPanel() {
         <FileDiffIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         <h2 className="truncate px-1 text-sm font-medium">{t("reviewQueue.title")}</h2>
         <div className="ms-auto flex shrink-0 items-center gap-1">
-          <Button aria-label={t("reviewQueue.refresh")} title={t("reviewQueue.refresh")} disabled={checks.isFetching}
-            onClick={() => void checks.refetch()} className={ghost}>
+          <Button aria-label={t("reviewQueue.refresh")} title={t("reviewQueue.refresh")}
+            {...refreshAction.button(() => void checks.refetch(), { disabled: checks.isFetching })} className={ghost}>
             <RefreshCwIcon aria-hidden className="size-3.5" />
           </Button>
           <ToolWindowMenu id="review" />
-          <Button aria-label={t("reviewQueue.hide")} title={t("reviewQueue.hide")} onClick={() => toolWindows.hide("review")} className={ghost}>
+          <Button aria-label={t("reviewQueue.hide")} title={t("reviewQueue.hide")} {...hideAction.button(() => toolWindows.hide("review"))} className={ghost}>
             <MinusIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -96,9 +105,9 @@ export function ReviewPanel() {
         </Group>
         {more && (
           <div className="p-2">
-            <Button className={cx(small, "w-full")} onClick={() => {
+            <Button className={cx(small, "w-full")} {...moreAction.button(() => {
               for (const list of [review, blocked, failed]) if (list.hasNextPage) void list.fetchNextPage();
-            }}>{t("reviewQueue.more")}</Button>
+            })}>{t("reviewQueue.more")}</Button>
           </div>
         )}
       </div>
@@ -164,8 +173,8 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
   return (
     <li aria-label={name} className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
       <TaskLink task={task} extra={<>
-        {check && block === null && <MenuItem disabled={merge.isPending} onSelect={() => setMerging(true)}>{t("review.mergeInto", { branch })}</MenuItem>}
-        {block === "conflicts" && task.session_id && <MenuItem disabled={send.isPending} onSelect={() => setFixing(true)}>{t("reviewQueue.askFix")}</MenuItem>}
+        {check && block === null && <MenuItem {...mergeIntoAction.item(() => setMerging(true), { disabled: merge.isPending })}>{t("review.mergeInto", { branch })}</MenuItem>}
+        {block === "conflicts" && task.session_id && <MenuItem {...askFixAction.item(() => setFixing(true), { disabled: send.isPending })}>{t("reviewQueue.askFix")}</MenuItem>}
       </>}>
         {check && (
           <span className="tabular-nums">
@@ -180,7 +189,7 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
       {block === "detached" && <p className="text-muted-fg px-1 text-xs">{t("review.detachedHead")}</p>}
       <div className="flex flex-wrap gap-1 px-1">
         {/* Nome em texto escondido: com `aria-label`, o botão com ícone ficaria quadrado. */}
-        <Button className={small} onClick={onReview}>
+        <Button className={small} {...viewAction.button(onReview)}>
           <FileDiffIcon aria-hidden className="size-3.5" />
           <span aria-hidden>{t("reviewQueue.view")}</span>
           <span className="sr-only">{t("reviewQueue.viewOf", { task: name, interpolation: { escapeValue: false } })}</span>

@@ -27,6 +27,12 @@ import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { WorkItemKind } from "./work-items/WorkItemKind";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
+import { defineControl } from "@/lib/control-actions";
+
+const hideAction = defineControl("activityPanel.hide", "activity.hide");
+const openServicesAction = defineControl("activityPanel.openServices", "contextMenu.actions");
+const freshAction = defineControl("activityPanel.fresh", "workWatch.fresh");
+
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const ROW = "flex min-w-0 flex-col gap-1 px-3 py-2";
@@ -60,7 +66,7 @@ export function ActivityPanel() {
         <h2 className="truncate px-1 text-sm font-medium">{t("activity.title")}</h2>
         <div className="ms-auto flex shrink-0 items-center gap-1">
           <ToolWindowMenu id="activity" />
-          <Button aria-label={t("activity.hide")} title={t("activity.hide")} onClick={() => toolWindows.hide("activity")} className={ghost}>
+          <Button aria-label={t("activity.hide")} title={t("activity.hide")} {...hideAction.button(() => toolWindows.hide("activity"))} className={ghost}>
             <MinusIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -77,7 +83,7 @@ export function ActivityPanel() {
         <Group id="activity-services" title={t("activity.services")} count={services.length} hidden={services.length === 0}>
           {services.map((service) => (
             <li key={service.id}>
-              <button type="button" onClick={() => toolWindows.show("services", { focus: true })}
+              <button type="button" {...openServicesAction.button(() => toolWindows.show("services", { focus: true }))}
                 className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
                 <span className="flex min-w-0 items-center gap-2 text-sm">
                   <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", SERVICE_DOT[service.status])} />
@@ -180,7 +186,7 @@ function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: nu
   };
   return (
     <li>
-      <button type="button" onClick={open} className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
+      <button type="button" {...freshAction.button(open)} className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <WorkItemKind kind={mention.kind} />
           {fresh && (

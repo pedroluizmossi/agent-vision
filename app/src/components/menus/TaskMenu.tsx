@@ -23,6 +23,14 @@ import { descendants } from "@/lib/task-tree";
 import { taskName } from "@/lib/task-name";
 import { useTaskExport } from "../TaskExport";
 import { ActionContent, ContextRoot, copyText } from "./ActionMenu";
+import { defineControl } from "@/lib/control-actions";
+
+const buttonAction = defineControl("taskMenu.button", "followUp.button");
+const openAction = defineControl("taskMenu.open", "compare.open");
+const commentAction = defineControl("taskMenu.comment", "contextMenu.actions");
+const editorOpenAction = defineControl("taskMenu.editorOpen", "editor.open");
+const toggleClosedAction = defineControl("taskMenu.toggleClosed", "contextMenu.actions");
+
 
 /** `followUp` ausente: só com a tarefa parada e aberta (o menu de contexto). */
 export function TaskMoreItems({ task, comment, followUp = isIdle(task.status) && !task.closed_at }: {
@@ -35,28 +43,27 @@ export function TaskMoreItems({ task, comment, followUp = isIdle(task.status) &&
   const openInEditor = useOpenInEditor({ task: task.id });
   return <>
     {followUp && (
-      <MenuItem disabled={continueTask.busy} onSelect={continueTask.open}>
+      <MenuItem {...buttonAction.item(continueTask.open, { disabled: continueTask.busy })}>
         <ForwardIcon aria-hidden className="size-3.5" /> {t("followUp.button")}
       </MenuItem>
     )}
     {compareWith.length > 0 && (
       <MenuItem
-        onSelect={() =>
+        {...openAction.item(() =>
           void navigate({
             to: "/compare",
             search: { ids: [task.id, ...compareWith.map((c) => c.id)].slice(0, MAX_COMPARE).join(",") },
-          })
-        }
+          }))}
       >
         <ColumnsIcon aria-hidden className="size-3.5" /> {t("compare.open")}
       </MenuItem>
     )}
     {task.source && (
-      <MenuItem onSelect={() => comment.open()}>
+      <MenuItem {...commentAction.item(() => comment.open())}>
         <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {sourceCommentLabel(t, task.source.provider)}
       </MenuItem>
     )}
-    <MenuItem onSelect={() => void openInEditor()}>
+    <MenuItem {...editorOpenAction.item(() => void openInEditor())}>
       <CodeIcon aria-hidden className="size-3.5" /> {t("editor.open")}
     </MenuItem>
   </>;
@@ -73,14 +80,14 @@ function Lookup({ id, open, extra }: { id: string; open: boolean; extra?: ReactN
     <MenuContent><MenuItem disabled>{t(query.isPending ? "review.loading" : "contextMenu.missing")}</MenuItem>{extra}</MenuContent>;
 }
 
-type TaskActions = { task: Task; extra?: ReactNode; onRetry?: () => void; onCancel?: () => void };
+type TaskActions = { task: Task; extra?: ReactNode; onRetry?: () => void; onMerge?: () => void; onCancel?: () => void };
 
 export function TaskMenu({ children, ...props }: TaskActions & { children: ReactNode }) {
   return <ContextRoot content={(open) =>
     <TaskContent {...props} visible={open} />}>{children}</ContextRoot>;
 }
 
-function TaskContent({ task, visible, extra, onRetry, onCancel }: TaskActions & { visible: boolean }) {
+function TaskContent({ task, visible, extra, onRetry, onCancel, onMerge }: TaskActions & { visible: boolean }) {
   const [rename, setRename] = useState(false);
   const [review, setReview] = useState(false);
   const close = useTaskClose(task);
@@ -96,7 +103,7 @@ function TaskContent({ task, visible, extra, onRetry, onCancel }: TaskActions & 
   const error = (key: string) => (e: Error) => toast.error(t(key), { description: e.message });
   return <>
     <ActionContent open={visible} target={{
-      kind: "task", task, open: () => open(task.id),
+      kind: "task", task, merge: onMerge, open: () => open(task.id),
       pinning: pin.isPending,
       pin: () => pin.mutate({ id: task.id, pinned: !task.pinned }, { onError: error("task.annotateError") }),
       pending: retry.isPending || cancel.isPending,
@@ -110,7 +117,7 @@ function TaskContent({ task, visible, extra, onRetry, onCancel }: TaskActions & 
     }} extra={<>
       {task.chat && <PromoteChatButton menu task={task} />}
       <StartNowButton menu task={task} />
-      <MenuItem disabled={close.disabled} title={close.hint} onSelect={() => void close.toggle()}>{close.label}</MenuItem>
+      <MenuItem title={close.hint} {...toggleClosedAction.item(() => void close.toggle(), { disabled: close.disabled })}>{close.label}</MenuItem>
       <TaskMoreItems task={task} comment={close.comment} />
       {!task.closed_at && canMessage(task) && <OpenTerminalButton menu target={{
         agent: task.agent, cwd: task.worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id,

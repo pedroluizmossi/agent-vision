@@ -4,7 +4,7 @@ import {
   createDispatcher, defineActions, isActionEnabled, resolveAction, resolveTargetMenu,
   runAction, useActionHandler,
 } from "./actions";
-import { dialogCommand, runCommand, useCommand } from "./commands";
+import { useDialogAction } from "./actions";
 
 test("a definição e o componente podem bloquear a mesma ação em todas as entradas", () => {
   let allowed = true;
@@ -42,13 +42,13 @@ test("o comando de diálogo respeita o bloqueio e entrega o preenchimento uma ú
   let allowed = false;
   const receive = vi.fn();
   const payload = { field: "language" };
-  defineActions([{ id: "test.dialog", title: "test", category: "view", ...dialogCommand("settings"),
+  defineActions([{ id: "test.dialog", title: "test", category: "view",
     enabled: () => allowed }]);
-  const hook = renderHook(() => useCommand("settings", receive));
-  runCommand("settings", payload);
+  const hook = renderHook(() => useDialogAction("test.dialog", receive));
+  runAction("test.dialog", payload);
   expect(receive).not.toHaveBeenCalled();
   allowed = true;
-  runCommand("settings", payload);
+  runAction("test.dialog", payload);
   expect(receive).toHaveBeenCalledExactlyOnceWith(payload);
   hook.unmount();
 });

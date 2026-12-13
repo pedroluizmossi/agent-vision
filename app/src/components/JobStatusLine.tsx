@@ -6,6 +6,10 @@ import { SquareIcon } from "lucide-react";
 import type { Job } from "@/api";
 import { money } from "@/lib/format";
 import { isRunning, jobLabel, useCancelJob } from "@/lib/jobs";
+import { defineControl } from "@/lib/control-actions";
+
+const cancelJobAction = defineControl("jobStatusLine.cancelJob", "activity.cancelJob");
+
 
 /** Andamento de um job na tela que o pediu: o texto, a barra, o custo até agora e o botão de cancelar. */
 export function JobStatusLine({ job, text }: { job: Job | undefined; text: string }) {
@@ -22,8 +26,7 @@ export function JobStatusLine({ job, text }: { job: Job | undefined; text: strin
         {job && isRunning(job) && job.cancellable && (
           <Button
             aria-label={t("activity.cancelJob", { job: label })}
-            disabled={job.cancel_requested || cancel.isPending}
-            onClick={() => cancel.mutate(job.id, { onError: (e) => toast.error(t("activity.cancelError"), { description: e.message }) })}
+            {...cancelJobAction.button(() => cancel.mutate(job.id, { onError: (e) => toast.error(t("activity.cancelError"), { description: e.message }) }), { disabled: job.cancel_requested || cancel.isPending })}
             className="text-muted-fg h-auto gap-1 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
           >
             <SquareIcon aria-hidden className="size-3" /> {t("activity.cancel")}

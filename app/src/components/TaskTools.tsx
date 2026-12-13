@@ -6,6 +6,10 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import type { Task } from "@/api";
 import { useTaskTools } from "@/lib/connections";
 import { cx } from "@/lib/cx";
+import { defineControl } from "@/lib/control-actions";
+
+const refreshAction = defineControl("taskTools.refresh", "taskTools.refresh");
+
 
 /**
  * As ferramentas que o daemon entrega à tarefa agora (pelo MCP dele) e o que ficou de fora, com o motivo:
@@ -31,8 +35,7 @@ export function TaskTools({ task }: { task: Task }) {
           <Button
             aria-label={t("taskTools.refresh")}
             title={t("taskTools.refresh")}
-            disabled={report.isFetching}
-            onClick={() => void report.refetch()}
+            {...refreshAction.button(() => void report.refetch(), { disabled: report.isFetching })}
             className="ms-auto p-0.5"
           >
             <RefreshCwIcon aria-hidden className={cx("size-3.5", report.isFetching && "animate-spin motion-reduce:animate-none")} />

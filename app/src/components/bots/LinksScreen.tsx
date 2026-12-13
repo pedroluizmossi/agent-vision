@@ -13,6 +13,13 @@ import { ProjectIcon } from "@/components/ProjectIcon";
 import { linkSentences, linkTitle } from "@/lib/bots";
 import { useDeleteLink, useLinks, useProjects } from "@/lib/daemon";
 import { linkInputOf, projectName } from "@/lib/docbot";
+import { defineControl } from "@/lib/control-actions";
+
+const newAction = defineControl("linksScreen.new", "links.action.new");
+const editAction = defineControl("linksScreen.edit", "links.action.edit");
+const deleteAction = defineControl("linksScreen.delete", "links.action.delete");
+const confirmAction = defineControl("linksScreen.confirm", "links.delete.confirm");
+
 
 /** `#/links`: os vínculos entre projetos, cada um com o que permite em frases e os bots que o usam. */
 export function LinksScreen() {
@@ -26,7 +33,7 @@ export function LinksScreen() {
       title={t("links.screen.title")}
       subtitle={t("links.screen.subtitle")}
       actions={(
-        <Button onClick={() => setCreating(true)} className={PRIMARY}>
+        <Button {...newAction.button(() => setCreating(true))} className={PRIMARY}>
           <PlusIcon aria-hidden className="size-4" /> <span>{t("links.action.new")}</span>
         </Button>
       )}
@@ -58,17 +65,18 @@ function LinkCard({ summary, onEdit }: { summary: LinkSummary; onEdit: () => voi
   const { link, bots } = summary;
   const title = linkTitle(link, projects);
   const [deleting, setDeleting] = useState(false);
+  const editActionProps = editAction.bind(onEdit);
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={onEdit}>{t("links.action.edit", { name: title })}</MenuItem>
-      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("links.action.delete", { name: title })}</MenuItem>
+      <MenuItem {...editActionProps.item}>{t("links.action.edit", { name: title })}</MenuItem>
+      <MenuItem className="text-failed" {...deleteAction.item(() => setDeleting(true))}>{t("links.action.delete", { name: title })}</MenuItem>
     </>}><li aria-label={title} className="border-line flex flex-col gap-2 rounded-lg border p-4">
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-sm font-semibold" title={title}>{title}</span>
           <LinkEnds link={link} />
         </div>
-        <Button aria-label={t("links.action.edit", { name: title })} title={t("links.action.edit", { name: title })} onClick={onEdit}>
+        <Button aria-label={t("links.action.edit", { name: title })} title={t("links.action.edit", { name: title })} {...editActionProps.button}>
           <PencilIcon aria-hidden className="size-4" />
         </Button>
         <DeleteLink open={deleting} setOpen={setDeleting} link={link} title={title} bots={bots} />
@@ -138,7 +146,7 @@ function DeleteLink({ open, setOpen, link, title, bots }: { open: boolean; setOp
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
           {/* Em uso, o agent-vision recusa: o botão fica desligado e a dica diz de quais bots tirar. */}
-          <Button onClick={() => void confirm()} disabled={remove.isPending || !!usedBy} title={usedBy} className="text-failed" data-agent-confirm={t("links.delete.title", { name: title })}>
+          <Button {...confirmAction.button(() => void confirm(), { disabled: remove.isPending || !!usedBy, confirm: t("links.delete.title", { name: title }) })} title={usedBy} className="text-failed">
             {t("links.delete.confirm")}
           </Button>
         </div>

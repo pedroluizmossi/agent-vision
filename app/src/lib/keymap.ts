@@ -157,3 +157,5 @@ export function readKeymap(value: unknown): Keymap {
   }
   return out;
 }
+
+export const isApple = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);

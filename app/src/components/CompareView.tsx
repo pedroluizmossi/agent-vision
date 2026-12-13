@@ -23,6 +23,13 @@ import { cx } from "@/lib/cx";
 import { AGENT_LABEL, isSettled, type FileDiff, type Task, type TaskReview } from "@/api";
 import { Markdown } from "./Content";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { defineControl } from "@/lib/control-actions";
+
+const addAction = defineControl("compareView.add", "compare.add");
+const removeAction = defineControl("compareView.remove", "compare.remove");
+const mergeAction = defineControl("compareView.merge", "compare.merge");
+const discardOthersAction = defineControl("compareView.discardOthers", "compare.discardOthers");
+
 
 const LETTERS = "ABCD";
 const CRITERIA = [
@@ -95,7 +102,7 @@ export function CompareView({ ids }: { ids: string[] }) {
         <h1 className="flex items-center gap-2 text-xl font-semibold">
           <ColumnsIcon aria-hidden className="text-muted-fg size-5" /> {t("compare.title")}
         </h1>
-        <Button disabled={columns.length >= MAX_COMPARE} onClick={() => setBlanks((n) => n + 1)}>
+        <Button {...addAction.button(() => setBlanks((n) => n + 1), { disabled: columns.length >= MAX_COMPARE })}>
           <PlusIcon aria-hidden /> {t("compare.add")}
         </Button>
       </div>
@@ -143,7 +150,7 @@ export function CompareView({ ids }: { ids: string[] }) {
                   </SelectContent>
                 </Select>
                 {columns.length > 1 && (
-                  <Button aria-label={t("compare.remove", { name: names[i] })} onClick={() => remove(i)}>
+                  <Button aria-label={t("compare.remove", { name: names[i] })} {...removeAction.button(() => remove(i))}>
                     <XIcon aria-hidden />
                   </Button>
                 )}
@@ -272,7 +279,7 @@ function MergeButton({ task, name }: { task: Task; name: string }) {
         </div>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" data-variant="solid" onClick={() => void run()}>
+          <AlertDialogClose value="confirm" data-variant="solid" {...mergeAction.button(() => void run())}>
             {t("compare.merge")}
           </AlertDialogClose>
         </div>
@@ -304,7 +311,7 @@ function DiscardOthers({ tasks }: { tasks: Task[] }) {
         </div>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed" onClick={() => void run()}>
+          <AlertDialogClose value="confirm" className="text-failed" {...discardOthersAction.button(() => void run())}>
             {t("compare.discardOthers")}
           </AlertDialogClose>
         </div>
