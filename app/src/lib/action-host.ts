@@ -21,9 +21,10 @@ export function useBusyKeys() {
 
 /**
  * Trata uma ação de recurso: lê o alvo com `of` e roda; sem o alvo, a ação não se aplica. `enabled` desliga a ação
- * para o alvo (uma operação dele em andamento). Chame sempre na mesma ordem, como qualquer hook.
+ * para o alvo (uma operação dele em andamento). `id` nulo não registra (uma tela fechada). Chame sempre na mesma
+ * ordem, como qualquer hook.
  */
-export function useTargetHandler<T>(id: string, of: (ctx: Pick<ActionContext, "payload">) => T | undefined,
+export function useTargetHandler<T>(id: string | null, of: (ctx: Pick<ActionContext, "payload">) => T | undefined,
   run: (target: T, ctx: ActionContext) => unknown, enabled?: (target: T) => boolean) {
   useActionHandler(id, (ctx) => {
     const target = of(ctx);

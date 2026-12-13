@@ -11,6 +11,7 @@ import type { ConnectionTarget } from "@/lib/actions/connections";
 import type { SkillTarget } from "@/lib/actions/skills";
 import type { OfficialPluginTarget, PluginTarget } from "@/lib/actions/plugins";
 import type { ApiTokenTarget } from "@/lib/actions/api-tokens";
+import type { PresetTarget, TemplateTarget } from "@/lib/actions/presets";
 
 export type Open = { open: () => void };
 type Copy = { copy: (text: string) => void };
@@ -29,6 +30,8 @@ export type ActionTarget =
   | PluginTarget
   | OfficialPluginTarget
   | ApiTokenTarget
+  | PresetTarget
+  | TemplateTarget
   | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; edit?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)
   | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)

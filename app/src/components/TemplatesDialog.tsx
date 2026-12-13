@@ -28,10 +28,9 @@ import {
   useTemplates,
 } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-const startTemplateAction = defineControl("templatesDialog.run", "templates.run");
-const duplicateAction = defineControl("templatesDialog.duplicate", "templates.duplicate");
-const deleteAction = defineControl("templatesDialog.delete", "templates.delete");
+import { ActionButton } from "./ActionButton";
+import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
+import { templateOf } from "@/lib/actions/presets";
 
 /** Projeto em que o modelo roda: o dele, o último usado no Delegar ou o primeiro. */
 export function templateProject(template: TaskTemplate, projects: Project[], last: string | null): Project | null {
@@ -161,6 +160,33 @@ function TemplateEditor({ template, onDone }: { template: TaskTemplate; onDone: 
   );
 }
 
+/**
+ * Rodar, duplicar e excluir um modelo (`lib/actions/presets.ts`). O `PresetActionHost` registra sem nada depois;
+ * o diálogo, enquanto aberto (`active`), registra de novo para fechar ao rodar e abrir a cópia no editor.
+ */
+export function useTemplateHandlers(after: { ran?: () => void; duplicated?: (copy: TaskTemplate) => void } = {}, active = true) {
+  const on = (id: string) => (active ? id : null);
+  const { t } = useTranslation();
+  const { data: projects = [] } = useProjects();
+  const [last] = usePersistentState<string | null>("av.lastProject", null);
+  const remove = useDeleteTemplate();
+  const duplicate = useDuplicateTemplate();
+  const { launch, pending } = useLaunchTemplate();
+  const { busy, track } = useBusyKeys();
+  // Sem projeto para rodar (nenhum cadastrado), não roda; um pedido de cada vez.
+  useTargetHandler(on("template.run"), templateOf, async ({ template }) => {
+    if (await launch(template)) after.ran?.();
+  }, ({ template }) => !pending && !!templateProject(template, projects, last));
+  useTargetHandler(on("template.duplicate"), templateOf, ({ template }) => track("duplicate", () => duplicate.mutateAsync(template.id)).then(
+    (copy) => {
+      after.duplicated?.(copy);
+      toast.success(t("templates.duplicated", { name: copy.name }));
+    },
+    (e: Error) => void toast.error(t("templates.duplicateError"), { description: e.message }),
+  ), () => !busy.has("duplicate"));
+  useTargetHandler(on("template.delete"), templateOf, ({ template }) => remove.mutate(template.id));
+}
+
 export function TemplatesDialog() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -168,11 +194,9 @@ export function TemplatesDialog() {
   const { data: templates = [] } = useTemplates();
   const { data: projects = [] } = useProjects();
   const [last] = usePersistentState<string | null>("av.lastProject", null);
-  const remove = useDeleteTemplate();
-  const duplicate = useDuplicateTemplate();
-  const { launch, pending } = useLaunchTemplate();
   // Id do modelo aberto para edição (a cópia recém-criada abre assim).
   const [editing, setEditing] = useState<string | null>(null);
+  useTemplateHandlers({ ran: () => setOpen(false), duplicated: (copy) => setEditing(copy.id) }, open);
   const change = (next: boolean) => {
     if (!next) setEditing(null);
     setOpen(next);
@@ -194,6 +218,7 @@ export function TemplatesDialog() {
           <ul aria-label={t("templates.title")} className="flex min-h-0 flex-col gap-2 overflow-y-auto">
             {templates.map((template) => {
               const project = templateProject(template, projects, last);
+              const target = { kind: "template" as const, template };
               if (editing === template.id) {
                 return (
                   <li key={template.id} className="border-line flex rounded-lg border px-3 py-2">
@@ -215,15 +240,10 @@ export function TemplatesDialog() {
                         : t("templates.anyProject", { name: project?.name ?? "—" })}
                     </p>
                   </div>
-                  <Button
-                    aria-label={t("templates.run", { name: template.name })}
-                    title={t("templates.run", { name: template.name })}
-                    {...startTemplateAction.button(async () => {
-                      if (await launch(template)) setOpen(false);
-                    }, { disabled: pending || !project })}
-                  >
+                  <ActionButton id="template.run" target={target} aria-label={t("templates.run", { name: template.name })}
+                    hint={t("templates.run", { name: template.name })}>
                     <PlayIcon aria-hidden />
-                  </Button>
+                  </ActionButton>
                   <Button
                     aria-label={t("templates.edit", { name: template.name })}
                     title={t("templates.edit", { name: template.name })}
@@ -231,28 +251,14 @@ export function TemplatesDialog() {
                   >
                     <PencilIcon aria-hidden />
                   </Button>
-                  <Button
-                    aria-label={t("templates.duplicate", { name: template.name })}
-                    title={t("templates.duplicate", { name: template.name })}
-                    {...duplicateAction.button(() =>
-                      duplicate
-                        .mutateAsync(template.id)
-                        .then((copy) => {
-                          setEditing(copy.id);
-                          toast.success(t("templates.duplicated", { name: copy.name }));
-                        })
-                        .catch((e: Error) => toast.error(t("templates.duplicateError"), { description: e.message })), { disabled: duplicate.isPending })}
-                  >
+                  <ActionButton id="template.duplicate" target={target} aria-label={t("templates.duplicate", { name: template.name })}
+                    hint={t("templates.duplicate", { name: template.name })}>
                     <CopyIcon aria-hidden />
-                  </Button>
-                  <Button
-                    aria-label={t("templates.delete", { name: template.name })}
-                    title={t("templates.delete", { name: template.name })}
-                    className="text-failed"
-                    {...deleteAction.button(() => remove.mutate(template.id), { confirm: t("templates.delete", { name: template.name }) })}
-                  >
+                  </ActionButton>
+                  <ActionButton id="template.delete" target={target} className="text-failed"
+                    aria-label={t("templates.delete", { name: template.name })} hint={t("templates.delete", { name: template.name })}>
                     <Trash2Icon aria-hidden />
-                  </Button>
+                  </ActionButton>
                 </li>
               );
             })}

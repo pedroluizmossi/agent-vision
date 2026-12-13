@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { runAction } from "@/lib/actions";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, PlusIcon, Trash2Icon, CopyIcon, SendIcon } from "lucide-react";
+import { CheckIcon, PlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
@@ -31,7 +30,7 @@ import {
   type PresetInput,
   type PresetUsage,
 } from "@/api";
-import { useDeletePreset, useDuplicatePreset, usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
+import { usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
 import { usePlugins } from "@/lib/plugins";
 import { count, money } from "@/lib/format";
 import { presetCost, useCostDisplay } from "@/lib/cost";
@@ -44,12 +43,8 @@ import { AgentChip, BrandDot } from "./StatusBadge";
 import { AvatarButton } from "./AvatarPicker";
 import { EntityAvatar } from "./EntityAvatar";
 import { PresetCommands } from "./PresetCommands";
-import { defineControl } from "@/lib/control-actions";
-
-const newAction = defineControl("presetsDialog.new", "presets.new");
-const deleteAction = defineControl("presetsDialog.delete", "presets.delete");
-const duplicateAction = defineControl("presetsDialog.duplicate", "presets.duplicate");
-const useNowAction = defineControl("presetsDialog.useNow", "presets.useNow");
+import { ActionButton } from "./ActionButton";
+import { usePresetHandlers } from "./PresetActionHost";
 
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
@@ -108,8 +103,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   const { data: presets = [], isPending: presetsLoading } = usePresets();
   const usage = usePresetUsage(30, active).data ?? [];
   const save = useSavePreset();
-  const remove = useDeletePreset();
-  const duplicate = useDuplicatePreset();
   // Id do preset em edição, `NEW` para um novo, `null` enquanto nada foi escolhido.
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<PresetInput>(() => blank(defaults));
@@ -147,6 +140,16 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
     setDraft((current) => ({ ...current, [key]: value }));
   const current = presets.find((p) => p.id === selected);
   const others = presets.filter((p) => p.id !== selected);
+  // Apagar, duplicar e usar agora são ações do preset; aberto, o editor também escolhe o próximo ou abre a cópia.
+  usePresetHandlers({
+    deleted: (gone) => {
+      if (gone.id !== selected) return;
+      setSelected(null);
+      edit(presets.find((p) => p.id !== gone.id) ?? null);
+    },
+    duplicated: edit,
+    used: onUse,
+  }, active);
   const maxCost = cost.trim() === "" ? null : Number(cost.replace(",", "."));
   const costInvalid = maxCost != null && !(Number.isFinite(maxCost) && maxCost > 0);
   const canSave = draft.name.trim() !== "" && !costInvalid && !save.isPending;
@@ -211,7 +214,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             </ListboxItem>
           ))}
         </Listbox>
-        <Button {...newAction.button(() => edit(null))} className="shrink-0">
+        <Button onClick={() => edit(null)} className="shrink-0">
           <PlusIcon aria-hidden /> {t("presets.new")}
         </Button>
       </div>
@@ -432,43 +435,10 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
         {error && <p role="alert" className="text-failed text-sm">{error}</p>}
         <div className="border-line bg-bg sticky bottom-0 flex flex-wrap justify-end gap-2 border-t pt-4">
           {current && (
-            <Button
-              className="text-failed mr-auto"
-              {...deleteAction.button(() =>
-                remove
-                  .mutateAsync(current.id)
-                  .then(() => {
-                    setSelected(null);
-                    edit(others[0] ?? null);
-                  })
-                  .catch((e: Error) => toast.error(t("presets.deleteError"), { description: e.message })), { confirm: t("presets.deleteConfirm", { name: current.name }) })}
-            >
-              <Trash2Icon aria-hidden /> {t("presets.delete")}
-            </Button>
-          )}
-          {current && (
             <>
-              <Button
-                {...duplicateAction.button(() =>
-                  duplicate
-                    .mutateAsync(current.id)
-                    .then((copy) => {
-                      edit(copy);
-                      toast.success(t("presets.duplicated", { name: copy.name }));
-                    })
-                    .catch((e: Error) => toast.error(t("presets.duplicateError"), { description: e.message })), { disabled: duplicate.isPending })}
-              >
-                <CopyIcon aria-hidden /> {t("presets.duplicate")}
-              </Button>
-              <Button
-                {...useNowAction.button(() => {
-                  onUse?.();
-                  // Depois de fechar o diálogo (quando há um): dois diálogos modais não abrem juntos.
-                  setTimeout(() => runAction("tasks.delegate", { kind: "prefill", prompt: "", cwd: "", role: current.name }), 0);
-                })}
-              >
-                <SendIcon aria-hidden /> {t("presets.useNow")}
-              </Button>
+              <ActionButton id="preset.delete" target={{ kind: "preset", preset: current }} className="text-failed mr-auto" />
+              <ActionButton id="preset.duplicate" target={{ kind: "preset", preset: current }} />
+              <ActionButton id="preset.useNow" target={{ kind: "preset", preset: current }} />
             </>
           )}
           {closeButton}
