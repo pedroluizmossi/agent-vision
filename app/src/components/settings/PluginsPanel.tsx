@@ -74,7 +74,7 @@ export function PluginsPanel() {
       ) : (
         <ul className="flex flex-col gap-3" aria-label={t("plugins.list")}>
           {list.map((plugin) => (
-            <PluginCard key={plugin.id} plugin={plugin} />
+            <PluginCard key={plugin.dir} plugin={plugin} />
           ))}
         </ul>
       )}
@@ -503,6 +503,8 @@ function PluginLogs({ id, name }: { id: string; name: string }) {
     <section aria-label={t("plugins.logsOf", { name })} className="border-line flex flex-col gap-2 border-t pt-3">
       {logs.isError ? (
         <p role="alert" className="text-failed text-sm">{logs.error.message}</p>
+      ) : logs.isPending ? (
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>
       ) : lines.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("plugins.logsEmpty")}</p>
       ) : (

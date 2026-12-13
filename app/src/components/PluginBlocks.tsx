@@ -59,11 +59,11 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
         </figure>;
       }
       case "compose":
-        return <PluginCompose key={block.id} block={block} send={send} busy={busy} />;
+        return <PluginCompose key={key + block.id + block.prompt} block={block} send={send} busy={busy} />;
       case "delegate":
         return <PluginDelegate key={key} block={block} busy={busy} send={send} dismiss={dismiss} />;
       case "search":
-        return <PluginSearch key={block.id} block={block} busy={busy} send={send} />;
+        return <PluginSearch key={key + block.id} block={block} busy={busy} send={send} />;
       case "tabs":
         return <Tabs key={key} className="@container min-w-0" value={block.value} onValueChange={(value) => {
           if (value && !busy) send({ id: block.id, values: { value: String(value) } });
@@ -128,7 +128,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
           })}
         </ul>;
         if (!block.group) return list;
-        return <Collapsible defaultOpen key={block.id}>
+        return <Collapsible defaultOpen key={key + block.id}>
           <CollapsibleTrigger className={cx("flex w-full items-center gap-2 py-2 font-medium", block.tone && tones[block.tone])}>
             <ChevronDownIcon aria-hidden className="size-4" />
             {block.tone && <span aria-hidden className="size-2 rounded-pill bg-current" />}
@@ -140,7 +140,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
       case "button":
         return <Button key={key} onClick={() => send({ id: block.id, values: {} })} disabled={busy}>{block.label}</Button>;
       case "form":
-        return <form key={key + block.id} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
+        return <form key={key + block.id + JSON.stringify(block.inputs.map((f) => f.value ?? null))} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
           onSubmit={(e) => {
             e.preventDefault();
             e.stopPropagation();

@@ -56,7 +56,7 @@ export function PluginWidget({ item }: { item: Item }) {
         params={{ pluginId: item.plugin, screenId: item.screen }}>{t("plugins.seeAll")}</Link>}
     </div>
     {panel.data && <PluginPanel plugin={item.plugin} action={item.id} data={panel.data} screen context={{ surface: "dashboard" }} />}
-    {panel.isError && <p className="text-failed">{t("plugins.loadError")}</p>}
+    {panel.isError && <p className="text-failed">{panel.error.message || t("plugins.loadError")}</p>}
   </section>;
 }
 
@@ -84,7 +84,7 @@ function ChatPanel({ item, task, project, insert, submit }: ChatProps & { item: 
         <DrawerTitle>{item.label}</DrawerTitle>
         <DrawerClose>{t("shortcuts.close")}</DrawerClose>
       </div>
-      {panel.isError && <p className="text-failed">{t("plugins.loadError")}</p>}
+      {panel.isError && <p className="text-failed">{panel.error.message || t("plugins.loadError")}</p>}
       {panel.data && <ComposeContext.Provider value={{ insert: (value) => { insert(value); setOpen(false); }, submit }}>
         <PluginPanel plugin={item.plugin} action={item.id} task={task} data={panel.data} screen context={context}
           dismiss={() => setOpen(false)} />

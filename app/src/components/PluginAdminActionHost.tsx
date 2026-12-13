@@ -1,9 +1,8 @@
 import { useState } from "react";
-import type { PluginInfo } from "@/api";
 import { ApprovalDialog } from "@/components/settings/PluginsPanel";
 import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { officialPluginOf, pluginOf } from "@/lib/actions/plugins";
-import { useDisablePlugin, useInstallOfficialPlugin, useRestartPlugin } from "@/lib/plugins";
+import { useDisablePlugin, useInstallOfficialPlugin, usePlugins, useRestartPlugin } from "@/lib/plugins";
 
 /**
  * Quem executa as ações de plugin instalado e do catálogo oficial (`lib/actions/plugins.ts`), montado uma vez no
@@ -15,10 +14,13 @@ export function PluginAdminActionHost() {
   const restart = useRestartPlugin();
   const install = useInstallOfficialPlugin();
   const { busy, track } = useBusyKeys();
-  const [approving, setApproving] = useState<PluginInfo>();
+  // Só o id: o diálogo lê o plugin da lista, que é relida depois de uma recusa (manifesto mudou no disco).
+  const [approvingId, setApprovingId] = useState<string>();
+  const plugins = usePlugins(approvingId != null);
+  const approving = approvingId == null ? undefined : plugins.data?.find((p) => p.id === approvingId);
   const quiet = () => undefined;
 
-  useTargetHandler("plugins.approve", pluginOf, ({ plugin }) => setApproving(plugin));
+  useTargetHandler("plugins.approve", pluginOf, ({ plugin }) => setApprovingId(plugin.id));
   useTargetHandler("plugins.restart", pluginOf, ({ plugin }) =>
     track(`restart:${plugin.id}`, () => restart.mutateAsync(plugin.id)).catch(quiet),
   ({ plugin }) => !busy.has(`restart:${plugin.id}`));
@@ -29,5 +31,5 @@ export function PluginAdminActionHost() {
   useTargetHandler("plugins.install", officialPluginOf, ({ entry }) =>
     track("install", () => install.mutateAsync(entry.id)).catch(quiet), () => !busy.has("install"));
 
-  return approving && <ApprovalDialog key={approving.id} plugin={approving} onClose={() => setApproving(undefined)} />;
+  return approving && <ApprovalDialog key={approving.id} plugin={approving} onClose={() => setApprovingId(undefined)} />;
 }

@@ -16,7 +16,7 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
     retry: false,
   });
   if (plugins.isPending || (screen && panel.isPending)) return <p className="p-6">{t("router.loadingScreen")}</p>;
-  if (!screen || !panel.data) return <p className="p-6 text-failed">{t("plugins.loadError")}</p>;
+  if (!screen || !panel.data) return <p className="p-6 text-failed">{panel.error?.message || t("plugins.loadError")}</p>;
   return (
     <section className="h-full overflow-auto p-6">
       <p className="text-muted-fg text-sm">{pluginId}</p>
