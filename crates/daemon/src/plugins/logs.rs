@@ -87,7 +87,8 @@ impl PluginLog {
     }
 
     pub fn protect(&self, values: Vec<String>) {
-        *self.secrets.lock().unwrap() = values;
+        // Uma credencial vazia (variável definida sem valor) trocaria o "nada" entre cada caractere.
+        *self.secrets.lock().unwrap() = values.into_iter().filter(|v| !v.is_empty()).collect();
     }
 
     pub fn redact(&self, text: &str) -> String {
@@ -142,6 +143,14 @@ fn clean_level(level: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn credencial_vazia_nao_estraga_o_log() {
+        let log = PluginLog::new(None, "x");
+        log.protect(vec![String::new(), "segredo".into()]);
+        assert_eq!(log.redact("abc segredo"), "abc …");
+    }
+
     use super::*;
 
     #[test]

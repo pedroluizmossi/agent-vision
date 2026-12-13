@@ -19,7 +19,8 @@ pub fn stage(dir: &Path, id: &str) -> Result<Staging, PluginError> {
     if !manifest::valid_id(id) || !FILES.iter().any(|f| f.0 == id) {
         return Err(PluginError::NotFound(id.into()));
     }
-    prepare(dir, id, FILES).map_err(PluginError::Invalid)
+    // Falha de disco na área temporária é do daemon (500), não do pedido.
+    prepare(dir, id, FILES).map_err(PluginError::Io)
 }
 
 fn prepare(dir: &Path, id: &str, files: &[Entry]) -> Result<Staging, String> {
