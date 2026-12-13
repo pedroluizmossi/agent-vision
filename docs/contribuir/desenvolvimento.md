@@ -163,35 +163,52 @@ Toda operação que o usuário pode pedir é declarada **uma vez** como ação, 
 resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 
 - **Onde declarar.** Ações globais (navegação, janelas, diálogos) ficam em `lib/app-actions.ts`. As
-  de um domínio ficam num arquivo próprio em `lib/actions/` (por exemplo `lib/actions/tasks.ts`),
-  importado por `app-actions.ts`. A definição traz `id`, `title`, `icon`, `menu` (tipo do alvo, grupo e
-  ordem no menu de contexto), `visible` (some), `enabled` (desliga), `confirm` (texto de
-  `data-agent-confirm`), `destructive` e, se o nome depende do alvo, `titleFor`.
+  de um domínio ficam num arquivo próprio em `lib/actions/` (`tasks.ts`, `sessions.ts`, `projects.ts`,
+  `schedules.ts`, `bots.ts`, `planned.ts`, `work-items.ts`), importado por `app-actions.ts`. A definição traz
+  `id`, `title`, `icon`, `menu` (tipo do alvo, grupo e ordem no menu de contexto), `visible` (some),
+  `enabled` (desliga), `confirm` (texto de `data-agent-confirm`: a chave, ou `[chave, valores]` para
+  interpolar), `destructive` e, se o nome depende do alvo, `titleFor`. O `title` é uma chave sem
+  interpolação; a tela que quer o nome do alvo no rótulo passa o texto como conteúdo do botão ou do item.
 - **Alvos só de dado.** O alvo (`lib/action-target.ts`) diz *sobre o que* é a ação, como
   `{ kind: "task", task }`; nunca leva a função que executa. Assim a mesma regra vale para o botão,
   para o menu e para quem pergunta ao catálogo quais ações cabem num alvo (`resolveTargetMenu(alvo)`).
+  Quando a regra precisa de contexto que só quem chama tem, ele vai como dado no alvo: o item planejado
+  leva o índice do planejamento (`{ kind: "planned", item, index }`). Alvos com regras diferentes ficam
+  separados, mesmo parecidos: o item planejado (`planned`) e o work item de fora (`work-item`).
 - **Um host por domínio.** Quem executa é um componente montado uma vez no `AppShell`
   (`router.tsx`), dentro das preferências: `TaskActionHost`, `SessionActionHost`, `ProjectActionHost`,
-  `ScheduleActionHost`, `BotActionHost` e, para plugins, o `PluginActionHost`. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)` para cada
-  ação, lê a tarefa do alvo e é dono dos diálogos (cancelar, apagar, renomear...). Enquanto uma mutação
-  roda, o host desliga a ação daquele alvo e chama `invalidateActions()` para botões e menus abertos
-  relerem. A definição e o host podem restringir; nenhum libera o que o outro barrou.
-- **Na tela.** Use `ActionButton` (botão; aceita `children`, `label`, `hint`, `pressed`), `ActionMenuItem`
-  (item de um menu da tela, como o "Mais") e `ActionMenu`/`MenuItems` (o menu de contexto do alvo, que
-  junta as ações com `menu` daquele tipo e as dos plugins). Para disparar por código, `runAction(id, alvo,
-  superfície)`; o host recebe a superfície (`button`, `menu`, `palette`, `shortcut`) e pode, por exemplo,
-  perguntar antes só quando a ação não veio de um botão ao lado do alvo.
+  `ScheduleActionHost`, `BotActionHost`, `PlannedWorkActionHost`, `WorkItemActionHost` e, para plugins,
+  o `PluginActionHost`. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)`
+  para cada ação, lê o alvo e é dono dos diálogos (cancelar, apagar, renomear, responder...). Enquanto uma
+  mutação roda, o host desliga a ação daquele alvo e chama `invalidateActions()` para botões e menus
+  abertos relerem. A definição e o host podem restringir; nenhum libera o que o outro barrou.
+- **O que depende da tela aberta.** O host do shell dá o comportamento de qualquer lugar, e a tela que sabe
+  fazer melhor registra o próprio `useActionHandler` para a mesma ação enquanto está montada (o último a
+  montar tem a vez): `planned.open` leva ao Plano do projeto, mas com o quadro aberto o `Board` abre o
+  detalhe ali, na visão atual.
+- **Na tela.** Use `ActionButton` (botão; aceita `children`, `label`, `hint`, `pressed`, `variant`,
+  `noIcon`), `ActionMenuItem` (item de um menu da tela, como o "Mais") e `ActionMenu`/`MenuItems` (o menu
+  de contexto do alvo, que junta as ações com `menu` daquele tipo e as dos plugins). Para disparar por
+  código, `runAction(id, alvo, superfície)`, que devolve `false` quando a ação não vale: quem arrasta um
+  cartão usa isso para cair no detalhe. O host recebe a superfície (`button`, `menu`, `palette`,
+  `shortcut`) e pode, por exemplo, perguntar antes só quando a ação não veio de um botão ao lado do alvo.
 - **Diálogos.** Um diálogo aberto por ação global trata com `useDialogAction(id, abrir)`; `input` monta o
   preenchimento a partir do contexto (o bot da rota, por exemplo).
 - **`forTarget`.** Quando o alvo explícito já carrega quem executa (a linha de um serviço manda o serviço
   e o `perform` da janela), a definição devolve o executor por ele, sem depender de algo montado.
-- **Legado.** `lib/context-menus/registry.ts` ainda publica ações `context.<tipo>.<id>` para alvos com
-  callbacks (projeto, sessão, arquivo, trecho, mensagem, item, aba); operação nova vai para uma ação nomeada
-  com alvo só de dado. `defineControl` (`lib/control-actions.ts`) fica só onde um botão e um item de menu
-  precisam da mesma regra presa ao estado da tela (salvar um arquivo, reabrir ou fechar o terminal) e nas
-  operações que ainda não ganharam ação nomeada.
+- **Registro tipado (`lib/context-menus/registry.ts`).** Publica ações `context.<tipo>.<id>` para os alvos
+  que ainda levam callbacks: arquivo (editar, diff, perguntar, referenciar, fechar na área de arquivos
+  aberta), trecho de código e mensagem da conversa (copiar, citar no rascunho, conversar, delegar com o
+  texto) e aba do painel (maximizar, fechar). É a exceção para o que depende só da tela aberta (a aba, o
+  rascunho, os arquivos daquela tarefa); operação de domínio nova vai para uma ação nomeada com alvo só de
+  dado.
+- **`defineControl`** (`lib/control-actions.ts`) fica só onde um botão e um item de menu precisam da mesma
+  regra presa ao estado da tela (salvar um arquivo, reabrir ou fechar o terminal) e nas operações que ainda
+  não ganharam ação nomeada.
 - **Quando não é ação.** Estado local da tela (expandir, ordenar, filtros, trocar de aba ou de passo, zoom,
-  editar um campo, cancelar ou voltar num diálogo) é um handler comum (`onClick`), sem passar pelo catálogo.
+  editar um campo, cancelar ou voltar num diálogo) e fluxos presos à tela (trazer um item para o
+  planejamento, o vínculo externo no detalhe, a origem da tarefa) são handlers comuns (`onClick`), sem
+  passar pelo catálogo.
 - O `PluginActionHost` registra as contribuições autorizadas de paleta, tela e menu. O rótulo do plugin é
   texto puro, a chamada leva apenas o contexto da superfície aprovada e o daemon continua validando as
   permissões.
