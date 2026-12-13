@@ -109,6 +109,30 @@ impl PluginSource {
     }
 }
 
+/// Junta uma página à lista, sem repetir id e até `LIST_LIMIT` itens; `true` quando a lista encheu.
+fn merge_page(items: &mut Vec<WorkItem>, batch: Vec<WorkItem>) -> bool {
+    for item in batch {
+        if !items.iter().any(|seen| seen.id == item.id) {
+            items.push(item);
+        }
+    }
+    let full = items.len() >= av_core::integrations::LIST_LIMIT;
+    items.truncate(av_core::integrations::LIST_LIMIT);
+    full
+}
+
+#[test]
+fn paginas_juntam_sem_repetir_e_param_no_teto() {
+    let item = |n: usize| WorkItem { id: format!("A-{n}"), ..serde_json::from_value(serde_json::json!({"id":"x","title":"t","provider":"github","kind":null,"state":null,"url":"https://x","labels":[],"assignees":[],"updated_at":null,"body":null})).unwrap() };
+    let mut items = Vec::new();
+    assert!(!merge_page(&mut items, (0..30).map(item).collect()));
+    // A segunda página repete 10 e passa do teto.
+    assert!(merge_page(&mut items, (20..60).map(item).collect()));
+    assert_eq!(items.len(), av_core::integrations::LIST_LIMIT);
+    let ids: std::collections::HashSet<_> = items.iter().map(|i| i.id.clone()).collect();
+    assert_eq!(ids.len(), items.len());
+}
+
 impl Integration for PluginSource {
     fn key(&self) -> String {
         format!("plugin:{}:{}", self.id, self.project_id)
@@ -130,13 +154,7 @@ impl Integration for PluginSource {
                     .await.map_err(|_| IntegrationError::Cli("prazo da paginação esgotado".into()))??;
                 let (batch, warnings) = untrusted::items(&self.provider, &result["items"]).map_err(|why| self.malformed(method, &why))?;
                 for warning in warnings { self.warn(&format!("{method}: {warning}")); }
-                for item in batch {
-                    if !items.iter().any(|seen: &WorkItem| seen.id == item.id) {
-                        items.push(item);
-                    }
-                }
-                if items.len() >= av_core::integrations::LIST_LIMIT {
-                    items.truncate(av_core::integrations::LIST_LIMIT);
+                if merge_page(&mut items, batch) {
                     break;
                 }
                 let Some(cursor) = result["next_cursor"].as_str().filter(|v| !v.is_empty()) else { break };

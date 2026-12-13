@@ -832,6 +832,51 @@ mod tests {
         }
     }
 
+    /// Pânico em `config_changed` e `shutdown`, API dentro do `config_changed`, contexto e config por projeto.
+    struct Teimoso;
+
+    impl Plugin for Teimoso {
+        fn config_changed(&self, ctx: &Context, config: &Map<String, Value>) {
+            if config.get("api") == Some(&json!(true)) {
+                let _ = ctx.get("/api/health");
+            }
+            panic!("de propósito");
+        }
+
+        fn shutdown(&self, _ctx: &Context) {
+            panic!("de propósito");
+        }
+
+        fn call_tool_in(&self, _ctx: &Context, _name: &str, _arguments: Value, context: &Value) -> Result<ToolResult, Error> {
+            Ok(ToolResult::text(context["autonomy"].as_str().unwrap_or("?")))
+        }
+
+        fn list_work_items(&self, _ctx: &Context, project: &Project, _query: Option<&str>) -> Result<Vec<WorkItem>, Error> {
+            Ok(vec![WorkItem::new("A-1", project.config["board"].as_str().unwrap_or("?"))])
+        }
+    }
+
+    #[test]
+    fn config_changed_fora_do_laco_e_shutdown_em_panico_ainda_respondem() {
+        let mut d = Daemon::start(Teimoso);
+        d.request(1, "initialize", init());
+        // O manipulador pede à API: o laço segue lendo, então a resposta chega e nada trava.
+        d.send(json!({ "jsonrpc": "2.0", "method": "config_changed", "params": { "config": { "api": true } } }));
+        let api = loop {
+            let message = d.next();
+            if message["method"] == "api" {
+                break message;
+            }
+        };
+        d.send(json!({ "jsonrpc": "2.0", "id": api["id"], "result": { "status": 200, "body": {} } }));
+        let reply = d.request(2, "tools/call", json!({ "name": "x", "arguments": {}, "context": { "autonomy": "edit" } }));
+        assert_eq!(reply["result"]["content"][0]["text"], "edit", "{reply}");
+        let reply = d.request(3, "work_items/list", json!({ "project": { "id": "p", "path": "/p", "name": "p" }, "config": { "board": "b" }, "query": null }));
+        assert_eq!(reply["result"]["items"][0]["title"], "b", "{reply}");
+        let reply = d.request(4, "shutdown", json!({}));
+        assert_eq!(reply["result"], Value::Null, "{reply}");
+    }
+
     fn init() -> Value {
         json!({ "api": 1, "plugin": { "id": "ex", "version": "1.0" }, "config": { "recusar": false }, "data_dir": "/d" })
     }
