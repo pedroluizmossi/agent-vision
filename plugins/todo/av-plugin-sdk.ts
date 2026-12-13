@@ -84,12 +84,19 @@ export type PluginBlock =
 export interface PluginPanelData { badge?: number; text?: string; fields?: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
 
+/** O alvo do menu de contexto: só um identificador, o daemon não abre o arquivo nem a sessão. */
+export type MenuResource =
+  | { kind: "file"; path: string }
+  | { kind: "session"; agent: string; id: string };
+
 export interface PanelRequest {
-  surface?: "dashboard" | "chat" | "message";
+  surface?: "dashboard" | "chat" | "message" | "project" | "file" | "session";
   project_id?: string | null;
   id: string;
   task_id?: string | null;
   interaction?: PluginInteraction;
+  /** Nos menus de arquivo e de sessão. */
+  resource?: MenuResource;
 }
 
 export interface Init {

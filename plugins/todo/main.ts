@@ -12,7 +12,8 @@ void run({
   },
   panel(ctx, request, screen) {
     if (request.surface) {
-      const expected = { dashboard: "today", chat: "conversation", message: "frommessage" };
+      // Os menus de projeto, arquivo e sessão não têm ação do My TODO: caem em contexto inválido.
+      const expected: Partial<Record<string, string>> = { dashboard: "today", chat: "conversation", message: "frommessage" };
       if (request.id !== expected[request.surface] || screen !== (request.surface !== "message"))
         throw PluginError.invalidParams("Contexto inválido.");
     } else if (!(screen ? request.id === "agenda" : ["capture", "pending", "review"].includes(request.id))) {
