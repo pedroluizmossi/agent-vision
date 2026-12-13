@@ -160,7 +160,7 @@ Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede lei
 
 ## Agenda
 
-Escolha `interval_secs` de 60 a 604800 ou `cron` em UTC com cinco campos (minuto, hora, dia do mês, mês, dia da semana). Exemplo para dias úteis às 9h UTC com o formato da biblioteca Rust `cron`.
+Escolha `interval_secs` de 60 a 604800 ou `cron` em UTC com cinco campos (minuto, hora, dia do mês, mês, dia da semana). O dia da semana aceita nomes (`MON`...) ou os números do cron do Unix (0 ou 7 = domingo, 1 = segunda...). Com dia do mês e dia da semana restritos ao mesmo tempo, a ocorrência precisa bater nos dois (no cron do Unix, basta um). Exemplo para dias úteis às 9h UTC:
 
 ```json
 {"cron":"0 9 * * MON-FRI"}

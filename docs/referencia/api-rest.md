@@ -770,6 +770,6 @@ result?, cancellable, cancel_requested}`:
 
 `GET /api/plugins/{id}/extensions` lê e `PUT /api/plugins/{id}/extensions` substitui as concessões de um plugin ligado. Só o token mestre. Desligar ou aprovar de novo remove as concessões. Consulte [Extensões](extensoes.md).
 
-`POST /api/plugins/{id}/actions/{action}` executa uma ação registrada com `{task_id?,screen?,interaction?}`, só pelo token mestre. A [interação](extensoes.md#blocos-interativos) traz `{id,values}` e a resposta contém o painel atualizado.
+`POST /api/plugins/{id}/actions/{action}` executa uma ação registrada com `{task_id?,screen?,interaction?}`, só pelo token mestre. A [interação](extensoes.md#blocos-interativos) traz `{id,values}` e a resposta contém o painel atualizado. Pedido inválido é `400`; ação ou contexto desconhecido, `404`; projeto fora da política, `403`; plugin desligado ou sem a interação negociada, `409`; só a falha do próprio plugin é `502`.
 
-`POST /api/plugins/{id}/projects/{project}/items` cria um item com `{title,body?}` ou atualiza com `{id,title,body?}`. Só o token mestre.
+`POST /api/plugins/{id}/projects/{project}/items` cria um item com `{title,body?}` ou atualiza com `{id,title,body?}`. Só o token mestre. Plugin desligado, sem a contribuição ou projeto fora da política: `409` com o motivo; falha do plugin: `502`.

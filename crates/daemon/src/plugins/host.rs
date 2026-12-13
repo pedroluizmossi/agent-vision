@@ -34,6 +34,7 @@
 //!   **log** por plugin em [`PluginLog`] (memória + arquivo fora da pasta do plugin).
 
 pub(super) mod delivery;
+use axum::http::StatusCode;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -869,7 +870,7 @@ impl Hosts {
         // Um prazo só para o pedido inteiro, contando a subida do plugin sob demanda.
         let deadline = tokio::time::Instant::now() + timeout;
         let expired = || RpcError::new(rpc::TIMEOUT, format!("o plugin {id} não respondeu a tempo"));
-        let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
         let peer = tokio::time::timeout_at(deadline, self.ensure_running(&host))
             .await
             .map_err(|_| expired())?
@@ -879,7 +880,7 @@ impl Hosts {
             return Err(expired());
         }
         let mut params = params;
-        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::CLOSED, e))? {
+        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::REFUSED, e))? {
             params["config"] = config;
         }
         let result = peer.request(method, params, timeout).await;
@@ -973,11 +974,13 @@ impl Hosts {
         Ok(())
     }
 
-    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, String> {
+    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, (StatusCode, String)> {
         use super::extensions::Location;
-        let location = input.location()?;
+        // Só a falha do próprio plugin é 502; o resto é do pedido (400/404) ou do estado do plugin (409/403).
+        let bad = |e: String| (StatusCode::BAD_REQUEST, e);
+        let location = input.location().map_err(bad)?;
         let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface, resource } = input;
-        let host = self.demand_host(id, Demand::Extension).await?;
+        let host = self.demand_host(id, Demand::Extension).await.map_err(|e| (StatusCode::CONFLICT, e))?;
         let contextual = matches!(location, Location::Chat | Location::Message | Location::Project | Location::Session | Location::File);
         let project = if contextual || task.is_some() {
             let manager = self.manager.clone();
@@ -988,20 +991,22 @@ impl Hosts {
                 } else {
                     Ok(project_id.map(|id| manager.project(id).map(|p| p.id.to_string())).transpose()?)
                 }
-            }).await.map_err(|_| "falha ao consultar contexto")?.map_err(|_| "contexto inválido")?
+            }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "falha ao consultar contexto".to_owned()))?
+              .map_err(|_| (StatusCode::NOT_FOUND, "contexto inválido".to_owned()))?
         } else { None };
         {
             let plugin = host.plugin.lock().unwrap();
             let policy = &plugin.extensions;
             if !policy.actions.iter().any(|a| a.id == action && a.location == location) {
-                return Err("ação não registrada".into());
+                return Err((StatusCode::NOT_FOUND, "ação não registrada".into()));
             }
             if (contextual || task.is_some()) && policy.restricted() {
-                let key = project.as_deref().ok_or("contexto sem projeto autorizado")?;
-                policy.project(Some(key))?;
+                let forbidden = |e: String| (StatusCode::FORBIDDEN, e);
+                let key = project.as_deref().ok_or_else(|| forbidden("contexto sem projeto autorizado".into()))?;
+                policy.project(Some(key)).map_err(forbidden)?;
             }
         }
-        let peer = self.ensure_running(&host).await?;
+        let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
         let mut params = json!({"id":action,"task_id":task});
         if let Some(surface) = surface {
             params["surface"] = json!(surface);
@@ -1011,11 +1016,11 @@ impl Hosts {
             params["resource"] = json!(resource);
         }
         if let Some(input) = interaction {
-            if !peer.supports("ui_blocks") { return Err("interação não negociada".into()); }
+            if !peer.supports("ui_blocks") { return Err((StatusCode::CONFLICT, "interação não negociada".into())); }
             params["interaction"] = json!(input);
         }
         let mut reply = peer.request(if screen { "ui/render" } else { "ui/action" }, params, crate::tool_sources::CALL_TIMEOUT)
-            .await.map_err(|_| "falha na ação do plugin".to_owned())?;
+            .await.map_err(|_| (StatusCode::BAD_GATEWAY, "falha na ação do plugin".to_owned()))?;
         if !peer.supports("ui_blocks") && let Some(obj) = reply.as_object_mut() {
             obj.remove("blocks");
         }

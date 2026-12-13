@@ -8,12 +8,37 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 pub(crate) fn cron(expr: &str) -> Option<cron::Schedule> {
-    if expr.len() > 128 || expr.split_whitespace().count() != 5 {
+    let fields: Vec<&str> = expr.split_whitespace().collect();
+    if expr.len() > 128 || fields.len() != 5 {
         return None;
     }
-    let schedule = format!("0 {expr}").parse::<cron::Schedule>().ok()?;
+    let weekday = unix_weekdays(fields[4])?;
+    let expr = format!("0 {} {weekday}", fields[..4].join(" "));
+    let schedule = expr.parse::<cron::Schedule>().ok()?;
     schedule.upcoming(Utc).next()?;
     Some(schedule)
+}
+
+/// O dia da semana com números do cron do Unix (0 ou 7 = domingo, 1 = segunda...) trocados pelos nomes: a
+/// biblioteca `cron` conta de 1 (domingo) a 7, e `1-5` cairia de domingo a quinta.
+fn unix_weekdays(field: &str) -> Option<String> {
+    const NAMES: [&str; 8] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+    let day = |part: &str| -> Option<String> {
+        if part.bytes().all(|b| b.is_ascii_digit()) && !part.is_empty() {
+            NAMES.get(part.parse::<usize>().ok()?).map(|n| (*n).to_owned())
+        } else {
+            Some(part.to_owned())
+        }
+    };
+    let items = field.split(',').map(|item| {
+        let (base, step) = match item.split_once('/') {
+            Some((base, step)) => (base, Some(step)),
+            None => (item, None),
+        };
+        let base = base.split('-').map(day).collect::<Option<Vec<_>>>()?.join("-");
+        Some(match step { Some(step) => format!("{base}/{step}"), None => base })
+    });
+    Some(items.collect::<Option<Vec<_>>>()?.join(","))
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -371,4 +396,22 @@ fn falha_nao_bloqueia_a_outra_categoria() {
     q.completed(1, "ok");
     assert_eq!(q.ready(&retry), None);
     assert_eq!(q.pending.len(), 1);
+}
+
+#[cfg(test)]
+mod cron_tests {
+    use super::*;
+    use chrono::{Datelike, TimeZone, Weekday};
+
+    #[test]
+    fn dia_da_semana_segue_o_cron_do_unix() {
+        let depois = |expr: &str| cron(expr).unwrap().after(&Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap()).next().unwrap();
+        // 13/12/2026 é domingo: `1-5` começa na segunda, não no domingo.
+        assert_eq!(depois("0 9 * * 1-5").weekday(), Weekday::Mon);
+        assert_eq!(depois("0 9 * * 0").weekday(), Weekday::Sun);
+        assert_eq!(depois("0 9 * * 7").weekday(), Weekday::Sun);
+        assert_eq!(depois("0 9 * * MON-FRI").weekday(), Weekday::Mon);
+        assert_eq!(depois("0 9 * * 6").weekday(), Weekday::Sat);
+        assert!(cron("0 9 * * 8").is_none());
+    }
 }

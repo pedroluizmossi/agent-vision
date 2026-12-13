@@ -360,7 +360,7 @@ impl Registry {
 
     pub fn extensions(&self, manager: &Manager, id: &str, update: Option<super::extensions::Extensions>) -> Result<super::extensions::Extensions, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        let plugin = self.approved_plugin(manager, id)?.ok_or(PluginError::ApprovalMismatch)?;
+        let plugin = self.approved_plugin(manager, id)?.ok_or_else(|| PluginError::NotEnabled(clip(id, 64)))?;
         let Some(mut policy) = update else { return Ok(plugin.extensions) };
         policy.validate()?;
         if policy != Default::default() && plugin.digest.is_none() {
