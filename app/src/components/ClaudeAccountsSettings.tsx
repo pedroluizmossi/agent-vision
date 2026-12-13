@@ -11,11 +11,6 @@ import { useClaudeAccounts, useSetClaudeAccounts, useSetClaudeCacheTtl, useSetCl
 import { basename, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
-import { defineControl } from "@/lib/control-actions";
-
-const removeAction = defineControl("claudeAccountsSettings.remove", "claudeAccounts.remove");
-const addAction = defineControl("claudeAccountsSettings.add", "claudeAccounts.add");
-const installAction = defineControl("claudeAccountsSettings.install", "contextMenu.actions");
 
 /** Nome da conta de uma pasta, como o daemon calcula (`~/.claude-work` → `claude-work`). */
 export function accountName(path: string): string {
@@ -39,6 +34,8 @@ const rowsOf = (data: ClaudeAccounts): Row[] =>
  * Contas do Claude Code: cada uma é uma pasta de configuração (`CLAUDE_CONFIG_DIR`). O daemon acha
  * sozinho `~/.claude` e `~/.claude-*`; aqui dá para escolher outras pastas e dar apelidos. `compact` (o
  * assistente de configuração) deixa só os apelidos: sem o título, a escolha das pastas e o statusline.
+ * Acrescentar e tirar pastas editam o formulário, que só vale ao salvar; o statusline e o prazo do cache são
+ * controles da conta, com o erro ao lado: nenhum deles passa pelo catálogo de ações.
  */
 export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
@@ -131,7 +128,7 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
                     onChange={(e) => change(rows.map((r, i) => (i === index ? { ...r, label: e.currentTarget.value } : r)))} />
                 </label>
                 {!automatic && !row.primary && (
-                  <Button aria-label={t("claudeAccounts.remove", { name })} {...removeAction.button(() => change(rows.filter((_, i) => i !== index)))}>
+                  <Button aria-label={t("claudeAccounts.remove", { name })} onClick={() => change(rows.filter((_, i) => i !== index))}>
                     <TrashIcon aria-hidden="true" /> {t("claudeAccounts.removeShort")}
                   </Button>
                 )}
@@ -174,7 +171,7 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
               <FolderOpenIcon aria-hidden="true" /> {t("claudeAccounts.pickShort")}
             </Button>
           )}
-          <Button {...addAction.button(() => add(newPath), { disabled: !newPath.trim() })}>
+          <Button onClick={() => add(newPath)} disabled={!newPath.trim()}>
             <PlusIcon aria-hidden="true" /> {t("claudeAccounts.add")}
           </Button>
         </div>
@@ -270,7 +267,7 @@ function StatuslineControl({ account }: { account: ClaudeAccount }) {
               : t("claudeAccounts.statusline.waiting")
             : t("claudeAccounts.statusline.off")}
         </span>
-        <Button {...installAction.button(() => void run(!installed), { disabled: toggle.isPending })}
+        <Button onClick={() => void run(!installed)} disabled={toggle.isPending}
           aria-label={t(installed ? "claudeAccounts.statusline.removeOf" : "claudeAccounts.statusline.installOf", { name: account.name })}>
           {t(installed ? "claudeAccounts.statusline.remove" : "claudeAccounts.statusline.install")}
         </Button>
