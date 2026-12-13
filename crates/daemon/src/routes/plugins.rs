@@ -81,6 +81,8 @@ async fn install_official(State(s): State<AppState>, Path(id): Path<String>) -> 
 }
 
 async fn diagnostics(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let known = id.clone();
+    blocking(&s, move |registry, _| registry.exists(&known)).await?;
     s.plugin_hosts.diagnostics(id).await.map(Json).map_err(|e|super::error(StatusCode::BAD_REQUEST,&e).into())
 }
 
@@ -131,7 +133,10 @@ fn plugin_error(e: PluginError) -> Response {
     let status = match &e {
         PluginError::NotFound(_) => StatusCode::NOT_FOUND,
         PluginError::Invalid(_) => StatusCode::BAD_REQUEST,
-        PluginError::ManifestInvalid(_) | PluginError::ApprovalMismatch | PluginError::NotEnabled(_) => StatusCode::CONFLICT,
+        PluginError::ManifestInvalid(_)
+        | PluginError::ApprovalMismatch
+        | PluginError::NotEnabled(_)
+        | PluginError::AlreadyInstalled(_) => StatusCode::CONFLICT,
         PluginError::Io(message) => {
             tracing::error!("plugins: {message}");
             StatusCode::INTERNAL_SERVER_ERROR

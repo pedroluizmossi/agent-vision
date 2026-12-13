@@ -321,6 +321,11 @@ fn inside(root: &Path, relative: &str, field: &str) -> Result<PathBuf, String> {
     if !resolved.starts_with(root) {
         return Err(format!("`{field}`: {} aponta para fora da pasta do plugin", clip(relative, 200)));
     }
+    // `data/` é a pasta gravável do plugin e fica fora do resumo da aprovação: código ou esquema dali
+    // mudaria sem pedir aprovação de novo.
+    if resolved.starts_with(root.join("data")) {
+        return Err(format!("`{field}`: {} não pode ficar em `data/`", clip(relative, 200)));
+    }
     if !resolved.is_file() {
         return Err(format!("`{field}`: {} não é um arquivo", clip(relative, 200)));
     }
@@ -482,6 +487,30 @@ impl SettingsSchema {
                 }
             }
         }
+        Ok(out)
+    }
+
+    /// Confere só as chaves presentes (sem preencher `default`): um ajuste parcial, como o de um
+    /// projeto, que se sobrepõe a outro conjunto de valores. Chave desconhecida é erro; `null` sai.
+    pub fn check_values(&self, values: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let mut out = Map::new();
+        for (key, value) in values.iter().filter(|(_, v)| !v.is_null()) {
+            let field = self
+                .fields
+                .iter()
+                .find(|f| &f.key == key)
+                .ok_or_else(|| format!("configuração desconhecida: {}", clip(key, MAX_FIELD_KEY)))?;
+            field.check(value).map_err(|e| format!("{}: {e}", field.key))?;
+            out.insert(key.clone(), value.clone());
+        }
+        Ok(out)
+    }
+
+    /// O que vale guardar das configurações: as chaves conferidas que diferem do `default`. Assim um
+    /// `default` novo de uma versão seguinte do plugin chega aos campos que o usuário não mudou.
+    pub fn to_store(&self, values: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let mut out = self.check_values(values)?;
+        out.retain(|key, value| self.fields.iter().find(|f| &f.key == key).and_then(|f| f.default.as_ref()) != Some(value));
         Ok(out)
     }
 
@@ -804,6 +833,26 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(schema.validate_values(&obj(json!({ "outra": 1 }))).unwrap_err().contains("desconhecida"));
         let longo = "x".repeat(MAX_TEXT_VALUE + 1);
         assert!(schema.validate_values(&obj(json!({ "prefix": longo }))).is_err());
+    }
+
+    #[test]
+    fn ajuste_parcial_nao_preenche_default_e_guardar_tira_o_default() {
+        let schema = SettingsSchema::parse(ESQUEMA).unwrap();
+        let obj = |v: Value| v.as_object().unwrap().clone();
+        let parcial = schema.check_values(&obj(json!({ "dry": true, "prefix": null }))).unwrap();
+        assert_eq!(Value::Object(parcial), json!({ "dry": true }));
+        assert!(schema.check_values(&obj(json!({ "outra": 1 }))).unwrap_err().contains("desconhecida"));
+        let guardar = schema.to_store(&obj(json!({ "board": "a", "limit": 5, "dry": false }))).unwrap();
+        assert_eq!(Value::Object(guardar), json!({ "limit": 5, "dry": false }));
+    }
+
+    #[test]
+    fn programa_ou_esquema_em_data_e_recusado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &VALIDO.replace("bin/plugin", "data/run"));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data/run"), "#!/bin/sh\n").unwrap();
+        assert!(load(&dir, &known).unwrap_err().contains("data/"));
     }
 
     #[test]

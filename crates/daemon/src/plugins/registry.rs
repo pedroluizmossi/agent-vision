@@ -265,6 +265,9 @@ pub enum PluginError {
     /// As permissões aprovadas não batem com o manifesto atual (409).
     #[error("as permissões aprovadas não batem com as do manifesto atual")]
     ApprovalMismatch,
+    /// Já existe um plugin com esse id na pasta (409).
+    #[error("o plugin {0} já está instalado")]
+    AlreadyInstalled(String),
     /// O pedido só vale para um plugin ligado e aprovado (409).
     #[error("o plugin {0} não está ligado (ou precisa de nova aprovação)")]
     NotEnabled(String),
@@ -282,6 +285,7 @@ impl PluginError {
             PluginError::ManifestInvalid(_) => "plugin_invalid",
             PluginError::ApprovalMismatch => "approval_mismatch",
             PluginError::NotEnabled(_) => "plugin_not_enabled",
+            PluginError::AlreadyInstalled(_) => "plugin_already_installed",
             PluginError::Io(_) => "internal",
             PluginError::Manager(e) => e.code(),
         }
@@ -323,12 +327,16 @@ impl Registry {
     fn finish_official(&self, manager: &Manager, id: &str, staging: &super::dev::Staging) -> Result<PluginInfo, PluginError> {
         let source = staging.root.join(id);
         let target = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?.join(id);
-        if self.manifest(&source)?.id != id || std::fs::symlink_metadata(&target).is_ok() {
-            return Err(PluginError::Invalid("id inválido ou já instalado".into()));
+        if self.manifest(&source)?.id != id {
+            return Err(PluginError::Invalid("id inválido".into()));
+        }
+        if std::fs::symlink_metadata(&target).is_ok() {
+            return Err(PluginError::AlreadyInstalled(clip(id, 64)));
         }
         let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
-        manager.save_setting(&setting_key(id), &stored)?;
+        // Grava o estado só depois de a pasta estar no lugar: se a troca falhar, a aprovação antiga fica.
         std::fs::rename(source, &target).map_err(|e| PluginError::Io(e.to_string()))?;
+        manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &target, &stored))
     }
 
@@ -364,7 +372,7 @@ impl Registry {
             if uuid.to_string() != *key { return Err(PluginError::Invalid("use UUID canônico".into())); }
             if !project.config.is_empty() {
                 let schema = plugin.manifest.settings_schema.as_ref().ok_or_else(|| PluginError::Invalid("plugin sem esquema".into()))?;
-                project.config = schema.validate_values(&project.config).map_err(PluginError::Invalid)?;
+                project.config = schema.check_values(&project.config).map_err(PluginError::Invalid)?;
             }
         }
         let mut stored = load_stored(manager, id)?;
@@ -398,6 +406,10 @@ impl Registry {
         let digest = digest_of(&folder);
         if seen != manifest.permissions || request.command != manifest.command || (request.digest.is_some() && request.digest != digest) {
             return Err(PluginError::ApprovalMismatch);
+        }
+        if digest.is_none() && (manifest.permissions.network || !manifest.permissions.scopes.is_empty()) {
+            // Sem o resumo, um plugin com permissões sensíveis ficaria sempre pedindo aprovação.
+            return Err(PluginError::Io("não foi possível calcular o resumo da pasta do plugin (veja o log do daemon)".into()));
         }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
@@ -444,10 +456,11 @@ impl Registry {
             }
             return Err(PluginError::Invalid("este plugin não tem configurações".into()));
         };
-        let values = schema.validate_values(&values).map_err(PluginError::Invalid)?;
+        schema.validate_values(&values).map_err(PluginError::Invalid)?;
         let mut stored = load_stored(manager, id)?;
-        stored.config = values.clone();
+        stored.config = schema.to_store(&values).map_err(PluginError::Invalid)?;
         manager.save_setting(&setting_key(id), &stored)?;
+        let values = schema.effective(&stored.config);
         Ok(PluginConfig { schema: Some(schema), values })
     }
 
@@ -515,7 +528,9 @@ impl Registry {
             Ok(m) => (Some(m), None),
             Err(e) => (None, Some(e)),
         };
-        let digest = manifest.as_ref().and_then(|_| digest_of(folder));
+        // O resumo vale também para manifesto inválido: senão todo plugin inválido já aprovado
+        // apareceria como "conteúdo mudou".
+        let digest = digest_of(folder);
         let approved_digest = stored.approved.as_ref().and_then(|a| a.digest.as_ref());
         let content_changed = approved_digest.is_some_and(|a| digest.as_ref() != Some(a));
         let (status, changes) = if status == PluginStatus::Enabled && requires_approval(stored, digest.as_ref()) {

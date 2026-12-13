@@ -1266,6 +1266,7 @@ const ERROR_CODES = new Set([
   "plugin_not_found",
   "approval_mismatch",
   "plugin_not_enabled",
+  "plugin_already_installed",
   "docbot_not_found",
   "schedule_not_found",
   "link_in_use",
