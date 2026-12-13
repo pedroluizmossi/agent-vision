@@ -11,7 +11,8 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
 import type { ApiToken, CreatedApiToken } from "@/api";
-import { runsAgents, scopeLabel, useApiScopes, useApiTokens, useCreateApiToken } from "@/lib/api-tokens";
+import { REVOKE_TOKEN_KEY, runsAgents, scopeLabel, useApiScopes, useApiTokens, useCreateApiToken } from "@/lib/api-tokens";
+import { useLastError } from "@/lib/mutation-state";
 import { dateTime } from "@/lib/format";
 
 /** O daemon recusa nomes maiores (`POST /api/tokens`). */
@@ -26,6 +27,7 @@ export function ApiTokensPanel() {
   const tokens = useApiTokens();
   // Criar é o formulário daqui; revogar é a ação do token (`ApiTokenActionHost`), com a confirmação.
   const [creating, setCreating] = useState(false);
+  const revokeError = useLastError(REVOKE_TOKEN_KEY);
   const list = tokens.data ?? [];
 
   return (
@@ -55,6 +57,11 @@ export function ApiTokensPanel() {
             <TokenRow key={token.id} token={token} />
           ))}
         </ul>
+      )}
+      {revokeError && (
+        <p role="alert" className="text-failed text-sm">
+          {t("projects.errorWithDetail", { message: t("apiTokens.revokeError"), detail: revokeError.message })}
+        </p>
       )}
       <CreateTokenDialog open={creating} onClose={() => setCreating(false)} />
     </section>

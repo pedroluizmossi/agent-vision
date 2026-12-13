@@ -28,9 +28,13 @@ export function useCreateApiToken() {
   });
 }
 
+/** Revogar roda no `ApiTokenActionHost`; o painel lê a recusa daqui, abaixo da lista. */
+export const REVOKE_TOKEN_KEY = ["api-token-revoke"] as const;
+
 export function useRevokeApiToken() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: REVOKE_TOKEN_KEY,
     mutationFn: (id: string) => api.revokeToken(id),
     onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
   });

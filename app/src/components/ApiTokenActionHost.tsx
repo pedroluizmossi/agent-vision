@@ -17,9 +17,10 @@ export function ApiTokenActionHost() {
   const [revoking, setRevoking] = useState<ApiToken>();
   useTargetHandler("apiToken.revoke", apiTokenOf, ({ token }) => setRevoking(token), ({ token }) => !busy.has(token.id));
 
+  // A recusa aparece abaixo da lista do painel (`REVOKE_TOKEN_KEY`).
   const confirm = (token: ApiToken) => track(token.id, () => revoke.mutateAsync(token.id)).then(
     () => void toast.success(t("apiTokens.revoked", { name: token.name })),
-    (e: Error) => void toast.error(t("apiTokens.revokeError"), { description: e.message }),
+    () => undefined,
   );
 
   return revoking && (
