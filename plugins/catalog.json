@@ -30,7 +30,7 @@
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "1e82d5f3bfce840e091315a9aa5095247a38d2584309f9fd27943ccb3ff4fcd8",
+          "sha256": "3731cea28f29dff9cd19432bdab5d93bfb3a51576127d006af059a562a29bb8c",
           "executable": false
         },
         {
@@ -60,12 +60,12 @@
         },
         {
           "path": "tools.ts",
-          "sha256": "300c9ca3e665246e8eda522e112fe12d5369f408176989080ea1ad78ed663878",
+          "sha256": "e73ed4ab58eb2ae55eed2536574041f11766a6f1bb9746f141b618c48337c7ee",
           "executable": false
         },
         {
           "path": "views.ts",
-          "sha256": "f63794c5f0ff37f38151d4d8ff9867510b9bbba2a62e361b7382c40059247471",
+          "sha256": "69e07610828d1c13bfab292637cdd4b3ceb65a51f855a0c374bec5ae6b3e8983",
           "executable": false
         }
       ]

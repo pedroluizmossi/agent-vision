@@ -30,7 +30,9 @@ export function catalog(config: Config) {
   return config.allow_write === true ? [...readers, ...writers] : readers;
 }
 
-export function invoke(db: Agenda, config: Config, name: string, args: Record<string, unknown>, context: ToolContext, now = new Date()) {
+export function invoke(db: Agenda, global: Config, name: string, args: Record<string, unknown>, context: ToolContext, now = new Date()) {
+  // A configuração do projeto (em `context.config`) se sobrepõe à global.
+  const config: Config = { ...global, ...(context.config ?? {}) };
   const spec = catalog(config).find((tool) => tool.name === name);
   const write = writers.some((tool) => tool.name === name);
   if (!spec || context.config?.allow_read === false || (write &&

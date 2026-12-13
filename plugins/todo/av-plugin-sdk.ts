@@ -168,6 +168,8 @@ export interface Project {
   id: string;
   path: string;
   name: string;
+  /** A configuração efetiva para este projeto (a global com as chaves do projeto por cima). */
+  config?: Config;
 }
 
 /** Um work item. O daemon confere tudo (formato do id, tetos, `https://`). */
@@ -348,7 +350,8 @@ function call<T>(handler: ((...args: never[]) => T) | undefined, method: string)
 }
 
 async function dispatch(plugin: Plugin, ctx: Context, method: string, params: Record<string, unknown>): Promise<unknown> {
-  const project = (params.project ?? {}) as Project;
+  const project = { ...((params.project ?? {}) as Project) };
+  if (params.config && typeof params.config === "object") project.config = params.config as Config;
   const id = String(params.id ?? "");
   if (method !== "initialize" && plugin.extension) {
     const result = await plugin.extension(ctx, method, params);
@@ -417,11 +420,18 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
   const exit = io.exit ?? (() => process.stdout.write("", () => process.exit(0)));
   const ctx = new Context(write);
   const lines = createInterface({ input: io.input ?? process.stdin, crlfDelay: Infinity });
-  const respond = (id: unknown, result: unknown) => ctx.send({ jsonrpc: "2.0", id, result: result ?? null });
   const fail = (id: unknown, e: unknown) => {
     const code = e instanceof PluginError ? e.code : codes.INTERNAL;
     const message = e instanceof Error ? e.message : String(e);
     ctx.send({ jsonrpc: "2.0", id, error: { code, message } });
+  };
+  // Um resultado que não vira JSON (BigInt, ciclo) ainda responde, com erro, em vez de derrubar o plugin.
+  const respond = (id: unknown, result: unknown) => {
+    try {
+      ctx.send({ jsonrpc: "2.0", id, result: result ?? null });
+    } catch (e) {
+      fail(id, e);
+    }
   };
   return new Promise<void>((resolve) => {
     lines.on("close", () => {
@@ -437,13 +447,18 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
         console.error("av-plugin-sdk: linha que não é JSON ignorada");
         return;
       }
+      if (!message || typeof message !== "object" || Array.isArray(message)) {
+        console.error("av-plugin-sdk: linha que não é objeto JSON ignorada");
+        return;
+      }
       const method = typeof message.method === "string" ? message.method : undefined;
       const hasId = message.id !== undefined && message.id !== null;
       const params = (message.params ?? {}) as Record<string, unknown>;
       if (!method && hasId) {
         ctx.deliver(message);
       } else if (method === "shutdown" && hasId) {
-        Promise.resolve(plugin.shutdown?.(ctx))
+        Promise.resolve()
+          .then(() => plugin.shutdown?.(ctx))
           .catch((e: unknown) => console.error(`av-plugin-sdk: shutdown falhou: ${String(e)}`))
           .finally(() => {
             respond(message.id, null);
@@ -456,15 +471,15 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
         }
         if (method === "config_changed") {
           ctx.config = (params.config ?? {}) as Config;
-          Promise.resolve(plugin.configChanged?.(ctx, ctx.config)).catch((e: unknown) =>
+          const config = ctx.config;
+          Promise.resolve().then(() => plugin.configChanged?.(ctx, config)).catch((e: unknown) =>
             console.error(`av-plugin-sdk: configChanged falhou: ${String(e)}`),
           );
         }
       } else if (method && hasId) {
-        dispatch(plugin, ctx, method, params).then(
-          (result) => respond(message.id, result),
-          (e: unknown) => fail(message.id, e),
-        );
+        dispatch(plugin, ctx, method, params)
+          .then((result) => respond(message.id, result), (e: unknown) => fail(message.id, e))
+          .catch((e: unknown) => console.error(`av-plugin-sdk: não deu para responder a ${method}: ${String(e)}`));
       }
     });
   });

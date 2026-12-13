@@ -223,6 +223,10 @@ pub struct Project {
     pub id: String,
     pub path: String,
     pub name: String,
+    /// A configuração efetiva para este projeto (a global com as chaves do projeto por cima), que o
+    /// daemon manda em `params.config`. Vazia quando o daemon não mandou.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub config: Map<String, Value>,
 }
 
 /// Um work item, com os campos que o daemon conhece (os outros ficam em `extra`: `parent`, `children`,
@@ -326,6 +330,13 @@ pub trait Plugin: Send + Sync + 'static {
     /// Uma chamada de ferramenta, pelo nome que o plugin deu (sem o prefixo `<id>__`).
     fn call_tool(&self, ctx: &Context, name: &str, arguments: Value) -> Result<ToolResult, Error> {
         Err(Error::method_not_found("tools/call"))
+    }
+
+    /// Como [`Plugin::call_tool`], com o `context` da chamada (`autonomy`, `task_id`, `project_id` e a
+    /// `config` do projeto), que o plugin deve conferir. O padrão ignora o contexto e chama `call_tool`.
+    fn call_tool_in(&self, ctx: &Context, name: &str, arguments: Value, context: &Value) -> Result<ToolResult, Error> {
+        let _ = context;
+        self.call_tool(ctx, name, arguments)
     }
 
     /// `work_items/list` (`contributes.work_items`): os itens abertos, mais recentes primeiro (até 50).
@@ -551,7 +562,10 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
         match (method, id) {
             (None, Some(_)) => ctx.deliver(message),
             (Some(method), Some(id)) if method == "shutdown" => {
-                plugin.shutdown(&ctx);
+                // Em pânico, ainda responde e fecha a conexão.
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plugin.shutdown(&ctx))).is_err() {
+                    eprintln!("av-plugin-sdk: shutdown entrou em pânico");
+                }
                 ctx.respond(&id, Ok(Value::Null));
                 break;
             }
@@ -559,7 +573,18 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
                 let (plugin, ctx) = (plugin.clone(), ctx.clone());
                 std::thread::spawn(move || plugin.notify(&ctx, &method, message["params"].clone()));
             }
-            (Some(method), None) => notification(&*plugin, &ctx, &method, message.get("params").cloned().unwrap_or(Value::Null)),
+            (Some(method), None) => {
+                // Fora do laço de leitura: o manipulador pode chamar `ctx.api`, cuja resposta chega por aqui,
+                // e um pânico nele não derruba o plugin.
+                // A configuração troca aqui, na ordem em que chegou; só o manipulador vai para a thread.
+                let Some(config) = notification(&ctx, &method, message.get("params").cloned().unwrap_or(Value::Null)) else { continue };
+                let (plugin, ctx) = (plugin.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plugin.config_changed(&ctx, &config))).is_err() {
+                        eprintln!("av-plugin-sdk: config_changed entrou em pânico");
+                    }
+                });
+            }
             (Some(method), Some(id)) => {
                 let (plugin, ctx) = (plugin.clone(), ctx.clone());
                 let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -578,12 +603,14 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
     Ok(())
 }
 
-fn notification<P: Plugin>(plugin: &P, ctx: &Context, method: &str, params: Value) {
-    if method == "config_changed" {
-        let config = params.get("config").and_then(Value::as_object).cloned().unwrap_or_default();
-        *ctx.shared.config.lock().unwrap_or_else(|e| e.into_inner()) = config.clone();
-        plugin.config_changed(ctx, &config);
+/// Uma notificação do daemon: em `config_changed`, troca a configuração e devolve a nova para o manipulador.
+fn notification(ctx: &Context, method: &str, params: Value) -> Option<Map<String, Value>> {
+    if method != "config_changed" {
+        return None;
     }
+    let config = params.get("config").and_then(Value::as_object).cloned().unwrap_or_default();
+    *ctx.shared.config.lock().unwrap_or_else(|e| e.into_inner()) = config.clone();
+    Some(config)
 }
 
 fn params<T: for<'de> Deserialize<'de>>(params: Value) -> Result<T, Error> {
@@ -594,6 +621,8 @@ fn params<T: for<'de> Deserialize<'de>>(params: Value) -> Result<T, Error> {
 struct ItemParams {
     #[serde(default)]
     project: Project,
+    #[serde(default)]
+    config: Option<Map<String, Value>>,
     #[serde(default)]
     id: String,
     #[serde(default)]
@@ -609,6 +638,16 @@ struct CallParams {
     name: String,
     #[serde(default)]
     arguments: Value,
+    #[serde(default)]
+    context: Value,
+}
+
+fn item_params(raw: Value) -> Result<ItemParams, Error> {
+    let mut p: ItemParams = params(raw)?;
+    if let Some(config) = p.config.take() {
+        p.project.config = config;
+    }
+    Ok(p)
 }
 
 fn to_value(value: impl Serialize) -> Result<Value, Error> {
@@ -639,27 +678,27 @@ fn dispatch<P: Plugin>(plugin: &P, ctx: &Context, method: &str, raw: Value) -> R
         "tools/list" => to_value(plugin.tools(ctx)?),
         "tools/call" => {
             let call: CallParams = params(raw)?;
-            to_value(plugin.call_tool(ctx, &call.name, call.arguments)?)
+            to_value(plugin.call_tool_in(ctx, &call.name, call.arguments, &call.context)?)
         }
         "work_items/list" => {
-            let p: ItemParams = params(raw)?;
+            let p = item_params(raw)?;
             Ok(json!({ "items": plugin.list_work_items(ctx, &p.project, p.query.as_deref())? }))
         }
         "work_items/get" => {
-            let p: ItemParams = params(raw)?;
+            let p = item_params(raw)?;
             Ok(json!({ "item": plugin.get_work_item(ctx, &p.project, &p.id)? }))
         }
         "work_items/comment" => {
-            let p: ItemParams = params(raw)?;
+            let p = item_params(raw)?;
             let body = p.body.ok_or_else(|| Error::invalid_params("falta `body`"))?;
             plugin.comment_work_item(ctx, &p.project, &p.id, &body).map(|()| json!({}))
         }
         "work_items/states" => {
-            let p: ItemParams = params(raw)?;
+            let p = item_params(raw)?;
             Ok(json!({ "states": plugin.work_item_states(ctx, &p.project, &p.id)? }))
         }
         "work_items/set_state" => {
-            let p: ItemParams = params(raw)?;
+            let p = item_params(raw)?;
             let state = p.state.ok_or_else(|| Error::invalid_params("falta `state`"))?;
             plugin.set_work_item_state(ctx, &p.project, &p.id, &state).map(|()| json!({}))
         }

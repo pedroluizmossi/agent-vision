@@ -53,7 +53,8 @@ function item(row: Todo, today: string, time: string) {
 const searches = new Map<string, string>();
 function suffixOf({ view, page, query }: Filter) {
   const key = query ? createHash("sha256").update(query).digest("hex").slice(0, 12) : "";
-  if (query) searches.set(key, query);
+  // Reinsere no fim, para a busca em uso não ser a primeira a sair do cache.
+  if (query) { searches.delete(key); searches.set(key, query); }
   if (searches.size > 128) searches.delete(searches.keys().next().value!);
   return [view, page, key].join("_");
 }

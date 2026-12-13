@@ -97,6 +97,11 @@ class Plugin:
         """``tools/call``, pelo nome sem o prefixo ``<id>__``: devolva ``text(...)`` ou ``tool_error(...)``."""
         raise PluginError.method_not_found("tools/call")
 
+    def call_tool_in(self, ctx, name, arguments, context):
+        """Como ``call_tool``, com o ``context`` da chamada (``autonomy``, ``task_id``, ``project_id`` e a
+        ``config`` do projeto), que o plugin deve conferir. O padrão ignora o contexto."""
+        return self.call_tool(ctx, name, arguments)
+
     def list_work_items(self, ctx, project, query):
         """``work_items/list``: os itens abertos, mais recentes primeiro (até 50)."""
         raise PluginError.method_not_found("work_items/list")
@@ -127,6 +132,7 @@ class Context:
 
     def __init__(self, out):
         self._out = out
+        self._credentials = {}
         self._lock = threading.Lock()
         self._pending = {}
         self._pending_lock = threading.Lock()
@@ -230,7 +236,10 @@ def _dispatch(plugin, ctx, method, params):
         result = plugin.extension(ctx, method, params)
         if result is not NotImplemented:
             return result
-    project = params.get("project") or {}
+    project = dict(params.get("project") or {})
+    if isinstance(params.get("config"), dict):
+        # A configuração efetiva para este projeto (a global com as chaves do projeto por cima).
+        project["config"] = params["config"]
     item_id = str(params.get("id", ""))
     if method == "initialize":
         ctx.config = params.get("config") or {}
@@ -253,7 +262,11 @@ def _dispatch(plugin, ctx, method, params):
     if method == "tools/call":
         if not isinstance(params.get("name"), str):
             raise PluginError.invalid_params("falta `name`")
-        return plugin.call_tool(ctx, params["name"], params.get("arguments") or {})
+        context = params.get("context") if isinstance(params.get("context"), dict) else {}
+        call = getattr(plugin, "call_tool_in", None)
+        if call is None:
+            return plugin.call_tool(ctx, params["name"], params.get("arguments") or {})
+        return call(ctx, params["name"], params.get("arguments") or {}, context)
     if method == "work_items/list":
         query = params.get("query")
         return {"items": plugin.list_work_items(ctx, project, query if isinstance(query, str) else None)}
@@ -283,6 +296,13 @@ def _answer(plugin, ctx, request_id, method, params):
         ctx.send({"jsonrpc": "2.0", "id": request_id, "error": {"code": INTERNAL, "message": "%s: %s" % (type(e).__name__, e)}})
 
 
+def _config_changed(plugin, ctx, config):
+    try:
+        plugin.config_changed(ctx, config)
+    except Exception as e:  # noqa: BLE001 - uma falha do manipulador não derruba o plugin
+        print("av-plugin-sdk: config_changed falhou: %s" % e, file=sys.stderr)
+
+
 def run(plugin, stdin=None, stdout=None):
     """Roda o plugin na entrada e na saída padrão até o ``shutdown`` (ou até a entrada fechar)."""
     stdin = stdin or sys.stdin
@@ -305,15 +325,17 @@ def run(plugin, stdin=None, stdout=None):
         elif method == "shutdown" and request_id is not None:
             try:
                 plugin.shutdown(ctx)
-            finally:
-                ctx.send({"jsonrpc": "2.0", "id": request_id, "result": None})
+            except Exception as e:  # noqa: BLE001 - ainda responde e fecha a conexão
+                print("av-plugin-sdk: shutdown falhou: %s" % e, file=sys.stderr)
+            ctx.send({"jsonrpc": "2.0", "id": request_id, "result": None})
             break
         elif method is not None and request_id is None:
             if method in ("event", "schedule") and hasattr(plugin, "notify"):
                 threading.Thread(target=plugin.notify, args=(ctx, method, params), daemon=True).start()
             if method == "config_changed":
+                # Fora do laço de leitura: o manipulador pode chamar ``ctx.api``, cuja resposta chega por aqui.
                 ctx.config = params.get("config") or {}
-                plugin.config_changed(ctx, ctx.config)
+                threading.Thread(target=_config_changed, args=(plugin, ctx, ctx.config), daemon=True).start()
         elif method is not None:
             threading.Thread(target=_answer, args=(plugin, ctx, request_id, method, params), daemon=True).start()
     ctx._close()

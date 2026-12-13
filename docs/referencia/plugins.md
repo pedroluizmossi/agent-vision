@@ -297,7 +297,7 @@ Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}
 
 ## Ferramentas
 
-No SDK TypeScript, o quarto argumento de `callTool` recebe o contexto da chamada. Para tarefas, inclui `autonomy`, `task_id` e `project_id`. Confira as permissões em cada chamada, mesmo se a ferramenta estiver no catálogo.
+No SDK TypeScript, o quarto argumento de `callTool` recebe o contexto da chamada; nos SDKs Rust e Python, implemente `call_tool_in` (o `call_tool` sem contexto continua valendo). Para tarefas, inclui `autonomy`, `task_id` e `project_id`. Nos três SDKs, o `project` dos pedidos `work_items/*` traz em `config` a configuração efetiva do projeto. Confira as permissões em cada chamada, mesmo se a ferramenta estiver no catálogo.
 
 Com `contributes.tools`, tarefas com preset recebem a lista `plugin_tools` do preset. Para novas tarefas sem preset, o daemon copia os plugins com `tools_without_preset: true` autorizados para o projeto. O limite é de oito em cada modalidade. O envio sem preset continua proibido de preencher a lista. O hospedeiro confere a concessão ao listar e chamar as ferramentas.
 
