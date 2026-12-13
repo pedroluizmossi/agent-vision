@@ -24,7 +24,8 @@ impl Extensions {
         if !self.restricted() {
             return true;
         }
-        if params["method"] != "GET" {
+        // Como `bridge::parse_method`, sem diferenciar maiúsculas.
+        if !params["method"].as_str().is_some_and(|m| m.eq_ignore_ascii_case("GET")) {
             return false;
         }
         let Some(path) = params["path"].as_str() else {

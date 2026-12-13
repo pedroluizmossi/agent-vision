@@ -276,7 +276,9 @@ async fn read_loop<R: AsyncRead + Unpin>(reader: R, peer: Peer, handler: Arc<dyn
                 log(format!("resposta do plugin para um pedido que não espera mais (id {id})"));
             }
             Err(Dispatch::Invalid(why)) => {
-                log(format!("linha ignorada ({why}): {}", cut(&text)));
+                // O logger tira as credenciais antes de cortar a linha: cortar aqui primeiro deixaria o
+                // começo de uma credencial que caísse no meio do corte.
+                log(format!("linha ignorada ({why}): {}", for_log(&text)));
                 if bad.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_BAD_LINES {
                     break format!("{MAX_BAD_LINES} linhas inválidas seguidas na saída do plugin");
                 }
@@ -308,13 +310,16 @@ fn dispatch(text: &str, peer: &Peer, handler: &Arc<dyn Handler>, incoming: &Arc<
         (Some(Value::String(method)), Some(id @ (Value::Number(_) | Value::String(_)))) => {
             let Ok(permit) = incoming.clone().try_acquire_owned() else {
                 let error = RpcError::new(BUSY, format!("o plugin passou de {MAX_INCOMING} pedidos ao mesmo tempo"));
-                respond(peer, id, Err(error));
+                // Sem vaga, sem tarefa: com a fila de escrita cheia, a resposta é descartada.
+                let _ = peer.shared.out.try_send(reply(id, Err(error)));
                 return Ok(());
             };
             let (peer, future) = (peer.clone(), handler.request(method, params));
             tokio::spawn(async move {
                 let result = future.await;
-                respond(&peer, id, result);
+                // A vaga só sai depois de a resposta entrar na fila: um plugin que não lê a entrada não
+                // acumula respostas sem teto.
+                let _ = peer.shared.out.send(reply(id, result)).await;
                 drop(permit);
             });
             Ok(())
@@ -336,16 +341,18 @@ fn dispatch(text: &str, peer: &Peer, handler: &Arc<dyn Handler>, incoming: &Arc<
     }
 }
 
-/// Resposta a um pedido do plugin. Fila cheia ou conexão fechada: o plugin fica sem ela.
-fn respond(peer: &Peer, id: Value, result: Result<Value, RpcError>) {
+/// A linha de resposta a um pedido do plugin.
+fn reply(id: Value, result: Result<Value, RpcError>) -> String {
     let message = match result {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": e.code, "message": e.message } }),
     };
-    let out = peer.shared.out.clone();
-    tokio::spawn(async move {
-        let _ = out.send(message.to_string()).await;
-    });
+    message.to_string()
+}
+
+/// Um trecho da linha para o log, folgado: o logger tira as credenciais e só depois corta no teto dele.
+fn for_log(text: &str) -> String {
+    text.chars().take(2 * super::logs::MAX_LINE_CHARS).collect()
 }
 
 /// Começo de um texto para o log, sem caracteres de controle.

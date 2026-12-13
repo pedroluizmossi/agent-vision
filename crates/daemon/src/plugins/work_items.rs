@@ -130,7 +130,15 @@ impl Integration for PluginSource {
                     .await.map_err(|_| IntegrationError::Cli("prazo da paginação esgotado".into()))??;
                 let (batch, warnings) = untrusted::items(&self.provider, &result["items"]).map_err(|why| self.malformed(method, &why))?;
                 for warning in warnings { self.warn(&format!("{method}: {warning}")); }
-                items.extend(batch);
+                for item in batch {
+                    if !items.iter().any(|seen: &WorkItem| seen.id == item.id) {
+                        items.push(item);
+                    }
+                }
+                if items.len() >= av_core::integrations::LIST_LIMIT {
+                    items.truncate(av_core::integrations::LIST_LIMIT);
+                    break;
+                }
                 let Some(cursor) = result["next_cursor"].as_str().filter(|v| !v.is_empty()) else { break };
                 if cursor.len() > 512 || !cursors.insert(cursor.to_owned()) {
                     return Err(self.malformed(method, "cursor inválido ou repetido"));

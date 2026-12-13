@@ -233,8 +233,9 @@ Notificação, quando o usuário salva a configuração com o plugin rodando: `{
 #### `shutdown`
 
 Pedido antes de encerrar o plugin (desligado, ocioso, manifesto alterado, daemon saindo). O plugin tem
-**2 s** para responder e deve sair sozinho; depois o daemon manda `SIGTERM` e, **3 s** depois,
-`SIGKILL` a tudo o que estiver no sandbox.
+**2 s** para responder e deve sair sozinho; depois o daemon encerra o sandbox: o `SIGTERM` vai ao
+bubblewrap, que ao sair derruba tudo o que estiver dentro de uma vez (o plugin não recebe o `SIGTERM`, então
+grave o que precisar no `shutdown`), com `SIGKILL` **3 s** depois se ainda houver processo.
 
 ### Do plugin para o daemon
 
@@ -366,7 +367,7 @@ o plugin usa a [ponte](#ponte-para-a-api) com os escopos `work_items:*`, como qu
 | Linhas inválidas seguidas até encerrar | 20 |
 | Pedidos do plugin ao mesmo tempo | 8 |
 | Prazo do `initialize` | 10 s |
-| Prazo do `shutdown`, depois `SIGTERM` → `SIGKILL` | 2 s, 3 s |
+| Prazo do `shutdown`, depois o encerramento do sandbox (`SIGTERM` ao bubblewrap → `SIGKILL`) | 2 s, 3 s |
 | Mudanças por pedido `changes` / prazo / espera para repetir | 100 / 30 s / 5 s |
 | Prazo de `tools/list` / `tools/call` | 10 s / 120 s |
 | Prazo de cada pedido `work_items/*` | 30 s |
