@@ -243,9 +243,11 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
   nunca muda de lugar na árvore**; janelas entram e saem como painéis irmãos e a tela cheia esconde o `main`
   sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`, ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em
   `lib/app-actions.ts` e conteúdo no `router.tsx`.
-- Ações e atalhos (`lib/actions.ts`, `lib/app-actions.ts`, `lib/keymap.ts`): **não crie listener de
-  `keydown` global**; defina uma ação (aparece na paleta, na ajuda e em Configurações → Atalhos) e trate com
-  `useActionHandler(id, run)`. Escopo vem de `data-scope` no foco e da rota.
+- Ações e atalhos (`lib/actions.ts`, `lib/app-actions.ts`, `lib/actions/`, `lib/keymap.ts`): **não crie listener
+  de `keydown` global**; defina uma ação (aparece na paleta, na ajuda e em Configurações → Atalhos) e trate com
+  `useActionHandler(id, run)`. Operação sobre um alvo (tarefa...) é declarada uma vez, com alvo só de dado, e
+  executada pelo host do domínio (`TaskActionHost`); botões e menus usam `ActionButton`/`MenuItems`. Escopo vem
+  de `data-scope` no foco e da rota. Detalhes em `docs/contribuir/desenvolvimento.md`.
 - Quadro (`components/board/`, ADR 0024): três visões (`plan/`, `work/`, `executions/`) e o detalhe do item;
   a visão e o item abertos ficam na URL. Colunas e grupos são o estado, que é do daemon. Soltar um cartão só
   pede a ação; **não guarde ordem ou coluna de cartão no app.** No Trabalho só tarefas são cartões (feature e

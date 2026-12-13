@@ -158,23 +158,43 @@ Guias para mudanças comuns:
 
 ### Ações do app
 
-Cadastre cada operação em `app/src/lib/app-actions.ts` com um id estável. A paleta, os atalhos,
-os botões e os menus usam `lib/actions.ts` para consultar a disponibilidade e conferi-la novamente
-ao executar. Para ações exclusivas de uma linha, use o registro tipado em
-`lib/context-menus/registry.ts`. Ele publica no mesmo catálogo e marca a ação como `contextual`
-para que ela fique fora da paleta e da configuração de atalhos.
+Toda operação que o usuário pode pedir é declarada **uma vez** como ação, num catálogo único
+(`app/src/lib/actions.ts`). Botões, menus de contexto, a paleta, os atalhos, os plugins e os agents
+resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 
-- Declare o alvo em `lib/action-target.ts`. Em `menu`, informe o tipo do alvo, grupo, ordem e
-  um rótulo curto se necessário. Use `ActionButton` com o mesmo id e alvo. O botão e o menu
-  de um serviço enviam o id da linha. Sem alvo explícito, o atalho usa a seleção da janela.
-- Use `visible` para omitir e `enabled` para desabilitar. Se a operação depender de uma tela,
-  registre `useActionHandler` nela. A regra da tela e a da definição precisam permitir a execução.
-  A chave `confirm` alimenta `data-agent-confirm`. Mantenha a confirmação interativa no fluxo da operação.
-- Para abrir um diálogo que recebe `useCommand`, use `dialogCommand`. As chamadas existentes
-  a `runCommand` passam pela ação global associada antes de emitir o sinal.
-- O `PluginActionHost` registra as contribuições autorizadas de paleta, tela e menu. O rótulo
-  do plugin é texto puro. A chamada leva apenas o contexto da superfície aprovada e o daemon
-  continua responsável por validar as permissões.
+- **Onde declarar.** Ações globais (navegação, janelas, diálogos) ficam em `lib/app-actions.ts`. As
+  de um domínio ficam num arquivo próprio em `lib/actions/` (por exemplo `lib/actions/tasks.ts`),
+  importado por `app-actions.ts`. A definição traz `id`, `title`, `icon`, `menu` (tipo do alvo, grupo e
+  ordem no menu de contexto), `visible` (some), `enabled` (desliga), `confirm` (texto de
+  `data-agent-confirm`), `destructive` e, se o nome depende do alvo, `titleFor`.
+- **Alvos só de dado.** O alvo (`lib/action-target.ts`) diz *sobre o que* é a ação, como
+  `{ kind: "task", task }`; nunca leva a função que executa. Assim a mesma regra vale para o botão,
+  para o menu e para quem pergunta ao catálogo quais ações cabem num alvo (`resolveTargetMenu(alvo)`).
+- **Um host por domínio.** Quem executa é um componente montado uma vez no `AppShell`
+  (`router.tsx`), dentro das preferências: o `TaskActionHost` para tarefas, o `PluginActionHost` para
+  plugins. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)` para cada
+  ação, lê a tarefa do alvo e é dono dos diálogos (cancelar, apagar, renomear...). Enquanto uma mutação
+  roda, o host desliga a ação daquele alvo e chama `invalidateActions()` para botões e menus abertos
+  relerem. A definição e o host podem restringir; nenhum libera o que o outro barrou.
+- **Na tela.** Use `ActionButton` (botão; aceita `children`, `label`, `hint`, `pressed`), `ActionMenuItem`
+  (item de um menu da tela, como o "Mais") e `ActionMenu`/`MenuItems` (o menu de contexto do alvo, que
+  junta as ações com `menu` daquele tipo e as dos plugins). Para disparar por código, `runAction(id, alvo,
+  superfície)`; o host recebe a superfície (`button`, `menu`, `palette`, `shortcut`) e pode, por exemplo,
+  perguntar antes só quando a ação não veio de um botão ao lado do alvo.
+- **Diálogos.** Um diálogo aberto por ação global trata com `useDialogAction(id, abrir)`; `input` monta o
+  preenchimento a partir do contexto (o bot da rota, por exemplo).
+- **`forTarget`.** Quando o alvo explícito já carrega quem executa (a linha de um serviço manda o serviço
+  e o `perform` da janela), a definição devolve o executor por ele, sem depender de algo montado.
+- **Legado.** `lib/context-menus/registry.ts` ainda publica ações `context.<tipo>.<id>` para alvos com
+  callbacks (projeto, sessão, arquivo, trecho, mensagem, item, aba); operação nova vai para uma ação nomeada
+  com alvo só de dado. `defineControl` (`lib/control-actions.ts`) fica só onde um botão e um item de menu
+  precisam da mesma regra presa ao estado da tela (salvar um arquivo, reabrir ou fechar o terminal) e nas
+  operações que ainda não ganharam ação nomeada.
+- **Quando não é ação.** Estado local da tela (expandir, ordenar, filtros, trocar de aba ou de passo, zoom,
+  editar um campo, cancelar ou voltar num diálogo) é um handler comum (`onClick`), sem passar pelo catálogo.
+- O `PluginActionHost` registra as contribuições autorizadas de paleta, tela e menu. O rótulo do plugin é
+  texto puro, a chamada leva apenas o contexto da superfície aprovada e o daemon continua validando as
+  permissões.
 
 ### Configurações junto com a funcionalidade
 
