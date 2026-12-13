@@ -14,6 +14,7 @@ import type { ApiTokenTarget } from "@/lib/actions/api-tokens";
 import type { PresetTarget, TemplateTarget } from "@/lib/actions/presets";
 import type { DocRequestTarget, GapTarget } from "@/lib/actions/docbot";
 import type { CliLinkTarget } from "@/lib/actions/cli-links";
+import type { JobTarget } from "@/lib/actions/jobs";
 
 export type Open = { open: () => void };
 type Copy = { copy: (text: string) => void };
@@ -37,6 +38,7 @@ export type ActionTarget =
   | DocRequestTarget
   | GapTarget
   | CliLinkTarget
+  | JobTarget
   | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; edit?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)
   | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)

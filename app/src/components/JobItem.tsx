@@ -1,19 +1,16 @@
 import { MenuItem } from "@ui-sdk/react/menu";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { Button } from "@ui-sdk/react/button";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
-import { toast } from "@ui-sdk/react/toast";
 import { SquareIcon } from "lucide-react";
 import type { Job } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
 import { elapsed, money, relative } from "@/lib/format";
-import { isRunning, jobLabel, useCancelJob } from "@/lib/jobs";
-import { defineControl } from "@/lib/control-actions";
-const cancelAction = defineControl("jobItem.cancel", "activity.cancel");
+import { isRunning, jobLabel } from "@/lib/jobs";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -34,34 +31,26 @@ function jobLink(job: Job): ReactNode | null {
 export function JobItem({ job, className }: { job: Job; className?: string }) {
   const { t } = useTranslation();
   const now = useNow(isRunning(job) ? 1000 : 60_000);
-  const cancel = useCancelJob();
   const [details, setDetails] = useState(false);
-  const stop = () => cancel.mutate(job.id, { onError: (e) => toast.error(t("activity.cancelError"), { description: e.message }) });
+  // Cancelar é a ação `job.cancel` (`JobActionHost`), a mesma da linha de andamento da tela que pediu o job.
+  const target = { kind: "job" as const, job };
   const label = jobLabel(job);
   const subject = jobLink(job) ?? job.subject;
   const progress = job.progress;
   const time = isRunning(job)
     ? elapsed(now - Date.parse(job.started_at))
     : relative(job.finished_at ?? job.started_at, now);
-  const cancelActionProps = cancelAction.bind(stop, { disabled: job.cancel_requested || cancel.isPending });
   return (
     <RowMenu items={<>
       <MenuItem onSelect={() => setDetails(!details)}>{t("contextMenu.details")}</MenuItem>
-      {isRunning(job) && job.cancellable && <MenuItem className="text-failed"
-        {...cancelActionProps.item}>{t("activity.cancel")}</MenuItem>}
+      <ActionMenuItem id="job.cancel" target={target}>{t("activity.cancel")}</ActionMenuItem>
     </>}><li className={cx("flex min-w-0 flex-col gap-1 px-3 py-2", className)} aria-label={label}>
       <span className="flex min-w-0 items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
-        {isRunning(job) && job.cancellable && (
-          <Button
-            aria-label={t("activity.cancelJob", { job: label })}
-            title={t("activity.cancel")}
-            {...cancelActionProps.button}
-            className={ghost}
-          >
-            <SquareIcon aria-hidden className="size-3.5" />
-          </Button>
-        )}
+        <ActionButton id="job.cancel" target={target} aria-label={t("activity.cancelJob", { job: label })} hint={t("activity.cancel")}
+          className={ghost}>
+          <SquareIcon aria-hidden className="size-3.5" />
+        </ActionButton>
       </span>
       {details && <p className="text-muted-fg break-all text-xs">{job.target} · {job.id}</p>}
       {subject && <span className="text-muted-fg truncate text-xs">{subject}</span>}
