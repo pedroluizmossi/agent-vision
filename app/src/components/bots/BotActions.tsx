@@ -3,19 +3,18 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { Trash2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
 import type { Bot } from "@/api";
 import { useDeleteBot, useSaveBot, usePresets, useProjects } from "@/lib/daemon";
 import { botInputOf } from "@/lib/bots";
-import { defineControl } from "@/lib/control-actions";
 
-const confirmAction = defineControl("botActions.confirm", "bots.delete.confirm");
-
-
-export function useBotPause(bot: Bot) {
+/** Pausar e retomar um bot (`bot.togglePause`); quem pausa é o `BotActionHost`. */
+export function useBotPause() {
   const save = useSaveBot();
   const known = { presets: usePresets().data, projects: useProjects().data };
-  const toggle = () => save.mutate({ id: bot.id, input: { ...botInputOf(bot, known), paused: !bot.paused } });
-  return { known, save, toggle };
+  const pause = (bot: Bot) => save.mutate({ id: bot.id, input: { ...botInputOf(bot, known), paused: !bot.paused } },
+    { onError: (e) => void toast.error(e.message) });
+  return { pause, pausing: save.isPending ? save.variables?.id : undefined };
 }
 
 export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) {
@@ -34,8 +33,8 @@ export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) 
         {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          <Button className="text-failed"
-            {...confirmAction.button(() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/bots" }), () => undefined), { disabled: remove.isPending, confirm: t("bots.delete.title", { name: bot.name }) })}>
+          <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("bots.delete.title", { name: bot.name })}
+            onClick={() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/bots" }), () => undefined)}>
             {t("bots.delete.confirm")}
           </Button>
         </div>

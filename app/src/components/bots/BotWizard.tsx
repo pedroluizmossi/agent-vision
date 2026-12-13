@@ -49,10 +49,6 @@ import { keys, useBots, useLinks, usePresets, useProjects, useSaveBot, useSchedu
 import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/docbot";
 import { emptySchedule, scheduleProblems, targetsBot } from "@/lib/schedules";
 import { useQueryClient } from "@tanstack/react-query";
-import { defineControl } from "@/lib/control-actions";
-const saveNowAction = defineControl("botWizard.saveNow", "bots.wizard.saveNow");
-const saveAction = defineControl("botWizard.save", "bots.wizard.save");
-const deleteAction = defineControl("botWizard.delete", "schedules.row.delete");
 
 const NONE = "none";
 
@@ -311,10 +307,10 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
           <span className="flex gap-2">
             <DialogClose>{t("docbot.cancel")}</DialogClose>
             {bot && step !== "review" && (
-              <Button {...saveNowAction.button(() => void finish(), { disabled: busy })}>{t("bots.wizard.saveNow")}</Button>
+              <Button onClick={() => void finish()} disabled={busy}>{t("bots.wizard.saveNow")}</Button>
             )}
             {step === "review" ? (
-              <Button {...saveAction.button(() => void finish(), { disabled: busy })} className={PRIMARY}>
+              <Button onClick={() => void finish()} disabled={busy} className={PRIMARY}>
                 <CheckIcon aria-hidden className="size-4" /> <span>{bot ? t("bots.wizard.save") : t("bots.wizard.create")}</span>
               </Button>
             ) : step !== "template" && (
@@ -655,7 +651,7 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
                 <PencilIcon aria-hidden className="size-4" />
               </Button>
               <Button aria-label={t("schedules.row.delete", { name: d.name })} title={t("schedules.row.delete", { name: d.name })}
-                {...deleteAction.button(() => onDrafts(drafts.filter((x) => x.key !== d.key)))}>
+                onClick={() => onDrafts(drafts.filter((x) => x.key !== d.key))}>
                 <Trash2Icon aria-hidden className="size-4" />
               </Button>
             </li>

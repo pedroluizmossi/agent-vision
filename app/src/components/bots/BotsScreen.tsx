@@ -1,8 +1,5 @@
 import { ActionButton } from "../ActionButton";
-import { useState } from "react";
 import { MenuItem } from "@ui-sdk/react/menu";
-import { useNavigate } from "@tanstack/react-router";
-import { DeleteBot, useBotPause } from "./BotActions";
 import { ActionMenu } from "../menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -21,11 +18,6 @@ import { validateRootSearch } from "@/router-search";
 import { targetsBot } from "@/lib/schedules";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
-import { defineControl } from "@/lib/control-actions";
-
-const historyAction = defineControl("botsScreen.history", "bots.tab.history");
-const toggleAction = defineControl("botsScreen.toggle", "contextMenu.actions");
-const deleteAction = defineControl("botsScreen.delete", "docbot.settings.delete");
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
   docs_review: FileTextIcon,
@@ -82,9 +74,6 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   const now = useNow(60_000);
   // Campos novos do resumo podem faltar num daemon mais antigo.
   const { bot, last_run = null, next_schedule = null } = summary;
-  const [deleting, setDeleting] = useState(false);
-  const navigate = useNavigate();
-  const { save, toggle } = useBotPause(bot);
   const running = summary.running ?? 0;
   const pending = summary.pending ?? 0;
   const recent = summary.recent ?? [];
@@ -93,13 +82,9 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   // Nenhum ligado, mas há gatilhos ou agendamentos desligados: dizer isso, não "só quando você pede".
   const allOff = (bot.triggers ?? []).length > 0 || schedules.some((s) => targetsBot(s, bot.id));
   return (
-    <ActionMenu target={{ kind: "bot", id: bot.id }} extra={<>
-      <MenuItem {...historyAction.item(() => void navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { tab: "history" } }))}>{t("bots.tab.history")}</MenuItem>
+    <ActionMenu target={{ kind: "bot", id: bot.id, bot }} extra={
       <MenuItem onSelect={() => runAction("bots.new", { botId: bot.id, step: "triggers" })}>{t("bots.overview.editTriggers")}</MenuItem>
-      <MenuItem {...toggleAction.item(toggle, { disabled: save.isPending })}>{t(bot.paused ? "bots.action.resume" : "bots.action.pause")}</MenuItem>
-      <MenuItem className="text-failed" {...deleteAction.item(() => setDeleting(true))}>{t("docbot.settings.delete", { name: bot.name })}</MenuItem>
-    </>}>
-      {deleting && <DeleteBot bot={bot} dismiss={() => setDeleting(false)} />}
+    }>
       <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
         <div className="flex items-start gap-4">
           <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />

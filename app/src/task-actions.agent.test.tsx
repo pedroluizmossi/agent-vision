@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type Task } from "@/api";
+import { api, type Bot, type Schedule, type Task } from "@/api";
 import { resolveTargetMenu } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -113,4 +113,20 @@ test("projetos e sessões também listam as ações pelo alvo de dado", async ()
   expect(ids({ kind: "project", cwd: "/tmp/solta" })).toEqual(["project.copyPath", "project.add"]);
   // Sem a sessão carregada, só abrir e copiar o id.
   expect(ids({ kind: "session", session: { agent: "codex", id: "s1" } })).toEqual(["session.open", "session.copyId"]);
+});
+
+test("agendamentos e bots listam as ações pelo alvo, com o nome no estado", async () => {
+  renderApp();
+  await screen.findByRole("region", { name: "Agora" });
+  const menu = (target: Parameters<typeof resolveTargetMenu>[0]) => resolveTargetMenu(target).map((item) => [item.id, item.title]);
+  const schedule = { id: "s1", name: "Diário", enabled: true } as Schedule;
+  expect(menu({ kind: "schedule", schedule })).toEqual([
+    ["schedule.runNow", "schedules.row.runNow"], ["schedule.edit", "schedules.action.edit"],
+    ["schedule.toggle", "contextMenu.disable"], ["schedule.delete", "schedules.action.delete"],
+  ]);
+  expect(menu({ kind: "schedule", schedule: { ...schedule, enabled: false } })).toContainEqual(["schedule.toggle", "contextMenu.enable"]);
+  const bot = { id: "b1", name: "Revisor", paused: true } as Bot;
+  expect(menu({ kind: "bot", id: bot.id, bot })).toContainEqual(["bot.togglePause", "bots.action.resume"]);
+  // Só com o id, pausar e apagar ficam de fora: precisam do bot carregado.
+  expect(menu({ kind: "bot", id: bot.id }).map(([id]) => id)).not.toContain("bot.delete");
 });

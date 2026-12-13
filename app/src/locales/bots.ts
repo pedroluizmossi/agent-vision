@@ -82,6 +82,7 @@ export const en = {
   "bots.action.runPalette": "Ask a bot…",
   "bots.action.ask": "Ask the bot",
   "bots.action.pause": "Pause",
+  "bots.action.delete": "Delete bot",
   "bots.action.resume": "Resume",
   "bots.action.edit": "Edit",
 
@@ -426,6 +427,8 @@ export const en = {
   "schedules.screen.empty": "No schedules yet. Create one to run a bot or a task by itself.",
   "schedules.screen.list": "Schedules",
   "schedules.action.new": "New schedule",
+  "schedules.action.edit": "Edit schedule",
+  "schedules.action.delete": "Delete schedule",
   "schedules.action.open": "Open schedules",
   "schedules.row.toggle": "Turn {{name}} on",
   "schedules.row.next": "Next",
@@ -681,6 +684,7 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "bots.action.runPalette": "Pedir ao bot…",
   "bots.action.ask": "Pedir ao bot",
   "bots.action.pause": "Pausar",
+  "bots.action.delete": "Apagar bot",
   "bots.action.resume": "Retomar",
   "bots.action.edit": "Editar",
 
@@ -1037,6 +1041,8 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "schedules.screen.empty": "Nenhum agendamento ainda. Crie um para rodar um bot ou uma tarefa sozinho.",
   "schedules.screen.list": "Agendamentos",
   "schedules.action.new": "Novo agendamento",
+  "schedules.action.edit": "Editar agendamento",
+  "schedules.action.delete": "Apagar agendamento",
   "schedules.action.open": "Abrir agendamentos",
   "schedules.row.toggle": "Ligar {{name}}",
   "schedules.row.next": "Próxima",

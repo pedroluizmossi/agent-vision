@@ -171,8 +171,8 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
   `{ kind: "task", task }`; nunca leva a função que executa. Assim a mesma regra vale para o botão,
   para o menu e para quem pergunta ao catálogo quais ações cabem num alvo (`resolveTargetMenu(alvo)`).
 - **Um host por domínio.** Quem executa é um componente montado uma vez no `AppShell`
-  (`router.tsx`), dentro das preferências: o `TaskActionHost` para tarefas, o `PluginActionHost` para
-  plugins. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)` para cada
+  (`router.tsx`), dentro das preferências: `TaskActionHost`, `SessionActionHost`, `ProjectActionHost`,
+  `ScheduleActionHost`, `BotActionHost` e, para plugins, o `PluginActionHost`. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)` para cada
   ação, lê a tarefa do alvo e é dono dos diálogos (cancelar, apagar, renomear...). Enquanto uma mutação
   roda, o host desliga a ação daquele alvo e chama `invalidateActions()` para botões e menus abertos
   relerem. A definição e o host podem restringir; nenhum libera o que o outro barrou.

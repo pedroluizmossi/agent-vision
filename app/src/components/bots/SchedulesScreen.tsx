@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { BotIcon, CalendarDaysIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
-import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
@@ -16,20 +15,14 @@ import { AgendaGuide } from "@/components/bots/BotsGuide";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { StatusBadge } from "@/components/StatusBadge";
 import { runAction } from "@/lib/actions";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
-import { useBots, useDeleteSchedule, usePresets, useProjects, useRunScheduleNow, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
+import { useBots, usePresets, useProjects, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
 import { dateTime, fromNow, relative, shortTime, weekdayDay, count } from "@/lib/format";
 import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
 import { useNow } from "@/hooks/use-now";
-import { defineControl } from "@/lib/control-actions";
-
-const runNowAction = defineControl("schedulesScreen.runNow", "schedules.row.runNow");
-const editAction = defineControl("schedulesScreen.edit", "schedules.row.edit");
-const toggleAction = defineControl("schedulesScreen.toggle", "contextMenu.actions");
-const deleteAction = defineControl("schedulesScreen.delete", "schedules.row.delete");
-const confirmAction = defineControl("schedulesScreen.confirm", "schedules.delete.confirm");
 
 /** Quantas execuções o histórico de um agendamento mostra. */
 const HISTORY_LIMIT = 10;
@@ -156,22 +149,20 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
   const { t } = useTranslation();
   const now = useNow(30_000);
   const save = useSaveSchedule();
-  const run = useRunScheduleNow();
   const next = nextRunOf(schedule);
   const gone = useTargetGone(schedule);
   const [history, setHistory] = useState(false);
   const toggle = (enabled: boolean) => save.mutate({ id: schedule.id, input: { ...scheduleInputOf(schedule), enabled } });
-  const edit = () => runAction("schedules.new", { scheduleId: schedule.id });
-  const [deleting, setDeleting] = useState(false);
-  const runNowActionProps = runNowAction.bind(() => run.mutate(schedule.id), { disabled: run.isPending });
-  const editActionProps = editAction.bind(edit);
+  const target = { kind: "schedule" as const, schedule };
+  const edit = t("schedules.row.edit", { name: schedule.name });
+  const remove = t("schedules.row.delete", { name: schedule.name });
   return (
     <RowMenu items={<>
-      <MenuItem {...runNowActionProps.item}>{t("schedules.row.runNow")}</MenuItem>
+      <ActionMenuItem id="schedule.runNow" target={target}>{t("schedules.row.runNow")}</ActionMenuItem>
       <MenuItem onSelect={() => setHistory(!history)}>{t("schedules.history.title")}</MenuItem>
-      <MenuItem {...editActionProps.item}>{t("schedules.row.edit", { name: schedule.name })}</MenuItem>
-      <MenuItem {...toggleAction.item(() => toggle(!schedule.enabled), { disabled: save.isPending })}>{t(schedule.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
-      <MenuItem className="text-failed" {...deleteAction.item(() => setDeleting(true))}>{t("schedules.row.delete", { name: schedule.name })}</MenuItem>
+      <ActionMenuItem id="schedule.edit" target={target}>{edit}</ActionMenuItem>
+      <ActionMenuItem id="schedule.toggle" target={target} />
+      <ActionMenuItem id="schedule.delete" target={target}>{remove}</ActionMenuItem>
     </>}><li aria-label={schedule.name} className={cx("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3", !schedule.enabled && "opacity-70")}>
       <Collapsible open={history} onOpenChange={setHistory} className="contents">
       <Switch
@@ -204,19 +195,19 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
           <HistoryIcon aria-hidden className="size-4" /> <span>{t("schedules.history.title")}</span>
           <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
         </CollapsibleTrigger>
-        <Button {...runNowActionProps.button}>
+        <ActionButton id="schedule.runNow" target={target}>
           <PlayIcon aria-hidden className="size-4" /> <span>{t("schedules.row.runNow")}</span>
-        </Button>
-        <Button aria-label={t("schedules.row.edit", { name: schedule.name })} title={t("schedules.row.edit", { name: schedule.name })}
-          {...editActionProps.button}>
+        </ActionButton>
+        <ActionButton id="schedule.edit" target={target} aria-label={edit} hint={edit}>
           <PencilIcon aria-hidden className="size-4" />
-        </Button>
-        <DeleteSchedule open={deleting} setOpen={setDeleting} schedule={schedule} />
+        </ActionButton>
+        <ActionButton id="schedule.delete" target={target} aria-label={remove} hint={remove}>
+          <Trash2Icon aria-hidden className="size-4" />
+        </ActionButton>
       </div>
       {schedule.last_error && <p className="text-failed basis-full text-xs break-words">{schedule.last_error}</p>}
       {gone && !schedule.enabled && <p className="basis-full text-xs">{t("schedules.row.targetGone")}</p>}
       {save.error && <p role="alert" className="text-failed basis-full text-xs">{save.error.message}</p>}
-      {run.error && <p role="alert" className="text-failed basis-full text-xs">{run.error.message}</p>}
       <CollapsiblePanel className="basis-full">
         <ScheduleHistory schedule={schedule} />
       </CollapsiblePanel>
@@ -296,30 +287,5 @@ function LastTask({ id, status }: { id: string; status: TaskStatus }) {
     <Link to="/tasks/$taskId" params={{ taskId: id }} className="no-underline" aria-label={t("schedules.row.openLast")}>
       <StatusBadge status={status} />
     </Link>
-  );
-}
-
-function DeleteSchedule({ open, setOpen, schedule }: { open: boolean; setOpen: (open: boolean) => void; schedule: Schedule }) {
-  const { t } = useTranslation();
-  const remove = useDeleteSchedule();
-  return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger aria-label={t("schedules.row.delete", { name: schedule.name })} title={t("schedules.row.delete", { name: schedule.name })}>
-        <Trash2Icon aria-hidden className="size-4" />
-      </AlertDialogTrigger>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("schedules.delete.title", { name: schedule.name })}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">{t("schedules.delete.hint")}</AlertDialogDescription>
-        {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          <Button className="text-failed"
-            {...confirmAction.button(() => void remove.mutateAsync(schedule.id).then(() => setOpen(false), () => undefined), { disabled: remove.isPending, confirm: t("schedules.delete.title", { name: schedule.name }) })}>
-            {t("schedules.delete.confirm")}
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

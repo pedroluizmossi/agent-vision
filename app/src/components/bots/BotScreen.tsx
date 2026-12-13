@@ -13,7 +13,7 @@ import {
   PlayIcon,
   ScanSearchIcon,
 } from "lucide-react";
-import { DeleteBot, useBotPause } from "./BotActions";
+import { DeleteBot } from "./BotActions";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { ApiError, isSettled, type Bot, type DocRequest } from "@/api";
@@ -44,9 +44,6 @@ import { RUN_ORIGINS, botStats } from "@/lib/bot-stats";
 import { targetsBot } from "@/lib/schedules";
 import { validateRootSearch } from "@/router-search";
 import { useCostDisplay } from "@/lib/cost";
-import { defineControl } from "@/lib/control-actions";
-
-const resumeAction = defineControl("botScreen.resume", "bots.action.resume");
 
 /**
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
@@ -143,8 +140,9 @@ function DeletedBot({ botId }: { botId: string }) {
 
 function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number; pending: number; docs: boolean }) {
   const { t } = useTranslation();
-  const { known, save, toggle } = useBotPause(bot);
+  const known = { presets: usePresets().data, projects: useProjects().data };
   const missing = missingRefs(botInputOf(bot), known);
+  const target = { kind: "bot" as const, id: bot.id, bot };
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 items-start gap-4">
@@ -162,15 +160,14 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
           </Button>
         )}
-        <Button {...resumeAction.button(toggle, { disabled: save.isPending })}>
+        <ActionButton id="bot.togglePause" target={target}>
           {bot.paused ? <PlayIcon aria-hidden className="size-4" /> : <PauseIcon aria-hidden className="size-4" />}
           <span>{bot.paused ? t("bots.action.resume") : t("bots.action.pause")}</span>
-        </Button>
-        <ActionButton id="bots.edit" target={{ kind: "bot", id: bot.id }} />
+        </ActionButton>
+        <ActionButton id="bots.edit" target={target} />
         <DeleteBot bot={bot} />
       </div>
       {missing.map((field) => <p key={field} className="text-cancelled basis-full text-sm">{t(`bots.missing.${field}`)}</p>)}
-      {save.error && <p role="alert" className="text-failed basis-full text-sm">{save.error.message}</p>}
     </header>
   );
 }
