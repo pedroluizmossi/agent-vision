@@ -151,7 +151,7 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
           </dd>
         </dl>
         <div className="mt-auto flex flex-wrap gap-2">
-          <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} label={t("bots.card.ask", { name: bot.name })} />
+          <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} icon={MessageSquarePlusIcon} label={t("bots.card.ask", { name: bot.name })} />
         </div>
       </li>
     </ActionMenu>

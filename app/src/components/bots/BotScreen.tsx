@@ -159,7 +159,7 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} className={PRIMARY} />
+        <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} icon={MessageSquarePlusIcon} className={PRIMARY} />
         {docs && (
           <Button onClick={() => runAction("docbot.analyze", { botId: bot.id })}>
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
@@ -231,7 +231,7 @@ function Overview({ bot }: { bot: Bot }) {
       <Block
         title={t("bots.overview.triggers")}
         action={(
-          <ActionButton id="schedules.new" target={{ kind: "bot", id: bot.id }} className="text-xs" label={t("schedules.action.new")} />
+          <ActionButton id="schedules.new" target={{ kind: "bot", id: bot.id }} icon={CalendarClockIcon} className="text-xs" label={t("schedules.action.new")} />
         )}
       >
         <ul className="flex flex-col gap-1.5 text-sm">

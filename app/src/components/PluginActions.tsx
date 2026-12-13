@@ -19,7 +19,7 @@ function authorized(list: PluginInfo[] | undefined, plugin: string, action: stri
 
 function matchesSource(value: unknown, location: NonNullable<ActionDef["pluginMenu"]>): value is Source {
   if (!value || typeof value !== "object") return false;
-  if (location === "task") return "task" in value && typeof value.task === "string" && !("context" in value);
+  if (location === "task") return "task" in value && typeof value.task === "string" && !("context" in value && value.context != null);
   return "context" in value && !!value.context && typeof value.context === "object"
     && "surface" in value.context && value.context.surface === location;
 }
@@ -52,41 +52,42 @@ export function PluginActionHost() {
     if (!authorized(data, panel.plugin, panel.action, location)) setPanel(undefined);
   }, [data, panel]);
 
+  // Só o que muda o catálogo: reler a mesma lista não registra tudo de novo (cada troca re-renderiza quem usa ações).
+  const signature = JSON.stringify((data ?? []).flatMap((plugin) => plugin.status !== "enabled" ? [] :
+    (plugin.actions ?? []).filter((a) => a.location !== "dashboard" && a.location !== "chat" && a.location !== "message")
+      .map((a) => [plugin.id, a.id, a.location, a.label] as const)));
+
   useEffect(() => {
     const definitions: ActionDef[] = [];
-    for (const plugin of data ?? []) {
-      if (plugin.status !== "enabled") continue;
-      for (const action of plugin.actions ?? []) {
-        const location = action.location;
-        if (location === "dashboard" || location === "chat" || location === "message") continue;
-        const menu = location === "palette" || location === "screen" ? undefined : location;
-        const title = plugin.id + " · " + action.label;
-        // A autorização pode mudar antes do clique. A validação final continua no daemon.
-        const allowed = () => authorized(client.getQueryData<PluginInfo[]>(PLUGINS_KEY), plugin.id, action.id, location);
-        definitions.push({
-          id: "plugin." + plugin.id + "/" + action.id, title: "plugins.title", label: title,
-          category: "view", contextual: !!menu, pluginMenu: menu,
-          visible: ({ payload }) => menu ? matchesSource(payload, menu) : payload === undefined,
-          enabled: allowed,
-          run: ({ payload }) => {
-            if (location === "screen") {
-              void navigate({ to: "/plugins/$pluginId/$screenId", params: { pluginId: plugin.id, screenId: action.id } });
-              return;
-            }
-            const source = menu && matchesSource(payload, menu) ? payload : undefined;
-            const task = source?.task;
-            const menuContext = source?.context;
-            const request = menuContext ? api.pluginAction(plugin.id, action.id, task, false, undefined, menuContext)
-              : api.pluginAction(plugin.id, action.id, task);
-            void request.then((result) => {
-              if (allowed()) setPanel({ title, data: result, plugin: plugin.id, action: action.id, task, menuContext });
-            }).catch((error: Error) => toast.error(error.message));
-          },
-        });
-      }
+    for (const [plugin, action, location, label] of JSON.parse(signature) as [string, string, PluginAction["location"], string][]) {
+      const menu = location === "palette" || location === "screen" ? undefined
+        : location as NonNullable<ActionDef["pluginMenu"]>;
+      const title = plugin + " · " + label;
+      // A autorização pode mudar antes do clique. A validação final continua no daemon.
+      const allowed = () => authorized(client.getQueryData<PluginInfo[]>(PLUGINS_KEY), plugin, action, location);
+      definitions.push({
+        id: "plugin." + plugin + "/" + action, title: "plugins.title", label: title,
+        category: "view", contextual: !!menu, pluginMenu: menu,
+        visible: ({ payload }) => menu ? matchesSource(payload, menu) : payload === undefined,
+        enabled: allowed,
+        run: ({ payload }) => {
+          if (location === "screen") {
+            void navigate({ to: "/plugins/$pluginId/$screenId", params: { pluginId: plugin, screenId: action } });
+            return;
+          }
+          const source = menu && matchesSource(payload, menu) ? payload : undefined;
+          const task = source?.task;
+          const menuContext = source?.context ?? undefined;
+          const request = menuContext ? api.pluginAction(plugin, action, task, false, undefined, menuContext)
+            : api.pluginAction(plugin, action, task);
+          void request.then((result) => {
+            if (allowed()) setPanel({ title, data: result, plugin, action, task, menuContext });
+          }).catch((error: Error) => toast.error(error.message));
+        },
+      });
     }
     return registerPluginActions(definitions);
-  }, [data, client, navigate]);
+  }, [signature, client, navigate]);
 
   return panel && (
     <Dialog open onOpenChange={(open) => { if (!open) setPanel(undefined); }}>
