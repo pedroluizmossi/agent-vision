@@ -2,16 +2,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
 import { AGENT_LABEL, type CliLink } from "@/api";
+import { ActionButton } from "@/components/ActionButton";
 import { CopyButton } from "@/components/CopyButton";
-import { type CliTarget, useCliLinks, useSetCliLink, useSetCliSessionHooks, useSetCliSkill } from "@/lib/connections";
+import { CLI_CHANGE_KEY, useCliLinks } from "@/lib/connections";
 import { cx } from "@/lib/cx";
-import { defineControl } from "@/lib/control-actions";
-
-const relinkAction = defineControl("cliLinksBlock.relink", "connections.relink");
-const linkAction = defineControl("cliLinksBlock.link", "contextMenu.actions");
-const skillAction = defineControl("cliLinksBlock.skill", "contextMenu.actions");
-const hooksAction = defineControl("cliLinksBlock.hooks", "contextMenu.actions");
-const skillRemoveAction = defineControl("cliLinksBlock.skillRemove", "connections.skillRemove");
+import { useLastMutation } from "@/lib/mutation-state";
 
 type Tone = "ok" | "warn" | "off";
 
@@ -26,19 +21,17 @@ function State({ label, text, tone, path }: { label: string; text: string; tone:
   );
 }
 
-/** O servidor MCP e a skill do agent-vision em cada CLI: o que está instalado, onde, e instalar ou tirar. */
+/**
+ * O servidor MCP e a skill do agent-vision em cada CLI: o que está instalado, onde, e instalar ou tirar. Mudar é
+ * ação da CLI (`lib/actions/cli-links.ts`); daqui sai o rótulo com o nome dela e a recusa da última mudança.
+ */
 export function CliLinksBlock() {
   const { t } = useTranslation();
   const links = useCliLinks();
-  const setLink = useSetCliLink();
-  const setSkill = useSetCliSkill();
-  const setHooks = useSetCliSessionHooks();
-  const busy = setLink.isPending || setSkill.isPending || setHooks.isPending;
-  const error = setLink.error ?? setSkill.error ?? setHooks.error;
-  const target = (cli: CliLink): CliTarget => ({ agent: cli.agent, account: cli.account });
-  const link = (cli: CliLink, on: boolean) => { setSkill.reset(); setHooks.reset(); setLink.mutate({ ...target(cli), on }); };
-  const skill = (cli: CliLink, on: boolean) => { setLink.reset(); setHooks.reset(); setSkill.mutate({ ...target(cli), on }); };
-  const hooks = (cli: CliLink, on: boolean) => { setLink.reset(); setSkill.reset(); setHooks.mutate({ ...target(cli), on }); };
+  // A última mudança, de qualquer uma das três: em andamento, o bloco esmaece; recusada, o motivo fica embaixo.
+  const last = useLastMutation(CLI_CHANGE_KEY);
+  const busy = last?.status === "pending";
+  const error = last?.status === "error" ? last.error as Error : null;
   // A conta padrão do Claude Code (`~/.claude`) fica só com o nome da CLI.
   // O daemon só manda a conta quando há mais de uma.
   const cliName = (cli: CliLink) =>
@@ -63,8 +56,7 @@ export function CliLinksBlock() {
         {(links.data?.clis ?? []).map((cli) => {
           const name = cliName(cli);
           const [text, mcpTone] = mcp(cli);
-          // Ligada a um programa que sumiu: ligar de novo corrige o caminho.
-          const relink = cli.linked && !cli.command_found;
+          const target = { kind: "cli" as const, cli, av: !!links.data?.av };
           return (
             <li key={`${cli.agent}:${cli.account ?? ""}`} aria-label={name} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <div className="flex min-w-0 flex-1 basis-72 flex-col gap-0.5">
@@ -78,29 +70,15 @@ export function CliLinksBlock() {
                 )}
               </div>
               <div className={cx("flex flex-wrap gap-2", busy && "opacity-70")}>
-                {relink && (
-                  <Button {...relinkAction.button(() => link(cli, true), { disabled: busy || !links.data?.av || !cli.available })}>
-                    {t("connections.relink", { cli: name })}
-                  </Button>
-                )}
-                <Button {...linkAction.button(() => link(cli, !cli.linked), { disabled: busy || (!cli.available && !cli.linked) || !links.data?.av })}>
-                  {t(cli.linked ? "connections.unlink" : "connections.link", { cli: name })}
-                </Button>
-                {/* Ligar já instala a skill: o botão à parte é para a CLI que já estava ligada. */}
-                {(cli.skill === "outdated" || (cli.skill === "missing" && cli.linked)) && (
-                  <Button {...skillAction.button(() => skill(cli, true), { disabled: busy })}>
-                    {t(cli.skill === "outdated" ? "connections.skillUpdate" : "connections.skillInstall", { cli: name })}
-                  </Button>
-                )}
-                {cli.session_hooks != null && (
-                  <Button
-                    {...hooksAction.button(() => hooks(cli, !cli.session_hooks), { disabled: busy || (!cli.session_hooks && (!cli.available || !links.data?.av)) })}>
-                    {t(cli.session_hooks ? "connections.sessionHooksRemove" : "connections.sessionHooksEnable", { cli: name })}
-                  </Button>
-                )}
-                {cli.skill === "current" && (
-                  <Button {...skillRemoveAction.button(() => skill(cli, false), { disabled: busy })}>{t("connections.skillRemove", { cli: name })}</Button>
-                )}
+                <ActionButton id="cli.relink" target={target}>{t("connections.relink", { cli: name })}</ActionButton>
+                <ActionButton id="cli.link" target={target}>{t(cli.linked ? "connections.unlink" : "connections.link", { cli: name })}</ActionButton>
+                <ActionButton id="cli.skill" target={target}>
+                  {t(cli.skill === "outdated" ? "connections.skillUpdate" : "connections.skillInstall", { cli: name })}
+                </ActionButton>
+                <ActionButton id="cli.hooks" target={target}>
+                  {t(cli.session_hooks ? "connections.sessionHooksRemove" : "connections.sessionHooksEnable", { cli: name })}
+                </ActionButton>
+                <ActionButton id="cli.skillRemove" target={target}>{t("connections.skillRemove", { cli: name })}</ActionButton>
               </div>
             </li>
           );

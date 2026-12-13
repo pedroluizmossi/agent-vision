@@ -35,6 +35,7 @@ import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
 import { PresetActionHost } from "@/components/PresetActionHost";
 import { DocbotActionHost } from "@/components/DocbotActionHost";
+import { CliLinkActionHost } from "@/components/CliLinkActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -330,6 +331,7 @@ function AppShell() {
           <ServiceActionHost />
           <PresetActionHost />
           <DocbotActionHost />
+          <CliLinkActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

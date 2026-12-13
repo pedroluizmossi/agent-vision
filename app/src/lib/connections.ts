@@ -121,9 +121,13 @@ export interface CliTarget {
   account?: string | null;
 }
 
+/** As mudanças nas CLIs (ligar, skill, eventos de sessão), lidas do cache pelo bloco das CLIs. */
+export const CLI_CHANGE_KEY = ["cli-change"] as const;
+
 export function useSetCliLink() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: [...CLI_CHANGE_KEY, "link"],
     mutationFn: ({ agent, on, account }: CliTarget & { on: boolean }) => api.setCliLink(agent, on, account),
     onSuccess: (links) => qc.setQueryData(CLI_LINKS, links),
   });
@@ -132,6 +136,7 @@ export function useSetCliLink() {
 export function useSetCliSessionHooks() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: [...CLI_CHANGE_KEY, "hooks"],
     mutationFn: ({ agent, on, account }: CliTarget & { on: boolean }) => api.setCliSessionHooks(agent, on, account),
     onSuccess: (links) => {
       qc.setQueryData(CLI_LINKS, links);
@@ -143,6 +148,7 @@ export function useSetCliSessionHooks() {
 export function useSetCliSkill() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: [...CLI_CHANGE_KEY, "skill"],
     mutationFn: ({ agent, on, account }: CliTarget & { on: boolean }) => api.setCliSkill(agent, on, account),
     onSuccess: (links) => qc.setQueryData(CLI_LINKS, links),
   });
