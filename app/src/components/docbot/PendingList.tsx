@@ -1,13 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { FileTextIcon, RocketIcon } from "lucide-react";
+import { FileTextIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { BotPending } from "@/api";
+import { ActionButton } from "@/components/ActionButton";
 import { GapStateBadge, RequestStateBadge } from "@/components/docbot/DocbotBadges";
-import { useBotPending, useMarkBotRequestReleased, useProjects } from "@/lib/daemon";
-import { canMarkReleased, citationLabel, projectName, pullLabel } from "@/lib/docbot";
-import { defineControl } from "@/lib/control-actions";
-
-const markReleasedAction = defineControl("pendingList.markReleased", "docbot.markReleased");
+import { useBotPending, useProjects } from "@/lib/daemon";
+import { DOC_REQUEST_KEY } from "@/lib/daemon/bots";
+import { citationLabel, projectName, pullLabel } from "@/lib/docbot";
+import { useLastError } from "@/lib/mutation-state";
 
 /**
  * Pendências do bot, agrupadas por pedido na ordem do daemon (em produção sem docs, depois mesclado, depois
@@ -29,8 +29,9 @@ export function PendingList({ botId, onOpen }: { botId: string; onOpen: (request
 function PendingGroup({ group, onOpen }: { group: BotPending; onOpen: (requestId: string) => void }) {
   const { t } = useTranslation();
   const projects = useProjects().data;
-  const released = useMarkBotRequestReleased();
   const { request, gaps } = group;
+  // Marcar como em produção é a ação do pedido, a mesma do parecer; a recusa aparece aqui.
+  const released = useLastError([...DOC_REQUEST_KEY, "released"], (variables) => variables === request.id);
   const label = pullLabel(request.pull);
   return (
     <li aria-label={label} className="border-line flex flex-col gap-2 rounded-lg border p-3">
@@ -39,11 +40,7 @@ function PendingGroup({ group, onOpen }: { group: BotPending; onOpen: (requestId
         <RequestStateBadge state={request.state} />
         <span className="text-muted-fg text-xs">{t("docbot.pending.count", { count: gaps.length })}</span>
         <span className="ml-auto flex flex-wrap items-center gap-1">
-          {canMarkReleased(request) && (
-            <Button {...markReleasedAction.button(() => released.mutate(request.id), { disabled: released.isPending })}>
-              <RocketIcon aria-hidden className="size-4" /> <span>{t("docbot.markReleased")}</span>
-            </Button>
-          )}
+          <ActionButton id="docRequest.markReleased" target={{ kind: "doc-request", request }} />
           <Button onClick={() => onOpen(request.id)}>
             <FileTextIcon aria-hidden className="size-4" /> <span>{t("docbot.pending.open")}</span>
           </Button>
@@ -63,7 +60,7 @@ function PendingGroup({ group, onOpen }: { group: BotPending; onOpen: (requestId
           </li>
         ))}
       </ul>
-      {released.error && <p role="alert" className="text-failed text-xs">{released.error.message}</p>}
+      {released && <p role="alert" className="text-failed text-xs">{released.message}</p>}
     </li>
   );
 }

@@ -1,54 +1,40 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { EyeOffIcon, FilePenLineIcon, GitPullRequestArrowIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
-import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
-import { Field, FieldLabel } from "@ui-sdk/react/field";
-import { Textarea } from "@ui-sdk/react/textarea";
 import { ApiError, type Gap } from "@/api";
+import { ActionButton } from "@/components/ActionButton";
+import { FileList } from "@/components/DocbotActionHost";
 import { GapStateBadge } from "@/components/docbot/DocbotBadges";
-import { useGapAction, type GapAction } from "@/lib/daemon";
-import { canIgnore, canPrepare, canPublish, citationLabel, shortSha } from "@/lib/docbot";
+import { useGapAction } from "@/lib/daemon";
+import { GAP_ACTION_KEY } from "@/lib/daemon/bots";
+import { citationLabel, shortSha } from "@/lib/docbot";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
-import { defineControl } from "@/lib/control-actions";
+import { useLastMutation } from "@/lib/mutation-state";
 
-const prepareAction = defineControl("gapCard.prepare", "docbot.gap.prepare");
-const publishAction = defineControl("gapCard.publish", "docbot.gap.publish");
-const ignoreAction = defineControl("gapCard.ignore", "docbot.gap.ignore");
-const ignoreConfirmAction = defineControl("gapCard.ignoreConfirm", "docbot.gap.ignoreConfirm");
+const PRIMARY = "bg-primary text-primary-fg border-primary";
 
 /**
  * Uma lacuna do parecer: onde está a promessa (citação conferida no destino), por que ficou errada, a
- * proposta e o que dá para fazer com ela agora. Publicar sempre confirma antes, com os arquivos que a edição
- * mudou (`gap.files`, o que vai para o PR do destino) e a nota da lacuna; com a política pedindo cuidado, mostra
- * também o motivo do daemon e pede confirmação de novo. Se a edição mudou depois de pronta, o daemon recusa e
- * grava a lista nova, que a tela relê.
+ * proposta e o que dá para fazer com ela agora. Preparar, publicar e ignorar são ações da lacuna
+ * (`lib/actions/docbot.ts`), com as confirmações no `DocbotActionHost`; o retorno (útil, falso) fica aqui. A
+ * recusa do daemon aparece no cartão, lida do cache de mutações. Se a edição mudou depois de pronta, o daemon
+ * recusa e grava a lista nova, que a tela relê.
  */
 export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
   const { t } = useTranslation();
   // Daemon mais antigo que o app não manda `files`: sem a lista, o cartão continua de pé.
   const files = gap.files ?? [];
-  const action = useGapAction();
-  const [ignoring, setIgnoring] = useState(false);
-  const [reason, setReason] = useState("");
-  const [confirming, setConfirming] = useState(false);
-  const [warning, setWarning] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const feedback = useGapAction();
+  // O último pedido sobre esta lacuna, daqui ou do host: em andamento desliga o retorno; a recusa aparece embaixo.
+  const last = useLastMutation(GAP_ACTION_KEY, (variables) => (variables as { id?: string } | undefined)?.id === gap.id);
+  const busy = last?.status === "pending";
+  // O aviso da política não é recusa: o host pede a confirmação de novo.
+  const failure = last?.status === "error" && !(last.error instanceof ApiError && last.error.code === "publish_warn")
+    ? last.error instanceof Error && last.error.message ? last.error.message : t("docbot.gap.actionError") : null;
   const published = externalHttpsUrl(gap.published?.url ?? null);
-
-  const run = async (next: GapAction) => {
-    setError(null);
-    try {
-      await action.mutateAsync(next);
-      return true;
-    } catch (e) {
-      if (next.kind === "publish" && e instanceof ApiError && e.code === "publish_warn") setWarning(e.message);
-      else setError(e instanceof Error ? e.message : t("docbot.gap.actionError"));
-      return false;
-    }
-  };
+  const target = { kind: "gap" as const, gap, targetName };
 
   const title = `${targetName} · ${gap.subject}`;
   return (
@@ -98,16 +84,8 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
       {gap.link.edit === "off" && gap.state === "open" && <p className="text-muted-fg text-xs">{t("docbot.gap.editOff")}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        {canPrepare(gap.state, gap.link.edit) && (
-          <Button {...prepareAction.button(() => void run({ kind: "prepare", id: gap.id }), { disabled: action.isPending })} className="bg-primary text-primary-fg border-primary">
-            <FilePenLineIcon aria-hidden className="size-4" /> <span>{t("docbot.gap.prepare")}</span>
-          </Button>
-        )}
-        {canPublish(gap.state) && (
-          <Button {...publishAction.button(() => setConfirming(true), { disabled: action.isPending })} className="bg-primary text-primary-fg border-primary">
-            <GitPullRequestArrowIcon aria-hidden className="size-4" /> <span>{t("docbot.gap.publish")}</span>
-          </Button>
-        )}
+        <ActionButton id="gap.prepare" target={target} className={PRIMARY} />
+        <ActionButton id="gap.publish" target={target} className={PRIMARY} />
         {gap.task_id && (
           <Button render={<Link to="/tasks/$taskId" params={{ taskId: gap.task_id }} />} className="no-underline">
             {t("docbot.gap.openTask")}
@@ -119,118 +97,27 @@ export function GapCard({ gap, targetName }: { gap: Gap; targetName: string }) {
             {t("docbot.gap.publishedPull", { number: gap.published.number, state: t(`docbot.publishedState.${gap.published.state}`) })}
           </a>
         )}
-        {canIgnore(gap.state) && (
-          <Button {...ignoreAction.button(() => { setReason(""); setIgnoring(true); }, { disabled: action.isPending })}>
-            <EyeOffIcon aria-hidden className="size-4" /> <span>{t("docbot.gap.ignore")}</span>
-          </Button>
-        )}
+        <ActionButton id="gap.ignore" target={target} />
         <span className="ml-auto flex items-center gap-1" role="group" aria-label={t("docbot.gap.feedback")}>
           <span aria-hidden className="text-muted-fg me-1 text-xs">{t("docbot.gap.feedback")}</span>
           <FeedbackButton
             label={t("docbot.gap.useful")}
             pressed={gap.feedback === true}
-            disabled={action.isPending}
-            onClick={() => void run({ kind: "feedback", id: gap.id, useful: true })}
+            disabled={busy}
+            onClick={() => feedback.mutate({ kind: "feedback", id: gap.id, useful: true })}
             icon={<ThumbsUpIcon aria-hidden className="size-3.5" />}
           />
           <FeedbackButton
             label={t("docbot.gap.false")}
             pressed={gap.feedback === false}
-            disabled={action.isPending}
-            onClick={() => void run({ kind: "feedback", id: gap.id, useful: false })}
+            disabled={busy}
+            onClick={() => feedback.mutate({ kind: "feedback", id: gap.id, useful: false })}
             icon={<ThumbsDownIcon aria-hidden className="size-3.5" />}
           />
         </span>
       </div>
-      {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
-
-      <Dialog open={ignoring} onOpenChange={setIgnoring}>
-        <DialogBackdrop />
-        <DialogContent className="modal-sm gap-4">
-          <div className="space-y-1">
-            <DialogTitle className="text-lg font-semibold">{t("docbot.gap.ignoreTitle")}</DialogTitle>
-            <DialogDescription className="text-muted-fg text-sm">{t("docbot.gap.ignoreDescription", { path: gap.path })}</DialogDescription>
-            {gap.state === "published" && gap.published?.state === "open" && (
-              <p className="text-cancelled text-sm">{t("docbot.gap.ignorePublished", { number: gap.published.number })}</p>
-            )}
-          </div>
-          <Field>
-            <FieldLabel>{t("docbot.gap.ignoreReason")}</FieldLabel>
-            <Textarea rows={3} value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
-          </Field>
-          {/* A recusa aparece aqui: o aviso do cartão fica atrás do fundo do diálogo, e o botão pareceria não fazer nada. */}
-          {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <DialogClose>{t("docbot.cancel")}</DialogClose>
-            <Button
-              {...ignoreConfirmAction.button(() => void run({ kind: "ignore", id: gap.id, reason: reason.trim() }).then((ok) => ok && setIgnoring(false)), { disabled: !reason.trim() || action.isPending })}
-              className="bg-primary text-primary-fg border-primary"
-            >
-              {t("docbot.gap.ignoreConfirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={confirming} onOpenChange={(open, details) => {
-        if (open) return;
-        setConfirming(false);
-        if (details.returnValue === "confirm") void run({ kind: "publish", id: gap.id });
-      }}>
-        <AlertDialogBackdrop />
-        <AlertDialogContent className="modal-confirm">
-          <AlertDialogTitle>{t("docbot.gap.publishTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>{t("docbot.gap.publishDescription", { target: targetName })}</AlertDialogDescription>
-          <PublishFiles files={files} />
-          {gap.note && <p className="text-muted-fg text-sm whitespace-pre-wrap break-words">{gap.note}</p>}
-          <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-            <AlertDialogClose value="confirm" className="bg-primary text-primary-fg border-primary" data-agent-confirm={t("docbot.gap.publish")}>
-              {t("docbot.gap.publish")}
-            </AlertDialogClose>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={warning !== null} onOpenChange={(open, details) => {
-        if (open) return;
-        setWarning(null);
-        if (details.returnValue === "confirm") void run({ kind: "publish", id: gap.id, confirm: true });
-      }}>
-        <AlertDialogBackdrop />
-        <AlertDialogContent className="modal-confirm">
-          <AlertDialogTitle>{t("docbot.gap.publishWarnTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>{warning}</AlertDialogDescription>
-          <PublishFiles files={files} />
-          <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-            <AlertDialogClose value="confirm" className="bg-primary text-primary-fg border-primary" data-agent-confirm={t("docbot.gap.publishAnyway")}>
-              {t("docbot.gap.publishAnyway")}
-            </AlertDialogClose>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+      {failure && <p role="alert" className="text-failed text-sm break-words">{failure}</p>}
     </li>
-  );
-}
-
-/** Os arquivos que a edição mudou no destino, um por linha. */
-function FileList({ files }: { files: readonly string[] }) {
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {files.map((file) => <li key={file}><code className="font-mono text-xs break-all">{file}</code></li>)}
-    </ul>
-  );
-}
-
-/** O que vai para o PR do destino, na confirmação de publicar. */
-function PublishFiles({ files }: { files: readonly string[] }) {
-  const { t } = useTranslation();
-  if (files.length === 0) return <p className="text-muted-fg text-sm">{t("docbot.gap.filesUnknown")}</p>;
-  return (
-    <section aria-label={t("docbot.gap.files")} className="border-line max-h-48 overflow-y-auto rounded-lg border p-2">
-      <FileList files={files} />
-    </section>
   );
 }
 

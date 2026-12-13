@@ -5,26 +5,22 @@ import {
   CircleSlashIcon,
   ExternalLinkIcon,
   RefreshCwIcon,
-  RocketIcon,
-  ScanSearchIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { Analysis, BotEvent, Citation, Gap, RequestDetail, TargetCoverage } from "@/api";
+import { ActionButton } from "@/components/ActionButton";
 import { CoverageBadge, RequestStateBadge, VerdictBadge } from "@/components/docbot/DocbotBadges";
 import { GapCard } from "@/components/docbot/GapCard";
 import { JobStatusLine } from "@/components/JobStatusLine";
 import { cx } from "@/lib/cx";
 import {
-  useAnalyzeBotRequest,
   useBotEvents,
   useBotRequest,
-  useMarkBotRequestReleased,
   useProjects,
   useRefreshBotRequest,
 } from "@/lib/daemon";
 import {
   ANALYSIS_JOB,
-  canMarkReleased,
   citationLabel,
   currentAnalysis,
   isPendingGap,
@@ -37,10 +33,9 @@ import {
 import { dateTime, money, relative } from "@/lib/format";
 import { useLatestJob } from "@/lib/jobs";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
-import { defineControl } from "@/lib/control-actions";
+import { DOC_REQUEST_KEY } from "@/lib/daemon/bots";
+import { useLastError } from "@/lib/mutation-state";
 
-const reanalyzeAction = defineControl("requestReport.reanalyze", "docbot.report.reanalyze");
-const markReleasedAction = defineControl("requestReport.markReleased", "docbot.markReleased");
 
 /** O parecer de um pedido: a análise em vigor, as lacunas com as ações, o que ficou de fora e o histórico. */
 export function RequestReport({ requestId }: { requestId: string }) {
@@ -58,16 +53,18 @@ function Report({ detail }: { detail: RequestDetail }) {
   const analysis = currentAnalysis(analyses, request.head_sha);
   const running = analyses.find((a) => a.status === "running");
   const job = useLatestJob(ANALYSIS_JOB, request.id);
-  const analyze = useAnalyzeBotRequest();
+  // Reanalisar e marcar como em produção são ações do pedido (`DocbotActionHost`); reler o PR é daqui.
   const refresh = useRefreshBotRequest();
-  const released = useMarkBotRequestReleased();
+  const requestError = useLastError(DOC_REQUEST_KEY, (variables) =>
+    (typeof variables === "string" ? variables : (variables as { id?: string } | undefined)?.id) === request.id);
   const url = externalHttpsUrl(pullUrl(request.pull));
   const nameOf = (id: string) =>
     analysis?.targets.find((target) => target.project_id === id)?.name ?? projectName(projects, id);
   const pending = gaps.filter((g) => isPendingGap(g.state));
   const settled = gaps.filter((g) => !isPendingGap(g.state));
   const previous = analyses.filter((a) => a.id !== analysis?.id);
-  const actionError = analyze.error ?? refresh.error ?? released.error;
+  const actionError = requestError ?? refresh.error;
+  const target = { kind: "doc-request" as const, request, running: !!running };
 
   return (
     <article aria-label={t("docbot.report.label", { pull: pullLabel(request.pull) })} className="flex min-w-0 flex-col gap-5">
@@ -101,18 +98,12 @@ function Report({ detail }: { detail: RequestDetail }) {
           {request.release_tag && <span>{t("docbot.report.release", { tag: request.release_tag })}</span>}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button {...reanalyzeAction.button(() => analyze.mutate({ id: request.id, force: true }), { disabled: !!running || analyze.isPending })}>
-            <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.report.reanalyze")}</span>
-          </Button>
+          <ActionButton id="docRequest.reanalyze" target={target} />
           <Button onClick={() => refresh.mutate(request.id)} disabled={refresh.isPending}>
             <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
             <span>{t("docbot.report.refresh")}</span>
           </Button>
-          {canMarkReleased(request) && (
-            <Button {...markReleasedAction.button(() => released.mutate(request.id), { disabled: released.isPending })}>
-              <RocketIcon aria-hidden className="size-4" /> <span>{t("docbot.markReleased")}</span>
-            </Button>
-          )}
+          <ActionButton id="docRequest.markReleased" target={target} />
         </div>
         {actionError && <p role="alert" className="text-failed text-sm break-words">{actionError.message}</p>}
       </header>

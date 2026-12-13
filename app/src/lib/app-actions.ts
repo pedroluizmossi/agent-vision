@@ -57,6 +57,7 @@ import { PLUGIN_ACTIONS } from "@/lib/actions/plugins";
 import { API_TOKEN_ACTIONS } from "@/lib/actions/api-tokens";
 import { SERVICE_ACTIONS } from "@/lib/actions/services";
 import { PRESET_ACTIONS } from "@/lib/actions/presets";
+import { DOCBOT_ACTIONS } from "@/lib/actions/docbot";
 
 /** O evento que `conversation.stop` manda ao campo da conversa em foco (`Composer` escuta). */
 export const STOP_EVENT = "av:conversation-stop";
@@ -426,4 +427,4 @@ export const APP_ACTIONS: ActionDef[] = [
 ];
 
 defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS,
-  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS]);
+  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...DOCBOT_ACTIONS]);

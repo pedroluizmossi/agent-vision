@@ -78,9 +78,14 @@ export function useAnalyzeDocPull() {
   });
 }
 
+/** As mutações de pedido e de lacuna, lidas do cache pelo parecer e pelos cartões (`lib/mutation-state.ts`). */
+export const DOC_REQUEST_KEY = ["doc-request"] as const;
+export const GAP_ACTION_KEY = ["gap-action"] as const;
+
 export function useAnalyzeBotRequest() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: [...DOC_REQUEST_KEY, "analyze"],
     mutationFn: ({ id, force }: { id: string; force?: boolean }) => api.analyzeBotRequest(id, force),
     onSuccess: ({ job }) => {
       if (job) trackStartedJob(qc, job);
@@ -104,6 +109,7 @@ export function useRefreshBotRequest() {
 export function useMarkBotRequestReleased() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: [...DOC_REQUEST_KEY, "released"],
     mutationFn: (id: string) => api.markBotRequestReleased(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.bots }),
   });
@@ -122,6 +128,7 @@ export type GapAction =
 export function useGapAction() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: GAP_ACTION_KEY,
     mutationFn: (action: GapAction) => {
       switch (action.kind) {
         case "prepare":

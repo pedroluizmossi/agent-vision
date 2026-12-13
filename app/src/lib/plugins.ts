@@ -1,7 +1,8 @@
 // Plugins (Configurações → Plugins). O aviso `plugins_changed` do WebSocket (estado de execução) invalida a
 // lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
+import { useLastError } from "@/lib/mutation-state";
 import { api, type ApiScope, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
 export const PLUGINS_KEY = ["plugins"] as const;
@@ -60,17 +61,8 @@ export function useInstallOfficialPlugin() {
   });
 }
 
-/** A recusa do daemon na última operação pedida (`OP_KEY` com o id, ou a última instalação), se falhou. */
-function useLastError(filter: readonly unknown[], id?: string): Error | null {
-  const states = useMutationState({
-    filters: { mutationKey: filter, predicate: (m) => id === undefined || m.state.variables === id },
-    select: (m) => m.state,
-  });
-  const last = states.at(-1);
-  return last?.status === "error" ? last.error : null;
-}
-
-export const usePluginOpError = (id: string) => useLastError(OP_KEY, id);
+/** A recusa do daemon na última operação pedida para o plugin, ou na última instalação, se falhou. */
+export const usePluginOpError = (id: string) => useLastError(OP_KEY, (variables) => variables === id);
 export const useInstallError = () => useLastError(INSTALL_KEY);
 
 export function usePluginConfig(id: string, enabled: boolean) {

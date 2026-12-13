@@ -34,6 +34,7 @@ import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
 import { PresetActionHost } from "@/components/PresetActionHost";
+import { DocbotActionHost } from "@/components/DocbotActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -328,6 +329,7 @@ function AppShell() {
           <ApiTokenActionHost />
           <ServiceActionHost />
           <PresetActionHost />
+          <DocbotActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>
