@@ -101,9 +101,10 @@ mesma branch cancela a execução anterior.
 | Job | O que faz |
 | --- | --------- |
 | **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). O teste `core_ts_em_dia` falha se alguém alterou um tipo Rust sem commitar o `core.ts` regerado; depois, um passo confere que os testes não mexeram em `app/src/bindings`. |
-| **App (typecheck, testes, build)** | `pnpm install --frozen-lockfile`, `pnpm build` (`tsc -b` + `vite build`) e `pnpm test`, com Node 24 e pnpm 11. Guarda o `dist` para o job seguinte. |
+| **Compilar frontend** | Confere o My TODO e roda `pnpm build` (`tsc -b` + `vite build`) com Node 24 e pnpm 11. Guarda o `dist` para os dois jobs Tauri. |
+| **App (typecheck, testes, build)** | Exige sucesso do frontend e roda `pnpm test` em paralelo com os jobs Tauri. |
 | **Rust (core, daemon, cli, Windows)** | O mesmo `cargo clippy --locked --all-targets` e `cargo test --locked` no `windows-latest`, com a CLI falsa pelo `sh` do Git; sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). O `release.yml` espera este check pelo nome: não o renomeie. |
-| **Tauri (shell do app)** | Instala o webkit2gtk e roda `cargo clippy --locked -p agent-vision-app --all-targets` com o `dist` do job anterior (o `generate_context!` embute o frontend). |
+| **Tauri (shell do app)** | Instala o webkit2gtk e roda `cargo clippy --locked -p agent-vision-app --all-targets` com o `dist` do frontend (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
 
 ## Carga sintética do SQLite

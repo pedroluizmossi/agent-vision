@@ -1,64 +1,72 @@
 # Release
 
-Como publicar uma versão: a tag `vX.Y.Z` dispara o workflow `.github/workflows/release.yml`, que gera
-o app desktop e a CLI `av` e os anexa a um GitHub Release.
+## Preparar no último PR
 
-## Passo a passo
-
-1. Suba a versão nos três lugares, que o workflow confere:
-   - `version` em `[workspace.package]` do `Cargo.toml` da raiz;
-   - `version` em `app/src-tauri/tauri.conf.json`;
-   - `version` em `app/package.json`.
-2. Commite (`chore: versão 0.4.0`, por exemplo), abra o PR e espere o CI passar.
-3. Opcional, mas recomendado: rode o **ensaio** (Actions → Release → Run workflow, na branch do PR). Ele
-   gera os instaladores e a CLI como artefatos do workflow, sem criar release, e pega quebra de
-   empacotamento que o CI não roda.
-4. Depois do merge, crie e envie a tag no commit de merge da `master`:
+Quando a próxima versão estiver definida, atualize-a na branch da última funcionalidade, antes
+do merge. Assim o mesmo CI valida o código e a versão. Por exemplo, para a versão 0.18.0:
 
 ```sh
-git tag v0.4.0
-git push origin v0.4.0
+python3 scripts/release-version.py 0.18.0
+git diff -- Cargo.toml Cargo.lock app/package.json app/src-tauri/tauri.conf.json
+git add Cargo.toml Cargo.lock app/package.json app/src-tauri/tauri.conf.json
+git commit -m 'chore: versão 0.18.0'
 ```
 
-Se a tag não bater com as três versões, ou se o CI do commit da tag não tiver passado, o primeiro job
-falha e nada é publicado.
+O script usa Python 3.11 ou posterior. Sem argumentos apenas confere as versões, como no CI.
+Com uma versão maior, altera o workspace, seus pacotes no lockfile, o app e o Tauri.
+As versões dos plugins são independentes.
 
-## O que o workflow faz
+## Publicar depois do merge
 
-```mermaid
-flowchart LR
-    tag[tag vX.Y.Z] --> prepare[Conferir versão e criar rascunho]
-    prepare --> desktop[App desktop: Linux x86_64 e Windows x86_64]
-    prepare --> cli[CLI av: Linux x86_64 e Windows x86_64]
-    desktop --> publish[Publicar release]
-    cli --> publish
+Assim que o PR entrar na `master`, dispare **Actions → Release → Run workflow** na `master`
+e informe `v0.18.0` em `publish_tag`. Pela CLI:
+
+```sh
+gh workflow run release.yml --ref master -f publish_tag=v0.18.0
 ```
 
-1. **Conferir versão e criar rascunho**: compara a tag (sem o `v`) com as três versões; confere que os
-   checks obrigatórios da `master` (Rust e Tauri, no Linux e no Windows, e App) passaram no commit
-   da tag, esperando até
-   30 min se ainda estiverem rodando; e cria o release como rascunho, com o título `agent-vision vX.Y.Z` e
-   as notas geradas pelo GitHub.
-2. **App desktop**: `tauri-apps/tauri-action` roda `pnpm tauri build` (que chama `pnpm build` antes)
-   para cada alvo e anexa os instaladores ao rascunho. O app traz o daemon embutido nos dois alvos. No
-   Linux, compila no Ubuntu 22.04, com glibc mais antiga, para o `.deb` e o AppImage rodarem em mais
-   distribuições.
-3. **CLI av**: `cargo build --release --locked -p av` por alvo, empacotado com o binário e o `README.md`
-   como `av-vX.Y.Z-<alvo>.tar.gz` no Linux e `av-vX.Y.Z-<alvo>.zip` (com o `av.exe`) no Windows, cada um
-   com um `.sha256` ao lado.
-4. **Publicar release**: tira do rascunho e marca como a mais recente, só depois que todos os alvos
-   terminarem.
+O workflow usa o commit selecionado na partida. A compilação pode começar enquanto o CI
+daquele commit roda. A tag só é criada após as verificações. Se já existir, deve apontar
+para o mesmo commit. Uma release publicada nunca é sobrescrita.
 
-No **ensaio** (`workflow_dispatch`), a versão vem do `Cargo.toml` (as três ainda precisam bater), não há
-conferência do CI nem rascunho, e os pacotes ficam 7 dias como artefatos `ensaio-*` do workflow; o passo
-de publicar não roda.
+Também continua disponível o disparo pelo envio da tag no commit de merge da `master`:
 
-## Plataformas
+```sh
+git tag v0.18.0 <sha-do-merge>
+git push origin v0.18.0
+```
 
-| Alvo | App desktop | CLI `av` |
-| ---- | ----------- | -------- |
-| `x86_64-unknown-linux-gnu` | sim | sim |
-| `x86_64-pc-windows-msvc` | sim | sim (`av.exe`, num `.zip`) |
+Escolha um único disparo. Prefira o manual na `master` para manter o cache Rust disponível
+para as próximas versões. As entradas de cache separam CLI e desktop por alvo. Só a
+`master` grava o cache Rust. PRs e tags podem restaurá-lo sem acumular cópias próprias.
 
-O daemon, a CLI e o app rodam nativos no Linux e no Windows
-([0027](decisoes/0027-linux-e-windows-nativos.md)). O macOS não é suportado.
+## Ensaio
+
+Deixe `publish_tag` vazio para ensaiar em qualquer branch, inclusive antes do merge:
+
+```sh
+gh workflow run release.yml --ref minha-branch
+```
+
+O ensaio gera e confere os mesmos pacotes, sem criar tag, consultar o CI ou publicar.
+Os quatro artefatos da execução ficam disponíveis por sete dias.
+
+## O que o workflow confere
+
+1. O número da versão precisa coincidir nos manifestos, no lockfile e, se informada, na tag.
+2. Quatro jobs compilam em paralelo. O Tauri inclui o daemon e roda o build do frontend.
+   A CLI usa `cargo build --release --locked -p av` e inclui o README. No Linux o build
+   usa Ubuntu 22.04 para compatibilidade com distribuições de glibc mais antiga.
+3. O job final confere os nove arquivos esperados e valida os dois SHA-256 da CLI.
+4. Para publicar, exige sucesso dos cinco checks no SHA exato (Rust e Tauri no Linux e
+   Windows, mais App). Se ainda estiverem rodando, espera até 30 minutos. Falha,
+   cancelamento ou ausência de um check impede a publicação.
+5. O workflow cria ou retoma o rascunho no GitHub, anexa os pacotes e publica a versão
+   como a mais recente. Os jobs de compilação só têm permissão de leitura do repositório.
+
+| Alvo | Desktop | CLI com arquivo `.sha256` |
+| --- | --- | --- |
+| Linux x86_64 | `.deb`, `.rpm`, AppImage | `av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows x86_64 | `.exe`, `.msi` | `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+
+Veja a [decisão sobre plataformas](decisoes/0027-linux-e-windows-nativos.md).

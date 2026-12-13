@@ -347,7 +347,7 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 
 - O CI (`.github/workflows/ci.yml`) roda isso em todo push na `master`, em todo PR e na fila de merge
   (`merge_group`), com `-D warnings`. Em PR, um push novo cancela a execução anterior; na `master`, não.
-  Um warning novo do Rust quebra o CI. Release e versão: `docs/contribuir/release.md`.
+  Um warning novo do Rust quebra o CI. Release e versão: `docs/contribuir/release.md`. Quando a versão já estiver definida, inclua `python3 scripts/release-version.py X.Y.Z` no último PR da funcionalidade.
 - Testes de UI ficam em `app/src/*.agent.test.tsx` e rodam em pt-BR: use os textos em português nas
   consultas. Usam `createAgent` do ui-sdk (`agent.act`) e Testing Library, com `api.*` mockado via
   `vi.spyOn`. Popovers como `Menu` funcionam melhor com `fireEvent` + `findByRole("menuitem")`.
