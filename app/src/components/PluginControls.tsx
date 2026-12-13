@@ -90,7 +90,7 @@ export function PluginField({ field, busy }: { field: PluginInput; busy: boolean
     case "task":
       return <Reference field={field} busy={busy} />;
     case "textarea":
-      return <Textarea {...props} rows={4} defaultValue={field.value} maxLength={1024} />;
+      return <Textarea {...props} rows={4} defaultValue={field.value} maxLength={4096} />;
     case "select":
       return <Select {...props} defaultValue={field.value || null}
         items={(field.options ?? []).map((o) => ({ value: o.id, label: o.label }))}>

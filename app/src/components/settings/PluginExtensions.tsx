@@ -7,11 +7,13 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, type PluginAction } from "@/api";
 import { PluginDiagnostics } from "./PluginDiagnostics";
-import { PLUGINS_KEY } from "@/lib/plugins";
+import { PLUGINS_KEY, invalidatePluginSurfaces } from "@/lib/plugins";
 import { useProjects } from "@/lib/daemon";
 
 type Policy = Record<string, unknown>;
 const numbers = ["interval_secs", "cpu_secs", "address_space_mib", "file_mib"] as const;
+// Os mínimos que o daemon aceita (`Extensions::validate`, `Limits::validate`).
+const MIN: Record<(typeof numbers)[number], number> = { interval_secs: 60, cpu_secs: 1, address_space_mib: 32, file_mib: 1 };
 const fields = ["credentials", "projects", "actions"] as const;
 const flags = ["live_events", "only_listed_projects", "tools_without_preset", "before_submit", "before_merge"] as const;
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
@@ -49,6 +51,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
     onSuccess: (policy) => {
       client.setQueryData(key(id), policy);
       void client.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+      invalidatePluginSurfaces(client, id);
       setValues(draft(policy));
       setReview(undefined);
     },
@@ -66,7 +69,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
         if (!data || typeof data !== "object" || Array.isArray(data) !== (name === "actions")) throw new Error();
         policy[name] = data;
       }
-      const limits: Policy = { https_hosts: String(values.hosts).split("\n").map((h) => h.trim()).filter(Boolean) };
+      const limits: Policy = { https_hosts: String(values.hosts).split("\n").map((h) => h.trim().toLowerCase()).filter(Boolean) };
       for (const name of numbers) {
         if (!values[name]) continue;
         const value = Number(values[name]);
@@ -107,7 +110,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
           <div className="grid grid-cols-2 gap-2">
             {numbers.map((name) => (
               <label key={name} className="grid gap-1">{t(`plugins.${name}`)}
-                <Input type="number" min={1} value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
+                <Input type="number" min={MIN[name]} max={name === "interval_secs" ? 604800 : undefined} value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
               </label>
             ))}
           </div>

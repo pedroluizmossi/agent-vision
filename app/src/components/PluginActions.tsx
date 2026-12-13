@@ -94,7 +94,7 @@ export function PluginActionHost() {
       <DialogBackdrop />
       <DialogContent className="modal-md max-h-[80dvh] overflow-auto">
         <DialogTitle>{panel.title}</DialogTitle>
-        <PluginPanel {...panel} dismiss={() => setPanel(undefined)} />
+        <PluginPanel key={`${panel.plugin}/${panel.action}/${panel.task ?? ""}`} {...panel} dismiss={() => setPanel(undefined)} />
         <DialogClose>{t("shortcuts.close")}</DialogClose>
       </DialogContent>
     </Dialog>

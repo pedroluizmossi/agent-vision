@@ -6,6 +6,8 @@ import { useLastError } from "@/lib/mutation-state";
 import { api, type ApiScope, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
 export const PLUGINS_KEY = ["plugins"] as const;
+// Desligar, reiniciar e instalar rodam no `PluginAdminActionHost`; o cartão e o catálogo leem o erro daqui.
+const OP_KEY = ["plugin-op"] as const;
 const KEY = PLUGINS_KEY;
 
 /** De quanto em quanto tempo os logs abertos são relidos (o daemon não os manda pelo barramento). */
@@ -28,6 +30,8 @@ export function useEnablePlugin() {
   const update = useListUpdate();
   const qc = useQueryClient();
   return useMutation({
+    // Na chave das operações: ligar com sucesso tira do cartão a recusa de um reiniciar ou desligar anterior.
+    mutationKey: [...OP_KEY, "enable"],
     mutationFn: ({ id, manifest, digest }: { id: string; manifest: PluginManifest; digest?: string }) =>
       api.enablePlugin(id, { ...approvalOf(manifest.permissions), command: manifest.command, ...(digest ? { digest } : {}) }),
     onSuccess: update,
@@ -36,8 +40,7 @@ export function useEnablePlugin() {
   });
 }
 
-// Desligar, reiniciar e instalar rodam no `PluginAdminActionHost`; o cartão e o catálogo leem o erro daqui.
-const OP_KEY = ["plugin-op"] as const;
+
 const INSTALL_KEY = ["plugin-install"] as const;
 
 export function useDisablePlugin() {
@@ -62,7 +65,13 @@ export function useInstallOfficialPlugin() {
 }
 
 /** A recusa do daemon na última operação pedida para o plugin, ou na última instalação, se falhou. */
-export const usePluginOpError = (id: string) => useLastError(OP_KEY, (variables) => variables === id);
+export const usePluginOpError = (id: string) =>
+  useLastError(OP_KEY, (variables) => variables === id || (variables as { id?: string } | undefined)?.id === id);
+
+/** O que o plugin mostra (tela, painéis, contadores) depende da configuração e da política: relê tudo. */
+export function invalidatePluginSurfaces(qc: ReturnType<typeof useQueryClient>, id: string) {
+  for (const name of ["plugin-screen", "plugin-surface", "plugin-badge"]) void qc.invalidateQueries({ queryKey: [name, id] });
+}
 export const useInstallError = () => useLastError(INSTALL_KEY);
 
 export function usePluginConfig(id: string, enabled: boolean) {
@@ -73,7 +82,10 @@ export function useSavePluginConfig(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (values: Record<string, unknown>) => api.savePluginConfig(id, values),
-    onSuccess: (config) => qc.setQueryData([...KEY, id, "config"], config),
+    onSuccess: (config) => {
+      qc.setQueryData([...KEY, id, "config"], config);
+      invalidatePluginSurfaces(qc, id);
+    },
   });
 }
 

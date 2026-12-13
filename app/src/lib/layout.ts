@@ -90,7 +90,21 @@ export function readHomeLayout(raw: unknown, extras: HomeBlock[] = []): HomeLayo
 export function useHomeLayout(extras: HomeBlock[] = []) {
   const [stored, setStored] = usePersistentState<unknown>(`${PREFIX}home`, null);
   const layout = readHomeLayout(stored, extras);
-  return [layout, (next: HomeLayout | null) => setStored(next)] as const;
+  return [layout, (next: HomeLayout | null) => setStored(next && keepAbsentPlugins(stored, next, extras))] as const;
+}
+
+/**
+ * Guarda de volta os blocos de plugin que estavam salvos mas não estão na tela agora (plugin desligado, lista
+ * ainda carregando): sem isso, salvar o layout nessa hora perderia a posição e o "escondido" deles.
+ */
+export function keepAbsentPlugins(raw: unknown, next: HomeLayout, extras: HomeBlock[]): HomeLayout {
+  const value = (raw ?? {}) as Partial<{ zones: Partial<Record<string, unknown>>; hidden: unknown }>;
+  const present = new Set<unknown>([...extras, ...HOME_ZONES.flatMap((zone) => next.zones[zone]), ...next.hidden]);
+  const absent = (list: unknown): HomeBlock[] => (Array.isArray(list) ? list : []).filter(
+    (block): block is HomeBlock => typeof block === "string" && block.startsWith("plugin.") && !present.has(block));
+  const zones = { ...next.zones };
+  for (const zone of HOME_ZONES) zones[zone] = [...next.zones[zone], ...absent(value.zones?.[zone])];
+  return { zones, hidden: [...next.hidden, ...absent(value.hidden)] };
 }
 
 /** Detalhes da tarefa (diretório, modelo, custo, subtarefas) abertos ou recolhidos. */
