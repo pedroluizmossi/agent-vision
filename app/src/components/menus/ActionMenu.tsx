@@ -21,8 +21,8 @@ function pluginTarget(target: MenuTarget): { task?: string; context?: PluginMenu
   switch (target.kind) {
     case "project": return target.project && { context: { surface: "project", project_id: target.project.id } };
     case "task": return { task: target.task.id };
-    case "session": return { context: { surface: "session", project_id: target.projectId,
-      resource: { kind: "session", agent: target.session.agent, id: target.session.id } } };
+    case "session": return target.projectId ? { context: { surface: "session", project_id: target.projectId,
+      resource: { kind: "session", agent: target.session.agent, id: target.session.id } } } : undefined;
     case "file": return {
       task: target.scope.kind === "task" ? target.scope.id : undefined,
       context: { surface: "file", project_id: target.scope.kind === "project" ? target.scope.id : undefined,
@@ -31,17 +31,20 @@ function pluginTarget(target: MenuTarget): { task?: string; context?: PluginMenu
   }
 }
 
-function MenuItems({ target, extra }: { target: MenuTarget; extra?: ReactNode }) {
+export function MenuItems({ target, extra }: { target: MenuTarget; extra?: ReactNode }) {
   const { t } = useTranslation();
   const items = resolveMenu(target);
+  const danger = items.findIndex((item) => item.destructive);
+  const additions = (Array.isArray(extra) ? extra.length > 0 : !!extra) && <><MenuSeparator />{extra}</>;
   return <>
-    {items.map(({ id, group, disabled, destructive }, index) => {
+    {items.map(({ id, group, disabled, destructive, confirm }, index) => {
       const action = getAction(id)!;
       const Icon = action.icon;
       return <Fragment key={id}>
-        {index > 0 && group !== items[index - 1].group && <MenuSeparator />}
+        {index === danger && additions}
+        {index > 0 && (index === danger || group !== items[index - 1].group) && <MenuSeparator />}
         <MenuItem disabled={disabled}
-          data-agent-confirm={destructive && target.kind === "tab" && target.terminal ? t("terminal.closeConfirm") : undefined}
+          data-agent-confirm={confirm ? t(confirm) : undefined}
           className={destructive ? "text-failed" : undefined}
           onSelect={() => { runAction(id, target); }}>
           {Icon && <Icon aria-hidden className="size-3.5" />}
@@ -49,7 +52,7 @@ function MenuItems({ target, extra }: { target: MenuTarget; extra?: ReactNode })
         </MenuItem>
       </Fragment>;
     })}
-    {extra}
+    {danger < 0 && additions}
   </>;
 }
 
@@ -57,24 +60,49 @@ function MenuItems({ target, extra }: { target: MenuTarget; extra?: ReactNode })
 export function ActionMenu({ target, children, className = "contents", extra }: {
   target: MenuTarget; children: ReactNode; className?: string; extra?: ReactNode;
 }) {
+  return <ContextRoot message={target.kind === "message"} className={className}
+    content={(open, code) => <ActionContent target={target} open={open} code={code} extra={extra} />}>
+    {children}
+  </ContextRoot>;
+}
+
+export function ActionContent({ target, open, code, extra }: {
+  target: MenuTarget; open: boolean; code?: string; extra?: ReactNode;
+}) {
+  const source = pluginTarget(target);
+  const current: MenuTarget = code && target.kind === "message"
+    ? { kind: "code", text: code, cwd: target.cwd, copy: copyText } : target;
+  const body = open && <MenuItems target={current} extra={code ? undefined : extra} />;
+  return source ? <PluginContent source={source} open={open}>{body}</PluginContent>
+    : <MenuContent className="min-w-44 max-h-[80vh] overflow-y-auto">{body}</MenuContent>;
+}
+
+export function RowMenu({ children, items, disabled }: { children: ReactNode; items: ReactNode; disabled?: boolean }) {
+  if (disabled) return <>{children}</>;
+  return <ContextRoot content={(open) => <MenuContent>{open && items}</MenuContent>}>{children}</ContextRoot>;
+}
+
+// Mantém os diálogos montados ao fechar, sem criar consultas em cada linha da lista.
+export function ContextRoot({ children, content, className = "contents", message }: {
+  children: ReactNode;
+  className?: string;
+  content: (open: boolean, code?: string) => ReactNode;
+  message?: boolean;
+}) {
   const { t } = useTranslation();
   const [controller] = useState(() => createMenuController());
   const [code, setCode] = useState<string>();
   const [state, setState] = useState<"initial" | "open" | "closed">("initial");
   const open = state === "open";
-  const source = state === "initial" ? undefined : pluginTarget(target);
-  const current: MenuTarget = code && target.kind === "message"
-    ? { kind: "code", text: code, cwd: target.cwd, copy: copyText } : target;
-  const body = open && <MenuItems target={current} extra={code ? undefined : extra} />;
   return (
     <Menu controller={controller} open={open} onOpenChange={(next) => {
       setState(next ? "open" : "closed");
       if (!next) setCode(undefined);
     }}>
-      <MenuContextTrigger className={className} aria-label={t("contextMenu.actions")}
+      <MenuContextTrigger data-context-root="" className={className} aria-label={t("contextMenu.actions")}
         onKeyDownCapture={(event) => {
           if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-          if (!(event.target instanceof HTMLElement) || event.defaultPrevented) return;
+          if (!(event.target instanceof HTMLElement) || event.defaultPrevented || event.target.closest("[data-context-root]") !== event.currentTarget) return;
           event.preventDefault();
           event.stopPropagation();
           void controller.open({ anchor: event.target });
@@ -88,12 +116,11 @@ export function ActionMenu({ target, children, className = "contents", extra }: 
             event.stopPropagation();
             return;
           }
-          if (target.kind === "message") setCode(event.target.closest("pre")?.textContent ?? undefined);
+          if (message) setCode(event.target.closest("pre")?.textContent ?? undefined);
         }}>
         {children}
       </MenuContextTrigger>
-      {source ? <PluginContent source={source} open={open}>{body}</PluginContent>
-        : <MenuContent className="min-w-44">{body}</MenuContent>}
+      {state !== "initial" && content(open, code)}
     </Menu>
   );
 }
@@ -104,7 +131,7 @@ function PluginContent({ source, open, children }: {
 }) {
   const plugins = usePluginActions(source.context?.surface ?? "task", open, source.task, source.context);
   return <>
-    <MenuContent className="min-w-44">
+    <MenuContent className="min-w-44 max-h-[80vh] overflow-y-auto">
       {children}
       {open && plugins.items.length > 0 && <>
         <MenuSeparator />

@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { EllipsisIcon, ExternalLinkIcon, GitBranchIcon, GitMergeIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
+import { MenuTrigger } from "@ui-sdk/react/menu";
+import { EllipsisIcon } from "lucide-react";
 import { isSettled, type Task } from "@/api";
 import { taskTitle } from "@/lib/task-actions";
 import { taskSearch } from "./list-view";
@@ -36,35 +36,6 @@ export function RowActions({ task, onAction }: { task: Task; onAction: (action: 
       >
         <EllipsisIcon aria-hidden className="size-3.5" />
       </MenuTrigger>
-      <MenuContent className="min-w-48">
-        <MenuItem onSelect={open}>
-          <ExternalLinkIcon aria-hidden className="size-3.5" />
-          {t("board.open")}
-        </MenuItem>
-        {task.worktree && task.worktree.state !== "discarded" && (
-          <MenuItem onSelect={() => onAction("review", task)}>
-            <GitBranchIcon aria-hidden className="size-3.5" />
-            {t("review.open")}
-          </MenuItem>
-        )}
-        {reviewing && (
-          <MenuItem onSelect={() => onAction("merge", task)} data-agent-confirm={t("review.mergeTitle")}>
-            <GitMergeIcon aria-hidden className="size-3.5" />
-            {t("review.merge")}
-          </MenuItem>
-        )}
-        {settled ? (
-          <MenuItem onSelect={() => onAction("retry", task)}>
-            <RotateCcwIcon aria-hidden className="size-3.5" />
-            {t("task.retry")}
-          </MenuItem>
-        ) : (
-          <MenuItem onSelect={() => onAction("cancel", task)} className="text-failed" data-agent-confirm={t("task.cancelConfirm")}>
-            <SquareIcon aria-hidden className="size-3.5" />
-            {t("task.cancel")}
-          </MenuItem>
-        )}
-      </MenuContent>
     </>
   );
 }

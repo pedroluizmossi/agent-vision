@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
@@ -162,6 +164,23 @@ export function useProjectFiles(project: Project | undefined): FilesContext {
   };
 }
 
+function fileActions(files: FilesContext, path: string) {
+  const change = "query" in files.changes && files.changes.query.data?.files.find((file) => file.path === path);
+  const select = (mode: FileTab["mode"]) => files.update((state) => openFile(state, path, mode));
+  return {
+    kind: "file" as const, scope: files.scope, path, copy: copyText, ask: askAbout(files, path),
+    reference: files.onReference && (() => files.onReference?.(path)),
+    edit: files.editable && (!change || (!change.binary && change.change !== "deleted")) ? () => select("edit") : undefined,
+    diff: change ? () => select("diff") : undefined,
+  };
+}
+
+function ExternalEditor({ scope }: { scope: FileScope }) {
+  const { t } = useTranslation();
+  const open = useOpenInEditor(scope.kind === "task" ? { task: scope.id } : { project: scope.id });
+  return <MenuItem onSelect={() => void open()}>{t("contextMenu.editor")}</MenuItem>;
+}
+
 function askAbout(files: FilesContext, path: string) {
   const target = files.ask;
   if (!target) return;
@@ -212,10 +231,9 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
               <ul>
                 {review.data?.files.map((file) => (
                   <li key={file.path}>
-                    <ActionMenu target={{
-                      kind: "file", scope: files.scope, path: file.path, ask: askAbout(files, file.path), copy: copyText,
+                    <ActionMenu extra={<ExternalEditor scope={files.scope} />} target={{
+                      ...fileActions(files, file.path),
                       open: () => open(file.path, file.change === "added" && files.editable ? "edit" : "diff"),
-                      reference: files.onReference && (() => files.onReference?.(file.path)),
                     }}>
                       <Button
                         aria-pressed={active === file.path}
@@ -319,10 +337,9 @@ function OpenFiles({ files }: { files: FilesContext }) {
           const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
           const selected = tab.path === current?.path;
           return (
-            <ActionMenu key={tab.path} target={{
-              kind: "file", scope, path: tab.path, ask: askAbout(files, tab.path), copy: copyText,
+            <ActionMenu key={tab.path} extra={<ExternalEditor scope={files.scope} />} target={{
+              ...fileActions(files, tab.path),
               open: () => update((state) => ({ ...state, active: tab.path })),
-              reference: files.onReference && (() => files.onReference?.(tab.path)),
               close: () => close(tab.path),
             }}>
               <div
@@ -580,7 +597,11 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
 
   return (
     <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
-      <div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+      <ActionMenu target={{ ...fileActions(files, path), open: () => setMode(mode) }} extra={<>
+        <ExternalEditor scope={scope} />
+        {editable && !deleted && <MenuItem onSelect={submit} disabled={!draft || save.isPending || !!disk || stale}
+          data-agent-confirm={t("taskFiles.saveConfirm", { path })}>{t("taskFiles.save")}</MenuItem>}
+      </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
         {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
         {change && mode === "edit" && <Button onClick={() => setMode("diff")}>{t("taskFiles.diff")}</Button>}
@@ -600,7 +621,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
             data-agent-confirm={t("taskFiles.saveConfirm", { path })}
           >{t("taskFiles.save")}</Button>
         )}
-      </div>
+      </div></ActionMenu>
       {save.isError && (
         <p role="alert" className="text-failed px-3 py-1 text-sm">
           {save.error instanceof ApiError && save.error.status === 409 ? t("taskFiles.conflict") : save.error.message}
@@ -695,10 +716,9 @@ function FileTreeItems({ parent, listings, ...actions }: {
     );
     // O conteúdo do menu fica fora do TreeItem para o clique não selecionar também o arquivo.
     if (directory) return item;
-    return <ActionMenu key={path} target={{
-      kind: "file", path, scope: actions.files.scope, ask: askAbout(actions.files, path), copy: copyText,
+    return <ActionMenu key={path} extra={<ExternalEditor scope={actions.files.scope} />} target={{
+      ...fileActions(actions.files, path),
       open: () => actions.open(path),
-      reference: actions.files.onReference && (() => actions.files.onReference?.(path)),
     }}>{item}</ActionMenu>;
   });
 }

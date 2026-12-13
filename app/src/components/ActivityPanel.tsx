@@ -1,3 +1,4 @@
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -153,14 +154,14 @@ function Group({ id, title, count, hidden, children }: { id: string; title: stri
 function TaskRow({ task }: { task: Task }) {
   return (
     <li>
-      <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className={cx(ROW, "hover:bg-muted/60")}>
+      <TaskMenu task={task}><Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className={cx(ROW, "hover:bg-muted/60")}>
         <span className="truncate text-sm">{taskName(task)}</span>
         <span className="text-muted-fg flex items-center gap-2 text-xs">
           <StatusBadge status={task.status} />
           <TaskMark task={task} metadata />
           <TaskCli task={task} variant="plain" />
         </span>
-      </Link>
+      </Link></TaskMenu>
     </li>
   );
 }

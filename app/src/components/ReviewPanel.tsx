@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -119,11 +121,11 @@ function Group({ id, title, count, children }: { id: string; title: string; coun
   );
 }
 
-function TaskLink({ task, children }: { task: Task; children?: ReactNode }) {
+function TaskLink({ task, children, extra }: { task: Task; children?: ReactNode; extra?: ReactNode }) {
   // Como no resto do app: a preferência "Custo mostrado" (assinatura, equivalente da API) vale aqui também.
   const spent = costText(taskParts(task), useCostDisplay());
   return (
-    <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className="hover:bg-muted/60 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 no-underline">
+    <TaskMenu task={task} extra={extra}><Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className="hover:bg-muted/60 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 no-underline">
       <span className="truncate text-sm">{taskName(task)}</span>
       <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
         <span>{AGENT_LABEL[task.agent]}</span>
@@ -131,7 +133,7 @@ function TaskLink({ task, children }: { task: Task; children?: ReactNode }) {
         {spent && <span className="tabular-nums">{spent}</span>}
         {children}
       </span>
-    </Link>
+    </Link></TaskMenu>
   );
 }
 
@@ -153,13 +155,18 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
   const { t } = useTranslation();
   const merge = useMergeWorktree();
   const send = useSendMessage();
+  const [merging, setMerging] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const block = mergeBlock(item);
   const check = item?.check;
   const name = taskName(task);
   const branch = check?.target_branch ?? "";
   return (
     <li aria-label={name} className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
-      <TaskLink task={task}>
+      <TaskLink task={task} extra={<>
+        {check && block === null && <MenuItem disabled={merge.isPending} onSelect={() => setMerging(true)}>{t("review.mergeInto", { branch })}</MenuItem>}
+        {block === "conflicts" && task.session_id && <MenuItem disabled={send.isPending} onSelect={() => setFixing(true)}>{t("reviewQueue.askFix")}</MenuItem>}
+      </>}>
         {check && (
           <span className="tabular-nums">
             <span className="text-completed">+{check.additions}</span> <span className="text-failed">−{check.deletions}</span>
@@ -180,7 +187,7 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
         </Button>
         {/* Sem a conferência não há branch de destino para confirmar. */}
         {check && block === null && (
-          <Confirm
+          <Confirm open={merging} setOpen={setMerging}
             trigger={<><GitMergeIcon aria-hidden className="size-3.5" /> {t("review.mergeInto", { branch })}</>}
             triggerClassName={small}
             disabled={merge.isPending}
@@ -195,7 +202,7 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
           />
         )}
         {block === "conflicts" && task.session_id && (
-          <Confirm
+          <Confirm open={fixing} setOpen={setFixing}
             trigger={<><SendIcon aria-hidden className="size-3.5" /> {t("reviewQueue.askFix")}</>}
             triggerClassName={small}
             disabled={send.isPending}

@@ -489,3 +489,25 @@ test("Shift+F10 abre as opções do projeto e Escape fecha sem remover", async (
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Remover projeto" })).toBeNull());
   expect(remove).not.toHaveBeenCalled();
 });
+
+test("renomear pela lateral usa a tarefa clicada e só grava ao salvar", async () => {
+  const task = makeTask(1);
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  const save = vi.spyOn(api, "annotateTask").mockResolvedValue({ ...task, title: "Entrega" });
+  renderApp();
+  const list = within(await screen.findByRole("listbox", { name: "Tarefas — app" }));
+  fireEvent.contextMenu(await list.findByText(task.prompt));
+  expect(await screen.findByRole("menuitem", { name: "Copiar prompt" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Copiar link" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Renomear" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Renomear" }));
+  expect(save).not.toHaveBeenCalled();
+  expect(dialog.getByRole("textbox", { name: "Nome" })).toBeTruthy();
+  const result = await agent.act({ steps: [
+    { ref: "Nome", action: "setValue", args: ["Entrega"] },
+    { ref: "Salvar", action: "press" },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(save).toHaveBeenCalledWith(task.id, { title: "Entrega" }));
+});

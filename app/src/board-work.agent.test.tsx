@@ -381,3 +381,17 @@ test("sem nada a fazer no plano, Aberto explica o que fazer e cria tarefa", asyn
   fireEvent.click(open.getByRole("button", { name: "Novo item de trabalho" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
 });
+
+test("o menu do cartão edita o item escolhido e o da Entrada traz para o projeto", async () => {
+  const bring = vi.spyOn(api, "importPlannedWork").mockResolvedValue(planned("novo", "Trazido"));
+  renderApp();
+  const progress = await column("Em andamento");
+  fireEvent.contextMenu(await progress.findByRole("link", { name: "Frete" }));
+  const edit = await screen.findByRole("menuitem", { name: "Editar item de trabalho" });
+  expect(screen.getByRole("menuitem", { name: "Copiar ID" })).toBeTruthy();
+  fireEvent.keyDown(edit, { key: "Escape" });
+  const inbox = await column("Entrada");
+  fireEvent.contextMenu(await inbox.findByText("Pagar com Pix"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Trazer como tarefa" }));
+  await waitFor(() => expect(bring).toHaveBeenCalledWith("p1", expect.objectContaining({ kind: "task" })));
+});

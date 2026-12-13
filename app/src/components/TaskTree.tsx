@@ -1,3 +1,4 @@
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -89,7 +90,7 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
 
   return (
     <TreeItem value={task.id} label={task.role || task.prompt}>
-      <TreeItemLabel
+      <TaskMenu task={task}><TreeItemLabel
         className="min-w-0 text-sm"
         title={[t(`task.status.${task.status}`), ...details, task.prompt].join(" · ")}
         render={current ? undefined : <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />}
@@ -107,7 +108,7 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
         {/* O resto está na dica e para leitores de tela: na largura do painel, só cabem estado, título e tempo. */}
         <span className="sr-only">{details.join(" · ")}</span>
         <span className="text-muted-fg shrink-0 text-xs tabular-nums">{duration(task, now)}</span>
-      </TreeItemLabel>
+      </TreeItemLabel></TaskMenu>
       {branch && (
         <TreeGroup>
           {node.children.map((child) => (

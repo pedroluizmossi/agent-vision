@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -58,7 +60,7 @@ export function WorktreesPanel() {
             <ul aria-label={t("worktrees.title")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
               {open.map(({ task, size_bytes, size_partial }) => (
                 <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-                  <span className="flex min-w-0 flex-1 flex-col">
+                  <TaskMenu task={task} extra={<MenuItem className="text-failed" disabled={!isSettled(task.status) || discard.isPending} onSelect={() => setConfirming(task.id)}>{t("worktrees.discard", { branch: task.worktree?.branch })}</MenuItem>}><span className="flex min-w-0 flex-1 flex-col">
                     <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="truncate">{taskTitle(task)}</Link>
                     <span className="text-muted-fg truncate font-mono text-xs">{task.worktree?.branch}</span>
                   </span>
@@ -85,7 +87,7 @@ export function WorktreesPanel() {
                     >
                       <Trash2Icon aria-hidden />
                     </Button>
-                  )}
+                  )}</TaskMenu>
                 </li>
               ))}
             </ul>

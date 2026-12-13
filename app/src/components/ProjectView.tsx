@@ -1,3 +1,5 @@
+import { SessionMenu } from "@/components/menus/SessionMenu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -134,7 +136,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
       <QuickAsk project={project} />
 
-      <ProjectInstructions project={project} />
+      <div id="project-settings"><ProjectInstructions project={project} /></div>
       <ProjectTools project={project} />
 
       <ProjectDefaultsForm project={project} />
@@ -154,9 +156,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
               {projectSessions.map((s) => (
                 <li key={`${s.agent}:${s.id}`} className="flex items-center gap-2">
                   <AgentChip agent={s.agent} />
-                  <Link to="/sessions/$agent/$sessionId" params={{ agent: s.agent, sessionId: s.id }} className="min-w-0 flex-1 truncate">
+                  <SessionMenu session={s}><Link to="/sessions/$agent/$sessionId" params={{ agent: s.agent, sessionId: s.id }} className="min-w-0 flex-1 truncate">
                     {s.title || t("session.untitled")}
-                  </Link>
+                  </Link></SessionMenu>
                   <SessionCost stats={sessionStats?.get(sessionKey(s.agent, s.id))} className="text-xs" />
                   <span className="text-muted-fg text-xs">{relative(new Date(s.updated_at_ms).toISOString(), now)}</span>
                 </li>
@@ -217,7 +219,7 @@ function TaskList({ title, empty, tasks, now }: { title: string; empty: string; 
           {tasks.map((task) => (
             <li key={task.id} className="flex items-center gap-2">
               <StatusBadge status={task.status} />
-              <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate">{taskTitle(task)}</Link>
+              <TaskMenu task={task}><Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate">{taskTitle(task)}</Link></TaskMenu>
               <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
               <span className="text-muted-fg text-xs">{relative(task.created_at, now)}</span>
             </li>

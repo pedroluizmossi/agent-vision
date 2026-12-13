@@ -443,6 +443,8 @@ test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
   const panel = within(screen.getByRole("complementary", { name: "Arquivos" }));
   fireEvent.click(panel.getByRole("tab", { name: "Todos" }));
   fireEvent.contextMenu(await panel.findByText("código.ts"));
+  expect(await screen.findByRole("menuitem", { name: "Editar" })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Ver diff" })).toBeNull();
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar caminho" }));
   expect(writeText).toHaveBeenCalledWith("código.ts");
   expect(read).not.toHaveBeenCalled();

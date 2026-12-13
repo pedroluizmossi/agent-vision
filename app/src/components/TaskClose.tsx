@@ -27,7 +27,7 @@ export function ClosedNotice() {
 }
 
 /** Encerrar e reabrir. Com item vinculado, encerrar abre o comentário para o usuário revisar; nada sai sozinho. */
-export function CloseTaskButton({ task }: { task: Task }) {
+export function useTaskClose(task: Task) {
   const { t } = useTranslation();
   const close = useCloseTask();
   const ask = useUserSettings().commentOnClose === "ask";
@@ -44,16 +44,24 @@ export function CloseTaskButton({ task }: { task: Task }) {
         if (ask && !saved.commented_at && saved.closed_at && isSettled(saved.status) && saved.source) comment.open();
       })
       .catch((e: Error) => toast.error(t("taskClose.error"), { description: e.message }));
+  return {
+    label, toggle, closed, disabled: close.isPending || (inReview && !closed),
+    hint: inReview && !closed ? t("taskClose.reviewFirst") : undefined,
+    comment,
+    dialog: task.source && <SourceCommentDialog task={task} controller={comment} />,
+  };
+}
+
+export function CloseTaskButton({ task }: { task: Task }) {
+  const { label, toggle, closed, disabled, hint, dialog } = useTaskClose(task);
   return (
     <>
-      <Button
-        disabled={close.isPending || (inReview && !closed)}
-        title={inReview && !closed ? t("taskClose.reviewFirst") : undefined}
+      <Button disabled={disabled} title={hint}
         onClick={() => void toggle()}
       >
         {closed ? <RotateCcwIcon aria-hidden /> : <CircleCheckIcon aria-hidden />} {label}
       </Button>
-      {task.source && <SourceCommentDialog task={task} controller={comment} />}
+      {dialog}
     </>
   );
 }

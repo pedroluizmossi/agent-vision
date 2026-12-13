@@ -149,7 +149,7 @@ export interface BringOptions {
 }
 
 /** Traz um item da Entrada para o planejamento de um projeto, já vinculado. */
-export function useBring(onDelegate: (item: PlannedWorkItem) => void) {
+export function useBring(onDelegate: (item: PlannedWorkItem) => void, onPlan?: (item: PlannedWorkItem) => void) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -162,7 +162,8 @@ export function useBring(onDelegate: (item: PlannedWorkItem) => void) {
       });
       toast.success(adopt ? t("boardWork.adopted", { title: item.title }) : t(`boardWork.brought.${kind}`, { title: item.title }));
       if (delegate) onDelegate(item);
-      if (kind !== "task") {
+      if (onPlan && !delegate) onPlan(item);
+      else if (kind !== "task") {
         void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, view: "plan", item: item.id }) } as Parameters<typeof navigate>[0]);
       }
     } catch (e) {

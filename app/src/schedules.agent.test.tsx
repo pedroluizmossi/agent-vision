@@ -215,3 +215,12 @@ test("agendamento desligado porque o bot sumiu diz que é preciso escolher outro
   expect(await row.findByText(/Escolha outro alvo em Editar para ligar de novo/)).toBeTruthy();
   expect(row.getByText("Bot não encontrado")).toBeTruthy();
 });
+
+test("o menu da agenda desativa apenas o agendamento escolhido", async () => {
+  setupDaemon();
+  const update = vi.spyOn(api, "updateSchedule").mockImplementation(async (_id, input) => ({ ...schedule, ...input }) as Schedule);
+  renderApp("/schedules");
+  fireEvent.contextMenu(await screen.findByText("Relatório da manhã"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Desativar" }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith("s1", expect.objectContaining({ enabled: false })));
+});

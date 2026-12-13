@@ -1,3 +1,4 @@
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -171,6 +172,7 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
   const [action, setAction] = useState<Action | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const list = versions.data ?? [];
+  const deleteVersion = () => entry && remove.mutate(entry.id, { onSuccess: () => setSelected(null) });
   const entry = list.find((item) => item.id === selected) ?? list[0];
   const summary = summaryOf(entry);
 
@@ -235,7 +237,7 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
             )}
             <Button aria-label={t("taskSummary.delete")} title={t("taskSummary.delete")} className="ms-auto"
               disabled={remove.isPending}
-              onClick={() => remove.mutate(entry.id, { onSuccess: () => setSelected(null) })}>
+              onClick={deleteVersion}>
               <Trash2Icon aria-hidden />
             </Button>
           </>
@@ -252,7 +254,12 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
       {!entry && versions.isSuccess && !running && <p className="text-muted-fg text-sm">{t("taskSummary.empty")}</p>}
       {entry && (
         <>
-          <p className="text-muted-fg text-xs">
+          <RowMenu items={<>
+      {summary && (["markdown", "pr", "commit"] as const).map((kind) =>
+        <MenuItem key={kind} onSelect={() => void copy(kind)}>{t(`taskSummary.copy.${kind}`)}</MenuItem>)}
+      <MenuItem disabled={running} onSelect={() => ask(false)}>{t("taskSummary.regenerate")}</MenuItem>
+      <MenuItem className="text-failed" disabled={remove.isPending} data-agent-confirm={t("taskSummary.delete")} onSelect={deleteVersion}>{t("taskSummary.delete")}</MenuItem>
+    </>}><p className="text-muted-fg text-xs">
             {t("taskSummary.meta", {
               version: entry.version,
               date: dateTime(entry.created_at),
@@ -261,7 +268,7 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
             {entry.cost_usd !== null && ` · ${money(entry.cost_usd)}`}
             {entry.external && ` · ${t("taskSummary.externalTag")}`}
           </p>
-          <SummaryBody entry={entry} />
+          <SummaryBody entry={entry} /></RowMenu>
         </>
       )}
       <ConfirmSummary target={target} action={action} controller={controller} onConfirm={run} />

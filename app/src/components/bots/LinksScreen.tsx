@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -55,8 +57,12 @@ function LinkCard({ summary, onEdit }: { summary: LinkSummary; onEdit: () => voi
   const projects = useProjects().data;
   const { link, bots } = summary;
   const title = linkTitle(link, projects);
+  const [deleting, setDeleting] = useState(false);
   return (
-    <li aria-label={title} className="border-line flex flex-col gap-2 rounded-lg border p-4">
+    <RowMenu items={<>
+      <MenuItem onSelect={onEdit}>{t("links.action.edit", { name: title })}</MenuItem>
+      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("links.action.delete", { name: title })}</MenuItem>
+    </>}><li aria-label={title} className="border-line flex flex-col gap-2 rounded-lg border p-4">
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-sm font-semibold" title={title}>{title}</span>
@@ -65,7 +71,7 @@ function LinkCard({ summary, onEdit }: { summary: LinkSummary; onEdit: () => voi
         <Button aria-label={t("links.action.edit", { name: title })} title={t("links.action.edit", { name: title })} onClick={onEdit}>
           <PencilIcon aria-hidden className="size-4" />
         </Button>
-        <DeleteLink link={link} title={title} bots={bots} />
+        <DeleteLink open={deleting} setOpen={setDeleting} link={link} title={title} bots={bots} />
       </div>
       <ul className="text-muted-fg list-disc ps-5 text-xs">
         {linkSentences(t, linkInputOf(link), projects).map((sentence) => <li key={sentence}>{sentence}</li>)}
@@ -82,7 +88,7 @@ function LinkCard({ summary, onEdit }: { summary: LinkSummary; onEdit: () => voi
           </span>
         )}
       </p>
-    </li>
+    </li></RowMenu>
   );
 }
 
@@ -101,10 +107,9 @@ export function LinkEnds({ link }: { link: Pick<BotLink, "from_project" | "to_pr
   );
 }
 
-function DeleteLink({ link, title, bots }: { link: BotLink; title: string; bots: LinkSummary["bots"] }) {
+function DeleteLink({ open, setOpen, link, title, bots }: { open: boolean; setOpen: (open: boolean) => void; link: BotLink; title: string; bots: LinkSummary["bots"] }) {
   const { t } = useTranslation();
   const remove = useDeleteLink();
-  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const usedBy = bots.length > 0 ? t("links.delete.usedBy", { bots: bots.map((b) => b.name).join(", ") }) : undefined;
   const confirm = async () => {

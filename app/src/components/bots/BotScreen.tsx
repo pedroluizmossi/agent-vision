@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentCard } from "@/components/bots/AgentCard";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
   ChevronLeftIcon,
@@ -11,9 +11,8 @@ import {
   PencilIcon,
   PlayIcon,
   ScanSearchIcon,
-  Trash2Icon,
 } from "lucide-react";
-import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
+import { DeleteBot, useBotPause } from "./BotActions";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { ApiError, isSettled, type Bot, type DocRequest } from "@/api";
@@ -34,10 +33,8 @@ import {
   useBotPending,
   useBotRequests,
   useBotRuns,
-  useDeleteBot,
   usePresets,
   useProjects,
-  useSaveBot,
   useSchedules,
 } from "@/lib/daemon";
 import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@/lib/docbot";
@@ -142,8 +139,7 @@ function DeletedBot({ botId }: { botId: string }) {
 
 function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number; pending: number; docs: boolean }) {
   const { t } = useTranslation();
-  const save = useSaveBot();
-  const known = { presets: usePresets().data, projects: useProjects().data };
+  const { known, save, toggle } = useBotPause(bot);
   const missing = missingRefs(botInputOf(bot), known);
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
@@ -164,7 +160,7 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
           </Button>
         )}
-        <Button disabled={save.isPending} onClick={() => save.mutate({ id: bot.id, input: { ...botInputOf(bot, known), paused: !bot.paused } })}>
+        <Button disabled={save.isPending} onClick={toggle}>
           {bot.paused ? <PlayIcon aria-hidden className="size-4" /> : <PauseIcon aria-hidden className="size-4" />}
           <span>{bot.paused ? t("bots.action.resume") : t("bots.action.pause")}</span>
         </Button>
@@ -176,32 +172,6 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
       {missing.map((field) => <p key={field} className="text-cancelled basis-full text-sm">{t(`bots.missing.${field}`)}</p>)}
       {save.error && <p role="alert" className="text-failed basis-full text-sm">{save.error.message}</p>}
     </header>
-  );
-}
-
-function DeleteBot({ bot }: { bot: Bot }) {
-  const { t } = useTranslation();
-  const remove = useDeleteBot();
-  const navigate = useNavigate();
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger aria-label={t("docbot.settings.delete", { name: bot.name })} title={t("docbot.settings.delete", { name: bot.name })}>
-        <Trash2Icon aria-hidden className="size-4" />
-      </AlertDialogTrigger>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("bots.delete.title", { name: bot.name })}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.delete.hint")}</AlertDialogDescription>
-        {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("bots.delete.title", { name: bot.name })}
-            onClick={() => void remove.mutateAsync(bot.id).then(() => navigate({ to: "/bots" }), () => undefined)}>
-            {t("bots.delete.confirm")}
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 

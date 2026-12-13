@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -112,8 +114,12 @@ export function ApiTokensPanel() {
 function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }) {
   const { t } = useTranslation();
   const known = useApiScopes().data;
+  const [details, setDetails] = useState(false);
   return (
-    <li aria-label={token.name} className="border-line flex items-start justify-between gap-3 rounded-lg border p-3">
+    <RowMenu items={<>
+      <MenuItem onSelect={() => setDetails(!details)}>{t("apiTokens.scopes")}</MenuItem>
+      <MenuItem className="text-failed" onSelect={onRevoke}>{t("apiTokens.revoke")}</MenuItem>
+    </>}><li aria-label={token.name} className="border-line flex items-start justify-between gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1.5">
         <span className="flex items-center gap-1.5 text-sm font-medium break-all">
           <KeyRoundIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
@@ -126,7 +132,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
               title={scopeLabel(t, scope, known)}
               className="border-line bg-muted text-muted-fg rounded-pill border px-2 font-mono text-xs leading-5"
             >
-              {scope}
+              {details ? scopeLabel(t, scope, known) : scope}
             </li>
           ))}
         </ul>
@@ -139,7 +145,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
       <Button onClick={onRevoke} aria-label={t("apiTokens.revokeLabel", { name: token.name })} className="text-failed shrink-0">
         <Trash2Icon aria-hidden /> <span>{t("apiTokens.revoke")}</span>
       </Button>
-    </li>
+    </li></RowMenu>
   );
 }
 

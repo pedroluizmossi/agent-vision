@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, CheckIcon, DownloadIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
@@ -140,7 +142,10 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
   };
 
   return (
-    <li aria-label={skill.name} className="border-line flex flex-col gap-1.5 rounded-lg border p-3">
+    <RowMenu items={<>
+      <MenuItem onSelect={onEdit}>{t("skills.edit", { name: skill.name })}</MenuItem>
+      <MenuItem disabled={confirming} className="text-failed" onSelect={() => setConfirming(true)}>{t("skills.delete", { name: skill.name })}</MenuItem>
+    </>}><li aria-label={skill.name} className="border-line flex flex-col gap-1.5 rounded-lg border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{skill.name}</span>
         {source && source.place !== "user" && source.place_name && (
@@ -226,7 +231,7 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
           </label>
         </div>
       )}
-    </li>
+    </li></RowMenu>
   );
 }
 

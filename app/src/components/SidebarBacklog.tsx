@@ -1,3 +1,5 @@
+import { WorkReplyProvider } from "./board/plan/WorkReply";
+import { WorkMenu } from "./board/plan/WorkActions";
 // Seção Backlog de um projeto na barra lateral: épicos, features e tarefas planejadas, com o
 // estado de cada item. Escolher um item abre o Plano do projeto com ele no detalhe.
 import { useMemo, useState } from "react";
@@ -36,13 +38,13 @@ export function useSidebarBacklog(projectId: string) {
   }, [index.items, projectId, settings.sidebarBacklogAccepted]);
 }
 
-function Rows({ nodes }: { nodes: Node[] }) {
+function Rows({ nodes, index, onItem }: { nodes: Node[]; index: ReturnType<typeof useWorkIndex>; onItem: (id: string) => void }) {
   const { t } = useTranslation();
   return nodes.map(({ value, item, children }) => {
     const Icon = WORK_KIND_ICON[item.kind];
     return (
       <TreeItem key={value} value={value}>
-        <TreeItemLabel className="min-w-0 gap-1.5 text-xs">
+        <WorkMenu item={item} index={index} onItem={onItem}><TreeItemLabel className="min-w-0 gap-1.5 text-xs">
           {children ? (
             <TreeItemIndicator />
           ) : (
@@ -52,8 +54,8 @@ function Rows({ nodes }: { nodes: Node[] }) {
           <span className="sr-only">{t(`plannedWork.kind.${item.kind}`)}: </span>
           <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title}</span>
           <span className={cx("shrink-0", WORK_STATUS_TEXT[item.status])}>{t(`plannedWork.status.${item.status}`)}</span>
-        </TreeItemLabel>
-        {children && <TreeGroup><Rows nodes={children} /></TreeGroup>}
+        </TreeItemLabel></WorkMenu>
+        {children && <TreeGroup><Rows nodes={children} index={index} onItem={onItem} /></TreeGroup>}
       </TreeItem>
     );
   });
@@ -62,26 +64,28 @@ function Rows({ nodes }: { nodes: Node[] }) {
 export function SidebarBacklogTree({ projectId, nodes, label }: { projectId: string; nodes: Node[]; label: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const index = useWorkIndex();
+  const onItem = (id: string) => void navigate({ to: "/board/$projectId", params: { projectId }, search: (s) => ({ ...s, view: "plan", item: id }) });
   const params = useParams({ strict: false });
   const search = useSearch({ strict: false }) as { item?: string };
   // Épicos abertos de saída; as features abrem quando o usuário pede.
   const [expanded, setExpanded] = useState(() => nodes.filter((n) => n.item.kind === "epic").map((n) => n.value));
   const value = params.projectId === projectId && typeof search.item === "string" ? search.item : null;
   return (
-    <Tree
+    <WorkReplyProvider><Tree
       aria-label={t("sidebar.projectBacklog", { name: label })}
       items={nodes}
       value={value}
       onValueChange={(id) => {
         if (typeof id !== "string") return;
-        void navigate({ to: "/board/$projectId", params: { projectId }, search: (s) => ({ ...s, view: "plan", item: id }) });
+        onItem(id);
       }}
       expanded={expanded}
       onExpandedChange={setExpanded}
       expandOnPress={false}
       className="w-full"
     >
-      <Rows nodes={nodes} />
-    </Tree>
+      <Rows nodes={nodes} index={index} onItem={onItem} />
+    </Tree></WorkReplyProvider>
   );
 }

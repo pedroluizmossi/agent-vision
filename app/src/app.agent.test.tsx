@@ -448,3 +448,11 @@ test("citar pelo menu mantém o rascunho e não envia a resposta", async () => {
   expect(box.value).toBe("Rascunho\n\n> Há um arquivo.\n\n");
   expect(sent).not.toHaveBeenCalled();
 });
+
+test("abrir outra conversa com uma mensagem deixa o texto no formulário", async () => {
+  renderApp();
+  fireEvent.contextMenu(await screen.findByText("Há um arquivo."));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Continuar em novo chat" }));
+  const dialog = await screen.findByRole("dialog", { name: "Continuar em novo chat" });
+  expect(within(dialog).getByDisplayValue("Há um arquivo.")).toBeTruthy();
+});

@@ -1,3 +1,4 @@
+import { TaskByIdMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -176,7 +177,7 @@ export function Dashboard() {
         </div>
         <FlipList>{recent.slice(0, ROWS).map((task) => (
           <li key={task.id} data-flip-id={task.id} className="border-line flex items-center gap-3 border-b py-1.5">
-            <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} title={task.title || task.prompt} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link>
+            <TaskByIdMenu id={task.id}><Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} title={task.title || task.prompt} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link></TaskByIdMenu>
             <StatusBadge status={task.status} />
             <span className="text-muted-fg text-xs tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</span>
           </li>
@@ -724,7 +725,7 @@ function TaskRow({
   const summary = task.summary && plainText(task.summary);
   return (
     <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">
-      <TaskMark task={task} metadata />
+      <TaskByIdMenu id={task.id}><TaskMark task={task} metadata />
       <div className="min-w-0 flex-[1_1_13rem]">
         <Link
           to="/tasks/$taskId"
@@ -754,7 +755,7 @@ function TaskRow({
           <span className="ml-auto shrink-0 tabular-nums">{time}</span>
         </p>
       </div>
-      {action && <div className="relative z-1 ms-auto flex shrink-0 items-center">{action}</div>}
+      {action && <div className="relative z-1 ms-auto flex shrink-0 items-center">{action}</div>}</TaskByIdMenu>
     </li>
   );
 }

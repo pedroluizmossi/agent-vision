@@ -1,3 +1,6 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
+import { copyText } from "@/components/menus/ActionMenu";
 // A Entrada: o que está aberto no Azure, no GitHub e nas fontes de plugin e ainda não foi trazido.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -21,7 +24,7 @@ import { commonPrefix, parseTags, shortTitle } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
 import { selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { BoardCard, BoardList } from "../board-parts";
-import { BringMenu, type BringRequest } from "./BringMenu";
+import { BringItems, BringMenu, type BringRequest } from "./BringMenu";
 import { ColumnTitle } from "./ColumnTitle";
 import { INBOX, adoptable, bringScope, type InboxEntry, type InboxGroup } from "./model";
 import type { Inbox as InboxData, InboxNotice } from "./use-inbox";
@@ -239,8 +242,19 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
   const { title, context } = short(item.title);
   const own = projects.filter((project) => entry.projectIds.includes(project.id));
   const summary = runs.get(entry.key);
+  const bring = {
+    entry, projects: own, target: bringTarget(entry, targets), busy: busy.has(entry.key), onBring,
+    executions: adoptable(entry, summary, index, projects),
+    onTarget: (projectId: string) => onTarget(entry, projectId),
+  };
+  const { t } = useTranslation();
   return (
-    <BoardCard value={entry.key} data-flip-id={entry.key} data-brand={sourceBrand(entry.provider)} className={CARD}>
+    <RowMenu items={<>
+      <MenuItem onSelect={open}>{t("board.open")}</MenuItem>
+      <MenuItem onSelect={() => void copyText(item.id)}>{t("contextMenu.copyId")}</MenuItem>
+      {item.url && <MenuItem onSelect={() => void copyText(item.url)}>{t("contextMenu.copyUrl")}</MenuItem>}
+      <BringItems {...bring} />
+    </>}><BoardCard value={entry.key} data-flip-id={entry.key} data-brand={sourceBrand(entry.provider)} className={CARD}>
       <span className="flex min-w-0 items-start gap-2">
         <WorkItemKind kind={item.kind} className="pt-0.5" />
         <a
@@ -271,16 +285,8 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
       {/* O projeto só diz algo quando o item não é de todos os que o quadro mostra. */}
       {own.length < projects.length && <p className="text-muted-fg truncate text-xs">{own.map((project) => project.name).join(", ")}</p>}
       <div className="relative z-1 cursor-default self-start">
-        <BringMenu
-          entry={entry}
-          projects={own}
-          target={bringTarget(entry, targets)}
-          executions={adoptable(entry, summary, index, projects)}
-          busy={busy.has(entry.key)}
-          onBring={onBring}
-          onTarget={(projectId) => onTarget(entry, projectId)}
-        />
+        <BringMenu {...bring} />
       </div>
-    </BoardCard>
+    </BoardCard></RowMenu>
   );
 }

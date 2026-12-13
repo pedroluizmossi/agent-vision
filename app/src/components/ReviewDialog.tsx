@@ -222,6 +222,7 @@ function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOp
 }
 
 export function Confirm({
+  open, setOpen,
   trigger,
   triggerClassName,
   disabled,
@@ -231,6 +232,8 @@ export function Confirm({
   destructive,
   onConfirm,
 }: {
+  open?: boolean;
+  setOpen?: (open: boolean) => void;
   trigger: React.ReactNode;
   triggerClassName?: string;
   disabled: boolean;
@@ -242,7 +245,8 @@ export function Confirm({
 }) {
   const { t } = useTranslation();
   return (
-    <AlertDialog onOpenChange={(open, details) => {
+    <AlertDialog open={open} onOpenChange={(open, details) => {
+      setOpen?.(open);
       if (!open && details.returnValue === "confirm") onConfirm();
     }}>
       <AlertDialogTrigger disabled={disabled} className={triggerClassName}>{trigger}</AlertDialogTrigger>

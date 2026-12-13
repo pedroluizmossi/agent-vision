@@ -1,4 +1,3 @@
-import { ActionMenu, copyText } from "@/components/menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import type { PlannedWorkItem, Project } from "@/api";
@@ -8,7 +7,7 @@ import { openExternal } from "@/lib/links";
 import type { WorkIndex } from "@/lib/planned-work";
 import { itemNumber, sourceBrand } from "@/lib/work-item-sources";
 import { BoardCard } from "../board-parts";
-import { WorkActions } from "../plan/WorkActions";
+import { WorkActions, WorkMenu } from "../plan/WorkActions";
 import { Execution } from "./Execution";
 import { featureOf, pendingDependencies } from "./model";
 
@@ -57,7 +56,7 @@ export function WorkCard({ item, index, project, current, onItem }: {
   const attempts = (index.executionsOf.get(item.id) ?? []).filter((id) => id !== item.execution_id).length;
   const attention = item.status === "waiting" || item.status === "in_review";
   return (
-    <ActionMenu target={{ kind: "work", id: item.id, open: () => onItem(item.id), copy: copyText }}>
+    <WorkMenu item={item} index={index} onItem={onItem}>
       <BoardCard
         value={item.id}
         data-flip-id={item.id}
@@ -100,6 +99,6 @@ export function WorkCard({ item, index, project, current, onItem }: {
           <WorkActions item={item} index={index} onItem={onItem} />
         </div>
       </BoardCard>
-    </ActionMenu>
+    </WorkMenu>
   );
 }

@@ -1,3 +1,4 @@
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpRightIcon, PanelRightIcon, SquareIcon } from "lucide-react";
@@ -68,7 +69,7 @@ export function ChatView({ task, compact = false, details }: {
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
         title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
-            <span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span>
+            <TaskMenu task={task}><span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span></TaskMenu>
             <RenameTaskButton task={task} />
           </span>
         )}

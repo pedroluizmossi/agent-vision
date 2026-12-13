@@ -1,3 +1,5 @@
+import { SessionMenu } from "@/components/menus/SessionMenu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { SegmentedControl, SegmentedControlItem, SegmentedControlIndicator } from "@ui-sdk/react/segmented-control";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@ui-sdk/react/select";
@@ -468,7 +470,7 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
           <ul aria-labelledby="live-recent" className="border-line divide-line flex flex-col divide-y rounded-lg border">
             {recent.map((task) => (
               <li key={task.id}>
-                <Link
+                <TaskMenu task={task}><Link
                   to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"}
                   params={{ taskId: task.id }}
                   className="hover:bg-muted flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm no-underline"
@@ -480,7 +482,7 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
                   <time dateTime={task.finished_at ?? task.created_at} className="text-muted-fg shrink-0 text-xs tabular-nums">
                     {relative(task.finished_at ?? task.created_at, now)}
                   </time>
-                </Link>
+                </Link></TaskMenu>
               </li>
             ))}
           </ul>
@@ -770,7 +772,7 @@ function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: 
   const state: HelperState = live ? "active" : task.status === "failed" ? "failed" : "done";
   const title = taskTitle(task);
   const link = (label: ReactNode) => (
-    <Link to="/tasks/$taskId" params={{ taskId: task.id }} className={helperLink}>{label}</Link>
+    <TaskMenu task={task}><Link to="/tasks/$taskId" params={{ taskId: task.id }} className={helperLink}>{label}</Link></TaskMenu>
   );
   const shared = { flipId: task.id, state, title, meta: <TaskCli task={task} variant="plain" />, time: duration(task, now), face: <TaskFace task={task} size="xs" metadata /> };
   return panel ? (
@@ -803,9 +805,9 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
       time: childIdle < 1 ? t("live.justNow") : t("live.minutesAgo", { count: childIdle }),
       lines: child.recent ?? [],
       link: (label: ReactNode) => (
-        <Link to="/sessions/$agent/$sessionId" params={{ agent: session.agent, sessionId: child.id }} className={helperLink}>
+        <SessionMenu session={{ agent: session.agent, id: child.id }}><Link to="/sessions/$agent/$sessionId" params={{ agent: session.agent, sessionId: child.id }} className={helperLink}>
           {label}
-        </Link>
+        </Link></SessionMenu>
       ),
     };
   });
@@ -813,7 +815,7 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
   return (
     <li data-compact={compact || undefined} aria-label={title} data-flip-id={`session:${session.agent}:${session.id}`} className={cx(CARD, cardSize(focused, roomy, compact))}>
       <div className={cx("border-line flex items-center gap-1 pe-1.5", !compact && "border-b")}>
-        <Link
+        <SessionMenu session={session}><Link
           to="/sessions/$agent/$sessionId"
           params={{ agent: session.agent, sessionId: session.id }}
           className="hover:bg-muted flex min-w-0 flex-1 flex-wrap items-center gap-2 px-3 py-2 no-underline"
@@ -854,7 +856,7 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
               className="bg-running size-2 shrink-0 animate-pulse rounded-pill motion-reduce:animate-none"
             />
           )}
-        </Link>
+        </Link></SessionMenu>
         {pin}
         <FocusButton name={title} focused={focused} onFocus={onFocus} />
       </div>
@@ -915,7 +917,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, compact, pin
   return (
     <li data-compact={compact || undefined} aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy, compact))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <TaskMark task={task} metadata showName size="md" status={task.status} />
+        <TaskMenu task={task}><TaskMark task={task} metadata showName size="md" status={task.status} />
         <TaskCli task={task} />
         <Link
           to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"}
@@ -931,7 +933,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, compact, pin
         <QuestionBadge task={task} />
         {pin}
         <FocusButton name={taskTitle(task)} focused={focused} onFocus={onFocus} />
-        <TaskWorkChip task={task} className="basis-full" />
+        <TaskWorkChip task={task} className="basis-full" /></TaskMenu>
       </div>
       <CardNarration keys={narration} />
       {subtasks.length > 0 && !focused && (

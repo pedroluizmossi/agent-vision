@@ -96,17 +96,25 @@ No cabeçalho de projeto também dá para usar o botão ⋯ ou focar o nome e pr
 
 | Onde clicar | Ações disponíveis conforme o estado do item |
 | --- | --- |
-| Projeto na lateral | Visão geral, conversa, delegar, abrir editor ou terminal, copiar caminho e remover com confirmação. Uma pasta fora dos projetos oferece cadastro. |
-| Tarefa na lateral ou título na tabela e na conversa | Abrir, editar e reenviar, fixar, baixar a conversa, reenviar como nova, cancelar ou excluir. O menu pede confirmação para cancelar ou excluir, inclusive quando há subtarefas. |
-| Sessão na lateral | Abrir, baixar a conversa, retomar no terminal quando há pasta e copiar o ID. |
-| Arquivo na árvore, na lista de alterações ou na aba | Abrir, copiar caminho relativo, referenciar no chat, pedir ao agent ou fechar a aba. Fechar com rascunho mantém a confirmação. |
-| Mensagem ou código | Copiar e abrir uma tarefa com o texto preenchido. Em uma conversa editável, **Citar na resposta** acrescenta a mensagem ao rascunho sem enviar. Uma seleção parcial mantém o menu nativo. |
-| Quadro | No título, mudar a visão. Na visão Trabalho, abrir o cartão, copiar o ID ou criar um item a partir de uma coluna vazia. Em Execuções, a linha compartilha as ações do botão ⋯. |
-| Work item ou serviço | Abrir o mesmo menu de ações da linha, inclusive mudar o estado na origem ou iniciar, parar e reiniciar um serviço. |
-| Bot | Pedir ao bot, editar ou agendar. |
+| Projeto na lateral | Abrir visão geral, conversa, quadro, planejamento, arquivos ou configurações. Delegar, abrir editor ou terminal, copiar caminho, exportar CSV, pausar, retomar, parar tarefas ou remover o projeto. Uma pasta fora dos projetos oferece cadastro. |
+| Tarefa ou chat | Abrir a tarefa completa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa do quadro. |
+| Sessão e subagent | Abrir e copiar ID. Para sessões disponíveis, copiar ou baixar a conversa e abrir no terminal quando há pasta. **Continuar sessão** pede o destino (chat ou tarefa) e a próxima instrução. |
+| Arquivo na árvore, na lista de alterações ou na aba | Abrir, editar, comparar mudanças, copiar caminho relativo, referenciar no chat, pedir ao agent ou abrir a pasta de trabalho no editor externo. A barra do arquivo aberto permite salvar o rascunho. Fechar a aba com rascunho pede confirmação. |
+| Mensagem ou código | Copiar e abrir uma tarefa com o texto preenchido. **Continuar em novo chat** abre a mensagem em um formulário para revisar antes do envio. Em conversa editável, **Citar na resposta** acrescenta a mensagem ao rascunho. Selecionar parte do texto preserva o menu nativo. |
+| Plano, trabalho e backlog da lateral | Abrir, copiar ID, editar, criar item filho, decompor, delegar ou coordenar, responder, aceitar, solicitar ajustes, concluir ou reabrir conforme o estado. As verificações de dependências e integração continuam valendo. |
+| Entrada e work items | Copiar ID ou URL, trazer para o planejamento, trazer e delegar ou vincular uma execução compatível. A lista de work items também permite mudar o estado na origem. |
+| Revisão e worktrees | Revisar mudanças, mesclar ou pedir correção de conflitos na fila de revisão. Na lista de worktrees, descartar com confirmação. |
+| Serviço | Abrir log, copiar URL ou abrir a porta no navegador, iniciar, parar, reiniciar, preparar, editar ou excluir. |
+| Bot, agendamento e vínculo | Consultar histórico, executar, pausar ou retomar bots, editar gatilhos e agendar. A agenda permite ligar, desligar e rodar agora. Os três cadastros oferecem edição e exclusão. |
+| Resumo e atividade | Copiar, gerar novamente ou excluir a versão do resumo. Ver detalhes de uma operação e cancelar quando permitido. |
+| Configurações | Editar e excluir conexões ou skills, ativar e desativar conexões, administrar plugins e consultar permissões ou revogar tokens. |
 | Faixa de ferramentas | Mover, maximizar, restaurar, destacar ou ocultar a janela, conforme o modo. |
 | Aba do painel inferior | Maximizar, restaurar ou fechar. Fechar uma aba de terminal encerra o processo. |
-| Cabeçalho do terminal | Copiar o caminho, colar, limpar ou encerrar. Dentro do terminal e do editor de código continuam valendo os controles próprios de cada um. |
+| Terminal na tela ou no painel | Copiar a seleção ou o caminho, colar, limpar, encerrar ou reabrir depois que o processo terminar. |
+
+O menu de tarefas também aparece no Início, na pesquisa, na árvore de tarefas, nas execuções,
+na visão do projeto, no mural ao vivo e na atividade. Na lista de execuções, o botão ⋯ abre
+as mesmas ações da linha. O menu usa o estado do item clicado para mostrar as opções disponíveis.
 
 Os [plugins habilitados](../../referencia/extensoes.md) podem acrescentar opções. Ações de
 mensagem mostram o trecho para revisão antes do envio ao plugin.

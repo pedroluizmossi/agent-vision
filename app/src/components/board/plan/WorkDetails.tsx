@@ -3,9 +3,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import {
-  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
-} from "@ui-sdk/react/alert-dialog";
+import { MarkDone, canMarkDone } from "./MarkDone";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
@@ -56,8 +54,7 @@ export function WorkDetails({ item, index, onItem }: { item: PlannedWorkItem; in
   const canReview = item.status === "in_review";
   // Sem execução, aceitar é declarar que o trabalho foi feito fora: ação secundária, com confirmação.
   // Feature e épico com filhos vão para revisão sozinhos quando todos os filhos são aceitos.
-  const manual = !canReview && !item.execution_id && (item.status === "open" || item.status === "in_progress") &&
-    (item.kind === "task" || children.length === 0);
+  const manual = canMarkDone(item, children.length);
   return (
     <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-4 p-4">
       <header className="flex flex-wrap items-start justify-between gap-2">
@@ -189,35 +186,6 @@ function TextList({ title, values, empty }: { title: string; values: string[]; e
 }
 
 /** Aceite sem execução: o usuário afirma que o trabalho foi feito fora do agent-vision. */
-function MarkDone({ item, disabled, onConfirm }: { item: PlannedWorkItem; disabled: boolean; onConfirm: (integrated: boolean) => void }) {
-  const { t } = useTranslation();
-  const [integrated, setIntegrated] = useState(false);
-  const description = t("plannedWork.markDoneDescription");
-  return (
-    <AlertDialog onOpenChange={() => setIntegrated(false)}>
-      <AlertDialogTrigger data-variant="ghost" disabled={disabled}>{t("plannedWork.markDone")}</AlertDialogTrigger>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle>{t("plannedWork.markDoneQuestion", { title: item.title })}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-        {item.integration_required && (
-          <Field className="flex-row items-center gap-2">
-            <Checkbox checked={integrated} onCheckedChange={(value) => setIntegrated(value === true)}><CheckboxIndicator /></Checkbox>
-            <FieldLabel>{t("plannedWork.confirmIntegration")}</FieldLabel>
-          </Field>
-        )}
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose data-variant="solid" value="confirm" data-agent-confirm={description}
-            disabled={item.integration_required && !integrated} onClick={() => onConfirm(integrated)}>
-            {t("plannedWork.markDoneConfirm")}
-          </AlertDialogClose>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 function WorkExecution({ item, index, onDelegate }: { item: PlannedWorkItem; index: WorkIndex; onDelegate: (item: PlannedWorkItem) => void }) {
   const { t } = useTranslation();
   const coordinates = item.kind !== "task";

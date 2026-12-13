@@ -15,7 +15,7 @@ import { count } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ATTENTION_STATUSES, pendingDependencies, saveWork, workProgress, type WorkIndex, type WorkTreeNode } from "@/lib/planned-work";
 import { itemNumber } from "@/lib/work-item-sources";
-import { WorkActions } from "./WorkActions";
+import { WorkActions, WorkMenu } from "./WorkActions";
 
 export interface PlanRowContext {
   index: WorkIndex;
@@ -45,7 +45,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
   const listId = `plan-${item.id}`;
   return (
     <li>
-      <div
+      <WorkMenu item={item} index={index} onItem={onItem}><div
         // O clique no espaço vazio da linha também abre; o teclado usa o botão do título.
         onClick={(event) => {
           const target = event.target as HTMLElement;
@@ -94,7 +94,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
           <RowStatus item={item} />
           <WorkActions item={item} index={index} onItem={onItem} />
         </span>
-      </div>
+      </div></WorkMenu>
       {open && (
         <ul id={listId} aria-label={t("boardPlan.childrenOf", { title: item.title })}>
           {children.map((child) => <PlanRow key={child.item.id} node={child} level={level + 1} context={context} />)}

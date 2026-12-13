@@ -1,3 +1,4 @@
+import { copyText } from "./menus/ActionMenu";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -479,6 +480,11 @@ function ServiceRow({
         </div>
       </MenuContextTrigger>
       <MenuContent className="min-w-40">
+        <MenuItem onSelect={onSelect}>{t("services.logOf", { name })}</MenuItem>
+        {service.port != null && <>
+          <MenuItem onSelect={() => void openExternal(portUrl(service.port!))}>{t("services.openPort", { port: service.port })}</MenuItem>
+          <MenuItem onSelect={() => void copyText(portUrl(service.port!))}>{t("contextMenu.copyUrl")}</MenuItem>
+        </>}
         <MenuItem disabled={busy || !controls.start} onSelect={() => onAction("start")}>{t("services.start")}</MenuItem>
         <MenuItem disabled={busy || !controls.stop} onSelect={() => onAction("stop")}>{t("services.stop")}</MenuItem>
         <MenuItem disabled={busy || !controls.restart} onSelect={() => onAction("restart")}>{t("services.restart")}</MenuItem>

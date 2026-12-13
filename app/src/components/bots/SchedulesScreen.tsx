@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -150,14 +152,24 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
   const run = useRunScheduleNow();
   const next = nextRunOf(schedule);
   const gone = useTargetGone(schedule);
+  const [history, setHistory] = useState(false);
+  const toggle = (enabled: boolean) => save.mutate({ id: schedule.id, input: { ...scheduleInputOf(schedule), enabled } });
+  const edit = () => runCommand("schedule-edit", { scheduleId: schedule.id });
+  const [deleting, setDeleting] = useState(false);
   return (
-    <li aria-label={schedule.name} className={cx("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3", !schedule.enabled && "opacity-70")}>
-      <Collapsible className="contents">
+    <RowMenu items={<>
+      <MenuItem disabled={run.isPending} onSelect={() => run.mutate(schedule.id)}>{t("schedules.row.runNow")}</MenuItem>
+      <MenuItem onSelect={() => setHistory(!history)}>{t("schedules.history.title")}</MenuItem>
+      <MenuItem onSelect={edit}>{t("schedules.row.edit", { name: schedule.name })}</MenuItem>
+      <MenuItem disabled={save.isPending} onSelect={() => toggle(!schedule.enabled)}>{t(schedule.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
+      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("schedules.row.delete", { name: schedule.name })}</MenuItem>
+    </>}><li aria-label={schedule.name} className={cx("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3", !schedule.enabled && "opacity-70")}>
+      <Collapsible open={history} onOpenChange={setHistory} className="contents">
       <Switch
         aria-label={t("schedules.row.toggle", { name: schedule.name })}
         checked={schedule.enabled}
         disabled={save.isPending}
-        onCheckedChange={(enabled) => save.mutate({ id: schedule.id, input: { ...scheduleInputOf(schedule), enabled } })}
+        onCheckedChange={toggle}
         className="mt-0.5"
       >
         <SwitchThumb />
@@ -187,10 +199,10 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
           <PlayIcon aria-hidden className="size-4" /> <span>{t("schedules.row.runNow")}</span>
         </Button>
         <Button aria-label={t("schedules.row.edit", { name: schedule.name })} title={t("schedules.row.edit", { name: schedule.name })}
-          onClick={() => runCommand("schedule-edit", { scheduleId: schedule.id })}>
+          onClick={edit}>
           <PencilIcon aria-hidden className="size-4" />
         </Button>
-        <DeleteSchedule schedule={schedule} />
+        <DeleteSchedule open={deleting} setOpen={setDeleting} schedule={schedule} />
       </div>
       {schedule.last_error && <p className="text-failed basis-full text-xs break-words">{schedule.last_error}</p>}
       {gone && !schedule.enabled && <p className="basis-full text-xs">{t("schedules.row.targetGone")}</p>}
@@ -200,7 +212,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
         <ScheduleHistory schedule={schedule} />
       </CollapsiblePanel>
       </Collapsible>
-    </li>
+    </li></RowMenu>
   );
 }
 
@@ -278,10 +290,9 @@ function LastTask({ id, status }: { id: string; status: TaskStatus }) {
   );
 }
 
-function DeleteSchedule({ schedule }: { schedule: Schedule }) {
+function DeleteSchedule({ open, setOpen, schedule }: { open: boolean; setOpen: (open: boolean) => void; schedule: Schedule }) {
   const { t } = useTranslation();
   const remove = useDeleteSchedule();
-  const [open, setOpen] = useState(false);
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger aria-label={t("schedules.row.delete", { name: schedule.name })} title={t("schedules.row.delete", { name: schedule.name })}>

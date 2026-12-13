@@ -1,4 +1,6 @@
-import { ActionMenu } from "./menus/ActionMenu";
+import { TaskByIdMenu } from "@/components/menus/TaskMenu";
+import type { Terminal } from "@xterm/xterm";
+import { ActionMenu, MenuItems } from "./menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "@tanstack/react-router";
@@ -27,6 +29,7 @@ import { terminalsQuery } from "@/lib/terminals";
 import { taskName } from "@/lib/task-name";
 import { ChatView } from "./ChatView";
 import { NewChatForm, useFolders } from "./NewChatForm";
+import { TerminalMenu } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
@@ -66,16 +69,18 @@ export function BottomPanel() {
         <div className="border-line flex min-w-0 items-center gap-1 border-b px-2 py-1">
           {state.tabs.length > 0 && (
             <TabsList aria-label={t("panel.tabs")} className="flex min-w-0 flex-1 overflow-x-auto border-0">
-              {state.tabs.map((tab) => (
-                <ActionMenu key={tab.id} target={{
-                  kind: "tab", terminal: tab.kind === "terminal", close: () => closeTab(tab), maximized: state.maximized,
+              {state.tabs.map((tab) => {
+                const target = {
+                  kind: "tab" as const, terminal: tab.kind === "terminal", close: () => closeTab(tab), maximized: state.maximized,
                   maximize: () => { panel.select(tab.id); panel.setMaximized(!state.maximized); },
-                }}>
-                  <TabsTab value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
-                    <TabLabel tab={tab} />
-                  </TabsTab>
-                </ActionMenu>
-              ))}
+                };
+                const label = <TabsTab value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
+                  <TabLabel tab={tab} />
+                </TabsTab>;
+                return tab.kind === "chat" && tab.taskId
+                  ? <TaskByIdMenu key={tab.id} id={tab.taskId} extra={<MenuItems target={target} />}>{label}</TaskByIdMenu>
+                  : <ActionMenu key={tab.id} target={target}>{label}</ActionMenu>;
+              })}
             </TabsList>
           )}
           <div className="ms-auto flex shrink-0 items-center gap-1">
@@ -235,6 +240,7 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
   const qc = useQueryClient();
   const terminals = useQuery(terminalsQuery);
   const terminal = terminals.data?.find((term) => term.id === terminalId);
+  const [term, setTerm] = useState<Terminal>();
   const [exitCode, setExitCode] = useState<number | null>(null);
   const openTerminal = useOpenPanelTerminal();
   if (terminals.isPending) return null;
@@ -246,32 +252,33 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
     );
   }
   const code = exitCode ?? terminal.exit_code;
+  const restart = () => {
+    void api.closeTerminal(terminal.id).catch(() => {});
+    void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+    panel.close(tabId);
+    void openTerminal(terminal.agent, terminal.cwd);
+  };
   return (
     <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)]">
-      <div className="text-muted-fg flex min-w-0 items-center gap-3 px-3 pt-1 text-xs">
+      <TerminalMenu term={term} cwd={terminal.cwd} exited={code != null} restart={restart} end={() => closeTab({ id: tabId, kind: "terminal", terminalId })}><div className="text-muted-fg flex min-w-0 items-center gap-3 px-3 pt-1 text-xs">
         <code className="min-w-0 truncate font-mono" title={terminal.cwd}>{terminal.cwd}</code>
         {code != null && (
           <>
             <span role="status">{t("terminal.exited", { code })}</span>
             <Button
               className={cx(ghost, "text-xs")}
-              onClick={() => {
-                void api.closeTerminal(terminal.id).catch(() => {});
-                void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
-                panel.close(tabId);
-                void openTerminal(terminal.agent, terminal.cwd);
-              }}
+              onClick={restart}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("terminal.reopen")}
             </Button>
           </>
         )}
       </div>
-      <TerminalScreen
+      <TerminalScreen onTerminal={setTerm}
         id={terminal.id}
         label={terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle")}
         onExit={setExitCode}
-      />
+      /></TerminalMenu>
     </div>
   );
 }

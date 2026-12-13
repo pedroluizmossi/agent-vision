@@ -1,4 +1,5 @@
-import { Menu, MenuContextTrigger } from "@ui-sdk/react/menu";
+import { MenuItem } from "@ui-sdk/react/menu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { memo, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -69,8 +70,9 @@ export const ExecutionRow = memo(function ExecutionRow({
   const cell = "py-1.5 text-xs";
   return (
     <>
-      <Menu>
-        <MenuContextTrigger
+      <TaskMenu task={task} onCancel={() => ops.act("cancel", task)} onRetry={() => ops.act("retry", task)} extra={task.status === "review" &&
+        <MenuItem onSelect={() => ops.act("merge", task)} data-agent-confirm={t("review.mergeTitle")}>{t("review.merge")}</MenuItem>}>
+        <div
           role="row"
           data-task-row={task.id}
           data-flip-id={task.id}
@@ -162,8 +164,8 @@ export const ExecutionRow = memo(function ExecutionRow({
           <div role="cell" className={cx(CELL.time, cell, "text-muted-fg tabular-nums")}><RowTime task={task} /></div>
           <div role="cell" className={cx(CELL.cost, cell, "text-muted-fg tabular-nums")}>{price}</div>
           <div role="cell" className={cx(CELL.actions, "py-1")}><RowActions task={task} onAction={ops.act} /></div>
-        </MenuContextTrigger>
-      </Menu>
+        </div>
+      </TaskMenu>
       {open && (
         <div role="row" id={detailsId}>
           <div role="cell" aria-label={t("executions.details", { title })}>

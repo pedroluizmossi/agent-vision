@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, CheckIcon, DownloadIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
@@ -96,6 +98,7 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
   const save = useSaveConnection();
   const remove = useDeleteConnection();
   const [confirming, setConfirming] = useState(false);
+  const toggle = (enabled: boolean) => save.mutate({ previous: c.name, input: { ...c, enabled } });
   const calls = usage.reduce((n, u) => n + u.calls, 0);
   const errors = usage.reduce((n, u) => n + u.errors, 0);
   const pills = [
@@ -105,7 +108,11 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
   ].filter((p): p is string => !!p);
 
   return (
-    <li aria-label={c.name} className={cx("border-line flex flex-col gap-1.5 rounded-lg border p-3", !c.enabled && "opacity-70")}>
+    <RowMenu items={<>
+      <MenuItem disabled={save.isPending} onSelect={() => toggle(!c.enabled)}>{t(c.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
+      <MenuItem onSelect={onEdit}>{t("connections.edit", { name: c.name })}</MenuItem>
+      <MenuItem disabled={confirming} className="text-failed" onSelect={() => setConfirming(true)}>{t("connections.delete", { name: c.name })}</MenuItem>
+    </>}><li aria-label={c.name} className={cx("border-line flex flex-col gap-1.5 rounded-lg border p-3", !c.enabled && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{c.name}</span>
         <span className="text-muted-fg text-xs">{c.transport.kind === "http" ? t("connections.http") : t("connections.stdio")}</span>
@@ -117,7 +124,7 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
             aria-label={t("connections.enabledFor", { name: c.name })}
             checked={c.enabled}
             disabled={save.isPending}
-            onCheckedChange={(enabled) => void save.mutateAsync({ previous: c.name, input: { ...c, enabled } }).catch(() => {})}
+            onCheckedChange={toggle}
           >
             <SwitchThumb />
           </Switch>
@@ -152,7 +159,7 @@ function ConnectionCard({ connection: c, usage, running, onEdit }: {
           {errors > 0 && <span className="text-failed"> · {t("connections.usageErrors", { count: errors })}</span>}
         </p>
       )}
-    </li>
+    </li></RowMenu>
   );
 }
 

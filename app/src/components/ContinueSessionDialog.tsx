@@ -24,11 +24,15 @@ import { useUserSettings } from "@/lib/settings-context";
 type Target = "chat" | "task";
 
 /** Continua uma sessão local da CLI como chat do painel ou tarefa do daemon, com uma nova instrução. */
-export function ContinueSessionDialog({ agent, sessionId, cwd }: { agent: AgentKind; sessionId: string; cwd: string }) {
+export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss }: { onDismiss?: () => void; agent: AgentKind; sessionId: string; cwd: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const settings = useUserSettings();
-  const [open, setOpen] = useState(false);
+  const [open, setVisible] = useState(!!onDismiss);
+  const setOpen = (next: boolean) => {
+    setVisible(next);
+    if (!next) onDismiss?.();
+  };
   const [prompt, setPrompt] = useState("");
   const [autonomy, setAutonomy] = useState<Autonomy>(settings.autonomy);
   const [error, setError] = useState<string | null>(null);
@@ -59,9 +63,9 @@ export function ContinueSessionDialog({ agent, sessionId, cwd }: { agent: AgentK
       }
       setOpen(next);
     }}>
-      <DialogTrigger>
+      {!onDismiss && <DialogTrigger>
         <PlayIcon aria-hidden /> {t("session.continue")}
-      </DialogTrigger>
+      </DialogTrigger>}
       <DialogBackdrop />
       <DialogContent className="modal-sm">
         <form className="flex flex-col gap-4" onSubmit={(e) => {

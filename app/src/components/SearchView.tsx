@@ -1,3 +1,5 @@
+import { SessionMenu } from "@/components/menus/SessionMenu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -55,7 +57,7 @@ export function SearchView({ q }: { q: string }) {
       <ul aria-label={t("search.results")} className="flex flex-col gap-2">
         {results.map(({ task, hits }) => (
           <li key={task.id}>
-            <Link
+            <TaskMenu task={task}><Link
               to="/tasks/$taskId"
               params={{ taskId: task.id }}
               className="border-line hover:bg-muted flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm no-underline"
@@ -78,7 +80,7 @@ export function SearchView({ q }: { q: string }) {
                   <Snippet text={hit.snippet} />
                 </span>
               ))}
-            </Link>
+            </Link></TaskMenu>
           </li>
         ))}
       </ul>
@@ -93,7 +95,7 @@ export function SearchView({ q }: { q: string }) {
           <ul aria-label={t("search.sessions.results")} className="flex flex-col gap-2">
             {sessionHits.map(({ session, snippets }) => (
               <li key={`${session.agent}:${session.id}`}>
-                <Link
+                <SessionMenu session={session}><Link
                   to="/sessions/$agent/$sessionId"
                   params={{ agent: session.agent, sessionId: session.id }}
                   className="border-line hover:bg-muted flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm no-underline"
@@ -110,7 +112,7 @@ export function SearchView({ q }: { q: string }) {
                       <Snippet text={snippet} />
                     </span>
                   ))}
-                </Link>
+                </Link></SessionMenu>
               </li>
             ))}
           </ul>

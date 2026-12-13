@@ -1,3 +1,11 @@
+import { useNavigate } from "@tanstack/react-router";
+import { useProjects } from "@/lib/daemon";
+import { useWorkIndex } from "@/lib/planned-work";
+import { copyText } from "../menus/ActionMenu";
+import { BringItems } from "../board/work/BringMenu";
+import { useBring } from "../board/work/use-inbox";
+import { inboxEntries, adoptable } from "../board/work/model";
+import { useWorkActions } from "../board/plan/WorkActions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -95,6 +103,9 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
         </span>
       </MenuContextTrigger>
       <MenuContent>
+        <MenuItem onSelect={() => void copyText(item.id)}>{t("contextMenu.copyId")}</MenuItem>
+        {item.url && <MenuItem onSelect={() => void copyText(item.url)}>{t("contextMenu.copyUrl")}</MenuItem>}
+        {menu && <PlanningItems projectId={projectId} item={item} provider={provider} summary={summary} />}
         <MenuItem disabled={delegating} onSelect={onDelegate}>
           <SendIcon aria-hidden className="size-3.5" />
           {t("workItems.delegate")}
@@ -117,4 +128,20 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
       {state.dialog}
     </Menu>
   );
+}
+
+function PlanningItems({ projectId, item, provider, summary }: {
+  projectId: string; item: WorkItem; provider: IntegrationProvider; summary?: SourceTasksSummary;
+}) {
+  const navigate = useNavigate();
+  const index = useWorkIndex();
+  const plan = (id: string) => void navigate({ to: "/board/$projectId", params: { projectId }, search: { view: "plan", item: id } });
+  const actions = useWorkActions(index, plan);
+  const bring = useBring(actions.delegate, (saved) => plan(saved.id));
+  const projects = useProjects().data ?? [];
+  const entry = inboxEntries([{ projectIds: [projectId], provider, items: [item] }], index)[0];
+  if (!entry) return null;
+  return <BringItems entry={entry} projects={projects.filter((p) => p.id === projectId)} target={projectId}
+    executions={adoptable(entry, summary, index, projects)} busy={bring.busy.has(entry.key)}
+    onBring={(source, kind, options) => void bring.bring(source, kind, projectId, options)} />;
 }

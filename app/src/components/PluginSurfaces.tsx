@@ -1,3 +1,7 @@
+import { NewChatForm } from "./NewChatForm";
+import { panel } from "@/lib/bottom-panel";
+import { projectOf } from "@/lib/projects";
+import { useProjects } from "@/lib/daemon";
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -113,12 +117,30 @@ export function MessageDraft({ cwd, update, children }: {
 export function MessageMenu({ text, children }: { text: string; children: ReactNode }) {
   const actions = useContext(Messages);
   const draft = useContext(Draft);
-  return <ActionMenu target={{ kind: "message", text, ...draft, copy: copyText }}
-    extra={actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
-      <item.Icon aria-hidden className="size-3.5" />{item.label}
-    </MenuItem>)}>
-    {children}
-  </ActionMenu>;
+  const [chat, setChat] = useState<string>();
+  return <>
+    {chat !== undefined && <ChatFromMessage text={chat} cwd={draft.cwd} close={() => setChat(undefined)} />}
+    <ActionMenu target={{ kind: "message", text, ...draft, copy: copyText, chat: () => setChat(text) }}
+      extra={actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
+        <item.Icon aria-hidden className="size-3.5" />{item.label}
+      </MenuItem>)}>
+      {children}
+    </ActionMenu>
+  </>;
+}
+
+function ChatFromMessage({ text, cwd, close }: { text: string; cwd: string; close: () => void }) {
+  const { t } = useTranslation();
+  const [prompt, setPrompt] = useState(text);
+  const project = projectOf(cwd, useProjects().data ?? []);
+  return <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+    <DialogBackdrop />
+    <DialogContent className="modal-lg">
+      <DialogTitle>{t("contextMenu.chat")}</DialogTitle>
+      <NewChatForm input={{ prompt, setPrompt }} projectId={project?.id}
+        onStarted={(task) => { close(); panel.openChat(task.id); }} />
+    </DialogContent>
+  </Dialog>;
 }
 
 export function MessageButtons({ text }: { text: string }) {

@@ -1,3 +1,4 @@
+import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -101,9 +102,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
       <ConversationHeader
         lead={session.desktop ? <DesktopBadge desktop={session.desktop} /> : <AgentChip agent={session.agent} />}
         title={
-          <h1 id="session-title" title={session.title ?? undefined} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <SessionMenu session={session}><h1 id="session-title" title={session.title ?? undefined} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {session.title || t("session.untitled")}
-          </h1>
+          </h1></SessionMenu>
         }
         status={<span className="text-muted-fg text-sm">{t(session.archived ? "session.archived" : "session.local")}</span>}
         actions={<>

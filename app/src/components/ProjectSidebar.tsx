@@ -1,3 +1,8 @@
+import { useProjectWorkspace } from "@/lib/task-workspace";
+import { PauseProjectButton } from "./PauseProjectButton";
+import { StopAllButton } from "./StopAllButton";
+import { ExportTasksButton } from "./ExportTasksButton";
+import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -17,7 +22,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { MenuTrigger } from "@ui-sdk/react/menu";
+import { MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
@@ -37,7 +42,7 @@ import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, se
 import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { useOpenInEditor } from "./OpenInEditor";
-import { useSessionExport } from "./SessionExport";
+
 import { TaskMenu } from "./menus/TaskMenu";
 import { terminalsQuery, useOpenTerminal } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
@@ -384,6 +389,7 @@ function ProjectGroup({
   useEffect(() => {
     if (selection) setGroupOpen(group.key, true);
   }, [selection, group.key]);
+  const [stop, setStop] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const addProject = useAddProject();
   const navigate = useNavigate();
@@ -392,7 +398,8 @@ function ProjectGroup({
   const terminal = useOpenTerminal();
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-line rounded-lg border">
-      <ActionMenu className="group/header flex items-center gap-1 pr-1" target={{
+      {project && stop && <StopProject project={project} dismiss={() => setStop(false)} />}
+      <ActionMenu extra={project && <ProjectActions project={project} stop={() => setStop(true)} />} className="group/header flex items-center gap-1 pr-1" target={{
         kind: "project", project, cwd, editor, adding: addProject.isPending,
         open: () => project && void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }),
         conversation: () => project && void navigate({ to: "/projects/$projectId/conversation", params: { projectId: project.id } }),
@@ -573,7 +580,7 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
       {project && <ChatItems project={project} label={label} stateKey={`${group.key}:chats`} />}
       <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
-      {project && <SessionItems projectId={project.id} sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
+      {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
 }
@@ -599,7 +606,7 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
       <ul aria-label={t("sidebar.projectChats", { name: label })} className="flex flex-col gap-1">
         {page.visible.map((chat) => (
           <li key={chat.id}>
-            <Button
+            <TaskMenu task={chat}><Button
               onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
               aria-current={chat.id === shown ? "true" : undefined}
               title={chat.prompt}
@@ -617,7 +624,7 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
                   </span>
                 </>}
               />
-            </Button>
+            </Button></TaskMenu>
           </li>
         ))}
       </ul>
@@ -960,7 +967,7 @@ function SubagentOption({ agent, child, models }: { agent: AgentKind; child: Act
   const title = child.title || t("sidebar.untitledSession");
   const last = child.recent?.at(-1)?.text.trim();
   return (
-    <ListboxItem
+    <SessionMenu session={{ agent, id: child.id }}><ListboxItem
       value={sessionKey(agent, child.id)}
       data-flip-id={sessionKey(agent, child.id)}
       label={title}
@@ -972,7 +979,7 @@ function SubagentOption({ agent, child, models }: { agent: AgentKind; child: Act
         {child.model && <span className="min-w-0 truncate" title={child.model}>{models(agent, child.model)}</span>}{" "}
         <time className="ml-auto shrink-0" dateTime={child.last_event_at}><Ago iso={child.last_event_at} /></time>
       </span>
-    </ListboxItem>
+    </ListboxItem></SessionMenu>
   );
 }
 
@@ -989,17 +996,14 @@ function sessionTip(stats: SessionStats, t: TFunction): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function SessionItems({ projectId, sessions: all, live, label, stateKey }: {
-  projectId: string;
-
+function SessionItems({ sessions: all, live, label, stateKey }: {
   sessions: LocalSession[];
   live: ReadonlyMap<string, ActiveSession>;
   label: string;
   stateKey: string;
 }) {
   const { t: translate } = useTranslation();
-  const terminal = useOpenTerminal();
-  const download = useSessionExport();
+
   const flip = useFlip<HTMLDivElement>();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
@@ -1064,14 +1068,7 @@ function SessionItems({ projectId, sessions: all, live, label, stateKey }: {
                   const children = childrenOf(session);
                   const open = !!expanded[`session:${key}`];
                   const items = [
-                    <ActionMenu key={key} target={{
-                      kind: "session", session, projectId, copy: copyText, download: () => void download(session, "download"),
-                      open: () => void navigate({ to: "/sessions/$agent/$sessionId", params: { agent: session.agent, sessionId: session.id }, search: (s) => s }),
-                      opening: terminal.isPending,
-                      terminal: () => session.cwd && terminal.mutate({ agent: session.agent, cwd: session.cwd, session_id: session.id }, {
-                        onError: (e) => toast.error(translate("terminal.openError"), { description: e.message }),
-                      }),
-                    }}>
+                    <SessionMenu key={key} session={session}>
                       <ListboxItem
                         value={`${session.agent}:${session.id}`}
                         data-flip-id={`${session.agent}:${session.id}`}
@@ -1085,7 +1082,7 @@ function SessionItems({ projectId, sessions: all, live, label, stateKey }: {
                           models={models}
                         />
                       </ListboxItem>
-                    </ActionMenu>,
+                    </SessionMenu>,
                   ];
                   if (children.length > 0) {
                     items.push(
@@ -1108,4 +1105,34 @@ function SessionItems({ projectId, sessions: all, live, label, stateKey }: {
         {hidden > 0 && <p className="text-muted-fg px-1 text-xs">{translate("sidebar.oldSessionsHidden", { count: hidden, days: maxAge })}</p>}
     </Section>
   );
+}
+
+function useActiveRoots(project: Project) {
+  const projects = useProjects().data ?? [];
+  return (useTasks().data ?? []).filter((task) => !task.parent_id && !isSettled(task.status) &&
+    projectOf(task.cwd, projects)?.id === project.id).length;
+}
+
+function StopProject({ project, dismiss }: { project: Project; dismiss: () => void }) {
+  return <StopAllButton project={project} active={useActiveRoots(project)} dismiss={dismiss} />;
+}
+
+function ProjectActions({ project, stop }: { project: Project; stop: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const params = { projectId: project.id };
+  const { update } = useProjectWorkspace(project.id);
+  const active = useActiveRoots(project);
+  return <>
+    <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params })}>{t("projectView.board")}</MenuItem>
+    <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } })}>{t("plannedWork.title")}</MenuItem>
+    <MenuItem onSelect={() => {
+      update((state) => ({ ...state, filesOpen: true }));
+      void navigate({ to: "/projects/$projectId", params });
+    }}>{t("taskFiles.title")}</MenuItem>
+    <MenuItem onSelect={() => void navigate({ to: "/projects/$projectId", params, hash: "project-settings" })}>{t("contextMenu.projectSettings")}</MenuItem>
+    <ExportTasksButton menu filter={{ project: project.id }} name={project.name} />
+    <PauseProjectButton menu project={project} />
+    <MenuItem disabled={!active} onSelect={stop} className="text-failed">{t("stopAll.button")}</MenuItem>
+  </>;
 }

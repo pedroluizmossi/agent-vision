@@ -559,3 +559,14 @@ test("as menções aparecem na janela Atividade e abrem o item nos Work items", 
   fireEvent.click(mention);
   expect(await (await panel()).findByRole("article", { name: "User Story 346 Cupom de desconto" })).toBeTruthy();
 });
+
+test("o menu do work item oferece trazer e delegar sem importar ao abrir", async () => {
+  const bring = vi.spyOn(api, "importPlannedWork");
+  renderApp();
+  const view = await panel();
+  fireEvent.contextMenu(await view.findByText("Checkout em duas etapas"));
+  expect(await screen.findByRole("menuitem", { name: "Trazer como tarefa" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Copiar ID" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Copiar URL" })).toBeTruthy();
+  expect(bring).not.toHaveBeenCalled();
+});

@@ -1,4 +1,4 @@
-import { DeleteTaskDialog, TaskMenu } from "./menus/TaskMenu";
+import { DeleteTaskDialog, TaskMenu, TaskMoreItems } from "./menus/TaskMenu";
 import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { usePluginActions } from "./PluginActions";
 import { useMemo, useRef, useState } from "react";
@@ -7,16 +7,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownIcon,
-  CodeIcon,
-  ColumnsIcon,
   EllipsisIcon,
   FileTextIcon,
   FolderOpenIcon,
-  MessageSquareReplyIcon,
   PanelRightIcon,
   PencilLineIcon,
   RotateCcwIcon,
-  ForwardIcon,
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -41,9 +37,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
-import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { dateTime, shortId } from "@/lib/format";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
@@ -59,7 +54,6 @@ import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
 import { CopyButton } from "./CopyButton";
 import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
-import { useOpenInEditor } from "./OpenInEditor";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
@@ -77,11 +71,9 @@ import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
-import { useFollowUp } from "@/hooks/use-follow-up";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { BotOriginBadge } from "./bots/BotOrigin";
 import { timeoutLabel } from "@/lib/timeout";
-import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
@@ -141,7 +133,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
-  const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
 
   const result: TaskResult | null = !running && task.summary
@@ -257,14 +248,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {!archived && !settled && cancelButton}
               <CloseTaskButton key={task.id} task={task} />
               {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
-              <MoreActions task={task} compareWith={compareWith} subtasks={below.length}
+              <MoreActions task={task} subtasks={below.length}
                 onRetry={!archived && settled ? () =>
                   retry
                     .mutateAsync(task.id)
                     .then((t) => navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }))
                     .catch((e: Error) => toast.error(t("task.retryError"), { description: e.message }))
                   : undefined}
-                followUp={!archived} />
+              />
             </>
           )}
         // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
@@ -491,21 +482,15 @@ function HeldDelivery({ task }: { task: Task }) {
 }
 
 /** Ações menos usadas de uma tarefa encerrada, num menu só; os diálogos ficam fora dele. */
-function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
+function MoreActions({ task, subtasks, onRetry }: {
   task: Task;
-  compareWith: Task[];
   subtasks: number;
   /** Reenviar como nova (tarefa encerrada e não arquivada). */
   onRetry?: () => void;
-  /** Continuar em tarefa nova. */
-  followUp: boolean;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const plugins = usePluginActions("task", true, task.id);
-  const continueTask = useFollowUp(task);
   const exportTask = useTaskExport(task);
-  const openInEditor = useOpenInEditor({ task: task.id });
   const [comment] = useState(() => createDialogController());
   const [remove, setRemove] = useState(false);
   return (
@@ -522,34 +507,10 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}
             </MenuItem>
           )}
-          {followUp && (
-            <MenuItem disabled={continueTask.busy} onSelect={continueTask.open}>
-              <ForwardIcon aria-hidden className="size-3.5" /> {t("followUp.button")}
-            </MenuItem>
-          )}
           <MenuItem onSelect={() => runCommand("delegate", task)}>
             <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
           </MenuItem>
-          {compareWith.length > 0 && (
-            <MenuItem
-              onSelect={() =>
-                void navigate({
-                  to: "/compare",
-                  search: { ids: [task.id, ...compareWith.map((c) => c.id)].slice(0, MAX_COMPARE).join(",") },
-                })
-              }
-            >
-              <ColumnsIcon aria-hidden className="size-3.5" /> {t("compare.open")}
-            </MenuItem>
-          )}
-          {task.source && (
-            <MenuItem onSelect={() => comment.open()}>
-              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {sourceCommentLabel(t, task.source.provider)}
-            </MenuItem>
-          )}
-          <MenuItem onSelect={() => void openInEditor()}>
-            <CodeIcon aria-hidden className="size-3.5" /> {t("editor.open")}
-          </MenuItem>
+          <TaskMoreItems task={task} comment={comment} />
           <MenuSub>
             <MenuSubTrigger>
               <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}

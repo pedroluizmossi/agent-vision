@@ -18,6 +18,7 @@ import { PlannedWorkChildren, type WorkChildDraft } from "./PlannedWorkChildren"
 import { WorkItemInsights } from "./WorkItemInsights";
 
 interface EditorProps {
+  parentItem?: PlannedWorkItem;
   projectId: string;
   items: PlannedWorkItem[];
   item?: PlannedWorkItem;
@@ -147,12 +148,12 @@ function childPayload(items: WorkChildDraft[]): { children: PlannedWorkChildInpu
   return { children, count, complete };
 }
 
-function EditorForm({ projectId, item, items, open, onSaved, question }: EditorProps & { open: boolean }) {
+function EditorForm({ projectId, item, parentItem, items, open, onSaved, question }: EditorProps & { open: boolean }) {
   const { t } = useTranslation();
-  const [kind, setKind] = useState<PlannedWorkKind>(item?.kind ?? "task");
+  const [kind, setKind] = useState<PlannedWorkKind>(item?.kind ?? (parentItem?.kind === "epic" ? "feature" : "task"));
   const [title, setTitle] = useState(item?.title ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
-  const [parent, setParent] = useState(item?.parent_id ?? "none");
+  const [parent, setParent] = useState(item?.parent_id ?? parentItem?.id ?? "none");
   const [criteria, setCriteria] = useState(item?.criteria.join("\n") ?? "");
   const [dependencies, setDependencies] = useState(item?.dependencies ?? []);
   const [review, setReview] = useState(item?.review_required ?? false);

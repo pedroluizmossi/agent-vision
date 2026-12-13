@@ -1,3 +1,4 @@
+import { MenuItem } from "@ui-sdk/react/menu";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
@@ -55,7 +56,7 @@ export function WaitReason({ task, className }: { task: WaitingTask; className?:
 }
 
 /** Fura a espera de uma tarefa na fila: o daemon abre a CLI já, fora da fila do projeto. */
-export function StartNowButton({ task }: { task: Task }) {
+export function StartNowButton({ menu, task }: { menu?: boolean; task: Task }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   // Só a fila pode ser furada; o segundo plano é trabalho da CLI.
@@ -71,6 +72,7 @@ export function StartNowButton({ task }: { task: Task }) {
       setBusy(false);
     }
   };
+  if (menu) return <MenuItem disabled={busy} onSelect={() => void start()}>{t("wait.startNow")}</MenuItem>;
   return (
     <Button className="h-7 px-2 text-xs" disabled={busy} onClick={() => void start()} title={t("wait.startNowHint")}>
       <PlayIcon aria-hidden /> {t("wait.startNow")}

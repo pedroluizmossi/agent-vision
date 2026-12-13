@@ -359,7 +359,11 @@ test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra 
     expect(openTerminal).toHaveBeenCalledWith({ agent: null, cwd: project.path, session_id: null, cols: 120, rows: 24 }),
   );
   expect(await within(region).findByRole("tab", { name: "Terminal · meu app" })).toBeTruthy();
-  expect(await within(region).findByRole("img", { name: "Terminal" })).toBeTruthy();
+  fireEvent.contextMenu(await within(region).findByRole("img", { name: "Terminal" }));
+  const selection = await screen.findByRole("menuitem", { name: "Copiar seleção" });
+  expect(screen.queryByRole("menuitem", { name: "Reabrir terminal" })).toBeNull();
+  fireEvent.keyDown(selection, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Copiar seleção" })).toBeNull());
 
   fireEvent.click(within(region).getByRole("button", { name: "Fechar aba" }));
   await waitFor(() => expect(close).toHaveBeenCalledWith("t1"));

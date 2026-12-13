@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
@@ -31,6 +33,8 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
   const { t } = useTranslation();
   const now = useNow(isRunning(job) ? 1000 : 60_000);
   const cancel = useCancelJob();
+  const [details, setDetails] = useState(false);
+  const stop = () => cancel.mutate(job.id, { onError: (e) => toast.error(t("activity.cancelError"), { description: e.message }) });
   const label = jobLabel(job);
   const subject = jobLink(job) ?? job.subject;
   const progress = job.progress;
@@ -38,7 +42,11 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
     ? elapsed(now - Date.parse(job.started_at))
     : relative(job.finished_at ?? job.started_at, now);
   return (
-    <li className={cx("flex min-w-0 flex-col gap-1 px-3 py-2", className)} aria-label={label}>
+    <RowMenu items={<>
+      <MenuItem onSelect={() => setDetails(!details)}>{t("contextMenu.details")}</MenuItem>
+      {isRunning(job) && job.cancellable && <MenuItem className="text-failed" disabled={job.cancel_requested || cancel.isPending}
+        onSelect={stop}>{t("activity.cancel")}</MenuItem>}
+    </>}><li className={cx("flex min-w-0 flex-col gap-1 px-3 py-2", className)} aria-label={label}>
       <span className="flex min-w-0 items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
         {isRunning(job) && job.cancellable && (
@@ -46,13 +54,14 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
             aria-label={t("activity.cancelJob", { job: label })}
             title={t("activity.cancel")}
             disabled={job.cancel_requested || cancel.isPending}
-            onClick={() => cancel.mutate(job.id, { onError: (e) => toast.error(t("activity.cancelError"), { description: e.message }) })}
+            onClick={stop}
             className={ghost}
           >
             <SquareIcon aria-hidden className="size-3.5" />
           </Button>
         )}
       </span>
+      {details && <p className="text-muted-fg break-all text-xs">{job.target} · {job.id}</p>}
       {subject && <span className="text-muted-fg truncate text-xs">{subject}</span>}
       {isRunning(job) && (
         <Progress
@@ -74,6 +83,6 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
         <span>{time}</span>
       </span>
       {job.error && <span role="note" className="text-failed text-xs [overflow-wrap:anywhere]">{job.error}</span>}
-    </li>
+    </li></RowMenu>
   );
 }

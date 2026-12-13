@@ -1,3 +1,5 @@
+import { MenuItem } from "@ui-sdk/react/menu";
+import { RowMenu } from "@/components/menus/ActionMenu";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, RotateCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
@@ -121,7 +123,16 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
   const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
 
   return (
-    <li
+    <RowMenu disabled={!manifest} items={<>
+      {plugin.status === "enabled" ? <>
+        <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>
+        <MenuItem disabled={restart.isPending} onSelect={() => restart.mutate(plugin.id)}>{t("plugins.restart")}</MenuItem>
+      </> : <MenuItem onSelect={onApprove}>{t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}</MenuItem>}
+      {plugin.has_settings && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
+      <MenuItem onSelect={() => toggle("logs")}>{t("plugins.logs")}</MenuItem>
+      {(plugin.status === "enabled" || plugin.status === "needs_approval") &&
+        <MenuItem disabled={disable.isPending} onSelect={() => disable.mutate(plugin.id)}>{t("plugins.disable")}</MenuItem>}
+    </>}><li
       data-plugin={plugin.id}
       aria-label={name}
       className="border-line flex flex-col gap-2 rounded-lg border p-3"
@@ -210,7 +221,7 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
       {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
-    </li>
+    </li></RowMenu>
   );
 }
 

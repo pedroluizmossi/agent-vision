@@ -15,9 +15,9 @@ import { api } from "@/api";
 import { useCommand } from "@/lib/commands";
 
 /** Para todas as tarefas ativas (de um projeto ou de todos), depois de confirmar. */
-export function StopAllButton({ project, active }: { project?: { id: string; name: string }; active: number }) {
+export function StopAllButton({ project, active, dismiss }: { dismiss?: () => void; project?: { id: string; name: string }; active: number }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!dismiss);
   // Na paleta, "Parar todas as tarefas" abre a confirmação global.
   useCommand("stop-all", () => !project && setOpen(true));
   const stop = async () => {
@@ -29,8 +29,8 @@ export function StopAllButton({ project, active }: { project?: { id: string; nam
     }
   };
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      {project && (
+    <AlertDialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) dismiss?.(); }}>
+      {project && !dismiss && (
         <AlertDialogTrigger disabled={active === 0} className="text-failed">
           <OctagonXIcon aria-hidden /> {t("stopAll.button")}
         </AlertDialogTrigger>
