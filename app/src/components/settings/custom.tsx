@@ -20,11 +20,6 @@ import {
   ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, FIGURE_FONTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
   fontName, isOneOf, type UserSettings,
 } from "@/lib/user-settings";
-import { defineControl } from "@/lib/control-actions";
-
-const notifyTestAction = defineControl("custom.notifyTest", "settings.notifyTest");
-const notifyPermissionAskAction = defineControl("custom.notifyPermissionAsk", "settings.notifyPermissionAsk");
-
 
 export type CustomProps = {
   settings: UserSettings;
@@ -455,7 +450,7 @@ function NotifyTest({ settings, label, description }: CustomProps) {
   const { t } = useTranslation();
   return (
     <InlineField label={label} description={description}>
-      <Button {...notifyTestAction.button(() => notifyTest(settings))} className="shrink-0">
+      <Button onClick={() => notifyTest(settings)} className="shrink-0">
         <BellIcon aria-hidden="true" />
         {t("settings.notifyTest")}
       </Button>
@@ -479,7 +474,7 @@ function NotifyPermission({ settings, disabled, label, description }: CustomProp
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span role="status" className={cx("text-xs", tone)}>{t(`settings.notifyPermission.${permission}`)}</span>
           {permission === "default" && (
-            <Button {...notifyPermissionAskAction.button(() => void requestSystemPermission().then(setPermission), { disabled: disabled })}>
+            <Button onClick={() => void requestSystemPermission().then(setPermission)} disabled={disabled}>
               <BellIcon aria-hidden="true" />
               {t("settings.notifyPermissionAsk")}
             </Button>

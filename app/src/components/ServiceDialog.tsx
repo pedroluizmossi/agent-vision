@@ -35,15 +35,6 @@ import { looksLikeEnvList, parseEnvList } from "@/lib/env-paste";
 import { useDaemonShell } from "@/lib/daemon";
 import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateService } from "@/lib/services";
 import { ServiceAssistant } from "./ServiceAssistant";
-import { defineControl } from "@/lib/control-actions";
-
-const suggestionUseAction = defineControl("serviceDialog.suggestionUse", "services.suggestionUse");
-const envRemoveAction = defineControl("serviceDialog.envRemove", "services.form.envRemove");
-const cancelAction = defineControl("serviceDialog.cancel", "services.cancel");
-const envPasteApplyAction = defineControl("serviceDialog.envPasteApply", "services.form.envPasteApply");
-const envAddAction = defineControl("serviceDialog.envAdd", "services.form.envAdd");
-const envPasteAction = defineControl("serviceDialog.envPaste", "services.form.envPaste");
-
 
 interface EnvRow {
   key: number;
@@ -217,7 +208,7 @@ export function ServiceSuggestions({
                         <Button
                           aria-label={t("services.suggestionUse", { name: entry.name, command: entry.command })}
                           aria-pressed={selected === undefined ? undefined : active}
-                          {...suggestionUseAction.button(() => onPick(entry))}
+                          onClick={() => onPick(entry)}
                           className={cx(
                             "hover:bg-muted h-auto w-full justify-start gap-2 rounded-none border-0 bg-transparent px-3 py-2 text-start shadow-none",
                             active && "bg-muted",
@@ -542,7 +533,7 @@ export function ServiceDialog({
                   <Button
                     aria-label={t("services.form.envRemove", { index: i + 1 })}
                     title={t("services.form.envRemove", { index: i + 1 })}
-                    {...envRemoveAction.button(() => edit("env", (d) => ({ env: d.env.filter((other) => other.key !== r.key) })))}
+                    onClick={() => edit("env", (d) => ({ env: d.env.filter((other) => other.key !== r.key) }))}
                     className="text-muted-fg shrink-0 border-transparent bg-transparent px-1.5 shadow-none"
                   >
                     <TrashIcon aria-hidden className="size-4" />
@@ -574,12 +565,12 @@ export function ServiceDialog({
                     )}
                   </p>
                   <div className="flex justify-end gap-2">
-                    <Button {...cancelAction.button(() => setPasting(null))} className="h-7 px-2 text-xs">{t("services.cancel")}</Button>
+                    <Button onClick={() => setPasting(null)} className="h-7 px-2 text-xs">{t("services.cancel")}</Button>
                     <Button
-                      {...envPasteApplyAction.button(() => {
+                      onClick={() => {
                         mergeVars(parsedPaste.vars, parsedPaste.invalid);
                         setPasting(null);
-                      }, { disabled: parsedPaste.vars.length === 0 })}
+                      }} disabled={parsedPaste.vars.length === 0}
                       className="bg-primary text-primary-fg border-primary h-7 px-2 text-xs"
                     >
                       {t("services.form.envPasteApply")}
@@ -588,10 +579,10 @@ export function ServiceDialog({
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  <Button {...envAddAction.button(() => edit("env", (d) => ({ env: [...d.env, row()] })))} className="h-7 gap-1 px-2 text-xs">
+                  <Button onClick={() => edit("env", (d) => ({ env: [...d.env, row()] }))} className="h-7 gap-1 px-2 text-xs">
                     <PlusIcon aria-hidden className="size-3.5" /> <span>{t("services.form.envAdd")}</span>
                   </Button>
-                  <Button {...envPasteAction.button(() => setPasting(""))} className="h-7 gap-1 px-2 text-xs">
+                  <Button onClick={() => setPasting("")} className="h-7 gap-1 px-2 text-xs">
                     <ClipboardPasteIcon aria-hidden className="size-3.5" /> <span>{t("services.form.envPaste")}</span>
                   </Button>
                 </div>

@@ -4,10 +4,6 @@ import { Button } from "@ui-sdk/react/button";
 import type { Project } from "@/api";
 import { ConnectionChoices, SkillChoices } from "@/components/ToolChoices";
 import { useUpdateProject } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-
-const saveAction = defineControl("projectTools.save", "projectTools.save");
-
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -47,7 +43,7 @@ export function ProjectTools({ project }: { project: Project }) {
         <SkillChoices selected={skills} onChange={setSkills} hint={t("projectTools.skillsHint")} />
       </div>
       <div className="flex items-center gap-3">
-        <Button {...saveAction.button(() => void save(), { disabled: update.isPending || !dirty })} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void save()} disabled={update.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("projectTools.save")}
         </Button>
         {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}

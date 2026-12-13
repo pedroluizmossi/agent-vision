@@ -13,10 +13,7 @@ import { cx } from "@/lib/cx";
 import { elapsed, money, relative } from "@/lib/format";
 import { isRunning, jobLabel, useCancelJob } from "@/lib/jobs";
 import { defineControl } from "@/lib/control-actions";
-
-const detailsAction = defineControl("jobItem.details", "contextMenu.details");
 const cancelAction = defineControl("jobItem.cancel", "activity.cancel");
-
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -49,7 +46,7 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
   const cancelActionProps = cancelAction.bind(stop, { disabled: job.cancel_requested || cancel.isPending });
   return (
     <RowMenu items={<>
-      <MenuItem {...detailsAction.item(() => setDetails(!details))}>{t("contextMenu.details")}</MenuItem>
+      <MenuItem onSelect={() => setDetails(!details)}>{t("contextMenu.details")}</MenuItem>
       {isRunning(job) && job.cancellable && <MenuItem className="text-failed"
         {...cancelActionProps.item}>{t("activity.cancel")}</MenuItem>}
     </>}><li className={cx("flex min-w-0 flex-col gap-1 px-3 py-2", className)} aria-label={label}>

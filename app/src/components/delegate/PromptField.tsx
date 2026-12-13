@@ -12,10 +12,6 @@ import { insertReference, typedMention } from "@/lib/file-match";
 import { AttachButton, AttachmentStrip, type AttachmentDraft } from "@/components/ComposerParts";
 import { ContextPicker } from "@/components/ContextPicker";
 import { PromptMenu } from "./PromptMenu";
-import { defineControl } from "@/lib/control-actions";
-
-const favoriteAction = defineControl("promptField.favorite", "contextMenu.actions");
-
 
 const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
 
@@ -69,9 +65,9 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
               aria-pressed={favorite}
               aria-label={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
               title={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
-              {...favoriteAction.button(() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
+              onClick={() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
                 onError: (e) => toast.error(t("delegate.favoriteError"), { description: e.message }),
-              }), { disabled: setFavorites.isPending })}
+              })} disabled={setFavorites.isPending}
               className={ghostButton}
             >
               <StarIcon aria-hidden className={cx("size-3.5", favorite && "fill-current text-primary")} />

@@ -18,10 +18,6 @@ import type { Project } from "@/api";
 import { useAddProject } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 import { FolderBrowser } from "@/components/FolderBrowser";
-import { defineControl } from "@/lib/control-actions";
-
-const browseAction = defineControl("addProjectDialog.browse", "projects.browse");
-
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
@@ -134,7 +130,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
             className="min-w-0 flex-1 font-mono text-xs"
           />
           {canPickDirectory() ? (
-            <Button type="button" {...browseAction.button(() => void browse(), { disabled: addProject.isPending })}>
+            <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
           ) : (
@@ -142,7 +138,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
               ref={browseButton}
               type="button"
               aria-expanded={browsing !== null}
-              {...browseAction.button(() => browsing === null ? setBrowsing(path) : closeBrowser(), { disabled: addProject.isPending })}
+              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()} disabled={addProject.isPending}
             >
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>

@@ -64,18 +64,9 @@ import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 import { TaskCli, TaskMark } from "./TaskFace";
 import { LabelList } from "./TaskLabels";
 import { defineControl } from "@/lib/control-actions";
-
-const refreshSessionsAction = defineControl("projectSidebar.refreshSessions", "sidebar.refreshSessions");
-const loadTasksAction = defineControl("projectSidebar.loadTasks", "contextMenu.actions");
-const showMoreAction = defineControl("projectSidebar.showMore", "sidebar.showMore");
-const showLessAction = defineControl("projectSidebar.showLess", "sidebar.showLess");
 const openChatAction = defineControl("projectSidebar.openChat", "contextMenu.actions");
 const boardAction = defineControl("projectSidebar.board", "projectView.board");
-const titleAction = defineControl("projectSidebar.title", "plannedWork.title");
-const taskFilesTitleAction = defineControl("projectSidebar.taskFilesTitle", "taskFiles.title");
 const projectSettingsAction = defineControl("projectSidebar.projectSettings", "contextMenu.projectSettings");
-const buttonAction = defineControl("projectSidebar.button", "stopAll.button");
-
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
 export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
@@ -239,7 +230,7 @@ export function ProjectSidebar({
               <Button
                 aria-label={t("sidebar.refreshSessions")}
                 title={t("sidebar.refreshSessions")}
-                {...refreshSessionsAction.button(() => sessions.refetch(), { disabled: sessions.isFetching })}
+                onClick={() => sessions.refetch()} disabled={sessions.isFetching}
                 className="size-7 p-0"
               >
                 <RotateCwIcon aria-hidden className="size-3.5" />
@@ -363,7 +354,7 @@ export function ProjectSidebar({
         ))}
         {tasks.hasNextPage && (
           <Button
-            {...loadTasksAction.button(() => void tasks.fetchNextPage(), { disabled: tasks.isFetchingNextPage })}
+            onClick={() => void tasks.fetchNextPage()} disabled={tasks.isFetchingNextPage}
             className="w-full text-xs"
           >
             {t(tasks.isFetchingNextPage ? "sidebar.loadingOlderTasks" : "sidebar.loadOlderTasks")}
@@ -571,12 +562,12 @@ function ShowMore({ remaining, more, less }: { remaining: number; more: () => vo
   return (
     <div className="flex gap-2">
       {remaining > 0 && (
-        <Button {...showMoreAction.button(more)} className="flex-1 text-xs">
+        <Button onClick={more} className="flex-1 text-xs">
           {t("sidebar.showMore", { count: remaining })}
         </Button>
       )}
       {less && (
-        <Button {...showLessAction.button(less)} className="flex-1 text-xs">
+        <Button onClick={less} className="flex-1 text-xs">
           {t("sidebar.showLess")}
         </Button>
       )}
@@ -1136,14 +1127,14 @@ function ProjectActions({ project, stop }: { project: Project; stop: () => void 
   const active = useActiveRoots(project);
   return <>
     <MenuItem {...boardAction.item(() => void navigate({ to: "/board/$projectId", params }))}>{t("projectView.board")}</MenuItem>
-    <MenuItem {...titleAction.item(() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } }))}>{t("plannedWork.title")}</MenuItem>
-    <MenuItem {...taskFilesTitleAction.item(() => {
+    <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } })}>{t("plannedWork.title")}</MenuItem>
+    <MenuItem onSelect={() => {
       update((state) => ({ ...state, filesOpen: true }));
       void navigate({ to: "/projects/$projectId", params });
-    })}>{t("taskFiles.title")}</MenuItem>
+    }}>{t("taskFiles.title")}</MenuItem>
     <MenuItem {...projectSettingsAction.item(() => void navigate({ to: "/projects/$projectId", params, hash: "project-settings" }))}>{t("contextMenu.projectSettings")}</MenuItem>
     <ExportTasksButton menu filter={{ project: project.id }} name={project.name} />
     <PauseProjectButton menu project={project} />
-    <MenuItem {...buttonAction.item(stop, { disabled: !active })} className="text-failed">{t("stopAll.button")}</MenuItem>
+    <MenuItem onSelect={stop} disabled={!active} className="text-failed">{t("stopAll.button")}</MenuItem>
   </>;
 }

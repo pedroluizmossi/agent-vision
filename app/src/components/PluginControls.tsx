@@ -9,11 +9,6 @@ import { useProjects, useTask, useTasks } from "@/lib/daemon";
 import { runAction } from "@/lib/actions";
 import type { PluginBlock, PluginInput, PluginInteraction } from "@/api";
 import { StatusBadge } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const prepareAction = defineControl("pluginControls.prepare", "plugins.prepare");
-const moreTasksAction = defineControl("pluginControls.moreTasks", "plugins.moreTasks");
-
 
 type Control<T> = {
   block: Extract<PluginBlock, { type: T }>;
@@ -43,14 +38,14 @@ export function PluginDelegate({ block, busy, send, dismiss }: Control<"delegate
   const { data: projects } = useProjects();
   return <div className="grid justify-items-start gap-2">
     <p className="text-muted-fg">{t("plugins.shareTask")}</p>
-    <Button {...prepareAction.button(() => {
+    <Button onClick={() => {
       dismiss?.();
       runAction("tasks.delegate", {
         kind: "prefill", prompt: block.prompt, autonomy: "read_only",
         cwd: projects?.find((p) => p.id === block.project)?.path ?? "",
         onSubmitted: (task: string) => send({ id: block.id, values: { task } }),
       });
-    }, { disabled: busy || !projects?.length })}>{t("plugins.prepare")}</Button>
+    }} disabled={busy || !projects?.length}>{t("plugins.prepare")}</Button>
   </div>;
 }
 
@@ -82,7 +77,7 @@ function Reference({ field, busy }: { field: PluginInput; busy: boolean }) {
       <SelectContent>{choices.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
     {field.kind === "task" && tasks.hasNextPage && <Button type="button"
-      {...moreTasksAction.button(() => void tasks.fetchNextPage(), { disabled: tasks.isFetchingNextPage })}>{t("plugins.moreTasks")}</Button>}
+      onClick={() => void tasks.fetchNextPage()} disabled={tasks.isFetchingNextPage}>{t("plugins.moreTasks")}</Button>}
     <span className="text-xs text-muted-fg">{t("plugins.shareReference")}</span>
   </div>;
 }

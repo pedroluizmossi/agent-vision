@@ -11,13 +11,10 @@ import type { TimelineItem } from "@/lib/transcript-extras";
 import { EntityAvatar } from "./EntityAvatar";
 import { StatusDot } from "./StatusBadge";
 import { defineControl } from "@/lib/control-actions";
-
-const hideAction = defineControl("botRequestCards.hide", "bots.request.hide");
 const cancelAction = defineControl("botRequestCards.cancel", "bots.request.cancel");
 const replyAction = defineControl("botRequestCards.reply", "bots.request.reply");
 const mergeAction = defineControl("botRequestCards.merge", "bots.request.merge");
 const discardAction = defineControl("botRequestCards.discard", "bots.request.discard");
-
 
 /** Caracteres do resumo do resultado no cartão. */
 const SUMMARY = 220;
@@ -123,7 +120,7 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
             {t(settled ? "bots.request.done" : "bots.request.working", { status: t(`task.status.${request.status}`) })}
           </span>
         </span>
-        <Button className={`${ACTION} shrink-0`} aria-label={t("bots.request.hide")} title={t("bots.request.hide")} {...hideAction.button(onHide)}>
+        <Button className={`${ACTION} shrink-0`} aria-label={t("bots.request.hide")} title={t("bots.request.hide")} onClick={onHide}>
           <XIcon aria-hidden className="size-3.5" />
         </Button>
       </div>

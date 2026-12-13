@@ -14,11 +14,6 @@ import { INSTALL_COMMANDS, INSTALL_DOCS_URL, LOGIN_COMMANDS } from "@/lib/setup-
 import { openExternal } from "@/lib/links";
 import { cx } from "@/lib/cx";
 import { AgentFace } from "@/components/TaskFace";
-import { defineControl } from "@/lib/control-actions";
-
-const recheckAction = defineControl("agentsStep.recheck", "contextMenu.actions");
-const docsAction = defineControl("agentsStep.docs", "setup.agents.docs");
-
 
 /**
  * Passo 2: as CLIs que o daemon encontra, a versão, as contas do Claude Code e o login de cada uma. Com mais
@@ -51,7 +46,7 @@ export function AgentsStep() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-fg text-sm">{t("setup.agents.hint")}</p>
-        <Button {...recheckAction.button(() => void recheck(), { disabled: checking })}>
+        <Button onClick={() => void recheck()} disabled={checking}>
           <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
           <span>{t(checking ? "setup.agents.checking" : "setup.agents.recheck")}</span>
         </Button>
@@ -127,7 +122,7 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
             </div>
           )}
           <p className="text-muted-fg text-xs">{t("setup.agents.binHint", { variable: `AV_${agent.kind === "claude_code" ? "CLAUDE" : agent.kind.toUpperCase()}_BIN` })}</p>
-          <Button {...docsAction.button(() => void openExternal(INSTALL_DOCS_URL))} className="self-start text-xs">
+          <Button onClick={() => void openExternal(INSTALL_DOCS_URL)} className="self-start text-xs">
             <BookOpenIcon aria-hidden className="size-3.5" />
             <span>{t("setup.agents.docs")}</span>
           </Button>

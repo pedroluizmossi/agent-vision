@@ -6,11 +6,8 @@ import type { AgentKind, Task } from "@/api";
 import { runAction } from "@/lib/actions";
 import { useRetryTask } from "@/lib/daemon";
 import { defineControl } from "@/lib/control-actions";
-
-const copyLoginAction = defineControl("failureHint.copyLogin", "failure.copyLogin");
 const freshAction = defineControl("failureHint.fresh", "failure.fresh");
 const retryAction = defineControl("failureHint.retry", "failure.retry");
-
 
 const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
 
@@ -43,7 +40,7 @@ export function FailureHint({ task }: { task: Task }) {
           <Button
             aria-label={t("failure.copyLogin")}
             className="h-7 px-2"
-            {...copyLoginAction.button(() => void navigator.clipboard.writeText(LOGIN[task.agent]).then(() => toast.success(t("failure.copied"))))}
+            onClick={() => void navigator.clipboard.writeText(LOGIN[task.agent]).then(() => toast.success(t("failure.copied")))}
           >
             <CopyIcon aria-hidden className="size-3.5" />
           </Button>

@@ -24,11 +24,6 @@ import { ChatView } from "./ChatView";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { StatusDot } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const backAction = defineControl("projectConversation.back", "projectConversation.back");
-const newAction = defineControl("projectConversation.new", "projectConversation.new");
-
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none";
 
@@ -70,11 +65,11 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
           )}
           <div className="ms-auto flex items-center gap-1">
             {starting && open.length > 0 ? (
-              <Button className={ghost} {...backAction.button(() => setStarting(false))}>
+              <Button className={ghost} onClick={() => setStarting(false)}>
                 <ArrowLeftIcon aria-hidden className="size-3.5" /> {t("projectConversation.back")}
               </Button>
             ) : task && (
-              <Button className={ghost} {...newAction.button(() => setStarting(true))}>
+              <Button className={ghost} onClick={() => setStarting(true)}>
                 <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t("projectConversation.new")}
               </Button>
             )}

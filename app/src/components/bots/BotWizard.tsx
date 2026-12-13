@@ -50,24 +50,9 @@ import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/docb
 import { emptySchedule, scheduleProblems, targetsBot } from "@/lib/schedules";
 import { useQueryClient } from "@tanstack/react-query";
 import { defineControl } from "@/lib/control-actions";
-
-const stepAction = defineControl("botWizard.step", "contextMenu.actions");
-const backAction = defineControl("botWizard.back", "bots.wizard.back");
 const saveNowAction = defineControl("botWizard.saveNow", "bots.wizard.saveNow");
 const saveAction = defineControl("botWizard.save", "bots.wizard.save");
-const nextAction = defineControl("botWizard.next", "bots.wizard.next");
-const discardConfirmAction = defineControl("botWizard.discardConfirm", "bots.wizard.discardConfirm");
-const switchConfirmAction = defineControl("botWizard.switchConfirm", "bots.wizard.switchConfirm");
-const agentEditAction = defineControl("botWizard.agentEdit", "bots.field.agentEdit");
-const agentNewAction = defineControl("botWizard.agentNew", "bots.field.agentNew");
-const newAction = defineControl("botWizard.new", "links.action.new");
-const tooManyTriggersAction = defineControl("botWizard.tooManyTriggers", "bots.problem.tooManyTriggers");
-const schedulesActionNewAction = defineControl("botWizard.schedulesActionNew", "schedules.action.new");
-const editAction = defineControl("botWizard.edit", "schedules.row.edit");
 const deleteAction = defineControl("botWizard.delete", "schedules.row.delete");
-const removeAction = defineControl("botWizard.remove", "bots.trigger.remove");
-const goAgentAction = defineControl("botWizard.goAgent", "bots.wizard.goAgent");
-
 
 const NONE = "none";
 
@@ -263,7 +248,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
               <li key={s}>
                 <Button
                   aria-current={s === step ? "step" : undefined}
-                  {...stepAction.button(() => go(s), { disabled: !visited.has(s) || (s !== "template" && s !== "identity" && identityProblem && s !== step) })}
+                  onClick={() => go(s)} disabled={!visited.has(s) || (s !== "template" && s !== "identity" && identityProblem && s !== step)}
                   className={cx(
                     "border-transparent bg-transparent text-xs shadow-none",
                     s === step ? "bg-muted text-fg font-semibold" : "text-muted-fg",
@@ -320,7 +305,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
 
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex flex-wrap justify-between gap-2">
-          <Button {...backAction.button(() => go(steps[index - 1]!), { disabled: index <= 0 })}>
+          <Button onClick={() => go(steps[index - 1]!)} disabled={index <= 0}>
             <ArrowLeftIcon aria-hidden className="size-4" /> <span>{t("bots.wizard.back")}</span>
           </Button>
           <span className="flex gap-2">
@@ -333,7 +318,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
                 <CheckIcon aria-hidden className="size-4" /> <span>{bot ? t("bots.wizard.save") : t("bots.wizard.create")}</span>
               </Button>
             ) : step !== "template" && (
-              <Button {...nextAction.button(next)} className={PRIMARY}>
+              <Button onClick={next} className={PRIMARY}>
                 <span>{t("bots.wizard.next")}</span> <ArrowRightIcon aria-hidden className="size-4" />
               </Button>
             )}
@@ -348,10 +333,10 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
           <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.wizard.discardHint")}</AlertDialogDescription>
           <div className="flex justify-end gap-2">
             <AlertDialogClose>{t("bots.wizard.keepEditing")}</AlertDialogClose>
-            <Button className="text-failed" {...discardConfirmAction.button(() => {
+            <Button className="text-failed" onClick={() => {
               setDiscarding(false);
               onClose();
-            })}>
+            }}>
               {t("bots.wizard.discardConfirm")}
             </Button>
           </div>
@@ -365,10 +350,10 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
           <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.wizard.switchHint")}</AlertDialogDescription>
           <div className="flex justify-end gap-2">
             <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-            <Button className={PRIMARY} {...switchConfirmAction.button(() => {
+            <Button className={PRIMARY} onClick={() => {
               if (switching) applyTemplate(switching);
               setSwitching(null);
-            })}>
+            }}>
               {t("bots.wizard.switchConfirm")}
             </Button>
           </div>
@@ -476,8 +461,8 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
         preset={chosen}
         actions={(
           <>
-            {chosen && <Button className="h-7 px-2 text-xs" {...agentEditAction.button(() => setEditing(chosen.id))}>{t("bots.field.agentEdit")}</Button>}
-            <Button className="h-7 px-2 text-xs" {...agentNewAction.button(() => setEditing(null))}>{t("bots.field.agentNew")}</Button>
+            {chosen && <Button className="h-7 px-2 text-xs" onClick={() => setEditing(chosen.id)}>{t("bots.field.agentEdit")}</Button>}
+            <Button className="h-7 px-2 text-xs" onClick={() => setEditing(null)}>{t("bots.field.agentNew")}</Button>
           </>
         )}
       />
@@ -541,7 +526,7 @@ function LinksStep({ selected, onChange, loading, summaries, editingBot }: {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="text-muted-fg max-w-2xl text-sm">{t("bots.wizard.linksIntro")}</p>
-        <Button {...newAction.button(() => setCreating(true))}>
+        <Button onClick={() => setCreating(true)}>
           <PlusIcon aria-hidden className="size-4" /> <span>{t("links.action.new")}</span>
         </Button>
       </div>
@@ -611,7 +596,7 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
             <p className="text-muted-fg text-sm">{t("bots.trigger.pr.text")}</p>
           </div>
           <Button title={triggers.length >= MAX_TRIGGERS ? t("bots.problem.tooManyTriggers", { max: MAX_TRIGGERS }) : undefined}
-            {...tooManyTriggersAction.button(() => onChange({ triggers: [...triggers, newTrigger()] }), { disabled: triggers.length >= MAX_TRIGGERS })}>
+            onClick={() => onChange({ triggers: [...triggers, newTrigger()] })} disabled={triggers.length >= MAX_TRIGGERS}>
             <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.trigger.add")}</span>
           </Button>
         </div>
@@ -639,11 +624,11 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
             <h3 id="trigger-schedules" className="text-sm font-semibold">{t("bots.trigger.schedules.title")}</h3>
             <p className="text-muted-fg text-sm">{t("bots.trigger.schedules.text")}</p>
           </div>
-          <Button {...schedulesActionNewAction.button(() => setSchedule({
+          <Button onClick={() => setSchedule({
             editing: null,
             draftKey: null,
             initial: { ...emptySchedule(draftTarget), name: t("bots.trigger.schedules.defaultName", { name: draft.name.trim() || t("bots.summary.unnamed") }) },
-          }))}>
+          })}>
             <CalendarClockIcon aria-hidden className="size-4" /> <span>{t("schedules.action.new")}</span>
           </Button>
         </div>
@@ -657,7 +642,7 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
                 {!s.enabled && ` · ${t("schedules.row.off")}`}
               </span>
               <Button aria-label={t("schedules.row.edit", { name: s.name })} title={t("schedules.row.edit", { name: s.name })}
-                {...editAction.button(() => setSchedule({ editing: s, draftKey: null }))}>
+                onClick={() => setSchedule({ editing: s, draftKey: null })}>
                 <PencilIcon aria-hidden className="size-4" />
               </Button>
             </li>
@@ -666,7 +651,7 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
             <li key={d.key} className="border-line flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
               <span className="min-w-0 flex-1"><span className="font-medium">{d.name}</span> · {scheduleLine(t, d)}</span>
               <Button aria-label={t("schedules.row.edit", { name: d.name })} title={t("schedules.row.edit", { name: d.name })}
-                {...editAction.button(() => setSchedule({ editing: null, draftKey: d.key, initial: d }))}>
+                onClick={() => setSchedule({ editing: null, draftKey: d.key, initial: d })}>
                 <PencilIcon aria-hidden className="size-4" />
               </Button>
               <Button aria-label={t("schedules.row.delete", { name: d.name })} title={t("schedules.row.delete", { name: d.name })}
@@ -716,7 +701,7 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
           {t(trigger.enabled ? "bots.trigger.state.on" : "bots.trigger.state.off")}
         </span>
         <span className="flex-1 text-sm font-medium">{label}</span>
-        <Button aria-label={t("bots.trigger.remove", { n })} title={t("bots.trigger.remove", { n })} {...removeAction.button(onRemove)}>
+        <Button aria-label={t("bots.trigger.remove", { n })} title={t("bots.trigger.remove", { n })} onClick={onRemove}>
           <Trash2Icon aria-hidden className="size-4" />
         </Button>
       </div>
@@ -776,7 +761,7 @@ function ReviewStep({ draft, sentences, noProject, onAgent, onChange }: {
       {noProject && (
         <div role="alert" className="border-cancelled/40 bg-cancelled/5 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
           <p className="text-cancelled text-sm">{t("bots.wizard.noProject")}</p>
-          <Button {...goAgentAction.button(onAgent)}>{t("bots.wizard.goAgent")}</Button>
+          <Button onClick={onAgent}>{t("bots.wizard.goAgent")}</Button>
         </div>
       )}
       <section aria-labelledby="bot-review" className="flex flex-col gap-2">

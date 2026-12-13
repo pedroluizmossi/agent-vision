@@ -30,15 +30,10 @@ import { INBOX, adoptable, bringScope, type InboxEntry, type InboxGroup } from "
 import type { Inbox as InboxData, InboxNotice } from "./use-inbox";
 import { CARD, ExternalNumber } from "./WorkCard";
 import { defineControl } from "@/lib/control-actions";
-
-const groupAction = defineControl("inbox.group", "contextMenu.actions");
-const refreshAction = defineControl("inbox.refresh", "boardWork.refresh");
 const openAction = defineControl("inbox.open", "contextMenu.actions");
-const clearFiltersAction = defineControl("inbox.clearFilters", "workItems.clearFilters");
 const boardOpenAction = defineControl("inbox.boardOpen", "board.open");
 const copyIdAction = defineControl("inbox.copyId", "contextMenu.copyId");
 const copyUrlAction = defineControl("inbox.copyUrl", "contextMenu.copyUrl");
-
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none";
 
@@ -109,7 +104,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
           <Button
             key={group.id}
             aria-expanded={open}
-            {...groupAction.button(() => onGroup(group.id), { disabled: !!inbox.term })}
+            onClick={() => onGroup(group.id)} disabled={!!inbox.term}
             className="text-muted-fg hover:text-fg h-7 w-full shrink-0 justify-start gap-1.5 border-transparent bg-transparent px-1 text-xs font-medium shadow-none"
           >
             <ChevronDownIcon aria-hidden className={cx("size-3.5 shrink-0 transition-transform motion-reduce:transition-none", !open && "-rotate-90")} />
@@ -149,7 +144,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
               </PopoverContent>
             </Popover>
           )}
-          <Button aria-label={t("boardWork.refresh")} title={t("boardWork.refresh")} {...refreshAction.button(() => void inbox.refresh(), { disabled: inbox.refreshing })} className={ghost}>
+          <Button aria-label={t("boardWork.refresh")} title={t("boardWork.refresh")} onClick={() => void inbox.refresh()} disabled={inbox.refreshing} className={ghost}>
             <RefreshCwIcon aria-hidden className={cx("size-3.5", inbox.refreshing && "animate-spin motion-reduce:animate-none")} />
           </Button>
         </span>
@@ -208,10 +203,10 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
               {t("boardWork.hidden", { count: hidden })}
               <Button
                 className="text-fg h-auto border-transparent bg-transparent p-0 text-xs underline-offset-2 shadow-none hover:underline"
-                {...clearFiltersAction.button(() => {
+                onClick={() => {
                   onKinds([]);
                   onOnlyNew(false);
-                })}
+                }}
               >
                 {t("workItems.clearFilters")}
               </Button>

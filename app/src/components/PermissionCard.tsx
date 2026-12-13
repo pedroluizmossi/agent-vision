@@ -18,8 +18,6 @@ import { defineControl } from "@/lib/control-actions";
 
 const allowAction = defineControl("permissionCard.allow", "permission.allow");
 const denyEscAction = defineControl("permissionCard.denyEsc", "permission.denyEsc");
-const writeMessageAction = defineControl("permissionCard.writeMessage", "permission.writeMessage");
-
 
 /** Até onde o motivo de uma negação vai ao agent; o daemon recusa mais que isso. */
 const MESSAGE_MAX = 2000;
@@ -210,7 +208,7 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
           {t(reason ? "permission.denyWithMessage" : "permission.deny")}
         </Button>
         {!writing && (
-          <Button data-variant="ghost" className="text-muted-fg" {...writeMessageAction.button(() => setWriting(true), { disabled: closed })}>
+          <Button data-variant="ghost" className="text-muted-fg" onClick={() => setWriting(true)} disabled={closed}>
             {t("permission.writeMessage")}
           </Button>
         )}

@@ -7,10 +7,6 @@ import { BOARD_PAGE } from "@/lib/daemon";
 import { ExecutionsList } from "./ExecutionsList";
 import { Lane } from "./Lane";
 import { useColumnQueries, type ListView } from "./list-view";
-import { defineControl } from "@/lib/control-actions";
-
-const moreAction = defineControl("labelLanes.more", "contextMenu.actions");
-
 
 /**
  * Faixas por etiqueta. O daemon não filtra "sem etiqueta", então a lista carrega os estados
@@ -54,7 +50,7 @@ export function LabelLanes({
       })}
       {pending.length > 0 && (
         <Button
-          {...moreAction.button(() => pending.forEach((c) => void queries[c].fetchNextPage()), { disabled: fetching })}
+          onClick={() => pending.forEach((c) => void queries[c].fetchNextPage())} disabled={fetching}
           className="self-center text-xs"
         >
           {t(fetching ? "board.loadingMore" : "board.loadMoreAll")}

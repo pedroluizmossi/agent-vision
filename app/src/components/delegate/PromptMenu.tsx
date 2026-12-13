@@ -1,9 +1,5 @@
 import { memo, type ReactNode } from "react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { defineControl } from "@/lib/control-actions";
-
-const selectAction = defineControl("promptMenu.select", "contextMenu.actions");
-
 
 export const PromptMenu = memo(function PromptMenu({ prompts, icon, label, className, onPick }: {
   prompts: string[];
@@ -14,11 +10,11 @@ export const PromptMenu = memo(function PromptMenu({ prompts, icon, label, class
 }) {
   if (prompts.length === 0) return null;
   return (
-    <Menu {...selectAction.menu((value) => {
+    <Menu onAction={(value) => {
       const index = Number(value);
       const chosen = prompts[index];
       if (chosen != null) onPick(chosen, index);
-    })}>
+    }}>
       <MenuTrigger className={className}>
         {icon} {label}
       </MenuTrigger>

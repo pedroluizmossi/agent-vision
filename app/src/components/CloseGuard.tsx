@@ -13,11 +13,6 @@ import { api, type TaskFile } from "@/api";
 import { hasProcess } from "@/lib/services";
 import { CLOSE_REQUESTED, tauri, type CloseRequest } from "@/lib/tauri";
 import { isDraftVolatile, useWorkspaceStore, type DraftRef, type WorkspaceStore } from "@/lib/task-workspace";
-import { defineControl } from "@/lib/control-actions";
-
-const closeAnywayAction = defineControl("closeGuard.closeAnyway", "closeGuard.closeAnyway");
-const saveAndCloseAction = defineControl("closeGuard.saveAndClose", "closeGuard.saveAndClose");
-
 
 interface Pending {
   running: number;
@@ -138,11 +133,11 @@ export function CloseGuard() {
         {error && <p role="alert" className="text-failed text-sm">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogClose>{t("closeGuard.cancel")}</AlertDialogClose>
-          <Button className="text-failed" {...closeAnywayAction.button(close)}>{t("closeGuard.closeAnyway")}</Button>
+          <Button className="text-failed" onClick={close}>{t("closeGuard.closeAnyway")}</Button>
           {!!pending?.drafts.length && (
             <Button
               className="bg-primary text-primary-fg border-primary"
-              {...saveAndCloseAction.button(() => void saveAndClose(pending.drafts), { disabled: saving })}
+              onClick={() => void saveAndClose(pending.drafts)} disabled={saving}
             >
               {t("closeGuard.saveAndClose")}
             </Button>

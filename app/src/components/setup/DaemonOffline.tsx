@@ -5,10 +5,6 @@ import { DAEMON_ADDR } from "@/api";
 import { DAEMON_DOCS_URL, daemonSetup, type DaemonSetup } from "@/lib/setup-wizard";
 import { openExternal } from "@/lib/links";
 import { tauri } from "@/lib/tauri";
-import { defineControl } from "@/lib/control-actions";
-
-const docsAction = defineControl("daemonOffline.docs", "setup.offline.docs");
-
 
 const STEPS: Record<DaemonSetup, number> = { desktop: 3, browser: 2 };
 const CODE = { code: <code className="bg-muted rounded-sm px-1 font-mono" /> };
@@ -44,7 +40,7 @@ export function DaemonOffline() {
           <RefreshCwIcon aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
           {t("setup.offline.retrying")}
         </p>
-        <Button {...docsAction.button(() => void openExternal(DAEMON_DOCS_URL[setup]))} className="text-xs">
+        <Button onClick={() => void openExternal(DAEMON_DOCS_URL[setup])} className="text-xs">
           <BookOpenIcon aria-hidden className="size-3.5" />
           <span>{t("setup.offline.docs")}</span>
         </Button>

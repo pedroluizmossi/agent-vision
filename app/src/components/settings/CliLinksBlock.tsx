@@ -12,8 +12,6 @@ const linkAction = defineControl("cliLinksBlock.link", "contextMenu.actions");
 const skillAction = defineControl("cliLinksBlock.skill", "contextMenu.actions");
 const hooksAction = defineControl("cliLinksBlock.hooks", "contextMenu.actions");
 const skillRemoveAction = defineControl("cliLinksBlock.skillRemove", "connections.skillRemove");
-const recheckAction = defineControl("cliLinksBlock.recheck", "contextMenu.actions");
-
 
 type Tone = "ok" | "warn" | "off";
 
@@ -140,7 +138,7 @@ function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => voi
         <li><Trans i18nKey="connections.noAvPath" components={CODE} /></li>
         <li><Trans i18nKey="connections.noAvRestart" components={CODE} /></li>
       </ol>
-      <Button {...recheckAction.button(onRecheck, { disabled: checking })} className="self-start text-xs">
+      <Button onClick={onRecheck} disabled={checking} className="self-start text-xs">
         <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
         <span>{t(checking ? "connections.noAvChecking" : "connections.noAvRecheck")}</span>
       </Button>

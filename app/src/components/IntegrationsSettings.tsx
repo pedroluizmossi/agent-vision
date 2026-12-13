@@ -16,10 +16,6 @@ import {
 import { INTEGRATION_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { parseBoardUrl } from "@/lib/integrations";
-import { defineControl } from "@/lib/control-actions";
-
-const testNamedAction = defineControl("integrationsSettings.testNamed", "integrations.testNamed");
-
 
 const BACKLOG_LEVELS: BacklogLevel[] = ["all", "requirements", "features", "epics"];
 
@@ -217,7 +213,7 @@ function Section({
           <span className="text-failed">{t("integrations.cliMissing", { binary: cli?.binary ?? "" })}</span>
         )}
         <Button
-          {...testNamedAction.button(onTest, { disabled: testDisabled || !cli?.path || test?.status === "testing" })}
+          onClick={onTest} disabled={testDisabled || !cli?.path || test?.status === "testing"}
           aria-label={t("integrations.testNamed", { name: title })}
           className="ms-auto text-xs"
         >

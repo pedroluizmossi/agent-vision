@@ -10,14 +10,6 @@ import { CLAUDE_EFFORTS, EffortSelect, OPENAI_EFFORTS } from "@/components/setti
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { joinCommand, splitCommand } from "@/lib/connections";
 import { useSaveSummarySettings, useSummaryKey, useSummarySettings } from "@/lib/journal";
-import { defineControl } from "@/lib/control-actions";
-
-const presetAction = defineControl("summarySettingsPanel.preset", "contextMenu.actions");
-const listModelsAction = defineControl("summarySettingsPanel.listModels", "listModels");
-const saveKeyAction = defineControl("summarySettingsPanel.saveKey", "saveKey");
-const deleteKeyAction = defineControl("summarySettingsPanel.deleteKey", "deleteKey");
-const defaultsAction = defineControl("summarySettingsPanel.defaults", "defaults");
-
 
 type Kind = SummarySettings["provider"]["kind"];
 type CredKind = "none" | "stored" | "env" | "command";
@@ -172,7 +164,7 @@ export function SummarySettingsPanel() {
           <>
             <div className="flex flex-wrap gap-2">
               {PRESETS.map((preset) => (
-                <Button key={preset.id} type="button" {...presetAction.button(() => change({ base_url: preset.base_url, cred: preset.credential ? "stored" : "none" }))}>
+                <Button key={preset.id} type="button" onClick={() => change({ base_url: preset.base_url, cred: preset.credential ? "stored" : "none" })}>
                   {t(`preset.${preset.id}`)}
                 </Button>
               ))}
@@ -191,11 +183,11 @@ export function SummarySettingsPanel() {
               placeholder={value.kind === "cli" ? t("modelDefault") : value.kind === "anthropic" ? "claude-haiku-5-5" : ""} className="min-w-0 flex-1" />
             {value.kind === "openai" && (
               <Button type="button"
-                {...listModelsAction.button(() => void report(async () => {
+                onClick={() => void report(async () => {
                   const result = await api.summaryModels(settingsOf({ ...value, model: value.model.trim() || "x" }));
                   setModels(result.models);
                   return t("modelsListed", { count: result.models.length });
-                }), { disabled: !value.base_url.trim() || !credentialFilled })}>
+                })} disabled={!value.base_url.trim() || !credentialFilled}>
                 {t("listModels")}
               </Button>
             )}
@@ -234,11 +226,11 @@ export function SummarySettingsPanel() {
                   <Input type="password" autoComplete="off" spellCheck={false} value={newKey} className="min-w-0 flex-1 font-mono"
                     onChange={(event) => setNewKey(event.currentTarget.value)} />
                   <Button type="button"
-                    {...saveKeyAction.button(() => void report(async () => {
+                    onClick={() => void report(async () => {
                       const info = await keys.save.mutateAsync({ key: newKey, baseUrl: value.kind === "openai" ? value.base_url : undefined });
                       setNewKey("");
                       return t("keySaved", { host: info.host });
-                    }), { disabled: !newKey.trim() || !keyHost || keys.save.isPending })}>
+                    })} disabled={!newKey.trim() || !keyHost || keys.save.isPending}>
                     {t("saveKey")}
                   </Button>
                 </div>
@@ -252,10 +244,10 @@ export function SummarySettingsPanel() {
                 )}
                 {storedKey && (
                   <div>
-                    <Button type="button" {...deleteKeyAction.button(() => void report(async () => {
+                    <Button type="button" onClick={() => void report(async () => {
                       await keys.remove.mutateAsync();
                       return t("keyDeleted");
-                    }))}>{t("deleteKey")}</Button>
+                    })}>{t("deleteKey")}</Button>
                   </div>
                 )}
               </Field>
@@ -285,7 +277,7 @@ export function SummarySettingsPanel() {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" {...defaultsAction.button(() => { setDraft(toDraft(configuration.defaults)); setFeedback(null); })}>{t("defaults")}</Button>
+          <Button type="button" onClick={() => { setDraft(toDraft(configuration.defaults)); setFeedback(null); }}>{t("defaults")}</Button>
           <Button type="submit" disabled={!valid || !dirty || save.isPending} className="bg-primary text-primary-fg border-primary">{t("save")}</Button>
         </div>
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-failed text-sm" : "text-muted-fg text-sm"}>{feedback.message}</p>}

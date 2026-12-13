@@ -8,14 +8,6 @@ import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, ZoomInIcon, ZoomOutIco
 import type { ToolImage } from "@/api";
 import { useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
-import { defineControl } from "@/lib/control-actions";
-
-const openAction = defineControl("toolImages.open", "contextMenu.actions");
-const titleAction = defineControl("toolImages.title", "transcript.toolImages.title");
-const previousAction = defineControl("toolImages.previous", "transcript.toolImages.previous");
-const nextAction = defineControl("toolImages.next", "transcript.toolImages.next");
-const zoomAction = defineControl("toolImages.zoom", "contextMenu.actions");
-
 
 /**
  * As imagens de uma chamada de ferramenta, em miniatura. Cada uma abre o visualizador, que passa pelas outras e
@@ -78,7 +70,7 @@ function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: To
     return <span role="status" aria-label={t("transcript.toolImages.loading")} className="av-shimmer bg-muted block h-20 w-32 rounded-md" />;
   }
   return (
-    <button type="button" aria-label={label} title={label} {...openAction.button(onOpen)}
+    <button type="button" aria-label={label} title={label} onClick={onOpen}
       className="border-line hover:border-fg/30 block cursor-zoom-in overflow-hidden rounded-md border transition-colors">
       <img src={url} alt="" decoding="async" onError={() => setBroken(true)} className="block h-auto max-h-72 w-auto max-w-full object-contain" />
     </button>
@@ -113,7 +105,7 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
             {t("transcript.toolImages.error")}
           </p>
         ) : url ? (
-          <button type="button" aria-label={zoom} title={zoom} {...titleAction.button(() => setActual(!actual))}
+          <button type="button" aria-label={zoom} title={zoom} onClick={() => setActual(!actual)}
             className={cx("block shrink-0", actual ? "cursor-zoom-out" : "m-auto cursor-zoom-in")}>
             <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })}
               className={cx("block", actual ? "max-w-none" : "max-h-[75vh] max-w-full object-contain")} />
@@ -126,15 +118,15 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
         <div className="flex gap-1">
           {many && (
             <>
-              <Button aria-label={t("transcript.toolImages.previous")} title={t("transcript.toolImages.previous")} {...previousAction.button(() => go(-1))}>
+              <Button aria-label={t("transcript.toolImages.previous")} title={t("transcript.toolImages.previous")} onClick={() => go(-1)}>
                 <ChevronLeftIcon aria-hidden className="size-4" />
               </Button>
-              <Button aria-label={t("transcript.toolImages.next")} title={t("transcript.toolImages.next")} {...nextAction.button(() => go(1))}>
+              <Button aria-label={t("transcript.toolImages.next")} title={t("transcript.toolImages.next")} onClick={() => go(1)}>
                 <ChevronRightIcon aria-hidden className="size-4" />
               </Button>
             </>
           )}
-          <Button aria-label={zoom} title={zoom} {...zoomAction.button(() => setActual(!actual), { disabled: !url })}>
+          <Button aria-label={zoom} title={zoom} onClick={() => setActual(!actual)} disabled={!url}>
             {actual ? <ZoomOutIcon aria-hidden className="size-4" /> : <ZoomInIcon aria-hidden className="size-4" />}
           </Button>
         </div>

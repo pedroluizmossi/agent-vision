@@ -29,9 +29,6 @@ import { useLocalSession, useSessionConversation } from "@/lib/sessions";
 import { defineControl } from "@/lib/control-actions";
 
 const retryAction = defineControl("sessionView.retry", "session.retry");
-const titleAction = defineControl("sessionView.title", "taskFiles.title");
-const detailsAction = defineControl("sessionView.details", "contextMenu.actions");
-
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
 export function projectOfDir(projects: Project[] | undefined, cwd: string | null) {
@@ -142,7 +139,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
               aria-controls="task-files"
               aria-label={t("taskFiles.title")}
               title={t("taskFiles.title")}
-              {...titleAction.button(() => update((state) => ({ ...state, filesOpen: !state.filesOpen })))}
+              onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
               className={iconButton}
             >
               <FolderOpenIcon aria-hidden />
@@ -153,7 +150,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             aria-expanded={detailsOpen}
             aria-label={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
             title={t(detailsOpen ? "session.hideDetails" : "session.showDetails")}
-            {...detailsAction.button(() => setDetailsOpen(!detailsOpen))}
+            onClick={() => setDetailsOpen(!detailsOpen)}
             className={iconButton}
           >
             <PanelRightIcon aria-hidden />

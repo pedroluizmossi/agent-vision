@@ -24,12 +24,8 @@ import { AGENT_LABEL, isSettled, type FileDiff, type Task, type TaskReview } fro
 import { Markdown } from "./Content";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { defineControl } from "@/lib/control-actions";
-
-const addAction = defineControl("compareView.add", "compare.add");
-const removeAction = defineControl("compareView.remove", "compare.remove");
 const mergeAction = defineControl("compareView.merge", "compare.merge");
 const discardOthersAction = defineControl("compareView.discardOthers", "compare.discardOthers");
-
 
 const LETTERS = "ABCD";
 const CRITERIA = [
@@ -102,7 +98,7 @@ export function CompareView({ ids }: { ids: string[] }) {
         <h1 className="flex items-center gap-2 text-xl font-semibold">
           <ColumnsIcon aria-hidden className="text-muted-fg size-5" /> {t("compare.title")}
         </h1>
-        <Button {...addAction.button(() => setBlanks((n) => n + 1), { disabled: columns.length >= MAX_COMPARE })}>
+        <Button onClick={() => setBlanks((n) => n + 1)} disabled={columns.length >= MAX_COMPARE}>
           <PlusIcon aria-hidden /> {t("compare.add")}
         </Button>
       </div>
@@ -150,7 +146,7 @@ export function CompareView({ ids }: { ids: string[] }) {
                   </SelectContent>
                 </Select>
                 {columns.length > 1 && (
-                  <Button aria-label={t("compare.remove", { name: names[i] })} {...removeAction.button(() => remove(i))}>
+                  <Button aria-label={t("compare.remove", { name: names[i] })} onClick={() => remove(i)}>
                     <XIcon aria-hidden />
                   </Button>
                 )}

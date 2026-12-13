@@ -8,8 +8,6 @@ import { canMarkReleased, citationLabel, projectName, pullLabel } from "@/lib/do
 import { defineControl } from "@/lib/control-actions";
 
 const markReleasedAction = defineControl("pendingList.markReleased", "docbot.markReleased");
-const openAction = defineControl("pendingList.open", "docbot.pending.open");
-
 
 /**
  * Pendências do bot, agrupadas por pedido na ordem do daemon (em produção sem docs, depois mesclado, depois
@@ -46,7 +44,7 @@ function PendingGroup({ group, onOpen }: { group: BotPending; onOpen: (requestId
               <RocketIcon aria-hidden className="size-4" /> <span>{t("docbot.markReleased")}</span>
             </Button>
           )}
-          <Button {...openAction.button(() => onOpen(request.id))}>
+          <Button onClick={() => onOpen(request.id)}>
             <FileTextIcon aria-hidden className="size-4" /> <span>{t("docbot.pending.open")}</span>
           </Button>
         </span>

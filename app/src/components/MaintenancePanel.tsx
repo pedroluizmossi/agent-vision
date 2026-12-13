@@ -10,10 +10,7 @@ import { api, type PruneReport } from "@/api";
 import { WorktreesPanel } from "./WorktreesPanel";
 import { ConfigBundlePanel } from "./ConfigBundlePanel";
 import { defineControl } from "@/lib/control-actions";
-
-const countAction = defineControl("maintenancePanel.count", "maintenance.count");
 const deleteAction = defineControl("maintenancePanel.delete", "maintenance.delete");
-
 
 const AGES = [7, 30, 90, 180] as const;
 
@@ -81,7 +78,7 @@ export function MaintenancePanel() {
         {t("maintenance.includeReview")}
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button {...countAction.button(() => void run(true), { disabled: busy })}>{t("maintenance.count")}</Button>
+        <Button onClick={() => void run(true)} disabled={busy}>{t("maintenance.count")}</Button>
         {preview && preview.tasks > 0 && (
           <Button
             className="text-failed"

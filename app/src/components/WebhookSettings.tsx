@@ -10,11 +10,6 @@ import { CheckIcon, SendIcon } from "lucide-react";
 import { api, type WebhookSettings as Settings } from "@/api";
 import { useProjects } from "@/lib/daemon";
 import { PanelBlock } from "@/components/settings/PanelBlock";
-import { defineControl } from "@/lib/control-actions";
-
-const testAction = defineControl("webhookSettings.test", "webhook.test");
-const saveAction = defineControl("webhookSettings.save", "webhook.save");
-
 
 const EVENTS = ["completed", "failed", "cancelled", "review"] as const;
 
@@ -106,10 +101,10 @@ export function WebhookSettings() {
         <FieldDescription>{t("webhook.labelsHint")}</FieldDescription>
       </Field>
       <div className="flex flex-wrap items-center gap-2">
-        <Button {...testAction.button(() => void run("test"), { disabled: busy || !draft.url.trim() })}>
+        <Button onClick={() => void run("test")} disabled={busy || !draft.url.trim()}>
           <SendIcon aria-hidden /> {t("webhook.test")}
         </Button>
-        <Button {...saveAction.button(() => void run("save"), { disabled: busy || !dirty })} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void run("save")} disabled={busy || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("webhook.save")}
         </Button>
         {status && (

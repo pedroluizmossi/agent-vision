@@ -14,11 +14,6 @@ import type { Connection, ConnectionInput, ConnectionTestResult, Credential } fr
 import { CONNECTION_CATALOG } from "@/lib/connection-catalog";
 import { formatEnv, joinCommand, parseEnv, splitCommand, useSaveConnection, useTestConnection } from "@/lib/connections";
 import { cx } from "@/lib/cx";
-import { defineControl } from "@/lib/control-actions";
-
-const testingAction = defineControl("connectionDialog.testing", "connections.testing");
-const saveAction = defineControl("connectionDialog.save", "connections.save");
-
 
 type Kind = "http" | "stdio";
 type CredKind = "none" | "env" | "command";
@@ -344,7 +339,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         <section aria-labelledby="connection-tools" className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h3 id="connection-tools" className="text-sm font-medium">{t("connections.tools")}</h3>
-            <Button {...testingAction.button(() => void runTest(), { disabled: test.isPending })}>
+            <Button onClick={() => void runTest()} disabled={test.isPending}>
               <PlayIcon aria-hidden className="size-4" /> {test.isPending ? t("connections.testing") : t("connections.test")}
             </Button>
           </div>
@@ -386,7 +381,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            {...saveAction.button(() => void submit(), { disabled: save.isPending || draft.name.trim() === "" })}
+            onClick={() => void submit()} disabled={save.isPending || draft.name.trim() === ""}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("connections.save")}

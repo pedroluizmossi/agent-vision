@@ -26,12 +26,10 @@ import { useNow } from "@/hooks/use-now";
 import { defineControl } from "@/lib/control-actions";
 
 const runNowAction = defineControl("schedulesScreen.runNow", "schedules.row.runNow");
-const titleAction = defineControl("schedulesScreen.title", "schedules.history.title");
 const editAction = defineControl("schedulesScreen.edit", "schedules.row.edit");
 const toggleAction = defineControl("schedulesScreen.toggle", "contextMenu.actions");
 const deleteAction = defineControl("schedulesScreen.delete", "schedules.row.delete");
 const confirmAction = defineControl("schedulesScreen.confirm", "schedules.delete.confirm");
-
 
 /** Quantas execuções o histórico de um agendamento mostra. */
 const HISTORY_LIMIT = 10;
@@ -170,7 +168,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
   return (
     <RowMenu items={<>
       <MenuItem {...runNowActionProps.item}>{t("schedules.row.runNow")}</MenuItem>
-      <MenuItem {...titleAction.item(() => setHistory(!history))}>{t("schedules.history.title")}</MenuItem>
+      <MenuItem onSelect={() => setHistory(!history)}>{t("schedules.history.title")}</MenuItem>
       <MenuItem {...editActionProps.item}>{t("schedules.row.edit", { name: schedule.name })}</MenuItem>
       <MenuItem {...toggleAction.item(() => toggle(!schedule.enabled), { disabled: save.isPending })}>{t(schedule.enabled ? "contextMenu.disable" : "contextMenu.enable")}</MenuItem>
       <MenuItem className="text-failed" {...deleteAction.item(() => setDeleting(true))}>{t("schedules.row.delete", { name: schedule.name })}</MenuItem>

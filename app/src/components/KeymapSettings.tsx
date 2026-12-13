@@ -6,13 +6,6 @@ import { Input } from "@ui-sdk/react/input";
 import { useActionCatalog, type ActionCategory, type ActionDef } from "@/lib/actions";
 import { bindingsFor, chordOf, findConflicts, isModified, keysOf, type Chord, type Keymap } from "@/lib/keymap";
 import { BindingList } from "./ActionKeys";
-import { defineControl } from "@/lib/control-actions";
-
-const resetAllAction = defineControl("keymapSettings.resetAll", "keymap.resetAll");
-const recordingLabelAction = defineControl("keymapSettings.recordingLabel", "keymap.recordingLabel");
-const removeAction = defineControl("keymapSettings.remove", "keymap.remove");
-const resetAction = defineControl("keymapSettings.reset", "keymap.reset");
-
 
 const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "services", "help", "board"];
 const SECOND_KEY_WAIT = 1000;
@@ -70,7 +63,7 @@ export function KeymapSettings({ value, onChange }: { value: Keymap; onChange: (
       })}
       {Object.keys(value).length > 0 && (
         <div>
-          <Button {...resetAllAction.button(() => onChange({}))}>{t("keymap.resetAll")}</Button>
+          <Button onClick={() => onChange({})}>{t("keymap.resetAll")}</Button>
         </div>
       )}
     </div>
@@ -138,10 +131,10 @@ function KeymapRow({ def, label, keymap, conflicts, onChange }: {
         data-keys-recorder=""
         aria-pressed={recording}
         aria-label={recording ? t("keymap.recordingLabel", { action: label }) : t("keymap.record", { action: label })}
-        {...recordingLabelAction.button(() => {
+        onClick={() => {
           chords.current = [];
           setRecording(!recording);
-        })}
+        }}
         onKeyDown={onKeyDown}
         onBlur={() => recording && commit()}
         className="h-auto px-2 py-1 text-xs"
@@ -149,12 +142,12 @@ function KeymapRow({ def, label, keymap, conflicts, onChange }: {
         {recording ? t("keymap.recording") : t("keymap.change")}
       </Button>
       {keys.length > 0 && (
-        <Button aria-label={t("keymap.remove", { action: label })} {...removeAction.button(() => set([]))} className="h-auto px-2 py-1 text-xs">
+        <Button aria-label={t("keymap.remove", { action: label })} onClick={() => set([])} className="h-auto px-2 py-1 text-xs">
           {t("keymap.removeShort")}
         </Button>
       )}
       {changed && (
-        <Button aria-label={t("keymap.reset", { action: label })} {...resetAction.button(() => set(null))} className="h-auto px-2 py-1 text-xs">
+        <Button aria-label={t("keymap.reset", { action: label })} onClick={() => set(null)} className="h-auto px-2 py-1 text-xs">
           {t("keymap.resetShort")}
         </Button>
       )}

@@ -3,14 +3,6 @@ import { useTranslation } from "react-i18next";
 import { ArrowUpIcon, FolderIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { useDirectoryListing } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-
-const parentAction = defineControl("folderBrowser.parent", "contextMenu.actions");
-const browseHomeAction = defineControl("folderBrowser.browseHome", "projects.browseHome");
-const folderAction = defineControl("folderBrowser.folder", "contextMenu.actions");
-const browseCloseAction = defineControl("folderBrowser.browseClose", "projects.browseClose");
-const useFolderAction = defineControl("folderBrowser.useFolder", "projects.useFolder");
-
 
 /**
  * Navegador de pastas do host, para o diálogo de adicionar projeto no navegador (sem o seletor nativo
@@ -42,14 +34,14 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
           type="button"
           aria-label={upLabel}
           title={upLabel}
-          {...parentAction.button(() => {
+          onClick={() => {
             if (up) navigate(up, failure ? null : data?.path);
-          }, { disabled: !up })}
+          }} disabled={!up}
           className="h-7 px-2"
         >
           <ArrowUpIcon aria-hidden className="size-3.5" />
         </Button>
-        <Button type="button" {...browseHomeAction.button(() => navigate(""))} className="h-7 px-2 text-xs">
+        <Button type="button" onClick={() => navigate("")} className="h-7 px-2 text-xs">
           {t("projects.browseHome")}
         </Button>
         <code ref={pathLabel} tabIndex={-1} className="min-w-0 flex-1 truncate font-mono text-xs" title={data?.path}>
@@ -73,7 +65,7 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
               <li key={dir.path}>
                 <Button
                   type="button"
-                  {...folderAction.button(() => navigate(dir.path))}
+                  onClick={() => navigate(dir.path)}
                   className="hover:bg-muted flex w-full justify-start gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm"
                 >
                   <FolderIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
@@ -86,12 +78,12 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
         )}
       </div>
       <div className="border-line flex justify-end gap-2 border-t p-2">
-        <Button type="button" {...browseCloseAction.button(onCancel)}>{t("projects.browseClose")}</Button>
+        <Button type="button" onClick={onCancel}>{t("projects.browseClose")}</Button>
         <Button
           type="button"
-          {...useFolderAction.button(() => {
+          onClick={() => {
             if (data) onChoose(data.path);
-          }, { disabled: !data || !!failure })}
+          }} disabled={!data || !!failure}
           className="bg-primary text-primary-fg border-primary"
         >
           {t("projects.useFolder")}

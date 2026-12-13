@@ -24,10 +24,8 @@ import { defineControl } from "@/lib/control-actions";
 
 const newAction = defineControl("apiTokensPanel.new", "apiTokens.new");
 const revokeConfirmAction = defineControl("apiTokensPanel.revokeConfirm", "apiTokens.revokeConfirm");
-const scopesAction = defineControl("apiTokensPanel.scopes", "apiTokens.scopes");
 const revokeAction = defineControl("apiTokensPanel.revoke", "apiTokens.revoke");
 const copyAction = defineControl("apiTokensPanel.copy", "contextMenu.actions");
-
 
 /** O daemon recusa nomes maiores (`POST /api/tokens`). */
 const NAME_MAX = 64;
@@ -126,7 +124,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
   const revokeActionProps = revokeAction.bind(onRevoke);
   return (
     <RowMenu items={<>
-      <MenuItem {...scopesAction.item(() => setDetails(!details))}>{t("apiTokens.scopes")}</MenuItem>
+      <MenuItem onSelect={() => setDetails(!details)}>{t("apiTokens.scopes")}</MenuItem>
       <MenuItem className="text-failed" {...revokeActionProps.item}>{t("apiTokens.revoke")}</MenuItem>
     </>}><li aria-label={token.name} className="border-line flex items-start justify-between gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1.5">

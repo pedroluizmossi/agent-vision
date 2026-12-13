@@ -22,13 +22,10 @@ import { WorkItemKind } from "./WorkItemKind";
 import { WorkItemAge, WorkItemMeta } from "./WorkItemMeta";
 import { useStateMenu } from "./WorkItemState";
 import { defineControl } from "@/lib/control-actions";
-
-const freshAction = defineControl("workItemRow.fresh", "workWatch.fresh");
 const delegateItemAction = defineControl("workItemRow.delegateItem", "workItems.delegateItem");
 const copyIdAction = defineControl("workItemRow.copyId", "contextMenu.copyId");
 const copyUrlAction = defineControl("workItemRow.copyUrl", "contextMenu.copyUrl");
 const openInBrowserAction = defineControl("workItemRow.openInBrowser", "workItems.openInBrowser");
-
 
 const action = "text-muted-fg hover:text-fg h-auto shrink-0 border-transparent bg-transparent px-1 py-1 shadow-none";
 
@@ -69,7 +66,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
           data-work-item={item.id}
           aria-current={selected || undefined}
           title={item.title}
-          {...freshAction.button(onOpen)}
+          onClick={onOpen}
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start"
         >
           <WorkItemKind kind={item.kind} className="pt-0.5" />

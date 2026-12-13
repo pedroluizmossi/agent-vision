@@ -4,10 +4,6 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
-import { defineControl } from "@/lib/control-actions";
-
-const copyAction = defineControl("copyButton.copy", "contextMenu.actions");
-
 
 /** Quanto tempo o ✓ fica no lugar do ícone de copiar. */
 const COPIED_MS = 1500;
@@ -25,14 +21,14 @@ export function CopyButton({ text, label, className }: { text: string; label: st
     <Button
       aria-label={label}
       title={label}
-      {...copyAction.button(() =>
+      onClick={() =>
         navigator.clipboard.writeText(text).then(
           () => {
             setCopied(true);
             toast.success(t("task.copied"));
           },
           (e: unknown) => toast.error(t("task.copyError"), { description: e instanceof Error ? e.message : undefined }),
-        ))}
+        )}
       className={cx("text-muted-fg h-auto border-transparent bg-transparent px-1 py-0.5 shadow-none", className)}
     >
       {copied ? (

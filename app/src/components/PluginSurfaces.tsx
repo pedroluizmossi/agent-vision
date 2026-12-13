@@ -21,11 +21,6 @@ import { usePlugins } from "@/lib/plugins";
 import { PluginPanel, surfaceKey, type PanelContext } from "./PluginActions";
 import { ComposeContext, type ComposeTarget } from "./PluginCompose";
 import { pluginIcons } from "./PluginWindows";
-import { defineControl } from "@/lib/control-actions";
-
-const captureAction = defineControl("pluginSurfaces.capture", "plugins.title");
-const captureSaveAction = defineControl("pluginSurfaces.captureSave", "plugins.captureSave");
-
 
 export function useContributions(location: "chat" | "dashboard" | "message", enabled = true) {
   const plugins = usePlugins(enabled);
@@ -126,7 +121,7 @@ export function MessageMenu({ text, children }: { text: string; children: ReactN
   return <>
     {chat !== undefined && <ChatFromMessage text={chat} cwd={draft.cwd} close={() => setChat(undefined)} />}
     <ActionMenu target={{ kind: "message", text, ...draft, copy: copyText, chat: () => setChat(text) }}
-      extra={actions?.items.map((item) => <MenuItem key={item.key} {...captureAction.item(() => actions.capture({ item, text }))}>
+      extra={actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
         <item.Icon aria-hidden className="size-3.5" />{item.label}
       </MenuItem>)}>
       {children}
@@ -152,7 +147,7 @@ export function MessageButtons({ text }: { text: string }) {
   const actions = useContext(Messages);
   return actions?.items.map((item) => <Button key={item.key} aria-label={item.label} title={item.label}
     className="size-7 border-transparent bg-transparent p-0 text-muted-fg shadow-none hover:text-primary"
-    {...captureAction.button(() => actions.capture({ item, text }))}><item.Icon aria-hidden className="size-3.5" /></Button>);
+    onClick={() => actions.capture({ item, text })}><item.Icon aria-hidden className="size-3.5" /></Button>);
 }
 
 export function MessageActions({ task, children }: { task?: string; children: ReactNode }) {
@@ -197,7 +192,7 @@ function CaptureDialog({ item, text, task, close }: Capture & { task: string; cl
       <div className="flex justify-end gap-2">
         <DialogClose>{t("shortcuts.close")}</DialogClose>
         <Button className="bg-primary text-primary-fg"
-          {...captureSaveAction.button(() => save.mutate(), { disabled: save.isPending || tooLong || !title.trim() })}>{t("plugins.captureSave")}</Button>
+          onClick={() => save.mutate()} disabled={save.isPending || tooLong || !title.trim()}>{t("plugins.captureSave")}</Button>
       </div>
     </DialogContent>
   </Dialog>;

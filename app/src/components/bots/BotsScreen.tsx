@@ -26,8 +26,6 @@ import { defineControl } from "@/lib/control-actions";
 const historyAction = defineControl("botsScreen.history", "bots.tab.history");
 const toggleAction = defineControl("botsScreen.toggle", "contextMenu.actions");
 const deleteAction = defineControl("botsScreen.delete", "docbot.settings.delete");
-const templateAction = defineControl("botsScreen.template", "contextMenu.actions");
-
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
   docs_review: FileTextIcon,
@@ -194,7 +192,7 @@ export function TemplatePicker({ selected, onPick }: { selected?: BotTemplateId;
             <li key={id} className="flex">
               <Button
                 aria-pressed={selected === undefined ? undefined : selected === id}
-                {...templateAction.button(() => onPick(id))}
+                onClick={() => onPick(id)}
                 className="aria-pressed:border-primary aria-pressed:bg-primary/5 flex h-auto w-full flex-col items-start gap-1 p-3 text-left whitespace-normal"
               >
                 <span className="flex items-center gap-2 text-sm font-semibold">

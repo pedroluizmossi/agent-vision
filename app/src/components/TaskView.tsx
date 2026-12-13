@@ -87,12 +87,7 @@ import { CommsPanel } from "./CommsPanel";
 import { useBotRequests } from "./BotRequestCards";
 import { pluginOrigin } from "@/lib/task-origin";
 import { defineControl } from "@/lib/control-actions";
-
-const resultAction = defineControl("taskView.result", "contextMenu.actions");
-const titleAction = defineControl("taskView.title", "taskFiles.title");
-const detailsAction = defineControl("taskView.details", "contextMenu.actions");
 const retryDeliveryAction = defineControl("taskView.retryDelivery", "task.retryDelivery");
-
 
 /** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
 type TaskPanelView = "details" | "timeline" | "comms" | "summary";
@@ -222,7 +217,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <StallBadge task={task} className="text-sm" />
             <QuestionBadge task={task} className="text-sm" />
             {result && !result.reply && (
-              <Button {...resultAction.button(showResult)} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
+              <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
                 <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
               </Button>
             )}
@@ -274,7 +269,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-controls="task-files"
               aria-label={t("taskFiles.title")}
               title={t("taskFiles.title")}
-              {...titleAction.button(() => setFilesOpen(!filesOpen))}
+              onClick={() => setFilesOpen(!filesOpen)}
               className={iconButton}
             >
               <FolderOpenIcon aria-hidden />
@@ -285,7 +280,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-controls="task-details"
               aria-label={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
               title={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
-              {...detailsAction.button(() => setDetailsOpen(!detailsOpen))}
+              onClick={() => setDetailsOpen(!detailsOpen)}
               className={iconButton}
             >
               <PanelRightIcon aria-hidden />

@@ -14,11 +14,8 @@ import { canPickDirectory, pickDirectory } from "@/lib/projects";
 import { defineControl } from "@/lib/control-actions";
 
 const removeAction = defineControl("claudeAccountsSettings.remove", "claudeAccounts.remove");
-const pickShortAction = defineControl("claudeAccountsSettings.pickShort", "claudeAccounts.pickShort");
 const addAction = defineControl("claudeAccountsSettings.add", "claudeAccounts.add");
-const saveAction = defineControl("claudeAccountsSettings.save", "claudeAccounts.save");
 const installAction = defineControl("claudeAccountsSettings.install", "contextMenu.actions");
-
 
 /** Nome da conta de uma pasta, como o daemon calcula (`~/.claude-work` → `claude-work`). */
 export function accountName(path: string): string {
@@ -170,10 +167,10 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
               }} />
           </Field>
           {canPickDirectory() && (
-            <Button {...pickShortAction.button(async () => {
+            <Button onClick={async () => {
               const picked = await pickDirectory(t("claudeAccounts.pick"));
               if (picked) add(picked);
-            })}>
+            }}>
               <FolderOpenIcon aria-hidden="true" /> {t("claudeAccounts.pickShort")}
             </Button>
           )}
@@ -184,7 +181,7 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button {...saveAction.button(() => void submit(), { disabled: save.isPending || !dirty })} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void submit()} disabled={save.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("claudeAccounts.save")}
         </Button>
         {status && (

@@ -19,12 +19,6 @@ import {
   useServices,
 } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
-import { defineControl } from "@/lib/control-actions";
-
-const openServicesAction = defineControl("chatServers.openServices", "chat.openServices");
-const openServiceAction = defineControl("chatServers.openService", "chat.openService");
-const openPortAction = defineControl("chatServers.openPort", "services.openPort");
-
 
 const HEADING = "text-muted-fg text-xs font-semibold tracking-wide uppercase";
 const ICON = "text-muted-fg hover:text-fg size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none";
@@ -46,7 +40,7 @@ export function ChatServers({ projectId, taskId }: { projectId: string; taskId?:
       {services.length === 0 ? (
         <div className="flex flex-col items-start gap-1">
           <p className="text-muted-fg text-xs">{t("chat.noServers")}</p>
-          <Button className="h-7 px-2 text-xs" {...openServicesAction.button(() => openServices())}>{t("chat.openServices")}</Button>
+          <Button className="h-7 px-2 text-xs" onClick={() => openServices()}>{t("chat.openServices")}</Button>
         </div>
       ) : (
         <ul aria-label={t("chat.serverList")} className="flex flex-col gap-1">
@@ -82,7 +76,7 @@ function ServerRow({ service, mine, busy, onAction }: {
       <button
         type="button"
         title={t("chat.openService", { name })}
-        {...openServiceAction.button(() => openServices(service.id))}
+        onClick={() => openServices(service.id)}
         className="focus-visible:outline-primary hover:bg-muted flex min-w-0 flex-1 flex-col items-start rounded-md px-1 py-0.5 text-start focus-visible:outline-2"
       >
         <span className="flex max-w-full min-w-0 items-center gap-2">
@@ -97,7 +91,7 @@ function ServerRow({ service, mine, busy, onAction }: {
         <Button
           aria-label={t("services.openPort", { port: service.port })}
           title={url}
-          {...openPortAction.button(() => void openExternal(url))}
+          onClick={() => void openExternal(url)}
           className={cx(ICON, "w-auto gap-1 px-1 text-xs tabular-nums")}
         >
           :{service.port}

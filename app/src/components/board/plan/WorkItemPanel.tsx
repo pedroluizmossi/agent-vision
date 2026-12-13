@@ -8,10 +8,6 @@ import { useProjects } from "@/lib/daemon";
 import { useWorkIndex, useWorkOverview, workPath } from "@/lib/planned-work";
 import { workRow } from "./work-row";
 import { WorkDetails } from "./WorkDetails";
-import { defineControl } from "@/lib/control-actions";
-
-const closePanelAction = defineControl("workItemPanel.closePanel", "boardPlan.closePanel");
-
 
 /** Onde o Esc já tem dono: um diálogo, menu ou lista abertos a partir do painel. */
 const OWN_ESCAPE = "dialog, [role=dialog], [role=alertdialog], [role=listbox], [role=menu], [aria-expanded=true]";
@@ -53,7 +49,7 @@ export function WorkItemPanel({ itemId, onClose, onItem }: { itemId: string; onC
         <p className="text-muted-fg min-w-0 flex-1 truncate text-xs">
           {[project?.name, ...ancestors.map(({ title }) => title)].filter(Boolean).join(" · ") || t("boardPlan.panel")}
         </p>
-        <Button data-variant="ghost" aria-label={t("boardPlan.closePanel")} {...closePanelAction.button(close)}>
+        <Button data-variant="ghost" aria-label={t("boardPlan.closePanel")} onClick={close}>
           <XIcon aria-hidden className="size-4" />
         </Button>
       </header>

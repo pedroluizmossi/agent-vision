@@ -64,10 +64,6 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
-import { defineControl } from "@/lib/control-actions";
-
-const fullscreenAction = defineControl("router.fullscreen", "panel.fullscreen");
-
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
@@ -234,7 +230,7 @@ function AppShell() {
             aria-label={t("panel.fullscreen")}
             title={t("panel.fullscreenHint")}
             aria-pressed={fullscreen}
-            {...fullscreenAction.button(panel.toggleFullscreen)}
+            onClick={panel.toggleFullscreen}
             className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1.5 border-transparent bg-transparent px-2 shadow-none"
           >
             <SquareTerminalIcon aria-hidden />

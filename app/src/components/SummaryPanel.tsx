@@ -36,10 +36,8 @@ import {
 import { defineControl } from "@/lib/control-actions";
 
 const updateAction = defineControl("summaryPanel.update", "taskSummary.update");
-const copyAction = defineControl("taskSummary.copy", "taskSummary.export");
 const regenerateAction = defineControl("summaryPanel.regenerate", "taskSummary.regenerate");
 const deleteAction = defineControl("summaryPanel.delete", "taskSummary.delete");
-
 
 type Action = { update: boolean };
 
@@ -205,7 +203,7 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
     }
   };
 
-  const copyItem = (kind: "markdown" | "pr" | "commit") => copyAction.item(() => copy(kind), { disabled: !summary });
+  const copyItem = (kind: "markdown" | "pr" | "commit") => ({ onSelect: () => void copy(kind), disabled: !summary });
   const regenerateActionProps = regenerateAction.bind(() => ask(false), { disabled: running });
   const deleteActionProps = deleteAction.bind(deleteVersion, { disabled: remove.isPending, confirm: t("taskSummary.delete") });
   return (

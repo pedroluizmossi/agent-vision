@@ -4,10 +4,6 @@ import type { PlannedWorkItem, PlannedWorkLink, Task } from "@/api";
 import { itemNumber } from "@/lib/work-item-sources";
 import { WorkItemLink } from "@/components/WorkItems";
 import { WORK_KIND_ICON } from "@/components/WorkTrail";
-import { defineControl } from "@/lib/control-actions";
-
-const openItemAction = defineControl("rowItem.openItem", "executions.openItem");
-
 
 /** O item planejado da execução; sem item, "avulsa" e o work item de onde ela saiu, se houver. */
 export function RowItem({
@@ -40,7 +36,7 @@ export function RowItem({
     <Button
       aria-label={t("executions.openItem", { title: [number, item.title].filter(Boolean).join(" ") })}
       title={`${kind}: ${item.title}`}
-      {...openItemAction.button(() => onItem(item.id))}
+      onClick={() => onItem(item.id)}
       className="h-auto min-h-0 w-full min-w-0 flex-col items-start gap-0 border-transparent bg-transparent p-0 text-xs font-normal shadow-none hover:underline"
     >
       <span className="flex max-w-full min-w-0 items-center gap-1">

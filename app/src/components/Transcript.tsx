@@ -52,10 +52,6 @@ import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFile
 import { ProposalFolder, ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
-import { defineControl } from "@/lib/control-actions";
-
-const viewAttachmentAction = defineControl("transcript.viewAttachment", "transcript.viewAttachment");
-
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
@@ -401,7 +397,7 @@ function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attac
   return (
     <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
       {url && (
-        <button type="button" {...viewAttachmentAction.button(onOpen)} className="block size-full cursor-zoom-in"
+        <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
           aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
           <img src={url} alt={label} className="size-full object-cover" />
         </button>

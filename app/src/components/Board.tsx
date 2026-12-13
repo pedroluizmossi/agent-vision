@@ -17,10 +17,6 @@ import { PlanView } from "./board/plan/PlanView";
 import { WorkItemPanel } from "./board/plan/WorkItemPanel";
 import { WorkReplyProvider } from "./board/plan/WorkReply";
 import { WorkView } from "./board/work/WorkView";
-import { defineControl } from "@/lib/control-actions";
-
-const changeViewAction = defineControl("board.changeView", "contextMenu.actions");
-
 
 const ALL = "all";
 const VIEW = { plan: PlanView, work: WorkView, executions: ExecutionsView } as const;
@@ -68,7 +64,7 @@ export function Board({ projectId }: { projectId?: string }) {
           </MenuContextTrigger>
           <MenuContent>
             {BOARD_VIEWS.map((v) => (
-              <MenuItem key={v} {...changeViewAction.item(() => changeView(v), { disabled: v === view })}>{t(`board.view.${v}`)}</MenuItem>
+              <MenuItem key={v} onSelect={() => changeView(v)} disabled={v === view}>{t(`board.view.${v}`)}</MenuItem>
             ))}
           </MenuContent>
         </Menu>

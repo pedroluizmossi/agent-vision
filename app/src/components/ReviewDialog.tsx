@@ -26,11 +26,6 @@ import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } f
 import { useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
-import { defineControl } from "@/lib/control-actions";
-
-const downloadPatchAction = defineControl("reviewDialog.downloadPatch", "review.downloadPatch");
-const runningAction = defineControl("reviewDialog.running", "review.running");
-
 
 /**
  * Revisão da worktree de uma tarefa. Sem `open`, tem o próprio botão; com `open` e
@@ -120,7 +115,7 @@ export function ReviewDialog({
                 <span className="text-failed tabular-nums">−{data.deletions}</span>
               </p>
               {data.files.length > 0 && (
-                <Button {...downloadPatchAction.button(() => void downloadPatch())}>
+                <Button onClick={() => void downloadPatch()}>
                   <DownloadIcon aria-hidden /> {t("review.downloadPatch")}
                 </Button>
               )}
@@ -148,7 +143,7 @@ export function ReviewDialog({
             {canComment && comments.length > 0 && (
               <Button
                 title={idle ? undefined : t("review.running")}
-                {...runningAction.button(() => void sendComments(), { disabled: !idle || sending })}
+                onClick={() => void sendComments()} disabled={!idle || sending}
               >
                 <SendIcon aria-hidden /> {t("review.sendComments", { count: comments.length })}
               </Button>

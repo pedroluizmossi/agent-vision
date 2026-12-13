@@ -8,10 +8,6 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { toast } from "@ui-sdk/react/toast";
 import type { TemplateInput } from "@/api";
 import { useSaveTemplate, useTemplates } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-
-const saveAction = defineControl("saveTemplatePopover.save", "contextMenu.actions");
-
 
 /** Salvar o formulário como modelo; com o nome de um modelo que já existe, atualiza ele. */
 export function SaveTemplatePopover({ prompt, template }: { prompt: string; template: (name: string) => TemplateInput }) {
@@ -50,7 +46,7 @@ export function SaveTemplatePopover({ prompt, template }: { prompt: string; temp
           </FieldDescription>
         </Field>
         <Button type="button"
-          className="bg-primary text-primary-fg border-primary" {...saveAction.button(() => void storeTemplate(), { disabled: !templateName.trim() || saveTemplate.isPending })}>
+          className="bg-primary text-primary-fg border-primary" onClick={() => void storeTemplate()} disabled={!templateName.trim() || saveTemplate.isPending}>
           {t(existingTemplate ? "templates.update" : "templates.saveConfirm")}
         </Button>
       </PopoverContent>

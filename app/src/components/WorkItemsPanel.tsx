@@ -27,11 +27,6 @@ import { WorkItemDetail } from "./work-items/WorkItemDetail";
 import { WorkItemFilters } from "./work-items/WorkItemFilters";
 import { WorkItemList } from "./work-items/WorkItemList";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
-import { defineControl } from "@/lib/control-actions";
-
-const refreshAction = defineControl("workItemsPanel.refresh", "workItems.refresh");
-const hideAction = defineControl("workItemsPanel.hide", "workItems.hide");
-
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 /** A partir desta largura, lista e detalhe cabem lado a lado. */
@@ -88,18 +83,18 @@ export function WorkItemsPanel() {
           <Button
             aria-label={t("workItems.refresh")}
             title={t("workItems.refresh")}
-            {...refreshAction.button(() =>
+            onClick={() =>
               projectId &&
               refresh.mutate(
                 { projectId, provider, q, filters },
                 { onError: (e) => toast.error(t("workItems.loadError"), { description: e.message }) },
-              ), { disabled: !ready || refresh.isPending })}
+              )} disabled={!ready || refresh.isPending}
             className={ghost}
           >
             <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
           </Button>
           <ToolWindowMenu id="workItems" />
-          <Button aria-label={t("workItems.hide")} title={t("workItems.hide")} {...hideAction.button(() => toolWindows.hide("workItems"))} className={ghost}>
+          <Button aria-label={t("workItems.hide")} title={t("workItems.hide")} onClick={() => toolWindows.hide("workItems")} className={ghost}>
             <MinusIcon aria-hidden className="size-4" />
           </Button>
         </div>

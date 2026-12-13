@@ -4,13 +4,6 @@ import { EllipsisVerticalIcon } from "lucide-react";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { cx } from "@/lib/cx";
 import { ANCHORS, TOOL_WINDOWS, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
-import { defineControl } from "@/lib/control-actions";
-
-const moveAction = defineControl("toolWindowMenu.move", "contextMenu.actions");
-const maximizeAction = defineControl("toolWindowMenu.maximize", "contextMenu.actions");
-const modeAction = defineControl("toolWindowMenu.mode", "contextMenu.actions");
-const hideAction = defineControl("toolWindowMenu.hide", "toolWindow.hide");
-
 
 export interface ToolWindowInfo {
   id: string;
@@ -58,7 +51,7 @@ export function ToolWindowMenu({ id: given, className, children }: { children?: 
             {ANCHORS.map((anchor) => (
               <MenuItem
                 key={anchor}
-                {...moveAction.item(() => toolWindows.move(id, anchor), { disabled: !floating && window.anchor === anchor })}
+                onSelect={() => toolWindows.move(id, anchor)} disabled={!floating && window.anchor === anchor}
               >
                 {t(`toolWindow.anchor.${anchor}`)}
               </MenuItem>
@@ -66,17 +59,17 @@ export function ToolWindowMenu({ id: given, className, children }: { children?: 
           </MenuSubContent>
         </MenuSub>
         {!floating && (
-          <MenuItem {...maximizeAction.item(() => toolWindows.setMaximized(id, !maximized))}>
+          <MenuItem onSelect={() => toolWindows.setMaximized(id, !maximized)}>
             {t(maximized ? "toolWindow.restore" : "toolWindow.maximize")}
           </MenuItem>
         )}
         {spec.floating && (
-          <MenuItem {...modeAction.item(() => toolWindows.setMode(id, floating ? "docked" : "floating"))}>
+          <MenuItem onSelect={() => toolWindows.setMode(id, floating ? "docked" : "floating")}>
             {t(floating ? "toolWindow.dock" : "toolWindow.float")}
           </MenuItem>
         )}
         <MenuSeparator />
-        <MenuItem {...hideAction.item(() => toolWindows.hide(id), { disabled: !isVisible(layout, id) })}>{t("toolWindow.hide")}</MenuItem>
+        <MenuItem onSelect={() => toolWindows.hide(id)} disabled={!isVisible(layout, id)}>{t("toolWindow.hide")}</MenuItem>
       </MenuContent>
     </Menu>
   );

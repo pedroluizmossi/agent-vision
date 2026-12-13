@@ -16,15 +16,9 @@ import { relative } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { DelegateDependentsDialog } from "./DelegateDependentsDialog";
 import { defineControl } from "@/lib/control-actions";
-
-const retryAction = defineControl("projectCodeIndex.retry", "codeIndex.retry");
 const refreshAction = defineControl("projectCodeIndex.refresh", "codeIndex.refresh");
-const askFileAction = defineControl("projectCodeIndex.askFile", "codeIndex.askFile");
-const showLessAction = defineControl("projectCodeIndex.showLess", "codeIndex.showLess");
-const openTrackerAction = defineControl("projectCodeIndex.openTracker", "codeIndex.openTracker");
 const delegateFixAction = defineControl("projectCodeIndex.delegateFix", "codeIndex.delegateFix");
 const delegateUpdateAction = defineControl("projectCodeIndex.delegateUpdate", "codeIndex.delegateUpdate");
-
 
 /** Quantas bibliotecas vulneráveis aparecem antes de "Mostrar todas". */
 const VULNS_VISIBLE = 4;
@@ -49,7 +43,7 @@ export function ProjectCodeIndex({ project }: { project: Project }) {
       <section aria-labelledby="pv-code-index" className="flex flex-wrap items-center gap-2 text-sm">
         <h2 id="pv-code-index" className="font-medium">{t("codeIndex.title")}</h2>
         <p role="alert" className="text-failed">{t("codeIndex.error", { message: index.error.message })}</p>
-        <Button {...retryAction.button(() => index.refresh.mutate(), { disabled: index.refresh.isPending })}>
+        <Button onClick={() => index.refresh.mutate()} disabled={index.refresh.isPending}>
           <RefreshCwIcon aria-hidden /> {t("codeIndex.retry")}
         </Button>
       </section>
@@ -108,7 +102,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
                       title={f.symbol ? `${f.path}\n${f.symbol}` : f.path}
                       aria-label={t("codeIndex.askFile", { path: f.path })}
                       className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-start"
-                      {...askFileAction.button(() => delegate(`${t("taskFiles.askHeader", { reference })}\n\n`))}
+                      onClick={() => delegate(`${t("taskFiles.askHeader", { reference })}\n\n`)}
                     >
                       <span className="min-w-0 flex-1 truncate font-mono text-xs">{basenameOf(f.path)}</span>
                       <span className="text-muted-fg shrink-0 text-xs tabular-nums">{t("codeIndex.callers", { count: f.callers })}</span>
@@ -263,7 +257,7 @@ function Summary({ text }: { text: string | null }) {
     <div className="flex flex-col items-start gap-1">
       <p className={cx("text-sm leading-relaxed whitespace-pre-line", long && !open && "line-clamp-3")}>{text}</p>
       {long && (
-        <button type="button" className="text-muted-fg hover:text-fg text-xs" aria-expanded={open} {...showLessAction.button(() => setOpen(!open))}>
+        <button type="button" className="text-muted-fg hover:text-fg text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? t("codeIndex.showLess") : t("codeIndex.showMore")}
         </button>
       )}
@@ -345,7 +339,7 @@ function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview
         )}
         <div className="ms-auto flex flex-wrap gap-2">
           {tracker && (
-            <Button className="border-transparent bg-transparent" {...openTrackerAction.button(() => void openExternal(tracker.href))}>
+            <Button className="border-transparent bg-transparent" onClick={() => void openExternal(tracker.href)}>
               <ExternalLinkIcon aria-hidden /> {t("codeIndex.openTracker")}
             </Button>
           )}

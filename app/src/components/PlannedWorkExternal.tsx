@@ -18,14 +18,10 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { invalidatePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { itemNumber, sourceName } from "@/lib/work-item-sources";
 import { defineControl } from "@/lib/control-actions";
-
-const importRemoveAction = defineControl("plannedWorkExternal.importRemove", "plannedWork.external.importRemove");
-const importAddAction = defineControl("plannedWorkExternal.importAdd", "plannedWork.external.importAdd");
 const openAction = defineControl("plannedWorkExternal.open", "contextMenu.actions");
 const readRemoteAction = defineControl("plannedWorkExternal.readRemote", "plannedWork.external.readRemote");
 const publishConfirmAction = defineControl("plannedWorkExternal.publishConfirm", "plannedWork.external.publishConfirm");
 const unlinkAction = defineControl("plannedWorkExternal.unlink", "plannedWork.external.unlink");
-
 
 const STATUSES: PlannedWorkStatus[] = ["open", "in_progress", "waiting", "in_review", "accepted"];
 const MODES = ["manual", "automatic"] as const;
@@ -114,14 +110,14 @@ function ImportMapping({ rows, onChange }: { rows: ImportRow[]; onChange: (rows:
               onChange={(kind) => set(row.key, { kind })} />
           </div>
           <Button data-variant="ghost" aria-label={t("plannedWork.external.importRemove", { type: row.type || i + 1 })}
-            {...importRemoveAction.button(() => onChange(rows.filter(({ key }) => key !== row.key)))}>
+            onClick={() => onChange(rows.filter(({ key }) => key !== row.key))}>
             <XIcon aria-hidden className="size-4" />
           </Button>
         </div>
       ))}
-      <Button className="self-start" {...importAddAction.button(() => onChange([
+      <Button className="self-start" onClick={() => onChange([
         ...rows, { key: Math.max(-1, ...rows.map(({ key }) => key)) + 1, type: "", kind: "task" },
-      ]))}>
+      ])}>
         <PlusIcon aria-hidden /> {t("plannedWork.external.importAdd")}
       </Button>
     </fieldset>

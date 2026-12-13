@@ -16,14 +16,6 @@ import { FirstTaskStep } from "./FirstTaskStep";
 import { LinksStep } from "./LinksStep";
 import { PreferencesStep } from "./PreferencesStep";
 import { ProjectStep } from "./ProjectStep";
-import { defineControl } from "@/lib/control-actions";
-
-const dismissAction = defineControl("setupWizard.dismiss", "setup.dismiss");
-const stepAction = defineControl("setupWizard.step", "contextMenu.actions");
-const backAction = defineControl("setupWizard.back", "setup.back");
-const skipAction = defineControl("setupWizard.skip", "contextMenu.actions");
-const nextAction = defineControl("setupWizard.next", "setup.next");
-
 
 /**
  * Assistente de configuração, dentro do modal do `SetupDialog`: idioma e tema, agents, projeto, padrões do
@@ -99,7 +91,7 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
         <Button
           aria-label={t("setup.dismiss")}
           title={t("setup.dismiss")}
-          {...dismissAction.button(() => finish("dismissed"))}
+          onClick={() => finish("dismissed")}
           className="text-muted-fg h-7 border-transparent bg-transparent px-1 shadow-none"
         >
           <XIcon aria-hidden className="size-4" />
@@ -116,7 +108,7 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
               return (
                 <li key={s}>
                   <Button
-                    {...stepAction.button(() => onStep(s))}
+                    onClick={() => onStep(s)}
                     aria-current={s === step ? "step" : undefined}
                     className="aria-[current=step]:bg-muted aria-[current=step]:text-fg text-muted-fg w-full justify-start gap-2 border-transparent bg-transparent text-left shadow-none"
                   >
@@ -160,16 +152,16 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
           </div>
           <footer className="border-line flex flex-wrap items-center gap-2 border-t px-5 py-3">
             {index > 0 && (
-              <Button {...backAction.button(() => onStep(SETUP_STEPS[index - 1]!))}>
+              <Button onClick={() => onStep(SETUP_STEPS[index - 1]!)}>
                 <ArrowLeftIcon aria-hidden className="size-4" /> <span>{t("setup.back")}</span>
               </Button>
             )}
             <div className="ms-auto flex gap-2">
-              <Button {...skipAction.button(() => advance("skipped"))}>
+              <Button onClick={() => advance("skipped")}>
                 <SkipForwardIcon aria-hidden className="size-4" /> <span>{t(last ? "setup.skipFinish" : "setup.skip")}</span>
               </Button>
               {!last && (
-                <Button {...nextAction.button(() => advance("done"))} className="bg-primary text-primary-fg border-primary">
+                <Button onClick={() => advance("done")} className="bg-primary text-primary-fg border-primary">
                   <span>{t("setup.next")}</span> <ArrowRightIcon aria-hidden className="size-4" />
                 </Button>
               )}

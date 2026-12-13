@@ -50,10 +50,6 @@ import { count, dateTime, shortId } from "@/lib/format";
 import { useProjectSessions } from "@/lib/sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { BrandDot } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const retryAction = defineControl("commsPanel.retry", "session.retry");
-
 
 /** Quais mensagens a aba lista: só as deste nó ou as de toda a árvore (lembrado em `av.commsScope`). */
 type MessageScope = "node" | "tree";
@@ -99,7 +95,7 @@ export function CommsPanel({ node, taskAgents, tasks }: {
     return (
       <div className="flex flex-wrap items-center gap-3">
         <p role="alert" className="text-failed text-sm">{t("comms.error")}</p>
-        <Button {...retryAction.button(() => void view.refetch(), { disabled: view.isFetching })}>{t("session.retry")}</Button>
+        <Button onClick={() => void view.refetch()} disabled={view.isFetching}>{t("session.retry")}</Button>
       </div>
     );
   }

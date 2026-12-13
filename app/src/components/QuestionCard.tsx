@@ -16,8 +16,6 @@ import type { PermissionEntry } from "@/lib/transcript";
 import { defineControl } from "@/lib/control-actions";
 
 const sendAction = defineControl("questionCard.send", "question.send");
-const skipEscAction = defineControl("questionCard.skipEsc", "question.skipEsc");
-
 
 /** Até onde a resposta escrita vai; o daemon recusa mais que isso. */
 const ANSWER_MAX = 2000;
@@ -139,7 +137,7 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
         <Button data-variant="solid" {...sendAction.button(() => send({ decision: "allow", answers }), { disabled: closed || !complete })}>
           {t("question.send")}
         </Button>
-        <Button data-variant="ghost" className="text-muted-fg" {...skipEscAction.button(() => send({ decision: "deny" }), { disabled: closed })}
+        <Button data-variant="ghost" className="text-muted-fg" onClick={() => send({ decision: "deny" })} disabled={closed}
           title={docked ? t("question.skipEsc") : undefined}>
           {t("question.skip")}
         </Button>

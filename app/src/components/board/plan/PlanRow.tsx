@@ -17,13 +17,10 @@ import { ATTENTION_STATUSES, pendingDependencies, saveWork, workProgress, type W
 import { itemNumber } from "@/lib/work-item-sources";
 import { WorkActions, WorkMenu } from "./WorkActions";
 import { defineControl } from "@/lib/control-actions";
-
-const expandAction = defineControl("planRow.expand", "contextMenu.actions");
 const openAction = defineControl("planRow.open", "contextMenu.actions");
 const openExternalAction = defineControl("planRow.openExternal", "boardPlan.openExternal");
 const cancelAction = defineControl("planRow.cancel", "projects.cancel");
 const addTaskToAction = defineControl("planRow.addTaskTo", "boardPlan.addTaskTo");
-
 
 export interface PlanRowContext {
   index: WorkIndex;
@@ -71,7 +68,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
             aria-label={t(open ? "boardPlan.collapse" : "boardPlan.expand", { title: item.title })}
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
-            {...expandAction.button(() => toggle?.(item.id), { disabled: !toggle })}
+            onClick={() => toggle?.(item.id)} disabled={!toggle}
             className="text-muted-fg hover:text-fg flex size-5 shrink-0 items-center justify-center"
           >
             <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />

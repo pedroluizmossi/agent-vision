@@ -16,12 +16,6 @@ import { ReviewDialog } from "@/components/ReviewDialog";
 import { StatusDot } from "@/components/StatusBadge";
 import { ExecutionRow, type RowOps } from "./ExecutionRow";
 import { CELL, type ColumnQuery, type ListView } from "./list-view";
-import { defineControl } from "@/lib/control-actions";
-
-const toggleColumnAction = defineControl("executionsList.toggleColumn", "contextMenu.actions");
-const selectAllAction = defineControl("executionsList.selectAll", "contextMenu.actions");
-const loadMoreInAction = defineControl("executionsList.loadMoreIn", "board.loadMoreIn");
-
 
 function featureOf(index: WorkIndex, item: PlannedWorkItem): string | undefined {
   const shown = cardWork(index, item);
@@ -123,7 +117,7 @@ export function ExecutionsList({
                     aria-expanded={!folded}
                     aria-label={fold}
                     title={fold}
-                    {...toggleColumnAction.button(() => view.onToggleColumn(column))}
+                    onClick={() => view.onToggleColumn(column)}
                     className="text-muted-fg size-6 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none"
                   >
                     <ChevronRightIcon aria-hidden className={cx("size-3.5", !folded && "rotate-90")} />
@@ -137,7 +131,7 @@ export function ExecutionsList({
                     <Button
                       aria-label={pickAll}
                       title={pickAll}
-                      {...selectAllAction.button(() => selection.set(ids, !allSelected))}
+                      onClick={() => selection.set(ids, !allSelected)}
                       className={cx(
                         "size-6 min-h-0 shrink-0 border-transparent bg-transparent p-0 shadow-none",
                         allSelected ? "text-primary" : "text-muted-fg",
@@ -175,7 +169,7 @@ export function ExecutionsList({
                 <div role="row">
                   <div role="cell" className="py-1 text-center">
                     <Button
-                      {...loadMoreInAction.button(() => void query.fetchNextPage(), { disabled: query.isFetchingNextPage })}
+                      onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}
                       aria-label={t("board.loadMoreIn", { list: name })}
                       className="h-7 min-h-0 text-xs"
                     >

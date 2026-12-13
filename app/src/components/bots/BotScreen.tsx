@@ -47,9 +47,6 @@ import { useCostDisplay } from "@/lib/cost";
 import { defineControl } from "@/lib/control-actions";
 
 const resumeAction = defineControl("botScreen.resume", "bots.action.resume");
-const openRequestsAction = defineControl("botScreen.openRequests", "bots.runs.openRequests");
-const openAction = defineControl("botScreen.open", "contextMenu.actions");
-
 
 /**
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
@@ -324,7 +321,7 @@ function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void })
     return (
       <div className="flex flex-col items-start gap-2">
         <p className="text-muted-fg text-sm">{t("bots.runs.docsEmpty")}</p>
-        <Button {...openRequestsAction.button(onRequests)}>{t("bots.runs.openRequests")}</Button>
+        <Button onClick={onRequests}>{t("bots.runs.openRequests")}</Button>
       </div>
     );
   }
@@ -395,7 +392,7 @@ function RequestRow({ request, selected, onOpen }: { request: DocRequest; select
         type="button"
         aria-current={selected ? "true" : undefined}
         aria-label={label}
-        {...openAction.button(onOpen)}
+        onClick={onOpen}
         className={cx(
           "flex w-full flex-col gap-1 px-3 py-2 text-left outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary",
           selected && "bg-primary/5",

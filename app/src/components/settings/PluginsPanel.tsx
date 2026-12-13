@@ -37,14 +37,10 @@ import {
 import { defineControl } from "@/lib/control-actions";
 
 const reloadAction = defineControl("pluginsPanel.reload", "plugins.reload");
-const extensionsAction = defineControl("pluginsPanel.extensions", "plugins.extensions");
 const restartAction = defineControl("pluginsPanel.restart", "plugins.restart");
 const approveAction = defineControl("pluginsPanel.approve", "contextMenu.actions");
-const settingsAction = defineControl("pluginsPanel.settings", "plugins.settings");
-const logsAction = defineControl("pluginsPanel.logs", "plugins.logs");
 const disableAction = defineControl("pluginsPanel.disable", "plugins.disable");
 const confirmAction = defineControl("pluginsPanel.confirm", "plugins.approve.confirm");
-
 
 /**
  * Plugins da pasta do daemon: estado, estado de execução (o daemon os roda no sandbox), aprovação das
@@ -131,21 +127,17 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
   const manifest = plugin.manifest;
   const name = manifest?.name ?? plugin.id;
   const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
-
-  const extensionsActionProps = extensionsAction.bind(() => toggle("extensions"));
   const restartActionProps = restartAction.bind(() => restart.mutate(plugin.id), { disabled: restart.isPending });
   const approveActionProps = approveAction.bind(onApprove);
-  const settingsActionProps = settingsAction.bind(() => toggle("config"));
-  const logsActionProps = logsAction.bind(() => toggle("logs"));
   const disableActionProps = disableAction.bind(() => disable.mutate(plugin.id), { disabled: disable.isPending });
   return (
     <RowMenu disabled={!manifest} items={<>
       {plugin.status === "enabled" ? <>
-        <MenuItem {...extensionsActionProps.item}>{t("plugins.extensions")}</MenuItem>
+        <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>
         <MenuItem {...restartActionProps.item}>{t("plugins.restart")}</MenuItem>
       </> : <MenuItem {...approveActionProps.item}>{t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}</MenuItem>}
-      {plugin.has_settings && <MenuItem {...settingsActionProps.item}>{t("plugins.settings")}</MenuItem>}
-      <MenuItem {...logsActionProps.item}>{t("plugins.logs")}</MenuItem>
+      {plugin.has_settings && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
+      <MenuItem onSelect={() => toggle("logs")}>{t("plugins.logs")}</MenuItem>
       {(plugin.status === "enabled" || plugin.status === "needs_approval") &&
         <MenuItem {...disableActionProps.item}>{t("plugins.disable")}</MenuItem>}
     </>}><li
@@ -205,7 +197,7 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
               <Button {...disableActionProps.button}>
                 <PowerOffIcon aria-hidden /> {t("plugins.disable")}
               </Button>
-              <Button aria-expanded={open === "extensions"} {...extensionsActionProps.button}>
+              <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
                 <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
               </Button>
               <Button {...restartActionProps.button}>
@@ -223,11 +215,11 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
             </Button>
           )}
           {plugin.has_settings && (
-            <Button aria-expanded={open === "config"} {...settingsActionProps.button}>
+            <Button aria-expanded={open === "config"} onClick={() => toggle("config")}>
               {t("plugins.settings")}
             </Button>
           )}
-          <Button aria-expanded={open === "logs"} {...logsActionProps.button}>
+          <Button aria-expanded={open === "logs"} onClick={() => toggle("logs")}>
             {t("plugins.logs")}
           </Button>
         </div>

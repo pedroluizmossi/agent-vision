@@ -36,14 +36,7 @@ import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
 import { joinPath, samePath } from "@/lib/paths";
 import { defineControl } from "@/lib/control-actions";
-
-const editorAction = defineControl("taskFiles.editor", "contextMenu.editor");
-const closeAction = defineControl("taskFiles.close", "taskFiles.close");
-const discardAction = defineControl("taskFiles.discard", "taskFiles.discard");
 const saveAction = defineControl("taskFiles.save", "taskFiles.save");
-const useDiskAction = defineControl("taskFiles.useDisk", "taskFiles.useDisk");
-const keepEditAction = defineControl("taskFiles.keepEdit", "taskFiles.keepEdit");
-
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -189,7 +182,7 @@ function fileActions(files: FilesContext, path: string) {
 function ExternalEditor({ scope }: { scope: FileScope }) {
   const { t } = useTranslation();
   const open = useOpenInEditor(scope.kind === "task" ? { task: scope.id } : { project: scope.id });
-  return <MenuItem {...editorAction.item(() => void open())}>{t("contextMenu.editor")}</MenuItem>;
+  return <MenuItem onSelect={() => void open()}>{t("contextMenu.editor")}</MenuItem>;
 }
 
 function askAbout(files: FilesContext, path: string) {
@@ -220,7 +213,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
           <h2 className="text-sm font-semibold">{t("taskFiles.title")}</h2>
           <p title={files.subtitleTitle} className="text-muted-fg truncate font-mono text-xs">{files.subtitle}</p>
         </div>
-        <Button aria-label={t("taskFiles.close")} {...closeAction.button(onClose)}><XIcon aria-hidden /></Button>
+        <Button aria-label={t("taskFiles.close")} onClick={onClose}><XIcon aria-hidden /></Button>
       </header>
       <Tabs
         value={tab}
@@ -456,7 +449,7 @@ function CloseDraftDialog({ files, path, onClose, onDiscard }: {
         {error !== null && <p role="alert" className="text-failed text-sm">{error || t("taskFiles.saveFailed")}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
-          <Button className="text-failed" {...discardAction.button(() => path && onDiscard(path))}>{t("taskFiles.discard")}</Button>
+          <Button className="text-failed" onClick={() => path && onDiscard(path)}>{t("taskFiles.discard")}</Button>
           {files.editable && (
             <Button className="bg-primary text-primary-fg border-primary" {...saveAction.button(() => void save(), { disabled: saving })}>
               {t("taskFiles.save")}
@@ -651,8 +644,8 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
           <h3 className="text-sm font-medium">{t("taskFiles.onDisk")}</h3>
           <pre className="my-2 max-h-40 overflow-auto font-mono text-xs">{disk.text}</pre>
           <div className="flex flex-wrap gap-2">
-            <Button {...useDiskAction.button(() => acceptDisk(false))}>{t("taskFiles.useDisk")}</Button>
-            <Button {...keepEditAction.button(() => acceptDisk(true))}>{t("taskFiles.keepEdit")}</Button>
+            <Button onClick={() => acceptDisk(false)}>{t("taskFiles.useDisk")}</Button>
+            <Button onClick={() => acceptDisk(true)}>{t("taskFiles.keepEdit")}</Button>
           </div>
         </section>
       )}

@@ -6,10 +6,6 @@ import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { DownloadIcon, UploadIcon } from "lucide-react";
 import { api, type ImportReport } from "@/api";
 import { keys } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-
-const exportAction = defineControl("configBundlePanel.export", "bundle.export");
-
 
 /** Leva presets, modelos de tarefa, bots, vínculos e agendamentos para outra máquina (JSON com referências por
  * nome e pela pasta). Agendamentos e gatilhos de PR importados chegam desligados (o daemon avisa em `warnings`). */
@@ -64,7 +60,7 @@ export function ConfigBundlePanel() {
       <h3 id="bundle-title" className="text-sm font-medium">{t("bundle.title")}</h3>
       <p className="text-muted-fg text-sm">{t("bundle.description")}</p>
       <div className="flex flex-wrap gap-2">
-        <Button {...exportAction.button(() => void download())}>
+        <Button onClick={() => void download()}>
           <DownloadIcon aria-hidden /> {t("bundle.export")}
         </Button>
         <FileInput accept={[".json", "application/json"]} value={[]} onValueChange={(files) => files[0] && void load(files[0])}>

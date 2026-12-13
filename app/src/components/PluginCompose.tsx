@@ -4,11 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { PluginBlock, PluginInteraction } from "@/api";
-import { defineControl } from "@/lib/control-actions";
-
-const insertDraftAction = defineControl("pluginCompose.insertDraft", "plugins.insertDraft");
-const sendCurrentAction = defineControl("pluginCompose.sendCurrent", "plugins.sendCurrent");
-
 
 export type ComposeTarget = { insert: (text: string) => void; submit?: (text: string) => Promise<unknown> };
 export const ComposeContext = createContext<ComposeTarget | null>(null);
@@ -33,8 +28,8 @@ export function PluginCompose({ block, send, busy }: {
   const disabled = busy || submit.isPending || submit.isSuccess || !text.trim();
   return <div className="grid gap-2">
     <Textarea aria-label={t("plugins.reviewText")} rows={6} value={text} onChange={(e) => setText(e.target.value)} />
-    <Button {...insertDraftAction.button(() => target.insert(text), { disabled: disabled })}>{t("plugins.insertDraft")}</Button>
-    {target.submit && block.delegate && <Button {...sendCurrentAction.button(() => submit.mutate(), { disabled: disabled })}
+    <Button onClick={() => target.insert(text)} disabled={disabled}>{t("plugins.insertDraft")}</Button>
+    {target.submit && block.delegate && <Button onClick={() => submit.mutate()} disabled={disabled}
       className="bg-primary text-primary-fg">{t("plugins.sendCurrent")}</Button>}
     {submit.isError && <p role="alert" className="text-failed">{submit.error.message}</p>}
   </div>;

@@ -43,12 +43,6 @@ import { RoleField } from "./delegate/RoleField";
 import { RunSection } from "./delegate/RunSection";
 import { SaveTemplatePopover } from "./delegate/SaveTemplatePopover";
 import { TemplateMenu } from "./delegate/TemplateMenu";
-import { defineControl } from "@/lib/control-actions";
-
-const createAction = defineControl("delegateDialog.create", "plannedWork.create");
-const titleAction = defineControl("delegateDialog.title", "delegate.title");
-const orAskBotHintAction = defineControl("delegateDialog.orAskBotHint", "botFollow.orAskBotHint");
-
 
 const MemoWorkItemPicker = memo(WorkItemPicker);
 const MemoEstimateHint = memo(EstimateHint);
@@ -102,13 +96,13 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           <PlusIcon aria-hidden /> {t("work.new")} <ChevronDownIcon aria-hidden />
         </MenuTrigger>
         <MenuContent>
-          <MenuItem {...createAction.item(() => setCreating(true))}>
+          <MenuItem onSelect={() => setCreating(true)}>
             <ListPlusIcon aria-hidden /> {t("plannedWork.create")}
           </MenuItem>
-          <MenuItem {...titleAction.item(() => {
+          <MenuItem onSelect={() => {
             setDelegatingFromMenu(true);
             form.onOpenChange(true);
-          })}>
+          }}>
             <SendIcon aria-hidden /> {t("delegate.title")}
           </MenuItem>
           <MenuItem onSelect={() => runAction("bots.run", projectId ? { projectId } : undefined)}>
@@ -231,7 +225,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {hasBots && !form.planned && (
-                <Button type="button" {...orAskBotHintAction.button(askBot)} title={t("botFollow.orAskBotHint")}
+                <Button type="button" onClick={askBot} title={t("botFollow.orAskBotHint")}
                   className="text-muted-fg hover:text-fg border-transparent bg-transparent px-2 shadow-none">
                   <BotMessageSquareIcon aria-hidden /> {t("botFollow.orAskBot")}
                 </Button>

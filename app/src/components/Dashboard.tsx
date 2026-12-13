@@ -68,12 +68,6 @@ import { defineControl } from "@/lib/control-actions";
 const reviewAction = defineControl("dashboard.review", "home.review");
 const retryAction = defineControl("dashboard.retry", "home.retry");
 const cancelAction = defineControl("dashboard.cancel", "home.cancel");
-const resetAction = defineControl("dashboard.reset", "home.layout.reset");
-const editAction = defineControl("dashboard.edit", "contextMenu.actions");
-const visibleAction = defineControl("dashboard.visible", "home.layout.visible");
-const moreAction = defineControl("dashboard.more", "home.quick.more");
-const titleAction = defineControl("dashboard.title", "delegate.title");
-
 
 const ROWS = 5;
 
@@ -247,13 +241,13 @@ export function Dashboard() {
           </div>
           <div className="flex flex-wrap gap-2">
             {editing && (
-              <Button {...resetAction.button(() => setLayout(null))}>
+              <Button onClick={() => setLayout(null)}>
                 <RotateCcwIcon aria-hidden /> {t("home.layout.reset")}
               </Button>
             )}
             <Button
               aria-pressed={editing}
-              {...editAction.button(() => setEditing(!editing))}
+              onClick={() => setEditing(!editing)}
               className={editing ? "bg-primary text-primary-fg border-primary" : undefined}
             >
               {editing ? <CheckIcon aria-hidden /> : <LayoutDashboardIcon aria-hidden />}
@@ -370,7 +364,7 @@ function LayoutEditor({
                       aria-pressed={!hidden}
                       aria-label={t("home.layout.visible", { block: titles[block] })}
                       title={t(hidden ? "home.layout.hidden" : "home.layout.shown")}
-                      {...visibleAction.button(() => toggle(block))}
+                      onClick={() => toggle(block)}
                       className="text-muted-fg size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none"
                     >
                       {hidden ? <EyeOffIcon aria-hidden className="size-4" /> : <EyeIcon aria-hidden className="size-4" />}
@@ -429,7 +423,7 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
           <SegmentedControlItem value="delegate">{t("delegate.submit")}</SegmentedControlItem>
         </SegmentedControl>
         <Button aria-label={t("home.quick.more")} title={t("home.quick.more")} aria-expanded={expanded}
-          {...moreAction.button(() => setExpanded(!expanded))} className="text-muted-fg hover:text-fg aria-expanded:bg-muted size-8 border-transparent bg-transparent p-0 shadow-none">
+          onClick={() => setExpanded(!expanded)} className="text-muted-fg hover:text-fg aria-expanded:bg-muted size-8 border-transparent bg-transparent p-0 shadow-none">
           <SlidersHorizontalIcon aria-hidden />
         </Button>
       </div>
@@ -569,7 +563,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
               </Switch>
               {t("delegate.autonomy.full")}
             </label>
-            <Button type="button" {...titleAction.button(moreOptions, { disabled: disabled })}>
+            <Button type="button" onClick={moreOptions} disabled={disabled}>
               <SlidersHorizontalIcon aria-hidden /> {t("delegate.title")}
             </Button>
           </>

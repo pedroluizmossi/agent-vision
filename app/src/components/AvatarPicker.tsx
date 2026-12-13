@@ -30,10 +30,6 @@ import {
 } from "@/lib/avatars";
 import { cx } from "@/lib/cx";
 import { EntityAvatar } from "./EntityAvatar";
-import { defineControl } from "@/lib/control-actions";
-
-const useDefaultAction = defineControl("avatarPicker.useDefault", "avatar.useDefault");
-
 
 type Kind = Avatar["kind"];
 
@@ -58,7 +54,7 @@ export function AvatarPicker({ value, onChange, name, preview = true }: AvatarPi
         <div className="flex shrink-0 flex-col items-center gap-2">
           <EntityAvatar avatar={value} name={name} size="xl" />
           {value && (
-            <Button className="text-xs" {...useDefaultAction.button(() => onChange(null))}>
+            <Button className="text-xs" onClick={() => onChange(null)}>
               <RotateCcwIcon aria-hidden /> <span>{t("avatar.useDefault")}</span>
             </Button>
           )}

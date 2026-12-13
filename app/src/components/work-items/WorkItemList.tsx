@@ -15,10 +15,6 @@ import type { SourceTasksSummary, WorkItemsView } from "@/lib/work-items";
 import { unseenItems, useWorkWatch } from "@/lib/work-watch";
 import { delegateWorkItem } from "../WorkItems";
 import { WorkItemRow } from "./WorkItemRow";
-import { defineControl } from "@/lib/control-actions";
-
-const clearFiltersAction = defineControl("workItemList.clearFilters", "workItems.clearFilters");
-
 
 /**
  * Os itens em grupos recolhíveis. ↑/↓, Home e End andam pelos itens abertos e Enter abre o detalhe. Durante
@@ -99,7 +95,7 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
     return (
       <div className="text-muted-fg flex flex-col items-start gap-2 p-4 text-sm">
         <p>{t("workItems.emptyFiltered")}</p>
-        <Button className="h-auto px-2 py-1 text-xs" {...clearFiltersAction.button(onClearFilters)}>{t("workItems.clearFilters")}</Button>
+        <Button className="h-auto px-2 py-1 text-xs" onClick={onClearFilters}>{t("workItems.clearFilters")}</Button>
       </div>
     );
   }

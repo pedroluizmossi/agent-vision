@@ -60,14 +60,6 @@ import { QuestionBadge } from "./QuestionBadge";
 import { defineControl } from "@/lib/control-actions";
 
 const pinAction = defineControl("liveWall.pin", "contextMenu.actions");
-const filterAction = defineControl("liveWall.filter", "contextMenu.actions");
-const resetAction = defineControl("liveWall.reset", "live.reset");
-const toggleAction = defineControl("liveWall.toggle", "contextMenu.actions");
-const focusAction = defineControl("liveWall.focus", "contextMenu.actions");
-const serviceLogAction = defineControl("liveWall.serviceLog", "live.serviceLog");
-const openPortAction = defineControl("liveWall.openPort", "services.openPort");
-const expandAction = defineControl("liveWall.expand", "contextMenu.actions");
-
 
 /** Uma subtarefa que terminou segue na faixa da tarefa mãe por este tempo. */
 const SUBTASK_LINGER_MS = 5 * 60_000;
@@ -318,7 +310,7 @@ export function LiveWall() {
         <div className="border-line flex flex-wrap items-center gap-2 border-b pb-3">
           <div role="group" aria-label={t("live.filter")} className="flex flex-wrap gap-1">
             {filters.map((value) => (
-              <Button key={value} aria-pressed={filter === value} {...filterAction.button(() => setFilter(value))}
+              <Button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}
                 className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg aria-pressed:border-line h-8 border-transparent bg-transparent px-2 shadow-none">
                 {t(`live.${value}`)}{" "}
                 <span className={cx("tabular-nums", value === "running" && "text-running", value === "alerts" && "text-failed")}>
@@ -339,7 +331,7 @@ export function LiveWall() {
       {sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>}
       {filtered && visible.length === 0 && !focused ? (
         <div className="text-muted-fg flex flex-wrap items-center justify-center gap-3 py-8 text-sm">
-          {t("live.noMatches")} <Button {...resetAction.button(reset)}>{t("live.reset")}</Button>
+          {t("live.noMatches")} <Button onClick={reset}>{t("live.reset")}</Button>
         </div>
       ) : !busy ? (
         !sessionsQuery.isPending && <LiveEmpty tasks={tasks} />
@@ -419,7 +411,7 @@ function SectionTitle({ id, open, onToggle, children }: { id: string; open: bool
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   return (
     <h2 id={id} className="text-muted-fg text-xs font-medium">
-      <button type="button" aria-expanded={open} {...toggleAction.button(onToggle)} className="hover:text-fg flex items-center gap-1.5">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="hover:text-fg flex items-center gap-1.5">
         <Chevron aria-hidden className="size-3.5" /> {children}
       </button>
     </h2>
@@ -431,7 +423,7 @@ function FocusButton({ name, focused, onFocus }: { name: string; focused: boolea
   const { t } = useTranslation();
   const label = focused ? t("live.unfocus") : t("live.focus", { name });
   return (
-    <Button autoFocus={focused} className={cardButton} aria-label={label} title={label} aria-pressed={focused} {...focusAction.button(onFocus)}>
+    <Button autoFocus={focused} className={cardButton} aria-label={label} title={label} aria-pressed={focused} onClick={onFocus}>
       {focused ? <Minimize2Icon aria-hidden className="size-4" /> : <Maximize2Icon aria-hidden className="size-4" />}
     </Button>
   );
@@ -587,7 +579,7 @@ function ServiceCard({
               className={cardButton}
               aria-label={t("live.serviceLog", { name: service.name })}
               title={t("live.serviceLog", { name: service.name })}
-              {...serviceLogAction.button(openLog)}
+              onClick={openLog}
             >
               <ScrollTextIcon aria-hidden className="size-4" />
             </Button>
@@ -606,7 +598,7 @@ function ServiceCard({
               type="button"
               className="hover:text-fg flex shrink-0 items-center gap-1 font-mono underline-offset-2 hover:underline"
               aria-label={t("services.openPort", { port: service.port })}
-              {...openPortAction.button(() => void openExternal(portUrl(service.port!)))}
+              onClick={() => void openExternal(portUrl(service.port!))}
             >
               :{service.port} <ExternalLinkIcon aria-hidden className="size-3" />
             </button>
@@ -669,7 +661,7 @@ function HelperStrip({ label, states, children }: { label: string; states: Helpe
         type="button"
         aria-expanded={open}
         aria-label={label}
-        {...expandAction.button(() => setOpen(!open))}
+        onClick={() => setOpen(!open)}
         className="text-muted-fg hover:text-fg flex w-full items-center gap-2 px-3 py-1.5 text-left"
       >
         <Chevron aria-hidden className="size-3.5 shrink-0" />

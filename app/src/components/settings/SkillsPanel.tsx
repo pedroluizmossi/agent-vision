@@ -36,13 +36,7 @@ const importAction = defineControl("skillsPanel.import", "skills.import");
 const newAction = defineControl("skillsPanel.new", "skills.new");
 const editAction = defineControl("skillsPanel.edit", "skills.edit");
 const deleteAction = defineControl("skillsPanel.delete", "skills.delete");
-const updateConfirmAction = defineControl("skillsPanel.updateConfirm", "skills.updateConfirm");
-const cancelAction = defineControl("skillsPanel.cancel", "skills.cancel");
 const confirmDeleteAction = defineControl("skillsPanel.confirmDelete", "skills.confirmDelete");
-const saveAction = defineControl("skillsPanel.save", "skills.save");
-const importSelectNewAction = defineControl("skillsPanel.importSelectNew", "skills.importSelectNew");
-const importPickedAction = defineControl("skillsPanel.importPicked", "skills.importPicked");
-
 
 const TEMPLATE = "---\nname: \ndescription: \n---\n\n";
 const SKILL_MD = "SKILL.md";
@@ -189,10 +183,10 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <RefreshCwIcon aria-hidden className="text-primary size-4" />
           <span>{t("skills.upstreamChanged", { origin: label(source.origin, source.place, source.place_name) })}</span>
-          <Button {...updateConfirmAction.button(() => void update(), { disabled: importSkill.isPending })} className={confirmUpdate ? "text-failed" : undefined}>
+          <Button onClick={() => void update()} disabled={importSkill.isPending} className={confirmUpdate ? "text-failed" : undefined}>
             {confirmUpdate ? t("skills.updateConfirm") : t("skills.update")}
           </Button>
-          {confirmUpdate && <Button {...cancelAction.button(() => setConfirmUpdate(false))}>{t("skills.cancel")}</Button>}
+          {confirmUpdate && <Button onClick={() => setConfirmUpdate(false)}>{t("skills.cancel")}</Button>}
         </div>
       )}
       {source && skill.upstream === "missing" && (
@@ -216,7 +210,7 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
           <span className="min-w-0 flex-1">
             {usedBy.length > 0 ? t("skills.deleteRefs", { names: usedBy.join(", ") }) : t("skills.deleteNoRefs")}
           </span>
-          <Button {...cancelAction.button(() => setConfirming(false))}>{t("skills.cancel")}</Button>
+          <Button onClick={() => setConfirming(false)}>{t("skills.cancel")}</Button>
           <Button
             {...confirmDeleteAction.button(() => {
               setError(null);
@@ -371,7 +365,7 @@ function SkillDialog({ open, name, onClose }: { open: boolean; name: string | nu
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>
           <Button
-            {...saveAction.button(() => void submit(), { disabled: saving || nameError || skillMd.trim() === "" || target === "" })}
+            onClick={() => void submit()} disabled={saving || nameError || skillMd.trim() === "" || target === ""}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("skills.save")}
@@ -466,7 +460,7 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
                 {fresh.length > 0 && (
                   <Button
                     className="text-xs"
-                    {...importSelectNewAction.button(() => setPicked((p) => Object.fromEntries([...Object.entries(p), ...fresh.map((c) => [c.path, c.name])])))}
+                    onClick={() => setPicked((p) => Object.fromEntries([...Object.entries(p), ...fresh.map((c) => [c.path, c.name])]))}
                   >
                     {t("skills.importSelectNew")}
                   </Button>
@@ -547,7 +541,7 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>
           <Button
-            {...importPickedAction.button(() => void run(), { disabled: importSkill.isPending || chosen.length === 0 || repeated.length > 0 || invalid.length > 0 })}
+            onClick={() => void run()} disabled={importSkill.isPending || chosen.length === 0 || repeated.length > 0 || invalid.length > 0}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("skills.importPicked", { count: chosen.length })}

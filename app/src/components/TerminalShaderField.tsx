@@ -4,10 +4,6 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { MAX_SHADER_LENGTH, SHADER_PRESETS, shaderError } from "@/lib/terminal-shader";
-import { defineControl } from "@/lib/control-actions";
-
-const terminalShaderExampleAction = defineControl("terminalShaderField.terminalShaderExample", "settings.terminalShaderExample");
-
 
 /** Código do shader personalizado do terminal, com o erro de compilação logo abaixo. */
 export function TerminalShaderField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -35,7 +31,7 @@ export function TerminalShaderField({ value, onChange }: { value: string; onChan
         </pre>
       )}
       <div>
-        <Button {...terminalShaderExampleAction.button(() => onChange(SHADER_PRESETS.crt))}>{t("settings.terminalShaderExample")}</Button>
+        <Button onClick={() => onChange(SHADER_PRESETS.crt)}>{t("settings.terminalShaderExample")}</Button>
       </div>
     </Field>
   );

@@ -19,15 +19,6 @@ import {
 import { cx } from "@/lib/cx";
 import { count, dateTime, day, elapsed, money, perMillion, score } from "@/lib/format";
 import { openExternal } from "@/lib/links";
-import { defineControl } from "@/lib/control-actions";
-
-const saveKeyAction = defineControl("benchmarksPanel.saveKey", "benchmarks.saveKey");
-const deleteKeyAction = defineControl("benchmarksPanel.deleteKey", "benchmarks.deleteKey");
-const getKeyAction = defineControl("benchmarksPanel.getKey", "benchmarks.getKey");
-const clearCacheAction = defineControl("benchmarksPanel.clearCache", "benchmarks.clearCache");
-const refreshingAction = defineControl("benchmarksPanel.refreshing", "benchmarks.refreshing");
-const pricingAction = defineControl("benchmarksPanel.pricing", "contextMenu.actions");
-
 
 /**
  * Benchmarks e preços de modelos vindos da API v2 do Artificial Analysis (opt-in, BYOK).
@@ -102,11 +93,11 @@ export function BenchmarksPanel() {
           />
           <Button
             type="button"
-            {...saveKeyAction.button(() => void run(async () => {
+            onClick={() => void run(async () => {
               await keyActions.save.mutateAsync(newKey);
               setNewKey("");
               return t("benchmarks.keySaved");
-            }), { disabled: !newKey.trim() || busy })}
+            })} disabled={!newKey.trim() || busy}
           >
             {t("benchmarks.saveKey")}
           </Button>
@@ -122,17 +113,17 @@ export function BenchmarksPanel() {
           {data.key_source === "stored" && (
             <Button
               type="button"
-              {...deleteKeyAction.button(() => void run(async () => {
+              onClick={() => void run(async () => {
                 await keyActions.remove.mutateAsync();
                 return t("benchmarks.keyDeleted");
-              }), { disabled: busy })}
+              })} disabled={busy}
             >
               {t("benchmarks.deleteKey")}
             </Button>
           )}
           <Button
             type="button"
-            {...getKeyAction.button(() => void openExternal(ARTIFICIAL_ANALYSIS_KEYS_URL))}
+            onClick={() => void openExternal(ARTIFICIAL_ANALYSIS_KEYS_URL)}
             className="inline-flex items-center gap-1.5"
           >
             <ExternalLinkIcon aria-hidden className="size-3.5" />
@@ -159,10 +150,10 @@ export function BenchmarksPanel() {
             {data.cache && (
               <Button
                 type="button"
-                {...clearCacheAction.button(() => void run(async () => {
+                onClick={() => void run(async () => {
                   await clearCache.mutateAsync();
                   return t("benchmarks.cacheCleared");
-                }), { disabled: busy })}
+                })} disabled={busy}
                 className="inline-flex items-center gap-1.5"
               >
                 <Trash2Icon aria-hidden className="size-3.5" />
@@ -171,11 +162,11 @@ export function BenchmarksPanel() {
             )}
             <Button
               type="button"
-              {...refreshingAction.button(() => void run(async () => {
+              onClick={() => void run(async () => {
                 const job = await refresh.mutateAsync();
                 const total = (job.result as { models?: number } | undefined)?.models ?? 0;
                 return t("benchmarks.refreshed", { count: total, formattedCount: count(total) });
-              }), { disabled: !data.key_configured || busy })}
+              })} disabled={!data.key_configured || busy}
               className="bg-primary text-primary-fg border-primary inline-flex items-center gap-1.5"
             >
               <RefreshCwIcon aria-hidden className={cx("size-3.5", refresh.isPending && "animate-spin")} />
@@ -209,7 +200,7 @@ export function BenchmarksPanel() {
           {t("benchmarks.attributionPrefix")}{" "}
           <button
             type="button"
-            {...pricingAction.button(() => void openExternal(ARTIFICIAL_ANALYSIS_URL))}
+            onClick={() => void openExternal(ARTIFICIAL_ANALYSIS_URL)}
             className="text-fg hover:underline"
           >
             Artificial Analysis

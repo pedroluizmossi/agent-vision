@@ -14,11 +14,6 @@ import { Button } from "@ui-sdk/react/button";
 import type { PluginBlock, PluginInteraction } from "@/api";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
-import { defineControl } from "@/lib/control-actions";
-
-const rowMenuAction = defineControl("pluginBlocks.rowMenu", "plugins.rowMenu");
-const sendAction = defineControl("pluginBlocks.send", "contextMenu.actions");
-
 
 const tones = {
   info: "text-running", accent: "text-preparing", danger: "text-failed",
@@ -112,9 +107,9 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
               </label>
             ) : text;
             return <li key={row.id} className="py-2">
-              {block.menu.length ? <Menu {...rowMenuAction.menu((value) => {
+              {block.menu.length ? <Menu onAction={(value) => {
                 if (!busy) send({ id: block.id, values: { item: row.id, action: String(value) } });
-              })}>
+              }}>
                 <MenuContextTrigger className="flex items-center gap-2">
                   {content}
                   {block.tone && !row.checked && <span aria-hidden className={cx("size-2 shrink-0 rounded-pill bg-current", tones[block.tone])} />}
@@ -143,7 +138,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
         </Collapsible>;
       }
       case "button":
-        return <Button key={key} {...sendAction.button(() => send({ id: block.id, values: {} }), { disabled: busy })}>{block.label}</Button>;
+        return <Button key={key} onClick={() => send({ id: block.id, values: {} })} disabled={busy}>{block.label}</Button>;
       case "form":
         return <form key={key + block.id} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
           onSubmit={(e) => {

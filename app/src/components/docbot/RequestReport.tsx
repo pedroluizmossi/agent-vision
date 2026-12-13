@@ -40,9 +40,7 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { defineControl } from "@/lib/control-actions";
 
 const reanalyzeAction = defineControl("requestReport.reanalyze", "docbot.report.reanalyze");
-const refreshAction = defineControl("requestReport.refresh", "docbot.report.refresh");
 const markReleasedAction = defineControl("requestReport.markReleased", "docbot.markReleased");
-
 
 /** O parecer de um pedido: a análise em vigor, as lacunas com as ações, o que ficou de fora e o histórico. */
 export function RequestReport({ requestId }: { requestId: string }) {
@@ -106,7 +104,7 @@ function Report({ detail }: { detail: RequestDetail }) {
           <Button {...reanalyzeAction.button(() => analyze.mutate({ id: request.id, force: true }), { disabled: !!running || analyze.isPending })}>
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.report.reanalyze")}</span>
           </Button>
-          <Button {...refreshAction.button(() => refresh.mutate(request.id), { disabled: refresh.isPending })}>
+          <Button onClick={() => refresh.mutate(request.id)} disabled={refresh.isPending}>
             <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
             <span>{t("docbot.report.refresh")}</span>
           </Button>

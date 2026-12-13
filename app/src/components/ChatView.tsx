@@ -34,9 +34,6 @@ import { useBotRequests } from "./BotRequestCards";
 import { defineControl } from "@/lib/control-actions";
 
 const cancelAllAction = defineControl("chatView.cancelAll", "task.cancelAll");
-const openFullAction = defineControl("chatView.openFull", "panel.openFull");
-const detailsAction = defineControl("chatView.details", "contextMenu.actions");
-
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -100,7 +97,7 @@ export function ChatView({ task, compact = false, details }: {
           {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
           <Button
             className={cx(ghost, "text-xs")}
-            {...openFullAction.button(() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s }))}
+            onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
           >
             <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
           </Button>
@@ -110,7 +107,7 @@ export function ChatView({ task, compact = false, details }: {
               aria-expanded={details.open}
               aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
               title={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
-              {...detailsAction.button(details.toggle)}
+              onClick={details.toggle}
               className={ghost}
             >
               <PanelRightIcon aria-hidden className="size-3.5" />

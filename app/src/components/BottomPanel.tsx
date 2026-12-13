@@ -34,13 +34,6 @@ import { NewChatForm, useFolders } from "./NewChatForm";
 import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
-import { defineControl } from "@/lib/control-actions";
-
-const hideAction = defineControl("bottomPanel.hide", "panel.hide");
-const terminalAction = defineControl("bottomPanel.terminal", "contextMenu.actions");
-const openChatAction = defineControl("bottomPanel.openChat", "contextMenu.actions");
-const terminalInAction = defineControl("bottomPanel.terminalIn", "panel.terminalIn");
-
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -111,7 +104,7 @@ export function BottomPanel() {
               {state.maximized ? <Minimize2Icon aria-hidden className="size-4" /> : <Maximize2Icon aria-hidden className="size-4" />}
             </Button>
             <ToolWindowMenu id="console" />
-            <Button aria-label={t("panel.hide")} title={t("panel.hide")} {...hideAction.button(() => panel.setOpen(false))} className={ghost}>
+            <Button aria-label={t("panel.hide")} title={t("panel.hide")} onClick={() => panel.setOpen(false)} className={ghost}>
               <ChevronDownIcon aria-hidden className="size-4" />
             </Button>
           </div>
@@ -176,7 +169,7 @@ function NewMenu() {
       <MenuItem disabled>{t("panel.noFolders")}</MenuItem>
     ) : (
       folders.map((folder) => (
-        <MenuItem key={folder.key} {...terminalAction.item(() => void openTerminal(agent, folder.path))}>
+        <MenuItem key={folder.key} onSelect={() => void openTerminal(agent, folder.path)}>
           <span className="truncate" title={folder.path}>{folder.label}</span>
         </MenuItem>
       ))
@@ -214,7 +207,7 @@ function NewMenu() {
               </MenuSubTrigger>
               <MenuSubContent className="max-h-80 min-w-64 overflow-y-auto">
                 {chats.map((chat) => (
-                  <MenuItem key={chat.id} {...openChatAction.item(() => panel.openChat(chat.id))}>
+                  <MenuItem key={chat.id} onSelect={() => panel.openChat(chat.id)}>
                     <span className="truncate">{chatTitle(chat)}</span>
                   </MenuItem>
                 ))}
@@ -239,7 +232,7 @@ function EmptyPanel() {
         <Button onClick={() => runAction("view.newChat", undefined, "button")}>
           <MessageSquareIcon aria-hidden /> {t("panel.newChat")}
         </Button>
-        <Button title={folder?.path} {...terminalInAction.button(() => folder && void openTerminal(null, folder.path), { disabled: !folder })}>
+        <Button title={folder?.path} onClick={() => folder && void openTerminal(null, folder.path)} disabled={!folder}>
           <SquareTerminalIcon aria-hidden /> {folder ? t("panel.terminalIn", { name: folder.label }) : t("panel.newTerminal")}
         </Button>
       </div>

@@ -30,8 +30,6 @@ const editAction = defineControl("connectionsPanel.edit", "connections.edit");
 const deleteAction = defineControl("connectionsPanel.delete", "connections.delete");
 const confirmDeleteAction = defineControl("connectionsPanel.confirmDelete", "connections.confirmDelete");
 const reloadAction = defineControl("connectionsPanel.reload", "connections.reload");
-const importPickedAction = defineControl("connectionsPanel.importPicked", "connections.importPicked");
-
 
 const USAGE_DAYS = 7;
 
@@ -299,7 +297,7 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            {...importPickedAction.button(() => void run(), { disabled: busy || picked.length === 0 })}
+            onClick={() => void run()} disabled={busy || picked.length === 0}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("connections.importPicked", { count: picked.length })}

@@ -6,10 +6,6 @@ import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { ConnectionImportDialog } from "@/components/settings/ConnectionsPanel";
 import { ToolsSection } from "@/components/settings/SystemPanel";
 import { useConnections } from "@/lib/connections";
-import { defineControl } from "@/lib/control-actions";
-
-const importAction = defineControl("linksStep.import", "connections.import");
-
 
 /**
  * Passo 4, opcional: as mesmas peças das Configurações. Ligar as CLIs, importar os servidores MCP delas e o
@@ -30,7 +26,7 @@ export function LinksStep() {
             <p className="text-muted-fg text-xs">{t("setup.links.importHint")}</p>
             {count > 0 && <p className="text-muted-fg text-xs">{t("setup.links.connections", { count })}</p>}
           </div>
-          <Button {...importAction.button(() => setImporting(true))}>
+          <Button onClick={() => setImporting(true)}>
             <DownloadIcon aria-hidden className="size-4" /> <span>{t("connections.import")}</span>
           </Button>
         </div>

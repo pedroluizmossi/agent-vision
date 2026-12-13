@@ -18,8 +18,6 @@ const prepareAction = defineControl("gapCard.prepare", "docbot.gap.prepare");
 const publishAction = defineControl("gapCard.publish", "docbot.gap.publish");
 const ignoreAction = defineControl("gapCard.ignore", "docbot.gap.ignore");
 const ignoreConfirmAction = defineControl("gapCard.ignoreConfirm", "docbot.gap.ignoreConfirm");
-const feedbackAction = defineControl("gapCard.feedback", "contextMenu.actions");
-
 
 /**
  * Uma lacuna do parecer: onde está a promessa (citação conferida no destino), por que ficou errada, a
@@ -246,7 +244,7 @@ function FeedbackButton({ label, pressed, disabled, onClick, icon }: {
   return (
     <Button
       aria-pressed={pressed}
-      {...feedbackAction.button(onClick, { disabled: disabled })}
+      onClick={onClick} disabled={disabled}
       className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg h-auto gap-1 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
     >
       {icon} <span>{label}</span>

@@ -13,10 +13,6 @@ import { PRIMARY } from "@/components/bots/BotsArea";
 import { linkSentences } from "@/lib/bots";
 import { useProjects, useSaveLink } from "@/lib/daemon";
 import { MAX_GLOBS, emptyLink, formatGlobs, linkInputOf, linkProblems, parseGlobs, type LinkField, type LinkProblem } from "@/lib/docbot";
-import { defineControl } from "@/lib/control-actions";
-
-const saveAction = defineControl("linkDialog.save", "links.dialog.save");
-
 
 const EDITS: readonly LinkEdit[] = ["off", "propose", "allowed"];
 const CEILINGS: readonly Autonomy[] = ["read_only", "edit"];
@@ -194,7 +190,7 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex justify-end gap-2">
           <DialogClose>{t("docbot.cancel")}</DialogClose>
-          <Button {...saveAction.button(() => void submit(), { disabled: save.isPending })} className={PRIMARY}>{t("links.dialog.save")}</Button>
+          <Button onClick={() => void submit()} disabled={save.isPending} className={PRIMARY}>{t("links.dialog.save")}</Button>
         </div>
       </DialogContent>
     </Dialog>

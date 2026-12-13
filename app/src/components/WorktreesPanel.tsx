@@ -15,9 +15,7 @@ import { StatusBadge } from "./StatusBadge";
 import { defineControl } from "@/lib/control-actions";
 
 const discardAction = defineControl("worktrees.discard", "worktrees.discard");
-const refreshAction = defineControl("worktreesPanel.refresh", "worktrees.refresh");
 const confirmAction = defineControl("worktreesPanel.confirm", "worktrees.confirm");
-
 
 /** Worktrees abertas das tarefas, com tamanho e idade, para liberar espaço; e pastas órfãs. */
 export function WorktreesPanel() {
@@ -48,7 +46,7 @@ export function WorktreesPanel() {
         <Button
           aria-label={t("worktrees.refresh")}
           title={t("worktrees.refresh")}
-          {...refreshAction.button(() => void report.refetch(), { disabled: report.isFetching })}
+          onClick={() => void report.refetch()} disabled={report.isFetching}
           className="text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none"
         >
           <RefreshCwIcon aria-hidden className="size-3.5" />

@@ -17,9 +17,7 @@ const unlinkAction = defineControl("taskSource.unlink", "workItems.unlink");
 const makeMainAction = defineControl("taskSource.makeMain", "taskSource.makeMain");
 const removeRelatedAction = defineControl("taskSource.removeRelated", "taskSource.removeRelated");
 const addRelatedAction = defineControl("taskSource.addRelated", "taskSource.addRelated");
-const cancelAction = defineControl("taskSource.cancel", "projects.cancel");
 const linkAction = defineControl("taskSource.link", "taskSource.link");
-
 
 /** O item de origem nos detalhes da tarefa: vincular, trocar e desvincular. Na execução planejada, só mostra. */
 export function TaskSource({ task }: { task: Task }) {
@@ -91,7 +89,7 @@ export function TaskSource({ task }: { task: Task }) {
         {canAdd && picking && (
           <>
             <WorkItemPicker projectId={project.id} value={null} onChange={(item) => item && void (picking === "source" ? set(item) : setRelated(item, true))} />
-            <Button className="self-start" {...cancelAction.button(() => setPicking(null))}>{t("projects.cancel")}</Button>
+            <Button className="self-start" onClick={() => setPicking(null)}>{t("projects.cancel")}</Button>
           </>
         )}
         {canPick && !source && !picking && (

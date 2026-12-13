@@ -5,13 +5,6 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { MessageSquarePlusIcon, XIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { patchLines, type ReviewComment } from "@/lib/review-comments";
-import { defineControl } from "@/lib/control-actions";
-
-const commentLineAction = defineControl("filePatch.commentLine", "review.commentLine");
-const removeCommentAction = defineControl("filePatch.removeComment", "review.removeComment");
-const cancelAction = defineControl("filePatch.cancel", "projects.cancel");
-const addCommentAction = defineControl("filePatch.addComment", "review.addComment");
-
 
 export interface PatchComments {
   path: string;
@@ -59,10 +52,10 @@ export function FilePatch({ text, commenting }: { text: string; commenting?: Pat
                     <Button
                       aria-label={t("review.commentLine", { line: line.line })}
                       title={t("review.commentLine", { line: line.line })}
-                      {...commentLineAction.button(() => {
+                      onClick={() => {
                         setEditing(line.index);
                         setDraft("");
-                      })}
+                      }}
                       className="text-muted-fg h-5 border-transparent bg-transparent p-0.5 opacity-0 shadow-none group-hover:opacity-100 focus-visible:opacity-100"
                     >
                       <MessageSquarePlusIcon aria-hidden className="size-3" />
@@ -78,7 +71,7 @@ export function FilePatch({ text, commenting }: { text: string; commenting?: Pat
                 <Button
                   aria-label={t("review.removeComment", { line: comment.line })}
                   title={t("review.removeComment", { line: comment.line })}
-                  {...removeCommentAction.button(() => commenting!.onChange(commenting!.comments.filter((c) => c !== comment)))}
+                  onClick={() => commenting!.onChange(commenting!.comments.filter((c) => c !== comment))}
                   className="text-muted-fg h-5 border-transparent bg-transparent p-0.5 shadow-none"
                 >
                   <XIcon aria-hidden className="size-3" />
@@ -98,8 +91,8 @@ export function FilePatch({ text, commenting }: { text: string; commenting?: Pat
                   placeholder={t("review.commentPlaceholder")}
                 />
                 <span className="flex justify-end gap-2">
-                  <Button {...cancelAction.button(() => setEditing(null))}>{t("projects.cancel")}</Button>
-                  <Button {...addCommentAction.button(() => save(line.index), { disabled: !draft.trim() })} className="bg-primary text-primary-fg border-primary">
+                  <Button onClick={() => setEditing(null)}>{t("projects.cancel")}</Button>
+                  <Button onClick={() => save(line.index)} disabled={!draft.trim()} className="bg-primary text-primary-fg border-primary">
                     {t("review.addComment")}
                   </Button>
                 </span>

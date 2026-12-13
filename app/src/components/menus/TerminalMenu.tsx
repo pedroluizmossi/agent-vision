@@ -8,10 +8,6 @@ import { copyText } from "./ActionMenu";
 
 const reopenAction = defineControl("terminal.reopen", "terminal.reopen");
 const closeAction = defineControl("terminal.close", "terminal.close");
-const selectionAction = defineControl("terminal.copySelection", "contextMenu.selection");
-const pathAction = defineControl("terminal.copyPath", "sidebar.copyPath");
-const pasteAction = defineControl("terminal.paste", "terminal.paste");
-const clearAction = defineControl("terminal.clear", "terminal.clear");
 
 export function terminalActions(restart: () => void, reopening?: boolean, end?: () => void, closing?: boolean, confirm?: string) {
   return {
@@ -41,10 +37,10 @@ export function TerminalMenu({ term, cwd, exited, restart, reopening, end, closi
     <MenuContextTrigger aria-label={t("contextMenu.actions")} className="contents">{children}</MenuContextTrigger>
     <MenuContent>
       {exited && <MenuItem {...controls.reopen.item}>{t("terminal.reopen")}</MenuItem>}
-      <MenuItem {...selectionAction.item(() => selection && copyText(selection), { disabled: !selection })}>{t("contextMenu.selection")}</MenuItem>
-      <MenuItem {...pathAction.item(() => copyText(cwd))}>{t("sidebar.copyPath")}</MenuItem>
-      <MenuItem {...pasteAction.item(paste, { disabled: !term || exited, confirm: t("terminal.paste") })}>{t("terminal.paste")}</MenuItem>
-      <MenuItem {...clearAction.item(() => term?.clear(), { disabled: !term })}>{t("terminal.clear")}</MenuItem>
+      <MenuItem onSelect={() => selection && copyText(selection)} disabled={!selection}>{t("contextMenu.selection")}</MenuItem>
+      <MenuItem onSelect={() => copyText(cwd)}>{t("sidebar.copyPath")}</MenuItem>
+      <MenuItem onSelect={paste} disabled={!term || exited} data-agent-confirm={t("terminal.paste")}>{t("terminal.paste")}</MenuItem>
+      <MenuItem onSelect={() => term?.clear()} disabled={!term}>{t("terminal.clear")}</MenuItem>
       <MenuItem {...controls.close.item} className="text-failed">{t("terminal.close")}</MenuItem>
     </MenuContent>
   </Menu>;

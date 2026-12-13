@@ -10,10 +10,6 @@ import { useSubmitTask, useTask } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { Markdown } from "./Content";
 import { StatusBadge } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const askAction = defineControl("quickAsk.ask", "quickAsk.ask");
-
 
 /** Pergunta sobre o projeto: uma tarefa só leitura com o agent padrão, com a resposta aqui mesmo. */
 export function QuickAsk({ project }: { project: Project }) {
@@ -49,7 +45,7 @@ export function QuickAsk({ project }: { project: Project }) {
         <FieldDescription>{t("quickAsk.hint", { agent: AGENT_LABEL[agent] })}</FieldDescription>
       </Field>
       <div>
-        <Button {...askAction.button(() => void ask(), { disabled: !question.trim() || submit.isPending })}>{t("quickAsk.ask")}</Button>
+        <Button onClick={() => void ask()} disabled={!question.trim() || submit.isPending}>{t("quickAsk.ask")}</Button>
       </div>
       {error && <p role="alert" className="text-failed text-sm">{error}</p>}
       {task && (

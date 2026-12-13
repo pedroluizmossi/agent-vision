@@ -52,10 +52,6 @@ import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings-registry";
 import { TaskMark } from "./TaskFace";
-import { defineControl } from "@/lib/control-actions";
-
-const customizeAction = defineControl("commandPalette.customize", "shortcuts.customize");
-
 
 const RECENT_TASKS = 30;
 
@@ -320,10 +316,10 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
           </section>
         )}
         <div className="flex justify-end gap-2">
-          <Button {...customizeAction.button(() => {
+          <Button onClick={() => {
             onOpenChange(false);
             setTimeout(() => runAction("app.settings", { tab: "shortcuts" }), 0);
-          })}>{t("shortcuts.customize")}</Button>
+          }}>{t("shortcuts.customize")}</Button>
           <DialogClose>{t("shortcuts.close")}</DialogClose>
         </div>
       </DialogContent>

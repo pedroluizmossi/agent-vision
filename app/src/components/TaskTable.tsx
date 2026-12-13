@@ -27,13 +27,7 @@ import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { defineControl } from "@/lib/control-actions";
-
-const subtasksAction = defineControl("taskTable.subtasks", "table.subtasks");
 const exportAction = defineControl("taskTable.export", "table.export");
-const clearAction = defineControl("taskTable.clear", "table.clear");
-const sortAction = defineControl("taskTable.sort", "contextMenu.actions");
-const moreAction = defineControl("taskTable.more", "table.more");
-
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
 const ALL = "__all";
@@ -101,7 +95,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
           <TableIcon aria-hidden className="text-muted-fg size-5" /> {t("table.title")}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button aria-pressed={withSubtasks} {...subtasksAction.button(() => setWithSubtasks(!withSubtasks))}>{t("table.subtasks")}</Button>
+          <Button aria-pressed={withSubtasks} onClick={() => setWithSubtasks(!withSubtasks)}>{t("table.subtasks")}</Button>
           <Button {...exportAction.button(exportCsv, { disabled: rows.length === 0 })}>
             <DownloadIcon aria-hidden className="size-4" /> {t("table.export")}
           </Button>
@@ -220,7 +214,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
           <span className="text-muted-fg ml-auto text-xs tabular-nums" aria-live="polite">
             {t("table.count", { shown: rows.length, count: loaded.length })}
           </span>
-          <Button {...clearAction.button(() => onFiltersChange(EMPTY_FILTERS, false), { disabled: !hasFilters(filters) })}>
+          <Button onClick={() => onFiltersChange(EMPTY_FILTERS, false)} disabled={!hasFilters(filters)}>
             <FilterXIcon aria-hidden className="size-4" /> {t("table.clear")}
           </Button>
         </div>
@@ -234,7 +228,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             <th className="py-2 font-medium">{t("table.task")}</th>
             {COLUMNS.map((key) => (
               <th key={key} className="py-2 font-medium" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-                <button type="button" {...sortAction.button(() => toggle(key))} className="inline-flex items-center gap-1">
+                <button type="button" onClick={() => toggle(key)} className="inline-flex items-center gap-1">
                   {t(`table.col.${key}`)}
                   {sort.key === key && (sort.dir === "asc" ? <ArrowUpIcon aria-hidden className="size-3" /> : <ArrowDownIcon aria-hidden className="size-3" />)}
                 </button>
@@ -273,7 +267,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
       )}
       {query.hasNextPage && (
         <div>
-          <Button {...moreAction.button(() => void query.fetchNextPage(), { disabled: query.isFetchingNextPage })}>{t("table.more")}</Button>
+          <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>{t("table.more")}</Button>
         </div>
       )}
     </section>

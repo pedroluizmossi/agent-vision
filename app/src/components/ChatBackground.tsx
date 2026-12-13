@@ -9,10 +9,6 @@ import { useNow } from "@/hooks/use-now";
 import { runningBackground } from "@/lib/background";
 import { useTaskEvents } from "@/lib/daemon";
 import { elapsed } from "@/lib/format";
-import { defineControl } from "@/lib/control-actions";
-
-const backgroundStopAction = defineControl("chatBackground.backgroundStop", "chat.backgroundStop");
-
 
 const HEADING = "text-muted-fg text-xs font-semibold tracking-wide uppercase";
 const KINDS = new Set(["local_bash", "local_agent"]);
@@ -44,7 +40,7 @@ export function ChatBackground({ task }: { task: Task }) {
               <Button
                 aria-label={t("chat.backgroundStop", { name })}
                 title={t("services.stop")}
-                {...backgroundStopAction.button(() => stop.mutate(item.task_id), { disabled: stopping })}
+                onClick={() => stop.mutate(item.task_id)} disabled={stopping}
                 className="text-failed size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none"
               >
                 <SquareIcon aria-hidden className="size-4" />

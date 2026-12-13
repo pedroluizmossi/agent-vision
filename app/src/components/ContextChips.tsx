@@ -6,10 +6,6 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { GitBranchIcon, ListTodoIcon, MessagesSquareIcon, XIcon } from "lucide-react";
 import { api } from "@/api";
 import { contextKey, type ContextOption } from "@/lib/context/registry";
-import { defineControl } from "@/lib/control-actions";
-
-const removeAction = defineControl("contextChips.remove", "context.remove");
-
 
 const MAX_REFS = 5;
 
@@ -45,7 +41,7 @@ function ContextChip({ option, projectId, taskId, remove, busy }: {
           <p className="text-muted-fg text-xs">{t("context.refresh")}</p>
         </PopoverContent>
       </Popover>
-      <Button className="text-muted-fg hover:text-fg p-1" aria-label={t("context.remove", { name: option.label })} {...removeAction.button(remove, { disabled: busy })}>
+      <Button className="text-muted-fg hover:text-fg p-1" aria-label={t("context.remove", { name: option.label })} onClick={remove} disabled={busy}>
         <XIcon aria-hidden className="size-3.5" />
       </Button>
     </span>

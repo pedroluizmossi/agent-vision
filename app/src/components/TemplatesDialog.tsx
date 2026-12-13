@@ -29,13 +29,9 @@ import {
 } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
 import { defineControl } from "@/lib/control-actions";
-
-const cancelEditAction = defineControl("templatesDialog.cancelEdit", "templates.cancelEdit");
 const startTemplateAction = defineControl("templatesDialog.run", "templates.run");
-const editAction = defineControl("templatesDialog.edit", "templates.edit");
 const duplicateAction = defineControl("templatesDialog.duplicate", "templates.duplicate");
 const deleteAction = defineControl("templatesDialog.delete", "templates.delete");
-
 
 /** Projeto em que o modelo roda: o dele, o último usado no Delegar ou o primeiro. */
 export function templateProject(template: TaskTemplate, projects: Project[], last: string | null): Project | null {
@@ -156,7 +152,7 @@ function TemplateEditor({ template, onDone }: { template: TaskTemplate; onDone: 
       </Field>
       {error && <p role="alert" className="text-failed text-sm">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button {...cancelEditAction.button(onDone)}>{t("templates.cancelEdit")}</Button>
+        <Button onClick={onDone}>{t("templates.cancelEdit")}</Button>
         <Button type="submit" disabled={!ready} className="bg-primary text-primary-fg border-primary">
           {t("templates.saveChanges")}
         </Button>
@@ -231,7 +227,7 @@ export function TemplatesDialog() {
                   <Button
                     aria-label={t("templates.edit", { name: template.name })}
                     title={t("templates.edit", { name: template.name })}
-                    {...editAction.button(() => setEditing(template.id))}
+                    onClick={() => setEditing(template.id)}
                   >
                     <PencilIcon aria-hidden />
                   </Button>

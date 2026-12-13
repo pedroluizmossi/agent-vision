@@ -9,12 +9,6 @@ import { CopyButton } from "@/components/CopyButton";
 import { useAgentLogin, useAgents, useClaudeAccounts, usePresets } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { STARTER_PROMPTS, loggedOut, loginCommand, type SetupStep } from "@/lib/setup-wizard";
-import { defineControl } from "@/lib/control-actions";
-
-const useAction = defineControl("firstTaskStep.use", "setup.task.use");
-const ownAction = defineControl("firstTaskStep.own", "setup.task.own");
-const toAgentsAction = defineControl("firstTaskStep.toAgents", "setup.task.toAgents");
-
 
 /**
  * Passo 6: pedidos prontos só leitura que abrem o Delegar já preenchido com o projeto do passo Projeto, ou o
@@ -67,7 +61,7 @@ export function FirstTaskStep({ project, onDelegate, onStep }: {
             <li key={key} className="border-line flex flex-col gap-3 rounded-lg border p-3 text-sm">
               <span className="font-medium">{t(`setup.task.title.${key}`)}</span>
               <p className="text-muted-fg flex-1 text-xs">{prompt}</p>
-              <Button {...useAction.button(() => onDelegate(prompt, true, role))} aria-label={t("setup.task.use", { title: t(`setup.task.title.${key}`) })}
+              <Button onClick={() => onDelegate(prompt, true, role)} aria-label={t("setup.task.use", { title: t(`setup.task.title.${key}`) })}
                 className="self-start text-xs">
                 <SendIcon aria-hidden className="size-3.5" />
                 <span>{t("setup.task.delegate")}</span>
@@ -77,7 +71,7 @@ export function FirstTaskStep({ project, onDelegate, onStep }: {
         })}
       </ul>
       <p className="text-muted-fg text-xs">{t("setup.task.readOnly")}</p>
-      <Button {...ownAction.button(() => onDelegate("", false, role))} className="self-start">
+      <Button onClick={() => onDelegate("", false, role)} className="self-start">
         <PencilIcon aria-hidden className="size-3.5" />
         <span>{t("setup.task.own")}</span>
       </Button>
@@ -109,7 +103,7 @@ function LoginWarning({ agent, account, onStep }: {
       <div className="flex flex-wrap items-center gap-2">
         <code className="bg-muted min-w-0 truncate rounded-sm px-1.5 py-0.5 font-mono text-xs" title={command}>{command}</code>
         <CopyButton text={command} label={t("setup.task.copyLogin", { agent: AGENT_LABEL[agent] })} />
-        <Button {...toAgentsAction.button(() => onStep("agents"))} className="text-xs">{t("setup.task.toAgents")}</Button>
+        <Button onClick={() => onStep("agents")} className="text-xs">{t("setup.task.toAgents")}</Button>
       </div>
     </div>
   );

@@ -10,10 +10,6 @@ import { useTasks } from "@/lib/daemon";
 import { basename, dateTime, elapsed, shortId } from "@/lib/format";
 import { usageHistoryRange } from "@/lib/usage-history";
 import { AgentChip, StatusBadge } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const moreAction = defineControl("usageAttemptsPanel.more", "usage.attempts.more");
-
 
 const PAGE = 30;
 
@@ -62,7 +58,7 @@ export function UsageAttemptsPanel({ source, days }: { source: UsageHistoryScope
         </div>
       )}
       {query.hasNextPage && (
-        <Button className="mt-2" {...moreAction.button(() => void query.fetchNextPage(), { disabled: query.isFetchingNextPage })}>
+        <Button className="mt-2" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
           {t("usage.attempts.more")}
         </Button>
       )}

@@ -14,11 +14,6 @@ import { timeOfDay } from "@/lib/format";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { isOneOf, NARRATION_INTERVALS, NARRATION_MODES } from "@/lib/user-settings";
 import { AgentChip } from "./StatusBadge";
-import { defineControl } from "@/lib/control-actions";
-
-const openChatAction = defineControl("liveNarrator.openChat", "contextMenu.actions");
-const lessAction = defineControl("liveNarrator.less", "live.narrator.less");
-
 
 type LocalSource = { agent: AgentKind; id: string };
 type Narration = { text: string; taskId?: string; session?: LocalSource };
@@ -85,7 +80,7 @@ function NarrationRow({ entry, latest }: { entry: NarrationEntry; latest: boolea
           {session ? (
             <Link to="/sessions/$agent/$sessionId" params={{ agent: session.agent, sessionId: session.id }} className={sourceClass}>{label}</Link>
           ) : taskId && task && (task.chat
-            ? <button type="button" className={sourceClass} {...openChatAction.button(() => panel.openChat(taskId))}>{label}</button>
+            ? <button type="button" className={sourceClass} onClick={() => panel.openChat(taskId)}>{label}</button>
             : <Link to="/tasks/$taskId" params={{ taskId }} className={sourceClass}>{label}</Link>)}
         </div>
       </div>
@@ -338,7 +333,7 @@ export function NarratorFeed({ state, placed }: { state: NarrationState; placed?
         {history.length > compactLimit && (
           <button type="button" aria-expanded={expanded} aria-controls={historyId}
             className="text-muted-fg hover:text-fg focus-visible:outline-ring inline-flex items-center gap-1 text-xs"
-            {...lessAction.button(() => setExpanded((previous) => !previous))}>
+            onClick={() => setExpanded((previous) => !previous)}>
             {expanded ? t("live.narrator.less") : t("live.narrator.more", { count: history.length - compactLimit })}
             <HistoryIcon aria-hidden className="size-3.5" />
           </button>

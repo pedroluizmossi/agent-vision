@@ -3,10 +3,6 @@ import { useTranslation } from "react-i18next";
 import { axisTicks, seriesStyle, type UsageDay, type UsageMetric, type UsageSummary } from "@/lib/usage";
 import { formatMetric } from "@/lib/usage-format";
 import { cx } from "@/lib/cx";
-import { defineControl } from "@/lib/control-actions";
-
-const legendHintAction = defineControl("usageChart.legendHint", "usage.legendHint");
-
 
 /** Gráfico de barras empilhadas por dia, com eixo, média, teto diário, dica por dia e legenda que liga e desliga séries. */
 export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, label, dayLabel, cap, title, controls }: {
@@ -125,7 +121,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
               return (
                 <li key={entry.key}>
                   <button type="button" aria-pressed={!off} title={t("usage.legendHint")}
-                    {...legendHintAction.button(() => onToggle(entry.series))}
+                    onClick={() => onToggle(entry.series)}
                     onMouseEnter={() => onFocus(entry.series)} onFocus={() => onFocus(entry.series)} onBlur={() => onFocus(null)}
                     className={cx("hover:bg-muted flex items-center gap-1.5 rounded-md px-1.5 py-0.5", off && "text-muted-fg line-through")}>
                     <span aria-hidden style={paint(entry.series)} className={cx("bg-series size-2.5 rounded-pill", off && "opacity-30")} />

@@ -5,10 +5,6 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { Project } from "@/api";
 import { useUpdateProject } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-
-const saveAction = defineControl("projectInstructions.save", "projectInstructions.save");
-
 
 /** Contexto do projeto que o daemon põe nas instruções de toda tarefa nova dele. */
 export function ProjectInstructions({ project }: { project: Project }) {
@@ -45,7 +41,7 @@ export function ProjectInstructions({ project }: { project: Project }) {
         <FieldDescription>{t("projectInstructions.hint")}</FieldDescription>
       </Field>
       <div className="flex items-center gap-3">
-        <Button {...saveAction.button(() => void save(), { disabled: update.isPending || draft.trim() === saved.trim() })}
+        <Button onClick={() => void save()} disabled={update.isPending || draft.trim() === saved.trim()}
           className="bg-primary text-primary-fg border-primary">
           {t("projectInstructions.save")}
         </Button>

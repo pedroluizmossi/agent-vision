@@ -4,12 +4,6 @@ import { BotMessageSquareIcon, CalendarClockIcon, LinkIcon, PlusIcon } from "luc
 import { DialogClose } from "@ui-sdk/react/dialog";
 import { runAction } from "@/lib/actions";
 import { useBots } from "@/lib/daemon";
-import { defineControl } from "@/lib/control-actions";
-
-const openBotsAction = defineControl("botsPanel.openBots", "bots.settings.openBots");
-const openLinksAction = defineControl("botsPanel.openLinks", "bots.settings.openLinks");
-const openSchedulesAction = defineControl("botsPanel.openSchedules", "bots.settings.openSchedules");
-
 
 /**
  * Configurações → Bots: os bots, os vínculos e os agendamentos têm telas próprias (ADR 0034); aqui fica o caminho
@@ -32,13 +26,13 @@ export function BotsPanel() {
         <DialogClose onClick={() => runAction("bots.new")} className="bg-primary text-primary-fg border-primary">
           <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
         </DialogClose>
-        <DialogClose {...openBotsAction.button(() => open("/bots"))}>
+        <DialogClose onClick={() => open("/bots")}>
           <BotMessageSquareIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openBots")}</span>
         </DialogClose>
-        <DialogClose {...openLinksAction.button(() => open("/links"))}>
+        <DialogClose onClick={() => open("/links")}>
           <LinkIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openLinks")}</span>
         </DialogClose>
-        <DialogClose {...openSchedulesAction.button(() => open("/schedules"))}>
+        <DialogClose onClick={() => open("/schedules")}>
           <CalendarClockIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openSchedules")}</span>
         </DialogClose>
       </div>

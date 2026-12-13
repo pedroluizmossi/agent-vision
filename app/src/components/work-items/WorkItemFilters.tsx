@@ -8,10 +8,6 @@ import type { WorkItem } from "@/api";
 import { cx } from "@/lib/cx";
 import { GROUPINGS, NO_FILTERS, type ListFilters } from "@/lib/work-item-list";
 import type { WorkItemsGrouping, WorkItemsView } from "@/lib/work-items";
-import { defineControl } from "@/lib/control-actions";
-
-const clearFiltersAction = defineControl("workItemFilters.clearFilters", "workItems.clearFilters");
-
 
 export const chip = "h-7 gap-1 border bg-transparent px-2 text-xs shadow-none";
 export const off = "border-line text-muted-fg";
@@ -61,7 +57,7 @@ export function WorkItemFilters({ query, onQuery, view, onView, hasSprint, items
           <FilterMenu label={t("workItems.filterLabel")} options={labels} value={filters.labels} onChange={(next) => onFilters({ ...filters, labels: next })} />
         )}
         {(filters.kinds.length > 0 || filters.labels.length > 0) && (
-          <Button className="text-muted-fg h-7 border-transparent bg-transparent px-2 text-xs shadow-none" {...clearFiltersAction.button(() => onFilters(NO_FILTERS))}>
+          <Button className="text-muted-fg h-7 border-transparent bg-transparent px-2 text-xs shadow-none" onClick={() => onFilters(NO_FILTERS)}>
             {t("workItems.clearFilters")}
           </Button>
         )}
