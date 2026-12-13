@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-entry = runpy.run_path(str(Path(__file__).with_name("plugin-catalog.py")))["entry"]
+script = runpy.run_path(str(Path(__file__).with_name("plugin-catalog.py")))
+entry, sync_sdk = script["entry"], script["sync_sdk"]
 
 
 class Catalogo(unittest.TestCase):
@@ -44,6 +45,20 @@ class Catalogo(unittest.TestCase):
             with self.subTest(nome=nome), self.assertRaisesRegex(ValueError, "link proibido|caminho inválido"):
                 self.pacote(nome)
         self.assertFalse(self.output.exists())
+
+    def test_iguala_a_copia_do_sdk_e_so_confere_com_check(self):
+        sdk = self.folder.parent / "sdk"
+        (sdk / "ts").mkdir(parents=True)
+        (sdk / "ts" / "av-plugin-sdk.ts").write_text("novo")
+        copia = self.folder / "av-plugin-sdk.ts"
+        copia.write_text("antigo")
+        self.assertEqual(sync_sdk(self.folder, True, sdk), ["plugins/exemplo/av-plugin-sdk.ts"])
+        self.assertEqual(copia.read_text(), "antigo")
+        self.assertEqual(sync_sdk(self.folder, False, sdk), ["plugins/exemplo/av-plugin-sdk.ts"])
+        self.assertEqual(copia.read_text(), "novo")
+        self.assertEqual(sync_sdk(self.folder, True, sdk), [])
+        # Plugin sem cópia (o Python, aqui) não ganha uma.
+        self.assertFalse((self.folder / "av_plugin_sdk.py").exists())
 
 
 if __name__ == "__main__":

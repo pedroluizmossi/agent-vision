@@ -24,6 +24,6 @@ python3 scripts/plugin-catalog.py
 python3 scripts/plugin-catalog.py --check --output target/plugin-packages
 ```
 
-O primeiro comando gera `plugins/catalog.json`. Versione o resultado no mesmo commit das alterações. O segundo confere o catálogo e grava os arquivos `av-plugin-<id>-<versão>.tar.gz`. O CI confere e empacota, sem publicar releases.
+O primeiro comando iguala as cópias do SDK que os plugins levam (`av-plugin-sdk.ts`, `av_plugin_sdk.py`) à fonte em `crates/plugin-sdk` e gera `plugins/catalog.json`. Versione o resultado no mesmo commit das alterações. O segundo confere as cópias e o catálogo e grava os arquivos `av-plugin-<id>-<versão>.tar.gz`. O CI confere e empacota, sem publicar releases.
 
 O build do daemon verifica o SHA-256 dos arquivos e os inclui no executável. A instalação oficial usa essa cópia local, funciona sem rede e exige aprovação independente para executar. Uma alteração no catálogo requer recompilar o daemon. A instalação por pasta ou arquivo continua disponível pela CLI. Veja o [guia de plugins](../docs/guias/plugins.md).

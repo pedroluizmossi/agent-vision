@@ -10,6 +10,25 @@ import tarfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1] / "plugins"
+SDK = Path(__file__).resolve().parents[1] / "crates" / "plugin-sdk"
+# A cópia do SDK que cada plugin leva para rodar isolado. A fonte é `crates/plugin-sdk`.
+SDK_COPIES = {"av-plugin-sdk.ts": "ts/av-plugin-sdk.ts", "av_plugin_sdk.py": "python/av_plugin_sdk.py"}
+
+
+def sync_sdk(folder, check, sdk=SDK):
+    """Iguala as cópias do SDK do plugin à fonte. Com `check`, só devolve as que estão diferentes."""
+    stale = []
+    for name, source in SDK_COPIES.items():
+        copy = folder / name
+        if copy.is_symlink() or not copy.is_file():
+            continue
+        data = (sdk / source).read_bytes()
+        if copy.read_bytes() == data:
+            continue
+        stale.append(f"plugins/{folder.name}/{name}")
+        if not check:
+            copy.write_bytes(data)
+    return stale
 
 
 def entry(folder, output):
@@ -64,7 +83,11 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    plugins = [entry(folder, args.output) for folder in sorted(ROOT.iterdir()) if folder.is_dir()]
+    folders = [folder for folder in sorted(ROOT.iterdir()) if folder.is_dir()]
+    stale = [path for folder in folders for path in sync_sdk(folder, args.check)]
+    if args.check and stale:
+        raise SystemExit("cópia do SDK desatualizada (" + ", ".join(stale) + "), rode python3 scripts/plugin-catalog.py")
+    plugins = [entry(folder, args.output) for folder in folders]
     text = json.dumps({"version": 1, "plugins": plugins}, indent=2, ensure_ascii=False) + "\n"
     path = ROOT / "catalog.json"
     if args.check:

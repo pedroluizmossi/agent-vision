@@ -102,7 +102,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Conferir o My TODO e a cópia do SDK
         run: |
-          cmp ../plugins/todo/av-plugin-sdk.ts ../crates/plugin-sdk/ts/av-plugin-sdk.ts
+          cmp ../plugins/todo/av-plugin-sdk.ts ../crates/plugin-sdk/ts/av-plugin-sdk.ts ||
+            { echo "::error::Cópia do SDK desatualizada: rode python3 scripts/plugin-catalog.py e commite o resultado."; exit 1; }
           pnpm exec tsc -p ../plugins/todo
           node --test ../plugins/todo/tests/*.test.ts
       # `pnpm build` roda `tsc -b` (typecheck) antes do `vite build`.

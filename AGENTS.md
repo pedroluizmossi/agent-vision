@@ -25,6 +25,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
 - `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux precisa de webkit2gtk.
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
+- **Plugins oficiais** (`plugins/`): o build do daemon confere o SHA-256 de cada arquivo em `plugins/catalog.json`,
+  e cada plugin leva uma cópia do SDK. Mudou um arquivo de plugin oficial ou um SDK de `crates/plugin-sdk`? Rode
+  `python3 scripts/plugin-catalog.py`, que iguala as cópias e regera o catálogo, e commite o resultado.
 - **Plataformas** (ADR 0027): daemon, CLI e app nativos no Linux e no Windows; não há suporte a macOS. O que
   difere entre os dois fica atrás de três módulos do core: **processo só por `av_core::process`**
   (`spawn`/`spawn_agent`, ou `Tree::adopt` para o PTY: um `Command::spawn` direto fica fora do Job Object no
