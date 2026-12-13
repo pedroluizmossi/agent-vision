@@ -1,3 +1,4 @@
+import { visibleControl } from "@/test/visible-controls";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -147,7 +148,7 @@ test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos 
 // Uma ação do agent por preferência, cada uma com o app inteiro na tela: um teste por grupo de abas, para
 // nenhum juntar ações demais.
 const option = (ref: string, label: string) => {
-  const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
+  const controls = agent.snapshot().filter(visibleControl);
   const control = controls.find((entry) => entry.label === ref && entry.items?.some((item) => item.label === label));
   expect(control, `${ref}: ${label}`).toBeDefined();
   return { ref: control!.ref, action: "setValue" as const, args: [label] };

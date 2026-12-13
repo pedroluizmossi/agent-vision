@@ -1,3 +1,4 @@
+import { visibleControl } from "@/test/visible-controls";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -123,7 +124,7 @@ function renderApp() {
 }
 
 const visible = () =>
-  agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
+  agent.snapshot().filter(visibleControl);
 
 test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório", async () => {
   const outside: Task = { ...task, id: "fora", cwd: "/outra-pasta/app", role: "avulsa" };

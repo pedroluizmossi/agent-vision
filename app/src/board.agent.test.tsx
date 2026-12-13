@@ -1,3 +1,4 @@
+import { visibleControl } from "@/test/visible-controls";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -173,7 +174,7 @@ function renderApp(path: string) {
   return router;
 }
 
-const visible = () => agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
+const visible = () => agent.snapshot().filter(visibleControl);
 
 test("a tela inicial reúne o que está rodando e o que precisa de atenção", async () => {
   const router = renderApp("/");
@@ -805,8 +806,9 @@ test("carregar mais pede a próxima página só daquele grupo", async () => {
 
 const plannedItem: PlannedWorkItem = {
   id: "w1", project_id: "p1", parent_id: null, kind: "task", status: "in_progress", title: "Corrigir o IDOR",
-  description: "", acceptance_criteria: [], created_at: now, updated_at: now,
-} as unknown as PlannedWorkItem;
+  description: "", criteria: [], dependencies: [], evidence: [], note: null, execution_id: running.id,
+  review_required: false, integration_required: false, revision: 1, accepted_at: null,
+};
 
 test("a linha abre o item planejado no detalhe, com o número externo, e diz quando é avulsa", async () => {
   vi.mocked(api.plannedWorkOverview).mockResolvedValue({
@@ -820,6 +822,7 @@ test("a linha abre o item planejado no detalhe, com o número externo, e diz qua
   expect(within(rowOf("migrador")).queryByText("avulsa")).toBeNull();
   fireEvent.click(open);
   await waitFor(() => expect(router.state.location.search).toMatchObject({ item: "w1" }));
+  expect(await screen.findByRole("heading", { name: plannedItem.title })).toBeTruthy();
 });
 
 test("sem o planejamento nas telas de execução, a coluna do item some", async () => {

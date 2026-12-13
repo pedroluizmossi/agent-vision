@@ -301,8 +301,9 @@ function Overview({ bot }: { bot: Bot }) {
 function BotStatsView({ botId }: { botId: string }) {
   const { t } = useTranslation();
   const runs = useBotRuns(botId).data;
+  const display = useCostDisplay();
   if (!runs) return <p className="text-muted-fg text-sm">{t("bots.stats.loading")}</p>;
-  const stats = botStats(runs, useCostDisplay());
+  const stats = botStats(runs, display);
   if (!stats.runs) return <p className="text-muted-fg text-sm">{t("bots.stats.none")}</p>;
   const origins = RUN_ORIGINS.filter((origin) => stats.origins[origin] > 0);
   return (
