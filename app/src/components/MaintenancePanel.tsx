@@ -9,8 +9,6 @@ import { CheckIcon, Trash2Icon } from "lucide-react";
 import { api, type PruneReport } from "@/api";
 import { WorktreesPanel } from "./WorktreesPanel";
 import { ConfigBundlePanel } from "./ConfigBundlePanel";
-import { defineControl } from "@/lib/control-actions";
-const deleteAction = defineControl("maintenancePanel.delete", "maintenance.delete");
 
 const AGES = [7, 30, 90, 180] as const;
 
@@ -80,9 +78,12 @@ export function MaintenancePanel() {
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => void run(true)} disabled={busy}>{t("maintenance.count")}</Button>
         {preview && preview.tasks > 0 && (
+          // Apaga o que a contagem acabou de mostrar: um passo deste formulário, não uma ação do catálogo.
           <Button
             className="text-failed"
-            {...deleteAction.button(() => void run(false), { disabled: busy, confirm: t("maintenance.confirm", { count: preview.tasks }) })}
+            onClick={() => void run(false)}
+            disabled={busy}
+            data-agent-confirm={t("maintenance.confirm", { count: preview.tasks })}
           >
             <Trash2Icon aria-hidden /> {t("maintenance.delete", { count: preview.tasks })}
           </Button>
