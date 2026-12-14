@@ -327,11 +327,12 @@ impl Registry {
     fn finish_official(&self, manager: &Manager, id: &str, staging: &super::dev::Staging) -> Result<PluginInfo, PluginError> {
         let source = staging.root.join(id);
         let target = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?.join(id);
-        if self.manifest(&source)?.id != id {
-            return Err(PluginError::Invalid("id inválido".into()));
-        }
+        // Já instalado antes do manifesto: o 409 não depende de o programa do plugin existir nesta máquina.
         if std::fs::symlink_metadata(&target).is_ok() {
             return Err(PluginError::AlreadyInstalled(clip(id, 64)));
+        }
+        if self.manifest(&source)?.id != id {
+            return Err(PluginError::Invalid("id inválido".into()));
         }
         let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
         // Grava o estado só depois de a pasta estar no lugar: se a troca falhar, a aprovação antiga fica.
