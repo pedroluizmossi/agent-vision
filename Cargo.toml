@@ -5,7 +5,7 @@ members = ["crates/*", "app/src-tauri"]
 default-members = ["crates/core", "crates/daemon", "crates/cli", "crates/fake-cli", "crates/plugin-sdk"]
 
 [workspace.package]
-version = "0.19.0"
+version = "0.20.0"
 edition = "2024"
 license = "MIT"
 
