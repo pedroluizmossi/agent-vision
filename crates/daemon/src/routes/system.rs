@@ -111,6 +111,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "work_watch_secs": s.work_watch.status().interval_secs,
         // Vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
         "docbot_watch_secs": s.system.docbot_watch_secs,
+        "task_pr_watch_secs": s.system.task_pr_watch_secs,
         // Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
         "schedules_enabled": s.system.schedules,
         "live_narration": s.narrator.system_settings(&s.manager).await,
@@ -121,6 +122,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "shell_kind": av_core::shell::Shell::current().kind,
         "service_stop_secs": s.system.service_stop_secs,
         "service_health_secs": s.system.service_health_secs,
+        "task_services_max": s.system.task_services_max,
         // Conexões (decisão 0013): validade da credencial por comando e ociosidade dos servidores stdio.
         "credential_ttl_secs": s.system.credential_ttl_secs,
         "stdio_idle_secs": s.system.stdio_idle_secs,

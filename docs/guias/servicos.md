@@ -244,6 +244,48 @@ Os três perfis deixam a URL de saúde disponível para configuração manual. Q
 caminho do arquivo em um stack trace, o app pode abri-lo na linha indicada se ele estiver dentro do
 projeto. Caminhos relativos são resolvidos pela pasta do serviço.
 
+### Marcas de porta e dados
+
+Para o mesmo serviço rodar em mais de um lugar ao mesmo tempo (na pasta do projeto e na
+[worktree de uma tarefa](#na-worktree-de-uma-tarefa)), os **valores das variáveis de ambiente** e a **URL de saúde**
+aceitam marcas, que o daemon troca ao subir:
+
+| Marca | Na pasta do projeto | Na worktree de uma tarefa |
+| ----- | ------------------- | ------------------------- |
+| `{port:1420}` | `1420` | uma porta livre, a mesma enquanto a worktree existir |
+| `{port}` | não sobe: falta a porta | uma porta livre |
+| `{port.api:7400}` | `7400` | a porta que a tarefa recebeu para o serviço `api` do projeto |
+| `{data}` | `<dados>/service-data/project-<id>` | `<dados>/service-data/task-<id>` |
+
+- As marcas **não valem no texto do comando**: o comando lê a variável, como em `vite --port $PORT` com
+  `PORT={port:1420}`.
+- Também não valem dentro do `env_file`: o arquivo é do projeto e entra como está. As marcas são só as das
+  variáveis do cadastro e do endereço de saúde.
+- `{port.<nome>}` acha o serviço pelo nome, sem diferenciar maiúsculas; nome que o projeto não tem recusa o start.
+- `{data}` é a mesma pasta para todos os serviços do projeto (ou da tarefa): o banco que um grava e o outro lê
+  ficam juntos. O daemon cria a pasta no primeiro start que a usa.
+- O que não é exatamente uma dessas marcas fica como está, então um valor em JSON continua intacto.
+- Com `{port}` ou `{port:<número>}` em algum valor, a porta mostrada no app é essa, mesmo que o log não anuncie nenhuma.
+
+### Na worktree de uma tarefa
+
+Uma tarefa isolada numa [worktree](../conceitos/worktrees.md) roda os serviços do projeto **com o código da
+worktree dela**, ao lado dos que você tem de pé (decisão
+[0037](../contribuir/decisoes/0037-servicos-na-worktree-da-tarefa.md)):
+
+- é o mesmo cadastro; a pasta de trabalho, o `env_file` e a preparação são os da worktree;
+- a porta e a pasta de dados vêm das [marcas](#marcas-de-porta-e-dados). **Um serviço sem nenhuma marca no
+  cadastro não sobe para uma tarefa**: ele usaria a porta e os dados do que roda na pasta do projeto. O start
+  responde com o motivo;
+- a preparação com **a cada start** desligado roda uma vez por tarefa (é onde entra o `pnpm install`, já que a
+  worktree parte do último commit, sem `node_modules`);
+- no máximo `AV_TASK_SERVICES_MAX` execuções de tarefas de pé ao mesmo tempo (padrão 8);
+- a execução para, e a pasta de dados dela é apagada, quando a tarefa é encerrada ou apagada ou a worktree é
+  mesclada ou descartada.
+
+Quem sobe é o agent, pelas ferramentas de sempre, ou você, em **Versão desta tarefa**, na seção Servidores dos
+[detalhes da tarefa](app/tarefa.md#detalhes): o botão com a porta abre o endereço no navegador.
+
 ## Pelo agent
 
 As tarefas e conversas do projeto alcançam os serviços pelas ferramentas `services`, `service_logs`,
@@ -254,8 +296,9 @@ falta, ele propõe um rascunho com `service_propose`: a conversa mostra o servi�
 que abre o diálogo preenchido, e quem salva é você (no nome de um serviço existente, **Revisar a mudança**). O cartão
 também aparece na [sessão local](app/sessoes.md) em que uma sessão do terminal propôs, com o projeto da pasta dela.
 Uma sessão aberta antes de o daemon ganhar a ferramenta só a recebe ao reconectar o MCP (`/mcp` no Claude Code). Uma
-tarefa só leitura ou isolada numa worktree só lista, lê o log e propõe, e numa tarefa com **Perguntar** subir,
-reiniciar e parar pedem aprovação. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
+tarefa só leitura só lista, lê o log e propõe, e numa tarefa com **Perguntar** subir,
+reiniciar e parar pedem aprovação. Uma tarefa isolada numa worktree aberta opera a
+[execução dela](#na-worktree-de-uma-tarefa), não a do projeto. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
 de [detalhes](app/chat.md#detalhes-da-conversa).
 
 ## No app
@@ -388,6 +431,6 @@ preparação** e em **Log compacto**, que vêm sem. Ver [Atalhos](../referencia/
 
 ## API
 
-As rotas (`/api/services*`, `/api/projects/{id}/services*`, `/api/service-profiles`,
+As rotas (`/api/services*`, `/api/projects/{id}/services*`, `/api/tasks/{id}/services*`, `/api/service-profiles`,
 `/api/projects/{id}/resolve-source`) e o WebSocket do log (`/api/services/{id}/ws`) estão na
 [API REST](../referencia/api-rest.md).

@@ -77,6 +77,23 @@ impl Manager {
         Ok(())
     }
 
+    /// Os serviços do projeto de uma tarefa isolada e a pasta do projeto **dentro da worktree dela**, que é onde
+    /// eles rodam para a tarefa (ADR 0037). Recusa a tarefa sem worktree aberta ou fora de um projeto.
+    pub fn task_services(&self, task: Uuid) -> Result<TaskServices> {
+        let task = self.get_task(task)?;
+        let wt = task
+            .worktree
+            .as_ref()
+            .filter(|wt| wt.state == crate::model::WorktreeState::Active)
+            .ok_or_else(|| ManagerError::Invalid("a tarefa não tem uma worktree aberta: o serviço roda na pasta do projeto".into()))?;
+        let project = self
+            .project_for(&task.spec.cwd)?
+            .ok_or_else(|| ManagerError::Invalid("a tarefa não é de um projeto cadastrado".into()))?;
+        let root = project_in_worktree(Path::new(&wt.repo), Path::new(&wt.path), Path::new(&project.path))
+            .ok_or_else(|| ManagerError::Invalid("a pasta do projeto fica fora do repositório da worktree".into()))?;
+        Ok(TaskServices { project: project.id, root, services: self.inner.store.list_services(Some(project.id))? })
+    }
+
     /// Serviços que os perfis de linguagem reconhecem na pasta do projeto, menos os já cadastrados
     /// (mesmo comando e pasta). Só sugere: nada é salvo nem executado.
     pub fn service_suggestions(&self, project_id: Uuid) -> Result<Vec<ServiceSuggestion>> {
@@ -135,6 +152,22 @@ impl Manager {
     }
 }
 
+/// O que uma tarefa isolada precisa para rodar os serviços do projeto na worktree dela.
+#[derive(Debug, Clone)]
+pub struct TaskServices {
+    pub project: Uuid,
+    /// A pasta do projeto dentro da worktree.
+    pub root: std::path::PathBuf,
+    pub services: Vec<ServiceConfig>,
+}
+
+/// A pasta `project` (dentro do repositório `repo`) na worktree `worktree`. `None` se o projeto não fica no
+/// repositório (um projeto que contém o repositório, por exemplo).
+fn project_in_worktree(repo: &Path, worktree: &Path, project: &Path) -> Option<std::path::PathBuf> {
+    let rel = project.strip_prefix(repo).ok()?;
+    Some(if rel.as_os_str().is_empty() { worktree.to_path_buf() } else { worktree.join(rel) })
+}
+
 impl Manager {
     /// As regras de [`Manager::create_service`] num serviço que ainda não vai ser salvo (o rascunho da IA,
     /// `crate::service_assist`): o mesmo serviço normalizado, ou o motivo da recusa.
@@ -173,6 +206,19 @@ fn normalize_service(input: ServiceInput) -> Result<ServiceInput> {
         }
     }
     let health_url = match input.health_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        // Com marcas (`service_vars`), confere o endereço como ele fica na pasta do projeto (ou com uma porta
+        // qualquer, se a marca só vale na tarefa) e guarda o texto com as marcas.
+        Some(url) if crate::service_vars::has_vars(url) => {
+            let sample = crate::service_vars::expand(url, &mut |var| {
+                Ok(match var {
+                    crate::service_vars::Var::Port { default, .. } => default.unwrap_or(1).to_string(),
+                    crate::service_vars::Var::Data => "dados".into(),
+                })
+            })
+            .map_err(ManagerError::Invalid)?;
+            service_profiles::local_health_url(&sample).map_err(ManagerError::Invalid)?;
+            Some(url.to_owned())
+        }
         Some(url) => Some(service_profiles::local_health_url(url).map_err(ManagerError::Invalid)?),
         None => None,
     };
@@ -259,6 +305,25 @@ mod tests {
         assert!(normalize_service(with("x", "../fora")).is_err());
         assert!(normalize_service(with("x", "/tmp")).is_err());
         assert!(normalize_service(with("a\0b", "")).is_err());
+    }
+
+    #[test]
+    fn saude_com_marca_de_porta_e_conferida_e_guardada_como_escrita() {
+        let with = |url: &str| ServiceInput { name: "API".into(), command: "run".into(), health_url: Some(url.into()), ..ServiceInput::default() };
+        let ok = normalize_service(with(" http://localhost:{port:7400}/api/health ")).unwrap();
+        assert_eq!(ok.health_url.as_deref(), Some("http://localhost:{port:7400}/api/health"));
+        assert!(normalize_service(with("http://127.0.0.1:{port}/")).is_ok());
+        assert!(normalize_service(with("http://exemplo.com:{port:80}/")).is_err());
+        assert!(normalize_service(with("ftp://localhost:{port:80}/")).is_err());
+    }
+
+    #[test]
+    fn pasta_do_projeto_dentro_da_worktree() {
+        let (repo, wt) = (Path::new("/r/repo"), Path::new("/w/av-1"));
+        assert_eq!(project_in_worktree(repo, wt, Path::new("/r/repo")), Some("/w/av-1".into()));
+        assert_eq!(project_in_worktree(repo, wt, Path::new("/r/repo/app/web")), Some("/w/av-1/app/web".into()));
+        assert_eq!(project_in_worktree(repo, wt, Path::new("/r")), None);
+        assert_eq!(project_in_worktree(repo, wt, Path::new("/r/repo2")), None);
     }
 
     #[test]

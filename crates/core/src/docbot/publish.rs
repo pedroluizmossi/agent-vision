@@ -245,6 +245,21 @@ pub struct PublishRequest<'a> {
     /// O commit que a publicação anterior pôs no branch. Se o branch já existe e está em outro commit, alguém
     /// empurrou ali: a publicação é recusada em vez de apagar o trabalho (sem a anterior, o branch é do bot).
     pub expected_head: Option<&'a str>,
+    /// `None`: o commit parte do branch padrão do GitHub, e cada arquivo precisa estar lá como no commit de onde
+    /// a worktree partiu (a regra do bot de documentação). `Some`: o commit parte de onde quem chama diz
+    /// ([`Onto`]), sem essa conferência (o PR de uma tarefa, ADR 0038).
+    pub onto: Option<Onto<'a>>,
+}
+
+/// De onde o commit de uma publicação parte, quando não é do branch padrão.
+pub struct Onto<'a> {
+    /// O commit cuja tree os arquivos alteram: o de onde a worktree partiu. Precisa estar no GitHub.
+    pub tree_of: &'a str,
+    /// O pai do commit novo: o mesmo, na primeira publicação; depois, o commit publicado antes.
+    pub parent: &'a str,
+    /// Refaz o branch: ele passa a apontar para o commit novo mesmo sem descender do que está lá. Só com o pedido
+    /// do usuário, que já viu o aviso: os commits que outra pessoa pôs no branch saem dele.
+    pub rebuild: bool,
 }
 
 /// O branch de publicação de uma lacuna.
@@ -362,11 +377,31 @@ pub async fn publish(gh: &Path, request: &PublishRequest<'_>) -> Result<Publishe
     }
     let api = |rest: &str| format!("repos/{owner}/{repo}/{rest}");
     let base_branch = default_branch(gh, owner, repo).await?;
-    let head = pr::remote_head(gh, owner, repo, &base_branch).await?;
-    let base_tree = sha_out(gh_text(gh, &["api", &api(&format!("git/commits/{head}")), "--jq", ".tree.sha"], None).await?, "tree")?;
+    let (head, tree_of) = match &request.onto {
+        Some(onto) => {
+            if !valid_sha(onto.tree_of, 40) || !valid_sha(onto.parent, 40) {
+                return Err(anyhow!("commit de partida inválido").into());
+            }
+            (onto.parent.to_owned(), onto.tree_of.to_owned())
+        }
+        None => {
+            let head = pr::remote_head(gh, owner, repo, &base_branch).await?;
+            (head.clone(), head)
+        }
+    };
+    let base_tree = match gh_text(gh, &["api", &api(&format!("git/commits/{tree_of}")), "--jq", ".tree.sha"], None).await {
+        Ok(tree) => sha_out(tree, "tree")?,
+        Err(e) if request.onto.is_some() && is_not_found(&e) => {
+            return Err(PublishError::Stale(format!(
+                "o commit de onde a tarefa partiu (@{}) não está em {owner}/{repo}: publique a branch do projeto no GitHub e tente de novo",
+                clip_chars(&tree_of, 7)
+            )));
+        }
+        Err(e) => return Err(e.into()),
+    };
 
     // Nada de apagar o que mudou no GitHub depois que a edição partiu.
-    for file in request.files {
+    for file in request.files.iter().filter(|_| request.onto.is_none()) {
         let remote = remote_blob(gh, owner, repo, &head, &file.path).await?;
         if remote != file.base_blob {
             return Err(PublishError::Stale(format!(
@@ -420,7 +455,8 @@ pub async fn publish(gh: &Path, request: &PublishRequest<'_>) -> Result<Publishe
                 clip_chars(&current, 7)
             )));
         }
-        let update = json!({ "sha": commit, "force": true });
+        // Sobre o commit publicado antes, o branch só avança; partindo do branch padrão, ele é refeito.
+        let update = json!({ "sha": commit, "force": request.onto.as_ref().is_none_or(|onto| onto.rebuild) });
         gh_text(gh, &["api", &api(&format!("git/refs/heads/{}", request.branch)), "--method", "PATCH", "--input", "-", "--jq", ".ref"], Some(serde_json::to_vec(&update).map_err(anyhow::Error::from)?)).await?;
     }
 

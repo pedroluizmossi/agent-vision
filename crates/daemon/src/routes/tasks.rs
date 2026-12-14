@@ -67,6 +67,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/review", get(task_review))
         .route("/api/tasks/{id}/patch", get(task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
+        .route("/api/tasks/{id}/pull", post(publish_pull))
+        .route("/api/tasks/{id}/pull/refresh", post(refresh_pull))
+        .route("/api/tasks/{id}/pull/fix", post(fix_pull))
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/tasks/{id}/base", get(task_file_base))
 }
@@ -902,6 +905,42 @@ async fn task_patch(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
 
 async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.merge_worktree(id).await)
+}
+
+#[derive(Deserialize, Default)]
+struct PublishPullBody {
+    #[serde(default)]
+    rebuild: bool,
+}
+
+/// Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). Sem linha na tabela de
+/// escopos, como as duas abaixo: publicar no GitHub é só do token mestre. A publicação termina mesmo se o cliente
+/// fechar a conexão no meio. Se o branch do PR tem commits que não saíram daqui, responde `409` com
+/// `code: "publish_warn"`; com `{"rebuild": true}` o branch é refeito.
+async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>, body: axum::body::Bytes) -> Response {
+    let rebuild = if body.iter().all(u8::is_ascii_whitespace) {
+        false
+    } else {
+        match serde_json::from_slice::<PublishPullBody>(&body) {
+            Ok(body) => body.rebuild,
+            Err(e) => return error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")),
+        }
+    };
+    let manager = s.manager.clone();
+    match tokio::spawn(async move { manager.publish_task(id, rebuild).await }).await {
+        Ok(result) => respond(result),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a publicação falhou: {e}")),
+    }
+}
+
+/// Consulta o estado e os checks do pull request da tarefa agora.
+async fn refresh_pull(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.refresh_task_pull(id).await)
+}
+
+/// Manda ao agent, na conversa da tarefa, os checks do pull request que falharam.
+async fn fix_pull(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.fix_task_pull(id).await)
 }
 
 async fn discard_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

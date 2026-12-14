@@ -206,17 +206,20 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     if let Some(project) = project {
         let control_off = if task.spec.autonomy == av_core::Autonomy::ReadOnly {
             Some("a tarefa só lê")
-        } else if task.worktree.is_some() {
-            Some("a tarefa roda numa worktree, e o serviço roda na pasta do projeto")
+        } else if task.worktree.is_some() && !crate::service::worktree_open(&task) {
+            Some("a worktree da tarefa foi encerrada")
         } else {
             None
         };
+        // Isolada, com a worktree aberta: as ferramentas valem para a execução da tarefa (ADR 0037).
+        let worktree = crate::service::worktree_open(&task);
         out.sources.push(Box::new(ServicesSource {
             manager: s.manager.clone(),
             services: s.services.clone(),
             project,
             caller: Some(id),
             control_off,
+            worktree,
         }));
     }
     if Manager::uses_plugin_tools(&task) {
@@ -264,6 +267,7 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
             project: project.id,
             caller: None,
             control_off: None,
+            worktree: false,
         }));
     }
     (out, project)

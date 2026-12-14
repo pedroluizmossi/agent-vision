@@ -140,6 +140,7 @@ import type {
   TaskSpec,
   TaskStatus,
   TaskTemplate,
+  TaskPull,
   TaskWorktree,
   TemplateInput,
   TokenUsage,
@@ -405,6 +406,7 @@ export type {
   TaskSpec,
   TaskStatus,
   TaskTemplate,
+  TaskPull,
   TaskWorktree,
   TemplateInput,
   TokenUsage,
@@ -584,6 +586,8 @@ export interface SystemInfo {
   work_watch_secs?: number;
   /** Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`), em segundos; 0 = desligada. */
   docbot_watch_secs?: number;
+  /** Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); 0 é desligada. */
+  task_pr_watch_secs?: number;
   /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
   schedules_enabled?: boolean;
   /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
@@ -608,6 +612,8 @@ export interface SystemInfo {
   shell_kind?: ShellKind;
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
   service_health_secs?: number;
+  /** Teto de serviços de tarefas de pé (`AV_TASK_SERVICES_MAX`). */
+  task_services_max?: number;
   /** Pastas extras onde as sugestões de serviço procuram JDKs (`AV_JDK_DIRS`). */
   jdk_dirs?: string[];
   /** Pastas do Claude Code lidas, uma por conta, a principal primeiro (`AV_CLAUDE_HOMES`). */
@@ -890,6 +896,9 @@ export type Service = ServiceConfig & {
   /** A tarefa que subiu a última execução pelas ferramentas MCP (ADR 0032); `null` se foi o usuário. */
   started_by: string | null;
 };
+
+/** Um serviço do projeto com o estado da execução de uma tarefa, na worktree dela (`/tasks/{id}/services*`). */
+export type TaskService = Service & { task_id: string };
 
 export interface TerminalTarget {
   /** `null`: shell do usuário, só em pastas de projetos ou de tarefas. */
@@ -1930,6 +1939,13 @@ export const api = {
     request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
+  /** Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). */
+  /** Com commits de fora no branch do PR, o daemon recusa com 409 `publish_warn`; `rebuild` refaz o branch. */
+  publishTaskPull: (id: string, rebuild?: boolean) =>
+    request<Task>(`/tasks/${id}/pull`, { method: "POST", ...(rebuild ? { body: JSON.stringify({ rebuild: true }) } : {}) }),
+  refreshTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/refresh`, { method: "POST" }),
+  /** Manda ao agent, na conversa, os checks do pull request que falharam. */
+  fixTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/fix`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
@@ -1950,6 +1966,10 @@ export const api = {
   prepareService: (id: string) => request<Service>(`/services/${id}/prepare`, { method: "POST" }),
   /** Log do serviço, no protocolo dos terminais; 409 se ainda não rodou desde que o daemon subiu. */
   serviceWsUrl: (id: string) => `${wsBase()}/services/${id}/ws`,
+  /** Os serviços do projeto como rodam para a tarefa, na worktree dela (ADR 0037). */
+  taskServices: (taskId: string) => request<TaskService[]>(`/tasks/${taskId}/services`),
+  runTaskService: (taskId: string, serviceId: string, action: "start" | "stop" | "restart") =>
+    request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),
   /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */

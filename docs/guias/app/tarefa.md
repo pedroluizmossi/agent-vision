@@ -294,6 +294,15 @@ comentário), continuando a conversa da tarefa na mesma worktree.
 
 Depois de mesclar ou descartar, a conversa não pode ser retomada; reenvie como tarefa nova.
 
+### Pull request
+
+Na seção **Ambiente** dos detalhes, a tarefa em revisão tem **Abrir pull request**: publica o que ela mudou
+numa branch do GitHub e abre o PR, com a worktree ainda aberta. Depois disso o bloco mostra o PR, o estado dele e
+os checks do CI, com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
+request** (publica a correção) e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
+Como a publicação é feita e quando ela é recusada estão em
+[Worktrees](../../conceitos/worktrees.md#abrir-um-pull-request).
+
 ## Falhas
 
 Quando uma tarefa falha, o daemon lê os erros da CLI e marca a causa provável (`Task.failure`: limite

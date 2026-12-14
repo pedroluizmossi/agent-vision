@@ -1904,6 +1904,7 @@ impl Manager {
             body: &body,
             files: &files,
             expected_head: gap.published.as_ref().and_then(|p| p.commit.as_deref()),
+            onto: None,
         })
         .await
         .map_err(|e| match e {

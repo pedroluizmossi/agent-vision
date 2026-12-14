@@ -5,14 +5,15 @@ import { createDialogController } from "@ui-sdk/react/dialog";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, api, isIdle, isSettled, type Task } from "@/api";
+import { AGENT_LABEL, ApiError, api, isIdle, isSettled, type Task } from "@/api";
 import { invalidateActions, runAction, useActionHandler, type ActionContext } from "@/lib/actions";
 import { fullTaskOf, taskOf, type TaskData } from "@/lib/actions/tasks";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import {
   useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
-  useDeleteTask, useTaskTree, useTasks,
+  useDeleteTask, useTaskPull, useTaskTree, useTasks,
 } from "@/lib/daemon";
+import { openExternal } from "@/lib/links";
 import { followUpPrompt } from "@/lib/follow-up";
 import { useUserSettings } from "@/lib/settings-context";
 import { descendants } from "@/lib/task-tree";
@@ -40,6 +41,7 @@ export function TaskActionHost() {
   const retry = useRetryTask();
   const cancel = useCancelTask();
   const merge = useMergeWorktree();
+  const pull = useTaskPull();
   const annotate = useAnnotateTask();
   const close = useCloseTask();
   const promote = usePromoteChat();
@@ -47,6 +49,7 @@ export function TaskActionHost() {
   const terminal = useOpenTerminal();
   const [modal, setModal] = useState<Modal>();
   const [commenting, setCommenting] = useState<Task>();
+  const [rebuilding, setRebuilding] = useState<{ task: Task; message: string }>();
   const [comment] = useState(() => createDialogController());
   // Uma operação por tarefa de cada vez: o botão e o item do menu da mesma tarefa ficam desligados juntos.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -98,6 +101,17 @@ export function TaskActionHost() {
   }, error("task.retryError")), "retry");
   handleData("task.merge", (task) => track(`merge:${task.id}`, () => merge.mutateAsync(task.id))
     .then(() => void toast.success(t("board.merged", { title: taskTitle(task) })), error("review.mergeError")), "merge");
+  // Commits de fora no branch do PR: o daemon avisa (`publish_warn`) e refazer o branch pede confirmação.
+  const publishPull = (task: Task, rebuild?: boolean) => track(`pull:${task.id}`, () => pull.publish(task.id, rebuild))
+    .then((saved) => void toast.success(t(task.pull ? "pull.updated" : "pull.opened", { number: saved.pull?.number })), (e: Error) => {
+      if (!rebuild && e instanceof ApiError && e.code === "publish_warn") setRebuilding({ task, message: e.message });
+      else error("pull.publishError")(e);
+    });
+  handle("task.pull.publish", (task) => publishPull(task), "pull");
+  handle("task.pull.fix", (task) => track(`pull:${task.id}`, () => pull.fix(task.id))
+    .then(() => void toast.success(t("pull.fixSent")), error("pull.fixError")), "pull");
+  handle("task.pull.refresh", (task) => track(`pull:${task.id}`, () => pull.refresh(task.id)).catch(error("pull.refreshError")), "pull");
+  handle("task.pull.view", (task) => { if (task.pull) void openExternal(task.pull.url); });
   const pin = (task: Task) => track(`pin:${task.id}`, () => annotate.mutateAsync({ id: task.id, pinned: !task.pinned }))
     .catch(error("task.annotateError"));
   handle("task.pin", pin, "pin");
@@ -155,6 +169,21 @@ export function TaskActionHost() {
       </DialogContent>
     </Dialog>}
     {modal?.kind === "delete" && <RemoveDialog task={modal.task} close={dismiss} />}
+    {rebuilding && <AlertDialog open onOpenChange={(next, details) => {
+      if (next) return;
+      setRebuilding(undefined);
+      if (details.returnValue === "confirm") void publishPull(rebuilding.task, true);
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle>{t("pull.rebuildTitle")}</AlertDialogTitle>
+        <AlertDialogDescription>{rebuilding.message}</AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" data-agent-confirm={t("pull.rebuild")} className="text-failed">{t("pull.rebuild")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>}
     {modal?.kind === "cancel" && <AlertDialog open onOpenChange={(next, details) => {
       if (next) return;
       dismiss();

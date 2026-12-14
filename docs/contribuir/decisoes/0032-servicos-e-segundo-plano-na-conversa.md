@@ -63,7 +63,9 @@ Regras:
   responde com a lista dos que existem.
 - **Tarefa isolada em worktree recebe só `services`, `service_logs` e `service_propose`.** O serviço roda na pasta do projeto, não na
   worktree: reiniciar não mostraria o trabalho da tarefa e mexeria no que o usuário tem de pé. O motivo fica no
-  `GET /api/tasks/{id}/tools`, como as outras ferramentas de fora.
+  `GET /api/tasks/{id}/tools`, como as outras ferramentas de fora. *Revista pela
+  [0037](0037-servicos-na-worktree-da-tarefa.md): com a worktree aberta, a tarefa opera a execução dela, na
+  worktree.*
 - **Com `ask`, subir, reiniciar e parar pedem aprovação** pelo cartão de sempre; listar e ler o log, não. Com `edit`
   e `full`, não pedem. A CLI libera o servidor MCP inteiro no `--allowedTools`, e uma regra `ask` no `--settings`
   vence a liberação (conferido com a CLI real). A regra vai em toda sessão viva que manda os pedidos ao host, não só

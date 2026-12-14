@@ -68,7 +68,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   );
 }
 
-export function ConversationDetails({ cwd, worktree, messages, taskId, identity, sections, environment, usageLabel, usage, children }: {
+export function ConversationDetails({ cwd, worktree, messages, taskId, identity, sections, environment, pull, usageLabel, usage, children }: {
   cwd: string | null;
   worktree?: TaskWorktree | null;
   messages: ReadonlyArray<UIMessage>;
@@ -76,6 +76,8 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, identity,
   identity?: ReactNode;
   sections?: Partial<Record<DetailSection, ReactNode>>;
   environment: ReactNode;
+  /** O bloco do pull request da tarefa, embaixo do ambiente (a branch fica ali). */
+  pull?: ReactNode;
   usageLabel?: string;
   usage: ReactNode;
   children?: ReactNode;
@@ -94,12 +96,13 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, identity,
           <BranchMeta worktree={worktree ?? null} git={git} />
           {environment}
         </dl>
+        {pull}
       </DetailGroup>
     ),
     usage: <DetailGroup id="usage" label={usageTitle} icon={ChartPieIcon}>{usage}</DetailGroup>,
     changes: <ChangesSection key={taskId ?? cwd} messages={messages} git={git} projectId={project?.id}
       cwd={cwd} projectRoot={project?.path} taskId={taskId} worktree={worktree} roots={[worktree?.path, worktree?.repo, cwd]} />,
-    servers: project && <ChatServers projectId={project.id} taskId={taskId} />,
+    servers: project && <ChatServers projectId={project.id} taskId={taskId} worktreeOpen={worktree?.state === "active"} />,
   };
   const visible = detailLayout.order.filter(id => content[id] && !detailLayout.hidden.includes(id));
   return (

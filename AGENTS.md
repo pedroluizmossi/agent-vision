@@ -110,6 +110,15 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   O Antigravity, que só aceita MCP por arquivo, recebe o servidor pela pasta `<dados>/agy-mcp` (`--add-dir`), com a
   ponte stdio `av mcp task` (`crates/cli/src/mcp.rs`), que herda endereço e token do ambiente: nada de segredo no arquivo.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
+- `service_vars.rs` (ADR 0037): as marcas `{port}`, `{port.<nome>}` e `{data}` que deixam um serviço rodar na pasta
+  do projeto e na worktree de cada tarefa. **Só nos valores do ambiente e na URL de saúde, nunca no texto do
+  comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
+  marca não sobe para uma tarefa.
+- `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
+  usuário**, pelo publicador do docbot (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
+  e a consulta do CI só grava com a tarefa parada. A publicação ocupa a worktree por `hold_worktree` (sem fechar a
+  sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
+  `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
@@ -198,8 +207,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   token mestre.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees).
-- `service.rs`: execução dos serviços; a URL de saúde só aceita host local.
-- `service_tools.rs` (ADR 0032): os serviços como ferramentas MCP das tarefas e do terminal. **O agent só opera os
+- `service.rs`: execução dos serviços; a URL de saúde só aceita host local. O mesmo serviço roda também na worktree
+  de uma tarefa isolada (ADR 0037): cada execução tem a própria chave (`run_id`), e a da tarefa acaba com a worktree.
+- `task_pulls.rs` (ADR 0038): a vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.
+- `service_tools.rs` (ADR 0032): os serviços como ferramentas MCP das tarefas e do terminal (a tarefa isolada opera a execução da worktree dela, ADR 0037). **O agent só opera os
   serviços que o usuário cadastrou**: nada ali cria ou edita um (o `service_propose` só confere e devolve um rascunho,
   que o usuário salva pelo diálogo), e o log passa pelo filtro de segredos.
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)

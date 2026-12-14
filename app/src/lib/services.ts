@@ -7,7 +7,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { api, type ProcessUsage, type Service, type ServiceInput, type ServiceStatus } from "@/api";
+import { api, type ProcessUsage, type Service, type ServiceInput, type ServiceStatus, type TaskService } from "@/api";
 import { bytes, percent } from "@/lib/format";
 
 /**
@@ -203,6 +203,45 @@ const ACTION_KEY = ["service-action"] as const;
 
 export const useServiceAction = () =>
   useServiceMutation(({ id, action }: { id: string; action: ServiceAction }) => RUN[action](id), { mutationKey: ACTION_KEY });
+
+/**
+ * Os serviços do projeto como rodam para uma tarefa isolada, na worktree dela (ADR 0037). A chave começa por
+ * `SERVICES_KEY`, então o aviso `services_changed` também relê esta lista.
+ */
+const taskServicesKey = (taskId: string) => [...SERVICES_KEY, "task", taskId] as const;
+
+export function useTaskServices(taskId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: taskServicesKey(taskId ?? ""),
+    queryFn: () => api.taskServices(taskId!),
+    enabled: enabled && !!taskId,
+    staleTime: 5_000,
+    retry: false,
+  });
+}
+
+const TASK_ACTION_KEY = ["task-service-action"] as const;
+
+/** Sobe, para ou reinicia o serviço para a tarefa. Rodar só a preparação não existe na worktree. */
+export function useTaskServiceAction(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: [...TASK_ACTION_KEY, taskId],
+    mutationFn: ({ id, action }: { id: string; action: Exclude<ServiceAction, "prepare"> }) => api.runTaskService(taskId, id, action),
+    onSuccess: (service) =>
+      qc.setQueryData<TaskService[]>(taskServicesKey(taskId), (list) => list?.map((s) => (s.id === service.id ? service : s))),
+    onSettled: () => qc.invalidateQueries({ queryKey: taskServicesKey(taskId) }),
+  });
+}
+
+/** Pedidos em andamento por serviço na worktree da tarefa. */
+export function usePendingTaskServiceActions(taskId: string): Record<string, ServiceAction> {
+  const pending = useMutationState({
+    filters: { mutationKey: [...TASK_ACTION_KEY, taskId], status: "pending" },
+    select: (m) => m.state.variables as { id: string; action: ServiceAction } | undefined,
+  });
+  return Object.fromEntries(pending.flatMap((v) => (v ? [[v.id, v.action]] : [])));
+}
 
 /** Pedidos em andamento por serviço (de qualquer componente): o stop pode levar segundos. */
 export function usePendingServiceActions(): Record<string, ServiceAction> {

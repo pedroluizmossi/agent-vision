@@ -1823,6 +1823,17 @@ commit?: string | null, };
 
 export type PublishedState = "open" | "merged" | "closed";
 
+export type PullCheck = { name: string, url?: string, };
+
+/**
+ * Os checks de um PR, contados, e os que falharam.
+ */
+export type PullChecks = { passed: number, failed: number, pending: number, 
+/**
+ * Os que falharam, até [`crate::task_pull::MAX_FAILING`].
+ */
+failing: Array<PullCheck>, };
+
 /**
  * Um PR do GitHub, pelo endereço.
  */
@@ -2345,6 +2356,11 @@ retry_of: string | null,
  */
 turns: number, worktree: TaskWorktree | null, 
 /**
+ * O pull request aberto com o trabalho da worktree (ADR 0038). Gravado pela publicação, com o resto do
+ * andamento.
+ */
+pull?: TaskPull, 
+/**
  * Tarefa que delegou esta pelas ferramentas de orquestração. `None` nas do usuário.
  */
 parent_id: string | null, 
@@ -2733,6 +2749,19 @@ stdin: string,
  * Etiquetas que as regras automáticas vão pôr na tarefa.
  */
 labels: Array<string>, };
+
+/**
+ * O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
+ */
+export type TaskPull = { url: string, number: number, owner: string, repo: string, branch: string, 
+/**
+ * O último commit que o daemon pôs no branch. Atualizar o PR só move o branch se ele ainda estiver aqui.
+ */
+commit: string, state: PublishedState, 
+/**
+ * Os checks do último commit, na última consulta; `None` antes da primeira.
+ */
+checks?: PullChecks, published_at: string, checked_at?: string, };
 
 /**
  * O que a tarefa mudou em relação ao commit de onde partiu.

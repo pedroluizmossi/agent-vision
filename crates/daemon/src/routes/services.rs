@@ -3,6 +3,10 @@
 //! Os perfis de linguagem (`av_core::service_profiles`) entram por três rotas: sugestões de serviço
 //! (só sugerem; nada é salvo nem executado), os padrões de stack trace e a resolução de um símbolo de
 //! stack trace num arquivo do projeto (conferido de novo aqui com as regras de `crate::files`).
+//!
+//! As rotas `/api/tasks/{id}/services*` (ADR 0037) rodam os mesmos serviços cadastrados na worktree de uma
+//! tarefa isolada: a lista traz o estado da execução da tarefa, e subir, parar e o log valem só para ela. Como as
+//! outras rotas de serviço, ficam fora da tabela de escopos: só o token mestre.
 
 use av_core::{ServiceConfig, ServiceInput};
 use axum::extract::ws::WebSocketUpgrade;
@@ -17,7 +21,7 @@ use uuid::Uuid;
 use super::terminals::pipe_pty;
 use super::{blocking, error, manager_error};
 use crate::AppState;
-use crate::service::{ServiceError, ServiceState};
+use crate::service::{ServiceError, ServiceState, TaskPlace, run_id};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -32,6 +36,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/services/suggestions", get(suggestions))
         .route("/api/projects/{id}/resolve-source", get(resolve_source))
         .route("/api/service-profiles", get(profiles))
+        .route("/api/tasks/{id}/services", get(list_task))
+        .route("/api/tasks/{id}/services/{service}/start", post(task_start))
+        .route("/api/tasks/{id}/services/{service}/stop", post(task_stop))
+        .route("/api/tasks/{id}/services/{service}/restart", post(task_restart))
+        .route("/api/tasks/{id}/services/{service}/ws", get(task_service_ws))
 }
 
 /// Configuração e estado de execução num objeto só.
@@ -258,5 +267,92 @@ async fn resolve_source(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q
         Ok(Some(path)) => Json(Resolved { path }).into_response(),
         Ok(None) => error(StatusCode::NOT_FOUND, "arquivo não encontrado no projeto"),
         Err(e) => manager_error(e),
+    }
+}
+
+/// Um serviço do projeto com o estado da execução da tarefa.
+#[derive(Serialize)]
+struct TaskServiceView {
+    #[serde(flatten)]
+    config: ServiceConfig,
+    #[serde(flatten)]
+    state: ServiceState,
+    task_id: Uuid,
+}
+
+async fn list_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match blocking(&s.manager, move |m| m.task_services(id)).await {
+        Ok(found) => Json(
+            found
+                .services
+                .into_iter()
+                .map(|config| {
+                    let state = s.services.state(run_id(config.id, Some(id)));
+                    TaskServiceView { config, state, task_id: id }
+                })
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn task_start(State(s): State<AppState>, Path((id, service)): Path<(Uuid, Uuid)>) -> Response {
+    task_action(s, id, service, Run::Start).await
+}
+
+async fn task_restart(State(s): State<AppState>, Path((id, service)): Path<(Uuid, Uuid)>) -> Response {
+    task_action(s, id, service, Run::Restart).await
+}
+
+async fn task_stop(State(s): State<AppState>, Path((id, service)): Path<(Uuid, Uuid)>) -> Response {
+    lifecycle(s, false, move |s| async move {
+        let config = match task_service(&s, id, service).await {
+            Ok((config, ..)) => config,
+            Err(e) => return manager_error(e),
+        };
+        let state = s.services.stop(run_id(service, Some(id))).await;
+        Json(TaskServiceView { config, state, task_id: id }).into_response()
+    })
+    .await
+}
+
+/// O serviço `service` do projeto da tarefa, a pasta do projeto na worktree dela e os irmãos.
+pub(crate) async fn task_service(s: &AppState, task: Uuid, service: Uuid) -> Result<(ServiceConfig, std::path::PathBuf, TaskPlace), av_core::ManagerError> {
+    blocking(&s.manager, move |m| {
+        let found = m.task_services(task)?;
+        let siblings = found.services.iter().map(|c| (c.input.name.clone(), c.id)).collect();
+        let config = found.services.into_iter().find(|c| c.id == service).ok_or(av_core::ManagerError::ServiceNotFound(service))?;
+        Ok((config, found.root, TaskPlace { task, siblings }))
+    })
+    .await
+}
+
+async fn task_action(s: AppState, id: Uuid, service: Uuid, run: Run) -> Response {
+    lifecycle(s, false, move |s| async move {
+        let (config, root, place) = match task_service(&s, id, service).await {
+            Ok(found) => found,
+            Err(e) => return manager_error(e),
+        };
+        let started = match run {
+            Run::Restart => s.services.restart_for_task(&config, &root, &place, None).await,
+            _ => s.services.start_for_task(&config, &root, &place, None).await,
+        };
+        match started {
+            Ok(state) => Json(TaskServiceView { config, state, task_id: id }).into_response(),
+            Err(e) => service_error(e),
+        }
+    })
+    .await
+}
+
+/// O log da execução da tarefa, com o protocolo de `/api/services/{id}/ws`.
+async fn task_service_ws(State(s): State<AppState>, Path((id, service)): Path<(Uuid, Uuid)>, ws: WebSocketUpgrade) -> Response {
+    if let Err(e) = task_service(&s, id, service).await {
+        return manager_error(e);
+    }
+    match s.services.pty(run_id(service, Some(id))) {
+        Some(pty) => ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, pty)),
+        None => error(StatusCode::CONFLICT, "o serviço ainda não rodou para esta tarefa"),
     }
 }

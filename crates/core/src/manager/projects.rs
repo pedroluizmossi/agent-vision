@@ -225,6 +225,15 @@ impl Manager {
 
     /// Tarefa que já terminou, com a worktree ainda de pé.
     pub(super) fn claim_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree, Merging<'_>)> {
+        let claimed = self.hold_worktree(id)?;
+        // A worktree vai embora: o processo vivo que roda nela (ADR 0028) fecha antes.
+        self.close_live(id, super::live::Close::Worktree);
+        Ok(claimed)
+    }
+
+    /// Como [`Self::claim_worktree`], para quem ocupa a worktree e a deixa de pé (a publicação do pull request,
+    /// ADR 0038): a sessão viva da tarefa continua aberta, e nenhum turno abre enquanto o `Merging` vive.
+    pub(super) fn hold_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree, Merging<'_>)> {
         let _claim = self.inner.claims.lock(id);
         let task = self.get_task(id)?;
         if !task.status.is_idle() || self.engaged(id) {
@@ -240,8 +249,6 @@ impl Manager {
             return Err(ManagerError::Invalid("a worktree desta tarefa já foi encerrada".into()));
         }
         self.inner.merging.lock().unwrap().insert(id);
-        // A worktree vai embora: o processo vivo que roda nela (ADR 0028) fecha antes.
-        self.close_live(id, super::live::Close::Worktree);
         Ok((task, wt, Merging { mgr: self, id }))
     }
 

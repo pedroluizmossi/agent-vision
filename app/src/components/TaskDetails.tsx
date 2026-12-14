@@ -18,6 +18,7 @@ import { ContextMeter } from "./DetailSections";
 import { TaskDuration, TreeDuration } from "./LiveTime";
 import { TaskModelUsage } from "./TaskModelUsage";
 import { TaskNotes } from "./TaskNotes";
+import { TaskPullCard } from "./TaskPullCard";
 import { TaskTools } from "./TaskTools";
 import { TaskTree } from "./TaskTree";
 
@@ -79,6 +80,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
         )}
         {environment}
       </>}
+      pull={<TaskPullCard task={task} />}
       usage={<>
         <ContextMeter context={task.context} />
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">

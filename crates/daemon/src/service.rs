@@ -65,6 +65,17 @@
 //! - Toda mudança de estado chama `Manager::notify_services_changed` (`ServicesChanged` no barramento).
 //! - Ao fim de uma preparação, o projeto também recebe um aviso para reler as sugestões de serviço.
 //! - `stop_all` roda quando o daemon recebe o sinal de desligar (`crate::serve`).
+//! - **Execução da tarefa** (ADR 0037): o mesmo serviço cadastrado sobe também na worktree de uma tarefa isolada
+//!   ([`Services::start_for_task`]), ao lado da execução do projeto e das de outras tarefas. Cada execução tem a
+//!   própria chave ([`run_id`]): a do projeto é o id do serviço, a da tarefa deriva do par. O que muda de uma para
+//!   outra são as marcas de `av_core::service_vars` nos valores do ambiente e na URL de saúde: na tarefa, `{port}`
+//!   é uma porta livre que o daemon escolhe e guarda para o par enquanto a worktree existir, e `{data}` é a pasta
+//!   `task-<id>` em [`Inner::data_root`]. O comando continua sendo o do cadastro: nada da worktree vira comando.
+//!   As marcas valem só nas variáveis do cadastro: o `env_file` é conteúdo do projeto e entra como está. **Serviço
+//!   sem nenhuma marca não sobe para uma tarefa**: ele disputaria a porta e os dados da execução do projeto.
+//!   A execução da tarefa para, e a pasta de dados dela some, quando a tarefa é encerrada ou apagada ou a worktree
+//!   é mesclada ou descartada ([`Services::follow_tasks`]). Há um teto de execuções de tarefas de pé
+//!   (`AV_TASK_SERVICES_MAX`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -74,6 +85,7 @@ use std::time::Duration;
 
 use av_core::process::Tree;
 use av_core::service_profiles::{self, LogScanner};
+use av_core::service_vars::{self, Var};
 use av_core::shell::{Shell, ShellKind};
 use av_core::{Manager, ServiceConfig, ServicePrepare};
 use chrono::{DateTime, Utc};
@@ -88,6 +100,26 @@ pub const STARTING_GRACE: Duration = Duration::from_secs(1);
 
 /// Prazo padrão entre o `SIGTERM` e o `SIGKILL` (`AV_SERVICE_STOP_SECS`).
 pub const DEFAULT_STOP_SECS: u64 = 10;
+
+/// Teto padrão de execuções de tarefas de pé ao mesmo tempo (`AV_TASK_SERVICES_MAX`).
+pub const DEFAULT_TASK_MAX: usize = 8;
+
+/// A chave de uma execução: a do projeto é o id do serviço; a de uma tarefa deriva do serviço e da tarefa.
+pub fn run_id(service: Uuid, task: Option<Uuid>) -> Uuid {
+    match task {
+        None => service,
+        // Dois ids aleatórios misturados: não repete o id de um serviço nem o de outro par.
+        Some(task) => Uuid::from_u128(service.as_u128() ^ task.as_u128().rotate_left(17)),
+    }
+}
+
+/// A tarefa para a qual um serviço sobe, na worktree dela.
+#[derive(Debug, Clone)]
+pub struct TaskPlace {
+    pub task: Uuid,
+    /// Os serviços do projeto (nome e id), para a marca `{port.<nome>}`.
+    pub siblings: Vec<(String, Uuid)>,
+}
 
 /// Intervalo padrão entre consultas de saúde (`AV_SERVICE_HEALTH_SECS`).
 pub const DEFAULT_HEALTH_SECS: u64 = 5;
@@ -227,6 +259,12 @@ struct Run {
     started_by: Option<Uuid>,
     phase: Arc<Mutex<Phase>>,
     port: Arc<Mutex<Option<u16>>>,
+    /// O serviço cadastrado desta execução.
+    service: Uuid,
+    /// A tarefa, na execução de uma worktree; `None` é a do projeto.
+    task: Option<Uuid>,
+    /// A porta que o daemon deu pela marca `{port}`: vale enquanto o log não anuncia outra.
+    assigned: Option<u16>,
 }
 
 impl Run {
@@ -246,7 +284,7 @@ impl Run {
             status,
             exit_code,
             pid: self.pty.pid().filter(|_| alive),
-            port: (*self.port.lock().unwrap()).filter(|_| alive),
+            port: (*self.port.lock().unwrap()).or(self.assigned).filter(|_| alive),
             started_at: Some(self.started_at),
             started_by: self.started_by,
         }
@@ -282,6 +320,12 @@ struct Inner {
     prepared: Arc<Mutex<HashMap<Uuid, ServicePrepare>>>,
     /// Um start/stop/restart por serviço de cada vez.
     ops: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// Onde ficam as pastas da marca `{data}`: `project-<id>` e `task-<id>`.
+    data_root: PathBuf,
+    /// Teto de execuções de tarefas de pé.
+    task_max: usize,
+    /// A porta dada a cada par (tarefa, serviço), até a worktree da tarefa acabar.
+    ports: Mutex<HashMap<(Uuid, Uuid), u16>>,
 }
 
 impl Services {
@@ -295,8 +339,46 @@ impl Services {
                 lifecycle: tokio::sync::RwLock::default(),
                 prepared: Arc::default(),
                 ops: Mutex::default(),
+                data_root: std::env::temp_dir().join("agent-vision-service-data"),
+                task_max: DEFAULT_TASK_MAX,
+                ports: Mutex::default(),
             }),
         }
+    }
+
+    /// Onde ficam as pastas de `{data}` e quantas execuções de tarefas cabem de pé. Só antes de compartilhar.
+    pub fn with_task_runs(mut self, data_root: Option<PathBuf>, task_max: usize) -> Self {
+        let inner = Arc::get_mut(&mut self.inner).expect("configure os serviços antes de compartilhar");
+        if let Some(root) = data_root {
+            inner.data_root = root;
+        }
+        inner.task_max = task_max.max(1);
+        self
+    }
+
+    /// A pasta de `{data}` do projeto ou da tarefa. Não cria.
+    fn data_dir(&self, project: Uuid, task: Option<Uuid>) -> PathBuf {
+        match task {
+            Some(task) => self.inner.data_root.join(format!("task-{task}")),
+            None => self.inner.data_root.join(format!("project-{project}")),
+        }
+    }
+
+    /// A porta do par (tarefa, serviço): a já dada, ou uma livre agora.
+    fn port_for(&self, task: Uuid, service: Uuid) -> Result<u16, String> {
+        let mut ports = self.inner.ports.lock().unwrap();
+        if let Some(port) = ports.get(&(task, service)) {
+            return Ok(*port);
+        }
+        for _ in 0..20 {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("não deu para achar uma porta livre: {e}"))?;
+            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+            if !ports.values().any(|taken| *taken == port) {
+                ports.insert((task, service), port);
+                return Ok(port);
+            }
+        }
+        Err("não deu para achar uma porta livre".into())
     }
 
     pub fn state(&self, id: Uuid) -> ServiceState {
@@ -332,7 +414,24 @@ impl Services {
     pub async fn start(&self, config: &ServiceConfig, project_dir: &Path, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
-        self.start_locked(config, project_dir, Mode::Full, by).await
+        self.start_locked(config, project_dir, Mode::Full, by, None).await
+    }
+
+    /// Roda o serviço para a tarefa: `root` é a pasta do projeto dentro da worktree dela. `by` como em
+    /// [`Self::start`].
+    pub async fn start_for_task(&self, config: &ServiceConfig, root: &Path, place: &TaskPlace, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
+        let lock = self.op_lock(run_id(config.id, Some(place.task)));
+        let _guard = lock.lock().await;
+        self.start_locked(config, root, Mode::Full, by, Some(place)).await
+    }
+
+    /// Para (se roda) e sobe de novo a execução da tarefa.
+    pub async fn restart_for_task(&self, config: &ServiceConfig, root: &Path, place: &TaskPlace, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
+        let key = run_id(config.id, Some(place.task));
+        let lock = self.op_lock(key);
+        let _guard = lock.lock().await;
+        self.stop_for_replacement(key).await?;
+        self.start_locked(config, root, Mode::Full, by, Some(place)).await
     }
 
     /// Roda só a preparação (termina em `exited` com o código dela). Recusa se já houver processo ou
@@ -340,7 +439,7 @@ impl Services {
     pub async fn prepare(&self, config: &ServiceConfig, project_dir: &Path) -> Result<ServiceState, ServiceError> {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
-        self.start_locked(config, project_dir, Mode::PrepareOnly, None).await
+        self.start_locked(config, project_dir, Mode::PrepareOnly, None, None).await
     }
 
     /// Para (se roda) e sobe de novo, com scrollback novo. `by` como em [`Self::start`].
@@ -348,7 +447,7 @@ impl Services {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
         self.stop_for_replacement(config.id).await?;
-        self.start_locked(config, project_dir, Mode::Full, by).await
+        self.start_locked(config, project_dir, Mode::Full, by, None).await
     }
 
     /// As últimas `lines` linhas da saída da execução atual (ou da última), sem as sequências do terminal. `None`:
@@ -365,12 +464,46 @@ impl Services {
     pub async fn stop_started_by(&self, task: Uuid) -> Vec<Uuid> {
         let ids: Vec<Uuid> = {
             let runs = self.inner.runs.lock().unwrap();
-            runs.iter().filter(|(_, run)| run.started_by == Some(task) && !run.finished()).map(|(id, _)| *id).collect()
+            runs.iter().filter(|(_, run)| run.started_by == Some(task) && run.task.is_none() && !run.finished()).map(|(id, _)| *id).collect()
         };
         for id in &ids {
             self.stop(*id).await;
         }
         ids
+    }
+
+    /// Para as execuções da tarefa `task` (as da worktree dela) e solta as portas e a pasta de dados dela. Devolve
+    /// os ids dos serviços parados.
+    pub async fn stop_task_runs(&self, task: Uuid) -> Vec<Uuid> {
+        let found: Vec<(Uuid, Uuid, bool)> = {
+            let runs = self.inner.runs.lock().unwrap();
+            runs.iter().filter(|(_, run)| run.task == Some(task)).map(|(key, run)| (*key, run.service, !run.finished())).collect()
+        };
+        let mut stopped = Vec::new();
+        for (key, service, alive) in found {
+            self.stop(key).await;
+            self.forget_run(key);
+            if alive {
+                stopped.push(service);
+            }
+        }
+        self.inner.ports.lock().unwrap().retain(|(owner, _), _| *owner != task);
+        let dir = self.data_dir(Uuid::nil(), Some(task));
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = std::fs::remove_dir_all(&dir)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("pasta de dados dos serviços da tarefa {task} não saiu: {e}");
+            }
+        })
+        .await;
+        stopped
+    }
+
+    fn forget_run(&self, key: Uuid) {
+        self.inner.runs.lock().unwrap().remove(&key);
+        self.inner.prepared.lock().unwrap().remove(&key);
+        self.inner.ops.lock().unwrap().remove(&key);
     }
 
     /// Para o processo pelo grupo. Sem processo, não faz nada.
@@ -387,13 +520,28 @@ impl Services {
 
     /// Chamado sob o lock exclusivo, depois de parar e apagar a configuração.
     pub fn forget(&self, id: Uuid) {
-        self.inner.runs.lock().unwrap().remove(&id);
-        self.inner.prepared.lock().unwrap().remove(&id);
-        self.inner.ops.lock().unwrap().remove(&id);
+        let keys: Vec<Uuid> = {
+            let runs = self.inner.runs.lock().unwrap();
+            runs.iter().filter(|(_, run)| run.service == id).map(|(key, _)| *key).collect()
+        };
+        for key in keys.into_iter().chain([id]) {
+            self.forget_run(key);
+        }
+        self.inner.ports.lock().unwrap().retain(|(_, service), _| *service != id);
     }
 
     /// A exclusão só pode esquecer o processo depois de o PTY e o grupo encerrarem.
     pub async fn stop_for_delete(&self, id: Uuid) -> Result<(), ServiceError> {
+        // As execuções das tarefas vão junto: a configuração some para todas.
+        let keys: Vec<Uuid> = {
+            let runs = self.inner.runs.lock().unwrap();
+            runs.iter().filter(|(key, run)| run.service == id && **key != id).map(|(key, _)| *key).collect()
+        };
+        for key in keys {
+            let lock = self.op_lock(key);
+            let _guard = lock.lock().await;
+            self.stop_for_replacement(key).await?;
+        }
         let lock = self.op_lock(id);
         let _guard = lock.lock().await;
         self.stop_for_replacement(id).await
@@ -416,38 +564,83 @@ impl Services {
         let mut bus = self.inner.manager.subscribe();
         tokio::spawn(async move {
             loop {
-                let ended: Vec<Uuid> = match bus.recv().await {
-                    Ok(BusMessage::TaskUpdated(task)) if task.closed_at.is_some() => vec![task.id],
-                    Ok(BusMessage::TaskDeleted(id)) => vec![id],
+                // (tarefa, encerrada): a encerrada perde também o que subiu na pasta do projeto; a que só ficou sem
+                // worktree perde as execuções da worktree.
+                let ended: Vec<(Uuid, bool)> = match bus.recv().await {
+                    Ok(BusMessage::TaskUpdated(task)) if task.closed_at.is_some() => vec![(task.id, true)],
+                    Ok(BusMessage::TaskUpdated(task)) if !worktree_open(&task) && services.has_task_runs(task.id) => vec![(task.id, false)],
+                    Ok(BusMessage::TaskDeleted(id)) => vec![(id, true)],
                     Ok(_) => continue,
                     Err(RecvError::Lagged(_)) => services.owners_gone().await,
                     Err(RecvError::Closed) => return,
                 };
-                for task in ended {
-                    services.stop_for_task(task).await;
+                for (task, closed) in ended {
+                    services.stop_for_task(task, closed).await;
                 }
             }
         })
     }
 
-    /// As tarefas com serviço de pé que já foram encerradas ou apagadas.
-    async fn owners_gone(&self) -> Vec<Uuid> {
+    /// A tarefa tem execução (ou porta guardada) na worktree dela.
+    fn has_task_runs(&self, task: Uuid) -> bool {
+        self.inner.runs.lock().unwrap().values().any(|r| r.task == Some(task))
+            || self.inner.ports.lock().unwrap().keys().any(|(owner, _)| *owner == task)
+    }
+
+    /// As tarefas com serviço de pé que já foram encerradas ou apagadas, ou que ficaram sem worktree.
+    async fn owners_gone(&self) -> Vec<(Uuid, bool)> {
         let owners: Vec<Uuid> = {
             let runs = self.inner.runs.lock().unwrap();
-            runs.values().filter(|r| !r.finished()).filter_map(|r| r.started_by).collect()
+            let mut owners: Vec<Uuid> = runs.values().filter(|r| !r.finished()).filter_map(|r| r.started_by).collect();
+            owners.extend(runs.values().filter_map(|r| r.task));
+            owners.extend(self.inner.ports.lock().unwrap().keys().map(|(task, _)| *task));
+            owners.sort();
+            owners.dedup();
+            owners
         };
         let manager = self.inner.manager.clone();
         tokio::task::spawn_blocking(move || {
-            owners.into_iter().filter(|id| manager.get_task(*id).map_or(true, |t| t.closed_at.is_some())).collect()
+            owners
+                .into_iter()
+                .filter_map(|id| match manager.get_task(id) {
+                    Err(_) => Some((id, true)),
+                    Ok(task) if task.closed_at.is_some() => Some((id, true)),
+                    Ok(task) if !worktree_open(&task) => Some((id, false)),
+                    Ok(_) => None,
+                })
+                .collect()
         })
         .await
         .unwrap_or_default()
     }
 
-    async fn stop_for_task(&self, task: Uuid) {
+    /// Apaga as pastas `task-<id>` de tarefas que não existem mais ou ficaram sem worktree (sobras de um daemon
+    /// anterior, que não viu o fim delas).
+    pub fn sweep_task_data(&self) -> tokio::task::JoinHandle<()> {
+        let (root, manager) = (self.inner.data_root.clone(), self.inner.manager.clone());
+        tokio::task::spawn_blocking(move || {
+            let Ok(entries) = std::fs::read_dir(&root) else { return };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(task) = name.to_str().and_then(|n| n.strip_prefix("task-")).and_then(|id| id.parse::<Uuid>().ok()) else { continue };
+                let gone = match manager.get_task(task) {
+                    Ok(task) => task.closed_at.is_some() || !worktree_open(&task),
+                    Err(av_core::ManagerError::NotFound(_)) => true,
+                    Err(_) => false,
+                };
+                if gone && let Err(e) = std::fs::remove_dir_all(entry.path()) {
+                    tracing::warn!("pasta de dados dos serviços da tarefa {task} não saiu: {e}");
+                }
+            }
+        })
+    }
+
+    async fn stop_for_task(&self, task: Uuid, closed: bool) {
         let stopped = {
             let _guard = self.lifecycle().read().await;
-            self.stop_started_by(task).await
+            let mut stopped = if closed { self.stop_started_by(task).await } else { Vec::new() };
+            stopped.extend(self.stop_task_runs(task).await);
+            stopped
         };
         if stopped.is_empty() {
             return;
@@ -457,7 +650,11 @@ impl Services {
             let names: Vec<String> =
                 stopped.iter().filter_map(|id| manager.service(*id).ok()).map(|c| c.input.name).collect();
             tracing::info!(%task, "serviços parados com a tarefa que os subiu: {}", names.join(", "));
-            let text = format!("serviço parado com o fim da conversa que o subiu: {}", names.join(", "));
+            let text = if closed {
+                format!("serviço parado com o fim da conversa que o subiu: {}", names.join(", "))
+            } else {
+                format!("serviço da worktree parado com o fim dela: {}", names.join(", "))
+            };
             if let Err(e) = manager.notice_idle(task, text) {
                 tracing::debug!(%task, "aviso do serviço parado fora do log: {e}");
             }
@@ -472,9 +669,21 @@ impl Services {
         futures_util::future::join_all(ids.into_iter().map(|id| self.stop(id))).await;
     }
 
-    async fn start_locked(&self, config: &ServiceConfig, project_dir: &Path, mode: Mode, by: Option<Uuid>) -> Result<ServiceState, ServiceError> {
-        if self.run(config.id).is_some_and(|run| !run.finished()) {
+    async fn start_locked(&self, config: &ServiceConfig, project_dir: &Path, mode: Mode, by: Option<Uuid>, place: Option<&TaskPlace>) -> Result<ServiceState, ServiceError> {
+        let task = place.map(|p| p.task);
+        // A chave da execução: daqui em diante é ela que guarda o processo, a preparação feita e o rótulo do PTY.
+        let key = run_id(config.id, task);
+        if self.run(key).is_some_and(|run| !run.finished()) {
             return Err(ServiceError::Conflict(format!("o serviço {} já está rodando", config.input.name)));
+        }
+        if task.is_some() {
+            let up = self.inner.runs.lock().unwrap().values().filter(|r| r.task.is_some() && !r.finished()).count();
+            if up >= self.inner.task_max {
+                return Err(ServiceError::Conflict(format!(
+                    "já há {up} serviços de tarefas de pé (o teto é {}, AV_TASK_SERVICES_MAX): pare um antes de subir outro",
+                    self.inner.task_max
+                )));
+            }
         }
         let cwd = inside_project(project_dir, &config.input.cwd)?;
         if !cwd.is_dir() {
@@ -486,7 +695,7 @@ impl Services {
             }
             (Mode::PrepareOnly, Some(prepare)) => Some(prepare.clone()),
             (Mode::Full, Some(prepare))
-                if prepare.every_start || self.inner.prepared.lock().unwrap().get(&config.id) != Some(prepare) =>
+                if prepare.every_start || self.inner.prepared.lock().unwrap().get(&key) != Some(prepare) =>
             {
                 Some(prepare.clone())
             }
@@ -509,7 +718,64 @@ impl Services {
                 .map_err(|e| ServiceError::Invalid(format!("não deu para ler {file}: {e}")))?;
             env = parse_env_file(&text).map_err(ServiceError::Invalid)?;
         }
-        env.extend(config.input.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        // Sem marca nenhuma, a execução da tarefa usaria a porta e os dados da execução do projeto.
+        if task.is_some() {
+            let marked = config.input.env.iter().any(|(_, value)| service_vars::has_vars(value))
+                || config.input.health_url.as_deref().is_some_and(service_vars::has_vars);
+            if !marked {
+                return Err(ServiceError::Invalid(format!(
+                    "o serviço {} não tem marcas no cadastro: na worktree ele disputaria a porta e os dados da pasta do \
+                     projeto. Para rodar também nas tarefas, o usuário põe a porta numa variável com {{port:<número>}} e \
+                     os dados em {{data}}",
+                    config.input.name
+                )));
+            }
+        }
+
+        // As marcas (`av_core::service_vars`): na pasta do projeto, a porta escrita na marca; na tarefa, uma livre.
+        let data = self.data_dir(config.project_id, task);
+        let data_text = data.to_string_lossy().into_owned();
+        let (mut assigned, mut uses_data) = (None, false);
+        let mut resolve = |var: Var<'_>| -> Result<String, String> {
+            match (var, place) {
+                (Var::Data, _) => {
+                    uses_data = true;
+                    Ok(data_text.clone())
+                }
+                (Var::Port { service: None, .. }, Some(place)) => {
+                    let port = self.port_for(place.task, config.id)?;
+                    assigned = Some(port);
+                    Ok(port.to_string())
+                }
+                (Var::Port { service: Some(name), .. }, Some(place)) => {
+                    let other = place.siblings.iter().find(|(sibling, _)| sibling.eq_ignore_ascii_case(name));
+                    let (_, id) = other.ok_or_else(|| format!("a marca {{port.{name}}} cita um serviço que o projeto não tem"))?;
+                    Ok(self.port_for(place.task, *id)?.to_string())
+                }
+                (Var::Port { service, default: Some(port) }, None) => {
+                    // A porta deste serviço, escrita no cadastro: aparece no estado mesmo sem o log a anunciar.
+                    if service.is_none() {
+                        assigned = Some(port);
+                    }
+                    Ok(port.to_string())
+                }
+                (var @ Var::Port { default: None, .. }, None) => {
+                    Err(format!("a marca {} não diz a porta na pasta do projeto: escreva a porta depois de `:`", render(&var)))
+                }
+            }
+        };
+        // Só nas variáveis do cadastro: o arquivo de variáveis é conteúdo do projeto e entra como está.
+        for (name, value) in &config.input.env {
+            let value = service_vars::expand(value, &mut resolve).map_err(|e| ServiceError::Invalid(format!("variável {name}: {e}")))?;
+            env.push((name.clone(), value));
+        }
+        let health_url = match config.input.health_url.as_deref().filter(|_| mode == Mode::Full) {
+            Some(url) => Some(service_vars::expand(url, &mut resolve).map_err(|e| ServiceError::Invalid(format!("endereço de saúde: {e}")))?),
+            None => None,
+        };
+        if uses_data {
+            std::fs::create_dir_all(&data).map_err(|e| ServiceError::Invalid(format!("não deu para criar a pasta de dados do serviço: {e}")))?;
+        }
 
         // Código aleatório da marca: a saída do serviço não tem como adivinhá-lo.
         let mark = Uuid::new_v4().simple().to_string();
@@ -554,7 +820,7 @@ impl Services {
             let preparing = preparing.clone();
             let manager = self.inner.manager.clone();
             let prepared = self.inner.prepared.clone();
-            let done = prepare.clone().filter(|_| mode == Mode::PrepareOnly).map(|p| (config.id, p));
+            let done = prepare.clone().filter(|_| mode == Mode::PrepareOnly).map(|p| (key, p));
             move |code: i32| {
                 let stopped = {
                     let mut phase = phase.lock().unwrap();
@@ -568,7 +834,10 @@ impl Services {
                 if preparing.swap(false, Ordering::Relaxed) {
                     manager.notify_service_suggestions_changed(project_id);
                 }
-                manager.service_transition(project_id, service_id, if stopped { "stopped" } else { "exited" }, Some(code));
+                // As transições (para plugins e bots) são as do serviço do projeto; a execução de uma tarefa não as dispara.
+                if task.is_none() {
+                    manager.service_transition(project_id, service_id, if stopped { "stopped" } else { "exited" }, Some(code));
+                }
                 manager.notify_services_changed();
             }
         };
@@ -583,7 +852,7 @@ impl Services {
                 .clone()
                 .filter(|_| mode == Mode::Full)
                 .map(|p| (MarkWatch::new(format!("{PREPARED_MARK}{mark}\x07").into_bytes()), p));
-            let (phase, prepared, id) = (phase.clone(), self.inner.prepared.clone(), config.id);
+            let (phase, prepared, id) = (phase.clone(), self.inner.prepared.clone(), key);
             Box::new(move |bytes: &[u8]| {
                 if let Some((watch, prepare)) = &mut marker
                     && watch.feed(bytes)
@@ -613,19 +882,21 @@ impl Services {
                 }
             })
         };
-        let label = format!("svc-{}", config.id);
+        let label = format!("svc-{key}");
         let pty = tokio::task::spawn_blocking(move || Pty::spawn_observed(cmd, COLS, ROWS, &label, on_exit, Some(observe)))
             .await
             .map_err(|e| anyhow::anyhow!("falha ao abrir o serviço: {e}"))??;
         let tree = pty.pid().and_then(|pid| {
             Tree::adopt(pid).inspect_err(|e| tracing::warn!("serviço {}: sem a árvore de processos ({e}); parar alcança só o processo do PTY", config.id)).ok()
         });
-        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), started_by: by, phase, port });
-        self.inner.runs.lock().unwrap().insert(config.id, run.clone());
+        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), started_by: by, phase, port, service: config.id, task, assigned });
+        self.inner.runs.lock().unwrap().insert(key, run.clone());
         let state = run.state();
-        self.inner.manager.service_transition(project_id, service_id, "started", None);
+        if task.is_none() {
+            self.inner.manager.service_transition(project_id, service_id, "started", None);
+        }
 
-        if let Some(url) = config.input.health_url.clone().filter(|_| mode == Mode::Full) {
+        if let Some(url) = health_url {
             tokio::spawn(watch_health(project_id, service_id, run.clone(), url, self.inner.health_every, self.inner.manager.clone()));
         }
 
@@ -682,6 +953,23 @@ impl Services {
         }
         true
     }
+}
+
+/// A marca de porta como o usuário a escreveu, para a mensagem de erro.
+fn render(var: &Var<'_>) -> String {
+    match var {
+        Var::Data => "{data}".into(),
+        Var::Port { service, default } => {
+            let name = service.map(|n| format!(".{n}")).unwrap_or_default();
+            let port = default.map(|p| format!(":{p}")).unwrap_or_default();
+            format!("{{port{name}{port}}}")
+        }
+    }
+}
+
+/// A tarefa ainda tem a worktree própria de pé.
+pub(crate) fn worktree_open(task: &av_core::Task) -> bool {
+    task.worktree.as_ref().is_some_and(|wt| wt.state == av_core::WorktreeState::Active)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -746,7 +1034,9 @@ async fn watch_health(project: Uuid, service: Uuid, run: Arc<Run>, url: String, 
             next.is_some()
         };
         if changed {
-            manager.service_transition(project, service, if healthy { "ready" } else { "unhealthy" }, None);
+            if run.task.is_none() {
+                manager.service_transition(project, service, if healthy { "ready" } else { "unhealthy" }, None);
+            }
             manager.notify_services_changed();
         }
         tokio::time::sleep(every).await;
@@ -886,6 +1176,111 @@ mod tests {
         for bad in ["http://exemplo.com/", "http://127.0.0.2/", "http://a@localhost/", "file:///etc/passwd", "localhost:80"] {
             assert!(checked_health_url(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn chave_da_execucao_da_tarefa_nao_repete_a_do_projeto() {
+        let (service, a, b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        assert_eq!(run_id(service, None), service);
+        assert_ne!(run_id(service, Some(a)), service);
+        assert_ne!(run_id(service, Some(a)), run_id(service, Some(b)));
+        assert_eq!(run_id(service, Some(a)), run_id(service, Some(a)));
+    }
+
+    // O comando do serviço é sh POSIX.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn servico_sobe_para_a_tarefa_ao_lado_do_projeto_com_porta_e_dados_proprios() {
+        let dirs = tempfile::tempdir().unwrap();
+        let (project_dir, worktree, data) = (dirs.path().join("projeto"), dirs.path().join("av-1"), dirs.path().join("dados"));
+        std::fs::create_dir_all(&project_dir).unwrap();
+        std::fs::create_dir_all(&worktree).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap();
+        let services = Services::new(manager, Duration::from_secs(1), Duration::from_secs(1)).with_task_runs(Some(data.clone()), 1);
+        let now = Utc::now();
+        let (web, project) = (Uuid::new_v4(), Uuid::new_v4());
+        let config = ServiceConfig {
+            id: Uuid::new_v4(),
+            project_id: project,
+            input: av_core::ServiceInput {
+                name: "API".into(),
+                command: "echo \"p=$PORT o=$OTHER d=$DATA em=$(basename \"$PWD\")\"; sleep 30".into(),
+                env: [("PORT", "{port:1111}"), ("OTHER", "{port.web:2222}"), ("DATA", "{data}/x.db")].map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+                ..Default::default()
+            },
+            created_at: now,
+            updated_at: now,
+        };
+        let log = |key: Uuid, text: &'static str| {
+            let services = services.clone();
+            async move {
+                for _ in 0..100 {
+                    if let Some(log) = services.tail(key, 50).filter(|log| log.contains(text)) {
+                        return log;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                panic!("o log não chegou a {text}");
+            }
+        };
+
+        // Na pasta do projeto valem as portas escritas nas marcas.
+        services.start(&config, &project_dir, None).await.unwrap();
+        let out = log(config.id, "em=projeto").await;
+        assert!(out.contains("p=1111 o=2222"), "{out}");
+        assert_eq!(services.state(config.id).port, Some(1111), "a porta do cadastro aparece no estado");
+        assert!(out.contains(&format!("d={}/x.db", data.join(format!("project-{project}")).display())), "{out}");
+
+        // Para a tarefa, o daemon dá as portas e a pasta de dados, e a execução do projeto continua de pé.
+        let task = Uuid::new_v4();
+        let place = TaskPlace { task, siblings: vec![("Web".into(), web), ("API".into(), config.id)] };
+        let state = services.start_for_task(&config, &worktree, &place, None).await.unwrap();
+        let key = run_id(config.id, Some(task));
+        let port = state.port.expect("a porta dada aparece no estado");
+        let other = services.port_for(task, web).unwrap();
+        assert!(port != 1111 && other != 2222 && port != other);
+        let out = log(key, "em=av-1").await;
+        assert!(out.contains(&format!("p={port} o={other}")), "{out}");
+        let task_data = data.join(format!("task-{task}"));
+        assert!(out.contains(&format!("d={}/x.db", task_data.display())) && task_data.is_dir(), "{out}");
+        assert!(services.state(config.id).alive() && services.state(key).alive());
+        // Reiniciar mantém a porta do par.
+        assert_eq!(services.restart_for_task(&config, &worktree, &place, None).await.unwrap().port, Some(port));
+
+        // O teto é das execuções de tarefas.
+        let another = TaskPlace { task: Uuid::new_v4(), siblings: place.siblings.clone() };
+        let refused = services.start_for_task(&config, &worktree, &another, None).await.unwrap_err();
+        assert!(matches!(&refused, ServiceError::Conflict(msg) if msg.contains("AV_TASK_SERVICES_MAX")), "{refused}");
+
+        // Fim da worktree: a execução da tarefa para, a pasta de dados some e a do projeto segue.
+        assert_eq!(services.stop_task_runs(task).await, vec![config.id]);
+        assert!(!services.state(key).alive() && !task_data.exists() && !services.has_task_runs(task));
+        assert!(services.state(config.id).alive());
+        services.stop_all().await;
+
+        // Marca sem porta não sobe na pasta do projeto, e serviço citado precisa existir.
+        let mut bare = config.clone();
+        bare.id = Uuid::new_v4();
+        bare.input.env = [("PORT".to_owned(), "{port}".to_owned())].into();
+        let refused = services.start(&bare, &project_dir, None).await.unwrap_err();
+        assert!(matches!(&refused, ServiceError::Invalid(msg) if msg.contains("PORT") && msg.contains("{port}")), "{refused}");
+        bare.input.env = [("X".to_owned(), "{port.fila}".to_owned())].into();
+        let refused = services.start_for_task(&bare, &worktree, &place, None).await.unwrap_err();
+        assert!(matches!(&refused, ServiceError::Invalid(msg) if msg.contains("{port.fila}")), "{refused}");
+
+        // Sem marca nenhuma, o serviço não sobe para a tarefa: disputaria a porta e os dados do projeto.
+        bare.input.env = [("PORT".to_owned(), "8080".to_owned())].into();
+        let refused = services.start_for_task(&bare, &worktree, &place, None).await.unwrap_err();
+        assert!(matches!(&refused, ServiceError::Invalid(msg) if msg.contains("não tem marcas")), "{refused}");
+
+        // O arquivo de variáveis é conteúdo do projeto: o que parece marca ali entra como está.
+        std::fs::write(project_dir.join(".env"), "TPL=a{port}b{data}\n").unwrap();
+        bare.input.env_file = Some(".env".into());
+        bare.input.command = "echo \"t=$TPL p=$PORT\"; sleep 30".into();
+        services.start(&bare, &project_dir, None).await.unwrap();
+        let out = log(bare.id, "t=").await;
+        assert!(out.contains("t=a{port}b{data} p=8080"), "{out}");
+        services.stop_all().await;
     }
 
     #[test]
