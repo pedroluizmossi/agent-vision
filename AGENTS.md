@@ -112,10 +112,13 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `service_vars.rs` (ADR 0037): as marcas `{port}`, `{port.<nome>}` e `{data}` que deixam um serviço rodar na pasta
   do projeto e na worktree de cada tarefa. **Só nos valores do ambiente e na URL de saúde, nunca no texto do
-  comando**; quem dá a porta e a pasta é o daemon.
+  comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
+  marca não sobe para uma tarefa.
 - `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
   usuário**, pelo publicador do docbot (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
-  e a consulta do CI só grava com a tarefa parada. O texto que vai ao GitHub sai com as menções desarmadas.
+  e a consulta do CI só grava com a tarefa parada. A publicação ocupa a worktree por `hold_worktree` (sem fechar a
+  sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
+  `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.

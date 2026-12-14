@@ -12,7 +12,13 @@
 //!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado no GitHub, quem encerra a worktree
 //!   é o usuário (descartar): o daemon não apaga trabalho local por conta de um estado remoto.
 //! - **A worktree fica ocupada durante a publicação** (`Inner.merging`, como no merge): nenhum turno abre no meio,
-//!   e o que chega nesse tempo é entregue depois.
+//!   e o que chega nesse tempo é entregue depois, **também quando a publicação falha**. A sessão viva da tarefa
+//!   (ADR 0028) continua aberta: a worktree não vai embora (`Manager::hold_worktree`).
+//! - **Commit de fora no branch pede confirmação**: se o branch do PR não está mais no commit que o daemon
+//!   publicou (o "Update branch" do GitHub, um push de outra pessoa), atualizar responde
+//!   `ManagerError::PublishWarn`. Com `rebuild`, o branch é refeito a partir do commit de partida da worktree, e
+//!   esses commits saem dele.
+//! - **O texto que vai ao GitHub passa pelo filtro de segredos** (`journal::redact`, em `task_pull`).
 //! - **A consulta do CI só grava com a tarefa parada** ([`Manager::refresh_task_pull`]): um turno em andamento
 //!   grava a tarefa no fim e apagaria o que a consulta escreveu; nesse caso ela devolve a tarefa como está, e a
 //!   próxima consulta grava.
@@ -64,14 +70,45 @@ fn github_of(wt: &TaskWorktree) -> Result<(String, String)> {
 
 impl Manager {
     /// Abre o pull request com o trabalho da worktree da tarefa ou, se ele já existe, leva para ele o que mudou
-    /// desde a última publicação.
-    pub async fn publish_task(&self, id: Uuid) -> Result<Task> {
+    /// desde a última publicação. `rebuild`: refaz o branch quando ele tem commits que não saíram daqui (sem isso,
+    /// `PublishWarn`).
+    pub async fn publish_task(&self, id: Uuid, rebuild: bool) -> Result<Task> {
+        let (claimed, result) = self.publish_held(id, rebuild).await;
+        if claimed {
+            // O que chegou enquanto a worktree estava ocupada, tenha a publicação dado certo ou não.
+            let mgr = self.clone();
+            let delivered = blocking_op(move || {
+                mgr.deliver(id);
+                mgr.deliver_queued(id);
+                Ok(())
+            })
+            .await;
+            if let Err(e) = delivered {
+                tracing::warn!(%id, "entrega depois da publicação do pull request: {e}");
+            }
+        }
+        result
+    }
+
+    /// A publicação, com a worktree ocupada do começo ao fim. O `bool` diz se ela chegou a ser ocupada.
+    async fn publish_held(&self, id: Uuid, rebuild: bool) -> (bool, Result<Task>) {
         let mgr = self.clone();
-        let (task, wt, files, held) = blocking_op(move || {
-            let (task, wt, busy) = mgr.claim_worktree(id)?;
+        let claimed = blocking_op(move || {
+            let (task, wt, busy) = mgr.hold_worktree(id)?;
             // A worktree segue ocupada até a publicação estar gravada: quem a solta é o `Held`.
             std::mem::forget(busy);
-            let held = Held { mgr: mgr.clone(), id };
+            Ok((task, wt, Held { mgr: mgr.clone(), id }))
+        })
+        .await;
+        match claimed {
+            Ok((task, wt, held)) => (true, self.publish_claimed(task, wt, held, rebuild).await),
+            Err(e) => (false, Err(e)),
+        }
+    }
+
+    async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool) -> Result<Task> {
+        let id = task.id;
+        let (task, wt, files, held) = blocking_op(move || {
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
                 return Err(conflict("o pull request desta tarefa já foi encerrado no GitHub"));
             }
@@ -89,8 +126,25 @@ impl Manager {
         let (owner, repo) = github_of(&wt)?;
         let previous = task.pull.clone();
         let branch = previous.as_ref().map_or_else(|| task_pull::branch_name(&task), |pull| pull.branch.clone());
-        let parent = previous.as_ref().map_or(wt.base.as_str(), |pull| pull.commit.as_str());
         let gh = self.docbot_gh();
+        // O branch ainda está no commit que o daemon publicou? Se não der para ler (branch apagado, sem rede), a
+        // publicação segue e responde por si.
+        let moved = match &previous {
+            Some(pull) => pr::remote_head(&gh, &owner, &repo, &branch).await.ok().filter(|head| !head.eq_ignore_ascii_case(&pull.commit)),
+            None => None,
+        };
+        if let Some(head) = &moved
+            && !rebuild
+        {
+            return Err(ManagerError::PublishWarn(format!(
+                "o branch {branch} de {owner}/{repo} tem commits que não saíram daqui (@{}). Refazer o branch publica o \
+                 trabalho da worktree de novo e tira esses commits do pull request.",
+                pr::clip_chars(head, 7)
+            )));
+        }
+        // Refeito, o branch volta a partir do commit de partida da worktree, como na primeira publicação.
+        let rebuild = moved.is_some();
+        let parent = previous.as_ref().filter(|_| !rebuild).map_or(wt.base.as_str(), |pull| pull.commit.as_str());
         let published = publish::publish(&gh, &PublishRequest {
             owner: &owner,
             repo: &repo,
@@ -99,8 +153,8 @@ impl Manager {
             message: &task_pull::commit_message(&task),
             body: &task_pull::body(&task),
             files: &files,
-            expected_head: previous.as_ref().map(|pull| pull.commit.as_str()),
-            onto: Some(Onto { tree_of: &wt.base, parent }),
+            expected_head: previous.as_ref().filter(|_| !rebuild).map(|pull| pull.commit.as_str()),
+            onto: Some(Onto { tree_of: &wt.base, parent, rebuild }),
         })
         .await
         .map_err(|e| match e {
@@ -133,9 +187,6 @@ impl Manager {
                 task
             };
             drop(held);
-            // O que chegou enquanto a worktree estava ocupada.
-            mgr.deliver(id);
-            mgr.deliver_queued(id);
             Ok(saved)
         })
         .await

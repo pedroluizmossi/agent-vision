@@ -22,7 +22,7 @@ Duas cópias do mesmo servidor disputam a porta, e duas cópias do agent-vision 
 2. **Porta e dados entram por marcas**, nos valores das variáveis de ambiente e na URL de saúde
    (`av_core::service_vars`): `{port}` e `{port.<nome>}` (a porta deste serviço e a de outro do projeto), com a
    porta que vale na pasta do projeto depois de `:` (`{port:1420}`), e `{data}` (uma pasta do daemon por projeto
-   e por tarefa). Na tarefa, o daemon escolhe uma porta livre e a guarda para o par (tarefa, serviço) enquanto a
+   e por tarefa). O `env_file` não é expandido: é conteúdo do projeto, que um agent edita, e entra como está. Na tarefa, o daemon escolhe uma porta livre e a guarda para o par (tarefa, serviço) enquanto a
    worktree existir.
 3. **As marcas nunca entram no texto do comando.** O comando é shell do usuário e lê a variável
    (`vite --port $PORT`); assim a regra do `shell.rs` continua valendo, e o mesmo cadastro serve ao POSIX e ao
@@ -49,8 +49,9 @@ Duas cópias do mesmo servidor disputam a porta, e duas cópias do agent-vision 
 
 ## Consequências
 
-- Um serviço com a porta escrita no comando continua funcionando na pasta do projeto, mas sobe na tarefa
-  disputando a mesma porta. Para rodar nos dois lugares, o cadastro precisa das marcas.
+- Um serviço sem nenhuma marca continua funcionando na pasta do projeto, mas **não sobe para uma tarefa**: ele
+  usaria a porta e os dados da execução do projeto (o daemon da worktree abrindo o banco de verdade). O start
+  recusa com o motivo; para rodar nos dois lugares, o cadastro precisa das marcas.
 - A worktree parte do `HEAD` sem `node_modules` nem `target`. A preparação do serviço instala as dependências
   (e roda uma vez por tarefa com `every_start` desligado); o primeiro build de Rust de cada worktree é do zero,
   a menos que o usuário aponte um `CARGO_TARGET_DIR` comum no ambiente do serviço.

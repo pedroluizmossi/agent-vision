@@ -259,6 +259,8 @@ aceitam marcas, que o daemon troca ao subir:
 
 - As marcas **não valem no texto do comando**: o comando lê a variável, como em `vite --port $PORT` com
   `PORT={port:1420}`.
+- Também não valem dentro do `env_file`: o arquivo é do projeto e entra como está. As marcas são só as das
+  variáveis do cadastro e do endereço de saúde.
 - `{port.<nome>}` acha o serviço pelo nome, sem diferenciar maiúsculas; nome que o projeto não tem recusa o start.
 - `{data}` é a mesma pasta para todos os serviços do projeto (ou da tarefa): o banco que um grava e o outro lê
   ficam juntos. O daemon cria a pasta no primeiro start que a usa.
@@ -272,8 +274,9 @@ worktree dela**, ao lado dos que você tem de pé (decisão
 [0037](../contribuir/decisoes/0037-servicos-na-worktree-da-tarefa.md)):
 
 - é o mesmo cadastro; a pasta de trabalho, o `env_file` e a preparação são os da worktree;
-- a porta e a pasta de dados vêm das [marcas](#marcas-de-porta-e-dados). Um serviço com a porta escrita no
-  comando sobe disputando a porta com o do projeto;
+- a porta e a pasta de dados vêm das [marcas](#marcas-de-porta-e-dados). **Um serviço sem nenhuma marca no
+  cadastro não sobe para uma tarefa**: ele usaria a porta e os dados do que roda na pasta do projeto. O start
+  responde com o motivo;
 - a preparação com **a cada start** desligado roda uma vez por tarefa (é onde entra o `pnpm install`, já que a
   worktree parte do último commit, sem `node_modules`);
 - no máximo `AV_TASK_SERVICES_MAX` execuções de tarefas de pé ao mesmo tempo (padrão 8);

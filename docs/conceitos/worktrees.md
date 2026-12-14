@@ -93,13 +93,18 @@ no menu dela:
 1. lê o que a worktree mudou desde o commit de partida (arquivos novos e mudanças sem commit incluídos);
 2. cria o commit no GitHub pela API, com o `gh` já logado, numa branch `av/<título>-<id>`. Não há `git push`: o
    binário `git` executaria a config e os hooks de pastas que os agents editam;
-3. abre o PR contra o branch padrão do repositório, com o pedido e a resposta final do agent no corpo (as menções
-   `@nome` são desarmadas).
+3. abre o PR contra o branch padrão do repositório, com o pedido e a resposta final do agent no corpo. O título, a
+   mensagem do commit e o corpo passam pelo filtro de segredos do diário, e as menções `@nome` são desarmadas.
 
 A tarefa **continua em revisão, com a worktree aberta**, e passa a mostrar o PR e os checks do CI. O daemon
 consulta o GitHub a cada `AV_TASK_PR_WATCH_SECS` (ou em **Consultar o pull request agora**). Com um check
 falhando, **Enviar falhas do CI ao agent** continua a conversa com a lista do que falhou; depois da correção,
-**Atualizar pull request** publica um commit novo em cima do anterior.
+**Atualizar pull request** publica um commit novo em cima do anterior. A sessão viva da tarefa continua aberta
+durante a publicação, e uma mensagem enviada nesse tempo é entregue quando ela termina, tenha dado certo ou não.
+
+Se o branch do PR recebeu commits que não saíram daqui (o **Update branch** do GitHub, um push de outra pessoa),
+atualizar avisa antes de publicar. **Refazer o branch** publica o trabalho da worktree de novo, a partir do commit
+de partida, e tira esses commits do pull request.
 
 Não publica quando:
 
@@ -107,7 +112,6 @@ Não publica quando:
 - o commit de onde a tarefa partiu não está no GitHub (publique a branch do projeto antes);
 - a tarefa não mudou nenhum arquivo, ou mudou mais de 100, ou há link simbólico, submódulo ou arquivo acima de
   4 MiB entre eles;
-- alguém empurrou outro commit na branch do PR (integre por lá ou abra outra tarefa);
 - o PR já foi mesclado ou fechado.
 
 O daemon não mescla o PR. Depois que ele é mesclado no GitHub, a tarefa mostra **mesclado** e você descarta a

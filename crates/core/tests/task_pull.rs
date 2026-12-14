@@ -147,14 +147,14 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     // Sem o commit de partida no GitHub, nada é publicado e o motivo é dito.
     gh.respond("api repos/acme/app --jq .default_branch", "main");
     gh.fail(&format!("api repos/acme/app/git/commits/{base} --jq .tree.sha"), "gh: Not Found (HTTP 404)");
-    let refused = mgr.publish_task(task.id).await.unwrap_err();
+    let refused = mgr.publish_task(task.id, false).await.unwrap_err();
     assert!(matches!(&refused, ManagerError::Conflict(message) if message.contains("não está em acme/app")), "{refused}");
     assert_eq!(mgr.get_task(task.id).unwrap().pull, None);
 
     // Publica: o commit parte do commit da worktree e o PR vai contra o branch padrão.
     let first = "a".repeat(40);
     answer_publish(&gh, &base, &branch, &first);
-    let published = mgr.publish_task(task.id).await.unwrap();
+    let published = mgr.publish_task(task.id, false).await.unwrap();
     let pull = published.pull.clone().expect("o PR fica na tarefa");
     assert_eq!((pull.number, pull.url.as_str(), pull.branch.as_str()), (7, "https://github.com/acme/app/pull/7", branch.as_str()));
     assert_eq!((pull.owner.as_str(), pull.repo.as_str(), pull.commit.as_str(), pull.state), ("acme", "app", first.as_str(), PublishedState::Open));
@@ -199,22 +199,39 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
         &format!("pr create --repo acme/app --head={branch} --base=main --title=Anote o que falta: revisão do @\u{200b}time --body-file -"),
         "a pull request for branch already exists:\nhttps://github.com/acme/app/pull/7",
     );
-    let updated = mgr.publish_task(task.id).await.unwrap();
+    let updated = mgr.publish_task(task.id, false).await.unwrap();
     let pull = updated.pull.clone().unwrap();
     assert_eq!((pull.number, pull.commit.as_str(), pull.checks), (7, second.as_str(), None));
     let stdin = gh.stdin();
     assert!(stdin.contains(&format!("\"parents\":[\"{first}\"]")) && stdin.contains("\"force\":false"), "{stdin}");
 
-    // Alguém empurrou no branch: atualizar recusa em vez de apagar.
-    gh.respond(&format!("api repos/acme/app/git/ref/heads/{branch} --jq .object.sha"), &"c".repeat(40));
-    assert!(matches!(mgr.publish_task(task.id).await, Err(ManagerError::Conflict(_))));
+    // Alguém empurrou no branch e o daemon não consegue ler o head antes: a publicação recusa em vez de apagar.
+    let theirs = "c".repeat(40);
+    gh.respond(&format!("api repos/acme/app/git/ref/heads/{branch} --jq .object.sha"), &theirs);
+    assert!(matches!(mgr.publish_task(task.id, false).await, Err(ManagerError::Conflict(_))));
+
+    // Lendo o head, atualizar avisa antes de publicar qualquer coisa (o app pede a confirmação).
+    gh.respond(&format!("api repos/acme/app/commits/{branch} --jq .sha"), &theirs);
+    let before = gh.calls().len();
+    let warned = mgr.publish_task(task.id, false).await.unwrap_err();
+    assert!(matches!(&warned, ManagerError::PublishWarn(message) if message.contains("ccccccc") && message.contains(&branch)), "{warned}");
+    assert_eq!(gh.calls().len(), before + 1, "só a leitura do head foi ao gh");
+
+    // Com o pedido de refazer, o branch volta a partir do commit de partida, forçado.
+    let third = "d".repeat(40);
+    gh.respond("api repos/acme/app/git/commits --method POST --input - --jq .sha", &third);
+    let rebuilt = mgr.publish_task(task.id, true).await.unwrap();
+    assert_eq!(rebuilt.pull.as_ref().map(|p| p.commit.as_str()), Some(third.as_str()));
+    let stdin = gh.stdin();
+    let last_parents = &stdin[stdin.rfind("\"parents\"").unwrap()..];
+    assert!(last_parents.starts_with(&format!("\"parents\":[\"{base}\"]")) && last_parents.contains("\"force\":true"), "{last_parents}");
 
     // PR mesclado no GitHub: a tarefa mostra, deixa de ser vigiada e não aceita mais publicar; a worktree fica.
     gh.respond("pr view 7 --repo acme/app --json state,statusCheckRollup", r#"{"state":"MERGED","statusCheckRollup":[]}"#);
     let merged = mgr.refresh_task_pull(task.id).await.unwrap();
     assert_eq!(merged.pull.as_ref().unwrap().state, PublishedState::Merged);
     assert!(merged.has_open_worktree() && mgr.tasks_with_open_pull().unwrap().is_empty());
-    assert!(matches!(mgr.publish_task(task.id).await, Err(ManagerError::Conflict(_))));
+    assert!(matches!(mgr.publish_task(task.id, false).await, Err(ManagerError::Conflict(_))));
     assert!(matches!(mgr.fix_task_pull(task.id).await, Err(ManagerError::Conflict(_))));
     // A worktree não ficou presa por nenhuma das recusas.
     assert_eq!(mgr.discard_worktree(task.id).await.unwrap().status, TaskStatus::Completed);
@@ -229,7 +246,7 @@ async fn publicar_recusa_sem_worktree_sem_mudanca_e_fora_do_github() {
     let mut plain = spec(&dir);
     plain.isolated = false;
     let task = wait_idle(&mgr, mgr.submit(plain).unwrap().id).await;
-    assert!(matches!(mgr.publish_task(task.id).await, Err(ManagerError::Invalid(_))));
+    assert!(matches!(mgr.publish_task(task.id, false).await, Err(ManagerError::Invalid(_))));
     assert!(matches!(mgr.refresh_task_pull(task.id).await, Err(ManagerError::Invalid(_))));
 
     // Remote fora do GitHub.
@@ -244,7 +261,7 @@ async fn publicar_recusa_sem_worktree_sem_mudanca_e_fora_do_github() {
     repo.commit(Some("HEAD"), &sig, &sig, "primeiro", &tree, &[]).unwrap();
     repo.remote("origin", "https://gitlab.com/acme/app.git").unwrap();
     let task = wait_idle(&mgr, mgr.submit(spec(&other)).unwrap().id).await;
-    let refused = mgr.publish_task(task.id).await.unwrap_err();
+    let refused = mgr.publish_task(task.id, false).await.unwrap_err();
     assert!(matches!(&refused, ManagerError::Invalid(message) if message.contains("github.com")), "{refused}");
     assert!(gh.calls().is_empty(), "nada foi ao gh");
     // A recusa soltou a worktree.

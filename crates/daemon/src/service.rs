@@ -71,6 +71,8 @@
 //!   outra são as marcas de `av_core::service_vars` nos valores do ambiente e na URL de saúde: na tarefa, `{port}`
 //!   é uma porta livre que o daemon escolhe e guarda para o par enquanto a worktree existir, e `{data}` é a pasta
 //!   `task-<id>` em [`Inner::data_root`]. O comando continua sendo o do cadastro: nada da worktree vira comando.
+//!   As marcas valem só nas variáveis do cadastro: o `env_file` é conteúdo do projeto e entra como está. **Serviço
+//!   sem nenhuma marca não sobe para uma tarefa**: ele disputaria a porta e os dados da execução do projeto.
 //!   A execução da tarefa para, e a pasta de dados dela some, quando a tarefa é encerrada ou apagada ou a worktree
 //!   é mesclada ou descartada ([`Services::follow_tasks`]). Há um teto de execuções de tarefas de pé
 //!   (`AV_TASK_SERVICES_MAX`).
@@ -716,7 +718,19 @@ impl Services {
                 .map_err(|e| ServiceError::Invalid(format!("não deu para ler {file}: {e}")))?;
             env = parse_env_file(&text).map_err(ServiceError::Invalid)?;
         }
-        env.extend(config.input.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        // Sem marca nenhuma, a execução da tarefa usaria a porta e os dados da execução do projeto.
+        if task.is_some() {
+            let marked = config.input.env.iter().any(|(_, value)| service_vars::has_vars(value))
+                || config.input.health_url.as_deref().is_some_and(service_vars::has_vars);
+            if !marked {
+                return Err(ServiceError::Invalid(format!(
+                    "o serviço {} não tem marcas no cadastro: na worktree ele disputaria a porta e os dados da pasta do \
+                     projeto. Para rodar também nas tarefas, o usuário põe a porta numa variável com {{port:<número>}} e \
+                     os dados em {{data}}",
+                    config.input.name
+                )));
+            }
+        }
 
         // As marcas (`av_core::service_vars`): na pasta do projeto, a porta escrita na marca; na tarefa, uma livre.
         let data = self.data_dir(config.project_id, task);
@@ -750,8 +764,10 @@ impl Services {
                 }
             }
         };
-        for (name, value) in &mut env {
-            *value = service_vars::expand(value, &mut resolve).map_err(|e| ServiceError::Invalid(format!("variável {name}: {e}")))?;
+        // Só nas variáveis do cadastro: o arquivo de variáveis é conteúdo do projeto e entra como está.
+        for (name, value) in &config.input.env {
+            let value = service_vars::expand(value, &mut resolve).map_err(|e| ServiceError::Invalid(format!("variável {name}: {e}")))?;
+            env.push((name.clone(), value));
         }
         let health_url = match config.input.health_url.as_deref().filter(|_| mode == Mode::Full) {
             Some(url) => Some(service_vars::expand(url, &mut resolve).map_err(|e| ServiceError::Invalid(format!("endereço de saúde: {e}")))?),
@@ -1251,6 +1267,20 @@ mod tests {
         bare.input.env = [("X".to_owned(), "{port.fila}".to_owned())].into();
         let refused = services.start_for_task(&bare, &worktree, &place, None).await.unwrap_err();
         assert!(matches!(&refused, ServiceError::Invalid(msg) if msg.contains("{port.fila}")), "{refused}");
+
+        // Sem marca nenhuma, o serviço não sobe para a tarefa: disputaria a porta e os dados do projeto.
+        bare.input.env = [("PORT".to_owned(), "8080".to_owned())].into();
+        let refused = services.start_for_task(&bare, &worktree, &place, None).await.unwrap_err();
+        assert!(matches!(&refused, ServiceError::Invalid(msg) if msg.contains("não tem marcas")), "{refused}");
+
+        // O arquivo de variáveis é conteúdo do projeto: o que parece marca ali entra como está.
+        std::fs::write(project_dir.join(".env"), "TPL=a{port}b{data}\n").unwrap();
+        bare.input.env_file = Some(".env".into());
+        bare.input.command = "echo \"t=$TPL p=$PORT\"; sleep 30".into();
+        services.start(&bare, &project_dir, None).await.unwrap();
+        let out = log(bare.id, "t=").await;
+        assert!(out.contains("t=a{port}b{data} p=8080"), "{out}");
+        services.stop_all().await;
     }
 
     #[test]

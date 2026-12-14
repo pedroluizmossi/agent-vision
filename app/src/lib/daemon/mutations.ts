@@ -226,7 +226,7 @@ export function useTaskPull() {
   const qc = useQueryClient();
   const run = (fn: (id: string) => Promise<Task>) => (id: string) => fn(id).then((task) => { upsertTask(qc, task); return task; });
   return {
-    publish: run(api.publishTaskPull),
+    publish: (id: string, rebuild?: boolean) => run((task) => (rebuild ? api.publishTaskPull(task, true) : api.publishTaskPull(task)))(id),
     refresh: run(api.refreshTaskPull),
     fix: run(api.fixTaskPull),
   };

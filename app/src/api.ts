@@ -1940,7 +1940,9 @@ export const api = {
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
   /** Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). */
-  publishTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull`, { method: "POST" }),
+  /** Com commits de fora no branch do PR, o daemon recusa com 409 `publish_warn`; `rebuild` refaz o branch. */
+  publishTaskPull: (id: string, rebuild?: boolean) =>
+    request<Task>(`/tasks/${id}/pull`, { method: "POST", ...(rebuild ? { body: JSON.stringify({ rebuild: true }) } : {}) }),
   refreshTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/refresh`, { method: "POST" }),
   /** Manda ao agent, na conversa, os checks do pull request que falharam. */
   fixTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/fix`, { method: "POST" }),

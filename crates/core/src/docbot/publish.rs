@@ -257,6 +257,9 @@ pub struct Onto<'a> {
     pub tree_of: &'a str,
     /// O pai do commit novo: o mesmo, na primeira publicação; depois, o commit publicado antes.
     pub parent: &'a str,
+    /// Refaz o branch: ele passa a apontar para o commit novo mesmo sem descender do que está lá. Só com o pedido
+    /// do usuário, que já viu o aviso: os commits que outra pessoa pôs no branch saem dele.
+    pub rebuild: bool,
 }
 
 /// O branch de publicação de uma lacuna.
@@ -453,7 +456,7 @@ pub async fn publish(gh: &Path, request: &PublishRequest<'_>) -> Result<Publishe
             )));
         }
         // Sobre o commit publicado antes, o branch só avança; partindo do branch padrão, ele é refeito.
-        let update = json!({ "sha": commit, "force": request.onto.is_none() });
+        let update = json!({ "sha": commit, "force": request.onto.as_ref().is_none_or(|onto| onto.rebuild) });
         gh_text(gh, &["api", &api(&format!("git/refs/heads/{}", request.branch)), "--method", "PATCH", "--input", "-", "--jq", ".ref"], Some(serde_json::to_vec(&update).map_err(anyhow::Error::from)?)).await?;
     }
 

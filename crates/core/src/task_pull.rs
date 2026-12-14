@@ -7,6 +7,8 @@
 //!   que cabe num caminho da API. Publicar de novo usa o branch gravado na tarefa, nunca um nome novo.
 //! - **O corpo do PR é texto da tarefa** ([`body`]): o pedido do usuário e a resposta final do agent, com teto. As
 //!   menções (`@nome`) são desarmadas: quem escreveu o texto foi um modelo, e o GitHub avisaria gente de verdade.
+//! - **Tudo o que vai ao GitHub passa pelo filtro de segredos** (`journal::redact`): título, mensagem do commit e
+//!   corpo. O repositório pode ser público, e o pedido pode citar uma chave.
 //! - **Os checks vêm de `gh pr view --json statusCheckRollup`** ([`parse_checks`]): cada item conta como passou,
 //!   falhou ou pendente, e os que falharam vão com nome e endereço, até [`MAX_FAILING`]. Formato desconhecido
 //!   conta como pendente, nunca como passou.
@@ -69,9 +71,10 @@ fn clip(text: &str, max: usize) -> String {
     format!("{}…", text.chars().take(max).collect::<String>().trim_end())
 }
 
-/// Desarma as menções: um espaço de largura zero depois de cada `@`.
+/// O texto como pode ir ao GitHub: sem segredos (`journal::redact`) e com as menções desarmadas, um espaço de
+/// largura zero depois de cada `@`.
 fn no_mentions(text: &str) -> String {
-    text.replace('@', "@\u{200b}")
+    crate::journal::redact(text).replace('@', "@\u{200b}")
 }
 
 /// O corpo do PR: o pedido, a resposta final do agent e de onde veio.
@@ -187,6 +190,10 @@ mod tests {
         assert!(body.contains("## Pedido") && body.contains("## Resultado") && body.contains("tarefa `6f9619ff`"), "{body}");
         assert!(!body.contains("@time") && !body.contains("@fulano") && body.contains("@\u{200b}fulano"), "{body}");
         assert_eq!(title(&t), "Corrija o bug do @\u{200b}time");
+        // O pedido pode citar uma chave: ela não vai ao GitHub.
+        let secret = task(None, "Use a chave\npassword=hunter2hunter2 para rodar\nAuthorization: Bearer abcdefghijklmnopqrstuvwxyz012345");
+        let body = super::body(&secret);
+        assert!(!body.contains("hunter2hunter2") && !body.contains("abcdefghijklmnopqrstuvwxyz012345"), "{body}");
         assert!(commit_message(&t).starts_with("Corrija o bug do @\u{200b}time\n\nTarefa 6f9619ff"));
     }
 

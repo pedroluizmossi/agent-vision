@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Project, type Task, type TaskPull, type TaskWorktree } from "@/api";
+import { ApiError, api, type Project, type Task, type TaskPull, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -90,4 +90,20 @@ test("pull request mesclado pede para descartar a worktree e não oferece public
   expect(card.getByText("mesclado")).toBeTruthy();
   expect(card.getByText("Mesclado no GitHub. Descarte a worktree para encerrar a tarefa.")).toBeTruthy();
   expect(card.queryByRole("button", { name: /pull request$/ })).toBeNull();
+});
+
+test("commit de fora no branch pede confirmação antes de refazer", async () => {
+  const open: Task = { ...task, pull };
+  const publish = vi.spyOn(api, "publishTaskPull")
+    .mockRejectedValueOnce(new ApiError("o branch av/x de dono/app tem commits que não saíram daqui (@ccccccc).", 409, "publish_warn"))
+    .mockResolvedValueOnce({ ...open, pull: { ...pull, commit: "d".repeat(40) } });
+  renderApp(open);
+  const card = within(await screen.findByRole("region", { name: "Pull request" }));
+  fireEvent.click(card.getByRole("button", { name: "Atualizar pull request" }));
+
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Refazer o branch do pull request?" }));
+  expect(dialog.getByText(/commits que não saíram daqui/)).toBeTruthy();
+  expect(publish).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog.getByRole("button", { name: "Refazer o branch" }));
+  await waitFor(() => expect(publish).toHaveBeenLastCalledWith(open.id, true));
 });

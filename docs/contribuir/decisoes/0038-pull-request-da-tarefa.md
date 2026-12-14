@@ -26,15 +26,23 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
 3. **A tarefa continua em revisão, com a worktree de pé.** `Task.pull` guarda o PR (endereço, branch, último
    commit publicado, estado e checks). Nenhum estado novo em `TaskStatus` ([0021](0021-status-e-o-estado-do-trabalho.md)):
    o trabalho segue "pronto para revisar", agora também no GitHub.
-4. **Atualizar é publicar de novo.** O commit novo é filho do publicado antes e o branch só avança; se alguém
-   empurrou no branch, a publicação recusa em vez de apagar.
+4. **Atualizar é publicar de novo.** O commit novo é filho do publicado antes e o branch só avança. Se o branch
+   tem commits que não saíram daqui (o "Update branch" do GitHub, um push de outra pessoa), a publicação avisa
+   (`ManagerError::PublishWarn`, `409` `publish_warn`) em vez de apagar; com a confirmação do usuário
+   (`rebuild`), o branch é refeito a partir do commit de partida da worktree, forçado, e esses commits saem dele.
+   Integrar os commits de fora exigiria um merge de três vias pela API; refazer é o que o estado da worktree
+   garante.
 5. **O CI volta para a conversa por pedido.** Uma vigia (`AV_TASK_PR_WATCH_SECS`) e um botão consultam o estado
    e os checks pelo `gh pr view`. **Enviar falhas do CI ao agent** manda uma mensagem comum do usuário com os
    checks que falharam e o endereço de cada um; o agent corrige na worktree e o usuário atualiza o PR.
 6. **O daemon não mescla o PR nem apaga a worktree por conta dele.** Com o PR mesclado no GitHub, a tarefa
    mostra o estado e o usuário descarta a worktree.
-7. **O texto que vai ao GitHub tem as menções desarmadas** (título, commit e corpo): o resumo é texto de
-   modelo, e um `@nome` avisaria uma pessoa de verdade.
+7. **O texto que vai ao GitHub tem as menções desarmadas e passa pelo filtro de segredos** (título, commit e
+   corpo, `journal::redact`): o resumo é texto de modelo, um `@nome` avisaria uma pessoa de verdade, e o pedido
+   pode citar uma chave num repositório público.
+8. **Publicar não fecha a sessão viva nem segura mensagens.** A worktree fica ocupada durante a publicação
+   (`Manager::hold_worktree`, sem o fechamento do processo vivo que o merge faz), e o que chegou nesse tempo é
+   entregue no fim, também quando a publicação falha.
 
 ## Alternativas descartadas
 
