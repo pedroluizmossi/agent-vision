@@ -1,3 +1,11 @@
+---
+id: ciclo-da-tarefa
+title_en: Task lifecycle
+category: concepts
+order: 20
+icon: Workflow
+---
+
 # Ciclo da tarefa
 
 O que acontece com uma tarefa do envio ao fim: os estados, as esperas antes de abrir a CLI (horário,

@@ -1,3 +1,13 @@
+---
+id: chat
+title_en: Chat
+category: conversations
+order: 10
+icon: MessagesSquare
+routes: ["/chat", "/chat/$taskId", "/projects/$projectId/conversation"]
+keywords: ["por dentro", "simulação", "mensagem", "inside", "simulation", "message"]
+---
+
 # Chat
 
 O chat é a conversa direta com um agent numa pasta de projeto, como abrir o Claude Code no terminal: você escreve,
@@ -15,6 +25,19 @@ quadro. As decisões estão no [ADR 0031](../../contribuir/decisoes/0031-chat-co
 O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
 das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
+
+## Por dentro do Chat
+
+Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Alterações do Git** e pediu
+“Resuma o que mudou nesta branch”. Se você editar mais um arquivo enquanto espera, ele entra na revisão?
+A resposta depende de [quando o contexto foi capturado](#contexto-na-mensagem).
+
+No app, escolha uma etapa ou clique em **Simular**. A simulação não lê seu repositório, não envia
+mensagens e não consome tokens.
+
+<!-- av:interactive chat -->
+
+Para conhecer os componentes do sistema e consultar as métricas do daemon no app, abra [Arquitetura](../../conceitos/arquitetura.md).
 
 ## Contexto na mensagem
 

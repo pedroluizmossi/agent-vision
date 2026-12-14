@@ -1,3 +1,5 @@
+import { runAction } from "@/lib/actions";
+import { panelDocs } from "@/lib/documentation";
 import { createContext, useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { EllipsisVerticalIcon } from "lucide-react";
@@ -69,6 +71,9 @@ export function ToolWindowMenu({ id: given, className, children }: { children?: 
           </MenuItem>
         )}
         <MenuSeparator />
+        {panelDocs[id] && (
+          <MenuItem onSelect={() => runAction("help.docs", panelDocs[id], "menu")}>{t("docs.title")}</MenuItem>
+        )}
         <MenuItem onSelect={() => toolWindows.hide(id)} disabled={!isVisible(layout, id)}>{t("toolWindow.hide")}</MenuItem>
       </MenuContent>
     </Menu>

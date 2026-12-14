@@ -1,3 +1,13 @@
+---
+id: visao-geral
+title: Início
+title_en: Home
+category: start
+order: 10
+icon: House
+routes: ["/"]
+---
+
 # Visão geral
 
 A tela **Início** (`#/`) adapta as colunas à largura disponível entre os painéis. Em **Personalizar**,

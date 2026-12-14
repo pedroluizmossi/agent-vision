@@ -181,3 +181,20 @@ test("a dica da faixa informa se o clique abre, esconde ou restaura o painel", a
   fireEvent.click(button);
   expect(hint()).toContain("Esconder painel (Ctrl+J)");
 });
+
+test("a documentação da janela abre o guia do painel, busca outro guia e volta sem trocar a tela", async () => {
+  renderApp();
+  const home = await screen.findByRole("heading", { name: "Visão geral" });
+  await menu("Projetos");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Documentação" }));
+  const docs = within(await screen.findByRole("dialog", { name: "Documentação" }));
+  await docs.findByRole("heading", { name: "Visão do projeto" });
+  const field = docs.getByRole("searchbox", { name: "Buscar guia" });
+  fireEvent.change(field, { target: { value: "servicos" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await docs.findByRole("heading", { name: "Serviços" });
+  fireEvent.click(docs.getByRole("button", { name: "Página anterior" }));
+  await docs.findByRole("heading", { name: "Visão do projeto" });
+  fireEvent.click(docs.getByRole("button", { name: "Fechar documentação" }));
+  expect(await screen.findByRole("heading", { name: "Visão geral" })).toBe(home);
+});

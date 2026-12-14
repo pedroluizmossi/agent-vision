@@ -1,3 +1,12 @@
+---
+id: bot-de-documentacao
+title: Bot de documentação
+title_en: Documentation bot
+category: automation
+order: 30
+icon: BookCheck
+---
+
 # Revisão de documentação
 
 A revisão de documentação é uma das ações que um [bot](bots.md) pode tomar quando um PR é aberto ou ganha

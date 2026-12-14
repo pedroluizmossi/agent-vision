@@ -1,0 +1,14 @@
+<Compare title="What happens when you close the window?" columns={["Action", "Daemon", "Execution"]} symbols={["app", "daemon", "cli"]}>
+  <Sample label="Browser" source="app/src/lib/daemon/realtime.ts" values={["Close tab", "Standalone", "Continues"]}>
+    When you return, the app fetches the current state and subscribes again. The daemon owns the agent process.
+  </Sample>
+  <Sample label="Connected desktop" source="app/src-tauri/src/main.rs" values={["Quit app", "Already running", "Continues"]}>
+    Tauri found a running daemon. Quitting disconnects only this client.
+  </Sample>
+  <Sample label="Embedded desktop" source="app/src-tauri/src/main.rs" values={["Confirm exit", "Embedded", "Stops"]}>
+    The app started the daemon inside its own process. Exiting also stops its managed processes.
+  </Sample>
+  <Sample label="Terminal" source="crates/daemon/src/terminal.rs" values={["Disconnect", "Active PTY", "Continues"]}>
+    Disconnecting the viewer releases its channel. The shell remains available for another connection while the daemon is running.
+  </Sample>
+</Compare>

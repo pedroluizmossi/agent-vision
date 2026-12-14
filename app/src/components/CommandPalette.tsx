@@ -1,3 +1,4 @@
+import { categories, pages } from "virtual:av-docs";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -22,6 +23,7 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import {
+  BookOpenIcon,
   FolderIcon,
   HashIcon,
   PlayIcon,
@@ -80,7 +82,8 @@ async function findTaskById(hex: string, loaded: readonly Task[]): Promise<Task 
 }
 
 export function CommandPalette() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage?.startsWith("pt") ? "pt" : "en";
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -121,6 +124,7 @@ export function CommandPalette() {
       const template = templates.find((tpl) => tpl.id === id);
       if (template) void launch(template);
     } else if (kind === "setting") setTimeout(() => runAction("app.settings", { field: id }), 0);
+    else if (kind === "doc") setTimeout(() => runAction("help.docs", id, "palette"), 0);
     else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
       void findTaskById(id, tasks).then((task) => {
@@ -268,6 +272,19 @@ export function CommandPalette() {
                       </CommandItem>
                     );
                   })}
+                </CommandGroup>
+              )}
+              {query.trim() && (
+                <CommandGroup>
+                  <CommandGroupLabel>{t("docs.title")}</CommandGroupLabel>
+                  {pages.map((page) => (
+                    <CommandItem key={page.id} value={`doc:${page.id}`} label={page[language]}
+                      keywords={[page.pt, page.en, categories[page.category][language], ...page.keywords]}>
+                      <CommandItemIcon><BookOpenIcon aria-hidden /></CommandItemIcon>
+                      <span className="min-w-0 flex-1 truncate">{page[language]}</span>
+                      <span className="text-muted-fg text-xs">{t("docs.title")}</span>
+                    </CommandItem>
+                  ))}
                 </CommandGroup>
               )}
             </CommandList>

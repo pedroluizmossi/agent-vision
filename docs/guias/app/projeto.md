@@ -1,3 +1,14 @@
+---
+id: projeto
+title: Projetos
+title_en: Projects
+category: start
+order: 40
+icon: FolderTree
+routes: ["/projects/$projectId"]
+panels: ["projects"]
+---
+
 # Visão do projeto
 
 A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de

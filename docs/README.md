@@ -91,11 +91,5 @@ está em [`diagramas/README.md`](diagramas/README.md).
 
 ## Como manter esta documentação
 
-- Cada fato mora numa página só; as outras linkam para ela.
-- Mudou um comando, uma rota, uma variável de ambiente ou um comportamento visível? Atualize a página do
-  assunto no mesmo PR.
-- `referencia/cli.md`, `referencia/mcp.md` e `referencia/atalhos.md` são geradas do código pelos testes
-  (`cargo test`, `pnpm test`); não edite à mão. O CI falha se ficarem diferentes do código, e também se
-  uma rota do daemon faltar em `referencia/api-rest.md` ou uma variável `AV_*` faltar em
-  `referencia/ambiente.md`.
-- Diagramas em Mermaid, dentro do próprio Markdown.
+Leia o [Guia de documentação](contribuir/documentacao.md) antes de alterar as páginas. Ele explica
+onde registrar cada informação, como incorporar exemplos MDX ao Markdown e como validar a central no app.

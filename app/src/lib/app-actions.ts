@@ -8,6 +8,7 @@ import {
   RotateCwIcon,
   PencilIcon,
   BookCheckIcon,
+  BookOpenIcon,
   BotIcon,
   BotMessageSquareIcon,
   CalendarClockIcon,
@@ -143,6 +144,13 @@ export const APP_ACTIONS: ActionDef[] = [
     always: true,
     allowIn: ["input"],
     palette: false,
+  },
+  {
+    id: "help.docs",
+    title: "docs.title",
+    icon: BookOpenIcon,
+    category: "help",
+    keywords: ["docs", "ajuda", "guia", "manual", "help", "por dentro"],
   },
   {
     id: "help.setup",

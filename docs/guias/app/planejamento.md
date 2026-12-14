@@ -1,3 +1,13 @@
+---
+id: planejamento
+title: Planejamento
+title_en: Planning
+category: work
+order: 20
+icon: ListTree
+panels: ["workItems"]
+---
+
 # Planejamento: épicos, features e tarefas
 
 Cada projeto tem um backlog com **épicos**, **features** e **tarefas planejadas**, separado das

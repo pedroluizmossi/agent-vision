@@ -1,0 +1,17 @@
+<Compare title="Where does each update go?" columns={["Change", "Record", "Reader"]} symbols={["core", "store", "app"]}>
+  <Sample label="Status" source="crates/core/src/store.rs" values={["queued → running", "tasks + task_changes", "Board and integrations"]}>
+    The task holds its current status. A status change enters the same transaction with a separate cursor for feed consumers.
+  </Sample>
+  <Sample label="Partial reply" source="app/src/lib/daemon/realtime.ts" values={["task_partial", "Query · partial", "Chat"]}>
+    The text may still grow. The app keeps it in memory until a later event replaces it. Reopening history retrieves only persisted data.
+  </Sample>
+  <Sample label="Final message" source="crates/core/src/manager/runner.rs" values={["message", "events · seq 48", "Chat"]}>
+    The Runner stores the event before publishing it. A client that misses the notification can fetch it from task history.
+  </Sample>
+  <Sample label="Subtask" source="crates/core/src/store/deliveries.rs" values={["start_turn", "task_deliveries", "Manager"]}>
+    The link includes the child turn, so the daemon can distinguish two replies from the same subtask in different turns.
+  </Sample>
+  <Sample label="Theme" source="app/src/lib/user-settings.ts" values={["Light theme", "localStorage", "UI"]}>
+    The preference belongs to this client. A different browser may show the same tasks in a different theme.
+  </Sample>
+</Compare>

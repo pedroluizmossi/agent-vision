@@ -1,3 +1,12 @@
+---
+id: atalhos-e-paleta
+title: Atalhos e paleta
+title_en: Shortcuts and command palette
+category: start
+order: 50
+icon: Keyboard
+---
+
 # Atalhos e paleta de comandos
 
 Como navegar e agir pelo teclado: a paleta de comandos, os atalhos de uma tecla e como mudar ou

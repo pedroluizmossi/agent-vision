@@ -1,3 +1,13 @@
+---
+id: ao-vivo
+title: Ao vivo
+title_en: Live
+category: monitoring
+order: 10
+icon: Radio
+routes: ["/live"]
+---
+
 # Mural ao vivo
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:

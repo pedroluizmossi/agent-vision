@@ -1,0 +1,14 @@
+<Compare title="Who is calling?" columns={["Identity", "Request", "Result"]} symbols={["app", "daemon", "core"]}>
+  <Sample label="App · av" source="crates/daemon/src/lib.rs" values={["User", "GET /api/system", "System"]}>
+    The app and CLI use the user identity to read daemon configuration.
+  </Sample>
+  <Sample label="Integration" source="crates/daemon/src/scopes.rs" values={["tasks:read", "POST /api/tasks", "403 · forbidden"]}>
+    An integration limited to reading tasks cannot create one. Creation requires write permission.
+  </Sample>
+  <Sample label="Task" source="crates/daemon/src/mcp.rs" values={["Agent", "MCP · tools/list", "Available tools"]}>
+    The daemon builds the tool list in the context of this task. The set depends on autonomy and available connections.
+  </Sample>
+  <Sample label="Public request" source="crates/daemon/src/lib.rs" values={["Anonymous", "GET /api/health", "ok · version"]}>
+    The basic status shows whether the daemon responds. Detailed metrics require an authenticated client.
+  </Sample>
+</Compare>

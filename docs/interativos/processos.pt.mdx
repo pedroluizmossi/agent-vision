@@ -1,0 +1,14 @@
+<Compare title="O que acontece ao fechar a janela?" columns={["Ação", "Daemon", "Execução"]} symbols={["app", "daemon", "cli"]}>
+  <Sample label="Navegador" source="app/src/lib/daemon/realtime.ts" values={["Fechar aba", "Independente", "Continua"]}>
+    Ao voltar, o app consulta o estado atual e retoma a assinatura dos eventos. O processo do agent pertence ao daemon.
+  </Sample>
+  <Sample label="Desktop conectado" source="app/src-tauri/src/main.rs" values={["Sair do app", "Já estava ativo", "Continua"]}>
+    O Tauri encontrou um daemon já em execução. Encerrar a janela desconecta apenas este cliente.
+  </Sample>
+  <Sample label="Desktop com daemon embutido" source="app/src-tauri/src/main.rs" values={["Confirmar saída", "Embutido", "Encerra"]}>
+    O aplicativo iniciou o daemon dentro do próprio processo. Ao sair, ele encerra também os processos que administra.
+  </Sample>
+  <Sample label="Terminal" source="crates/daemon/src/terminal.rs" values={["Desconectar", "PTY ativo", "Continua"]}>
+    Desconectar o visualizador libera o canal da interface. O shell permanece disponível para outra conexão enquanto o daemon estiver ativo.
+  </Sample>
+</Compare>

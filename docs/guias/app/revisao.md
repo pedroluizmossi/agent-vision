@@ -1,3 +1,12 @@
+---
+id: revisao
+title_en: Review
+category: work
+order: 70
+icon: FileDiff
+panels: ["review"]
+---
+
 # Revisão
 
 A janela **Revisão** junta, de todos os projetos, o que espera uma decisão sua. Abra pelo botão na faixa da

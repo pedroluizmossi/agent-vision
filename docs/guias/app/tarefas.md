@@ -1,3 +1,13 @@
+---
+id: tarefas
+title: Busca de tarefas
+title_en: Task search
+category: work
+order: 60
+icon: Search
+routes: ["/tasks", "/search", "/compare"]
+---
+
 # Todas as tarefas, Busca e Comparar
 
 Três telas para achar e confrontar tarefas: a tabela **Todas as tarefas** (`#/tasks`), a **Busca** em

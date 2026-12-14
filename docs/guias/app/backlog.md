@@ -1,3 +1,12 @@
+---
+id: backlog
+title_en: Project backlog
+category: work
+order: 30
+icon: Layers
+routes: ["/projects/$projectId/backlog"]
+---
+
 # Backlog do projeto
 
 O backlog organiza o trabalho de um projeto em **épicos**, **features** e **tarefas de trabalho**, sem abrir

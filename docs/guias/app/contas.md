@@ -1,3 +1,12 @@
+---
+id: contas
+title: Contas
+title_en: Accounts
+category: automation
+order: 60
+icon: UserRound
+---
+
 # Contas do Claude Code
 
 Como usar mais de uma conta do Claude Code com o av: cada conta é uma pasta de configuração

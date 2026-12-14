@@ -1,0 +1,232 @@
+{
+  "clientes-rest": {
+    "label": "HTTP",
+    "pt": "O cliente envia o pedido. A criação devolve a tarefa antes do fim do trabalho.",
+    "en": "The client submits a request. Creation returns the task before work finishes.",
+    "doc": "referencia/api-rest.md",
+    "request": {
+      "agent": "codex",
+      "prompt": "Liste os módulos",
+      "cwd": "/demo"
+    },
+    "response": {
+      "status": "queued",
+      "chat": false
+    }
+  },
+  "rest-manager": {
+    "label": "submit",
+    "pt": "As rotas convertem o pedido em uma operação do Manager.",
+    "en": "Routes translate the request into a Manager operation.",
+    "source": "crates/core/src/manager/tasks.rs"
+  },
+  "manager-runner": {
+    "label": "run",
+    "pt": "O Manager agenda a execução assíncrona. O Runner aguarda as condições para começar.",
+    "en": "The Manager schedules asynchronous execution. The Runner waits for the start conditions."
+  },
+  "runner-agents": {
+    "label": "stdin",
+    "pt": "O adaptador monta a invocação e envia a instrução pelo canal de entrada.",
+    "en": "The adapter builds the invocation and sends instructions on the input channel.",
+    "request": {
+      "prompt": "Liste os módulos"
+    }
+  },
+  "agents-runner": {
+    "label": "stdout",
+    "pt": "O adaptador interpreta a saída da CLI e produz eventos comuns.",
+    "en": "The adapter interprets CLI output and emits common events.",
+    "response": {
+      "type": "message",
+      "text": "core, daemon, cli"
+    }
+  },
+  "runner-sqlite": {
+    "label": "Store",
+    "pt": "O Runner grava os eventos duráveis em lotes.",
+    "en": "The Runner persists durable events in batches.",
+    "doc": "conceitos/armazenamento.md"
+  },
+  "manager-barramento": {
+    "label": "publish",
+    "pt": "O Manager anuncia mudanças na tarefa.",
+    "en": "The Manager announces changes to the task.",
+    "response": {
+      "kind": "task_updated",
+      "data": {
+        "status": "running"
+      }
+    }
+  },
+  "barramento-ws": {
+    "label": "broadcast",
+    "pt": "O WebSocket acompanha as mensagens do barramento.",
+    "en": "WebSocket follows messages from the bus.",
+    "doc": "referencia/websocket.md"
+  },
+  "ws-clientes": {
+    "label": "/api/ws",
+    "pt": "O cliente aplica as mensagens ao cache de consultas.",
+    "en": "The client applies messages to its query cache.",
+    "response": {
+      "kind": "task_event",
+      "data": {
+        "seq": 4,
+        "type": "message",
+        "text": "core, daemon, cli"
+      }
+    },
+    "doc": "referencia/websocket.md"
+  },
+  "agents-pastas": {
+    "label": "Git",
+    "pt": "O agent acessa os arquivos permitidos da pasta de execução.",
+    "en": "The agent accesses permitted files in its working directory.",
+    "doc": "conceitos/worktrees.md"
+  },
+  "agents-mcp": {
+    "label": "MCP",
+    "pt": "A CLI da tarefa chama ferramentas de orquestração.",
+    "en": "The task CLI calls orchestration tools.",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "delegate",
+        "arguments": {
+          "agent": "codex",
+          "prompt": "Revise os testes",
+          "autonomy": "read-only"
+        }
+      }
+    },
+    "doc": "referencia/mcp.md#delegate"
+  },
+  "mcp-manager": {
+    "label": "delegate",
+    "pt": "A ferramenta pede ao Manager uma filha vinculada ao pai.",
+    "en": "The tool asks the Manager for a child linked to its parent.",
+    "source": "crates/core/src/manager/delegation.rs"
+  },
+  "barramento-webhook": {
+    "label": "notify",
+    "pt": "Uma conclusão pode disparar o webhook configurado.",
+    "en": "Completion may trigger the configured webhook."
+  },
+  "rest-integracoes": {
+    "label": "API",
+    "pt": "A rota consulta a fonte do projeto.",
+    "en": "The route queries the project source."
+  },
+  "integracoes-ext": {
+    "label": "CLI",
+    "pt": "Executa a consulta pela CLI local.",
+    "en": "Runs the query via a local CLI."
+  },
+  "clientes-pty": {
+    "label": "WS",
+    "pt": "Um WebSocket dedicado transporta a sessão do terminal.",
+    "en": "A dedicated WebSocket carries the terminal session."
+  },
+  "pty-processos": {
+    "label": "spawn",
+    "pt": "O daemon cria o processo ligado ao pseudo-terminal.",
+    "en": "The daemon starts the process attached to the pseudo-terminal."
+  },
+  "webhook-url": {
+    "label": "POST",
+    "pt": "Envia a notificação ao destino configurado.",
+    "en": "Posts the notification to the configured endpoint."
+  },
+  "shell-preferencias": {
+    "label": "av.*",
+    "pt": "Recupera as preferências na abertura.",
+    "en": "Loads preferences at startup."
+  },
+  "shell-workbench": {
+    "label": "mount",
+    "pt": "Monta a área de trabalho.",
+    "en": "Mounts the workspace."
+  },
+  "workbench-telas": {
+    "label": "Outlet",
+    "pt": "Mantém a tela atual montada.",
+    "en": "Keeps the current screen mounted."
+  },
+  "acoes-telas": {
+    "label": "action",
+    "pt": "O host executa a ação escolhida.",
+    "en": "The host runs the selected action."
+  },
+  "api-cache": {
+    "label": "HTTP",
+    "pt": "O resultado atualiza a consulta.",
+    "en": "The result updates the query."
+  },
+  "daemon-sync": {
+    "label": "WS",
+    "pt": "A conexão entrega as mudanças ao cliente.",
+    "en": "The connection delivers changes to the client."
+  },
+  "sync-cache": {
+    "label": "cache",
+    "pt": "Atualiza ou invalida a consulta afetada.",
+    "en": "Updates or invalidates the affected query."
+  },
+  "cache-telas": {
+    "label": "query",
+    "pt": "A tela reage ao resultado em cache.",
+    "en": "The view reacts to the cached result."
+  },
+  "telas-chat": {
+    "label": "events",
+    "pt": "A conversa usa os eventos da tarefa.",
+    "en": "The chat uses task events."
+  },
+  "chat-api": {
+    "label": "POST",
+    "pt": "Envia a mensagem para a tarefa aberta.",
+    "en": "Posts a message to the open task."
+  },
+  "tauri-daemon": {
+    "label": "local",
+    "pt": "O desktop pode iniciar o daemon embutido.",
+    "en": "The desktop may start the embedded daemon."
+  },
+  "save": {
+    "label": "save",
+    "pt": "A tarefa e o estado do turno ficam registrados no banco.",
+    "en": "The database records task and turn state.",
+    "from": "manager",
+    "to": "sqlite"
+  },
+  "emit": {
+    "label": "event",
+    "pt": "Depois de gravar um lote, o Runner publica seus eventos.",
+    "en": "After committing a batch the Runner publishes its events.",
+    "from": "runner",
+    "to": "barramento"
+  },
+  "deliver": {
+    "label": "deliver",
+    "pt": "Uma entrega pronta permite retomar o pai.",
+    "en": "A ready delivery can resume the parent.",
+    "from": "entregas",
+    "to": "manager"
+  },
+  "record": {
+    "label": "turn",
+    "pt": "O turno invocado e a entrega nascem na mesma transação.",
+    "en": "The invoked turn and its delivery are created in one transaction.",
+    "from": "entregas",
+    "to": "sqlite"
+  },
+  "api-daemon": {
+    "label": "HTTP",
+    "pt": "O cliente da API envia as requisições ao daemon local.",
+    "en": "The API client sends requests to the local daemon.",
+    "source": "app/src/api.ts"
+  }
+}

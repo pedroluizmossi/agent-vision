@@ -1,3 +1,13 @@
+---
+id: tarefa
+title: Detalhes da tarefa
+title_en: Task details
+category: work
+order: 50
+icon: ListChecks
+routes: ["/tasks/$taskId"]
+---
+
 # Tela da tarefa
 
 A tela de uma tarefa (`#/tasks/<id>`) mostra a conversa com o agent, a linha do tempo, a comunicação
@@ -24,7 +34,7 @@ Configurações → Conversa):
 - **Pensamento** (padrão): também o raciocínio.
 - **Detalhado**: também as linhas técnicas da CLI (sessão aberta, stderr, erros).
 
-O que cada parte mostra:
+## Conversa, linha do tempo e comunicação
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada

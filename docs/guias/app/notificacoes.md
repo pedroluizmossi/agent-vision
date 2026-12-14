@@ -1,3 +1,11 @@
+---
+id: notificacoes
+title_en: Notifications
+category: start
+order: 60
+icon: Bell
+---
+
 # Notificações
 
 Os avisos que o app dá sobre as tarefas: fim ou falha, custo passando de um valor, resumo do dia, e o

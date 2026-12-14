@@ -1,3 +1,12 @@
+---
+id: sessoes
+title_en: Local sessions
+category: conversations
+order: 40
+icon: History
+routes: ["/sessions", "/sessions/$agent/$sessionId"]
+---
+
 # Sessões locais
 
 As conversas que você teve com o Claude Code, o Codex e o Oh My Pi fora do app, nos projetos

@@ -1,3 +1,13 @@
+---
+id: code-index
+title: Assistente de ajuda
+title_en: Help assistant
+category: start
+order: 30
+icon: MessageCircleQuestionIcon
+panels: ["help"]
+---
+
 # code-index
 
 Integração com o code-index (projeto `database-index`), um índice de código e documentação que roda num

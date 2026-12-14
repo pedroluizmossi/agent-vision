@@ -1,0 +1,14 @@
+<Compare title="Quem está chamando?" columns={["Identidade", "Pedido", "Resultado"]} symbols={["app", "daemon", "core"]}>
+  <Sample label="App · av" source="crates/daemon/src/lib.rs" values={["Usuário", "GET /api/system", "Sistema"]}>
+    O app e a CLI usam a identidade do usuário para consultar a configuração do daemon.
+  </Sample>
+  <Sample label="Integração" source="crates/daemon/src/scopes.rs" values={["tasks:read", "POST /api/tasks", "403 · forbidden"]}>
+    Uma integração autorizada apenas a ler tarefas não pode criar uma. A rota de criação exige permissão de escrita.
+  </Sample>
+  <Sample label="Tarefa" source="crates/daemon/src/mcp.rs" values={["Agent", "MCP · tools/list", "Ferramentas disponíveis"]}>
+    O daemon monta a lista de ferramentas no contexto da própria tarefa. O conjunto depende da autonomia e das conexões disponíveis.
+  </Sample>
+  <Sample label="Consulta pública" source="crates/daemon/src/lib.rs" values={["Sem credencial", "GET /api/health", "ok · version"]}>
+    O estado básico permite verificar se o daemon responde. Para consultar métricas detalhadas, o cliente precisa se identificar.
+  </Sample>
+</Compare>

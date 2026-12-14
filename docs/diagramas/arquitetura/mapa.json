@@ -1,0 +1,315 @@
+{
+  "views": {
+    "system": {
+      "pt": "Sistema",
+      "en": "System",
+      "rows": [
+        [
+          "clientes",
+          "rest",
+          "manager",
+          "mcp"
+        ],
+        [
+          "ws",
+          "barramento",
+          "runner",
+          "agents"
+        ],
+        [
+          "webhook",
+          ".",
+          "sqlite",
+          "pastas"
+        ]
+      ]
+    },
+    "app": {
+      "pt": "Aplicativo",
+      "en": "Application",
+      "rows": [
+        [
+          "shell-react",
+          "workbench",
+          "telas",
+          "chat"
+        ],
+        [
+          "preferencias",
+          "acoes",
+          "cache",
+          "api"
+        ],
+        [
+          "tauri",
+          "daemon",
+          "sync",
+          "."
+        ]
+      ]
+    },
+    "daemon": {
+      "pt": "Daemon",
+      "en": "Daemon",
+      "rows": [
+        [
+          "clientes",
+          "rest",
+          "manager",
+          "mcp"
+        ],
+        [
+          "pty",
+          "integracoes",
+          "barramento",
+          "ws"
+        ],
+        [
+          "processos",
+          "ext-integracoes",
+          "webhook",
+          "url-webhook"
+        ]
+      ]
+    },
+    "core": {
+      "pt": "Manager",
+      "en": "Manager",
+      "rows": [
+        [
+          "rest",
+          "manager",
+          "runner",
+          "agents"
+        ],
+        [
+          "mcp",
+          "entregas",
+          "sqlite",
+          "pastas"
+        ]
+      ]
+    }
+  },
+  "nodes": {
+    "clientes": {
+      "layer": "client",
+      "icon": "Monitor",
+      "label": "App · av",
+      "pt": "O app React roda no navegador ou no Tauri. A CLI av usa a mesma API local.",
+      "en": "The React app runs in a browser or Tauri. The av CLI uses the same local API.",
+      "view": "app",
+      "doc": "guias/app/README.md"
+    },
+    "rest": {
+      "layer": "daemon",
+      "icon": "Server",
+      "label": "Daemon · REST",
+      "pt": "O roteador HTTP recebe os pedidos dos clientes e encaminha cada operação ao domínio.",
+      "en": "The HTTP router receives client requests and dispatches operations to the domain.",
+      "view": "daemon",
+      "doc": "referencia/api-rest.md"
+    },
+    "manager": {
+      "layer": "core",
+      "icon": "Workflow",
+      "label": "Manager",
+      "pt": "Prepara o trabalho, aplica os limites e coordena os turnos e as entregas das subtarefas.",
+      "en": "Prepares work, enforces limits and coordinates turns and subtask deliveries.",
+      "view": "core",
+      "doc": "conceitos/ciclo-da-tarefa.md"
+    },
+    "mcp": {
+      "layer": "daemon",
+      "icon": "Cable",
+      "label": "MCP",
+      "pt": "Uma tarefa usa ferramentas como delegate e result para dividir o trabalho e consultar as filhas.",
+      "en": "A task uses tools such as delegate and result to divide work and inspect child tasks.",
+      "doc": "referencia/mcp.md"
+    },
+    "ws": {
+      "layer": "daemon",
+      "icon": "Radio",
+      "label": "WebSocket",
+      "pt": "O app recebe atualizações em /api/ws. Depois de uma lacuna, relê os eventos que faltam.",
+      "en": "The app receives updates on /api/ws. After a gap it fetches the missing events.",
+      "doc": "referencia/websocket.md"
+    },
+    "barramento": {
+      "layer": "core",
+      "icon": "Waves",
+      "label": "BusMessage",
+      "pt": "Distribui mudanças de estado, eventos e trechos de resposta aos ouvintes do barramento.",
+      "en": "Broadcasts state changes, events and partial responses to subscribers.",
+      "doc": "referencia/websocket.md"
+    },
+    "runner": {
+      "layer": "core",
+      "icon": "Play",
+      "label": "Runner",
+      "pt": "Espera uma vaga, usa o adaptador da CLI e transforma a saída do turno em eventos.",
+      "en": "Waits for capacity, runs the CLI adapter and turns its output into events.",
+      "doc": "conceitos/ciclo-da-tarefa.md"
+    },
+    "agents": {
+      "layer": "execution",
+      "icon": "Terminal",
+      "label": "Agents · CLI",
+      "pt": "Claude Code, Codex, Oh My Pi e Antigravity executam o trabalho. O Claude Code pode manter uma sessão viva entre turnos.",
+      "en": "Claude Code, Codex, Oh My Pi and Antigravity perform the work. Claude Code can keep a session alive between turns.",
+      "source": "crates/core/src/adapters/mod.rs",
+      "doc": "guias/app/sessoes.md"
+    },
+    "webhook": {
+      "layer": "daemon",
+      "icon": "Webhook",
+      "label": "Webhook",
+      "pt": "Quando configurado, o daemon pode enviar uma notificação ao terminar uma tarefa.",
+      "en": "When configured, the daemon can send a notification when a task finishes.",
+      "doc": "guias/integracoes/webhook.md"
+    },
+    "sqlite": {
+      "layer": "data",
+      "icon": "Database",
+      "label": "SQLite",
+      "pt": "O Store mantém tarefas, histórico e entregas em transações. O texto parcial fica fora do histórico.",
+      "en": "The Store persists tasks, history and deliveries in transactions. Partial text stays out of history.",
+      "doc": "conceitos/armazenamento.md"
+    },
+    "pastas": {
+      "layer": "data",
+      "icon": "FolderGit2",
+      "label": "Git · worktree",
+      "pt": "Uma tarefa isolada trabalha numa pasta Git separada. A revisão decide quais mudanças trazer.",
+      "en": "An isolated task works in a separate Git checkout. Review determines which changes to bring back.",
+      "doc": "conceitos/worktrees.md"
+    },
+    "shell-react": {
+      "layer": "client",
+      "icon": "PanelsTopLeft",
+      "label": "AppShell",
+      "pt": "Monta o roteador e a estrutura persistente do app.",
+      "en": "Mounts the router and persistent app layout."
+    },
+    "workbench": {
+      "layer": "client",
+      "icon": "PanelsTopLeft",
+      "label": "Workbench",
+      "pt": "Organiza as janelas sem desmontar a tela principal.",
+      "en": "Arranges tool windows without unmounting the main screen."
+    },
+    "telas": {
+      "layer": "client",
+      "icon": "Monitor",
+      "label": "React",
+      "pt": "Telas leem consultas e pedem alterações por ações.",
+      "en": "Screens read queries and request changes through actions."
+    },
+    "chat": {
+      "layer": "client",
+      "icon": "MessagesSquare",
+      "label": "Chat",
+      "pt": "O histórico é montado de forma incremental a partir dos eventos da tarefa.",
+      "en": "Task events build the transcript incrementally.",
+      "doc": "guias/app/chat.md"
+    },
+    "preferencias": {
+      "layer": "data",
+      "icon": "SlidersHorizontal",
+      "label": "localStorage",
+      "pt": "Guarda preferências da interface. Projetos e histórico vêm do daemon.",
+      "en": "Stores UI preferences. Projects and history come from the daemon."
+    },
+    "acoes": {
+      "layer": "client",
+      "icon": "Keyboard",
+      "label": "Actions",
+      "pt": "Atalhos, botões e paleta acionam o mesmo catálogo.",
+      "en": "Shortcuts, buttons and the palette share an action catalog.",
+      "doc": "guias/app/atalhos-e-paleta.md"
+    },
+    "cache": {
+      "layer": "data",
+      "icon": "Layers",
+      "label": "Query cache",
+      "pt": "TanStack Query compartilha resultados entre telas e incorpora as atualizações do daemon.",
+      "en": "TanStack Query shares results across screens and incorporates daemon updates."
+    },
+    "api": {
+      "layer": "client",
+      "icon": "Cable",
+      "label": "api.ts",
+      "pt": "O cliente centraliza as chamadas HTTP do app.",
+      "en": "The client centralizes HTTP calls from the app."
+    },
+    "tauri": {
+      "layer": "client",
+      "icon": "AppWindow",
+      "label": "Tauri",
+      "pt": "Usa o daemon existente ou inicia um embutido, que para ao fechar o app.",
+      "en": "Uses an existing daemon or starts an embedded one that stops with the app."
+    },
+    "daemon": {
+      "layer": "daemon",
+      "icon": "Server",
+      "label": "Daemon",
+      "pt": "O processo local executa e acompanha as tarefas.",
+      "en": "The local process runs and tracks tasks.",
+      "view": "daemon"
+    },
+    "sync": {
+      "layer": "client",
+      "icon": "RefreshCw",
+      "label": "useDaemonSync",
+      "pt": "A conexão já aberta atualiza o cache e trata a reconexão.",
+      "en": "The existing connection updates the cache and handles reconnection.",
+      "source": "app/src/lib/daemon/realtime.ts"
+    },
+    "pty": {
+      "layer": "daemon",
+      "icon": "Terminal",
+      "label": "PTY",
+      "pt": "Transmite entrada, saída e histórico recente dos terminais.",
+      "en": "Relays input, output and scrollback for terminals.",
+      "doc": "guias/app/terminais.md"
+    },
+    "processos": {
+      "layer": "execution",
+      "icon": "Boxes",
+      "label": "Shell · services",
+      "pt": "Os processos dos serviços continuam ativos depois de desconectar o painel.",
+      "en": "Service processes remain active after the panel disconnects.",
+      "doc": "guias/servicos.md"
+    },
+    "integracoes": {
+      "layer": "daemon",
+      "icon": "Plug",
+      "label": "GitHub · Azure",
+      "pt": "O daemon consulta as fontes externas disponíveis no projeto.",
+      "en": "The daemon queries the external sources available to the project."
+    },
+    "ext-integracoes": {
+      "layer": "execution",
+      "icon": "Terminal",
+      "label": "gh · az",
+      "pt": "As integrações usam as CLIs configuradas no ambiente local.",
+      "en": "Integrations use locally configured CLIs."
+    },
+    "url-webhook": {
+      "layer": "execution",
+      "icon": "Globe",
+      "label": "HTTP endpoint",
+      "pt": "O destino configurado recebe a notificação.",
+      "en": "The configured destination receives the notification."
+    },
+    "entregas": {
+      "layer": "core",
+      "icon": "GitBranch",
+      "label": "Deliveries",
+      "pt": "Ao assentar a filha, o resultado pode acordar o pai em outro turno.",
+      "en": "A settled child can wake its parent with a result in a new turn.",
+      "source": "crates/core/src/manager/deliveries.rs",
+      "doc": "guias/orquestracao.md"
+    }
+  }
+}

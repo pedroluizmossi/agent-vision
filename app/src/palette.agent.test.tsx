@@ -160,3 +160,27 @@ test("com texto, a paleta lista as configurações e abre a seção certa, marca
   await waitFor(() => expect(document.querySelector('[data-setting="density"]')?.hasAttribute("data-highlight")).toBe(true));
   expect(settings.getByRole("radiogroup", { name: "Densidade" })).toBeTruthy();
 });
+
+test("a paleta abre a documentação da tela inicial", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.change(palette.getByRole("combobox"), { target: { value: "documentação" } });
+  fireEvent.click(await palette.findByRole("option", { name: /^Documentação/ }));
+  const docs = within(await screen.findByRole("dialog", { name: "Documentação" }));
+  expect(await docs.findByRole("heading", { name: "Visão geral" })).toBeTruthy();
+});
+
+test("a paleta encontra o guia pelos termos do cabeçalho mesmo fora da tela de origem", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.change(palette.getByRole("combobox"), { target: { value: "backend" } });
+  fireEvent.click(await palette.findByRole("option", { name: /Arquitetura/ }));
+  const docs = within(await screen.findByRole("dialog", { name: "Documentação" }));
+  expect(await docs.findByRole("heading", { name: "Arquitetura" })).toBeTruthy();
+});

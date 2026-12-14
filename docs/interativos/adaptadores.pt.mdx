@@ -1,0 +1,14 @@
+<Compare title="Uma resposta em quatro formatos" columns={["Linha da CLI", "Conteúdo", "Evento comum"]} symbols={["cli", "core", "bus"]}>
+  <Sample label="Codex" source="crates/core/src/adapters/codex.rs" values={["item.completed", "agent_message", "message"]}>
+    O adaptador lê o texto do item concluído e o guarda também como última resposta do turno.
+  </Sample>
+  <Sample label="Claude Code" source="crates/core/src/adapters/claude/mod.rs" values={["assistant", "content · text", "message"]}>
+    O adaptador percorre os blocos da resposta principal. Um bloco de raciocínio gera outro tipo de evento.
+  </Sample>
+  <Sample label="Oh My Pi" source="crates/core/src/adapters/omp.rs" values={["message_end", "assistant · text", "message"]}>
+    O papel da mensagem importa. O adaptador aceita a resposta do assistente e pode extrair medidas de uso do mesmo registro.
+  </Sample>
+  <Sample label="Antigravity" source="crates/core/src/adapters/agy.rs" values={["step_update", "agent_response · DONE", "message"]}>
+    Enquanto a resposta cresce, o adaptador acumula trechos. Ao final, entrega o texto reunido.
+  </Sample>
+</Compare>

@@ -1,3 +1,12 @@
+---
+id: quadro
+title_en: Board
+category: work
+order: 10
+icon: SquareKanban
+routes: ["/board", "/board/$projectId"]
+---
+
 # Quadro
 
 O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) tem três visões, escolhidas no alto:

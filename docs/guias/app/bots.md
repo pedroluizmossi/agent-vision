@@ -1,3 +1,12 @@
+---
+id: bots
+title_en: Bots
+category: automation
+order: 10
+icon: Bot
+routes: ["/bots", "/bots/$botId", "/agents", "/links"]
+---
+
 # Bots
 
 Um bot é um agent cadastrado uma vez, com nome e rosto, que você chama quando quiser ou que age sozinho quando

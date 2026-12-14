@@ -1,3 +1,4 @@
+import { DocsDialog } from "@/components/DocsDialog";
 import { runAction } from "@/lib/actions";
 import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
@@ -231,6 +232,7 @@ function AppShell() {
           </Button>
           <DndButton />
           <PluginActionHost />
+          <DocsDialog pathname={pathname} maximized={layout.maximized} />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
           <AnalyzePullDialog />

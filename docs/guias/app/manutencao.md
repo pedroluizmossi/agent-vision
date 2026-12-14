@@ -1,3 +1,11 @@
+---
+id: manutencao
+title_en: Maintenance
+category: automation
+order: 70
+icon: Wrench
+---
+
 # Manutenção
 
 A aba **Configurações → Manutenção** limpa tarefas antigas, leva presets e configurações para outra
