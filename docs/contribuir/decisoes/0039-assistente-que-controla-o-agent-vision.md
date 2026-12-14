@@ -1,8 +1,8 @@
 # 0039. Um assistente que controla o agent-vision
 
 - **Data:** 2026-12-14
-- **Estado:** aceita; fase 1 implementada (`crates/core/src/assistant.rs`, `manager/assistant.rs`, `store/assistant.rs`;
-  `crates/daemon/src/assistant_tools.rs`, `routes/assistant.rs`), fases 2 e 3 em aberto
+- **Estado:** aceita; fases 1 e 2 implementadas (`crates/core/src/assistant.rs`, `manager/assistant.rs`, `store/assistant.rs`;
+  `crates/daemon/src/assistant_tools.rs`, `routes/assistant.rs`), fase 3 em aberto
 
 ## Contexto
 
@@ -43,13 +43,18 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
    | Classe | Exemplos | O que acontece |
    |---|---|---|
    | Ler | projetos, espaços de trabalho, tarefas, presets, serviços, bots, agendamentos, uso | executa |
-   | Mudar | cadastrar projeto, criar espaço de trabalho, preset, serviço ou agendamento, delegar, mandar mensagem, cancelar | depende do nível (item 4) |
-   | Sem volta, para fora ou sem usuário na frente | remover projeto, apagar tarefas, mesclar ou descartar worktree, abrir pull request, comentar num item, criar ou mudar bot e agendamento | sempre o clique do usuário |
+   | Mudar | cadastrar projeto, criar espaço de trabalho ou preset, delegar, mandar mensagem e cancelar (nas tarefas que ele delegou) | depende do nível (item 4) |
+   | Sem volta, para fora, comando ou sem usuário na frente | remover projeto, apagar tarefas, mesclar ou descartar worktree, abrir pull request, cadastrar serviço, comentar num item, criar ou mudar bot e agendamento, mensagem e cancelamento em tarefa de outra origem | sempre o clique do usuário |
 
    **Fora do alcance, em qualquer nível:** o token mestre e os tokens de API, conexões e credenciais, plugins,
-   o teto de autonomia dos projetos, o próprio nível do assistente, shell, editor e arquivos. A regra que
-   separa é a que já existe: **o assistente nunca alcança uma rota sem linha na tabela de escopos**. Cada
-   ferramenta declara o escopo que usa, e ferramenta nova segue a decisão da rota.
+   o teto de autonomia dos projetos, o próprio nível do assistente, shell, editor e arquivos.
+
+   A regra que separa as duas primeiras classes da terceira é a que já existe: **sem o clique, o assistente só
+   alcança o que uma rota com linha na tabela de escopos já faz**. O que é só do token mestre (cadastrar um
+   serviço, que grava um comando de shell; abrir um pull request) só entra na classe que sempre pede o clique:
+   ali quem executa é a resposta do usuário, numa rota do token mestre, como no "propõe e o usuário salva" do
+   `service_propose`. Mensagem e cancelamento sem clique valem só nas tarefas que a conversa delegou
+   (`assistant.from`); nas outras, pedem o clique. Uma conversa do assistente nunca é alvo de outra.
 4. **Dois níveis, e o padrão é o total.** O nível é uma configuração do daemon (`settings`), mudada só com o
    token mestre, em Configurações; cada conversa pode ser baixada para "perguntar" ou devolvida ao padrão.
    Na primeira vez que o assistente abre, o app diz o que o nível total libera e onde mudar.
@@ -144,9 +149,13 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
 1. **Feita.** A conversa do assistente no chat sem projeto: as leituras (`projects`, `workspaces`, `presets`,
    `tasks`, `task`, `task_wait`), `project_add` e `task_delegate` em qualquer projeto, os dois níveis com o total
    como padrão, o nível por conversa, o teto por hora, a regra da pasta do item 8 e o registro das mudanças.
-2. As demais mudanças (espaço de trabalho, preset, serviço, mensagem, cancelar) e a classe que sempre pede o
-   clique (remover, apagar, worktree, pull request, bot e agendamento).
+2. **Feita.** As demais mudanças que seguem o nível (`task_message`, `task_cancel`, `workspace_create`,
+   `preset_create`) e a classe que sempre pede o clique (`service_create`, `worktree_merge`, `worktree_discard`,
+   `pull_publish`, `task_delete`, `project_remove`). A execução saiu de dentro da trava da conversa, porque
+   mesclar e publicar são assíncronos.
 3. O `@assistente` em qualquer conversa, com os limites do item 10.
 
-Ficaram para as próximas fases, além das ferramentas: marcar como não confiável (`untrusted`) o que as leituras
-devolvem, hoje só avisado nas instruções (item 9), e o resumo das mudanças no diário.
+Ficaram para depois, além da fase 3: criar bot e agendamento (ficam na classe que sempre pede o clique, mas os
+dois pedem argumentos estruturados que as ferramentas ainda não levam), editar o que já existe, marcar como não
+confiável (`untrusted`) o que as leituras devolvem, hoje só avisado nas instruções (item 9), e o resumo das
+mudanças no diário.

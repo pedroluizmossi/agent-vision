@@ -90,7 +90,8 @@ async fn no_nivel_perguntar_a_mudanca_espera_o_clique_e_o_resultado_volta_na_con
     assert_eq!(pending.len(), 1);
     let action = &pending[0];
     assert_eq!((action.state, action.tool.as_str(), action.decided_by), (ActionState::Pending, "project_add", None));
-    assert!(action.summary.contains("Loja") && action.reason.as_deref().unwrap().contains("perguntar"), "{action:?}");
+    // O motivo mais específico vence: a pasta temporária fica fora da pasta do usuário.
+    assert!(action.summary.contains("Loja") && action.reason.as_deref().unwrap().contains("fora da pasta"), "{action:?}");
 
     // Recusar: nada muda, e o assistente fica sabendo.
     let other = folder();
@@ -241,4 +242,120 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
     assert!(line(plain.id).is_none(), "o chat comum não recebe o MCP: {log}");
     let with_mcp = line(chat.id).unwrap_or_else(|| panic!("a conversa do assistente ficou sem o MCP: {log}"));
     assert!(with_mcp.starts_with("token|") && with_mcp.contains(&format!("/mcp/{}", chat.id)), "{with_mcp}");
+}
+
+/// Um repositório com um commit, para a tarefa isolada ter de onde abrir a worktree.
+fn repo() -> PathBuf {
+    let dir = folder();
+    let repo = git2::Repository::init(&dir).unwrap();
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+    std::fs::write(dir.join("README.md"), "Projeto.\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("README.md")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "primeiro", &tree, &[]).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn mensagem_e_cancelamento_sem_clique_so_nas_tarefas_da_conversa_e_o_resto_segue_o_nivel() {
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+
+    // A tarefa que a conversa delegou recebe a mensagem direto, no nível total.
+    let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Corrija o login" })).await.unwrap();
+    let mine: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
+    settled(&mgr, mine).await;
+    let sent = mgr.assistant_call(chat.id, "task_message", &json!({ "id": mine, "text": "Rode os testes também" })).await.unwrap();
+    assert_eq!(parsed(&sent)["id"], json!(mine), "{sent}");
+    assert_eq!(settled(&mgr, mine).await.turns, 2);
+
+    // A de outra origem pede o clique, mesmo no total; e uma conversa do assistente nunca é alvo.
+    let theirs = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Do usuário", "cwd": project.path, "autonomy": "edit" })).unwrap()).unwrap().id).await;
+    let reply = mgr.assistant_call(chat.id, "task_message", &json!({ "id": theirs.id, "text": "Mude tudo" })).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains("não foi delegada por esta conversa"), "{reply}");
+    assert_eq!(mgr.get_task(theirs.id).unwrap().turns, 1, "nada chega sem o clique");
+    let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+    assert!(!pending.guarded && pending.summary.starts_with("Mandar mensagem à tarefa Do usuário"), "{pending:?}");
+    assert_eq!(mgr.assistant_decide(chat.id, pending.id, true).await.unwrap().state, ActionState::Done);
+    assert_eq!(settled(&mgr, theirs.id).await.turns, 2);
+    let outra = conversation(&mgr, None).await;
+    for tool in ["task_message", "task_cancel", "task_delete"] {
+        let refused = mgr.assistant_call(chat.id, tool, &json!({ "id": outra.id, "text": "x" })).await.unwrap_err();
+        assert!(refused.to_string().contains("não é alvo"), "{tool}: {refused}");
+    }
+    let done = mgr.assistant_call(chat.id, "task_cancel", &json!({ "id": mine })).await.unwrap_err();
+    assert!(done.to_string().contains("já terminou"), "{done}");
+
+    // Espaço de trabalho e agent seguem o nível: no total, nascem na hora.
+    let reply = mgr.assistant_call(chat.id, "workspace_create", &json!({ "name": "Loja", "projects": ["app"] })).await.unwrap();
+    assert_eq!(parsed(&reply)["projects"], 1, "{reply}");
+    let space = mgr.workspaces().unwrap().into_iter().find(|w| w.name == "Loja").unwrap();
+    assert_eq!(space.projects, vec![project.id]);
+    assert!(mgr.assistant_call(chat.id, "workspace_create", &json!({ "name": "loja" })).await.unwrap_err().to_string().contains("já existe"));
+    let agent = json!({ "name": "Tradutor", "description": "Traduz textos.", "instructions": "Traduza para pt-BR.", "autonomy": "read_only" });
+    mgr.assistant_call(chat.id, "preset_create", &agent).await.unwrap();
+    let preset = mgr.presets().unwrap().into_iter().find(|p| p.name == "Tradutor").unwrap();
+    assert_eq!((preset.agent, preset.autonomy, preset.isolated), (AgentKind::ClaudeCode, Autonomy::ReadOnly, false));
+    let full = json!({ "name": "Livre", "description": "x", "instructions": "x", "autonomy": "full" });
+    assert!(mgr.assistant_call(chat.id, "preset_create", &full).await.unwrap_err().to_string().contains("só pelo app"));
+    // E dá para delegar ao agent recém-criado, pelo nome.
+    let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Traduza o README", "preset": "tradutor" })).await.unwrap();
+    assert_eq!(parsed(&reply)["agent"], "Claude Code", "{reply}");
+}
+
+#[tokio::test]
+async fn o_que_nao_tem_volta_pede_o_clique_em_qualquer_nivel() {
+    let mgr = manager(Limits::default());
+    assert_eq!(mgr.assistant_settings().unwrap().level, AssistantLevel::Full);
+    let chat = conversation(&mgr, None).await;
+    let dir = repo();
+    let project = mgr.add_project(dir.to_str().unwrap(), Some("App".into())).unwrap();
+    let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Mude o README", "isolated": true })).await.unwrap();
+    let isolated: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
+    assert!(settled(&mgr, isolated).await.has_open_worktree() || mgr.get_task(isolated).unwrap().worktree.is_some());
+
+    // No nível total, nenhuma destas executa sem o clique, nem a tarefa que a própria conversa delegou.
+    let asked = [
+        ("service_create", json!({ "project": "App", "name": "Web", "command": "pnpm dev" }), "comando"),
+        ("worktree_discard", json!({ "id": isolated }), "não tem volta"),
+        ("task_delete", json!({ "id": isolated }), "não tem volta"),
+        ("project_remove", json!({ "project": "App" }), "serviços"),
+    ];
+    for (tool, args, why) in &asked {
+        let reply = mgr.assistant_call(chat.id, tool, args).await.unwrap();
+        assert!(reply.starts_with("pendente") && reply.contains(why), "{tool}: {reply}");
+    }
+    let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().filter(|a| a.state == ActionState::Pending).collect::<Vec<_>>();
+    assert_eq!(pending.len(), 4);
+    assert!(pending.iter().all(|a| a.guarded), "{pending:?}");
+    assert!(mgr.services(Some(project.id)).unwrap().is_empty() && mgr.get_task(isolated).is_ok() && mgr.projects().unwrap().len() == 1);
+    let by_tool = |tool: &str| pending.iter().find(|a| a.tool == tool).unwrap().id;
+
+    // Argumento que não serve é recusado antes de virar pedido.
+    assert!(mgr.assistant_call(chat.id, "worktree_merge", &json!({ "id": chat.id })).await.is_err());
+    assert!(mgr.assistant_call(chat.id, "service_create", &json!({ "project": "App", "name": "Web" })).await.unwrap_err().to_string().contains("`command`"));
+    let plain = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Sem worktree", "cwd": project.path, "autonomy": "edit" })).unwrap()).unwrap().id).await;
+    assert!(mgr.assistant_call(chat.id, "pull_publish", &json!({ "id": plain.id })).await.unwrap_err().to_string().contains("worktree aberta"));
+
+    // Com o clique, cada uma executa: o serviço fica cadastrado, a worktree é descartada, a tarefa some e o projeto sai.
+    let service = mgr.assistant_decide(chat.id, by_tool("service_create"), true).await.unwrap();
+    assert_eq!((service.state, service.decided_by), (ActionState::Done, Some(DecidedBy::User)), "{service:?}");
+    assert_eq!(mgr.services(Some(project.id)).unwrap()[0].input.command, "pnpm dev");
+    if mgr.get_task(isolated).unwrap().has_open_worktree() {
+        assert_eq!(mgr.assistant_decide(chat.id, by_tool("worktree_discard"), true).await.unwrap().state, ActionState::Done);
+        assert!(!mgr.get_task(isolated).unwrap().has_open_worktree());
+    }
+    assert_eq!(mgr.assistant_decide(chat.id, by_tool("task_delete"), true).await.unwrap().state, ActionState::Done);
+    assert!(mgr.get_task(isolated).is_err());
+    // Recusado, o projeto fica.
+    assert_eq!(mgr.assistant_decide(chat.id, by_tool("project_remove"), false).await.unwrap().state, ActionState::Denied);
+    assert_eq!(mgr.projects().unwrap().len(), 1);
+    mgr.assistant_call(chat.id, "project_remove", &json!({ "project": project.id })).await.unwrap();
+    let again = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+    assert_eq!(mgr.assistant_decide(chat.id, again.id, true).await.unwrap().state, ActionState::Done);
+    assert!(mgr.projects().unwrap().is_empty());
 }

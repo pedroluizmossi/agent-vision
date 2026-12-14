@@ -16,23 +16,33 @@ preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá 
 
 ## O que ele faz
 
-| Ferramenta | O que faz | Muda algo? |
+| Ferramenta | O que faz | Quando executa |
 |---|---|---|
-| `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | não |
-| `tasks`, `task`, `task_wait` | Lista as tarefas, abre uma e espera terminar | não |
-| `project_add` | Cadastra uma pasta como projeto | sim |
-| `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | sim |
+| `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | sempre |
+| `tasks`, `task`, `task_wait` | Lista as tarefas, abre uma e espera terminar | sempre |
+| `project_add` | Cadastra uma pasta como projeto | conforme o nível |
+| `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |
+| `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
+| `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
+| `preset_create` | Cria um agent (preset), com `read_only` ou `edit` | conforme o nível |
+| `service_create` | Cadastra um serviço (um comando de shell) num projeto | só com o seu clique |
+| `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
+| `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada | só com o seu clique |
+| `task_delete`, `project_remove` | Apaga uma tarefa, ou tira um projeto do cadastro | só com o seu clique |
 
 A tarefa que ele delega é uma tarefa sua, de topo: aparece no quadro do projeto, e a fila, a pausa e os tetos do
 projeto valem. Ela nasce no máximo com autonomia `edit`. `full` só quando você pediu na conversa **e** gravou
 `full` no teto dos terminais daquele projeto; um projeto que o próprio assistente acabou de cadastrar nunca roda
 `full` sem você passar pela página dele.
 
+Uma conversa do assistente nunca é alvo dessas ferramentas: uma não manda mensagem à outra, não a cancela nem a
+apaga.
+
 ## Níveis
 
-O nível diz quanto ele faz sem perguntar. Vale para as ferramentas que mudam algo; ler nunca pergunta.
+O nível diz quanto ele faz sem perguntar. Ler nunca pergunta.
 
-- **Total** (o padrão): a mudança executa e fica registrada na conversa.
+- **Total** (o padrão): o que segue o nível executa e fica registrado na conversa.
 - **Perguntar**: cada mudança vira um pedido acima do campo da conversa, com **Aprovar** e **Recusar**. O
   assistente recebe o resultado numa mensagem e continua dali.
 
@@ -42,6 +52,10 @@ ferramenta para mudar o nível.
 
 Mesmo no nível total:
 
+- **o que não tem volta, publica para fora ou grava um comando pede o clique**: mesclar e descartar worktree,
+  abrir pull request, apagar tarefa, remover projeto e cadastrar serviço. O cartão desses pedidos vem marcado
+  **Sempre pede o seu clique, em qualquer nível**;
+- **mensagem e cancelamento numa tarefa que ele não delegou pedem o clique**;
 - **uma pasta fora da sua pasta de usuário, ou que não é um repositório git, pede o clique** antes de virar
   projeto;
 - **há um teto de mudanças sem aprovação por hora**, por conversa (`AV_ASSISTANT_ACTIONS_PER_HOUR`, padrão 30).
@@ -59,6 +73,6 @@ ponteiro numa linha para ver o que a execução devolveu.
 
 ## O que ainda não faz
 
-Esta é a primeira fase. Criar espaço de trabalho, preset, serviço e agendamento, mandar mensagem a uma tarefa,
-cancelar e tudo o que não tem volta (remover projeto, apagar tarefas, mesclar worktree, abrir pull request) ainda
-se faz pelo app. Chamar o assistente com `@assistente` de dentro de outra conversa também fica para depois.
+Criar bots e agendamentos, editar o que já existe (projeto, preset, serviço, espaço de trabalho) e subir ou parar
+serviços ainda se fazem pelo app. Chamar o assistente com `@assistente` de dentro de outra conversa também fica
+para depois.

@@ -17,7 +17,7 @@ const chat: Task = { ...taskDefaults,
 const action: AssistantAction = {
   id: "aaaaaaaa-0000-0000-0000-000000000001", task_id: chat.id, tool: "project_add",
   summary: "Cadastrar o projeto Loja em /home/dev/loja", arguments: { path: "/home/dev/loja", name: "Loja" },
-  state: "pending", reason: "o nível do assistente é perguntar", created_at: "2026-12-14T00:00:04Z",
+  state: "pending", guarded: false, reason: "o nível do assistente é perguntar", created_at: "2026-12-14T00:00:04Z",
 };
 
 const preset = { id: "preset-assistente", name: "Assistente", agent: "claude_code", model: null, autonomy: "read_only" } as unknown as Preset;
@@ -59,7 +59,7 @@ test("sem projeto, o novo chat abre com o assistente e avisa o que o nível tota
   renderApp("/chat");
   const form = within(await screen.findByRole("form", { name: "Novo chat" }));
   // Sem nenhum projeto cadastrado, a pasta já é o assistente, e não há autonomia a escolher.
-  expect(await form.findByText(/cadastra projetos e delega tarefas sem perguntar/)).toBeTruthy();
+  expect(await form.findByText(/delega tarefas sem perguntar/)).toBeTruthy();
   expect(form.getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("Assistente (sem projeto)");
 
   fireEvent.input(form.getByRole("textbox", { name: "Mensagem" }), { target: { value: "cadastra a loja" } });
@@ -108,4 +108,17 @@ test("uma conversa comum não mostra os pedidos do assistente", async () => {
   await screen.findByRole("textbox", { name: "Continuar a conversa" });
   expect(screen.queryByRole("region", { name: "Mudanças do assistente" })).toBeNull();
   expect(list).not.toHaveBeenCalled();
+});
+
+test("o que não tem volta aparece marcado como pedido que sempre precisa do clique", async () => {
+  const remove: AssistantAction = { ...action, id: "aaaaaaaa-0000-0000-0000-000000000003", tool: "project_remove", guarded: true,
+    summary: "Remover do cadastro o projeto Loja (/home/dev/loja)", reason: "leva junto os serviços e as configurações do projeto" };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([remove]);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...remove, state: "denied", decided_by: "user" });
+  renderApp(`/chat/${chat.id}`);
+  const pending = within(await screen.findByRole("list", { name: "Pedidos esperando você" }));
+  expect(pending.getByText("Sempre pede o seu clique, em qualquer nível")).toBeTruthy();
+  expect(pending.getByText("Por que pergunta: leva junto os serviços e as configurações do projeto")).toBeTruthy();
+  fireEvent.click(pending.getByRole("button", { name: "Recusar: Remover do cadastro o projeto Loja (/home/dev/loja)" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, remove.id, false));
 });

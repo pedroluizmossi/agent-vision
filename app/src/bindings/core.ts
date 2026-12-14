@@ -210,6 +210,10 @@ summary: string,
  */
 arguments: unknown, state: ActionState, 
 /**
+ * O pedido é da classe que sempre pede o clique: não tem volta, sai para fora ou grava um comando.
+ */
+guarded: boolean, 
+/**
  * Por que pediu o clique (o nível, a regra da pasta). `None` no que executou direto.
  */
 reason?: string, 

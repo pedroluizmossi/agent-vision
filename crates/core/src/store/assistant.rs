@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{Store, utc};
 use crate::assistant::{ActionState, AssistantAction, DecidedBy};
 
-const COLUMNS: &str = "id, task_id, tool, summary, arguments, state, reason, result, decided_by, created_at, decided_at";
+const COLUMNS: &str = "id, task_id, tool, summary, arguments, state, reason, result, decided_by, created_at, decided_at, guarded";
 
 fn action(r: &Row<'_>) -> rusqlite::Result<AssistantAction> {
     let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
@@ -29,6 +29,7 @@ fn action(r: &Row<'_>) -> rusqlite::Result<AssistantAction> {
         decided_by: r.get::<_, Option<String>>(8)?.as_deref().and_then(DecidedBy::parse),
         created_at: utc(Some(r.get(9)?)).unwrap_or_default(),
         decided_at: utc(r.get(10)?),
+        guarded: r.get(11)?,
     })
 }
 
@@ -45,7 +46,8 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              result     TEXT,
              decided_by TEXT,
              created_at TEXT NOT NULL,
-             decided_at TEXT
+             decided_at TEXT,
+             guarded    INTEGER NOT NULL DEFAULT 0
          );
          CREATE INDEX IF NOT EXISTS assistant_actions_task ON assistant_actions(task_id, created_at);",
     )?;
@@ -61,7 +63,7 @@ pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
 impl Store {
     pub(crate) fn add_assistant_action(&self, action: &AssistantAction) -> anyhow::Result<()> {
         self.conn().execute(
-            &format!("INSERT INTO assistant_actions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"),
+            &format!("INSERT INTO assistant_actions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
             params![
                 action.id.to_string(),
                 action.task_id.to_string(),
@@ -74,6 +76,7 @@ impl Store {
                 action.decided_by.map(DecidedBy::as_str),
                 action.created_at.to_rfc3339(),
                 action.decided_at.map(|at| at.to_rfc3339()),
+                action.guarded,
             ],
         )?;
         Ok(())

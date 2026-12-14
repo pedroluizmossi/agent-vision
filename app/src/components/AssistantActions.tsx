@@ -6,7 +6,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
-import { CheckIcon, ChevronRightIcon, ShieldQuestionIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { AssistantAction, AssistantLevel, Task } from "@/api";
 import { conversationLevel, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
@@ -40,14 +40,19 @@ export function AssistantActions({ task }: { task: Task }) {
       {pending.length > 0 && (
         <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-1.5">
           {pending.map((action) => (
-            <li key={action.id} className="border-primary/40 bg-primary/5 flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm">
+            <li key={action.id} className={cx("flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm",
+              action.guarded ? "border-failed/40 bg-failed/5" : "border-primary/40 bg-primary/5")}>
               <div className="flex min-w-0 items-start gap-2">
-                <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />
+                {action.guarded
+                  ? <TriangleAlertIcon aria-hidden className="text-failed mt-0.5 size-4 shrink-0" />
+                  : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
                 <p className="min-w-0 flex-1 break-words">{action.summary}</p>
               </div>
+              {action.guarded && <p className="text-failed ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
               {action.reason && <p className="text-muted-fg ps-6 text-xs">{t("assistant.actions.reason", { reason: action.reason })}</p>}
               <div className="flex gap-1.5 ps-6">
-                <Button disabled={decide.isPending} onClick={() => answer(action.id, true)} className="h-7 gap-1 px-2 text-xs"
+                <Button disabled={decide.isPending} onClick={() => answer(action.id, true)}
+                  className={cx("h-7 gap-1 px-2 text-xs", action.guarded && "text-failed")}
                   aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
                   <CheckIcon aria-hidden className="size-3.5" />{t("assistant.actions.approve")}
                 </Button>

@@ -121,8 +121,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
   **O poder é da conversa**: só a tarefa com a meta `assistant.role` e sem mãe chama as ferramentas, e o namespace
-  `assistant.*` é do daemon. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida (ler executa, mudar
-  passa pelo nível) e só para o que uma rota com linha na tabela de escopos já faz. Mudança pendente devolve na
+  `assistant.*` é do daemon. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa, mudar
+  passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
+  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**; a execução roda fora
+  da trava da conversa. Mudança pendente devolve na
   hora e fica em `assistant_actions`; **todo pedido tem um fim só**, e nada ali muda o nível.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).

@@ -976,12 +976,15 @@ mod tests {
              A conversa do [assistente](../guias/app/assistente.md) (decisão 0039) recebe as ferramentas abaixo, e só \
              ela: a tarefa com a marca `assistant.role`, que só o token mestre grava, e sem tarefa mãe. Nenhuma outra \
              tarefa, subtarefa ou sessão do terminal as vê.\n\n\
-             - As que só leem executam sempre.\n\
-             - `project_add` e `task_delegate` mudam o agent-vision: no nível **perguntar**, ou quando a pasta de \
-             `project_add` fica fora da pasta do usuário ou não é um repositório git, a chamada devolve `pendente` na \
-             hora e o resultado chega ao assistente numa mensagem, depois do clique do usuário. No nível **total** \
-             executam, até o teto por hora (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
-             - Nenhuma ferramenta muda o nível, e nenhuma alcança o que as rotas reservam ao token mestre.\n\n",
+             - As que só leem (`projects`, `workspaces`, `presets`, `tasks`, `task`, `task_wait`) executam sempre.\n\
+             - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create` e `preset_create` \
+             seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
+             numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \
+             (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
+             - Pedem o clique em qualquer nível: `service_create`, `worktree_merge`, `worktree_discard`, \
+             `pull_publish`, `task_delete` e `project_remove`; `project_add` numa pasta fora da pasta do usuário ou \
+             que não é um repositório git; e `task_message` e `task_cancel` numa tarefa que a conversa não delegou.\n\
+             - Uma conversa do assistente nunca é alvo destas ferramentas, e nenhuma delas muda o nível.\n\n",
         );
         out.push_str(&format!("> {}\n\n", crate::assistant::INSTRUCTIONS));
         for tool in crate::assistant::TOOLS {
