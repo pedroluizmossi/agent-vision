@@ -198,7 +198,8 @@ async fn o_nivel_da_conversa_vale_sobre_o_padrao_e_argumento_errado_nao_vira_ped
     for (tool, args, wanted) in [
         ("project_add", json!({}), "`path` é obrigatório"),
         ("project_add", json!({ "path": "relativa" }), "caminho absoluto"),
-        ("project_add", json!({ "path": "/não/existe/aqui" }), "não existe"),
+        // Um caminho absoluto no sistema em que o teste roda (no Windows, `/x` não é).
+        ("project_add", json!({ "path": folder().join("nao-existe") }), "não existe"),
         ("project_add", json!({ "path": project.path }), "já está cadastrado"),
         ("task_delegate", json!({ "project": "Outro", "prompt": "x" }), "não há projeto Outro"),
         ("task_delegate", json!({ "project": "App" }), "`prompt` é obrigatório"),
