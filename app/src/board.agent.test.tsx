@@ -215,6 +215,7 @@ test("o custo de hoje conta o consumo de hoje, mesmo de tarefa criada ontem, e a
   const resumed = makeTask("retomada", "running", { created_at: yesterday, started_at: yesterday, cost_usd: 2 });
   tasks = [...initialTasks, resumed];
   renderApp("/");
+  fireEvent.click(await screen.findByRole("button", { name: /item rodando|itens rodando/ }));
   await screen.findByText(/0,75/, { selector: "span[title]" });
   await screen.findByText("conectado");
   // Só a consulta do dia (o desempenho dos agents também relê o uso das tarefas, com outro período).

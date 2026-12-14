@@ -1,4 +1,3 @@
-import { WorkspacePicker } from "./WorkspacePicker";
 import { useScope } from "@/lib/workspaces";
 import { useProjectWorkspace } from "@/lib/task-workspace";
 import { SessionMenu } from "@/components/menus/SessionMenu";
@@ -212,7 +211,15 @@ export function ProjectSidebar({
       {pluginLinks}
       <div className="space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>
+          <div className="flex items-center gap-1">
+            {scope.scope.startsWith("workspace:") && (
+              <Button className="size-6 p-0" aria-expanded={!collapsed}
+                aria-label={t(collapsed ? "ws.expand" : "ws.collapse")} onClick={() => setSectionCollapsed(scope.scope, !collapsed)}>
+                <ChevronRightIcon aria-hidden className={collapsed ? "size-4" : "size-4 rotate-90"} />
+              </Button>
+            )}
+            <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>
+          </div>
           <div className="flex items-center gap-1">
             {!noProjects && (
               <Button
@@ -228,7 +235,6 @@ export function ProjectSidebar({
             <ToolWindowMenu id="projects" />
           </div>
         </div>
-        <WorkspacePicker disabled={disabled} />
         <p className="text-muted-fg text-xs">{t("sidebar.tasks")}</p>
         <SegmentedControl
           aria-label={t("sidebar.filterTasks")}

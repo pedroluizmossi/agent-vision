@@ -104,6 +104,7 @@ test("a lateral recolhe e volta pelo botão do cabeçalho, e tem alça para redi
   // A tela atual continua a mesma (não remonta) e o botão da faixa reflete o estado.
   expect(screen.getByRole("heading", { name: "Visão geral" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Projetos" }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByRole("button", { name: "Espaço de trabalho · Todos os projetos" })).toBeTruthy();
   fireEvent.click(show);
   expect(await screen.findByRole("complementary", { name: "Projetos" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Esconder lateral" })).toBeTruthy();
@@ -123,7 +124,7 @@ test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em
   expect(header.getByRole("button", { name: /Buscar|paleta/i })).toBeTruthy();
   expect(header.getByRole("button", { name: "Novo trabalho" })).toBeTruthy();
   expect(header.getByRole("navigation", { name: /./ })).toBeTruthy();
-  expect(banner.className).toContain("xl:flex-nowrap");
+  expect(banner.className).toContain("lg:flex-nowrap");
 });
 
 test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async () => {
@@ -211,4 +212,24 @@ test("o cartão autorizado entra na lateral, respeita posição e visibilidade e
   expect(readHomeLayout(saved, [id]).hidden).toEqual([id]);
   expect(readHomeLayout(saved, [id]).zones.main[0]).toBe(id);
   expect(readHomeLayout(saved)).toEqual(readHomeLayout(null));
+});
+
+test("trocar de espaço no topo atualiza a atividade e mantém o recolhimento junto dos projetos", async () => {
+  vi.spyOn(api, "workspaces").mockResolvedValue([{
+    id: "loja", name: "Loja", projects: [project.id], primary_for: [], revision: 1,
+    instructions: "", connections: [], skills: [], local_summaries: false, paused: false, defaults: {},
+  }]);
+  vi.mocked(api.taskCounts).mockImplementation(async filter => ({
+    ...taskCountsDefaults, running: filter?.project === "workspace:loja" ? 2 : 0,
+  }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: /Espaço de trabalho · Todos/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Loja 1" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Recolher espaço" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expandir espaço" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ }));
+  const summary = within(await screen.findByRole("dialog", { name: "Atividade" }));
+  fireEvent.click(summary.getByRole("link", { name: "Executando 2" }));
+  await screen.findByRole("table");
+  expect(api.tasks).toHaveBeenCalledWith(expect.any(Number), undefined, { project: "workspace:loja" });
 });

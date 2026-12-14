@@ -1,3 +1,5 @@
+import { useScope } from "@/lib/workspaces";
+import { useUserSettings } from "@/lib/settings-context";
 import { TaskMenu } from "./menus/TaskMenu";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,12 +41,13 @@ interface Props {
 /** Todas as tarefas numa tabela ordenável e filtrável, com "carregar mais" como a lateral. */
 export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} }: Props) {
   const { t, i18n } = useTranslation();
-  const query = useTasks();
-  const projects = useProjects().data ?? [];
+  const scope = useScope();
+  const query = useTasks(true, scope.param);
+  const projects = (useProjects().data ?? []).filter(p => scope.includes(p.id));
   // As linhas deslizam ao reordenar (pela coluna escolhida ou por uma tarefa que muda).
   const flip = useFlip<HTMLTableSectionElement>({ enter: false });
   const [sort, setSort] = usePersistentState<Sort>("av.taskTable", { key: "created", dir: "desc" });
-  const [withSubtasks, setWithSubtasks] = useState(false);
+  const [withSubtasks, setWithSubtasks] = useState(useUserSettings().countSubtasks);
   const [text, setText] = useState(filters.text);
   useEffect(() => setText(filters.text), [filters.text]);
   const now = Date.now();

@@ -40,6 +40,7 @@ test("criar, filtrar e excluir o espaço preserva o projeto", async () => {
     return space;
   });
   const remove = vi.spyOn(api, "deleteWorkspace").mockImplementation(async () => { list.pop(); });
+  fireEvent.click(screen.getByRole("button", { name: /Espaço de trabalho · Todos/ }));
   const agent = createAgent();
   const result = await agent.act({ steps: [{ ref: "Criar espaço de trabalho", action: "press" }] });
   expect(result.ok, result.error?.message).toBe(true);
@@ -54,8 +55,7 @@ test("criar, filtrar e excluir o espaço preserva o projeto", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Salvar espaço" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("workspace:loja"));
   expect(save.mock.calls[0][0]).toMatchObject({ name: "Loja", projects: ["front"], instructions: "Use português" });
-  fireEvent.click(await screen.findByRole("button", { name: "Recolher espaço" }));
-  fireEvent.click(screen.getByRole("button", { name: "Expandir espaço" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Espaço de trabalho · Loja" }));
   fireEvent.click(await screen.findByRole("button", { name: "Editar espaço de trabalho" }));
   fireEvent.click(await screen.findByRole("button", { name: "Excluir espaço" }));
   expect(remove).not.toHaveBeenCalled();
@@ -74,4 +74,16 @@ test("o mesmo projeto aparece em dois espaços e só herda de um, preservando fa
   expect(inScope("front", "workspace:removido", list)).toBe(false);
   expect(effectiveProject(project, list).defaults?.isolated).toBe(true);
   expect(effectiveProject({ ...project, defaults: { isolated: false } }, list).defaults?.isolated).toBe(false);
+});
+
+test("a busca de espaços filtra por nome e troca o recorte", async () => {
+  await i18n.changeLanguage("pt-BR");
+  setup([space]);
+  fireEvent.click(screen.getByRole("button", { name: /Espaço de trabalho · Todos/ }));
+  const search = await screen.findByRole("searchbox", { name: "Buscar espaço de trabalho" });
+  fireEvent.change(search, { target: { value: "LOJ" } });
+  expect(screen.queryByRole("button", { name: "Todos os projetos" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Loja 1" }));
+  expect(screen.getByRole("status").textContent).toBe("workspace:loja");
+  expect(screen.getByRole("button", { name: "Espaço de trabalho · Loja" })).toBeTruthy();
 });

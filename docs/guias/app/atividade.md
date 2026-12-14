@@ -1,12 +1,19 @@
 # Atividade
 
 A janela **Atividade** mostra o que roda em segundo plano, num lugar só
-([decisão 0017](../../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)). Abra pelo
-botão de atividade no cabeçalho, ao lado do **Não perturbe**, pela paleta (**Mostrar ou ocultar a janela
-Atividade**) ou com `Alt+6`. Ela fica à direita por padrão e se move como as outras janelas de ferramentas.
+([decisão 0017](../../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)).
+Abra **Atividade** na barra superior e escolha **Ver atividade completa**. Também dá para
+usar a paleta (**Mostrar ou ocultar a janela Atividade**) ou `Alt+6`. A janela fica à direita
+por padrão e se move como as outras janelas de ferramentas.
 
-O botão do cabeçalho mostra quantos itens estão rodando agora: jobs, tarefas (com ou sem subtarefas,
-conforme **Contar subtarefas**) e serviços com processo. O ícone pulsa enquanto há job rodando.
+O botão soma as tarefas em execução, os serviços com processo do recorte atual e os jobs globais.
+O ícone pulsa enquanto há job rodando. O olho indica quantas tarefas aguardam revisão.
+
+No resumo, escolha uma linha para abrir a tabela de tarefas filtrada por estado.
+**Executando** inclui as esperas por subtarefas e entregas retidas. As tarefas aguardando
+revisão aparecem separadas das concluídas. Só o gasto tem recorte de hoje. Clique no valor
+para abrir **Uso**. Se ocultar o botão de atividade e mantiver o gasto ligado, o valor
+aparece diretamente na barra.
 
 ## Onde mais os jobs aparecem
 

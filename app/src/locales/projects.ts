@@ -1,4 +1,6 @@
 export const en = {
+  "ws.find": "Find a workspace",
+  "ws.noMatches": "No matching workspaces",
   "ws.scope": "Workspace",
   "ws.settings": "Defaults",
   "ws.resources": "Tools",
@@ -1263,6 +1265,8 @@ export const en = {
 };
 
 export const pt = {
+  "ws.find": "Buscar espaço de trabalho",
+  "ws.noMatches": "Nenhum espaço encontrado",
   "ws.scope": "Espaço de trabalho",
   "ws.settings": "Padrões",
   "ws.resources": "Ferramentas",

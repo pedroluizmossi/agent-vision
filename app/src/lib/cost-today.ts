@@ -1,6 +1,8 @@
 import type { UsageRow } from "@/api";
 import { rowCost, useCostDisplay, type CostDisplay } from "@/lib/cost";
-import { useUsage } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
+import { useScope } from "@/lib/workspaces";
+import { useProjects, useUsage } from "@/lib/daemon";
 
 /** Dia local `AAAA-MM-DD` de `now`, como o daemon devolve as linhas de uso. */
 function localDayKey(now: number): string {
@@ -38,8 +40,12 @@ export function usageCostToday(
  */
 export function useCostToday(now: number) {
   const mode = useCostDisplay();
-  const tasks = usageCostToday(useUsage(1).data ?? [], now, mode);
-  const sessions = usageCostToday(useUsage(1, "sessions").data ?? [], now, mode);
+  const scope = useScope();
+  const projects = useProjects().data;
+  const scoped = (rows: UsageRow[] = []) => !scope.param ? rows :
+    projects ? rows.filter(row => scope.includes(projectOf(row.cwd, projects)?.id)) : [];
+  const tasks = usageCostToday(scoped(useUsage(1).data), now, mode);
+  const sessions = usageCostToday(scoped(useUsage(1, "sessions").data), now, mode);
   const total = tasks.total == null && sessions.total == null ? null : (tasks.total ?? 0) + (sessions.total ?? 0);
   return { total, tasks: tasks.count, sessions: sessions.count };
 }

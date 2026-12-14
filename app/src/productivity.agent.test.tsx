@@ -188,6 +188,7 @@ function mockUsage() {
 test("cabeçalho mostra o gasto de hoje pelo uso agregado, sem o consumo de ontem", async () => {
   mockUsage();
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 1 item rodando/ }));
   expect(await screen.findByText(/^US\$\s?1,23 hoje$/)).toBeTruthy();
 });
 
@@ -195,8 +196,7 @@ test("gasto de hoje some com a opção desligada", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", showCostToday: false }));
   mockUsage();
   renderApp();
-  await screen.findByRole("button", { name: "Paleta de comandos" });
-  await waitFor(() => expect(api.tasks).toHaveBeenCalled());
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 1 item rodando/ }));
+  await screen.findByRole("dialog", { name: "Atividade" });
   expect(screen.queryByText(/hoje$/)).toBeNull();
 });

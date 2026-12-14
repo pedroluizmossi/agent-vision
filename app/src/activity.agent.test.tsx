@@ -97,8 +97,12 @@ const settings = (extra: object) =>
 test("o botão do topo conta o que roda e a Atividade junta jobs, tarefas, serviços e terminais", async () => {
   renderApp();
   // Um job, uma tarefa e um serviço.
-  const button = await screen.findByRole("button", { name: "3 itens rodando" });
+  const button = await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ });
   fireEvent.click(button);
+  const popover = within(await screen.findByRole("dialog", { name: "Atividade" }));
+  expect(popover.getByRole("link", { name: /Executando 1/ }).getAttribute("href")).toContain("status=running");
+  expect(popover.getByText("Jobs globais · 1")).toBeTruthy();
+  fireEvent.click(popover.getByRole("button", { name: "Ver atividade completa" }));
   const panel = within(await screen.findByRole("region", { name: "Atividade" }));
 
   const jobs = within(panel.getByRole("region", { name: /^Jobs/ }));
@@ -125,14 +129,14 @@ test("o fim de um job pelo WebSocket relê o diário e avisa, mesmo sem a tela q
   const success = vi.spyOn(toast, "success");
   const journal = vi.mocked(api.journal);
   renderApp();
-  await screen.findByRole("button", { name: "3 itens rodando" });
+  await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ });
   await waitFor(() => expect(vi.mocked(api.jobs)).toHaveBeenCalled());
   const before = journal.mock.calls.length;
 
   FakeSocket.last!.emit("job_changed", { ...summary, status: "done", finished_at: now(), progress: { step: 3, total: 3 } });
 
   await waitFor(() => expect(success).toHaveBeenCalledWith("Resumo terminou", { description: "migrar o banco" }));
-  expect(await screen.findByRole("button", { name: "2 itens rodando" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ })).toBeTruthy();
   // O diário não estava na tela; a releitura vale para quando abrir.
   expect(journal.mock.calls.length).toBe(before);
 
@@ -142,7 +146,7 @@ test("o fim de um job pelo WebSocket relê o diário e avisa, mesmo sem a tela q
   const other: Job = { ...summary, id: "j2", target: "task:t9" };
   FakeSocket.last!.emit("job_changed", other);
   FakeSocket.last!.emit("job_changed", { ...other, status: "failed", error: "o modelo caiu", finished_at: now() });
-  await screen.findByRole("button", { name: "2 itens rodando" });
+  await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ });
   expect(error).not.toHaveBeenCalled();
 });
 

@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, ChevronRightIcon, LayersIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, LayersIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -13,7 +13,7 @@ import { api, type Project, type ProjectDefaults, type Workspace } from "@/api";
 import { invalidateProjects } from "@/lib/daemon/projects";
 import { useProjects } from "@/lib/daemon";
 import { setProjectScope, useScope, useWorkspaces, type ProjectScope } from "@/lib/workspaces";
-import { setSectionCollapsed, useSidebarState } from "@/lib/sidebar-state";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { ConnectionChoices, SkillChoices } from "./ToolChoices";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 
@@ -45,32 +45,58 @@ export function WorkspacePicker({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const { spaces, scope } = useScope();
   const [edit, setEdit] = useState<Workspace | "new" | null>(null);
-  const collapsed = useSidebarState(s => !!s.collapsed[scope]);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const current = spaces.find(w => scope === `workspace:${w.id}`);
   const items = [
-    { value: "all", label: t("ws.all") },
-    ...spaces.map(w => ({ value: `workspace:${w.id}`, label: w.name })),
-    { value: "unassigned", label: t("ws.unassigned") },
-    { value: "none", label: t("ws.outside") },
-    ...(!current && scope.startsWith("workspace:") ? [{ value: scope, label: t("ws.missing") }] : []),
+    { value: "all", label: t("ws.all"), count: null },
+    ...spaces.map(w => ({ value: `workspace:${w.id}`, label: w.name, count: w.projects.length })),
+    { value: "unassigned", label: t("ws.unassigned"), count: null },
+    { value: "none", label: t("ws.outside"), count: null },
   ];
+  const label = items.find(item => item.value === scope)?.label ?? t("ws.missing");
+  const visible = items.filter(item => item.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setSearch("");
+  };
+  const row = "w-full justify-start gap-2 border-transparent bg-transparent px-2 shadow-none";
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      {current ? (
-        <Button className="size-6 shrink-0 p-0" aria-expanded={!collapsed}
-          aria-label={t(collapsed ? "ws.expand" : "ws.collapse")} onClick={() => setSectionCollapsed(scope, !collapsed)}>
-          <ChevronRightIcon aria-hidden className={collapsed ? "size-4" : "size-4 rotate-90"} />
-        </Button>
-      ) : <LayersIcon aria-hidden className="text-muted-fg size-4 shrink-0" />}
-      <Choice value={scope} label={t("ws.scope")} items={items} change={v => setProjectScope(v as ProjectScope)} />
-      {current && <Button className="size-7 p-0" disabled={disabled} aria-label={t("ws.edit")} title={t("ws.edit")} onClick={() => setEdit(current)}>
-        <PencilIcon aria-hidden className="size-3.5" />
-      </Button>}
-      <Button className="size-7 p-0" disabled={disabled} aria-label={t("ws.new")} title={t("ws.new")} onClick={() => setEdit("new")}>
-        <PlusIcon aria-hidden className="size-4" />
-      </Button>
+    <>
+      <Popover open={open} onOpenChange={changeOpen}>
+        <PopoverTrigger aria-label={`${t("ws.scope")} · ${label}`} title={label}
+          className="max-w-44 gap-2 border-transparent bg-muted px-2 shadow-none 2xl:max-w-60">
+          <LayersIcon aria-hidden className="text-muted-fg shrink-0" />
+          <span className="truncate max-sm:sr-only">{label}</span>
+          <ChevronDownIcon aria-hidden className="text-muted-fg shrink-0" />
+        </PopoverTrigger>
+        <PopoverContent className="flex w-72 max-w-[90vw] flex-col gap-2">
+          <PopoverTitle>{t("ws.scope")}</PopoverTitle>
+          <Input type="search" aria-label={t("ws.find")} placeholder={t("ws.find")} value={search}
+            onChange={event => setSearch(event.target.value)} />
+          <div className="max-h-[40vh] overflow-y-auto">
+            {visible.map(item => (
+              <Button key={item.value} aria-label={item.count === null ? item.label : `${item.label} ${item.count}`} className={row + " aria-pressed:bg-muted"} aria-pressed={item.value === scope}
+                onClick={() => { setProjectScope(item.value as ProjectScope); changeOpen(false); }}>
+                <CheckIcon aria-hidden className={item.value === scope ? "shrink-0" : "invisible shrink-0"} />
+                <span className="truncate">{item.label}</span>
+                {item.count !== null && <span className="text-muted-fg ml-auto tabular-nums">{item.count}</span>}
+              </Button>
+            ))}
+            {!visible.length && <p role="status" className="text-muted-fg p-2 text-sm">{t("ws.noMatches")}</p>}
+          </div>
+          <div className="border-line border-t pt-2">
+            {current && <Button className={row} disabled={disabled} onClick={() => { changeOpen(false); setEdit(current); }}>
+              <PencilIcon aria-hidden />{t("ws.edit")}
+            </Button>}
+            <Button className={row} disabled={disabled} onClick={() => { changeOpen(false); setEdit("new"); }}>
+              <PlusIcon aria-hidden />{t("ws.new")}
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
       {edit && <WorkspaceEditor initial={edit === "new" ? undefined : edit} close={() => setEdit(null)} />}
-    </div>
+    </>
   );
 }
 
