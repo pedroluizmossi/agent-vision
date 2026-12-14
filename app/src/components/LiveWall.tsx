@@ -320,9 +320,9 @@ export function LiveWall() {
             ))}
           </div>
           <div className="ms-auto flex flex-wrap gap-2">
-            <WallSelect label={t("live.projects")} value={project} change={setProject}
+            <WallSelect name={t("live.filterProject")} label={t("live.projects")} value={project} change={setProject}
               options={projects.map((p) => ({ value: p.id, label: p.name }))} />
-            <WallSelect label={t("live.providers")} value={agent} change={setAgent}
+            <WallSelect name={t("live.filterAgent")} label={t("live.providers")} value={agent} change={setAgent}
               options={Object.entries(AGENT_LABEL).map(([value, label]) => ({ value, label }))} />
           </div>
         </div>
@@ -392,13 +392,14 @@ export function LiveWall() {
   );
 }
 
-function WallSelect({ label, value, options, change }: {
-  label: string; value: string; options: { value: string; label: string }[]; change: (v: string) => void;
+function WallSelect({ name, label, value, options, change }: {
+  /** O que o seletor filtra (o nome acessível); `label` é a opção "todos". */
+  name: string; label: string; value: string; options: { value: string; label: string }[]; change: (v: string) => void;
 }) {
   const items = [{ value: "", label }, ...options];
   return (
     <Select value={value} onValueChange={(v) => change(v ?? "")} items={items}>
-      <SelectTrigger aria-label={label} className="max-w-52 text-xs"><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={name} title={name} className="max-w-52 text-xs"><SelectValue /></SelectTrigger>
       <SelectContent>
         {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
       </SelectContent>

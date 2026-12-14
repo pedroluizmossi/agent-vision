@@ -153,7 +153,7 @@ test("com texto, a paleta lista as configurações e abre a seção certa, marca
   const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
   expect(palette.queryByRole("option", { name: /Densidade/ })).toBeNull();
   fireEvent.change(palette.getByRole("combobox", { name: "Buscar comandos, projetos e tarefas" }), { target: { value: "densidade" } });
-  fireEvent.click(await palette.findByRole("option", { name: /Densidade(?! do painel)/ }));
+  fireEvent.click(await palette.findByRole("option", { name: /Densidade(?! do painel| da lateral)/ }));
 
   const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
   expect(settings.getByRole("tab", { name: "Aparência" }).getAttribute("aria-selected")).toBe("true");

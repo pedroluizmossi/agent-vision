@@ -162,7 +162,7 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   fireEvent.click(await screen.findByRole("menuitem", { name: "Adicionar como projeto" }));
   await waitFor(() => expect(added).toHaveBeenCalledWith(outside.cwd));
 
-  fireEvent.click(screen.getByRole("combobox", { name: "Filtrar sessões em todos os projetos" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Filtrar sessões por CLI" }));
   fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
   expect(within(history).queryByText("Revisar a interface")).toBeNull();
   fireEvent.click(within(history).getByRole("option", { name: /Ajustar os testes/ }));

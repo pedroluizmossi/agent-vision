@@ -529,8 +529,8 @@ test("combina projeto e agent sem perder a tarefa ao limpar os filtros", async (
   const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
   const agent = createAgent();
   const result = await agent.act({ steps: [
-    { ref: "Todos os projetos", action: "setValue", args: ["p1"] },
-    { ref: "Todos os agents", action: "setValue", args: ["codex"] },
+    { ref: "Filtrar o mural por projeto", action: "setValue", args: ["p1"] },
+    { ref: "Filtrar o mural por agent", action: "setValue", args: ["codex"] },
   ] });
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(wall.children).toHaveLength(1));

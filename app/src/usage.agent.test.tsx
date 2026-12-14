@@ -88,7 +88,7 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
     act(() => setProjectScope("none"));
     await waitFor(() => expect(totals.getByText("US$ 0,50")).toBeTruthy());
     expect(screen.queryByRole("complementary", { name: "Orçamento e limites" })).toBeNull();
-    expect(screen.getByText(/Dados da seleção na lateral/)).toBeTruthy();
+    expect(screen.getByText(/Dados do espaço de trabalho escolhido no topo/)).toBeTruthy();
   } finally {
     act(() => setProjectScope("all"));
   }

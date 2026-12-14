@@ -163,10 +163,17 @@ function AppShell() {
   useShortcutDispatcher();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const previousPath = useRef(pathname);
+  // A troca de tela da abertura (a última tela, reaberta no lugar da inicial) não é uma navegação do usuário:
+  // o painel em tela cheia gravado continua em tela cheia.
+  const href = useRouterState({ select: (s) => s.location.href });
+  const [startup] = useState(() => ({ restoring: restoresOtherPath(href) }));
   useLayoutEffect(() => {
-    if (previousPath.current !== pathname && fullscreen) panel.setMaximized(false);
+    if (previousPath.current !== pathname) {
+      if (startup.restoring) startup.restoring = false;
+      else if (fullscreen) panel.setMaximized(false);
+    }
     previousPath.current = pathname;
-  }, [pathname, fullscreen]);
+  }, [pathname, fullscreen, startup]);
   const botsArea = pathname === "/links" || pathname === "/agents";
   const navigate = useNavigate();
   // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
@@ -667,6 +674,19 @@ function useActionRouting() {
   });
 }
 
+/** A última tela, se o app que abre em `href` vai reabri-la no lugar da inicial. */
+function lastLocationFor(href: string): string | null {
+  const last = getSidebarState().last;
+  // Terminais vivem na memória do daemon e podem não existir mais.
+  return href === "/" && last && last !== "/" && !last.startsWith("/terminals/") ? last : null;
+}
+
+/** A abertura em `href` vai trocar de tela (e não só de filtro) ao reabrir a última? */
+function restoresOtherPath(href: string): boolean {
+  const last = lastLocationFor(href);
+  return !!last && last.split(/[?#]/)[0] !== "/";
+}
+
 /** Reabre a última tela (tarefa, sessão, filtro) quando o app começa na tela inicial, e acompanha a navegação. */
 function useRestoreLastLocation() {
   const navigate = useNavigate();
@@ -675,9 +695,8 @@ function useRestoreLastLocation() {
   useEffect(() => {
     if (!restored.current) {
       restored.current = true;
-      const last = getSidebarState().last;
-      // Terminais vivem na memória do daemon e podem não existir mais.
-      if (href === "/" && last && last !== "/" && !last.startsWith("/terminals/")) {
+      const last = lastLocationFor(href);
+      if (last) {
         void navigate({ href: last, replace: true });
         return;
       }

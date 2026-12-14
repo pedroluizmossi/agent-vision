@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TerminalInfo } from "@/api";
 import { panel } from "@/lib/bottom-panel";
+import { setLastLocation } from "@/lib/sidebar-state";
 import type { UserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -666,4 +667,17 @@ test("navegar para outra tela restaura o painel com a aba aberta", async () => {
   expect(within(restored).getByRole("tab", { selected: true })).toBeTruthy();
   expect(within(restored).getByDisplayValue("Rascunho")).toBe(message);
   expect(within(restored).getByRole("button", { name: "Ocupar a janela" })).toBeTruthy();
+});
+
+test("a tela cheia gravada continua quando a abertura reabre a última tela", async () => {
+  setLastLocation("/chat");
+  panel.toggleFullscreen();
+  setup();
+  // A abertura troca a tela inicial pela última: isso não é uma navegação do usuário.
+  await waitFor(() => expect(screen.getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBe("page"));
+  const fullscreen = screen.getByRole("button", { name: "Chats e terminais em tela cheia" });
+  expect(fullscreen.getAttribute("aria-pressed")).toBe("true");
+  // A navegação seguinte, do usuário, restaura o painel encaixado.
+  fireEvent.click(screen.getByRole("link", { name: "Quadro" }));
+  await waitFor(() => expect(fullscreen.getAttribute("aria-pressed")).toBe("false"));
 });
