@@ -1,3 +1,12 @@
+---
+id: assistente
+title_en: Assistant
+category: conversations
+order: 15
+icon: Sparkles
+keywords: ["@assistente", "orquestrador", "cadastrar projeto", "delegar", "nível", "aprovar", "assistant", "orchestrator", "approve"]
+---
+
 # Assistente
 
 O assistente é o agent que cuida do próprio agent-vision para você: vê os projetos, os agents e as tarefas,
