@@ -35,6 +35,8 @@ pub mod process;
 pub mod schedules;
 pub mod service_assist;
 pub mod service_profiles;
+pub mod service_vars;
+pub mod task_pull;
 pub mod shell;
 pub mod session_stats;
 pub mod secret;
@@ -48,6 +50,6 @@ pub mod work;
 pub mod work_watch;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TerminalTurn};
+pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TaskServices, TerminalTurn};
 pub use model::*;
 pub use store::Store;

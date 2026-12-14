@@ -790,7 +790,8 @@ pub const SERVICE_INSTRUCTIONS: &str = "Os serviços do projeto são os servidor
 agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando \
 em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com \
 `service_logs`. Se o servidor que você precisa não está cadastrado, proponha com `service_propose`: o usuário revisa \
-e salva o rascunho na conversa. Você não cadastra serviços.";
+e salva o rascunho na conversa. Você não cadastra serviços. Numa worktree isolada, o serviço sobe com o código da sua \
+worktree, numa porta própria: use o endereço que `service_start` devolve para conferir o que você mudou.";
 
 /// Orientação que o servidor MCP entrega a uma subtarefa junto com [`NOTIFY_PARENT`].
 pub const PARENT_INSTRUCTIONS: &str = "Você é uma subtarefa: outra tarefa do agent-vision delegou este trabalho e recebe \
@@ -953,8 +954,11 @@ mod tests {
              usuário revisa e salva na conversa. Claude Code e Codex recebem as seis \
              ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, \
              para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
-             - Tarefa só leitura ou isolada numa worktree recebe só `services`, `service_logs` e `service_propose`: o \
-             serviço roda na pasta do projeto, não na worktree.\n\
+             - Tarefa só leitura recebe só `services`, `service_logs` e `service_propose`.\n\
+             - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código \
+             da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado \
+             da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou \
+             descartada.\n\
              - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, \
              `service`, `existing`, `notes`); nada é salvo nem executado.\n\
              - Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação \

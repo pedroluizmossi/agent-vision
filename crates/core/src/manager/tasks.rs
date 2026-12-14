@@ -762,6 +762,7 @@ impl Manager {
             retry_of,
             turns: 1,
             worktree,
+            pull: None,
             parent_id: parent.map(|p| p.id),
             root_id: parent.map(Task::root),
             tokens: None,

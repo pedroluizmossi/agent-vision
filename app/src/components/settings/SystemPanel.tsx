@@ -174,6 +174,13 @@ export function SystemPanel({ active }: { active: boolean }) {
                       : t("settings.system.off")}
                   </Row>
                 )}
+                {info.task_pr_watch_secs != null && (
+                  <Row label={t("settings.system.taskPrWatch")}>
+                    {info.task_pr_watch_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.task_pr_watch_secs })
+                      : t("settings.system.off")}
+                  </Row>
+                )}
                 {info.schedules_enabled != null && (
                   <Row label={t("settings.system.schedules")}>
                     {t(info.schedules_enabled ? "settings.system.schedulesOn" : "settings.system.schedulesOff")}
@@ -220,6 +227,9 @@ export function SystemPanel({ active }: { active: boolean }) {
                   <Row label={t("settings.system.serviceHealth")}>
                     {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}
                   </Row>
+                )}
+                {info.task_services_max != null && (
+                  <Row label={t("settings.system.taskServicesMax")}>{count(info.task_services_max)}</Row>
                 )}
                 {info.credential_ttl_secs != null && (
                   <Row label={t("settings.system.credentialTtl")}>

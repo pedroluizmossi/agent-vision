@@ -2,6 +2,8 @@ import { ActionButton } from "./ActionButton";
 // A seção Servidores dos painéis de detalhes do chat, da tarefa e da sessão local (ADR 0032): os serviços do projeto
 // da conversa, com estado, endereço e os controles da janela Serviços. O agent alcança os mesmos serviços pelas
 // ferramentas MCP; só a tarefa que subiu um serviço o vê marcado como dela.
+// Numa tarefa isolada com a worktree aberta (ADR 0037), a seção mostra antes a versão da tarefa: os mesmos serviços
+// rodando o código da worktree, em porta própria, ao lado dos do projeto.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { useUserSettings } from "@/lib/settings-context";
@@ -19,8 +21,11 @@ import {
   selectService,
   serviceControls,
   usePendingServiceActions,
+  usePendingTaskServiceActions,
   useServiceAction,
   useServices,
+  useTaskServiceAction,
+  useTaskServices,
 } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
 
@@ -31,7 +36,7 @@ function openServices(id?: string) {
   toolWindows.show("services", { focus: true });
 }
 
-export function ChatServers({ projectId, taskId }: { projectId: string; taskId?: string }) {
+export function ChatServers({ projectId, taskId, worktreeOpen = false }: { projectId: string; taskId?: string; worktreeOpen?: boolean }) {
   const { t } = useTranslation();
   const services = (useServices().data ?? []).filter((service) => service.project_id === projectId);
   const { detailStopped, detailActiveFirst } = useUserSettings();
@@ -43,6 +48,7 @@ export function ChatServers({ projectId, taskId }: { projectId: string; taskId?:
   return (
     <DetailGroup id="servers" label={t("chat.servers")} icon={ServerIcon}
       summary={t("details.active", { active: count(active.length), total: count(services.length) })}>
+      {taskId && worktreeOpen && services.length > 0 && <TaskServers taskId={taskId} />}
       {services.length === 0 ? (
         <div className="flex flex-col items-start gap-1">
           <p className="text-muted-fg text-xs">{t("chat.noServers")}</p>
@@ -69,11 +75,41 @@ export function ChatServers({ projectId, taskId }: { projectId: string; taskId?:
   );
 }
 
-function ServerRow({ service, mine, busy, onAction }: {
+/** A versão da tarefa: os serviços do projeto rodando na worktree dela. */
+function TaskServers({ taskId }: { taskId: string }) {
+  const { t } = useTranslation();
+  const query = useTaskServices(taskId, true);
+  const action = useTaskServiceAction(taskId);
+  const pending = usePendingTaskServiceActions(taskId);
+  if (!query.data?.length) return null;
+  return (
+    <div className="border-line flex flex-col gap-1 border-b pb-2">
+      <p className="text-xs font-medium">{t("chat.taskServers")}</p>
+      <p className="text-muted-fg text-xs">{t("chat.taskServersHint")}</p>
+      <ul aria-label={t("chat.taskServerList")} className="flex flex-col gap-1">
+        {query.data.map((service) => (
+          <ServerRow
+            key={service.id}
+            service={service}
+            mine={false}
+            inWorktree
+            busy={pending[service.id] !== undefined}
+            onAction={(kind) => kind !== "prepare" && action.mutate({ id: service.id, action: kind })}
+          />
+        ))}
+      </ul>
+      {action.isError && <p role="alert" className="text-failed text-xs">{action.error.message}</p>}
+    </div>
+  );
+}
+
+function ServerRow({ service, mine, busy, onAction, inWorktree = false }: {
   service: Service;
   mine: boolean;
   busy: boolean;
   onAction: (action: ServiceAction) => void;
+  /** A execução é a da worktree da tarefa: o log dela não está na janela Serviços. */
+  inWorktree?: boolean;
 }) {
   const { t } = useTranslation();
   const controls = serviceControls(service.status);
@@ -84,15 +120,15 @@ function ServerRow({ service, mine, busy, onAction }: {
     <li className="flex min-w-0 items-center gap-1 text-sm">
       <button
         type="button"
-        title={[t("chat.openService", { name }), t(`services.status.${service.status}`)].join(" · ")}
-        onClick={() => openServices(service.id)}
+        title={[...(inWorktree ? [] : [t("chat.openService", { name })]), t(`services.status.${service.status}`)].join(" · ")}
+        onClick={() => (inWorktree ? url && void openExternal(url) : openServices(service.id))}
         className="focus-visible:outline-primary hover:bg-muted flex min-w-0 flex-1 flex-col items-start rounded-md px-1 py-0.5 text-start focus-visible:outline-2"
       >
         <span className="flex max-w-full min-w-0 items-center gap-2">
           <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", SERVICE_DOT[service.status])} />
           <span className="truncate font-medium">{name}</span>
         </span>
-        <span className={mine || service.status === "exited" ? "text-muted-fg max-w-full truncate ps-4 text-xs" : "sr-only"}>
+        <span className={mine || inWorktree || service.status === "exited" ? "text-muted-fg max-w-full truncate ps-4 text-xs" : "sr-only"}>
           {[t(`services.status.${service.status}`), ...(mine ? [t("chat.startedHere")] : [])].join(" · ")}
         </span>
       </button>

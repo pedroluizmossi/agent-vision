@@ -10,9 +10,11 @@
 //!   preenchido, e é o usuário que salva. Num serviço existente (mesmo nome), o que o agent não mandou fica como
 //!   está. Vale também na tarefa só leitura e na worktree: não mexe em nada.
 //! - O serviço é achado pelo nome, sem diferenciar maiúsculas. Nome que não existe responde com os que existem.
-//! - Subir, reiniciar e parar ficam de fora (com o motivo em `skipped`) na tarefa só leitura e na isolada numa
-//!   worktree: o serviço roda na pasta do projeto, não na worktree. Numa tarefa `ask`, a CLI pede a aprovação
-//!   (`adapters::claude::session::service_ask_rules`).
+//! - Subir, reiniciar e parar ficam de fora (com o motivo em `skipped`) na tarefa só leitura. Numa tarefa `ask`, a
+//!   CLI pede a aprovação (`adapters::claude::session::service_ask_rules`).
+//! - **Tarefa isolada numa worktree aberta** ([`ServicesSource::worktree`], ADR 0037): todas as ferramentas valem
+//!   para a execução da tarefa, que roda o código da worktree dela com porta e pasta de dados próprias
+//!   (`crate::service`). A execução do projeto, que o usuário usa, não é listada nem tocada por ela.
 //! - Subir um serviço que já está de pé devolve o estado, sem reiniciar.
 //! - Quem sobe ou reinicia pela ferramenta fica em `ServiceState.started_by`; o daemon para o serviço quando essa
 //!   tarefa é encerrada ou apagada ([`crate::service::Services::follow_tasks`]).
@@ -29,7 +31,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::routes::blocking;
-use crate::service::{ServiceError, ServiceState, Services};
+use crate::service::{ServiceError, ServiceState, Services, TaskPlace, run_id};
 use crate::tool_sources::{SourceCatalog, ToolSource, text_result};
 
 /// Linhas de `service_logs` sem o argumento.
@@ -47,6 +49,8 @@ pub(crate) struct ServicesSource {
     pub caller: Option<Uuid>,
     /// Por que subir, reiniciar e parar ficam de fora; `None`: valem.
     pub control_off: Option<&'static str>,
+    /// Quem chama é uma tarefa isolada com a worktree aberta: as ferramentas valem para a execução dela.
+    pub worktree: bool,
 }
 
 impl ToolSource for ServicesSource {
@@ -94,19 +98,34 @@ impl ToolSource for ServicesSource {
 }
 
 impl ServicesSource {
-    async fn configs(&self) -> Result<(Vec<ServiceConfig>, PathBuf), String> {
-        let project = self.project;
-        blocking(&self.manager, move |m| Ok((m.services(Some(project))?, m.project_path(project)?)))
-            .await
-            .map_err(|e| e.to_string())
+    /// A tarefa cuja execução as ferramentas operam; `None`: a do projeto.
+    fn task(&self) -> Option<Uuid> {
+        self.caller.filter(|_| self.worktree)
     }
 
-    async fn find(&self, arguments: &Value) -> Result<(ServiceConfig, PathBuf), String> {
+    /// A chave da execução do serviço para quem chama.
+    fn key(&self, config: &ServiceConfig) -> Uuid {
+        run_id(config.id, self.task())
+    }
+
+    /// Os serviços do projeto e a pasta onde rodam para quem chama: a do projeto, ou a dele na worktree.
+    async fn configs(&self) -> Result<(Vec<ServiceConfig>, PathBuf), String> {
+        let (project, task) = (self.project, self.task());
+        blocking(&self.manager, move |m| match task {
+            Some(task) => m.task_services(task).map(|found| (found.services, found.root)),
+            None => Ok((m.services(Some(project))?, m.project_path(project)?)),
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
+
+    async fn find(&self, arguments: &Value) -> Result<(ServiceConfig, PathBuf, Option<TaskPlace>), String> {
         let name = arguments["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("o argumento `name` é obrigatório")?;
         let (configs, dir) = self.configs().await?;
         let names: Vec<String> = configs.iter().map(|c| c.input.name.clone()).collect();
+        let place = self.task().map(|task| TaskPlace { task, siblings: configs.iter().map(|c| (c.input.name.clone(), c.id)).collect() });
         match configs.into_iter().find(|c| c.input.name.eq_ignore_ascii_case(name)) {
-            Some(config) => Ok((config, dir)),
+            Some(config) => Ok((config, dir, place)),
             None if names.is_empty() => Err(format!("o projeto não tem o serviço {name}: nenhum serviço cadastrado")),
             None => Err(format!("o projeto não tem o serviço {name}; os cadastrados são: {}", names.join(", "))),
         }
@@ -119,23 +138,24 @@ impl ServicesSource {
                        salva o rascunho na conversa."
                 .into());
         }
-        let list: Vec<Value> = configs.iter().map(|c| self.describe(c, &self.services.state(c.id))).collect();
+        let list: Vec<Value> = configs.iter().map(|c| self.describe(c, &self.services.state(self.key(c)))).collect();
         Ok(serde_json::to_string_pretty(&list).unwrap_or_default())
     }
 
     async fn logs(&self, arguments: &Value) -> Result<String, String> {
-        let (config, _) = self.find(arguments).await?;
+        let (config, ..) = self.find(arguments).await?;
         let lines = arguments["lines"].as_u64().map_or(DEFAULT_LINES, |n| (n as usize).clamp(1, MAX_LINES));
-        let Some(text) = self.services.tail(config.id, lines) else {
+        let Some(text) = self.services.tail(self.key(&config), lines) else {
             return Ok(format!("o serviço {} ainda não rodou desde que o agent-vision subiu", config.input.name));
         };
-        let state = self.services.state(config.id);
+        let state = self.services.state(self.key(&config));
         let head = format!("serviço {} ({}), últimas linhas:\n", config.input.name, status_text(&state));
         Ok(if text.is_empty() { format!("{head}(sem saída ainda)") } else { head + &av_core::journal::redact(&text) })
     }
 
     async fn control(&self, tool: &str, arguments: &Value) -> Result<String, String> {
-        let (config, dir) = self.find(arguments).await?;
+        let (config, dir, place) = self.find(arguments).await?;
+        let key = self.key(&config);
         // Numa task própria, como nas rotas (`routes::services::lifecycle`): se a CLI desiste do pedido no meio,
         // subir, reiniciar ou parar termina do mesmo jeito (senão o processo sobe sem entrar nos `runs`, ou fica em
         // `Stopping` sem o SIGKILL).
@@ -144,14 +164,22 @@ impl ServicesSource {
             let _guard = services.lifecycle().read().await;
             match tool.as_str() {
                 "service_start" => {
-                    let state = services.state(run_config.id);
+                    let state = services.state(key);
                     if state.alive() {
                         return Ok((state, true));
                     }
-                    services.start(&run_config, &dir, caller).await.map(|s| (s, false))
+                    match &place {
+                        Some(place) => services.start_for_task(&run_config, &dir, place, caller).await,
+                        None => services.start(&run_config, &dir, caller).await,
+                    }
+                    .map(|s| (s, false))
                 }
-                "service_restart" => services.restart(&run_config, &dir, caller).await.map(|s| (s, false)),
-                _ => Ok((services.stop(run_config.id).await, false)),
+                "service_restart" => match &place {
+                    Some(place) => services.restart_for_task(&run_config, &dir, place, caller).await,
+                    None => services.restart(&run_config, &dir, caller).await,
+                }
+                .map(|s| (s, false)),
+                _ => Ok((services.stop(key).await, false)),
             }
         })
         .await
@@ -212,10 +240,12 @@ impl ServicesSource {
     }
 
     fn describe(&self, config: &ServiceConfig, state: &ServiceState) -> Value {
+        // Com marcas (`av_core::service_vars`), o endereço de saúde do cadastro não é o desta execução: vale a porta.
         let url = config
             .input
             .health_url
             .clone()
+            .filter(|url| !av_core::service_vars::has_vars(url))
             .or_else(|| state.port.map(|port| format!("http://localhost:{port}")));
         let started_by = match state.started_by {
             None if state.started_at.is_some() => Some("usuário".to_owned()),
@@ -230,6 +260,7 @@ impl ServicesSource {
             "url": url,
             "exit_code": state.exit_code,
             "started_by": started_by,
+            "where": if self.worktree { "worktree desta tarefa" } else { "pasta do projeto" },
         })
     }
 }
@@ -278,7 +309,7 @@ mod tests {
     }
 
     fn source(s: &Setup, caller: Option<Uuid>, control_off: Option<&'static str>) -> ServicesSource {
-        ServicesSource { manager: s.manager.clone(), services: s.services.clone(), project: s.project, caller, control_off }
+        ServicesSource { manager: s.manager.clone(), services: s.services.clone(), project: s.project, caller, control_off, worktree: false }
     }
 
     async fn call(source: &ServicesSource, tool: &str, args: Value) -> (String, bool) {

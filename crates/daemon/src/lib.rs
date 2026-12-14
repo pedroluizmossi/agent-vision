@@ -31,6 +31,7 @@ mod service_assist;
 mod service_tools;
 mod stdio_mcp;
 mod terminal;
+mod task_pulls;
 pub mod token;
 mod tool_sources;
 mod usage;
@@ -82,6 +83,8 @@ pub struct Config {
     /// Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`,
     /// padrão 5; mínimo 1).
     pub service_health_secs: u64,
+    /// Teto de serviços de tarefas (os da worktree delas) de pé ao mesmo tempo (`AV_TASK_SERVICES_MAX`, padrão 8).
+    pub task_services_max: usize,
     pub limits: av_core::Limits,
     /// Token mestre da API (ver [`token`]). Vazio: o `serve` lê ou cria o arquivo `token` ao lado do
     /// banco. Nunca aparece em `GET /api/system`.
@@ -99,6 +102,8 @@ pub struct Config {
     pub work_watch_secs: u64,
     /// Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
     pub docbot_watch_secs: u64,
+    /// Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`, padrão 120; 0 desliga).
+    pub task_pr_watch_secs: u64,
     /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
     pub schedules: bool,
     /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
@@ -156,6 +161,11 @@ impl Config {
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|secs| *secs > 0)
                 .unwrap_or(service::DEFAULT_HEALTH_SECS),
+            task_services_max: std::env::var("AV_TASK_SERVICES_MAX")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|max| *max > 0)
+                .unwrap_or(service::DEFAULT_TASK_MAX),
             limits: av_core::Limits::from_env(),
             token: String::new(),
             api_shutdown: true,
@@ -170,6 +180,7 @@ impl Config {
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
             work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
             docbot_watch_secs: docbot::watch_interval_from(std::env::var("AV_DOCBOT_WATCH_SECS").ok().as_deref()),
+            task_pr_watch_secs: task_pulls::watch_interval_from(std::env::var("AV_TASK_PR_WATCH_SECS").ok().as_deref()),
             schedules: scheduler::enabled_from(std::env::var("AV_SCHEDULES").ok().as_deref()),
             journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
                 .ok()
@@ -195,6 +206,7 @@ impl Config {
             session_watch_secs: 0,
             service_stop_secs: service::DEFAULT_STOP_SECS,
             service_health_secs: service::DEFAULT_HEALTH_SECS,
+            task_services_max: service::DEFAULT_TASK_MAX,
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
             api_shutdown: true,
@@ -202,6 +214,7 @@ impl Config {
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
             docbot_watch_secs: 0,
+            task_pr_watch_secs: 0,
             schedules: false,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
@@ -282,11 +295,14 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
     let follow_tasks = services.follow_tasks();
+    // Pastas de dados de serviços de tarefas que acabaram com o daemon parado.
+    services.sweep_task_data();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
     plugin_hosts.sync().await;
     let work_watch = work_watch::spawn(state.clone());
     let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
+    let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
@@ -308,7 +324,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, scheduler, Some(task_failures)].into_iter().flatten() {
+        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }
@@ -449,9 +465,11 @@ struct SystemStatic {
     session_watch_secs: u64,
     service_stop_secs: u64,
     service_health_secs: u64,
+    task_services_max: usize,
     credential_ttl_secs: u64,
     stdio_idle_secs: u64,
     docbot_watch_secs: u64,
+    task_pr_watch_secs: u64,
     schedules: bool,
     addr: SocketAddr,
     db_path: PathBuf,
@@ -468,6 +486,11 @@ fn services_for(manager: &Manager, config: &Config) -> Services {
         manager.clone(),
         std::time::Duration::from_secs(config.service_stop_secs),
         std::time::Duration::from_secs(config.service_health_secs.max(1)),
+    )
+    // As pastas de `{data}` ficam ao lado do banco; sem banco em arquivo (testes), na pasta temporária.
+    .with_task_runs(
+        config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|dir| dir.join("service-data")),
+        config.task_services_max,
     )
 }
 
@@ -530,9 +553,11 @@ pub(crate) fn router_parts(
             session_watch_secs: config.session_watch_secs,
             service_stop_secs: config.service_stop_secs,
             service_health_secs: config.service_health_secs,
+            task_services_max: config.task_services_max,
             credential_ttl_secs: config.credential_ttl_secs,
             stdio_idle_secs: config.stdio_idle_secs,
             docbot_watch_secs: config.docbot_watch_secs,
+            task_pr_watch_secs: config.task_pr_watch_secs,
             schedules: config.schedules,
             addr: config.addr,
             db_path: config.db_path.clone(),

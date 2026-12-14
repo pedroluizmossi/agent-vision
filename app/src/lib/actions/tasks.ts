@@ -7,6 +7,10 @@ import {
   ForwardIcon,
   GitBranchIcon,
   GitMergeIcon,
+  GitPullRequestArrowIcon,
+  GitPullRequestIcon,
+  RefreshCwIcon,
+  WrenchIcon,
   LinkIcon,
   MessageSquareReplyIcon,
   MessageSquareTextIcon,
@@ -55,6 +59,10 @@ export const taskOf = ({ payload }: Pick<ActionContext, "payload">): TaskData | 
 
 export const fullTaskOf = ({ payload }: Pick<ActionContext, "payload">): Task | undefined =>
   isTaskTarget(payload) && !payload.summary ? payload.task : undefined;
+
+/** A tarefa parada, com a worktree de pé e sem PR já encerrado: dá para abrir ou atualizar o pull request. */
+export const canPublish = (task: Task) =>
+  isSettled(task.status) && task.worktree?.state === "active" && (!task.pull || task.pull.state === "open");
 
 /** O nome de encerrar/reabrir no estado da tarefa. */
 export function closeTitle(task: TaskData) {
@@ -121,6 +129,24 @@ export const TASK_ACTIONS: ActionDef[] = [
   task({
     id: "task.merge", title: "review.merge", icon: GitMergeIcon, menu: [2, 2], confirm: () => "review.mergeTitle",
     visible: (task) => bulkApplies("merge", task) && !!task.worktree,
+  }),
+  // O pull request da tarefa isolada (ADR 0038): publicar é sempre pedido do usuário, com confirmação.
+  task({
+    id: "task.pull.publish", full: true, title: "pull.open", icon: GitPullRequestArrowIcon, menu: [2, 5], confirm: () => "pull.openConfirm",
+    titleFor: (ctx) => (taskOf(ctx)?.pull ? "pull.update" : "pull.open"),
+    visible: (task) => canPublish(task),
+  }),
+  task({
+    id: "task.pull.fix", full: true, title: "pull.fix", icon: WrenchIcon, menu: [2, 6],
+    visible: (task) => task.pull?.state === "open" && (task.pull.checks?.failed ?? 0) > 0 && canMessage(task),
+  }),
+  task({
+    id: "task.pull.refresh", full: true, title: "pull.refresh", icon: RefreshCwIcon,
+    visible: (task) => task.pull?.state === "open",
+  }),
+  task({
+    id: "task.pull.view", full: true, title: "pull.view", icon: GitPullRequestIcon, menu: [1, 8],
+    visible: (task) => !!task.pull,
   }),
   task({
     // Só a fila pode ser furada; o segundo plano é trabalho da CLI.

@@ -1045,6 +1045,7 @@ mod tests {
             retry_of: None,
             turns: 1,
             worktree: None,
+            pull: None,
             parent_id: parent.map(Uuid::from_u128),
             root_id: parent.map(|_| Uuid::from_u128(1)),
             tokens: None,

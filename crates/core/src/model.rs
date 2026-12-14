@@ -706,6 +706,50 @@ pub struct TaskWorktree {
     pub state: WorktreeState,
 }
 
+/// O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskPull {
+    pub url: String,
+    pub number: u32,
+    pub owner: String,
+    pub repo: String,
+    pub branch: String,
+    /// O último commit que o daemon pôs no branch. Atualizar o PR só move o branch se ele ainda estiver aqui.
+    pub commit: String,
+    #[serde(default)]
+    pub state: crate::docbot::PublishedState,
+    /// Os checks do último commit, na última consulta; `None` antes da primeira.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub checks: Option<PullChecks>,
+    pub published_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub checked_at: Option<DateTime<Utc>>,
+}
+
+/// Os checks de um PR, contados, e os que falharam.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullChecks {
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+    /// Os que falharam, até [`crate::task_pull::MAX_FAILING`].
+    #[serde(default)]
+    pub failing: Vec<PullCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullCheck {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+}
+
 /// Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -855,6 +899,11 @@ pub struct Task {
     pub turns: u32,
     #[serde(default)]
     pub worktree: Option<TaskWorktree>,
+    /// O pull request aberto com o trabalho da worktree (ADR 0038). Gravado pela publicação, com o resto do
+    /// andamento.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pull: Option<TaskPull>,
     /// Tarefa que delegou esta pelas ferramentas de orquestração. `None` nas do usuário.
     #[serde(default)]
     pub parent_id: Option<Uuid>,

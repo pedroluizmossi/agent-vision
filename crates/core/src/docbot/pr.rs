@@ -140,7 +140,7 @@ fn valid_repo(repo: &str) -> bool {
         && repo.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-pub(super) fn check_repo(owner: &str, repo: &str) -> anyhow::Result<()> {
+pub(crate) fn check_repo(owner: &str, repo: &str) -> anyhow::Result<()> {
     if valid_owner(owner) && valid_repo(repo) {
         Ok(())
     } else {
@@ -149,12 +149,12 @@ pub(super) fn check_repo(owner: &str, repo: &str) -> anyhow::Result<()> {
 }
 
 /// SHA de commit em hexadecimal (abreviado ou inteiro), em minúsculas.
-pub(super) fn valid_sha(sha: &str, min: usize) -> bool {
+pub(crate) fn valid_sha(sha: &str, min: usize) -> bool {
     (min..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Nome de branch ou tag que pode ir num caminho da API: sem espaço, `..`, `-` no começo nem caracteres de URL.
-pub(super) fn valid_ref_name(name: &str) -> bool {
+pub(crate) fn valid_ref_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_REF_CHARS
         && !name.starts_with(['-', '/'])
@@ -315,7 +315,7 @@ pub(super) async fn run_gh(gh: &Path, args: &[&str], cap: usize) -> anyhow::Resu
 }
 
 /// Como [`run_gh`], com `input` no stdin (o JSON de `gh api --input -` e o corpo de `--body-file -`).
-pub(super) async fn run_gh_input(gh: &Path, args: &[&str], input: Option<Vec<u8>>, cap: usize) -> anyhow::Result<(Vec<u8>, bool)> {
+pub(crate) async fn run_gh_input(gh: &Path, args: &[&str], input: Option<Vec<u8>>, cap: usize) -> anyhow::Result<(Vec<u8>, bool)> {
     let mut command = Command::new(gh);
     command
         .args(args)
@@ -393,7 +393,7 @@ async fn read_capped<R: AsyncRead + Unpin>(reader: Option<R>, cap: usize, drain:
     Ok((buf, over))
 }
 
-pub(super) fn clip_chars(text: &str, max: usize) -> &str {
+pub(crate) fn clip_chars(text: &str, max: usize) -> &str {
     match text.char_indices().nth(max) {
         Some((end, _)) => &text[..end],
         None => text,

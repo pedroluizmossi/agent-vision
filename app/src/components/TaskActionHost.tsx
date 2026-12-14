@@ -11,8 +11,9 @@ import { fullTaskOf, taskOf, type TaskData } from "@/lib/actions/tasks";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import {
   useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
-  useDeleteTask, useTaskTree, useTasks,
+  useDeleteTask, useTaskPull, useTaskTree, useTasks,
 } from "@/lib/daemon";
+import { openExternal } from "@/lib/links";
 import { followUpPrompt } from "@/lib/follow-up";
 import { useUserSettings } from "@/lib/settings-context";
 import { descendants } from "@/lib/task-tree";
@@ -40,6 +41,7 @@ export function TaskActionHost() {
   const retry = useRetryTask();
   const cancel = useCancelTask();
   const merge = useMergeWorktree();
+  const pull = useTaskPull();
   const annotate = useAnnotateTask();
   const close = useCloseTask();
   const promote = usePromoteChat();
@@ -98,6 +100,12 @@ export function TaskActionHost() {
   }, error("task.retryError")), "retry");
   handleData("task.merge", (task) => track(`merge:${task.id}`, () => merge.mutateAsync(task.id))
     .then(() => void toast.success(t("board.merged", { title: taskTitle(task) })), error("review.mergeError")), "merge");
+  handle("task.pull.publish", (task) => track(`pull:${task.id}`, () => pull.publish(task.id))
+    .then((saved) => void toast.success(t(task.pull ? "pull.updated" : "pull.opened", { number: saved.pull?.number })), error("pull.publishError")), "pull");
+  handle("task.pull.fix", (task) => track(`pull:${task.id}`, () => pull.fix(task.id))
+    .then(() => void toast.success(t("pull.fixSent")), error("pull.fixError")), "pull");
+  handle("task.pull.refresh", (task) => track(`pull:${task.id}`, () => pull.refresh(task.id)).catch(error("pull.refreshError")), "pull");
+  handle("task.pull.view", (task) => { if (task.pull) void openExternal(task.pull.url); });
   const pin = (task: Task) => track(`pin:${task.id}`, () => annotate.mutateAsync({ id: task.id, pinned: !task.pinned }))
     .catch(error("task.annotateError"));
   handle("task.pin", pin, "pin");

@@ -221,6 +221,17 @@ export function useMergeWorktree() {
   });
 }
 
+/** Abrir ou atualizar o pull request da tarefa, consultar o CI e mandar as falhas ao agent (ADR 0038). */
+export function useTaskPull() {
+  const qc = useQueryClient();
+  const run = (fn: (id: string) => Promise<Task>) => (id: string) => fn(id).then((task) => { upsertTask(qc, task); return task; });
+  return {
+    publish: run(api.publishTaskPull),
+    refresh: run(api.refreshTaskPull),
+    fix: run(api.fixTaskPull),
+  };
+}
+
 export function useDiscardWorktree() {
   const qc = useQueryClient();
   return useMutation({

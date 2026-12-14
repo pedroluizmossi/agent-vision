@@ -115,6 +115,7 @@ export {
   useProjectChanges,
   useWorktreeChecks,
   useMergeWorktree,
+  useTaskPull,
   useDiscardWorktree,
   useDeleteTask,
 } from "./daemon/mutations";
