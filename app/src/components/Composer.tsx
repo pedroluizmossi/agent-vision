@@ -1,5 +1,5 @@
 import { AssistantActions } from "./AssistantActions";
-import { isAssistantConversation } from "@/lib/assistant";
+import { assistantMention, isAssistantConversation, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
@@ -139,6 +139,8 @@ export function Composer({
     });
   }, [continuation?.id, continuation?.task, task.id]);
   const continues = continuing != null && mentioned?.bot.id === continuing.botId;
+  // `@assistente` chama o assistente de dentro desta conversa; na dele próprio, é só texto.
+  const toAssistant = isAssistantConversation(task) ? null : assistantMention(text);
   const context = useContextDraft(project?.id, task.id);
   const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context);
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +174,23 @@ export function Composer({
       restore();
       setError((e as Error).message);
       return false;
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /** O pedido ao assistente (`@assistente`): ele abre a conversa dele como subtarefa desta, e a resposta volta por entrega. */
+  const askAssistant = async (prompt: string, value: string) => {
+    setSending(true);
+    setError(null);
+    setText("");
+    keys.reset();
+    try {
+      await api.askAssistant(task.id, prompt);
+      toast.success(t("assistant.mention.sent"));
+    } catch (e) {
+      setText(value);
+      setError((e as Error).message);
     } finally {
       setSending(false);
     }
@@ -212,6 +231,13 @@ export function Composer({
         return;
       }
       void askBot(asked.bot.id, asked.prompt, value);
+      return;
+    }
+    // Um bot com esse nome vem antes: foi o usuário que o chamou assim.
+    if (toAssistant != null) {
+      if (!toAssistant) return setError(t("assistant.mention.empty"));
+      if (context.hasItems || draft.ready.length > 0) return setError(t("assistant.mention.textOnly"));
+      void askAssistant(toAssistant, value);
       return;
     }
     const ready = draft.ready;
@@ -256,8 +282,11 @@ export function Composer({
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
-        {isAssistantConversation(task) && <AssistantActions task={task} />}
+        {showsAssistantActions(task) && <AssistantActions task={task} />}
         <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
+        {toAssistant != null && !mentioned && !blocked && (
+          <p className="text-muted-fg text-xs">{t("assistant.mention.asks")}</p>
+        )}
         {mentioned && !blocked && (
           <div className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span>{t(continues ? "bots.mention.continues" : "bots.mention.asks", { bot: mentioned.bot.name })}</span>

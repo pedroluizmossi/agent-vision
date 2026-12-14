@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, ChevronRightIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { AssistantAction, AssistantLevel, Task } from "@/api";
-import { conversationLevel, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
+import { conversationLevel, isAssistantConversation, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 
@@ -27,15 +27,16 @@ export function AssistantActions({ task }: { task: Task }) {
   const decide = useDecideAssistantAction(task.id);
   const pending = actions.filter((action) => action.state === "pending");
   const settled = actions.filter((action) => action.state !== "pending").reverse();
-  const answer = (id: string, approve: boolean) =>
-    decide.mutate({ id, approve }, { onError: (e) => void toast.error(t("assistant.decideError"), { description: e.message }) });
+  const answer = (action: AssistantAction, approve: boolean) =>
+    decide.mutate({ action, approve }, { onError: (e) => void toast.error(t("assistant.decideError"), { description: e.message }) });
   return (
     <section aria-label={t("assistant.actions.title")} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-muted-fg text-xs font-medium">
           {pending.length > 0 ? t("assistant.actions.pending", { count: pending.length, formatted: count(pending.length) }) : t("assistant.actions.title")}
         </h3>
-        <ConversationLevel task={task} />
+        {/* O nível é da conversa do assistente; na que só o chamou, ele se muda lá. */}
+        {isAssistantConversation(task) && <ConversationLevel task={task} />}
       </div>
       {pending.length > 0 && (
         <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-1.5">
@@ -51,12 +52,12 @@ export function AssistantActions({ task }: { task: Task }) {
               {action.guarded && <p className="text-failed ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
               {action.reason && <p className="text-muted-fg ps-6 text-xs">{t("assistant.actions.reason", { reason: action.reason })}</p>}
               <div className="flex gap-1.5 ps-6">
-                <Button disabled={decide.isPending} onClick={() => answer(action.id, true)}
+                <Button disabled={decide.isPending} onClick={() => answer(action, true)}
                   className={cx("h-7 gap-1 px-2 text-xs", action.guarded && "text-failed")}
                   aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
                   <CheckIcon aria-hidden className="size-3.5" />{t("assistant.actions.approve")}
                 </Button>
-                <Button disabled={decide.isPending} onClick={() => answer(action.id, false)}
+                <Button disabled={decide.isPending} onClick={() => answer(action, false)}
                   className="text-muted-fg h-7 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none"
                   aria-label={t("assistant.actions.denyNamed", { summary: action.summary })}>
                   <XIcon aria-hidden className="size-3.5" />{t("assistant.actions.deny")}

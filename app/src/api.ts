@@ -2019,6 +2019,9 @@ export const api = {
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
   decideAssistantAction: (taskId: string, actionId: string, approve: boolean) =>
     request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve }) }),
+  /** Chama o assistente de dentro da conversa (`@assistente`): ele nasce como subtarefa dela e age só no projeto dela. */
+  askAssistant: (taskId: string, prompt: string) =>
+    request<Task>(`/tasks/${taskId}/assistant/ask`, { method: "POST", body: JSON.stringify({ prompt }) }),
   /** O nível só desta conversa; `null` devolve ao padrão. */
   setAssistantConversationLevel: (taskId: string, level: AssistantLevel | null) =>
     request<Task>(`/tasks/${taskId}/assistant/level`, { method: "PUT", body: JSON.stringify({ level }) }),

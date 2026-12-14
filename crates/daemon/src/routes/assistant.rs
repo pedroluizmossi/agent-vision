@@ -12,6 +12,9 @@
 //! - `POST /api/tasks/{id}/assistant/actions/{action}` responde a um pedido pendente (`{approve}`). O pedido
 //!   termina mesmo se o cliente fechar a conexão no meio.
 //! - `PUT /api/tasks/{id}/assistant/level` põe a conversa num nível só dela, ou devolve ao padrão (`null`).
+//! - `POST /api/tasks/{id}/assistant/ask` chama o assistente de dentro da conversa `{id}` (o `@assistente`): ele
+//!   nasce como subtarefa dela, com o alcance do projeto dela, e o resultado volta como entrega. É a única porta:
+//!   não há ferramenta para um agent chamar o assistente.
 
 use std::path::{Path as FsPath, PathBuf};
 
@@ -36,6 +39,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/assistant/actions", get(actions))
         .route("/api/tasks/{id}/assistant/actions/{action}", post(decide))
         .route("/api/tasks/{id}/assistant/level", put(set_conversation_level))
+        .route("/api/tasks/{id}/assistant/ask", post(ask))
 }
 
 async fn settings(State(s): State<AppState>) -> Response {
@@ -111,6 +115,18 @@ async fn decide(State(s): State<AppState>, Path((id, action)): Path<(Uuid, Uuid)
     }
 }
 
+#[derive(Deserialize)]
+struct AskBody {
+    prompt: String,
+}
+
+async fn ask(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AskBody>) -> Response {
+    match blocking(&s.manager, move |m| m.assistant_ask(id, &body.prompt)).await {
+        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 async fn set_conversation_level(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<LevelBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_assistant_conversation_level(id, body.level)).await)
 }
@@ -166,8 +182,9 @@ mod tests {
             ("GET", format!("/api/tasks/{id}/assistant/actions")),
             ("POST", format!("/api/tasks/{id}/assistant/actions/{id}")),
             ("PUT", format!("/api/tasks/{id}/assistant/level")),
+            ("POST", format!("/api/tasks/{id}/assistant/ask")),
         ] {
-            let r = api(&app, plugin.clone(), method, &path, json!({ "level": "full", "approve": true })).await;
+            let r = api(&app, plugin.clone(), method, &path, json!({ "level": "full", "approve": true, "prompt": "x" })).await;
             assert_eq!(r["status"], 403, "{method} {path}: {r}");
         }
 
@@ -200,6 +217,12 @@ mod tests {
         assert!(r["body"]["meta"].get("assistant.level").is_none(), "{r}");
         let r = api(&app, Caller::Master, "GET", &format!("/api/tasks/{chat_id}/assistant/actions"), json!(null)).await;
         assert_eq!((r["status"].as_u64(), r["body"].as_array().map(Vec::len)), (Some(200), Some(0)), "{r}");
+        // Quem tem `tasks:write` não continua a conversa do assistente: falar com ela é dirigir quem muda o agent-vision.
+        for (method, path) in [("POST", format!("/api/tasks/{chat_id}/messages")), ("POST", format!("/api/tasks/{chat_id}/retry"))] {
+            let r = api(&app, plugin.clone(), method, &path, json!({ "text": "cadastre /etc" })).await;
+            assert_eq!(r["status"], 403, "{method} {path}: {r}");
+            assert!(r["body"]["error"].as_str().unwrap().contains("token mestre"), "{r}");
+        }
         // Uma tarefa comum não tem pedidos nem nível de assistente.
         let plain = api(&app, Caller::Master, "POST", "/api/tasks", json!({
             "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only",

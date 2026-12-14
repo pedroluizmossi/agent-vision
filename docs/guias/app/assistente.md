@@ -12,7 +12,27 @@ cadastrado, o chat já abre com ele. **Quem responde** continua sendo a CLI que 
 
 A conversa é um chat comum (custo, sessão viva, fila e continuação como os outros), numa pasta vazia do daemon
 (`assistant`, ao lado do banco). O que a torna a conversa do assistente é uma marca que só o app grava: copiar o
-preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá as ferramentas dele.
+preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá as ferramentas dele. Só o app
+(o token mestre) fala com ela: um token com escopo ou um plugin não manda mensagem nem a reenvia.
+
+## De dentro de outra conversa
+
+Em qualquer conversa ou tarefa de um projeto cadastrado, comece a mensagem com `@assistente` (ou `@assistant`):
+
+```
+@assistente delegue a correção do login ao Implementador e me avise quando terminar
+```
+
+O assistente abre a conversa dele como subtarefa daquela, e a resposta volta para ela como entrega, como no
+[`@bot`](bots.md). O agent da conversa recebe o resultado como texto; ele não ganha as ferramentas do assistente
+e não tem como chamá-lo: só a sua mensagem chama.
+
+Chamado assim, **ele só muda o projeto daquela conversa** sem perguntar: delega ali e fala com as tarefas dali.
+Ler continua livre. O que sai desse alcance pede o seu clique em qualquer nível: delegar ou mandar mensagem em
+outro projeto, cadastrar um projeto, criar um espaço de trabalho ou um agent (que valem para todos). Esses
+pedidos aparecem em **Mudanças do assistente** na própria conversa de onde você chamou.
+
+Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 
 ## O que ele faz
 
@@ -74,5 +94,4 @@ ponteiro numa linha para ver o que a execução devolveu.
 ## O que ainda não faz
 
 Criar bots e agendamentos, editar o que já existe (projeto, preset, serviço, espaço de trabalho) e subir ou parar
-serviços ainda se fazem pelo app. Chamar o assistente com `@assistente` de dentro de outra conversa também fica
-para depois.
+serviços ainda se fazem pelo app.

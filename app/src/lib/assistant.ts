@@ -14,9 +14,26 @@ export const ASSISTANT_FOLDER = "@assistant";
 export const ASSISTANT_KEY = ["assistant"] as const;
 export const assistantActionsKey = (taskId: string) => ["assistant-actions", taskId] as const;
 
-/** A tarefa é a conversa do assistente (a marca do daemon, e não ser subtarefa). */
-export const isAssistantConversation = (task: Pick<Task, "meta" | "parent_id">) =>
-  !task.parent_id && task.meta?.[ASSISTANT_ROLE] === ASSISTANT_CONVERSATION;
+/** Na conversa aberta por `@assistente`: subtarefa de quem chamou, com o alcance de um projeto. */
+export const ASSISTANT_SCOPED = "scoped";
+/** Na conversa que chamou o assistente: há pedidos dele para mostrar ali. */
+export const ASSISTANT_ASKED = "assistant.asked";
+
+/** A tarefa é uma conversa do assistente: a aberta pelo chat (sem mãe) ou a chamada de outra conversa. */
+export const isAssistantConversation = (task: Pick<Task, "meta" | "parent_id">) => {
+  const role = task.meta?.[ASSISTANT_ROLE];
+  return task.parent_id ? role === ASSISTANT_SCOPED : role === ASSISTANT_CONVERSATION;
+};
+
+/** A conversa mostra pedidos do assistente: os dela, ou os das conversas dele que ela abriu. */
+export const showsAssistantActions = (task: Pick<Task, "meta" | "parent_id">) =>
+  isAssistantConversation(task) || task.meta?.[ASSISTANT_ASKED] != null;
+
+/** O pedido de uma mensagem que começa com `@assistente` (ou `@assistant`); `null` se ela não chama o assistente. */
+export function assistantMention(text: string): string | null {
+  const found = /^@(assistente|assistant)(?=\s|$)/i.exec(text.trimStart());
+  return found ? text.trimStart().slice(found[0].length).trim() : null;
+}
 
 /** O nível próprio da conversa, se o usuário escolheu um. */
 export function conversationLevel(task: Pick<Task, "meta">): AssistantLevel | null {
@@ -44,12 +61,16 @@ export function useAssistantActions(taskId: string, enabled: boolean) {
 export const invalidateAssistantActions = (qc: QueryClient, taskId: string) =>
   qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) });
 
-/** A resposta do usuário a um pedido pendente. */
+/**
+ * A resposta do usuário a um pedido pendente. `taskId` é a conversa cuja lista está na tela; o pedido pode ser de
+ * uma conversa do assistente que ela abriu, então a resposta vai para a conversa do próprio pedido.
+ */
 export function useDecideAssistantAction(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: ["assistant-decide", taskId],
-    mutationFn: ({ id, approve }: { id: string; approve: boolean }) => api.decideAssistantAction(taskId, id, approve),
+    mutationFn: ({ action, approve }: { action: AssistantAction; approve: boolean }) =>
+      api.decideAssistantAction(action.task_id, action.id, approve),
     onSuccess: (action: AssistantAction) =>
       qc.setQueryData<AssistantAction[]>(assistantActionsKey(taskId), (list) => list?.map((a) => (a.id === action.id ? action : a))),
     // Pedido já respondido em outra janela, ou vencido: a lista diz como ficou.

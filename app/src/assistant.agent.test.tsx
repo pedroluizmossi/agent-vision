@@ -122,3 +122,37 @@ test("o que não tem volta aparece marcado como pedido que sempre precisa do cli
   fireEvent.click(pending.getByRole("button", { name: "Recusar: Remover do cadastro o projeto Loja (/home/dev/loja)" }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, remove.id, false));
 });
+
+test("@assistente numa conversa comum chama o assistente, e os pedidos dele aparecem ali", async () => {
+  const plain: Task = { ...chat, meta: {}, cwd: "/home/dev/loja" };
+  vi.spyOn(api, "task").mockResolvedValue(plain);
+  vi.spyOn(api, "tasks").mockResolvedValue([plain]);
+  const helper: Task = { ...chat, id: "99999999-2222-3333-4444-555555555555", parent_id: plain.id, meta: { "assistant.role": "scoped" } };
+  const ask = vi.spyOn(api, "askAssistant").mockResolvedValue(helper);
+  const send = vi.spyOn(api, "sendMessage");
+  renderApp(`/chat/${plain.id}`);
+  const field = await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  fireEvent.input(field, { target: { value: "@assistente delegue a correção do login" } });
+  expect(await screen.findByText(/age só no projeto desta conversa/)).toBeTruthy();
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(ask).toHaveBeenCalledWith(plain.id, "delegue a correção do login"));
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("a conversa que chamou o assistente mostra os pedidos dele e responde na conversa do pedido", async () => {
+  const asked: Task = { ...chat, meta: { "assistant.asked": "1" }, cwd: "/home/dev/loja" };
+  vi.spyOn(api, "task").mockResolvedValue(asked);
+  vi.spyOn(api, "tasks").mockResolvedValue([asked]);
+  const helperId = "99999999-2222-3333-4444-555555555555";
+  const outside: AssistantAction = { ...action, task_id: helperId, tool: "task_delegate",
+    summary: "Delegar em Site (Codex, edit): Mude o site", reason: "fica fora do projeto da conversa que chamou o assistente" };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([outside]);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...outside, state: "done", decided_by: "user" });
+  renderApp(`/chat/${asked.id}`);
+  const requests = within(await screen.findByRole("region", { name: "Mudanças do assistente" }));
+  expect(await requests.findByText("Por que pergunta: fica fora do projeto da conversa que chamou o assistente")).toBeTruthy();
+  // O nível é da conversa do assistente: aqui não há o seletor.
+  expect(requests.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
+  fireEvent.click(requests.getByRole("button", { name: "Aprovar: Delegar em Site (Codex, edit): Mude o site" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(helperId, outside.id, true));
+});

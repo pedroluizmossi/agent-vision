@@ -19,6 +19,11 @@
 //! - **Todo pedido tem um fim só** ([`Manager::assistant_decide`]): aprovado, recusado ou vencido. Quem tira o
 //!   pedido de `pending` é uma gravação condicional do banco, então dois cliques não executam duas vezes. O
 //!   resultado volta ao assistente como uma mensagem na conversa (`assistant::outcome_message`).
+//! - **Chamado de dentro de outra conversa** ([`Manager::assistant_ask`], o `@assistente`): a conversa do
+//!   assistente nasce como subtarefa de quem chamou, com o resultado entregue a ela (ADR 0022), e alcança só o
+//!   projeto daquela conversa (`assistant::Reach::Project`). O que sai desse alcance (outro projeto, um projeto
+//!   novo, um espaço de trabalho, um agent, que valem para todos) pede o clique em qualquer nível. Só uma rota do
+//!   token mestre chama: não há ferramenta para um agent chamar o assistente.
 //! - **Teto por hora** (`Limits::assistant_actions_per_hour`): conta as mudanças que a conversa executou sem o
 //!   clique. Acima dele a ferramenta recusa com o motivo; o que o usuário aprova não conta.
 //! - **O que ele delega é tarefa de topo do usuário**, com a meta `assistant.from`: a fila, a pausa e os tetos do
@@ -35,7 +40,7 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy};
+use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
 use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
 
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
@@ -181,6 +186,62 @@ impl Manager {
         self.set_meta(task, change, None)
     }
 
+    /// Chama o assistente de dentro da conversa `parent` (o `@assistente`): abre a conversa dele como subtarefa
+    /// dela, com o alcance do projeto de `parent`, e o resultado volta para ela como entrega. Só por rota do token
+    /// mestre.
+    pub fn assistant_ask(&self, parent: Uuid, prompt: &str) -> Result<Task> {
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return Err(invalid("diga ao assistente o que fazer"));
+        }
+        if prompt.chars().count() > MAX_PROMPT_CHARS {
+            return Err(invalid(format!("o pedido passa de {MAX_PROMPT_CHARS} caracteres")));
+        }
+        let parent = self.get_task(parent)?;
+        if assistant::is_conversation(&parent) {
+            return Err(invalid("esta já é uma conversa do assistente: escreva o pedido direto"));
+        }
+        let project = self
+            .project_for_dir(&parent.spec.cwd)?
+            .ok_or_else(|| invalid("esta conversa não é de um projeto cadastrado: fale com o assistente pelo chat sem projeto"))?;
+        let preset = self.ensure_assistant_preset(Some(parent.spec.agent), None)?;
+        let mut spec: TaskSpec = serde_json::from_value(json!({
+            "agent": parent.spec.agent.as_str(),
+            "prompt": prompt,
+            "cwd": project.path,
+            "autonomy": Autonomy::ReadOnly,
+            "isolated": false,
+            "preset_id": preset.id,
+        }))
+        .map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
+        // Subtarefa de um chat fica fora do quadro como ele.
+        spec.chat = parent.spec.chat;
+        spec.chat_kind = parent.spec.chat_kind;
+        let meta = BTreeMap::from([
+            (assistant::META_ROLE.to_owned(), assistant::ROLE_SCOPED.to_owned()),
+            (assistant::META_SCOPE.to_owned(), project.id.to_string()),
+        ]);
+        let (task, _) = self.submit_bot_child(&parent, spec, SubmitOptions { meta, ..SubmitOptions::default() }, false)?;
+        // A mãe parada (a conversa entre os turnos) passa a esperar a entrega; rodando, o fim do turno dela a conta.
+        self.deliver(parent.id);
+        // É por esta marca que o app mostra, na conversa que chamou, os pedidos que o assistente fizer.
+        let asked = BTreeMap::from([(assistant::META_ASKED.to_owned(), Some("1".to_owned()))]);
+        if let Err(e) = self.set_meta(parent.id, asked, None) {
+            tracing::debug!(task = %parent.id, "marca do pedido ao assistente fora da conversa: {e}");
+        }
+        let first = prompt.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+        let title: String = format!("Assistente: {first}").chars().take(super::chat::MAX_TITLE_CHARS).collect();
+        Ok(self.rename_task(task.id, Some(title)).unwrap_or(task))
+    }
+
+    /// Avisa quem acompanha a conversa do assistente, e a conversa que a chamou, de que os pedidos mudaram.
+    fn assistant_notify(&self, task: Uuid) {
+        self.publish(BusMessage::AssistantActions { task_id: task });
+        if let Some(parent) = self.get_task(task).ok().and_then(|t| t.parent_id) {
+            self.publish(BusMessage::AssistantActions { task_id: parent });
+        }
+    }
+
     /// A conversa do assistente `id`, ou a recusa.
     fn assistant_conversation(&self, id: Uuid) -> Result<Task> {
         let task = self.get_task(id)?;
@@ -193,9 +254,21 @@ impl Manager {
     /// As mudanças que a conversa pediu, da mais antiga para a mais nova. Os pedidos que passaram do prazo saem
     /// daqui já vencidos.
     pub fn assistant_actions(&self, task: Uuid) -> Result<Vec<AssistantAction>> {
-        self.assistant_conversation(task)?;
+        let asked = self.get_task(task)?;
+        // A conversa que chamou o assistente (`@assistente`) mostra os pedidos das conversas que ela abriu.
+        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) {
+            vec![task]
+        } else if asked.meta.contains_key(assistant::META_ASKED) {
+            self.descendants(&asked)?.into_iter().filter(|t| t.parent_id == Some(task) && assistant::is_conversation(t)).map(|t| t.id).collect()
+        } else {
+            return Err(invalid("esta tarefa não é uma conversa do assistente"));
+        };
         let now = Utc::now();
-        let mut actions = self.inner.store.assistant_actions(task)?;
+        let mut actions = Vec::new();
+        for conversation in conversations {
+            actions.extend(self.inner.store.assistant_actions(conversation)?);
+        }
+        actions.sort_by_key(|action| action.created_at);
         let mut expired = Vec::new();
         for action in actions.iter_mut().filter(|action| action.overdue(now)) {
             if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, None, now)? {
@@ -385,7 +458,7 @@ impl Manager {
                 )));
             }
             self.inner.store.add_assistant_action(&action)?;
-            self.publish(BusMessage::AssistantActions { task_id: task });
+            self.assistant_notify(task);
             return Ok(Opened::Pending(format!(
                 "pendente: \"{}\" espera o usuário aprovar na conversa ({}). O resultado chega numa mensagem; não repita a chamada.",
                 action.summary,
@@ -419,7 +492,7 @@ impl Manager {
         let mgr = self.clone();
         super::blocking_op(move || {
             mgr.inner.store.finish_assistant_action(action, state, &result)?;
-            mgr.publish(BusMessage::AssistantActions { task_id: task });
+            mgr.assistant_notify(task);
             Ok(())
         })
         .await
@@ -430,6 +503,37 @@ impl Manager {
     fn assistant_prepare(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<(Value, Option<String>)> {
         let own = |target: &Task| target.meta.get(assistant::META_FROM) == Some(&conversation.id.to_string());
         let foreign = || Some("a tarefa não foi delegada por esta conversa".to_owned());
+        // Chamada de dentro de outra conversa, ela só muda o projeto dela sem o clique.
+        let reach = assistant::reach_of(conversation).unwrap_or(Reach::All);
+        let outside = |project: Option<Uuid>| match reach {
+            Reach::Project(scope) if project != Some(scope) => Some("fica fora do projeto da conversa que chamou o assistente".to_owned()),
+            _ => None,
+        };
+        let project_of_task = |target: &Task| -> Result<Option<Uuid>> { Ok(self.project_for_dir(&target.spec.cwd)?.map(|p| p.id)) };
+        let (prepared, forced) = self.assistant_prepare_tool(conversation, tool, arguments, &own, &foreign)?;
+        // O motivo próprio da ferramenta vem antes; sem ele, o do alcance.
+        let scope = match tool {
+            // Valem para todos os projetos, ou criam um novo.
+            "project_add" | "workspace_create" | "preset_create" => outside(None),
+            "task_delegate" => outside(prepared["project"].as_str().and_then(|id| id.parse().ok())),
+            "task_message" | "task_cancel" => {
+                let target = self.assistant_target(arguments)?;
+                outside(project_of_task(&target)?)
+            }
+            _ => None,
+        };
+        Ok((prepared, forced.or(scope)))
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn assistant_prepare_tool(
+        &self,
+        conversation: &Task,
+        tool: &str,
+        arguments: &Value,
+        own: &dyn Fn(&Task) -> bool,
+        foreign: &dyn Fn() -> Option<String>,
+    ) -> Result<(Value, Option<String>)> {
         Ok(match tool {
             "project_add" => {
                 let (prepared, rule) = self.assistant_prepare_project(arguments)?;
@@ -624,6 +728,8 @@ impl Manager {
             "agent_label": preset.as_ref().map_or_else(|| agent.label().to_owned(), |p| p.name.clone()),
             "autonomy": autonomy,
             "isolated": isolated,
+            // Sem escolha de quem pediu, a worktree é só o padrão: onde ela não cabe, a tarefa roda na pasta.
+            "isolated_asked": arguments["isolated"].is_boolean() || preset.is_some(),
         }))
     }
 
@@ -671,7 +777,15 @@ impl Manager {
                 }
                 let spec: TaskSpec = serde_json::from_value(spec).map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
                 let meta = BTreeMap::from([(assistant::META_FROM.to_owned(), conversation.id.to_string())]);
-                let (task, _) = self.submit_with(spec, SubmitOptions { meta, ..SubmitOptions::default() })?;
+                let options = SubmitOptions { meta, ..SubmitOptions::default() };
+                let (task, _) = match self.submit_with(spec.clone(), options.clone()) {
+                    // Repositório sem commits (ou sem como abrir a worktree): a isolação padrão cede, como no pedido a
+                    // um bot; a que o usuário ou o preset pediu, não.
+                    Err(ManagerError::Invalid(_)) if spec.isolated && arguments["isolated_asked"].as_bool() != Some(true) => {
+                        self.submit_with(TaskSpec { isolated: false, ..spec }, options)?
+                    }
+                    other => other?,
+                };
                 Ok(pretty(&json!({ "id": task.id, "status": task.status, "project": project.name, "agent": task.spec.agent.label() })))
             }
             "task_message" => {
@@ -765,7 +879,7 @@ impl Manager {
         let mgr = self.clone();
         super::blocking_op(move || {
             let closed = mgr.inner.store.assistant_action(action)?.ok_or_else(|| invalid("pedido não encontrado"))?;
-            mgr.publish(BusMessage::AssistantActions { task_id: task });
+            mgr.assistant_notify(task);
             mgr.assistant_report(&closed);
             Ok(closed)
         })

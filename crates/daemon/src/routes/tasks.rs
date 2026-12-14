@@ -487,11 +487,20 @@ fn inside_project(s: &AppState, cwd: &str) -> bool {
 
 /// Para as rotas que continuam uma tarefa existente (`/retry`, `/messages`): o teto do plugin vale para
 /// a tarefa como ela está. Tarefa que não existe segue para o handler, que responde 404.
+///
+/// A conversa do assistente (ADR 0039) só é continuada pelo token mestre: quem fala com ela dirige um agent que
+/// muda o agent-vision, então um token com `tasks:write` não manda mensagem, não reenvia nem fura a fila dela.
 fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
-    if !matches!(caller, Caller::Plugin { .. }) {
+    if caller.is_master() {
         return None;
     }
     let task = s.manager.get_task(id).ok()?;
+    if av_core::Manager::uses_assistant_tools(&task) {
+        return Some(forbidden("a conversa do assistente só é continuada pelo token mestre"));
+    }
+    if !matches!(caller, Caller::Plugin { .. }) {
+        return None;
+    }
     plugin_task_limits(s, caller, task.spec.autonomy, &task.spec.cwd)
 }
 

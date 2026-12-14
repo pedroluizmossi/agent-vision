@@ -3,8 +3,9 @@
 //!
 //! # Regras
 //!
-//! - **O poder é da conversa, não do preset.** Só a conversa com a meta [`META_ROLE`] e sem tarefa mãe recebe as
-//!   ferramentas ([`is_conversation`]). O namespace `assistant.*` da `meta` é do daemon: só o token mestre (o
+//! - **O poder é da conversa, não do preset.** Só a conversa com a meta [`META_ROLE`] recebe as ferramentas
+//!   ([`reach_of`]): a aberta pelo usuário no chat, sem tarefa mãe, alcança tudo; a chamada de dentro de outra
+//!   conversa (`@assistente`) é subtarefa dela e alcança só o projeto gravado em [`META_SCOPE`]. O namespace `assistant.*` da `meta` é do daemon: só o token mestre (o
 //!   app) o grava. Copiar o preset ou ser subtarefa da conversa não dá o poder.
 //! - **Cada ferramenta tem uma classe** ([`class_of`]): ler executa sempre; mudar depende do nível
 //!   ([`AssistantLevel`]); o que não tem volta, sai para fora ou grava um comando ([`ActionClass::Guarded`]) pede
@@ -39,6 +40,12 @@ pub const META_NAMESPACE: &str = "assistant";
 /// Na conversa do assistente: [`ROLE_CONVERSATION`].
 pub const META_ROLE: &str = "assistant.role";
 pub const ROLE_CONVERSATION: &str = "conversation";
+/// O papel da conversa aberta por `@assistente` de dentro de outra: subtarefa dela, com o alcance de um projeto.
+pub const ROLE_SCOPED: &str = "scoped";
+/// Na conversa com [`ROLE_SCOPED`]: o id do projeto que ela pode mudar sem o clique.
+pub const META_SCOPE: &str = "assistant.scope";
+/// Na conversa que chamou o assistente: marca que há pedidos dele para mostrar ali.
+pub const META_ASKED: &str = "assistant.asked";
 /// Na conversa: o nível só dela (`ask` ou `full`); sem a chave, vale o padrão do daemon.
 pub const META_LEVEL: &str = "assistant.level";
 /// Na tarefa que o assistente delegou: o id da conversa.
@@ -216,9 +223,28 @@ impl AssistantAction {
     }
 }
 
-/// A tarefa é a conversa do assistente: tem a marca do daemon e não é subtarefa de ninguém.
+/// O que uma conversa do assistente pode mudar sem o clique do usuário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// A conversa aberta pelo usuário: qualquer projeto.
+    All,
+    /// Chamada de dentro de outra conversa: só este projeto.
+    Project(Uuid),
+}
+
+/// O alcance da tarefa como conversa do assistente; `None` se ela não é uma. A que alcança tudo tem a marca do
+/// daemon e não é subtarefa de ninguém; a de um projeto é subtarefa de quem a chamou e leva o projeto na meta.
+pub fn reach_of(task: &Task) -> Option<Reach> {
+    match (task.meta.get(META_ROLE).map(String::as_str), task.parent_id) {
+        (Some(ROLE_CONVERSATION), None) => Some(Reach::All),
+        (Some(ROLE_SCOPED), Some(_)) => task.meta.get(META_SCOPE)?.parse().ok().map(Reach::Project),
+        _ => None,
+    }
+}
+
+/// A tarefa é uma conversa do assistente, com qualquer alcance.
 pub fn is_conversation(task: &Task) -> bool {
-    task.parent_id.is_none() && task.meta.get(META_ROLE).map(String::as_str) == Some(ROLE_CONVERSATION)
+    reach_of(task).is_some()
 }
 
 /// O nível desta conversa: o dela, se o usuário escolheu um, ou o padrão.
@@ -519,6 +545,17 @@ mod tests {
         assert!(!is_conversation(&task(json!({ "assistant.role": "outra" }), None)));
         // A tarefa delegada por ele leva a origem, não o papel.
         assert!(!is_conversation(&task(json!({ "assistant.from": "x" }), None)));
+
+        // Chamada de dentro de outra conversa: subtarefa dela, com o projeto na meta.
+        let project = "22222222-2222-2222-2222-222222222222";
+        let parent = Some("11111111-1111-1111-1111-111111111111");
+        let scoped = json!({ "assistant.role": "scoped", "assistant.scope": project });
+        assert_eq!(reach_of(&task(scoped.clone(), parent)), Some(Reach::Project(project.parse().unwrap())));
+        assert_eq!(reach_of(&task(json!({ "assistant.role": "conversation" }), None)), Some(Reach::All));
+        // Sem mãe, sem projeto ou com projeto que não é um id, a marca não vale nada.
+        assert_eq!(reach_of(&task(scoped, None)), None);
+        assert_eq!(reach_of(&task(json!({ "assistant.role": "scoped" }), parent)), None);
+        assert_eq!(reach_of(&task(json!({ "assistant.role": "scoped", "assistant.scope": "tudo" }), parent)), None);
     }
 
     #[test]

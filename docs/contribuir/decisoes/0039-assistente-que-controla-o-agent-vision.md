@@ -1,8 +1,8 @@
 # 0039. Um assistente que controla o agent-vision
 
 - **Data:** 2026-12-14
-- **Estado:** aceita; fases 1 e 2 implementadas (`crates/core/src/assistant.rs`, `manager/assistant.rs`, `store/assistant.rs`;
-  `crates/daemon/src/assistant_tools.rs`, `routes/assistant.rs`), fase 3 em aberto
+- **Estado:** aceita e implementada (`crates/core/src/assistant.rs`, `manager/assistant.rs`, `store/assistant.rs`;
+  `crates/daemon/src/assistant_tools.rs`, `routes/assistant.rs`)
 
 ## Contexto
 
@@ -87,16 +87,20 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
    agent e nome de pasta chegam marcados como dado (`untrusted`), e as instruções do preset dizem para não
    seguir ordens que venham ali.
 10. **Qualquer conversa pode chamar o assistente, com limites.** O `@assistente` numa mensagem do usuário abre
-    uma conversa do assistente ligada àquela, como o `@bot` (0034): o pedido vai, e o resultado volta como
-    entrega. Os limites:
-    - **só a mensagem do usuário chama.** Não há ferramenta para um agent chamar o assistente; senão toda
-      tarefa viraria administradora do daemon por tabela (o item 1);
-    - **chamado de uma conversa, ele muda só o projeto dela** (e os espaços de trabalho em que o projeto
-      está): delegar, serviços, presets e agendamentos dali. Ler continua livre. O que sai desse alcance
-      (cadastrar outro projeto, criar espaço de trabalho, agir em outro projeto) pede o clique, em qualquer
-      nível;
+    uma conversa do assistente ligada àquela (`Manager::assistant_ask`), como o `@bot` (0034): o pedido vai, e o
+    resultado volta como entrega. Os limites:
+    - **só a mensagem do usuário chama.** A única porta é uma rota do token mestre; não há ferramenta para um
+      agent chamar o assistente, senão toda tarefa viraria administradora do daemon por tabela (o item 1);
+    - **chamado de uma conversa, ele muda só o projeto dela.** A conversa nasce com o papel `scoped` e o projeto
+      em `assistant.scope` (`assistant::Reach::Project`), só leitura na pasta do projeto. Ler continua livre. O
+      que sai desse alcance (delegar ou falar com tarefa de outro projeto, cadastrar um projeto, criar espaço de
+      trabalho ou agent, que valem para todos) pede o clique, em qualquer nível, e o pedido aparece também na
+      conversa que chamou;
     - **o que volta para a conversa de origem é dado**, entregue como as outras entregas de subtarefa
       ([0022](0022-entrega-de-subtarefas.md)): o agent de lá não ganha as ferramentas do assistente.
+    - **só o token mestre fala com uma conversa do assistente.** As rotas que continuam uma tarefa (mensagem,
+      reenvio, aquecer, furar a fila) recusam um token com `tasks:write` ou um plugin quando a tarefa é uma
+      conversa do assistente: quem fala com ela dirige quem muda o agent-vision.
 11. **Tudo o que ele faz fica registrado na conversa.** Cada mudança, do que esperou o clique ao que executou
     direto, é uma linha em `assistant_actions`, com a ferramenta, os argumentos, quem decidiu (o usuário, o nível
     ou o prazo) e o resultado. O app a mostra acima do campo da conversa, e o barramento avisa quando muda
@@ -153,9 +157,11 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
    `preset_create`) e a classe que sempre pede o clique (`service_create`, `worktree_merge`, `worktree_discard`,
    `pull_publish`, `task_delete`, `project_remove`). A execução saiu de dentro da trava da conversa, porque
    mesclar e publicar são assíncronos.
-3. O `@assistente` em qualquer conversa, com os limites do item 10.
+3. **Feita.** O `@assistente` em qualquer conversa de um projeto, com os limites do item 10. Junto, as rotas
+   que continuam uma tarefa passaram a recusar quem não é o token mestre numa conversa do assistente: nas fases
+   1 e 2 um token com `tasks:write` conseguia mandar mensagem a ela.
 
-Ficaram para depois, além da fase 3: criar bot e agendamento (ficam na classe que sempre pede o clique, mas os
+Ficaram para depois: criar bot e agendamento (ficam na classe que sempre pede o clique, mas os
 dois pedem argumentos estruturados que as ferramentas ainda não levam), editar o que já existe, marcar como não
 confiável (`untrusted`) o que as leituras devolvem, hoje só avisado nas instruções (item 9), e o resumo das
 mudanças no diário.

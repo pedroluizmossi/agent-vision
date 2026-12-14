@@ -538,7 +538,7 @@ impl Manager {
     /// 0022), sob a trava da árvore da conferência dos limites (`check_tree_room`) até a gravação, como o `delegate`.
     /// `fallback`: sem escolha de worktree, a pasta fora de um repositório roda sem. O `client_ref` que já tem tarefa
     /// devolve a dela.
-    fn submit_bot_child(&self, parent: &Task, spec: TaskSpec, options: SubmitOptions, fallback: bool) -> Result<(Task, bool)> {
+    pub(super) fn submit_bot_child(&self, parent: &Task, spec: TaskSpec, options: SubmitOptions, fallback: bool) -> Result<(Task, bool)> {
         crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
         let _claim = self.inner.claims.lock(parent.root());
         let _parent_claim = (parent.root() != parent.id).then(|| self.inner.claims.lock(parent.id));

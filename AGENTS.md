@@ -120,8 +120,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
   `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
-  **O poder é da conversa**: só a tarefa com a meta `assistant.role` e sem mãe chama as ferramentas, e o namespace
-  `assistant.*` é do daemon. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa, mudar
+  **O poder é da conversa**: só a tarefa com a meta `assistant.role` chama as ferramentas (`reach_of`: a do chat,
+  sem mãe, alcança tudo; a do `@assistente`, subtarefa de quem chamou, só o projeto em `assistant.scope`), e o
+  namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas e só ele chama o assistente. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa, mudar
   passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
   qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**; a execução roda fora
   da trava da conversa. Mudança pendente devolve na
