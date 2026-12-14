@@ -1,3 +1,5 @@
+import { AssistantActions } from "./AssistantActions";
+import { isAssistantConversation } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
@@ -254,6 +256,7 @@ export function Composer({
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
+        {isAssistantConversation(task) && <AssistantActions task={task} />}
         <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
         {mentioned && !blocked && (
           <div className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

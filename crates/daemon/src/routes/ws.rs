@@ -53,6 +53,8 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
         (_, BusMessage::ServiceSuggestionsChanged { .. }) => caller.is_master(),
+        // As mudanças do assistente seguem as rotas delas: só o token mestre (ADR 0039).
+        (_, BusMessage::AssistantActions { .. }) => caller.is_master(),
         // Títulos e endereços dos work items: só a quem lê work items, como `GET /api/work-watch`.
         (_, BusMessage::WorkWatchChanged { .. }) => caller.has_scope("work_items:read"),
         (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),

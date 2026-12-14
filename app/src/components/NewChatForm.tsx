@@ -7,6 +7,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, useAssistantSettings } from "@/lib/assistant";
 import { askBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
 import { useAgents, useChats, useLiveLimits, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
@@ -92,7 +93,10 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   const recent = useChats(true, useScope().param).data ?? [];
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
   const keys = useHistoryKeys(history, prompt, setPrompt);
-  const folder = folders.find((f) => f.path === chosen) ?? folders[0];
+  // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
+  const assistant = chosen === ASSISTANT_FOLDER || folders.length === 0;
+  const assistantLevel = useAssistantSettings(assistant).data?.level;
+  const folder = assistant ? undefined : (folders.find((f) => f.path === chosen) ?? folders[0]);
   // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
   if (prompt && folder && !picked) setPicked(folder.path);
   const projects = useEffectiveProjects();
@@ -107,11 +111,39 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const liveSessions = useLiveLimits(agent === "claude_code" && engaged).sessions;
-  const canSend = !!folder && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !draft.uploading;
+  const [opening, setOpening] = useState(false);
+  const canSend = (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !draft.uploading;
+
+  /** A conversa do assistente: um chat na pasta vazia dele, com a marca que só o token mestre grava. */
+  const sendToAssistant = async () => {
+    setOpening(true);
+    try {
+      const { preset, cwd } = await api.openAssistant({ agent, model: options.model ?? null });
+      const task = await submit.mutateAsync({
+        agent,
+        prompt: prompt.trim(),
+        cwd,
+        autonomy: preset.autonomy,
+        preset_id: preset.id,
+        chat: true,
+        meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION },
+        ...(options.model ? { model: options.model } : {}),
+        ...(options.effort ? { effort: options.effort } : {}),
+        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
+      });
+      onStarted(task);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const send = async () => {
-    if (!canSend || !folder) return;
+    if (!canSend) return;
     setError(null);
+    if (assistant) return sendToAssistant();
+    if (!folder) return;
     if (bot.asked && context.hasItems) {
       setError(t("context.bot"));
       return;
@@ -219,14 +251,17 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
         />
         <LineSelect
           label={t("panel.folder")}
-          title={folder?.path}
-          value={folder?.path ?? null}
-          items={folders.map((f) => ({ value: f.path, label: f.label }))}
+          title={assistant ? t("assistant.folderHint") : folder?.path}
+          value={assistant ? ASSISTANT_FOLDER : (folder?.path ?? null)}
+          items={[...folders.map((f) => ({ value: f.path, label: f.label })), { value: ASSISTANT_FOLDER, label: t("assistant.folder") }]}
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
         />
-        <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />
+        {!assistant && <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />}
       </ComposerLine>
+      {assistant && assistantLevel && (
+        <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(`assistant.hint.${assistantLevel}`)}</p>
+      )}
     </form>
   );
 }

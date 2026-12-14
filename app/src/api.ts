@@ -90,6 +90,9 @@ import type {
   IntegrationProvider,
   IntegrationSettings,
   LabelCount,
+  AssistantAction,
+  AssistantLevel,
+  AssistantSettings,
   BlockedModels,
   LabelRule,
   LimitStatus,
@@ -356,6 +359,9 @@ export type {
   IntegrationProvider,
   IntegrationSettings,
   LabelCount,
+  AssistantAction,
+  AssistantLevel,
+  AssistantSettings,
   BlockedModels,
   LabelRule,
   LimitStatus,
@@ -571,6 +577,8 @@ export interface SystemInfo {
     live_background_secs?: number;
     /** Execuções que um bot abre por hora a partir de eventos (`AV_BOT_RUNS_PER_HOUR`); 0 é sem teto. */
     bot_runs_per_hour?: number;
+    /** Mudanças do assistente sem aprovação por hora, por conversa (`AV_ASSISTANT_ACTIONS_PER_HOUR`); 0 é sem teto. */
+    assistant_actions_per_hour?: number;
     /** Quanto um pedido de permissão espera o usuário, em segundos (`AV_PERMISSION_TIMEOUT_SECS`). */
     permission_timeout_secs?: number;
   };
@@ -2000,6 +2008,20 @@ export const api = {
   setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
     request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
   /** Modelos que nenhuma tarefa nova pode pedir, por CLI (o daemon recusa no envio). */
+  /** O nível padrão do assistente e o teto por hora (ADR 0039). Só o token mestre. */
+  assistant: () => request<AssistantSettings>("/assistant"),
+  setAssistantLevel: (level: AssistantLevel) =>
+    request<AssistantSettings>("/assistant", { method: "PUT", body: JSON.stringify({ level }) }),
+  /** O preset do assistente (criado na primeira vez, com a CLI e o modelo dados) e a pasta vazia da conversa. */
+  openAssistant: (first: { agent?: AgentKind; model?: string | null } = {}) =>
+    request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
+  /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
+  assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
+  decideAssistantAction: (taskId: string, actionId: string, approve: boolean) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve }) }),
+  /** O nível só desta conversa; `null` devolve ao padrão. */
+  setAssistantConversationLevel: (taskId: string, level: AssistantLevel | null) =>
+    request<Task>(`/tasks/${taskId}/assistant/level`, { method: "PUT", body: JSON.stringify({ level }) }),
   blockedModels: () => request<BlockedModels>("/blocked-models"),
   setBlockedModels: (blocked: BlockedModels) =>
     request<BlockedModels>("/blocked-models", { method: "PUT", body: JSON.stringify(blocked) }),

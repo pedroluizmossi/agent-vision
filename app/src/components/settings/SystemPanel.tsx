@@ -127,6 +127,13 @@ export function SystemPanel({ active }: { active: boolean }) {
                       : t("settings.system.noLimit")}
                   </Row>
                 )}
+                {limits.assistant_actions_per_hour != null && (
+                  <Row label={t("settings.system.assistantActionsPerHour")}>
+                    {limits.assistant_actions_per_hour > 0
+                      ? t("settings.system.assistantActionsPerHourValue", { count: limits.assistant_actions_per_hour })
+                      : t("settings.system.noLimit")}
+                  </Row>
+                )}
                 <Row label={t("settings.system.resumeInterrupted")}>
                   {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
                 </Row>

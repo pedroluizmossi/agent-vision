@@ -371,6 +371,8 @@ impl Manager {
             && !Self::uses_plugin_tools(task)
             && !Self::uses_connections(task)
             && !Self::uses_skills(task)
+            // A conversa do assistente (ADR 0039) só age pelas ferramentas dele.
+            && !Self::uses_assistant_tools(task)
             && !delegate
             && !self.work_tools_scope(task).is_ok_and(|scope| scope.is_some())
         {

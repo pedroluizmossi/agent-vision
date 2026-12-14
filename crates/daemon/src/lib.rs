@@ -28,6 +28,7 @@ mod scheduler;
 pub(crate) mod scopes;
 mod service;
 mod service_assist;
+mod assistant_tools;
 mod service_tools;
 mod stdio_mcp;
 mod terminal;
@@ -607,6 +608,7 @@ pub(crate) fn router_parts(
         .merge(routes::sessions::routes())
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
+        .merge(routes::assistant::routes())
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
         .merge(routes::work::routes())

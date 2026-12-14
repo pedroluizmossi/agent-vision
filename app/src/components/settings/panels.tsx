@@ -1,3 +1,4 @@
+import { AssistantSettings } from "@/components/AssistantSettings";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -93,6 +94,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
   blockedModels: () => <BlockedModelsSettings />,
+  assistantLevel: () => <AssistantSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,

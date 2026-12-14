@@ -328,6 +328,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
     section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
+  { id: "assistantLevel", kind: "panel", section: "autonomy", label: "assistant.settings.title", description: "assistant.settings.description" },
   onOff("delegateIsolated", { section: "autonomy", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
   onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {

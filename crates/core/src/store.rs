@@ -15,6 +15,7 @@ use crate::connections::{Connection as McpConnection, ToolCallRecord, Connection
 use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
+pub(crate) mod assistant;
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
@@ -786,6 +787,7 @@ impl Store {
         )?;
         deliveries::init(&conn)?;
         notes::init(&conn)?;
+        assistant::init(&conn)?;
         usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
         // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).
@@ -1444,6 +1446,7 @@ impl Store {
         tx.execute("DELETE FROM events WHERE task_id = ?1", [id.to_string()])?;
         deliveries::task_deleted(&tx, id)?;
         notes::task_deleted(&tx, id)?;
+        assistant::task_deleted(&tx, id)?;
         let previous: Option<String> = tx
             .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))
             .optional()?;

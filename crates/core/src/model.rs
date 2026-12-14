@@ -1705,6 +1705,10 @@ pub enum BusMessage {
     /// Uma subtarefa avisou quem a delegou (`notify_parent`). Só os ids: o cliente relê os avisos das duas
     /// (`GET /api/tasks/{id}/notes`).
     TaskNote { parent: Uuid, child: Uuid },
+    /// As mudanças que o assistente pediu numa conversa mudaram (ADR 0039): um pedido novo, uma resposta, uma
+    /// execução. Só o id: o cliente relê a lista (`GET /api/tasks/{id}/assistant/actions`). O daemon só repassa
+    /// ao token mestre.
+    AssistantActions { task_id: Uuid },
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.

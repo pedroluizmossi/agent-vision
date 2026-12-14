@@ -23,6 +23,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |
 | [Mural ao vivo](ao-vivo.md) | `#/live`: tarefas, sessões, ajudantes e serviços rodando |
 | [Diário](diario.md) | falas gravadas, resumo de tarefa e sessão, panorama do projeto, modelo de resumo |
+| [Assistente](assistente.md) | O agent que cuida do agent-vision: cadastra projetos e delega, os níveis e o registro das mudanças |
 | [Bots](bots.md) | `#/bots`: criar um bot (modelo, identidade, missão, vínculos, gatilhos), pedir ao bot, execuções, vínculos |
 | [Agendamentos](agendamentos.md) | `#/schedules`: rodar um bot ou uma tarefa numa hora marcada, de uma vez ou sempre |
 | [Bot de documentação](bot-de-documentacao.md) | a ação **Revisão de documentação**: parecer de um PR sobre a documentação, pendências, preparar e publicar |

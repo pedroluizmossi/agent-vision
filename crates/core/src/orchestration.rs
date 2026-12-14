@@ -972,6 +972,22 @@ mod tests {
             out.push_str(&tool_section(tool));
         }
         out.push_str(
+            "## Assistente\n\n\
+             A conversa do [assistente](../guias/app/assistente.md) (decisão 0039) recebe as ferramentas abaixo, e só \
+             ela: a tarefa com a marca `assistant.role`, que só o token mestre grava, e sem tarefa mãe. Nenhuma outra \
+             tarefa, subtarefa ou sessão do terminal as vê.\n\n\
+             - As que só leem executam sempre.\n\
+             - `project_add` e `task_delegate` mudam o agent-vision: no nível **perguntar**, ou quando a pasta de \
+             `project_add` fica fora da pasta do usuário ou não é um repositório git, a chamada devolve `pendente` na \
+             hora e o resultado chega ao assistente numa mensagem, depois do clique do usuário. No nível **total** \
+             executam, até o teto por hora (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
+             - Nenhuma ferramenta muda o nível, e nenhuma alcança o que as rotas reservam ao token mestre.\n\n",
+        );
+        out.push_str(&format!("> {}\n\n", crate::assistant::INSTRUCTIONS));
+        for tool in crate::assistant::TOOLS {
+            out.push_str(&tool_section(tool));
+        }
+        out.push_str(
             "## Bots\n\n\
              As tarefas que podem delegar e as sessões do terminal (`av mcp`) recebem também as ferramentas dos \
              [bots](../guias/app/bots.md) (decisão 0034). Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi \
@@ -1028,7 +1044,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

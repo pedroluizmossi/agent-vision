@@ -91,6 +91,13 @@ impl Manager {
         Ok(self.projects()?.into_iter().map(|p| (p.id, saved.get(&p.id).copied().unwrap_or(Some(DEFAULT)))).collect())
     }
 
+    /// O usuário gravou `full` como teto dos terminais deste projeto. A falta de escolha, que para os terminais é
+    /// `full`, aqui é `false`: é o que o assistente confere antes de delegar com `full` (ADR 0039).
+    pub(super) fn terminal_full_chosen(&self, project: Uuid) -> Result<bool> {
+        let saved: BTreeMap<Uuid, Option<Autonomy>> = self.load_setting(KEY)?;
+        Ok(saved.get(&project) == Some(&Some(Autonomy::Full)))
+    }
+
     /// Muda o teto do projeto, ou desliga a delegação pelos terminais (`None`). Devolve o de todos.
     pub fn set_terminal_delegation(&self, project: Uuid, ceiling: Option<Autonomy>) -> Result<BTreeMap<Uuid, Option<Autonomy>>> {
         let projects = self.projects()?;

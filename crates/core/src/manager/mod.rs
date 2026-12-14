@@ -107,6 +107,7 @@ mod workspaces;
 mod runner;
 mod schedules;
 mod pulls;
+mod assistant;
 mod services;
 mod sessions;
 mod settings;
@@ -484,6 +485,10 @@ pub struct Limits {
     /// trava do bot (`AV_BOT_RUNS_PER_HOUR`); acima disso o disparo é recusado e fica no histórico. `0`: sem teto.
     #[serde(default)]
     pub bot_runs_per_hour: u32,
+    /// Mudanças que o assistente executa por hora sem o clique do usuário, por conversa
+    /// (`AV_ASSISTANT_ACTIONS_PER_HOUR`, ADR 0039); acima disso a ferramenta recusa com o motivo. `0`: sem teto.
+    #[serde(default)]
+    pub assistant_actions_per_hour: u32,
 }
 
 /// Padrão de [`Limits::bot_runs_per_hour`].
@@ -511,6 +516,7 @@ impl Default for Limits {
             live_background_secs: 9000,
             permission_timeout_secs: 1800,
             bot_runs_per_hour: BOT_RUNS_PER_HOUR,
+            assistant_actions_per_hour: crate::assistant::ACTIONS_PER_HOUR,
         }
     }
 }
@@ -540,6 +546,7 @@ impl Limits {
             live_background_secs: var("AV_LIVE_BACKGROUND_SECS").unwrap_or(default.live_background_secs).max(1),
             permission_timeout_secs: var("AV_PERMISSION_TIMEOUT_SECS").unwrap_or(default.permission_timeout_secs).max(1),
             bot_runs_per_hour: var("AV_BOT_RUNS_PER_HOUR").unwrap_or(default.bot_runs_per_hour),
+            assistant_actions_per_hour: var("AV_ASSISTANT_ACTIONS_PER_HOUR").unwrap_or(default.assistant_actions_per_hour),
         }
     }
 }

@@ -1,0 +1,547 @@
+//! O assistente que controla o agent-vision (ADR 0039): as ferramentas dele e as mudanças que elas pedem.
+//!
+//! # Regras
+//!
+//! - **Só a conversa do assistente chama** ([`Manager::assistant_call`]): a tarefa é conferida a cada chamada
+//!   (`assistant::is_conversation`), não só quando as ferramentas são entregues.
+//! - **Ler executa; mudar passa pelo nível.** No nível "perguntar", ou quando a regra da pasta pede, a mudança
+//!   vira um pedido pendente (`assistant_actions`) e a ferramenta devolve "pendente" na hora: a chamada não fica
+//!   esperando o clique. No nível total ela executa, e o registro fica do mesmo jeito.
+//! - **Os argumentos são conferidos antes de virar pedido**: o cartão mostra o que será executado (o projeto
+//!   achado pelo nome, a autonomia já com o teto), e é isso que roda depois do clique.
+//! - **Todo pedido tem um fim só** ([`Manager::assistant_decide`]): aprovado, recusado ou vencido. Quem tira o
+//!   pedido de `pending` é uma gravação condicional do banco, então dois cliques não executam duas vezes. O
+//!   resultado volta ao assistente como uma mensagem na conversa (`assistant::outcome_message`).
+//! - **Teto por hora** (`Limits::assistant_actions_per_hour`): conta as mudanças que a conversa executou sem o
+//!   clique. Acima dele a ferramenta recusa com o motivo; o que o usuário aprova não conta.
+//! - **O que ele delega é tarefa de topo do usuário**, com a meta `assistant.from`: a fila, a pausa e os tetos do
+//!   projeto valem. A autonomia nasce no máximo `edit`; `full` só com a escolha gravada no teto dos terminais do
+//!   projeto (`hub`), e aqui a falta de escolha conta como `edit`.
+//! - **Nada daqui muda o nível.** O padrão ([`Manager::set_assistant_level`]) e o da conversa (a meta
+//!   `assistant.level`) só mudam por rota do token mestre.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::Duration;
+
+use chrono::Utc;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy};
+use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, Task, TaskFilter, TaskSpec, TaskStatus};
+
+use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
+
+const DEFAULT_TASKS: usize = 20;
+const MAX_TASKS: usize = 50;
+const DEFAULT_WAIT_SECS: u64 = 60;
+/// Abaixo do prazo de uma chamada de ferramenta do daemon.
+const MAX_WAIT_SECS: u64 = 100;
+const MAX_WAIT_IDS: usize = 20;
+const MAX_PROMPT_CHARS: usize = 60_000;
+const MAX_TEXT_CHARS: usize = 2_000;
+
+fn invalid(message: impl Into<String>) -> ManagerError {
+    ManagerError::Invalid(message.into())
+}
+
+fn text<'a>(arguments: &'a Value, field: &str) -> Option<&'a str> {
+    arguments[field].as_str().map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn required<'a>(arguments: &'a Value, field: &str) -> Result<&'a str> {
+    text(arguments, field).ok_or_else(|| invalid(format!("o argumento `{field}` é obrigatório")))
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+/// O que o assistente vê de uma tarefa na lista.
+fn task_row(task: &Task, project: Option<&Project>) -> Value {
+    json!({
+        "id": task.id,
+        "title": assistant::clip(task.title.as_deref().unwrap_or(&task.spec.prompt), 160),
+        "status": task.status,
+        "project": project.map(|p| p.name.as_str()),
+        "agent": task.spec.agent.label(),
+        "created_at": task.created_at,
+    })
+}
+
+/// O que o assistente vê de uma tarefa aberta.
+fn task_detail(task: &Task, project: Option<&Project>) -> Value {
+    json!({
+        "id": task.id,
+        "title": task.title,
+        "status": task.status,
+        "project": project.map(|p| p.name.as_str()),
+        "cwd": task.spec.cwd,
+        "agent": task.spec.agent.label(),
+        "model": task.model_used.as_deref().or(task.spec.model.as_deref()),
+        "autonomy": task.spec.autonomy,
+        "prompt": assistant::clip(&task.spec.prompt, MAX_TEXT_CHARS),
+        "result": task.summary.as_deref().map(|summary| assistant::clip(summary, MAX_TEXT_CHARS)),
+        "cost_usd": task.cost_usd,
+        "created_at": task.created_at,
+        "finished_at": task.finished_at,
+        "worktree": task.worktree.as_ref().map(|wt| json!({ "branch": wt.branch, "state": wt.state })),
+    })
+}
+
+impl Manager {
+    /// A tarefa recebe as ferramentas do assistente.
+    pub fn uses_assistant_tools(task: &Task) -> bool {
+        assistant::is_conversation(task)
+    }
+
+    /// O nível padrão e o teto por hora.
+    pub fn assistant_settings(&self) -> Result<AssistantSettings> {
+        let level = self.inner.store.setting(assistant::LEVEL_SETTING)?.as_deref().and_then(AssistantLevel::parse).unwrap_or_default();
+        Ok(AssistantSettings { level, actions_per_hour: self.inner.limits.assistant_actions_per_hour })
+    }
+
+    /// Muda o nível padrão. Só por rota do token mestre.
+    pub fn set_assistant_level(&self, level: AssistantLevel) -> Result<AssistantSettings> {
+        self.inner.store.set_setting(assistant::LEVEL_SETTING, level.as_str())?;
+        self.assistant_settings()
+    }
+
+    /// O preset do assistente (o que tem a marca [`assistant::PRESET_KEY`], mesmo editado ou renomeado), criado na
+    /// primeira vez com a CLI e o modelo que o usuário usa.
+    pub fn ensure_assistant_preset(&self, agent: Option<AgentKind>, model: Option<String>) -> Result<Preset> {
+        let key = assistant::PRESET_KEY;
+        let existing = self.presets()?;
+        if let Some(found) = existing.iter().find(|p| p.builtin.as_deref() == Some(key)) {
+            return Ok(found.clone());
+        }
+        let mut name = "Assistente".to_owned();
+        if existing.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
+            name = Self::copy_name(&name, existing.iter().map(|p| p.name.as_str()), 40);
+        }
+        let agent = agent.unwrap_or_else(|| {
+            let order = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
+            crate::presets::pick_agent(&order, |kind| self.resolve_binary(kind).is_some())
+        });
+        let mut preset = self.create_preset(PresetInput {
+            name,
+            description: "Orquestrador mestre: cuida do próprio agent-vision. Vê projetos, agents e tarefas, cadastra \
+                          projetos e delega. Não edita arquivos."
+                .into(),
+            agent,
+            model: model.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty()),
+            effort: None,
+            // Só leitura no disco: ele age pelas ferramentas.
+            autonomy: Autonomy::ReadOnly,
+            isolated: false,
+            instructions: assistant::PRESET_INSTRUCTIONS.into(),
+            delegates_to: Vec::new(),
+            max_cost_usd: None,
+            code_index: false,
+            ai_memory: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
+            commands: Vec::new(),
+            connections: Vec::new(),
+            skills: Vec::new(),
+            avatar: None,
+        })?;
+        preset.builtin = Some(key.to_owned());
+        self.inner.store.save_preset(&preset)?;
+        self.publish(BusMessage::PresetsChanged);
+        Ok(preset)
+    }
+
+    /// Põe a conversa num nível só dela, ou a devolve ao padrão (`None`). Só por rota do token mestre.
+    pub fn set_assistant_conversation_level(&self, task: Uuid, level: Option<AssistantLevel>) -> Result<Task> {
+        self.assistant_conversation(task)?;
+        let change = BTreeMap::from([(assistant::META_LEVEL.to_owned(), level.map(|level| level.as_str().to_owned()))]);
+        self.set_meta(task, change, None)
+    }
+
+    /// A conversa do assistente `id`, ou a recusa.
+    fn assistant_conversation(&self, id: Uuid) -> Result<Task> {
+        let task = self.get_task(id)?;
+        if !assistant::is_conversation(&task) {
+            return Err(invalid("esta tarefa não é uma conversa do assistente"));
+        }
+        Ok(task)
+    }
+
+    /// As mudanças que a conversa pediu, da mais antiga para a mais nova. Os pedidos que passaram do prazo saem
+    /// daqui já vencidos.
+    pub fn assistant_actions(&self, task: Uuid) -> Result<Vec<AssistantAction>> {
+        self.assistant_conversation(task)?;
+        let now = Utc::now();
+        let mut actions = self.inner.store.assistant_actions(task)?;
+        let mut expired = Vec::new();
+        for action in actions.iter_mut().filter(|action| action.overdue(now)) {
+            if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, None, now)? {
+                action.state = ActionState::Expired;
+                action.decided_by = Some(DecidedBy::Timeout);
+                action.decided_at = Some(now);
+                expired.push(action.clone());
+            }
+        }
+        for action in &expired {
+            self.assistant_report(action);
+        }
+        Ok(actions)
+    }
+
+    /// Uma ferramenta do assistente, chamada pela conversa `task`. Devolve o texto que vai para a CLI.
+    pub async fn assistant_call(&self, task: Uuid, tool: &str, arguments: &Value) -> Result<String> {
+        let class = assistant::class_of(tool).ok_or_else(|| invalid(format!("ferramenta desconhecida: {tool}")))?;
+        if tool == "task_wait" {
+            return self.assistant_wait(task, arguments).await;
+        }
+        let (mgr, tool, arguments) = (self.clone(), tool.to_owned(), arguments.clone());
+        super::blocking_op(move || match class {
+            ActionClass::Read => {
+                mgr.assistant_conversation(task)?;
+                mgr.assistant_read(&tool, &arguments)
+            }
+            ActionClass::Change => mgr.assistant_change(task, &tool, &arguments),
+        })
+        .await
+    }
+
+    fn assistant_read(&self, tool: &str, arguments: &Value) -> Result<String> {
+        let projects = self.projects()?;
+        Ok(pretty(&match tool {
+            "projects" => {
+                let spaces = self.workspaces()?;
+                Value::Array(
+                    projects
+                        .iter()
+                        .map(|p| {
+                            let inside: Vec<&str> = spaces.iter().filter(|w| w.projects.contains(&p.id)).map(|w| w.name.as_str()).collect();
+                            json!({ "id": p.id, "name": p.name, "path": p.path, "paused": p.paused, "workspaces": inside })
+                        })
+                        .collect(),
+                )
+            }
+            "workspaces" => Value::Array(
+                self.workspaces()?
+                    .iter()
+                    .map(|w| {
+                        let names: Vec<&str> = projects.iter().filter(|p| w.projects.contains(&p.id)).map(|p| p.name.as_str()).collect();
+                        json!({ "id": w.id, "name": w.name, "paused": w.paused, "projects": names })
+                    })
+                    .collect(),
+            ),
+            "presets" => Value::Array(
+                self.presets()?
+                    .iter()
+                    // O próprio assistente não é para quem se delega.
+                    .filter(|p| p.builtin.as_deref() != Some(assistant::PRESET_KEY))
+                    .map(|p| {
+                        json!({
+                            "id": p.id, "name": p.name, "description": p.description, "agent": p.agent.label(),
+                            "model": p.model, "autonomy": p.autonomy, "isolated": p.isolated,
+                        })
+                    })
+                    .collect(),
+            ),
+            "tasks" => {
+                let mut filter = TaskFilter { chat: Some(false), roots: Some(true), ..TaskFilter::default() };
+                if let Some(wanted) = text(arguments, "project") {
+                    filter.project = Some(ProjectScope::Project(self.assistant_project(&projects, wanted)?.id));
+                }
+                if let Some(status) = text(arguments, "status") {
+                    filter.status = Some(status.parse::<TaskStatus>().map_err(invalid)?);
+                }
+                filter.active = arguments["active"].as_bool() == Some(true);
+                let limit = arguments["limit"].as_u64().map_or(DEFAULT_TASKS, |n| (n as usize).clamp(1, MAX_TASKS));
+                let tasks = self.list_tasks(limit, None, &filter)?;
+                Value::Array(tasks.iter().map(|t| task_row(t, super::projects::project_of(&projects, &t.spec.cwd))).collect())
+            }
+            "task" => {
+                let found = self.assistant_task(required(arguments, "id")?)?;
+                task_detail(&found, super::projects::project_of(&projects, &found.spec.cwd))
+            }
+            other => return Err(invalid(format!("ferramenta desconhecida: {other}"))),
+        }))
+    }
+
+    /// A tarefa pelo id inteiro ou pelo começo dele.
+    fn assistant_task(&self, wanted: &str) -> Result<Task> {
+        if let Ok(id) = wanted.parse::<Uuid>() {
+            return self.get_task(id);
+        }
+        match self.task_prefix_matches(wanted)? {
+            (Some(id), 1) => self.get_task(id),
+            (_, 0) => Err(invalid(format!("nenhuma tarefa com id começando por {}", assistant::clip(wanted, 40)))),
+            (_, count) => Err(invalid(format!("{count} tarefas têm id começando por {}: use mais caracteres", assistant::clip(wanted, 40)))),
+        }
+    }
+
+    /// O projeto pelo id ou pelo nome (sem diferenciar maiúsculas).
+    fn assistant_project<'a>(&self, projects: &'a [Project], wanted: &str) -> Result<&'a Project> {
+        let by_id = wanted.parse::<Uuid>().ok().and_then(|id| projects.iter().find(|p| p.id == id));
+        let mut by_name = projects.iter().filter(|p| p.name.eq_ignore_ascii_case(wanted));
+        match (by_id, by_name.next(), by_name.next()) {
+            (Some(project), ..) | (None, Some(project), None) => Ok(project),
+            (None, Some(_), Some(_)) => Err(invalid(format!("mais de um projeto se chama {}: use o id", assistant::clip(wanted, 80)))),
+            (None, None, _) => {
+                let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+                Err(invalid(match names.as_slice() {
+                    [] => "nenhum projeto cadastrado: cadastre a pasta com `project_add`".to_owned(),
+                    names => format!("não há projeto {}; os cadastrados são: {}", assistant::clip(wanted, 80), names.join(", ")),
+                }))
+            }
+        }
+    }
+
+    async fn assistant_wait(&self, task: Uuid, arguments: &Value) -> Result<String> {
+        let wanted: Vec<String> = arguments["ids"]
+            .as_array()
+            .map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
+        if wanted.is_empty() || wanted.len() > MAX_WAIT_IDS {
+            return Err(invalid(format!("`ids` leva de 1 a {MAX_WAIT_IDS} ids de tarefa")));
+        }
+        let secs = arguments["timeout_secs"].as_u64().map_or(DEFAULT_WAIT_SECS, |n| n.clamp(1, MAX_WAIT_SECS));
+        let mgr = self.clone();
+        let ids = super::blocking_op(move || {
+            mgr.assistant_conversation(task)?;
+            wanted.iter().map(|id| mgr.assistant_task(id).map(|t| t.id)).collect::<Result<Vec<Uuid>>>()
+        })
+        .await?;
+        let tasks = self.wait_tasks(&ids, Duration::from_secs(secs)).await?;
+        let mgr = self.clone();
+        super::blocking_op(move || {
+            let projects = mgr.projects()?;
+            let rows: Vec<Value> = tasks.iter().map(|t| task_detail(t, super::projects::project_of(&projects, &t.spec.cwd))).collect();
+            Ok(pretty(&Value::Array(rows)))
+        })
+        .await
+    }
+
+    /// Uma mudança: confere os argumentos e, conforme o nível, executa ou deixa o pedido esperando o usuário.
+    fn assistant_change(&self, task: Uuid, tool: &str, arguments: &Value) -> Result<String> {
+        // Um pedido por vez na conversa: o teto e a fila de pendentes são conferidos e gravados juntos.
+        let _claim = self.inner.claims.lock(task);
+        let conversation = self.assistant_conversation(task)?;
+        let (prepared, folder_rule) = match tool {
+            "project_add" => self.assistant_prepare_project(arguments)?,
+            "task_delegate" => (self.assistant_prepare_delegate(&conversation, arguments)?, None),
+            other => return Err(invalid(format!("ferramenta desconhecida: {other}"))),
+        };
+        let settings = self.assistant_settings()?;
+        let level = assistant::level_of(&conversation, settings.level);
+        let reason = match level {
+            AssistantLevel::Ask => Some("o nível do assistente é perguntar".to_owned()),
+            AssistantLevel::Full => folder_rule.map(str::to_owned),
+        };
+        let now = Utc::now();
+        let mut action = AssistantAction {
+            id: Uuid::new_v4(),
+            task_id: task,
+            tool: tool.to_owned(),
+            summary: assistant::summarize(tool, &prepared),
+            arguments: prepared,
+            state: ActionState::Pending,
+            reason,
+            result: None,
+            decided_by: None,
+            created_at: now,
+            decided_at: None,
+        };
+        if action.reason.is_some() {
+            let pending = self.inner.store.assistant_actions(task)?.iter().filter(|a| a.state == ActionState::Pending && !a.overdue(now)).count();
+            if pending >= assistant::MAX_PENDING {
+                return Err(invalid(format!(
+                    "já há {pending} pedidos esperando o usuário nesta conversa: espere ele responder antes de pedir outro"
+                )));
+            }
+            self.inner.store.add_assistant_action(&action)?;
+            self.publish(BusMessage::AssistantActions { task_id: task });
+            return Ok(format!(
+                "pendente: \"{}\" espera o usuário aprovar na conversa ({}). O resultado chega numa mensagem; não repita a chamada.",
+                action.summary,
+                action.reason.as_deref().unwrap_or_default()
+            ));
+        }
+        if settings.actions_per_hour > 0 {
+            let done = self.inner.store.assistant_unattended_since(task, now - chrono::Duration::hours(1))?;
+            if done >= settings.actions_per_hour {
+                return Err(invalid(format!(
+                    "o teto de {} mudanças por hora sem aprovação foi atingido (AV_ASSISTANT_ACTIONS_PER_HOUR): diga isso ao \
+                     usuário e espere, ou peça que ele ponha a conversa no nível perguntar",
+                    settings.actions_per_hour
+                )));
+            }
+        }
+        let outcome = self.assistant_execute(&conversation, tool, &action.arguments);
+        action.state = if outcome.is_ok() { ActionState::Done } else { ActionState::Failed };
+        action.decided_by = Some(DecidedBy::Level);
+        action.decided_at = Some(now);
+        action.result = Some(assistant::clip_result(&match &outcome {
+            Ok(text) => text.clone(),
+            Err(e) => e.to_string(),
+        }));
+        self.inner.store.add_assistant_action(&action)?;
+        self.publish(BusMessage::AssistantActions { task_id: task });
+        outcome
+    }
+
+    /// Os argumentos de `project_add` conferidos e, se a regra da pasta pede o clique, o motivo.
+    fn assistant_prepare_project(&self, arguments: &Value) -> Result<(Value, Option<&'static str>)> {
+        let dir = crate::paths::expand_home(required(arguments, "path")?);
+        if !dir.is_absolute() {
+            return Err(invalid("`path` precisa ser um caminho absoluto"));
+        }
+        if !dir.is_dir() {
+            return Err(invalid(format!("a pasta não existe: {}", dir.display())));
+        }
+        let dir = crate::paths::canonicalize(&dir).map_err(anyhow::Error::from)?;
+        let path = dir.display().to_string();
+        if self.projects()?.iter().any(|p| crate::paths::same(&p.path, &path)) {
+            return Err(invalid(format!("o projeto {path} já está cadastrado")));
+        }
+        let home = crate::paths::home().and_then(|home| crate::paths::canonicalize(&home).ok());
+        let is_repo = git2::Repository::open(&dir).is_ok();
+        let rule = assistant::folder_needs_click(&dir, home.as_deref(), is_repo);
+        let name = text(arguments, "name").map(|name| assistant::clip(name, 80));
+        Ok((json!({ "path": path, "name": name }), rule))
+    }
+
+    /// Os argumentos de `task_delegate` conferidos: o projeto achado, o agent e a autonomia já com o teto.
+    fn assistant_prepare_delegate(&self, conversation: &Task, arguments: &Value) -> Result<Value> {
+        let projects = self.projects()?;
+        let project = self.assistant_project(&projects, required(arguments, "project")?)?;
+        let prompt = required(arguments, "prompt")?;
+        if prompt.chars().count() > MAX_PROMPT_CHARS {
+            return Err(invalid(format!("o pedido passa de {MAX_PROMPT_CHARS} caracteres")));
+        }
+        let preset = match text(arguments, "preset") {
+            None => None,
+            Some(wanted) => {
+                let presets = self.presets()?;
+                let found = presets
+                    .iter()
+                    .filter(|p| p.builtin.as_deref() != Some(assistant::PRESET_KEY))
+                    .find(|p| p.name.eq_ignore_ascii_case(wanted) || wanted.parse::<Uuid>().is_ok_and(|id| id == p.id))
+                    .cloned();
+                Some(found.ok_or_else(|| invalid(format!("não há o agent {}: veja os nomes em `presets`", assistant::clip(wanted, 80))))?)
+            }
+        };
+        let asked = match text(arguments, "autonomy") {
+            Some(value) => Some(value.parse::<Autonomy>().map_err(invalid)?),
+            None => None,
+        };
+        let autonomy = match asked.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or(Autonomy::Edit).unattended() {
+            // `full` só com a escolha gravada no projeto; herdado do preset, baixa para `edit` sem recusar.
+            Autonomy::Full if !self.terminal_full_chosen(project.id)? => {
+                if asked == Some(Autonomy::Full) {
+                    return Err(invalid(format!(
+                        "o projeto {} não liberou a autonomia full: o usuário libera na página do projeto, no teto dos terminais; \
+                         sem isso, delegue com edit",
+                        project.name
+                    )));
+                }
+                Autonomy::Edit
+            }
+            other => other,
+        };
+        let agent = preset.as_ref().map_or(conversation.spec.agent, |p| p.agent);
+        let can_edit = autonomy != Autonomy::ReadOnly;
+        let isolated = arguments["isolated"]
+            .as_bool()
+            .or(preset.as_ref().map(|p| p.isolated))
+            .unwrap_or(can_edit)
+            // A worktree precisa de um repositório.
+            && git2::Repository::open(Path::new(&project.path)).is_ok();
+        Ok(json!({
+            "project": project.id,
+            "project_name": project.name,
+            "cwd": project.path,
+            "prompt": prompt,
+            "preset": preset.as_ref().map(|p| p.id),
+            "agent": agent.as_str(),
+            "agent_label": preset.as_ref().map_or_else(|| agent.label().to_owned(), |p| p.name.clone()),
+            "autonomy": autonomy,
+            "isolated": isolated,
+        }))
+    }
+
+    /// Executa a mudança com os argumentos já conferidos (os de [`Self::assistant_prepare_project`] e
+    /// [`Self::assistant_prepare_delegate`]).
+    fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
+        match tool {
+            "project_add" => {
+                let path = required(arguments, "path")?;
+                let project = self.add_project(path, text(arguments, "name").map(str::to_owned))?;
+                Ok(pretty(&json!({ "id": project.id, "name": project.name, "path": project.path })))
+            }
+            "task_delegate" => {
+                // O projeto pode ter saído do cadastro entre o pedido e o clique.
+                let id = arguments["project"].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem projeto"))?;
+                let project = self.project(id)?;
+                let mut spec = json!({
+                    "agent": arguments["agent"],
+                    "prompt": arguments["prompt"],
+                    "cwd": project.path,
+                    "autonomy": arguments["autonomy"],
+                    "isolated": arguments["isolated"],
+                });
+                if let Some(preset) = arguments["preset"].as_str() {
+                    spec["preset_id"] = json!(preset);
+                }
+                let spec: TaskSpec = serde_json::from_value(spec).map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
+                let meta = BTreeMap::from([(assistant::META_FROM.to_owned(), conversation.id.to_string())]);
+                let (task, _) = self.submit_with(spec, SubmitOptions { meta, ..SubmitOptions::default() })?;
+                Ok(pretty(&json!({ "id": task.id, "status": task.status, "project": project.name, "agent": task.spec.agent.label() })))
+            }
+            other => Err(invalid(format!("ferramenta desconhecida: {other}"))),
+        }
+    }
+
+    /// A resposta do usuário a um pedido pendente: aprova (e executa) ou recusa. Devolve o pedido como ficou.
+    pub async fn assistant_decide(&self, task: Uuid, action: Uuid, approve: bool) -> Result<AssistantAction> {
+        let mgr = self.clone();
+        super::blocking_op(move || {
+            let closed = {
+                let _claim = mgr.inner.claims.lock(task);
+                let conversation = mgr.assistant_conversation(task)?;
+                let found = mgr.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
+                if found.state != ActionState::Pending {
+                    return Err(ManagerError::Conflict("este pedido já foi respondido".into()));
+                }
+                let now = Utc::now();
+                let (state, by) = match (found.overdue(now), approve) {
+                    (true, _) => (ActionState::Expired, DecidedBy::Timeout),
+                    (false, false) => (ActionState::Denied, DecidedBy::User),
+                    // Sai de pendente antes de executar: um segundo clique acha o pedido respondido.
+                    (false, true) => (ActionState::Done, DecidedBy::User),
+                };
+                if !mgr.inner.store.close_assistant_action(action, state, by, None, now)? {
+                    return Err(ManagerError::Conflict("este pedido já foi respondido".into()));
+                }
+                if state == ActionState::Done {
+                    let outcome = mgr.assistant_execute(&conversation, &found.tool, &found.arguments);
+                    let (state, result) = match outcome {
+                        Ok(text) => (ActionState::Done, text),
+                        Err(e) => (ActionState::Failed, e.to_string()),
+                    };
+                    mgr.inner.store.finish_assistant_action(action, state, &assistant::clip_result(&result))?;
+                }
+                mgr.inner.store.assistant_action(action)?.ok_or_else(|| invalid("pedido não encontrado"))?
+            };
+            mgr.publish(BusMessage::AssistantActions { task_id: task });
+            mgr.assistant_report(&closed);
+            Ok(closed)
+        })
+        .await
+    }
+
+    /// Leva ao assistente o fim de um pedido que esperava o usuário. A conversa encerrada ou apagada fica sem a
+    /// mensagem: o registro já diz o que aconteceu.
+    fn assistant_report(&self, action: &AssistantAction) {
+        if let Err(e) = self.send_message_with(action.task_id, assistant::outcome_message(action), MessageOptions::default()) {
+            tracing::debug!(task = %action.task_id, "fim do pedido do assistente fora da conversa: {e}");
+        }
+    }
+}

@@ -352,7 +352,7 @@ impl Manager {
 
     /// Primeiro nome "<nome> (cópia)", "<nome> (cópia 2)"... que não está em `taken` (sem
     /// diferenciar maiúsculas), encurtando `name` para caber em `max` caracteres.
-    fn copy_name<'a>(name: &str, taken: impl Iterator<Item = &'a str>, max: usize) -> String {
+    pub(super) fn copy_name<'a>(name: &str, taken: impl Iterator<Item = &'a str>, max: usize) -> String {
         let taken: std::collections::HashSet<String> = taken.map(str::to_lowercase).collect();
         (1..)
             .map(|n| {

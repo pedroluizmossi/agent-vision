@@ -35,6 +35,7 @@ pub mod process;
 pub mod schedules;
 pub mod service_assist;
 pub mod service_profiles;
+pub mod assistant;
 pub mod service_vars;
 pub mod task_pull;
 pub mod shell;

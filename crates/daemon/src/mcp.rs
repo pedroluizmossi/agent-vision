@@ -168,6 +168,10 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     if Manager::uses_review(&task) {
         out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id }));
     }
+    // A conversa do assistente (ADR 0039): a marca é do daemon e a tarefa não tem mãe.
+    if Manager::uses_assistant_tools(&task) {
+        out.sources.push(Box::new(crate::assistant_tools::AssistantSource { manager: s.manager.clone(), task: id }));
+    }
     if Manager::uses_parent_tools(&task) {
         out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id }));
     }

@@ -23,6 +23,8 @@ account?: string | null, state: LoginState, method?: LoginMethod | null,
  */
 error?: string | null, };
 
+export type ActionState = "pending" | "done" | "failed" | "denied" | "expired";
+
 /**
  * Sessão filha de uma sessão ativa (mesmo agent da mãe).
  */
@@ -190,6 +192,45 @@ report: Report | null,
 rejected: Array<RejectedCitation>, error: string | null, agent: AgentKind | null, model: string | null, cost_usd: number | null, cost_estimated: boolean, started_at: string, finished_at: string | null, superseded_by: string | null, };
 
 export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "cancelled";
+
+/**
+ * Uma mudança que o assistente pediu: o registro do que ele fez, ou quis fazer, na conversa.
+ */
+export type AssistantAction = { id: string, 
+/**
+ * A conversa do assistente.
+ */
+task_id: string, tool: string, 
+/**
+ * Uma linha para o cartão: o que a mudança faz, com os argumentos que importam.
+ */
+summary: string, 
+/**
+ * Os argumentos já conferidos, como serão executados.
+ */
+arguments: unknown, state: ActionState, 
+/**
+ * Por que pediu o clique (o nível, a regra da pasta). `None` no que executou direto.
+ */
+reason?: string, 
+/**
+ * O que a execução devolveu, ou o erro.
+ */
+result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, };
+
+/**
+ * Quanto o assistente faz sem perguntar.
+ */
+export type AssistantLevel = "ask" | "full";
+
+/**
+ * O nível padrão e o teto por hora (`GET /api/assistant`).
+ */
+export type AssistantSettings = { level: AssistantLevel, 
+/**
+ * Mudanças sem clique por hora, por conversa (`AV_ASSISTANT_ACTIONS_PER_HOUR`); 0 é sem teto.
+ */
+actions_per_hour: number, };
 
 /**
  * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
@@ -501,7 +542,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -815,6 +856,11 @@ export type DayValue = {
  * `AAAA-MM-DD` no fuso pedido.
  */
 day: string, value: number, };
+
+/**
+ * Quem decidiu uma mudança.
+ */
+export type DecidedBy = "user" | "level" | "timeout";
 
 /**
  * O resultado de uma invocação de subtarefa (`delegate` ou `send`), a caminho de quem a invocou.

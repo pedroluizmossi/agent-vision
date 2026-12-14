@@ -1,3 +1,4 @@
+import { invalidateAssistantActions } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -235,6 +236,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         // Os avisos aparecem na comunicação das tarefas.
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+        else if (bus.kind === "assistant_actions") void invalidateAssistantActions(qc, bus.data.task_id);
         else if (bus.kind === "projects_changed") void invalidateProjects(qc);
         else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });

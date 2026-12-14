@@ -20,6 +20,7 @@ pub(super) mod plugins;
 pub(super) mod presets;
 pub(super) mod schedules;
 pub(super) mod projects;
+pub(super) mod assistant;
 pub(super) mod services;
 pub(super) mod sessions;
 pub(super) mod settings;
