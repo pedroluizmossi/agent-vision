@@ -8,6 +8,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { ActionButton } from "./ActionButton";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
@@ -15,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, HandIcon, HourglassIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, HandIcon, HourglassIcon, MessageSquareIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
@@ -34,7 +36,7 @@ import { ActionMenu } from "./menus/ActionMenu";
 import { TaskMenu } from "./menus/TaskMenu";
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
-import { basename, count, elapsed } from "@/lib/format";
+import { age, basename, compactCount, count, dateTime, elapsed, localDay } from "@/lib/format";
 import { trimPath } from "@/lib/paths";
 import { projectOf } from "@/lib/projects";
 import { sessionKey, useActiveSessions, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
@@ -42,7 +44,7 @@ import { SessionCost } from "@/components/SessionStats";
 import { backgroundCount, countPhases, liveSessions, modelLabel, recentSessions, sessionCard, sessionSubagents, sortSessions, type LivePhase } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
-import { Ago, TaskDuration } from "./LiveTime";
+import { TaskDuration } from "./LiveTime";
 import { SidebarRow } from "./SidebarRow";
 import { JobItem } from "./JobItem";
 import { FILTERS, type Filter } from "@/router-search";
@@ -206,27 +208,74 @@ export function ProjectSidebar({
   );
   const noProjects = projects.isSuccess && projects.data.length === 0;
 
+  const activeFilters = Number(pinnedOnly) + Number(!!label);
+  const extraFilters = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Toggle
+        pressed={pinnedOnly}
+        onPressedChange={setTaskPinnedOnly}
+        title={t("sidebar.pinnedOnly")}
+        className="shrink-0 gap-1.5 text-xs"
+      >
+        <PinIcon aria-hidden className="size-3.5" />
+        {t("sidebar.pinnedOnly")}
+      </Toggle>
+      {labelOptions.length > 0 && (
+        <Select
+          value={label ?? ALL_LABELS}
+          onValueChange={(value) => setTaskLabel(typeof value === "string" && value !== ALL_LABELS ? value : null)}
+          items={[{ value: ALL_LABELS, label: t("sidebar.allLabels") }, ...labelOptions.map((l) => ({ value: l, label: l }))]}
+        >
+          <SelectTrigger aria-label={t("sidebar.labelFilter")} title={t("sidebar.labelFilter")} className="min-w-24 flex-1 justify-between text-xs">
+            <TagIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+            <SelectValue className="min-w-0 truncate" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_LABELS}>{t("sidebar.allLabels")}</SelectItem>
+            {labelOptions.map((l) => (
+              <SelectItem key={l} value={l}>{l}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </div>
+  );
   return (
-    <aside aria-label={t("sidebar.projects")} className="flex min-h-0 min-w-0 flex-col">
+    <aside aria-label={t("sidebar.projects")} data-sidebar-density={settings.sidebarDensity}
+      data-title-lines={settings.sidebarTitleLines} className="flex min-h-0 min-w-0 flex-col">
       {pluginLinks}
-      <div className="space-y-2 border-b border-line p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+      <div className="space-y-1.5 border-b border-line px-2 py-2">
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             {scope.scope.startsWith("workspace:") && (
               <Button className="size-6 p-0" aria-expanded={!collapsed}
                 aria-label={t(collapsed ? "ws.expand" : "ws.collapse")} onClick={() => setSectionCollapsed(scope.scope, !collapsed)}>
                 <ChevronRightIcon aria-hidden className={collapsed ? "size-4" : "size-4 rotate-90"} />
               </Button>
             )}
-            <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>
+            <h2 className="truncate text-sm font-semibold">{t("sidebar.projects")}</h2>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
+            {!settings.sidebarFilters && (
+              <Popover>
+                <PopoverTrigger aria-label={t("sidebar.moreFilters")} title={t("sidebar.moreFilters")}
+                  className={cx("h-7 gap-1 border-transparent bg-transparent px-1.5 shadow-none hover:bg-muted aria-expanded:bg-muted",
+                    activeFilters > 0 && "bg-primary/10 text-primary")}>
+                  <SlidersHorizontalIcon aria-hidden className="size-3.5" />
+                  {activeFilters > 0 && <span className="text-xs tabular-nums">{count(activeFilters)}</span>}
+                </PopoverTrigger>
+                <PopoverContent align="start" className="flex w-72 max-w-[90vw] flex-col gap-2">
+                  <PopoverTitle>{t("sidebar.moreFilters")}</PopoverTitle>
+                  {extraFilters}
+                </PopoverContent>
+              </Popover>
+            )}
             {!noProjects && (
               <Button
                 aria-label={t("sidebar.refreshSessions")}
                 title={t("sidebar.refreshSessions")}
                 onClick={() => sessions.refetch()} disabled={sessions.isFetching}
-                className="size-7 p-0"
+                className="size-7 border-transparent bg-transparent p-0 shadow-none hover:bg-muted"
               >
                 <RotateCwIcon aria-hidden className="size-3.5" />
               </Button>
@@ -235,92 +284,33 @@ export function ProjectSidebar({
             <ToolWindowMenu id="projects" />
           </div>
         </div>
-        <p className="text-muted-fg text-xs">{t("sidebar.tasks")}</p>
         <SegmentedControl
           aria-label={t("sidebar.filterTasks")}
           value={filter}
           onValueChange={(value) =>
             value && navigate({ to: ".", search: (s) => ({ ...s, filter: value as Filter }) })
           }
-          className="h-auto w-full flex-wrap"
+          className="av-task-filters h-auto w-full flex-wrap"
         >
           <SegmentedControlIndicator />
-          {FILTERS.map((f) => (
-            <SegmentedControlItem key={f} value={f} className="flex-auto gap-1 px-1 text-xs">
-              {t(`sidebar.taskFilter.${f}`)}
-              <span aria-hidden className="text-muted-fg tabular-nums">
-                {/* As contagens do daemon não conhecem fixadas e etiquetas: com eles, conta o que já veio. */}
-                {(pinnedOnly || label ? undefined : filterCount(counts.data, f, !settings.countSubtasks))
-                  ?? (f === "yours" ? null : applyFilter(countable, f, extra).length)}
-              </span>
-            </SegmentedControlItem>
-          ))}
+          {FILTERS.map((f) => {
+            const total = (pinnedOnly || label ? undefined : filterCount(counts.data, f, !settings.countSubtasks))
+              ?? (f === "yours" ? null : applyFilter(countable, f, extra).length);
+            return (
+              <SegmentedControlItem key={f} value={f} className="flex-auto gap-1 px-1 text-xs">
+                {t(`sidebar.taskFilter.${f}`)}
+                {total != null && (
+                  <span aria-hidden data-wide-count={total >= 100 ? "" : undefined}
+                    className="text-muted-fg tabular-nums" title={count(total)}>{compactCount(total)}</span>
+                )}
+              </SegmentedControlItem>
+            );
+          })}
         </SegmentedControl>
-        <div className="flex items-center gap-2">
-          <Toggle
-            pressed={pinnedOnly}
-            onPressedChange={setTaskPinnedOnly}
-            title={t("sidebar.pinnedOnly")}
-            className="shrink-0 gap-1.5 text-xs"
-          >
-            <PinIcon aria-hidden className="size-3.5" />
-            {t("sidebar.pinnedOnly")}
-          </Toggle>
-          {labelOptions.length > 0 && (
-            <Select
-              value={label ?? ALL_LABELS}
-              onValueChange={(value) => setTaskLabel(typeof value === "string" && value !== ALL_LABELS ? value : null)}
-              items={[{ value: ALL_LABELS, label: t("sidebar.allLabels") }, ...labelOptions.map((l) => ({ value: l, label: l }))]}
-            >
-              <SelectTrigger aria-label={t("sidebar.labelFilter")} title={t("sidebar.labelFilter")} className="min-w-0 flex-1 justify-between text-xs">
-                <TagIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
-                <SelectValue className="min-w-0 truncate" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_LABELS}>{t("sidebar.allLabels")}</SelectItem>
-                {labelOptions.map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </div>
-        {!noProjects && (
-          <>
-            <p className="text-muted-fg text-xs">{t("sidebar.sessions")}</p>
-            {/* Nomes completos só quando cabem; numa barra estreita, os curtos. */}
-            <div className="@container w-full">
-              <SegmentedControl
-                aria-label={t("sidebar.filterSessions")}
-                value={agent}
-                onValueChange={(value) => value && setSessionAgent(value)}
-                className="w-full"
-              >
-                <SegmentedControlIndicator />
-                {SESSION_FILTERS.map((value) => (
-                  <SegmentedControlItem
-                    key={value}
-                    value={value}
-                    title={value === "all" ? undefined : AGENT_LABEL[value]}
-                    aria-label={value === "all" ? undefined : AGENT_LABEL[value]}
-                    className="min-w-0 flex-1 px-1"
-                  >
-                    {value === "all" ? t("sidebar.allSessions") : (
-                      <span className="inline-flex min-w-0 items-center gap-1.5">
-                        <BrandDot brand={AGENT_BRAND[value]} className="size-1.5" />
-                        <span className="truncate @sm:hidden">{AGENT_SHORT_LABEL[value]}</span>
-                        <span className="hidden truncate @sm:inline">{AGENT_LABEL[value]}</span>
-                      </span>
-                    )}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            </div>
-          </>
-        )}
+        {settings.sidebarFilters && extraFilters}
       </div>
 
-      <div className="relative min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-y-contain p-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-1.5 pb-2">
         {noProjects && (
           <div className="text-muted-fg flex flex-col items-center gap-2 p-4 text-center text-sm">
             <FolderPlusIcon aria-hidden className="size-6" />
@@ -378,6 +368,7 @@ function ProjectGroup({
   selection?: string;
 }) {
   const { t } = useTranslation();
+  const { sidebarGit } = useUserSettings();
   const { project, cwd } = group;
   const name = project?.name ?? basename(cwd);
   const saved = useSidebarState((s) => s.open[group.key]);
@@ -387,15 +378,15 @@ function ProjectGroup({
     if (selection) setGroupOpen(group.key, true);
   }, [selection, group.key]);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-line rounded-lg border">
-      <ActionMenu extra={project && <ProjectShortcuts project={project} />} className="group/header flex items-center gap-1 pr-1"
+    <Collapsible open={open} onOpenChange={setOpen} className="border-line border-b py-1 last:border-0">
+      <ActionMenu extra={project && <ProjectShortcuts project={project} />} className="group/header hover:bg-muted/60 flex items-center gap-1 rounded-md pr-1"
         target={{ kind: "project", project, cwd }}>
-        <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
+        <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-1.5 px-1.5 py-1.5 text-left">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
           <ProjectIcon name={name} dim={!project} className="size-4" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{name}</span>
-            {project ? <GitSummary project={project} live={open} /> : (
+            {project ? sidebarGit && <GitSummary project={project} live={open} /> : (
               <span className="text-muted-fg block truncate text-xs">{t("sidebar.outsideProjects", { path: cwd })}</span>
             )}
           </span>
@@ -411,7 +402,7 @@ function ProjectGroup({
       </ActionMenu>
       {/* O padding fica dentro: na caixa animada, ele seria o piso da altura e o cartão daria um pulo no fim. */}
       <CollapsiblePanel>
-        <div className="space-y-2 px-2 pb-2">
+        <div className="space-y-1 ps-2 pb-1">
           <GroupItems group={group} live={live} filtered={filtered} label={project ? name : cwd} />
         </div>
       </CollapsiblePanel>
@@ -487,19 +478,75 @@ function SidebarJobs() {
   );
 }
 
-function Section({ title, stateKey, reveal, children }: { title: string; stateKey: string; reveal: boolean; children: ReactNode }) {
+function SidebarDate({ iso }: { iso: string }) {
+  const { sidebarDates } = useUserSettings();
+  const now = useNow(60_000);
+  if (sidebarDates === "hidden") return null;
+  return <time className="ms-auto shrink-0 tabular-nums" dateTime={iso} title={dateTime(iso)}>
+    {sidebarDates === "full" ? localDay(iso) : age(iso, now)}
+  </time>;
+}
+
+function EntryMenu({ name }: { name: string }) {
+  const { t } = useTranslation();
+  const label = t("sidebar.entryOptions", { name });
+  return (
+    <MenuTrigger aria-label={label} title={label}
+      className="av-entry-menu text-muted-fg hover:text-fg absolute end-1 top-1 size-6 border-transparent bg-transparent p-0 shadow-none">
+      <EllipsisIcon aria-hidden className="size-3.5" />
+    </MenuTrigger>
+  );
+}
+
+const quickAction = "size-6 shrink-0 border-transparent bg-transparent p-0 text-muted-fg shadow-none hover:bg-muted hover:text-fg";
+
+function ProjectShortcut({ project, chat }: { project: Project; chat?: boolean }) {
+  const { t } = useTranslation();
+  const name = t(chat ? "sidebar.newChat" : "sidebar.newTask", { name: project.name });
+  return <ActionButton id={chat ? "go.newChat" : "project.delegate"} icon={PlusIcon} iconOnly
+    target={{ kind: "project", project, cwd: project.path }} className={quickAction} label={name} hint={name} />;
+}
+
+function SessionFilter() {
+  const { t } = useTranslation();
+  const agent = useSidebarState(s => s.agent);
+  return (
+    <Select value={agent} onValueChange={(value) => { if (value) setSessionAgent(value); }}
+      items={SESSION_FILTERS.map(value => ({ value, label: value === "all" ? t("sidebar.allSessions") : AGENT_SHORT_LABEL[value] }))}>
+      <SelectTrigger aria-label={t("sidebar.sessionScope")} title={t("sidebar.sessionScope")}
+        className={cx("h-6 min-w-0 max-w-24 gap-1 border-transparent bg-transparent px-1 text-xs shadow-none hover:bg-muted",
+          agent === "all" ? "text-muted-fg" : "text-primary bg-primary/10")}>
+        <SelectValue className="truncate" />
+      </SelectTrigger>
+      <SelectContent>
+        {SESSION_FILTERS.map(value => (
+          <SelectItem key={value} value={value}>
+            {value === "all" ? t("sidebar.allSessions") : <><BrandDot brand={AGENT_BRAND[value]} />{AGENT_LABEL[value]}</>}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function Section({ title, stateKey, reveal, children, action }: {
+  title: string; stateKey: string; reveal: boolean; children: ReactNode; action?: ReactNode;
+}) {
   const collapsed = useSidebarState((s) => !!s.collapsed[stateKey]);
   useEffect(() => {
     if (reveal) setSectionCollapsed(stateKey, false);
   }, [reveal, stateKey]);
   return (
     <Collapsible open={!collapsed} onOpenChange={(open) => setSectionCollapsed(stateKey, !open)}>
-      <CollapsibleTrigger className="group text-muted-fg hover:text-fg flex w-full items-center gap-1 px-1 pt-1 text-left text-xs font-medium">
-        <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-      </CollapsibleTrigger>
+      <div className="flex min-w-0 items-center gap-1">
+        <CollapsibleTrigger title={title} className="group text-muted-fg hover:text-fg flex min-h-6 min-w-0 flex-1 items-center gap-1 px-1 text-left text-xs font-medium">
+          <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+        </CollapsibleTrigger>
+        {action}
+      </div>
       <CollapsiblePanel>
-        <div className="space-y-2 pt-2">{children}</div>
+        <div className="space-y-1 pt-0.5">{children}</div>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -529,7 +576,7 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
   return (
     <>
       {project && <ChatItems project={project} label={label} stateKey={`${group.key}:chats`} />}
-      <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
+      <TaskItems project={project} tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
       {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
@@ -538,7 +585,7 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
 
 /**
  * As conversas avulsas (os chats do usuário) abertas na pasta do projeto, filtradas pelo daemon. Ficam fora do quadro
- * e da lista de tarefas; clicar abre a conversa na tela de chat. Some sem conversas.
+ * e da lista de tarefas; clicar abre a conversa na tela de chat. O atalho de novo chat aparece mesmo sem conversas.
  */
 const EMPTY_TASKS: Task[] = [];
 
@@ -548,34 +595,44 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
   const { tabs, active, open } = usePanel();
   const navigate = useNavigate();
   const routeChat = useRouterState({ select: (s) => /^\/chat\/([^/]+)/.exec(s.location.pathname)?.[1] });
-  const page = useLimited(mine, -1);
-  if (mine.length === 0) return null;
   const current = open ? tabs.find((tab) => tab.id === active) : undefined;
   const shown = routeChat ?? (current?.kind === "chat" ? current.taskId : undefined);
+  const selected = mine.findIndex(chat => chat.id === shown);
+  const page = useLimited(mine, selected);
+  if (mine.length === 0) return (
+    <div className="text-muted-fg flex items-center justify-between ps-5 text-xs font-medium">
+      {t("sidebar.chatCount", { count: 0 })}
+      <ProjectShortcut project={project} chat />
+    </div>
+  );
   return (
-    <Section title={t("sidebar.chatCount", { count: mine.length })} stateKey={stateKey} reveal={false}>
-      <ul aria-label={t("sidebar.projectChats", { name: label })} className="flex flex-col gap-1">
+    <Section title={t("sidebar.chatCount", { count: mine.length })} stateKey={stateKey} reveal={selected >= 0}
+      action={<ProjectShortcut project={project} chat />}>
+      <ul aria-label={t("sidebar.projectChats", { name: label })} className="flex flex-col gap-0.5">
         {page.visible.map((chat) => (
-          <li key={chat.id}>
-            <TaskMenu task={chat}><Button
-              onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
-              aria-current={chat.id === shown ? "true" : undefined}
-              title={chat.prompt}
-              className="aria-current:border-primary h-auto w-full justify-start rounded-lg px-2.5 py-1.5 text-left font-normal"
-            >
-              <SidebarRow
-                mark={<TaskMark task={chat} metadata />}
+          <li key={chat.id} className="av-entry relative">
+            <TaskMenu task={chat}>
+              <Button
+                onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
+                aria-current={chat.id === shown ? "true" : undefined}
                 title={taskName(chat)}
-                meta={<>
-                  <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
-                  <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
-                  <TaskCli task={chat} variant="short" />{" "}
-                  <span className="ml-auto shrink-0 tabular-nums">
-                    {isSettled(chat.status) ? <Ago iso={chat.created_at} /> : <TaskDuration task={chat} />}
-                  </span>
-                </>}
-              />
-            </Button></TaskMenu>
+                className="av-sidebar-row av-sidebar-chat h-auto w-full justify-start rounded-md border-transparent bg-transparent text-left font-normal shadow-none"
+              >
+                <SidebarRow
+                  mark={<TaskMark task={chat} metadata />}
+                  title={taskName(chat)}
+                  meta={<>
+                    <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
+                    <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
+                    <TaskCli task={chat} variant="short" />{" "}
+                    <span className="av-chat-time ml-auto shrink-0 tabular-nums">
+                      {isSettled(chat.status) ? <SidebarDate iso={chat.created_at} /> : <TaskDuration task={chat} />}
+                    </span>
+                  </>}
+                />
+              </Button>
+              <EntryMenu name={taskName(chat)} />
+            </TaskMenu>
           </li>
         ))}
       </ul>
@@ -608,7 +665,7 @@ function BacklogItems({ project, label, stateKey }: { project: Project; label: s
 /** Valor da linha que abre e fecha as subtarefas de uma tarefa no `Listbox`. */
 const SUBTASKS_PREFIX = "subtasks:";
 
-function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filtered: boolean; label: string; stateKey: string }) {
+function TaskItems({ project, tasks, filtered, label, stateKey }: { project?: Project; tasks: Task[]; filtered: boolean; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
@@ -631,7 +688,8 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
   const page = useLimited(nested, selected);
 
   return (
-    <Section title={translate("sidebar.taskCount", { count: nested.length })} stateKey={stateKey} reveal={selected >= 0}>
+    <Section title={translate("sidebar.taskCount", { count: nested.length })} stateKey={stateKey} reveal={selected >= 0}
+      action={project && <ProjectShortcut project={project} />}>
         {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate(filtered ? "sidebar.noMatchingTasks" : "sidebar.noTasks")}</p> : (
           <Listbox
             ref={flip}
@@ -711,56 +769,54 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
   const { t: translate } = useTranslation();
   return (
     <TaskMenu task={t}>
-      <ListboxItem
-        value={t.id}
-        label={taskName(t)}
-        data-flip-id={t.id}
-        className={cx(
-          // Sem largura fixa: a lista é uma coluna que estica os itens, e a margem da subtarefa
-          // encolhe o cartão em vez de empurrá-lo para fora (w-full + ms-4 passava da borda).
-          "av-enter group flex min-w-0 flex-col gap-1 self-stretch rounded-lg border border-line px-2.5 py-2 text-left",
-          "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
-          nested && "ms-4",
-        )}
-      >
-        <SidebarRow
-          mark={<TaskMark task={t} metadata />}
-          title={<>
-            {t.pinned && (
-              <>
-                <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
-                <span className="sr-only">{translate("sidebar.pinned")} </span>
-              </>
-            )}
-            {taskHeading(t)}
-          </>}
-          extra={<>
-            <LabelList labels={t.labels} />{" "}
-            {t.status === "failed" && t.failure && (
-              <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
-            )}
-            {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
-            {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
-          </>}
-          meta={<>
-          <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} />
-          <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
-          <TaskCli task={t} variant="plain" />{" "}
-          {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
-          {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
-          {t.parent_id && !nested && (
-            <span className="inline-flex shrink-0 items-center gap-1">
-              <CornerDownRightIcon aria-hidden className="size-3" />
-              {translate("sidebar.subtask")}
-            </span>
-          )}{" "}
-          {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
-          <span className="ml-auto shrink-0 tabular-nums">
-            {isSettled(t.status) ? <Ago iso={t.created_at} /> : <TaskDuration task={t} />}
-          </span>
-          </>}
-        />
-      </ListboxItem>
+      <div className={cx("av-entry relative min-w-0", nested && "ms-4")}>
+        <ListboxItem
+          value={t.id}
+          label={taskName(t)}
+          title={taskHeading(t)}
+          data-flip-id={t.id}
+          className="av-enter av-sidebar-row group flex w-full min-w-0 flex-col rounded-md text-left"
+        >
+          <SidebarRow
+            mark={<TaskMark task={t} metadata />}
+            title={<>
+              {t.pinned && (
+                <>
+                  <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
+                  <span className="sr-only">{translate("sidebar.pinned")} </span>
+                </>
+              )}
+              {taskHeading(t)}
+            </>}
+            extra={<>
+              <LabelList labels={t.labels} />{" "}
+              {t.status === "failed" && t.failure && (
+                <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
+              )}
+              {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
+              {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
+            </>}
+            meta={<>
+              <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} />
+              <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
+              <TaskCli task={t} variant="plain" />{" "}
+              {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
+              {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
+              {t.parent_id && !nested && (
+                <span className="inline-flex shrink-0 items-center gap-1">
+                  <CornerDownRightIcon aria-hidden className="size-3" />
+                  {translate("sidebar.subtask")}
+                </span>
+              )}{" "}
+              {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
+              <span className="ml-auto shrink-0 tabular-nums">
+                {isSettled(t.status) ? <SidebarDate iso={t.created_at} /> : <TaskDuration task={t} />}
+              </span>
+            </>}
+          />
+        </ListboxItem>
+        <EntryMenu name={taskName(t)} />
+      </div>
     </TaskMenu>
   );
 }
@@ -904,7 +960,7 @@ function SessionCardBody({ session, live, stats, models }: {
         <span className="ml-auto inline-flex shrink-0 items-center gap-2">
           {card.phase === "background" && <span className="text-running" aria-hidden>{t("sidebar.sessionBackground", { count: backgroundCount(live) })}</span>}
           {card.phase === "waiting" && <span className="text-primary" aria-hidden>{t("sidebar.sessionWaiting")}</span>}
-          <time dateTime={date}><Ago iso={date} /></time>
+          <SidebarDate iso={date} />
         </span>
         </>}
       />
@@ -922,13 +978,13 @@ function SubagentOption({ agent, child, models }: { agent: AgentKind; child: Act
       value={sessionKey(agent, child.id)}
       data-flip-id={sessionKey(agent, child.id)}
       label={title}
-      className="border-line data-highlighted:bg-muted data-selected:border-primary ms-4 flex min-w-0 flex-col gap-1 rounded-lg border px-2.5 py-2 text-left"
+      className="av-sidebar-row ms-4 flex min-w-0 flex-col gap-1 rounded-md text-left"
     >
-      <span className="line-clamp-2 text-sm leading-snug font-medium">{title}</span>{" "}
+      <span className="av-sidebar-title text-sm leading-snug font-medium">{title}</span>{" "}
       {last && <span className="text-muted-fg truncate text-xs" title={last}>{last}</span>}{" "}
       <span className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
         {child.model && <span className="min-w-0 truncate" title={child.model}>{models(agent, child.model)}</span>}{" "}
-        <time className="ml-auto shrink-0" dateTime={child.last_event_at}><Ago iso={child.last_event_at} /></time>
+        <SidebarDate iso={child.last_event_at} />
       </span>
     </ListboxItem></SessionMenu>
   );
@@ -992,7 +1048,7 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   ].filter(Boolean).join(" · ");
 
   return (
-    <Section title={heading} stateKey={stateKey} reveal={selected >= 0}>
+    <Section title={heading} stateKey={stateKey} reveal={selected >= 0} action={<SessionFilter />}>
             {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noSessions")}</p> : (
               <Listbox
                 ref={flip}
@@ -1020,19 +1076,23 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                   const open = !!expanded[`session:${key}`];
                   const items = [
                     <SessionMenu key={key} session={session}>
-                      <ListboxItem
-                        value={`${session.agent}:${session.id}`}
-                        data-flip-id={`${session.agent}:${session.id}`}
-                        label={title}
-                        className="border-line flex flex-col gap-1 rounded-lg border px-3 py-2 text-left data-highlighted:bg-muted data-selected:border-primary"
-                      >
-                        <SessionCardBody
-                          session={session}
-                          live={live.get(sessionKey(session.agent, session.id))}
-                          stats={stats?.get(sessionKey(session.agent, session.id))}
-                          models={models}
-                        />
-                      </ListboxItem>
+                      <div className="av-entry relative min-w-0">
+                        <ListboxItem
+                          title={title}
+                          value={`${session.agent}:${session.id}`}
+                          data-flip-id={`${session.agent}:${session.id}`}
+                          label={title}
+                          className="av-sidebar-row flex w-full min-w-0 flex-col rounded-md text-left"
+                        >
+                          <SessionCardBody
+                            session={session}
+                            live={live.get(sessionKey(session.agent, session.id))}
+                            stats={stats?.get(sessionKey(session.agent, session.id))}
+                            models={models}
+                          />
+                        </ListboxItem>
+                        <EntryMenu name={title} />
+                      </div>
                     </SessionMenu>,
                   ];
                   if (children.length > 0) {

@@ -127,7 +127,7 @@ tarefa muda de estado, o nome do estado vira como a palheta de um painel de part
 ### Efeitos de vidro
 
 Em **Aparência**, escolha **Vidro** para laterais foscas em tons de azul acinzentado e painéis contínuos.
-Os outros três temas de vidro separam o cabeçalho, a conversa e as laterais com pequenos espaços.
+Os outros três temas de vidro separam o cabeçalho, a área central e as laterais com pequenos espaços.
 
 - **Liquid Glass** combina reflexos claros e tons de água. Substitui o antigo Vidro 3D nas preferências salvas.
 - **Obsidian Glass** usa vidro fumê no escuro e cinza perolado no claro, com destaque neutro.
@@ -135,7 +135,9 @@ Os outros três temas de vidro separam o cabeçalho, a conversa e as laterais co
 
 Os quatro temas compartilham as preferências de **Efeitos de vidro**.
 Transparência, desfoque, reflexos e sombras têm quatro níveis cada, com **Do tema** como padrão.
-A área de leitura do chat tem menos transparência que as laterais. A cor própria da área central tem prioridade.
+Com **Cor da área central → Do tema**, todas as telas acompanham a transparência do vidro, assim como
+os painéis de ferramentas. A área de leitura do chat tem menos transparência que as laterais.
+Escolher outra cor para a área central mantém esse fundo nas telas sem alterar o vidro das laterais.
 
 O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. Para usar uma foto, clique em
 **Escolher imagem** e selecione um PNG, JPEG ou WebP de até 12 MB. O app guarda uma cópia de até 2560 pixels
@@ -187,6 +189,11 @@ Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, 
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
+| **Densidade da lateral** | Compacta, Confortável | Compacta | ajusta o espaço entre linhas. No modo compacto, quando há espaço, a data do chat fica ao lado do título |
+| **Linhas do título** | Uma linha, Duas linhas | Duas linhas | limita a altura dos títulos das conversas, tarefas e sessões |
+| **Datas na lateral** | Relativas, Completas, Ocultas | Relativas | mostra o tempo decorrido ou a data local. A duração das tarefas em andamento continua visível |
+| **Mostrar informações Git nos projetos** | Ligado, Desligado | Ligado | mostra a branch e as alterações abaixo do nome do projeto |
+| **Sempre mostrar filtros adicionais** | Ligado, Desligado | Desligado | deixa os filtros de fixadas e etiquetas visíveis abaixo dos estados |
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
 | **Sessões locais na lateral** | Todas, 7, 30 ou 90 dias | Todas | esconde as sessões sem uso há mais tempo; a aberta continua e a busca ainda as encontra |
 | **Detalhes nas sessões** | Tudo, Só o estado, Compacto | Tudo | o que cada cartão de sessão mostra. **Tudo**: estado do [hook](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) (rodando ou aguardando você), modelo, mensagens, última ação e subagents aninhados, com erros, tokens e duração na dica. **Só o estado**: rodando ou aguardando você. **Compacto**: só título, agent, custo e horário. Nos dois primeiros, rodando e aguardando vêm antes das demais e não somem por idade |

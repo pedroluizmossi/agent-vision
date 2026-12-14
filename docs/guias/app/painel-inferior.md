@@ -5,9 +5,12 @@ em abas, abaixo de qualquer tela.
 
 ## Abrir e posicionar
 
-- Abre pelo botão no cabeçalho, por `Ctrl+J` (ou `Alt+2`) ou pela paleta.
-- O botão **Chats e terminais**, também no cabeçalho, abre o mesmo painel no lugar da tela atual, ao
+- O ícone **Chats e terminais** na faixa lateral (por padrão, acima de **Serviços**) abre e fecha
+  o painel encaixado. Em tela cheia, um clique nesse ícone restaura o painel na posição anterior.
+- Também dá para abrir o painel com `Ctrl+J`, `Alt+2` ou pela paleta.
+- O botão **Chats e terminais** no cabeçalho abre o mesmo painel no lugar da tela atual, ao
   lado da lateral de projetos (a tela volta ao sair da tela cheia); clicar de novo fecha.
+- Ao navegar para outra tela com o painel maximizado, ele volta à posição encaixada e mantém as abas abertas.
 - Na barra do painel, **Ocupar a janela** e **Voltar para o painel embaixo** alternam entre os dois
   modos.
 - Posição, tamanho e tela cheia são da janela de ferramentas **Chats e terminais** (ver

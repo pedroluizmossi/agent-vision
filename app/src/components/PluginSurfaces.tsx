@@ -16,6 +16,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { api } from "@/api";
 import { count } from "@/lib/format";
+import { cx } from "@/lib/cx";
 import type { WorkspaceUpdate } from "@/lib/task-workspace";
 import { usePlugins } from "@/lib/plugins";
 import { PluginPanel, surfaceKey, type PanelContext } from "./PluginActions";
@@ -73,10 +74,11 @@ function ChatPanel({ item, task, project, insert, submit }: ChatProps & { item: 
   const panel = useSurface(item, context, task, open);
   const badge = item.badge ? panel.data?.badge : null;
   return <Drawer side="right" open={open} onOpenChange={setOpen}>
-    <DrawerTrigger type="button" title={item.label} aria-label={item.label} className="flex items-center gap-1.5 text-sm">
-      <item.Icon aria-hidden className="size-4 text-primary" />
-      {!task && item.label}
-      {badge != null && <span className="rounded-pill bg-primary/10 px-1.5 text-xs text-primary tabular-nums">{count(badge)}</span>}
+    <DrawerTrigger type="button" title={item.label} aria-label={item.label}
+      className={cx("flex max-w-full items-center gap-1.5 text-sm", (!task || badge != null) && "w-fit px-3")}>
+      <item.Icon aria-hidden className="size-4 shrink-0 text-primary" />
+      {!task && <span className="truncate">{item.label}</span>}
+      {badge != null && <span className="shrink-0 rounded-pill bg-primary/10 px-1.5 text-xs text-primary tabular-nums">{count(badge)}</span>}
     </DrawerTrigger>
     <DrawerBackdrop className="bg-fg/15" />
     <DrawerContent className="h-dvh w-[min(100vw,26rem)] max-w-full overflow-x-hidden overflow-y-auto bg-bg p-4 text-left text-fg">

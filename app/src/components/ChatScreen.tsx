@@ -106,7 +106,7 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
                 key={key}
                 type="button"
                 onClick={() => pickSuggestion(t(`chat.suggest.${key}Prompt`))}
-                className="border-line bg-bg/60 text-muted-fg hover:border-muted-fg/40 hover:bg-muted hover:text-fg focus-visible:outline-primary inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors focus-visible:outline-2"
+                className="border-line bg-bg/60 text-muted-fg hover:border-muted-fg/40 hover:bg-muted hover:text-fg focus-visible:outline-primary inline-flex cursor-pointer items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs transition-colors focus-visible:outline-2"
               >
                 <Icon aria-hidden className="size-3.5 shrink-0" />
                 <span>{t(`chat.suggest.${key}`)}</span>

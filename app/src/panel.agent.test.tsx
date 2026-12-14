@@ -77,7 +77,7 @@ function setup({ strict = false, route = "/", settings }: { strict?: boolean; ro
 }
 
 const openPanel = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Mostrar ou esconder o painel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Chats e terminais" }));
   return screen.findByRole("region", { name: "Painel" });
 };
 
@@ -115,7 +115,7 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
   const sidebar = screen.getByRole("complementary", { name: "Projetos" });
   expect(within(sidebar).queryByRole("listbox", { name: "Tarefas — meu app" })).toBeNull();
   const chats = await within(sidebar).findByRole("list", { name: "Conversas — meu app" });
-  expect(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
+  expect(within(chats).getByRole("button", { name: /^Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
   expect(tasks).toHaveBeenCalledWith(100, undefined, { chat: true, chat_kind: "panel", roots: true, project: project.id });
 
   fireEvent.click(within(region).getByRole("button", { name: "Virar tarefa" }));
@@ -135,10 +135,10 @@ test("as conversas do projeto aparecem na lateral e abrem na tela de chat", asyn
   const sidebar = await screen.findByRole("complementary", { name: "Projetos" });
   const chats = await within(sidebar).findByRole("list", { name: "Conversas — meu app" });
   expect(within(sidebar).getByText("Conversas · 1")).toBeTruthy();
-  fireEvent.click(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }));
+  fireEvent.click(within(chats).getByRole("button", { name: /^Onde fica a autenticação\?/ }));
   const screenChat = await screen.findByRole("region", { name: "Chat" });
   expect(await within(screenChat).findByText("Em src/auth.")).toBeTruthy();
-  expect(within(chats).getByRole("button", { name: /Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
+  expect(within(chats).getByRole("button", { name: /^Onde fica a autenticação\?/ }).getAttribute("aria-current")).toBe("true");
 });
 
 test("Novo chat na tela principal começa no projeto em foco e segue para a conversa", async () => {
@@ -374,7 +374,7 @@ test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra 
 
 test("Ctrl+J abre e fecha o painel", async () => {
   setup();
-  await screen.findByRole("button", { name: "Mostrar ou esconder o painel" });
+  await screen.findByRole("button", { name: "Chats e terminais" });
   fireEvent.keyDown(window, { key: "j", ctrlKey: true });
   expect(await screen.findByRole("region", { name: "Painel" })).toBeTruthy();
   fireEvent.keyDown(window, { key: "j", ctrlKey: true });
@@ -649,4 +649,21 @@ test("aplicar um layout restaura a expansão mesmo sem lembrar as seções", asy
   fireEvent.click(details.getByRole("button", { name: "Personalizar painel" }));
   fireEvent.click(await screen.findByRole("button", { name: "Completo" }));
   expect(ambiente.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("navegar para outra tela restaura o painel com a aba aberta", async () => {
+  setup();
+  const fullscreen = await screen.findByRole("button", { name: "Chats e terminais em tela cheia" });
+  fireEvent.click(fullscreen);
+  const panelRegion = await screen.findByRole("region", { name: "Painel" });
+  fireEvent.click(within(panelRegion).getByRole("button", { name: "Novo chat" }));
+  const message = await within(panelRegion).findByRole("textbox", { name: "Mensagem" });
+  fireEvent.input(message, { target: { value: "Rascunho" } });
+  fireEvent.click(screen.getByRole("link", { name: "Chat" }));
+  expect(await screen.findByRole("region", { name: "Chat" })).toBeTruthy();
+  expect(fullscreen.getAttribute("aria-pressed")).toBe("false");
+  const restored = screen.getByRole("region", { name: "Painel" });
+  expect(within(restored).getByRole("tab", { selected: true })).toBeTruthy();
+  expect(within(restored).getByDisplayValue("Rascunho")).toBe(message);
+  expect(within(restored).getByRole("button", { name: "Ocupar a janela" })).toBeTruthy();
 });

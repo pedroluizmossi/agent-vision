@@ -1,7 +1,8 @@
+import { createPortal } from "react-dom";
 import { PluginStripes, type PluginStripe } from "../PluginWindows";
 import { useContext, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
@@ -29,7 +30,7 @@ const DRAG_TYPE = "application/x-av-tool-window";
 /** Ícone, rótulo do botão na faixa e a ação que alterna cada janela (mostra o atalho na dica). */
 export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; action: string }> = {
   projects: { icon: FolderTreeIcon, label: "sidebar.projects", action: "view.toggleSidebar" },
-  console: { icon: SquareTerminalIcon, label: "panel.consoleLabel", action: "view.togglePanel" },
+  console: { icon: PanelBottomIcon, label: "panel.consoleLabel", action: "view.togglePanel" },
   help: { icon: MessageCircleQuestionIcon, label: "help.open", action: "help.assistant" },
   services: { icon: ServerIcon, label: "services.title", action: "view.toggleServices" },
   workItems: { icon: ClipboardListIcon, label: "workItems.title", action: "view.toggleWorkItems" },
@@ -124,6 +125,8 @@ function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; i
   const Icon = plugin?.icon ?? ui.icon;
   const label = plugin ? plugin.label : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
   const visible = isVisible(layout, id) && (!plugin || plugin.selected);
+  const restore = id === "console" && layout.maximized === id;
+  const hint = id !== "console" ? label : restore ? t("panel.restoreHint") : visible ? t("panel.hide") : t("panel.openHint");
   return (
     <ToolWindowMenu id={id}>
       <Tooltip delay={300}>
@@ -134,7 +137,11 @@ function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; i
               data-stripe-button={id}
               aria-label={label}
               aria-pressed={visible}
-              onClick={() => plugin && !visible ? plugin.show() : toolWindows.toggle(id, { focus: true })}
+              onClick={() => {
+                if (restore) toolWindows.setMaximized(id, false);
+                else if (plugin && !visible) plugin.show();
+                else toolWindows.toggle(id, { focus: true });
+              }}
               onDragStart={(event) => {
                 event.dataTransfer.setData(DRAG_TYPE, id);
                 event.dataTransfer.effectAllowed = "move";
@@ -150,8 +157,8 @@ function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; i
             </span>
           )}
         </TooltipTrigger>
-        <TooltipContent side={anchor === "right" ? "left" : "right"}>
-          {keys ? `${label} (${keys})` : label}
+        <TooltipContent sideOffset={8} side={anchor === "right" ? "left" : "right"}>
+          {keys && !restore ? `${hint} (${keys})` : hint}
         </TooltipContent>
       </Tooltip>
     </ToolWindowMenu>
@@ -253,7 +260,17 @@ export function Workbench({ contents, available, stripes, children }: {
   const left = docked("left");
   const right = docked("right");
   const bottom = docked("bottom");
-  const frame = (id: string) => <Frame id={id}>{contents[id]}</Frame>;
+  // O console troca de posição sem remontar o terminal nem perder o rascunho do chat.
+  const [consoleHost] = useState(() => {
+    const host = document.createElement("div");
+    host.className = "contents";
+    return host;
+  });
+  const frame = (id: string) => id === "console" ? (
+    <div className="contents" ref={(slot) => {
+      if (slot && consoleHost.parentNode !== slot) slot.append(consoleHost);
+    }} />
+  ) : <Frame id={id} maximized={id === maximized}>{contents[id]}</Frame>;
   const sidePanel = (id: string) => {
     const spec = specOf(id);
     return (
@@ -308,7 +325,7 @@ export function Workbench({ contents, available, stripes, children }: {
               >
                 {children}
               </div>
-              {maximized && <Frame id={maximized} maximized>{contents[maximized]}</Frame>}
+              {maximized && frame(maximized)}
             </ResizablePanel>
             {bottom && handle(bottom)}
             {bottom && (
@@ -329,6 +346,10 @@ export function Workbench({ contents, available, stripes, children }: {
         {right && sidePanel(right)}
       </Resizable>
       {stripes && <Stripe side="right" available={available} layout={layout} />}
+      {available.includes("console") && isVisible(layout, "console") && createPortal(
+        <Frame id="console" maximized={maximized === "console"}>{contents.console}</Frame>,
+        consoleHost,
+      )}
       {layout.floating.filter((id) => available.includes(id)).map((id) => (
         <Frame key={id} id={id} floating>{contents[id]}</Frame>
       ))}

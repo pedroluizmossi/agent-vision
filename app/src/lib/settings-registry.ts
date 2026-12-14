@@ -238,6 +238,17 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
   onOff("serviceUsage", { section: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
 
+  choice("sidebarDensity", DENSITIES, (v, t) => t(`settings.${v}`), {
+    section: "sidebar", block: "sidebar", label: "settings.sidebarDensity",
+  }),
+  choice("sidebarTitleLines", ["1", "2"], (v, t) => t(`settings.sidebarTitleLines.${v}`), {
+    section: "sidebar", block: "sidebar", label: "settings.sidebarTitleLines",
+  }),
+  choice("sidebarDates", ["relative", "full", "hidden"], (v, t) => t(`settings.sidebarDates.${v}`), {
+    section: "sidebar", block: "sidebar", label: "settings.sidebarDates",
+  }),
+  onOff("sidebarGit", { section: "sidebar", block: "sidebar", label: "settings.sidebarGit" }),
+  onOff("sidebarFilters", { section: "sidebar", block: "sidebar", label: "settings.sidebarFilters" }),
   choice("activityIndicator", ACTIVITY_INDICATORS, (v, t) => t(v === "count" ? "settings.activityCount" : "settings.activityDot"), {
     section: "sidebar", block: "sidebar", label: "settings.activityIndicator", description: "settings.activityIndicatorDescription",
   }),

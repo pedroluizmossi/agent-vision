@@ -85,6 +85,8 @@ test("só fixadas e etiqueta combinam, mantêm os projetos e sobrevivem a recarr
   const { view } = renderApp();
   await screen.findByRole("listbox", { name: "Tarefas — meu app" });
   await waitFor(() => expect(roles("Tarefas — meu app")).toHaveLength(3));
+  const filters = screen.getByRole("button", { name: "Filtros adicionais de tarefas" });
+  fireEvent.click(filters);
   await screen.findByRole("combobox", { name: "Filtro de etiquetas" });
 
   fireEvent.click(screen.getByRole("button", { name: "Só fixadas" }));
@@ -101,6 +103,8 @@ test("só fixadas e etiqueta combinam, mantêm os projetos e sobrevivem a recarr
   await waitFor(() => expect(roles("Tarefas — meu app")).toEqual([expect.stringContaining("login")]));
   expect(JSON.parse(localStorage.getItem("av.sidebar")!)).toMatchObject({ pinnedOnly: true, label: "bug" });
 
+  fireEvent.click(filters);
+  expect(filters.textContent).toBe("2");
   // Combina com o filtro de estado da URL.
   fireEvent.click(screen.getByRole("radio", { name: /Falhas/ }));
   await waitFor(() => expect(screen.getAllByText("Nenhuma tarefa com esse filtro.")).toHaveLength(2));
@@ -111,6 +115,7 @@ test("só fixadas e etiqueta combinam, mantêm os projetos e sobrevivem a recarr
   view.unmount();
   resetSidebarState();
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Filtros adicionais de tarefas" }));
   await screen.findByRole("button", { name: "Só fixadas" });
   expect(screen.getByRole("button", { name: "Só fixadas" }).getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(roles("Tarefas — meu app")).toEqual([expect.stringContaining("login")]));
@@ -148,7 +153,7 @@ test("a barra mostra o estado e os metadados das tarefas, conversas e sessões d
   expect(within(task).getByText("3 turnos")).toBeTruthy();
 
   const chats = await screen.findByRole("list", { name: "Conversas — meu app" });
-  const conversation = within(chats).getByRole("button", { name: /Conversa de interface/ });
+  const conversation = within(chats).getByRole("button", { name: /^Conversa de interface/ });
   expect(conversation.querySelector('[data-status="completed"]')).toBeTruthy();
   expect(within(conversation).getByText("Claude")).toBeTruthy();
 
@@ -172,4 +177,40 @@ test("o título da janela conta as tarefas rodando e as falhas novas fora de foc
   vi.mocked(document.hasFocus).mockReturnValue(true);
   act(() => void window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(document.title).toBe("agent-vision"));
+});
+
+test("os atalhos das seções abrem o chat e a delegação no projeto escolhido", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  fireEvent.click(await screen.findByRole("button", { name: "Novo chat em site" }));
+  const chat = await screen.findByRole("region", { name: "Chat" });
+  await waitFor(() => expect(within(chat).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("site"));
+  fireEvent.click(screen.getByRole("button", { name: "Nova tarefa em meu app" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delegar tarefa" });
+  expect(within(dialog).getByRole("combobox", { name: /Projeto/ }).textContent).toContain("meu app");
+});
+
+test("as opções da linha abrem o menu da tarefa sem selecioná-la", async () => {
+  renderApp();
+  const list = await screen.findByRole("listbox", { name: "Tarefas — meu app" });
+  fireEvent.click(within(list).getByRole("button", { name: /Menu lateral de prompt de docs/ }));
+  expect(await screen.findByRole("menuitem", { name: /Fixar no topo/ })).toBeTruthy();
+  expect(within(list).queryByRole("option", { selected: true })).toBeNull();
+});
+
+test("a lateral aplica as preferências salvas sem esconder o estado das tarefas", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({
+    language: "pt-BR", sidebarGit: false, sidebarDensity: "comfortable", sidebarTitleLines: "1",
+    sidebarDates: "hidden", sidebarFilters: true,
+  }));
+  renderApp();
+  const sidebar = await screen.findByRole("complementary", { name: "Projetos" });
+  const list = await within(sidebar).findByRole("listbox", { name: "Tarefas — meu app" });
+  expect(sidebar.dataset.sidebarDensity).toBe("comfortable");
+  expect(sidebar.dataset.titleLines).toBe("1");
+  expect(list.querySelector("time")).toBeNull();
+  expect(list.querySelector('[data-status="failed"]')).toBeTruthy();
+  expect(within(sidebar).getByRole("button", { name: "Só fixadas" })).toBeTruthy();
+  expect(within(sidebar).queryByRole("button", { name: "Filtros adicionais de tarefas" })).toBeNull();
+  expect(within(sidebar).queryByText(app.path)).toBeNull();
 });

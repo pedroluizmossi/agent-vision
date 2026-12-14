@@ -32,7 +32,7 @@ export interface ActionContext {
   params: Record<string, string>;
   /** Do foco para fora, terminando em `global`. */
   scopes: Scope[];
-  navigate: (to: string) => void;
+  navigate: (to: string, search?: Record<string, string>) => void;
   /** A tecla que disparou, quando veio do teclado. */
   event?: KeyboardEvent;
   payload?: unknown;
@@ -181,11 +181,7 @@ export function useDialogAction(id: string | null, open: (payload: unknown) => v
   useActionHandler(id, ({ payload }) => open(payload), enabled);
 }
 
-interface RouteSource {
-  pathname: string;
-  params: Record<string, string>;
-  navigate: (to: string) => void;
-}
+type RouteSource = Pick<ActionContext, "pathname" | "params" | "navigate">;
 
 let route: RouteSource = { pathname: "/", params: {}, navigate: () => {} };
 

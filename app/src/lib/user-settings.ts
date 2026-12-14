@@ -285,6 +285,11 @@ export type UserSettings = {
   showActivityButton: boolean;
   /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
   liveJobs: boolean;
+  sidebarDensity: Density;
+  sidebarTitleLines: "1" | "2";
+  sidebarDates: "relative" | "full" | "hidden";
+  sidebarGit: boolean;
+  sidebarFilters: boolean;
   /** Jobs em segundo plano rodando, no topo da barra lateral. */
   sidebarJobs: boolean;
   /** Custo e progresso da árvore de delegação nos cartões do quadro. */
@@ -442,6 +447,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showCostToday: true,
   showActivityButton: true,
   liveJobs: true,
+  sidebarDensity: "compact",
+  sidebarTitleLines: "2",
+  sidebarDates: "relative",
+  sidebarGit: true,
+  sidebarFilters: false,
   sidebarJobs: false,
   boardTreeCost: true,
   boardSubtasks: false,
@@ -626,6 +636,11 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     showCostToday: bool(values.showCostToday, d.showCostToday),
     showActivityButton: bool(values.showActivityButton, d.showActivityButton),
     liveJobs: bool(values.liveJobs, d.liveJobs),
+    sidebarDensity: oneOf(DENSITIES, values.sidebarDensity, d.sidebarDensity),
+    sidebarTitleLines: oneOf(["1", "2"] as const, values.sidebarTitleLines, d.sidebarTitleLines),
+    sidebarDates: oneOf(["relative", "full", "hidden"] as const, values.sidebarDates, d.sidebarDates),
+    sidebarGit: bool(values.sidebarGit, d.sidebarGit),
+    sidebarFilters: bool(values.sidebarFilters, d.sidebarFilters),
     sidebarJobs: bool(values.sidebarJobs, d.sidebarJobs),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),

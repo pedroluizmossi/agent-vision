@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, api, type PluginInfo, type PluginManifest } from "@/api";
+import { ApiError, api, type PluginInfo, type PluginManifest, type PluginPanelData } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -615,6 +615,24 @@ test("a ação de mensagem só compartilha o texto revisado depois de salvar", a
   fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "guardar", "t1", false,
     { id: "capture", values: { title: "Novo", description: "Revisado" } }, { surface: "message" }));
+});
+
+test("no novo chat o botão do plugin reserva espaço para o nome antes de carregar o contador", async () => {
+  setupDaemon();
+  const { PluginChat } = await import("./components/PluginSurfaces");
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "chat", label: "Meus TODOs", location: "chat", badge: true },
+  ] }]);
+  let resolveBadge!: (data: PluginPanelData) => void;
+  vi.spyOn(api, "pluginAction").mockReturnValue(new Promise<PluginPanelData>((resolve) => { resolveBadge = resolve; }));
+  render(<QueryClientProvider client={new QueryClient()}>
+    <PluginChat insert={vi.fn()} />
+  </QueryClientProvider>);
+  const button = await screen.findByRole("button", { name: "Meus TODOs" });
+  expect(within(button).getByText("Meus TODOs").parentElement).toBe(button);
+  expect(button.querySelector("svg:only-child")).toBeNull();
+  resolveBadge({ fields: {}, text: "", badge: 0 });
+  expect(await within(button).findByText("0")).toBeTruthy();
 });
 
 test("o painel do chat permite inserir ou confirmar o envio para a conversa atual", async () => {

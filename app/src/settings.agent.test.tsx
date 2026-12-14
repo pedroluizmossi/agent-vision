@@ -185,6 +185,11 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Subtarefas como cartões no quadro", true);
   await check("Painel da sprint no quadro", true);
   openTab("Lateral");
+  await run(option("Densidade da lateral", "Confortável"));
+  await run(option("Linhas do título", "Uma linha"));
+  await run(option("Datas na lateral", "Ocultas"));
+  await check("Mostrar informações Git nos projetos", false);
+  await check("Sempre mostrar filtros adicionais", true);
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
   await run(option("Detalhes nas sessões", "Só o estado"));
@@ -193,6 +198,7 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Backlog na barra lateral", false);
   expect(saved()).toMatchObject({
     titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, reviewFailures: "week", boardSubtasks: true, boardSprint: true,
+    sidebarDensity: "comfortable", sidebarTitleLines: "1", sidebarDates: "hidden", sidebarGit: false, sidebarFilters: true,
     activityIndicator: "dot", sessionMaxAge: "30", sessionDetails: "state", showTaskSessions: true,
     sidebarBacklog: false, sidebarBacklogAccepted: true,
   });

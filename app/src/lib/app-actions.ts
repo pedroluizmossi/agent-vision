@@ -45,7 +45,7 @@ import { panel } from "@/lib/bottom-panel";
 import { toolWindows } from "@/lib/tool-windows";
 import { TASK_ACTIONS } from "@/lib/actions/tasks";
 import { SESSION_ACTIONS } from "@/lib/actions/sessions";
-import { PROJECT_ACTIONS } from "@/lib/actions/projects";
+import { PROJECT_ACTIONS, projectOfTarget } from "@/lib/actions/projects";
 import { SCHEDULE_ACTIONS } from "@/lib/actions/schedules";
 import { BOT_ACTIONS } from "@/lib/actions/bots";
 import { PLANNED_ACTIONS } from "@/lib/actions/planned";
@@ -119,7 +119,10 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "go",
     keywords: ["chat", "conversa", "conversation", "nova", "new", "claude"],
     keys: ["c", "mod+shift+o"],
-    run: (ctx) => ctx.navigate(ctx.params.projectId ? `/chat?project=${encodeURIComponent(ctx.params.projectId)}` : "/chat"),
+    run: (ctx) => {
+      const id = projectOfTarget(ctx)?.id ?? ctx.params.projectId;
+      ctx.navigate("/chat", id ? { project: id } : undefined);
+    },
   },
   {
     id: "go.projectConversation",

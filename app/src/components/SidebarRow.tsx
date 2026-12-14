@@ -16,13 +16,13 @@ export function SidebarRow({ mark, title, extra, meta, metaClassName, after }: {
   after?: ReactNode;
 }) {
   return (
-    <span className="flex w-full min-w-0 flex-col gap-1">
+    <span className="av-sidebar-content flex w-full min-w-0 flex-col gap-0.5">
       <span className="flex min-w-0 items-start gap-2">
         {mark}
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">{title}</span>
+        <span className="av-sidebar-title min-w-0 flex-1 text-sm leading-snug font-medium">{title}</span>
       </span>{" "}
       {extra}
-      <span className={cx("text-muted-fg flex min-w-0 items-center gap-2 text-xs", metaClassName)}>{meta}</span>{" "}
+      <span className={cx("av-sidebar-meta text-muted-fg flex min-w-0 items-center gap-1.5 text-xs", metaClassName)}>{meta}</span>{" "}
       {after}
     </span>
   );

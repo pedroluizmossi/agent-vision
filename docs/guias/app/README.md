@@ -93,6 +93,10 @@ precisam compartilhar diretamente pelo menos um espaço para usar essa referênc
 A lateral de projetos é a janela de ferramentas **Projetos**. Ela também abre e fecha pelo botão no
 canto do cabeçalho.
 
+- Use o **+** de **Conversas** para iniciar um chat na pasta do projeto e o de **Tarefas** para abrir
+  a delegação com o projeto selecionado. Os dois funcionam mesmo quando a lista está vazia.
+- Passe o mouse ou mova o foco para uma linha e use **⋯** para abrir suas ações. O clique direito
+  também abre o menu.
 - Cada projeto lista as tarefas dele. A lista carrega 50 tarefas por vez (**Carregar tarefas mais
   antigas**).
 - O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto.
@@ -105,8 +109,9 @@ canto do cabeçalho.
   tem número com **Contar subtarefas** desligado e sem **Só fixadas** nem etiqueta, que se somam a ele.
 - Uma subtarefa cuja mãe não está carregada aparece solta, e **Tarefas · N** conta só as tarefas
   principais.
-- Além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas de cada
-  projeto (a escolha também fica em `av.sidebar`).
+- Abra **Filtros adicionais de tarefas** no topo para combinar **Só fixadas** e o **Filtro de etiquetas**
+  com o estado. O número no botão indica quantos filtros adicionais estão ativos. As escolhas ficam em `av.sidebar`.
+- O seletor ao lado de **Sessões** filtra por agent em todos os projetos. Escolha **Todas** para limpar.
 - As etiquetas das tarefas aparecem na lateral; a causa provável de uma falha também.
 - A seção **Sessões** lista as sessões locais das CLIs (ver [Sessões locais](sessoes.md#na-lateral)).
 
@@ -161,8 +166,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
   **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
-- Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos), o botão do painel
-  inferior e **Chats e terminais**.
+- Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos) e
+  **Chats e terminais**.
 
 ## Janelas de ferramentas
 

@@ -99,11 +99,15 @@ test("as janelas mudam de posição pelo menu e pela faixa, e a tela atual nunca
   expect(screen.getByRole("complementary", { name: "Projetos" })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem("av.layout.windows")!).windows.projects.anchor).toBe("right");
 
-  // Abrir, ocupar a tela e fechar o painel de baixo pela faixa não remonta a visão geral.
+  // Restaurar o painel pela faixa mantém a visão geral montada.
   fireEvent.click(stripe("Embaixo").getByRole("button", { name: "Chats e terminais" }));
   const region = await screen.findByRole("region", { name: "Painel" });
   fireEvent.click(within(region).getByRole("button", { name: "Ocupar a janela" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Visão geral" })).toBeNull());
+  fireEvent.click(stripe("Embaixo").getByRole("button", { name: "Chats e terminais" }));
+  expect(await screen.findByRole("heading", { name: "Visão geral" })).toBe(heading);
+  const restored = screen.getByRole("region", { name: "Painel" });
+  expect(within(restored).getByRole("button", { name: "Ocupar a janela" })).toBeTruthy();
   fireEvent.click(stripe("Embaixo").getByRole("button", { name: "Chats e terminais" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Painel" })).toBeNull());
   expect(screen.getByRole("heading", { name: "Visão geral" })).toBe(heading);
@@ -162,4 +166,18 @@ test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha s
   fireEvent.keyDown(within(again).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("region", { name: "Ajuda" })).toBeNull());
   expect(help.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("a dica da faixa informa se o clique abre, esconde ou restaura o painel", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  const button = stripe("Embaixo").getByRole("button", { name: "Chats e terminais" });
+  const hint = () => document.getElementById(button.getAttribute("aria-describedby")!)?.textContent;
+  expect(hint()).toContain("Abrir chats e terminais (Ctrl+J)");
+  fireEvent.click(button);
+  expect(hint()).toContain("Esconder painel (Ctrl+J)");
+  fireEvent.click(screen.getByRole("button", { name: "Chats e terminais em tela cheia" }));
+  expect(hint()).toBe("Restaurar painel encaixado");
+  fireEvent.click(button);
+  expect(hint()).toContain("Esconder painel (Ctrl+J)");
 });

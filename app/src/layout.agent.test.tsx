@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task } from "@/api";
+import { TitleTooltip } from "@/components/TitleTooltip";
 import { readHomeLayout } from "@/lib/layout";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -121,6 +122,7 @@ test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em
   expect(online.parentElement!.title).toContain("conectado");
   expect(online.parentElement!.title).toContain("Daemon em");
   expect(header.getByRole("button", { name: "Chats e terminais em tela cheia" }).title).not.toBe("");
+  expect(header.queryByRole("button", { name: "Mostrar ou esconder o painel" })).toBeNull();
   expect(header.getByRole("button", { name: /Buscar|paleta/i })).toBeTruthy();
   expect(header.getByRole("button", { name: "Novo trabalho" })).toBeTruthy();
   expect(header.getByRole("navigation", { name: /./ })).toBeTruthy();
@@ -232,4 +234,19 @@ test("trocar de espaço no topo atualiza a atividade e mantém o recolhimento ju
   fireEvent.click(summary.getByRole("link", { name: "Executando 2" }));
   await screen.findByRole("table");
   expect(api.tasks).toHaveBeenCalledWith(expect.any(Number), undefined, { project: "workspace:loja" });
+});
+
+test("o hover mostra uma única dica do tema e preserva mudanças de título", async () => {
+  render(<><TitleTooltip /><button title="Abrir painel">Painel</button></>);
+  const button = screen.getByRole("button", { name: "Painel" });
+  fireEvent.pointerOver(button);
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Abrir painel");
+  expect(button.title).toBe("");
+  fireEvent.pointerOut(button);
+  expect(button.title).toBe("Abrir painel");
+  fireEvent.pointerOver(button);
+  await waitFor(() => expect(button.title).toBe(""));
+  button.title = "Fechar painel";
+  fireEvent.pointerOut(button);
+  expect(button.title).toBe("Fechar painel");
 });

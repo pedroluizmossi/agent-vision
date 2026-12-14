@@ -17,9 +17,10 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
+import { TitleTooltip } from "@/components/TitleTooltip";
 import { TaskActionHost } from "@/components/TaskActionHost";
 import { SessionActionHost } from "@/components/SessionActionHost";
 import { ProjectActionHost } from "@/components/ProjectActionHost";
@@ -154,7 +155,6 @@ function AppShell() {
   const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
-  const docked = panelState.open && !panelState.maximized;
   useActionRouting();
   useLayoutEffect(
     () => configureShortcuts({ keymap: settings.keymap, enabled: settings.keyboardShortcuts }),
@@ -162,12 +162,18 @@ function AppShell() {
   );
   useShortcutDispatcher();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const previousPath = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previousPath.current !== pathname && fullscreen) panel.setMaximized(false);
+    previousPath.current = pathname;
+  }, [pathname, fullscreen]);
   const botsArea = pathname === "/links" || pathname === "/agents";
   const navigate = useNavigate();
   // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
   useDialogAction("tasks.presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
   return (
     <UserSettingsContext value={settings}>
+    <TitleTooltip />
     <div className="relative flex h-dvh flex-col overflow-clip">
       <header className="app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 lg:flex-nowrap 2xl:gap-4">
         <Button
@@ -208,22 +214,13 @@ function AppShell() {
           <ActivityButton />
           <Button
             aria-label={t("panel.fullscreen")}
-            title={t("panel.fullscreenHint")}
+            title={t(fullscreen ? "panel.hide" : "panel.fullscreenHint")}
             aria-pressed={fullscreen}
             onClick={panel.toggleFullscreen}
             className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1.5 border-transparent bg-transparent px-2 shadow-none"
           >
             <SquareTerminalIcon aria-hidden />
             <span className="hidden text-sm min-[1800px]:inline">{t("panel.consoleLabel")}</span>
-          </Button>
-          <Button
-            aria-label={t("panel.toggle")}
-            title={t("panel.toggleHint")}
-            aria-pressed={docked}
-            onClick={() => runAction("view.togglePanel", undefined, "button")}
-            className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none aria-pressed:text-fg"
-          >
-            <PanelBottomIcon aria-hidden />
           </Button>
           <DndButton />
           <PluginActionHost />
@@ -664,7 +661,10 @@ function useActionRouting() {
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location.pathname });
   const params = useParams({ strict: false }) as Record<string, string>;
-  setActionRoute({ pathname: location, params, navigate: (to) => void navigate({ to }) });
+  setActionRoute({
+    pathname: location, params,
+    navigate: (to, search) => void navigate({ to, search: (s) => ({ ...validateRootSearch(s), ...search }) }),
+  });
 }
 
 /** Reabre a última tela (tarefa, sessão, filtro) quando o app começa na tela inicial, e acompanha a navegação. */
