@@ -18,6 +18,7 @@
     "isolatedModules": true,
     "types": [
       "vite/client",
+      "mdx",
       "node"
     ],
     "paths": {

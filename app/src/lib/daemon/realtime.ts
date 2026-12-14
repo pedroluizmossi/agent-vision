@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import i18next from "i18next";
-import { QueryClient, notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, notifyManager, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
@@ -17,6 +17,17 @@ import { ACTIVITY_TAIL, keys } from "./cache";
 import { eventsQuery, cachedTask } from "./tasks";
 import { invalidateProjects } from "./projects";
 import { upsertTask, removeTask } from "./task-sync";
+
+// A central mostra só o tipo e a hora local de recebimento das últimas mensagens.
+// O cache só existe enquanto a aba ao vivo tem um observador.
+const trafficKey = ["docs-traffic"] as const;
+type Receipt = { kind: BusMessage["kind"]; at: string };
+
+export function useBusReceipts() {
+  return useQuery<Receipt[]>({
+    queryKey: trafficKey, queryFn: skipToken, gcTime: 0, initialData: [],
+  }).data;
+}
 
 /** Guarda a resposta parcial, se ela ainda não foi substituída por um evento gravado. */
 function setPartial(qc: QueryClient, partial: TaskPartial) {
@@ -215,6 +226,10 @@ export function useDaemonSync(): Connection {
       };
       ws.onmessage = (msg) => {
         const bus = JSON.parse(msg.data) as BusMessage;
+        if (qc.getQueryData(trafficKey)) {
+          qc.setQueryData<Receipt[]>(trafficKey, (old) =>
+            [{ kind: bus.kind, at: new Date().toISOString() }, ...(old ?? []).slice(0, 5)]);
+        }
         if (bus.kind === "task_updated") {
           const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
           upsertTask(qc, bus.data);

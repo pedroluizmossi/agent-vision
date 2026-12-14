@@ -7,8 +7,10 @@ import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cx } from "@/lib/cx";
+import { useMermaid } from "@/lib/mermaid";
 import { useTextMotion } from "@/lib/text-motion";
 
+const markdownPortal = () => document.activeElement?.closest<HTMLElement>('[role="dialog"]:not([data-streamdown])') ?? document.body;
 const markdownLabels = Object.keys(defaultTranslations);
 
 /**
@@ -33,6 +35,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
   const { t } = useTranslation();
   const inherited = useContext(MarkdownComponents);
   const motion = useTextMotion();
+  const plugins = useMermaid(text);
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
     [t],
@@ -43,6 +46,8 @@ export function Markdown({ text, className, live = false, caret = false, compone
     <Streamdown
       className={cx("av-markdown text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
+      plugins={plugins}
+      portal={plugins ? markdownPortal : undefined}
       mode={components ? "static" : undefined}
       components={components ?? inherited}
       animated={animate ?? undefined}

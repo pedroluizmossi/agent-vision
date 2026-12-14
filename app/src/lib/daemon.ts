@@ -74,6 +74,7 @@ export {
   useTaskPartial,
   type Connection,
   useDaemonSync,
+  useBusReceipts,
 } from "./daemon/realtime";
 export {
   useFavoritePrompts,

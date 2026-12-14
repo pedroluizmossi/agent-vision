@@ -1,3 +1,4 @@
+import { useBusReceipts, useDaemonSync } from "@/lib/daemon";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -170,4 +171,29 @@ test("as preferências põem os jobs no mural e na lateral e escondem o botão d
   expect(side.getByRole("listitem", { name: "Resumo" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: /job em segundo plano/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /itens rodando/ })).toBeNull();
+});
+
+test("a documentação observa só o tipo e horário dos últimos seis eventos enquanto aberta", async () => {
+  const client = new QueryClient();
+  function Receipts() {
+    const events = useBusReceipts();
+    return <output>{JSON.stringify(events)}</output>;
+  }
+  function Monitor({ live }: { live: boolean }) {
+    useDaemonSync();
+    return live ? <Receipts /> : null;
+  }
+  const monitor = (live: boolean) => <QueryClientProvider client={client}><Monitor live={live} /></QueryClientProvider>;
+  const ui = render(monitor(false));
+  const emit = () => FakeSocket.last!.emit("job_changed", summary);
+  emit();
+  ui.rerender(monitor(true));
+  expect(screen.getByRole("status").textContent).toBe("[]");
+  for (let i = 0; i < 8; i++) emit();
+  await waitFor(() => expect(JSON.parse(screen.getByRole("status").textContent!))
+    .toEqual(Array(6).fill({ kind: "job_changed", at: expect.any(String) })));
+  ui.rerender(monitor(false));
+  await waitFor(() => expect(client.getQueryData(["docs-traffic"])).toBeUndefined());
+  emit();
+  expect(client.getQueryData(["docs-traffic"])).toBeUndefined();
 });

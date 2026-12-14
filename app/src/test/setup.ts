@@ -36,6 +36,17 @@ Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
 document.elementFromPoint = () => null;
 document.elementsFromPoint = () => [];
 window.scrollTo = () => {};
+// O jsdom não tem layout. O Streamdown mantém o desenho fora da área visível nos testes.
+globalThis.IntersectionObserver ??= class {
+  root = null;
+  rootMargin = "0px";
+  scrollMargin = "0px";
+  thresholds = [0];
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return []; }
+};
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}

@@ -45,3 +45,14 @@ test("o clique direito sobre código só copia o trecho e preserva a seleção n
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar" }));
   expect(writeText).toHaveBeenCalledWith(pre.textContent);
 });
+
+test("a conversa mostra controles de diagrama para Mermaid e mantém os demais blocos como código", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const messages = createTranscript().update([{
+    seq: 1, ts: "2026-12-01T00:00:00Z", type: "message",
+    text: "```mermaid\nflowchart LR\n A --> B\n```\n\n```text\ntexto comum\n```",
+  }]);
+  render(<Transcript messages={messages} running={false} />);
+  expect(await screen.findByRole("button", { name: "Ver em tela cheia" })).toBeTruthy();
+  expect(screen.getByText("texto comum").closest("pre")).toBeTruthy();
+});

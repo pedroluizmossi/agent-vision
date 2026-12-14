@@ -1,0 +1,14 @@
+.av-doc .av-markdown {
+  font-size: 0.875rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  color: var(--color-muted-fg);
+}
+.av-doc .av-markdown :is(h1, h2, h3, h4, strong) { color: var(--color-fg); font-weight: 600; }
+.av-doc .av-markdown :is(h1, h2) { margin: 1.5rem 0 0.5rem; font-size: 1rem; line-height: 1.5; }
+.av-doc .av-markdown :is(h3, h4) { margin: 1rem 0 0.35rem; font-size: 0.875rem; }
+.av-doc .av-markdown :is(p, li) { max-width: 88ch; }
+.av-doc .av-markdown :is(ul, ol) { padding-inline-start: 1.25rem; }
+.av-doc .av-markdown button { text-underline-offset: 0.18em; }
+.av-doc .av-markdown > :first-child { margin-top: 0; }
+.av-doc footer { margin: 1rem 0; }
