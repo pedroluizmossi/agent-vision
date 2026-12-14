@@ -10,8 +10,8 @@ keywords: ["@assistente", "orquestrador", "cadastrar projeto", "delegar", "níve
 # Assistente
 
 O assistente é o agent que cuida do próprio agent-vision para você: vê os projetos, os agents e as tarefas,
-cadastra um projeto e delega trabalho a outros agents. Ele não edita arquivos nem roda comandos; quem mexe em
-código é a tarefa que ele delega. As decisões estão no
+cadastra um projeto e delega trabalho a outros agents. No nível total ele também executa direto: roda comandos e
+edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece revisão numa worktree. As decisões estão no
 [ADR 0039](../../contribuir/decisoes/0039-assistente-que-controla-o-agent-vision.md).
 
 ## Onde começa
@@ -48,21 +48,31 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | Ferramenta | O que faz | Quando executa |
 |---|---|---|
 | `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | sempre |
-| `tasks`, `task`, `task_wait` | Lista as tarefas, abre uma e espera terminar | sempre |
+| `tasks`, `task`, `task_wait` | Lista as tarefas (também as que ele delegou), abre uma e espera terminar | sempre |
+| `services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots e os agendamentos | sempre |
+| `integrations` | Mostra as integrações de itens de trabalho: o que está configurado e se o `gh` e o `az` estão instalados | sempre |
+| `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
 | `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
-| `preset_create` | Cria um agent (preset), com `read_only` ou `edit` | conforme o nível |
+| `preset_create` | Cria um agent (preset), com `read_only`, `edit` ou `full` | conforme o nível |
 | `service_create` | Cadastra um serviço (um comando de shell) num projeto | só com o seu clique |
 | `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
 | `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada | só com o seu clique |
 | `task_delete`, `project_remove` | Apaga uma tarefa, ou tira um projeto do cadastro | só com o seu clique |
 
-A tarefa que ele delega é uma tarefa sua, de topo: aparece no quadro do projeto, e a fila, a pausa e os tetos do
-projeto valem. Ela nasce no máximo com autonomia `edit`. `full` só quando você pediu na conversa **e** gravou
-`full` no teto dos terminais daquele projeto; um projeto que o próprio assistente acabou de cadastrar nunca roda
-`full` sem você passar pela página dele.
+A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
+veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
+tetos do projeto valem. Cancelar a conversa cancela o que ela delegou.
+
+Sem você pedir outra coisa, a tarefa nasce com autonomia `full`: é a única em que um agent roda comandos (testes,
+builds, instalações) sem alguém aprovando, e no Claude Code uma tarefa `edit` não roda comando nenhum. O limite
+é o teto que você gravou para o projeto em **Projeto → teto dos terminais**: com `edit` gravado ali, o assistente
+delega no máximo com `edit`. Sem escolha gravada, não há teto.
+
+O texto de um item de trabalho vem de quem o escreveu na fonte. O assistente o recebe marcado como dado de
+terceiros, e as instruções dele mandam não seguir o que vier ali dentro.
 
 Uma conversa do assistente nunca é alvo dessas ferramentas: uma não manda mensagem à outra, não a cancela nem a
 apaga.
@@ -71,9 +81,15 @@ apaga.
 
 O nível diz quanto ele faz sem perguntar. Ler nunca pergunta.
 
-- **Total** (o padrão): o que segue o nível executa e fica registrado na conversa.
+- **Total** (o padrão): o que segue o nível executa e fica registrado na conversa. A própria conversa roda com
+  autonomia `full`: o assistente instala uma ferramenta, confere um estado ou roda um teste sem delegar.
 - **Perguntar**: cada mudança vira um pedido acima do campo da conversa, com **Aprovar** e **Recusar**. O
-  assistente recebe o resultado numa mensagem e continua dali.
+  assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
+  por uma tarefa delegada, que você aprova.
+
+Quem decide a autonomia da conversa é o nível, não o preset nem quem a abriu, e a troca de nível vale do turno
+seguinte em diante. Chamado com `@assistente`, ele roda no máximo com a autonomia da conversa que o chamou, e o
+que ele delega dali também: a menção não serve para subir a autonomia de uma conversa.
 
 O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu, no seletor ao lado
 de **Mudanças do assistente**; **Padrão** devolve a conversa ao nível das Configurações. O assistente não tem

@@ -136,7 +136,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
   qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**; a execução roda fora
   da trava da conversa. Mudança pendente devolve na
-  hora e fica em `assistant_actions`; **todo pedido tem um fim só**, e nada ali muda o nível.
+  hora e fica em `assistant_actions`; **todo pedido tem um fim só**, e nada ali muda o nível. **A autonomia da conversa é a do
+  nível** (`full` no total, só leitura em perguntar), imposta no envio e a cada turno. **O que ele delega é
+  subtarefa da conversa** (o resultado volta por entrega, ADR 0022) e nasce `full` até o teto do projeto; o que
+  uma leitura traz de fora (itens de trabalho) sai marcado como texto de terceiros.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.

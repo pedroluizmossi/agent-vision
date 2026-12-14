@@ -35,9 +35,16 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
    escopo ou um plugin não abre uma conversa dessas. Copiar o preset, reenviar a tarefa ou ser subtarefa dela não
    herda o poder. A conversa continua sendo um chat comum (`ChatKind::Panel`), para aparecer nas listas de
    conversas. A CLI é a que o usuário escolhe ao abrir o chat, e o preset nasce com ela na primeira vez.
-2. **O assistente não edita arquivos.** A conversa roda numa pasta vazia do daemon (`assistant`, ao lado do
-   banco, como a `help`), com a CLI só leitura. Ele age pelas ferramentas; quem mexe em código é a tarefa que
-   ele delega, no projeto de destino.
+2. **A conversa roda com a autonomia do nível.** Ela abre numa pasta vazia do daemon (`assistant`, ao lado do
+   banco, como a `help`). No nível total a CLI roda `full`: o assistente executa direto o que é rápido e delega
+   o que é longo, paralelo ou merece revisão. No nível perguntar roda só leitura, e o que executa é a tarefa
+   delegada com o clique. Quem impõe é o daemon, no envio e a cada turno (`assistant_spec_autonomy`), venha o
+   que vier do cliente ou do preset. A do `@assistente` não passa da autonomia de quem chamou, e o que ela
+   delega também não.
+
+   *Revisto em 2026-12-14.* A primeira versão deixava a conversa sempre só leitura, para não juntar no mesmo
+   agent as ferramentas de administração e o shell. A separação não protegia nada: no total ele já criava,
+   sem clique, uma tarefa `full` que roda qualquer comando. Sobrava uma sessão a mais, o custo e a espera.
 3. **As ferramentas têm três classes**, e a classe decide o que acontece com a chamada:
 
    | Classe | Exemplos | O que acontece |
@@ -72,14 +79,24 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
      agendamento está nela: é dar a um agent um gatilho que dispara sem ninguém olhando;
    - há um teto de mudanças por hora por conversa (`AV_ASSISTANT_ACTIONS_PER_HOUR`), como o dos bots
      ([0034](0034-bots-genericos-vinculos-e-agendamentos.md)). Acima dele a chamada é recusada com o motivo.
-6. **O que ele delega segue o teto do projeto.** A tarefa delegada nasce no máximo com `edit`. `full` só
-   quando o usuário pediu na conversa **e** o projeto tem essa escolha gravada no teto dos terminais
-   (`terminal_delegation`, 0020). Aqui a falta de escolha conta como `edit`, ao contrário dos terminais: um
-   projeto que o próprio assistente acabou de cadastrar nunca roda `full` sem o usuário passar pelo app. `ask`
-   vira `edit` (`Autonomy::unattended`).
-7. **As tarefas delegadas são tarefas de topo do usuário**, com a origem marcada (a conversa do assistente),
-   como as do terminal (`Task::terminal`): aparecem no quadro do projeto, e a fila, a pausa e os tetos diários
-   valem. O assistente lê qualquer tarefa; mandar mensagem e cancelar sem clique, só nas que ele criou.
+6. **O que ele delega nasce com `full`, até o teto do projeto.** Sem pedido nem preset, a tarefa delegada tem
+   autonomia `full`: quem orquestra precisa de tarefas que rodem comandos, e no Claude Code uma tarefa `edit`
+   tem todo comando negado. O limite é o teto que o usuário gravou para o projeto nos terminais
+   (`terminal_delegation`, 0020); sem escolha gravada, não há teto, como nos terminais. `ask` vira `edit`
+   (`Autonomy::unattended`).
+
+   *Revisto em 2026-12-14.* A primeira versão limitava a `edit` e contava a falta de escolha como `edit`. No
+   primeiro uso real, o assistente delegou a instalação de uma CLI, a tarefa teve o `command -v` negado e
+   devolveu os comandos para o usuário rodar à mão. O risco aceito: no nível total, uma instrução plantada num
+   texto que o assistente leia pode virar uma tarefa `full`. O que segura é o teto por hora, o teto do projeto
+   e o nível "perguntar".
+7. **As tarefas delegadas são subtarefas da conversa**, invocadas por ela (0022) e com a origem marcada: ficam
+   debaixo dela na árvore, o resultado é entregue a ela quando assentam, e a pausa e os tetos do projeto valem.
+   O assistente lê qualquer tarefa; mandar mensagem e cancelar sem clique, só nas que ele criou.
+
+   *Revisto em 2026-12-14.* A primeira versão criava tarefas de topo com uma meta de origem que nada mostrava: a
+   tarefa aparecia no projeto sem dizer de onde veio, e o assistente só sabia do fim se esperasse com
+   `task_wait`. Como subtarefa, valem os tetos da árvore (`AV_MAX_TREE_TASKS`, `AV_MAX_DEPTH`).
 8. **Cadastrar projeto confere a pasta.** A pasta precisa existir, ser um diretório e passa por
    `paths::canonicalize`. No nível total, só entra sem clique uma pasta dentro da pasta do usuário que seja um
    repositório git; qualquer outra pede o clique.
@@ -92,7 +109,7 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
     - **só a mensagem do usuário chama.** A única porta é uma rota do token mestre; não há ferramenta para um
       agent chamar o assistente, senão toda tarefa viraria administradora do daemon por tabela (o item 1);
     - **chamado de uma conversa, ele muda só o projeto dela.** A conversa nasce com o papel `scoped` e o projeto
-      em `assistant.scope` (`assistant::Reach::Project`), só leitura na pasta do projeto. Ler continua livre. O
+      em `assistant.scope` (`assistant::Reach::Project`), na pasta do projeto e com no máximo a autonomia de quem chamou. Ler continua livre. O
       que sai desse alcance (delegar ou falar com tarefa de outro projeto, cadastrar um projeto, criar espaço de
       trabalho ou agent, que valem para todos) pede o clique, em qualquer nível, e o pedido aparece também na
       conversa que chamou;
@@ -130,14 +147,14 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
   sessão viva. As duas gravam a decisão como evento; o cartão do assistente é do daemon, não da CLI.
 - Ferramenta nova do assistente exige três decisões: a classe, o escopo e o que aparece no cartão. Uma rota
   sem linha na tabela de escopos não ganha ferramenta.
-- Com o total como padrão, o assistente cadastra pastas da máquina do usuário e delega nelas com `edit` sem
+- Com o total como padrão, o assistente cadastra pastas da máquina do usuário e delega nelas com `full` sem
   ele ver antes, desde a primeira conversa. As travas limitam o estrago, não o evitam: uma instrução plantada
   num README ainda consegue gastar do plano até o teto por hora. É o preço de o primeiro uso não ter atrito, e
   é por isso que o aviso da primeira abertura e o registro na conversa não são opcionais.
 - O `@assistente` põe numa conversa de projeto alguém que age em nome do usuário. O limite ao projeto da
   conversa é o que impede uma tarefa de usar o próprio texto para alcançar outros projetos.
-- O teto de `full` passa a ter duas leituras de "sem escolha" (total para terminais, `edit` para o
-  assistente). A tela do projeto precisa mostrar isso sem confundir.
+- O teto dos terminais passa a valer também para o que o assistente delega, com a mesma leitura de "sem
+  escolha" (`full`). A tela do projeto precisa dizer que o teto vale para os dois.
 - No Windows vale igual: nada aqui depende do sandbox.
 
 ## Em aberto
@@ -160,6 +177,12 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
 3. **Feita.** O `@assistente` em qualquer conversa de um projeto, com os limites do item 10. Junto, as rotas
    que continuam uma tarefa passaram a recusar quem não é o token mestre numa conversa do assistente: nas fases
    1 e 2 um token com `tasks:write` conseguia mandar mensagem a ela.
+
+4. **Feita.** A correção depois do primeiro uso real: a conversa passou a executar direto no nível total (item
+   2), a tarefa delegada virou subtarefa da conversa, com a entrega do resultado (item 7), nasce `full` até o
+   teto do projeto (item 6), e o assistente passou a ler os
+   serviços, os bots, os agendamentos, as integrações e os itens de trabalho (`services`, `bots`, `schedules`,
+   `integrations`, `work_items`, `work_item`). O texto de um item de trabalho sai marcado como de terceiros.
 
 Ficaram para depois: criar bot e agendamento (ficam na classe que sempre pede o clique, mas os
 dois pedem argumentos estruturados que as ferramentas ainda não levam), editar o que já existe, marcar como não

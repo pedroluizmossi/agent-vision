@@ -655,7 +655,12 @@ impl Manager {
             }
             Some((project, work))
         } else { None };
-        let spec = self.check_ask(self.prepare_spec(spec)?, parent.is_some() || options.terminal.is_some())?;
+        let mut spec = self.prepare_spec(spec)?;
+        // A conversa do assistente roda com a autonomia do nível dela (ADR 0039), venha o que vier do cliente.
+        if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
+            spec.autonomy = autonomy;
+        }
+        let spec = self.check_ask(spec, parent.is_some() || options.terminal.is_some())?;
         self.check_gate(&spec, parent.map(|p| p.id), None)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()

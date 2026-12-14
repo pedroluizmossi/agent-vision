@@ -388,7 +388,12 @@ impl Manager {
         let session = task.session_id.clone().ok_or_else(|| {
             ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into())
         })?;
-        if let Some(autonomy) = options.autonomy {
+        // Na conversa do assistente quem manda é o nível, que pode ter mudado desde o último turno (ADR 0039).
+        let leveled = self.assistant_turn_autonomy(&task)?;
+        if let Some(autonomy) = leveled {
+            task.spec.autonomy = autonomy;
+        }
+        if let Some(autonomy) = options.autonomy.filter(|_| leveled.is_none()) {
             // Perguntar só vale onde alguém responde: na tarefa do usuário sem pai (ADR 0028).
             if autonomy == Autonomy::Ask {
                 if task.parent_id.is_some() || task.terminal.is_some() {
