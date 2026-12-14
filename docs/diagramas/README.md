@@ -4,6 +4,8 @@ Diagramas interativos do agent-vision, gerados com o [archify](https://github.co
 código. Cada caixa cita os trechos do repositório que a sustentam, com link para o GitHub no commit em que o
 diagrama foi feito.
 
+O mapa da central reaproveita os arquivos do app e do daemon. Veja [como editar o mapa](../contribuir/documentacao.md#mapa-de-arquitetura).
+
 O GitHub não mostra HTML na visualização do repositório. Abra [`index.html`](index.html) no navegador, a partir
 de um clone, para explorar todos lado a lado. Cada arquivo também abre sozinho.
 

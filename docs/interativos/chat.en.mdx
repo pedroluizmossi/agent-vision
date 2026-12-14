@@ -1,0 +1,20 @@
+<MessageFlow title="Reviewing changes with Git context">
+  <Step name="Chat" label="Preview" title="Check the branch before sending">
+    Open the reference above the editor. The preview helps you spot a project selected by mistake.
+  </Step>
+  <Step name="Daemon" label="Send" title="An edit after the preview">
+    You edited another file before clicking **Send**. The refreshed reference can include that path.
+  </Step>
+  <Step name="Manager" label="Queue" title="The request waits in the queue">
+    You made another edit while waiting. The queued reference still reflects the context at submission.
+  </Step>
+  <Step name="Runner" label="Review" title="The agent receives your reference">
+    The list identifies changed files. To explain an edit, the agent may need to inspect the project diff.
+  </Step>
+  <Step name="SQLite" label="History" title="Check what you sent">
+    Reopen the chat and look at the reference in your message. Compare the original request with the current project state.
+  </Step>
+  <Step name="WebSocket" label="Reply" title="Continue the review">
+    The response appears in the conversation. To include changes made while waiting, send another message with an updated reference.
+  </Step>
+</MessageFlow>

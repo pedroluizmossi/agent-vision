@@ -1,3 +1,12 @@
+---
+id: armazenamento
+title_en: Storage
+category: concepts
+order: 30
+icon: Database
+keywords: ["SQLite", "banco de dados"]
+---
+
 # Armazenamento
 
 Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da verdade, e o

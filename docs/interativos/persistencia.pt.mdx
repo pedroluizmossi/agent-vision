@@ -1,0 +1,17 @@
+<Compare title="Onde fica cada atualização?" columns={["Mudança", "Registro", "Quem lê"]} symbols={["core", "store", "app"]}>
+  <Sample label="Estado" source="crates/core/src/store.rs" values={["queued → running", "tasks + task_changes", "Quadro e integrações"]}>
+    A tarefa guarda o estado atual. A mudança de estado entra na mesma transação com um cursor próprio para consumidores do feed.
+  </Sample>
+  <Sample label="Resposta parcial" source="app/src/lib/daemon/realtime.ts" values={["task_partial", "Query · partial", "Chat"]}>
+    O trecho ainda pode crescer. O app o mantém em memória até um evento posterior substituí-lo. Reabrir o histórico recupera apenas o que foi gravado.
+  </Sample>
+  <Sample label="Mensagem final" source="crates/core/src/manager/runner.rs" values={["message", "events · seq 48", "Chat"]}>
+    O Runner grava o evento antes de publicá-lo. Se o cliente perder o aviso, consegue buscar a mensagem no histórico da tarefa.
+  </Sample>
+  <Sample label="Subtarefa" source="crates/core/src/store/deliveries.rs" values={["start_turn", "task_deliveries", "Manager"]}>
+    O vínculo inclui o turno da filha. Assim o daemon distingue duas respostas da mesma subtarefa em turnos diferentes.
+  </Sample>
+  <Sample label="Tema" source="app/src/lib/user-settings.ts" values={["Tema claro", "localStorage", "Interface"]}>
+    A preferência pertence a este cliente. Abrir o mesmo daemon em outro navegador pode mostrar as mesmas tarefas com outra aparência.
+  </Sample>
+</Compare>

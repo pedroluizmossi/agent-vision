@@ -1,28 +1,49 @@
-# Arquitetura
+---
+id: arquitetura
+title_en: Architecture
+category: concepts
+order: 10
+icon: Network
+keywords: ["daemon", "backend", "WebSocket", "métricas", "SQLite", "MCP", "worktree", "eventos", "adaptadores", "cache", "reconexão"]
+---
 
-Como o agent-vision está dividido, quem fala com quem e o caminho de uma tarefa: do pedido até o
-processo da CLI do agent e de volta como eventos na tela. Serve para quem usa (entender o que
-acontece ao fechar o app, por exemplo) e para quem vai mexer no código.
+# Arquitetura
 
 ## Visão geral
 
-> Versões interativas, com links para o código: [daemon](../diagramas/arquitetura-do-daemon.html),
-> [app desktop](../diagramas/arquitetura-do-app.html) e [turno de uma tarefa](../diagramas/turno-de-uma-tarefa.html)
-> (abra no navegador a partir de um clone; todos os diagramas em [`docs/diagramas`](../diagramas/README.md)).
+<!-- av:interactive arquitetura -->
 
-O agent-vision é um orquestrador local de agents de IA. Ele não fala com nenhum modelo diretamente:
-delega tarefas para as CLIs de agents que você já usa (**Claude Code**, **Codex**, **Oh My Pi** e **Antigravity**),
-lê a saída delas, guarda tudo em SQLite e mostra o andamento ao vivo pela CLI `av`, pela API ou pelo
-app desktop.
+O agent-vision coordena as CLIs de agents que você usa no seu computador. Depois de enviar
+uma tarefa, você pode fechar o navegador e voltar mais tarde. O **daemon** continua
+executando o trabalho, o **SQLite** conserva o histórico e o app recupera a conversa. Se o daemon
+estiver embutido na janela desktop, fechar essa janela também encerra o daemon.
 
-```
-            ┌──────────── av (CLI) ────────────┐
-            │                                   │
- app Tauri ─┼──► daemon (axum: REST + WebSocket) ┼──► claude -p --output-format stream-json
- (React)    │        │                          │──► codex exec --json
-            │        │                          │──► omp --print --mode json
-            │        └─ SQLite (tarefas + eventos)
-```
+<!-- av:static -->
+
+Veja os diagramas de [daemon](../diagramas/arquitetura-do-daemon.html),
+[app desktop](../diagramas/arquitetura-do-app.html) e [turno](../diagramas/turno-de-uma-tarefa.html)
+no navegador a partir de um clone. O [catálogo](../diagramas/README.md) reúne as fontes e revisões.
+
+<!-- /av:static -->
+
+## Explorar o mapa
+
+Na central do app, escolha uma peça ou uma seta. O inspetor mostra as conexões, a referência no
+código e, quando há dados de exemplo, os campos selecionados do pedido ou da resposta.
+Use **Explorar por dentro** em **App · av**, **Daemon · REST** ou **Manager** para mudar de nível.
+Clique no caminho acima do mapa para voltar. O seletor no alto permite navegar pelo teclado.
+Arraste o fundo para mover a vista e use os controles para ampliar, centralizar ou ocupar a tela.
+Em [Quem fala com quem](#quem-fala-com-quem) e [De uma tarefa a um processo e de volta](#de-uma-tarefa-a-um-processo-e-de-volta),
+abra **Diagrama original · Mermaid** para ver todas as conexões ou a sequência completa em tela cheia.
+
+Em **Simular**, escolha **Enviar mensagem**, **Criar tarefa** ou **Delegar subtarefa**.
+Avance etapa a etapa ou reproduza a sequência na velocidade desejada. Os exemplos são fictícios.
+A simulação não chama uma CLI nem modifica o projeto.
+
+Em **Ao vivo**, os indicadores mostram o daemon local inteiro e se atualizam a cada cinco segundos.
+O número de ouvintes inclui outros clientes conectados ao barramento. A lista mostra apenas o tipo e
+a hora de recebimento das seis mensagens mais recentes observadas enquanto esse modo está aberto.
+O mapa mostra as relações entre componentes. As setas animadas pertencem à simulação.
 
 ## Componentes
 
@@ -34,20 +55,23 @@ app desktop.
 | App | `app/` | Frontend React + Vite. Fala com o daemon por HTTP e WebSocket, no desktop ou no navegador. |
 | Shell Tauri | `app/src-tauri` | Janela desktop do app. Usa um daemon que já esteja rodando ou sobe um embutido, que termina junto com o app. |
 
-O app usa:
+### Do cache até a conversa
 
-- **UI:** [ui-sdk](https://ui-sdk.dev) (componentes sem estilo + `web.css`) com Tailwind v4 para
-  layout. Antes de mexer, leia o `AGENTS.md` e a skill `.claude/skills/ui-sdk`.
-- **Dados:** TanStack Query. O WebSocket do daemon só atualiza o cache (ver
-  [abaixo](#o-websocket-só-atualiza-o-cache)).
-- **Rotas:** TanStack Router com hash history (`#/` visão geral, `#/board` quadro, `#/tasks/<id>`,
-  filtro em `?filter=`). A lista completa de rotas está nos [guias do app](../guias/app/README.md).
-- **Conversa:** TanStack AI (`useChat`). Cada tarefa é um chat: o transcript é derivado dos eventos e
-  entregue como `MESSAGES_SNAPSHOT`, e enviar uma mensagem continua a sessão do agent
-  (`POST /tasks/{id}/messages`).
-- **Markdown:** Streamdown, com destaque de código pelo Shiki.
+Ao abrir uma tarefa, o roteador escolhe a tela e o TanStack Query fornece os eventos. O app
+constrói o histórico incrementalmente. Quando a última mensagem cresce, as anteriores conservam
+a identidade e podem continuar renderizadas. O Streamdown exibe o Markdown e o Shiki destaca o código.
+
+Veja [Por dentro do Chat](../guias/app/chat.md#por-dentro-do-chat) para acompanhar o envio de uma
+mensagem com contexto e [os guias do app](../guias/app/README.md) para descobrir as outras telas.
 
 ## Quem fala com quem
+
+O app pede uma ação por HTTP e pode receber dezenas de atualizações pelo WebSocket. Quando o
+próprio agent precisa de ajuda, ele chama uma ferramenta MCP. Compare os caminhos abaixo.
+
+<!-- av:interactive canais -->
+
+<!-- av:diagram -->
 
 ```mermaid
 flowchart LR
@@ -67,7 +91,7 @@ flowchart LR
     end
 
     db[("SQLite")]
-    clis["claude / codex / omp<br/>(uma por turno)"]
+    clis["claude / codex / omp / agy"]
     tui["TUI do agent ou shell"]
     svc["serviços do projeto"]
     hist["histórico local das CLIs<br/>(somente leitura)"]
@@ -96,55 +120,52 @@ flowchart LR
     daemon -.-> ext
 ```
 
-- **REST (`/api/*`):** tudo o que lê ou muda estado: enviar tarefa, cancelar, mandar mensagem, listar,
-  projetos, presets, estatísticas. As rotas estão na [referência da API](../referencia/api-rest.md).
-- **WebSocket (`/api/ws`):** repassa as mensagens do barramento do `Manager` (`BusMessage`: tarefa
-  atualizada, evento novo, tarefa apagada, projetos, presets, limites, sessões e serviços que mudaram).
-  Formato em [WebSocket](../referencia/websocket.md).
-- **stdio das CLIs:** cada turno de uma tarefa é um processo novo da CLI, menos no Claude Code, cujo processo
-  fica aberto entre os turnos e recebe as mensagens pelo stdin em `stream-json`
-  ([sessão viva](ciclo-da-tarefa.md#sessão-viva-do-claude-code)). O prompt vai pelo stdin (para
-  não depender de escape de argumentos, e para prompts que começam com `-`), o stdout traz JSONL e o
-  stderr vira eventos `stderr`.
-- **PTY:** terminais interativos (a TUI do agent retomando a sessão, ou um shell solto) e os serviços
-  da janela Serviços rodam num pseudo-terminal do daemon. O cliente se conecta por WebSocket, recebe o
-  scrollback e depois a saída ao vivo; desconectar não encerra o processo.
-- **MCP (`/mcp/{id da tarefa}`):** o daemon é um servidor MCP (Streamable HTTP, sem sessão, só POST com
-  JSON-RPC). Cada tarefa recebe a própria URL e um token só dela, válido enquanto o turno está aberto
-  (variável `AV_MCP_TOKEN` na CLI); o id no caminho diz quem chama e o token confirma. Por ele os agents
-  delegam subtarefas, esperam e leem o resultado; ver [Orquestração](../guias/orquestracao.md) e a
-  [referência MCP](../referencia/mcp.md). O Oh My Pi, que não aceita servidor MCP por execução, recebe
-  as mesmas ferramentas por uma extensão; o Antigravity, por um `mcp_config.json` numa pasta extra do workspace,
-  que abre a ponte stdio `av mcp task` (o token vai só no ambiente).
-- **Plugins:** o hospedeiro (`crates/daemon/src/plugins/host.rs`) abre cada plugin ligado e aprovado,
-  sempre dentro do sandbox, e conversa com ele por JSON-RPC na entrada e na saída padrão. O plugin chama a
-  API pelo mesmo canal (`api`): o hospedeiro repassa o pedido ao roteador do daemon, dentro do processo, com
-  a identidade do plugin, e a mesma tabela de escopos dos tokens decide o que ele alcança. Na outra
-  direção, o hospedeiro entrega o feed de mudanças (`changes`, com cursor por plugin) e repassa as
-  ferramentas do plugin às tarefas cujo preset o lista. Ver [Plugins](../guias/plugins.md) e
-  [Plugins: manifesto e protocolo](../referencia/plugins.md).
-- **Histórico das CLIs:** o daemon lê as sessões locais do Claude Code, do Codex, do Oh My Pi e do Antigravity,
-  somente leitura e só dentro dos projetos cadastrados.
-- **Saída para fora:** só o daemon sai da máquina, e só pelo que você configurou: as CLIs `gh` e `az`
-  (que já têm o login), o servidor do code-index e o webhook. O core não tem rede. Ver
-  [Segurança](seguranca.md).
+<!-- /av:diagram -->
+
+| Canal | Quando usar | Referência |
+| --- | --- | --- |
+| HTTP | Consultar o estado atual ou pedir uma mudança ao daemon | [API REST](../referencia/api-rest.md) |
+| WebSocket | Acompanhar avisos do barramento ou conectar ao canal de um terminal | [WebSocket](../referencia/websocket.md) |
+| MCP | Consultar ferramentas e delegar a partir de uma tarefa | [Ferramentas MCP](../referencia/mcp.md) |
+| JSON-RPC por stdio | Comunicar o hospedeiro com um plugin aprovado | [Protocolo de plugins](../referencia/plugins.md) |
+
+### Por que o texto do terminal não aparece como uma mensagem
+
+O Runner recebe registros estruturados da CLI e os transforma em eventos de tarefa. Um terminal
+interativo precisa preservar a posição do cursor, cores e teclas. Por isso o daemon mantém um
+pseudo-terminal (PTY) e transmite sua saída ao xterm.js em um canal separado. Reconectar esse
+canal recupera a saída recente disponível em memória. Reabrir uma tarefa consulta o histórico
+gravado no SQLite.
+
+### Onde entram os sistemas externos
+
+O core concentra as regras de domínio. O daemon faz as chamadas de rede do AV, integra
+as CLIs `gh` e `az` e entrega notificações ao [webhook](../guias/integracoes/webhook.md).
+As CLIs de agents se comunicam com seus próprios provedores. Ao consultar
+[sessões anteriores](../guias/app/sessoes.md), o daemon lê o histórico local dos projetos
+cadastrados sem modificar os arquivos das sessões.
 
 ## O daemon é o dono dos processos
 
-Tarefas, terminais, serviços e plugins rodam no daemon. A CLI `av` e o app são só clientes: fechar a CLI ou a
-janela não encerra os agents. A exceção é o daemon embutido do app desktop, que termina junto com
-ele (o app pergunta antes de fechar se ainda houver tarefas ou serviços nele). As formas de subir o
-daemon estão em [Daemon e app](../comecar/daemon-e-app.md); a decisão está no
-[ADR 0001](../contribuir/decisoes/0001-daemon-dono-dos-processos.md).
+A pergunta decisiva é **quem iniciou o daemon?** Uma janela desktop pode se conectar a um
+daemon existente ou iniciar um embutido. Compare o que ocorre com uma tarefa em execução.
 
-Como o daemon é a fonte da verdade, ele também guarda o estado: tarefas, eventos, projetos, presets e
-configurações ficam no SQLite dele ([Armazenamento](armazenamento.md)). Se o daemon cair com tarefas
-rodando, elas são marcadas como interrompidas na próxima subida
-([Ciclo da tarefa](ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon)).
+<!-- av:interactive processos -->
+
+Se o daemon cair durante o trabalho, na próxima inicialização ele identifica as
+[tarefas interrompidas](ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon). A conversa gravada
+continua disponível. Para escolher como iniciar o serviço, veja [Daemon e app](../comecar/daemon-e-app.md)
+e a [decisão sobre a propriedade dos processos](../contribuir/decisoes/0001-daemon-dono-dos-processos.md).
 
 ## De uma tarefa a um processo e de volta
 
-O caminho de uma tarefa, de `POST /api/tasks` até a tela:
+A resposta `201` confirma que o daemon aceitou uma tarefa nova. Ainda pode faltar uma vaga
+para executar a CLI. Acompanhe o pedido **Liste os módulos** e veja em que momento cada parte
+descobre que há trabalho, que a execução começou e que já existe uma resposta.
+
+<!-- av:interactive turno -->
+
+<!-- av:diagram -->
 
 ```mermaid
 sequenceDiagram
@@ -182,64 +203,128 @@ sequenceDiagram
     W-->>C: atualiza o cache do Query
 ```
 
+<!-- /av:diagram -->
+
 ### Os adapters: `build_invocation` e `parse_line`
 
-Toda a diferença entre as CLIs fica em `crates/core/src/adapters/`, em duas funções por CLI:
+Cada CLI tem seu próprio protocolo. Na ida, `build_invocation` transforma a tarefa e o turno
+em programa, argumentos, entrada e variáveis de ambiente. A prévia usa essa mesma montagem.
+Na volta, `parse_line` interpreta uma linha e pode produzir vários eventos ou nenhum.
+Compare como quatro CLIs representam uma resposta de texto.
 
-- **`build_invocation(spec, programa, turno)`** monta o processo (`Invocation`: programa, argumentos,
-  stdin e variáveis de ambiente) a partir da `TaskSpec` e do `Turn` (o prompt do turno, a sessão a
-  retomar, o endpoint de orquestração e quanto ainda resta do teto de custo). É ali que a autonomia
-  vira as flags de cada CLI ([Autonomia](../referencia/autonomia.md)), que modelo, esforço e função
-  entram, e que o endpoint MCP é injetado (`--mcp-config` no Claude Code,
-  `-c mcp_servers.agent_vision.*` no Codex, `--extension` + `AV_MCP_URL` no Oh My Pi, `--add-dir` com a ponte `av mcp task` no Antigravity). A mesma função
-  gera a prévia do envio (o comando que o app mostra antes de delegar).
-- **`parse_line(agent, linha, estado)`** lê uma linha do JSONL da CLI e devolve zero ou mais
-  `EventKind` normalizados: `session_started`, `message`, `thinking`, `tool_call`, `tool_result`,
-  `result`, `error`, `rate_limit`. Linha que não é JSON vira `raw`, preservada para depuração. Cada
-  parser separa o que lê, o que ignora de propósito (lista com o motivo de cada tipo) e o resto, que é
-  contado por agent em `formats.rs` e aparece na aba **Sistema** como **Formato dos logs**: um tipo
-  novo ali costuma ser mudança de formato da CLI.
+<!-- av:interactive adaptadores -->
 
-Do outro lado, o `Runner` (`crates/core/src/manager/runner.rs`) trata os eventos:
+A mesma linha pode incluir texto e uso do modelo. O adaptador separa os blocos para a interface
+exibir a resposta e o Runner contabilizar o consumo. Uma linha de controle sem conteúdo visível
+pode encerrar uma etapa sem acrescentar uma mensagem à conversa.
 
-- `session_started` grava o id da sessão (que permite continuar a conversa depois) e o modelo.
-- `result` acumula tokens, custo informado, resumo e modelo do turno. O custo é fechado no fim do
-  turno ([Custos e limites](custos-e-limites.md)).
-- `rate_limit` não entra no log da tarefa: vira o estado de limites do plano do agent.
-- Sob carga, as linhas que já estão prontas no stdout (até 64) são gravadas numa transação só. Os
-  eventos são gravados **antes** de ir para o barramento, para que um cliente que busque
-  `events?after=` ao receber o aviso já ache o evento no banco.
+O Runner usa os eventos normalizados para guardar a sessão, somar o uso e fechar o
+[custo do turno](custos-e-limites.md). Um aviso de limite atualiza o estado do plano.
+Linhas sem JSON ficam como `raw` para diagnóstico. Tipos de registro desconhecidos aparecem
+em **Sistema → Formato dos logs**.
 
-Cada turno é um processo novo da CLI (no Claude Code, o processo vivo da tarefa, quando há:
-[sessão viva](ciclo-da-tarefa.md#sessão-viva-do-claude-code)). Continuar a conversa (`POST /tasks/{id}/messages`) abre a CLI
-de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex, `--conversation` no Antigravity); o custo exibido
-é a soma dos turnos. Para acrescentar uma CLI, veja [Adicionar um agent](../contribuir/adicionar-agent.md).
+Em geral, continuar uma conversa retoma a sessão em outro processo. Com a
+[sessão viva do Claude Code](ciclo-da-tarefa.md#sessão-viva-do-claude-code), o mesmo processo
+pode receber mais de um turno. Para implementar outro protocolo, veja
+[Adicionar um agent](../contribuir/adicionar-agent.md).
+
+## O que fica no banco
+
+A mesma tarefa tem um estado atual, uma sequência de eventos e um histórico de mudanças
+de estado. Cada um responde a uma pergunta diferente. Compare o que acontece quando o agent
+começa a trabalhar, escreve um trecho da resposta e termina a mensagem.
+
+<!-- av:interactive persistencia -->
+
+**Duas sequências independentes.** Em `events`, o número identifica a posição de um evento
+dentro de uma tarefa. Em `task_changes`, o cursor percorre mudanças de várias tarefas. Uma
+integração que acompanha o quadro usa o segundo. Para reconstruir uma conversa, use o primeiro.
+
+**Uma edição enquanto o agent trabalha.** Imagine que você fixa uma tarefa no quadro enquanto
+o Runner recebe a resposta. O campo `pinned` pertence ao usuário. A gravação do andamento
+preserva esse campo, mesmo quando o Runner tinha uma cópia anterior da tarefa. Isso também
+protege o título, as notas e a fila de mensagens.
+
+O SQLite em modo WAL permite atender consultas enquanto o Runner grava lotes de eventos.
+A ordem importa. O daemon confirma a gravação antes de avisar os clientes, para que uma leitura
+imediata já encontre o evento. Consulte o [mapa das tabelas](armazenamento.md) para explorar
+as chaves e as conexões de leitura e escrita.
+
+## Como outra tarefa devolve o resultado
+
+O daemon disponibiliza ferramentas à CLI de acordo com a tarefa. Claude Code e Codex usam a
+configuração MCP da execução. O Oh My Pi recebe uma extensão. O Antigravity usa a ponte
+`av mcp task` para encaminhar chamadas do protocolo local ao daemon.
+
+O agent que escreve pede uma revisão a outro agent. A chamada `delegate` devolve o identificador
+da subtarefa, e a revisão segue em paralelo. A subtarefa recebe o pedido do pai e trabalha com
+sua própria conversa. Por isso, o pedido precisa dizer o que revisar e qual resposta entregar.
+
+<!-- av:interactive subtarefa -->
+
+Neste exemplo, o pai termina o turno enquanto a revisão está em curso. O vínculo entre os turnos
+fica no banco. Quando a filha conclui, o Manager pode abrir outro turno do pai com o parecer.
+Se o pai ainda estiver ocupado, a entrega aguarda. A resposta da filha e uma eventual mudança
+nos arquivos seguem caminhos distintos. Veja [Orquestração](../guias/orquestracao.md) e
+[o contrato de delegate](../referencia/mcp.md#delegate).
+
+## Onde ficam as mudanças de código
+
+Uma tarefa isolada começa no commit atual do projeto. O daemon cria uma branch e uma pasta de
+trabalho próprias. As edições locais ainda sem commit ficam na pasta original. O agent pode
+entregar uma resposta no Chat enquanto a alteração no código continua aguardando revisão.
+
+No exemplo, o agent aumentou o tempo de espera de 10 para 30. Experimente mesclar, reinicie e
+marque a opção de alterar a mesma linha no projeto. Tudo acontece na simulação local.
+
+<!-- av:interactive revisao-git -->
+
+Quando duas versões da mesma linha entram em conflito, o daemon mantém a worktree aberta para
+que você possa resolver a divergência. Descartar remove a cópia isolada e suas alterações.
+Veja [Revisar, mesclar e descartar](worktrees.md#revisar-mesclar-e-descartar) para entender
+o que acontece com arquivos novos, commits e mudanças locais.
 
 ## O WebSocket só atualiza o cache
 
-O app importa os hooks do TanStack Query de `app/src/lib/daemon.ts`. Em `app/src/lib/daemon/`,
-`cache.ts` centraliza as chaves, `task-sync.ts` aplica alterações nas listas e `realtime.ts` cuida da conexão
-e da recuperação dos eventos. Os demais módulos agrupam as consultas e ações por assunto. O WebSocket do daemon
-não alimenta nenhum estado próprio: cada mensagem só atualiza o cache do Query.
+Você deixou uma conversa no evento 43. Enquanto a conexão estava indisponível, o daemon
+gravou os eventos 44 a 48. Como recuperar o trecho sem repetir as primeiras 43 mensagens?
 
-- `task_updated` entra na lista paginada de tarefas, na tarefa aberta e nas contagens (`upsertTask`). As contagens, o uso e as verificações de Git afetados são relidos em lotes a cada 120 ms durante rajadas.
-- `task_event` acrescenta o evento ao log da tarefa.
-- As outras mensagens trocam a entrada no cache (os limites do agent que informou de novo) ou
-  invalidam as consultas correspondentes (projetos, presets, sessões, serviços), que o Query relê.
-- Ao (re)conectar, o app invalida todas as consultas, que voltam a ser lidas da API.
-- Quando um cliente fica para trás, o daemon manda `{"kind":"resync"}` com o último evento gravado de
-  cada tarefa ativa; o app relê listas e contagens e busca só os eventos que faltam
-  (`events?after=`), sem baixar as conversas de novo.
+<!-- av:interactive recuperacao -->
 
-Assim a tela nunca diverge do daemon: o que aparece é sempre a última resposta da API, corrigida ao
-vivo pelo barramento. Ver o [ADR 0009](../contribuir/decisoes/0009-websocket-so-atualiza-o-cache.md).
+### Quem percebe a lacuna
+
+O WebSocket transporta tanto mensagens parciais quanto eventos persistidos. Quando a mensagem
+definitiva chega, o app retira a parcial e acrescenta o evento na mesma atualização do cache.
+Assim, o texto não desaparece entre duas renderizações.
+
+Ao abrir a conversa, o app inclui a tarefa em `watch`. Ao conectar de novo, o cliente envia
+a lista atual e recebe `watching` com o último número de cada tarefa acompanhada. Se o próprio
+barramento ficar para trás, o daemon emite `resync`. Também dá para perceber uma lacuna em
+plena conexão, quando chega o evento 45 logo depois do 43.
+
+### Como a tela volta a ficar em dia
+
+O app consulta `GET /api/tasks/{id}/events?after=43`. Aceita a sequência contínua que alcança
+o evento anunciado e ignora o que já entrou no cache durante a consulta. Se o lote falhar ou
+vier incompleto, relê a conversa. Quando chegam vários avisos durante a busca, a recuperação
+acompanha o maior número informado para aquela tarefa.
+
+As telas leem o mesmo cache do TanStack Query. Uma atualização de tarefa corrige o detalhe,
+as listas e as contagens. Avisos de projetos, presets, sessões e serviços podem provocar
+uma nova consulta. Veja o [protocolo WebSocket](../referencia/websocket.md) e a
+[decisão de manter um cache único](../contribuir/decisoes/0009-websocket-so-atualiza-o-cache.md).
 
 ## Segurança da superfície local
 
-O daemon só escuta em `127.0.0.1`, recusa `Host` que não seja local (contra DNS rebinding), só aceita
-`Origin` de uma lista (Vite dev em `:1420` e o Tauri, mais `AV_ALLOWED_ORIGINS`) e exige o token mestre
-(arquivo `token` ao lado do banco, modo `0600`) em toda rota menos `GET /api/health`; o MCP aceita só o
-token da tarefa. Os detalhes estão em [Segurança](seguranca.md#token-da-api).
+O daemon escuta em `127.0.0.1` por padrão. A identidade que acompanha cada pedido define
+quais operações estão disponíveis. Compare um cliente do usuário, uma integração com acesso
+de leitura, um agent em execução e uma consulta pública de saúde.
+
+<!-- av:interactive identidades -->
+
+O hospedeiro também identifica cada plugin e aplica os escopos aprovados. A comunicação MCP
+da tarefa tem contexto próprio. Veja [identidades e permissões](seguranca.md#identidades-e-o-que-cada-uma-alcança)
+e [como os plugins se integram ao daemon](../guias/plugins.md).
 
 ## Veja também
 

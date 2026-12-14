@@ -1,3 +1,14 @@
+---
+id: agendamentos
+title: Agenda
+title_en: Schedules
+category: automation
+order: 20
+icon: CalendarDays
+routes: ["/schedules"]
+keywords: ["agendar", "agendamento"]
+---
+
 # Agendamentos
 
 Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md) ou abre uma tarefa

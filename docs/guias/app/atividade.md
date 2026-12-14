@@ -1,3 +1,12 @@
+---
+id: atividade
+title_en: Activity
+category: monitoring
+order: 20
+icon: Activity
+panels: ["activity"]
+---
+
 # Atividade
 
 A janela **Atividade** mostra o que roda em segundo plano, num lugar só

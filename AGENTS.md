@@ -10,6 +10,16 @@ e as decisões de arquitetura em `docs/contribuir/decisoes/`. Este arquivo traz 
 que não podem ser quebradas e as convenções. **Cada módulo do Rust explica as próprias regras no `//!` do
 topo: leia antes de mexer.**
 
+## Documentação
+
+**Antes de criar, editar, mover, remover ou revisar documentação, leia o
+[Guia de documentação](docs/contribuir/documentacao.md).** Isso também vale para mudanças de código
+que exigem atualizar a documentação, conteúdo MDX e componentes da central em `app/src/docs/`.
+O Markdown em `docs/` é a fonte compartilhada pelo repositório e pelo app. O cabeçalho YAML alimenta
+o menu, a busca, a paleta e a ajuda contextual. Roteiros MDX ficam em `docs/interativos/` e componentes
+reutilizáveis em `app/src/docs/`. Não duplique o catálogo em React. Em `app/`, confira o conteúdo com
+`pnpm vitest run src/documentation.test.ts`.
+
 ## Mapa do repositório
 
 ```

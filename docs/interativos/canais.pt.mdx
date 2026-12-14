@@ -1,0 +1,17 @@
+<Compare title="Qual caminho o pedido percorre?" columns={["Origem", "Canal", "Destino"]} symbols={["app", "bus", "daemon"]}>
+  <Sample label="Criar tarefa" source="crates/daemon/src/routes/tasks.rs" values={["App · av", "POST /api/tasks", "Manager::submit"]}>
+    O cliente recebe a tarefa criada. O trabalho continua depois da resposta HTTP.
+  </Sample>
+  <Sample label="Ver a resposta" source="app/src/lib/daemon/realtime.ts" values={["BusMessage", "WS /api/ws", "TanStack Query"]}>
+    A tela acompanha os eventos da conversa aberta. Outra tela que usa a mesma consulta vê a atualização.
+  </Sample>
+  <Sample label="Delegar" source="crates/daemon/src/mcp.rs" values={["CLI", "MCP · tools/call", "Manager::delegate"]}>
+    A chamada parte do agent em execução. O daemon identifica a tarefa pai antes de criar a filha.
+  </Sample>
+  <Sample label="Abrir terminal" source="crates/daemon/src/terminal.rs" values={["xterm.js", "WebSocket · PTY", "Shell"]}>
+    O terminal tem um canal próprio para entrada e saída. Ao reconectar, o cliente pode receber o texto recente que o daemon manteve em memória.
+  </Sample>
+  <Sample label="Plugin" source="crates/daemon/src/plugins/host.rs" values={["Plugin", "JSON-RPC · stdio", "Host → API"]}>
+    O hospedeiro encaminha a chamada ao roteador com a identidade do plugin. As permissões aprovadas limitam as operações disponíveis.
+  </Sample>
+</Compare>

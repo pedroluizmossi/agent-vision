@@ -1,3 +1,12 @@
+---
+id: uso
+title_en: Usage
+category: monitoring
+order: 40
+icon: ChartColumn
+routes: ["/usage"]
+---
+
 # Uso
 
 A tela **Uso** (`#/usage`, no cabeçalho) mostra quanto os agents gastaram e trabalharam: custo, tarefas,

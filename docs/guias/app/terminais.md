@@ -1,3 +1,12 @@
+---
+id: terminais
+title_en: Terminals
+category: conversations
+order: 30
+icon: SquareTerminal
+routes: ["/terminals/$terminalId"]
+---
+
 # Terminais
 
 O app abre terminais num PTY do daemon: a TUI interativa de um agent, retomando uma conversa, ou o seu

@@ -1,3 +1,12 @@
+---
+id: servicos
+title_en: Services
+category: automation
+order: 40
+icon: Server
+panels: ["services"]
+---
+
 # Serviços
 
 A janela **Serviços** roda os serviços dos seus projetos, como a janela Services/Run do IntelliJ: por

@@ -1,3 +1,11 @@
+---
+id: delegar
+title_en: Delegate a task
+category: work
+order: 40
+icon: Send
+---
+
 # Delegar tarefa
 
 O diálogo **Delegar tarefa** monta e envia uma tarefa para uma CLI: projeto, agent, modelo, esforço,

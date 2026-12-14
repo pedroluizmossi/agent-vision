@@ -1,3 +1,12 @@
+---
+id: diario
+title: Diário
+title_en: Journal
+category: monitoring
+order: 50
+icon: NotebookText
+---
+
 # Diário: resumos e panoramas
 
 O diário guarda o que dá para entender depois sobre o trabalho dos agents, sem reler o log inteiro

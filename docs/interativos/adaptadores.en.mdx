@@ -1,0 +1,14 @@
+<Compare title="One reply in four formats" columns={["CLI record", "Content", "Normalized event"]} symbols={["cli", "core", "bus"]}>
+  <Sample label="Codex" source="crates/core/src/adapters/codex.rs" values={["item.completed", "agent_message", "message"]}>
+    The adapter reads the completed item and remembers its text as the latest reply in the turn.
+  </Sample>
+  <Sample label="Claude Code" source="crates/core/src/adapters/claude/mod.rs" values={["assistant", "content · text", "message"]}>
+    The adapter reads each block of the main reply. Thinking blocks produce a different event type.
+  </Sample>
+  <Sample label="Oh My Pi" source="crates/core/src/adapters/omp.rs" values={["message_end", "assistant · text", "message"]}>
+    The message role matters. The adapter accepts the assistant reply and can extract usage from the same record.
+  </Sample>
+  <Sample label="Antigravity" source="crates/core/src/adapters/agy.rs" values={["step_update", "agent_response · DONE", "message"]}>
+    The adapter collects fragments as the response grows, then emits the assembled text.
+  </Sample>
+</Compare>

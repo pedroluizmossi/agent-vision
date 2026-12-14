@@ -1,3 +1,13 @@
+---
+id: plugins
+title_en: Plugins
+category: automation
+order: 50
+icon: Puzzle
+routes: ["/plugins/$pluginId/$screenId"]
+panels: ["plugins"]
+---
+
 # Plugins
 
 Um plugin é um programa de terceiros que conversa com o daemon: recebe as mudanças das tarefas, oferece

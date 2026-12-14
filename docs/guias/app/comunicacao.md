@@ -1,3 +1,11 @@
+---
+id: comunicacao
+title_en: Agent communication
+category: monitoring
+order: 30
+icon: Network
+---
+
 # Comunicação entre agents
 
 Como o app mostra quem criou quem e quem falou com quem entre agents: a aba **Comunicação**, na tarefa e

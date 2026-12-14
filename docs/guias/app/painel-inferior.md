@@ -1,3 +1,13 @@
+---
+id: painel-inferior
+title: Chats e terminais
+title_en: Chats and terminals
+category: conversations
+order: 20
+icon: PanelBottom
+panels: ["console"]
+---
+
 # Painel inferior
 
 O **painel inferior** é a janela de ferramentas **Chats e terminais**: guarda chats e terminais soltos,

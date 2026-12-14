@@ -1,3 +1,12 @@
+---
+id: app
+title: Navegação no app
+title_en: App navigation
+category: start
+order: 20
+icon: BookOpen
+---
+
 # App desktop
 
 Guias de cada tela e janela do app (Tauri + React) e os conceitos comuns da interface: projetos,
@@ -7,6 +16,16 @@ veja [Daemon e app](../../comecar/daemon-e-app.md).
 Como compilar e abrir o app está em [Instalação](../../comecar/instalacao.md#app-desktop). O app usa um
 daemon que já esteja rodando ou sobe um embutido, que termina quando o app fecha; para que os agents
 sobrevivam ao app, rode `av daemon` separadamente.
+
+## Documentação no app
+
+O livro na barra superior abre **Documentação** no assunto da tela atual. A mesma ação está na paleta
+(`Ctrl+K`). Para consultar um painel específico, abra **Documentação** no menu de opções dele.
+A busca filtra títulos, categorias e palavras-chave. A paleta também encontra guias pelo assunto. `Enter` abre o primeiro resultado. Com a busca vazia, o guia ativo
+mostra as seções na lateral. Clique em uma para ir ao trecho ou no nome do guia para recolher a lista.
+Use **Página anterior** para
+voltar ao guia anterior ou `Esc` para fechar a documentação sem sair da tela de trabalho.
+No guia **Chat**, a seção [Por dentro do Chat](chat.md#por-dentro-do-chat) inclui uma simulação interativa.
 
 ## Telas e janelas
 

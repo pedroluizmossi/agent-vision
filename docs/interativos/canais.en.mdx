@@ -1,0 +1,17 @@
+<Compare title="Which path does a request take?" columns={["From", "Channel", "To"]} symbols={["app", "bus", "daemon"]}>
+  <Sample label="Create task" source="crates/daemon/src/routes/tasks.rs" values={["App · av", "POST /api/tasks", "Manager::submit"]}>
+    The client receives the new task. Execution continues after the HTTP response.
+  </Sample>
+  <Sample label="Read the reply" source="app/src/lib/daemon/realtime.ts" values={["BusMessage", "WS /api/ws", "TanStack Query"]}>
+    The screen follows events for the open conversation. Another screen using the same query sees the update.
+  </Sample>
+  <Sample label="Delegate" source="crates/daemon/src/mcp.rs" values={["CLI", "MCP · tools/call", "Manager::delegate"]}>
+    The running agent makes this call. The daemon identifies the parent before creating a child.
+  </Sample>
+  <Sample label="Open terminal" source="crates/daemon/src/terminal.rs" values={["xterm.js", "WebSocket · PTY", "Shell"]}>
+    A terminal has its own input and output channel. A returning client can receive recent output buffered by the daemon.
+  </Sample>
+  <Sample label="Plugin" source="crates/daemon/src/plugins/host.rs" values={["Plugin", "JSON-RPC · stdio", "Host → API"]}>
+    The host forwards the call to the router under the plugin identity. Approved permissions limit the operations available.
+  </Sample>
+</Compare>
