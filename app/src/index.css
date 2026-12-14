@@ -1160,6 +1160,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
     min-height: 1.5rem;
 
     & .av-sidebar-title { padding-inline-end: 0; }
+    & .av-sidebar-meta { flex-shrink: 0; }
     & .av-chat-time { min-width: 1.5rem; text-align: end; }
   }
 

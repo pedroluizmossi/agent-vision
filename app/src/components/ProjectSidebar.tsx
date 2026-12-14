@@ -492,6 +492,10 @@ function EntryMenu({ name }: { name: string }) {
   const label = t("sidebar.entryOptions", { name });
   return (
     <MenuTrigger aria-label={label} title={label}
+      onKeyDown={(event) => {
+        // A lista não deve abrir a opção destacada enquanto o foco está no menu da linha.
+        if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) event.stopPropagation();
+      }}
       className="av-entry-menu text-muted-fg hover:text-fg absolute end-1 top-1 size-6 border-transparent bg-transparent p-0 shadow-none">
       <EllipsisIcon aria-hidden className="size-3.5" />
     </MenuTrigger>

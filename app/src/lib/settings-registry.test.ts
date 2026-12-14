@@ -55,7 +55,7 @@ test("alterado e restaurar comparam com o padrão; o idioma fica de fora", () =>
 
 test("a busca ignora acentos e maiúsculas e exige todas as palavras", () => {
   const t = i18n.getFixedT("pt-BR");
-  expect(searchSettings("DENSIDADE", t).map((def) => def.id)).toEqual(["density", "detailDensity"]);
+  expect(searchSettings("DENSIDADE", t).map((def) => def.id)).toEqual(["density", "detailDensity", "sidebarDensity"]);
   expect(searchSettings("animacoes", t).map((def) => def.id)).toContain("reduceMotion");
   expect(searchSettings("terminal efeitos", t).map((def) => def.id)).toEqual(["terminalEffects"]);
   expect(searchSettings("   ", t)).toEqual([]);
