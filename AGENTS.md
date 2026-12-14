@@ -181,6 +181,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   afrouxe a checagem de endereço público: a URL é de quem escreveu o item). No app,
   `WorkItemMarkdown` mostra esse texto. O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
   `ExternalSources`, e o que devolvem passa por `untrusted`.
+- `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
+  nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
+  avatar usam `Svg::Refuse`. O app mostra SVG só em `<img>` com URL `blob:` e nunca o abre numa aba
+  (`canOpenInTab`), e o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`).
 - Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`;
   `spawn`/`spawn_agent` e `Tree`: todo processo que o daemon abre, encerrado com a árvore, pelo grupo no Unix e
   por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,

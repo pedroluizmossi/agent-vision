@@ -1292,8 +1292,8 @@ impl Integrations {
         Ok(item)
     }
 
-    /// Uma imagem do corpo ou dos comentários do item que precisa do login da fonte (até 10 MB; png, jpeg, gif
-    /// ou webp). Só serve o que está no item; imagem de outro lugar o daemon não busca.
+    /// Uma imagem do corpo ou dos comentários do item que precisa do login da fonte (até 10 MB; png, jpeg, gif,
+    /// webp ou avif; SVG não, que é conteúdo de terceiros). Só serve o que está no item; imagem de outro lugar o daemon não busca.
     pub async fn image(
         &self,
         project: impl Into<ProjectRef>,
@@ -1464,21 +1464,6 @@ fn item_text(item: &WorkItem) -> std::sync::Arc<str> {
     let body = item.body.as_deref().unwrap_or_default();
     let parts: Vec<&str> = std::iter::once(body).chain(item.comments.iter().map(|c| c.body.as_str())).collect();
     parts.join("\n\n").into()
-}
-
-/// O tipo da imagem pelos primeiros bytes. SVG e HTML ficam de fora: levam script.
-pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if bytes.starts_with(b"\xff\xd8\xff") {
-        Some("image/jpeg")
-    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        Some("image/webp")
-    } else {
-        None
-    }
 }
 
 /// Pasta temporária só do usuário, apagada ao sair de escopo.
@@ -2421,8 +2406,10 @@ impl Integration for AzureDevOps {
             })
             .await
             .map_err(|e| IntegrationError::Other(e.to_string()))??;
-            let mime = image_mime(&bytes)
-                .ok_or_else(|| IntegrationError::Invalid("o anexo não é uma imagem png, jpeg, gif ou webp".into()))?;
+            // Anexo de work item é conteúdo de terceiros: SVG não passa.
+            let mime = crate::images::mime(&bytes, crate::images::Svg::Refuse).ok_or_else(|| {
+                IntegrationError::Invalid("o anexo não é uma imagem png, jpeg, gif, webp ou avif".into())
+            })?;
             Ok(ItemImage { mime, bytes })
         })
     }
@@ -3755,17 +3742,6 @@ exit 1
         );
     }
 
-    #[test]
-    fn tipo_da_imagem_pelos_bytes() {
-        assert_eq!(image_mime(b"\x89PNG\r\n\x1a\n..."), Some("image/png"));
-        assert_eq!(image_mime(b"\xff\xd8\xff\xe0"), Some("image/jpeg"));
-        assert_eq!(image_mime(b"GIF89a"), Some("image/gif"));
-        assert_eq!(image_mime(b"RIFF....WEBPVP8 "), Some("image/webp"));
-        for bytes in [&b""[..], b"<svg xmlns='x'>", b"<html>", b"RIFF....WAVE", b"\x89PNG"] {
-            assert_eq!(image_mime(bytes), None);
-        }
-    }
-
     /// `az` de mentira: um item com a imagem no corpo e o download do anexo feito por `download` (com `$out`).
     fn azure_for_test(download: &str) -> (PathBuf, Integrations, IntegrationSettings) {
         let dir = std::env::temp_dir().join(format!("av-az-image-{}", Uuid::new_v4()));
@@ -3819,6 +3795,8 @@ esac"#
     async fn imagem_recusada_pelo_tipo_tamanho_ou_falha_do_az() {
         for (script, message) in [
             (r#"echo '<svg onload="x">' > "$out""#, "não é uma imagem"),
+            // Mesmo um SVG bem formado: o anexo é de terceiros.
+            (r#"echo '<svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>' > "$out""#, "não é uma imagem"),
             (r#"head -c 11000000 /dev/zero > "$out""#, "passa de 10 MB"),
             (r#"head -c 11000000 /dev/zero > "$out"; sleep 20"#, "passa de 10 MB"),
             (r#"echo 'ERROR: sem acesso' >&2; exit 1"#, "sem acesso"),

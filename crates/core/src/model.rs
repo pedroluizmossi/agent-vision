@@ -1609,10 +1609,15 @@ pub struct Attachment {
     pub mime: String,
 }
 
+/// Os tipos de imagem que os modelos recebem como imagem (o bloco `image` da API do Claude, o `--image` do Codex).
+/// SVG e AVIF ficam de fora: vão pelo caminho, e a CLI lê o arquivo como os outros anexos.
+pub const MODEL_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
 impl Attachment {
-    /// Imagem (as CLIs que recebem imagem à parte, como o Codex, usam isto).
-    pub fn is_image(&self) -> bool {
-        self.mime.starts_with("image/")
+    /// Imagem que o modelo recebe como imagem ([`MODEL_IMAGE_TYPES`]); as CLIs que mandam imagem à parte, como o
+    /// Codex, usam isto.
+    pub fn is_model_image(&self) -> bool {
+        MODEL_IMAGE_TYPES.contains(&self.mime.as_str())
     }
 }
 

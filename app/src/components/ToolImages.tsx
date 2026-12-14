@@ -81,6 +81,8 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
   const { t } = useTranslation();
   const [actual, setActual] = useState(false);
   const { url, failed } = useAttachment(taskId, names[at]!);
+  // A imagem que o navegador não desenha (AVIF num WebKitGTK antigo) mostra o aviso, não o ícone quebrado.
+  const [broken, setBroken] = useState<string | null>(null);
   const many = names.length > 1;
   const go = (step: number) => {
     setActual(false);
@@ -99,7 +101,7 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
         {many ? t("transcript.toolImages.title", { n: at + 1, count: names.length }) : t("transcript.toolImages.titleOne")}
       </DialogTitle>
       <div className={cx("bg-muted flex max-h-[75vh] min-h-40 rounded-md", actual ? "overflow-auto" : "items-center justify-center overflow-hidden")}>
-        {failed ? (
+        {failed || (url !== null && broken === url) ? (
           <p className="text-muted-fg m-auto flex items-center gap-2 text-sm">
             <ImageOffIcon aria-hidden className="size-4" />
             {t("transcript.toolImages.error")}
@@ -107,7 +109,7 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
         ) : url ? (
           <button type="button" aria-label={zoom} title={zoom} onClick={() => setActual(!actual)}
             className={cx("block shrink-0", actual ? "cursor-zoom-out" : "m-auto cursor-zoom-in")}>
-            <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })}
+            <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })} onError={() => setBroken(url)}
               className={cx("block", actual ? "max-w-none" : "max-h-[75vh] max-w-full object-contain")} />
           </button>
         ) : (

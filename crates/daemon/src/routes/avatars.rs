@@ -6,7 +6,7 @@
 //!   `av_core::manager::MAX_AVATAR_BYTES`. Quem confere o tipo pelos bytes e grava em `<dados>/avatars` é o
 //!   `Manager::save_avatar`; aqui só se lê o cabeçalho.
 //! - A leitura é pelo `Uuid` que o envio devolveu, nunca por caminho. A imagem não muda (trocar é enviar
-//!   outra), então vai com cache longo e `nosniff`.
+//!   outra), então vai com cache longo, `nosniff` e `FILE_CSP`.
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -55,6 +55,7 @@ fn response(bytes: Vec<u8>, mime: &'static str) -> Response {
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "private, max-age=31536000, immutable"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, super::FILE_CSP),
         ],
         bytes,
     )
@@ -108,6 +109,7 @@ mod tests {
         assert_eq!(res.headers()[header::CONTENT_TYPE], "image/png");
         assert_eq!(res.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
         assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(res.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
         assert_eq!(&body_bytes(res).await[..], PNG);
 
         let missing = Request::get(format!("/api/avatars/{}", uuid::Uuid::new_v4()))
@@ -123,8 +125,11 @@ mod tests {
         let (app, _dir) = app();
         let res = app.clone().oneshot(upload("image/jpeg", PNG, Some(TEST_TOKEN))).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-        let res = app.clone().oneshot(upload("image/svg+xml", b"<svg/>", Some(TEST_TOKEN))).await.unwrap();
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        // SVG não vira avatar, nem bem formado.
+        for svg in [&b"<svg/>"[..], br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#] {
+            let res = app.clone().oneshot(upload("image/svg+xml", svg, Some(TEST_TOKEN))).await.unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        }
         let res = app.clone().oneshot(upload("image/png", PNG, None)).await.unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
         let mut big = PNG.to_vec();

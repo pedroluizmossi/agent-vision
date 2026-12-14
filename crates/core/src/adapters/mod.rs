@@ -120,9 +120,10 @@ pub struct Turn {
     pub orchestration: Option<Orchestration>,
     /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
     pub budget_usd: Option<f64>,
-    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image` e, na sessão viva
-    /// do Claude Code, como bloco `image` da mensagem (ADR 0030); o resto vai pelo caminho no fim do prompt (lido
-    /// pela ferramenta de leitura da CLI), com a pasta liberada no Claude.
+    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens PNG, JPEG, GIF e WebP
+    /// ([`crate::model::MODEL_IMAGE_TYPES`]) vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
+    /// `image` da mensagem (ADR 0030); o resto (SVG e AVIF também) vai pelo caminho no fim do prompt (lido pela
+    /// ferramenta de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
@@ -147,9 +148,9 @@ impl Turn {
     }
 
     /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
-    /// `skip_images`, as imagens ficam de fora (o Codex as recebe por `--image`).
+    /// `skip_images`, as imagens que o modelo recebe como imagem ficam de fora (o Codex as recebe por `--image`).
     fn prompt_with_paths(&self, skip_images: bool) -> String {
-        self.prompt_listing(|a| !(skip_images && a.is_image()))
+        self.prompt_listing(|a| !(skip_images && a.is_model_image()))
     }
 
     /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim.

@@ -138,3 +138,81 @@ test("PNG da pasta da tarefa citado por caminho absoluto vira miniatura e abre a
   // Fora da pasta da tarefa, fica o texto alternativo.
   expect(screen.getByText("Fora")).toBeTruthy();
 });
+
+test("SVG com script aparece como imagem na conversa, nunca como HTML nem link para abrir", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" id="injetado"><script>window.__svg = 1</script><text>diagrama</text></svg>`;
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob([svg], { type: "image/svg+xml" }));
+  const diagrama = { name: `${"f".repeat(32)}-ferramenta.svg`, mime: "image/svg+xml" };
+  // Um `.svg` de antes, guardado como texto: o daemon agora o serve como SVG.
+  const antigo = { name: `${"0".repeat(32)}-antigo.svg`, path: "/dados/antigo.svg", mime: "text/plain; charset=utf-8" };
+  const anexo = { name: `${"1".repeat(32)}-fluxo.svg`, path: "/dados/fluxo.svg", mime: "image/svg+xml" };
+  const svgEvents = [
+    { seq: 1, ts, type: "user_message", text: "desenhe", attachments: [anexo, antigo] },
+    { seq: 2, ts, type: "tool_call", id: "s", name: "excalidraw", input: {} },
+    { seq: 3, ts, type: "tool_result", id: "s", output: "", is_error: false, images: [diagrama] },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(svgEvents as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  // A imagem da ferramenta e o anexo SVG são `<img>` com a URL `blob:`.
+  const list = await screen.findByRole("list", { name: "Imagens de excalidraw" });
+  const thumb = await within(list).findByRole("button", { name: "Ver imagem 1 de 1" });
+  expect(thumb.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+  const attached = await screen.findByRole("button", { name: "Ver fluxo.svg" });
+  expect(within(attached).getByRole("img", { name: "fluxo.svg" }).getAttribute("src")).toMatch(/^blob:/);
+  // O conteúdo do SVG não entrou na página.
+  expect(container.querySelector("#injetado, script")).toBeNull();
+  expect(screen.queryByText("diagrama")).toBeNull();
+  // O `.svg` antigo fica como cartão, sem link para abrir a URL `blob:` como documento.
+  await waitFor(() => expect(screen.getByText("antigo.svg")).toBeTruthy());
+  expect(screen.queryByRole("link", { name: "Abrir antigo.svg" })).toBeNull();
+  // No visualizador, também `<img>`.
+  fireEvent.click(thumb);
+  const viewer = await screen.findByRole("dialog", { name: "Imagem da ferramenta" });
+  expect(within(viewer).getByRole("img", { name: "Imagem 1 de 1" }).tagName).toBe("IMG");
+  expect(viewer.querySelector("script")).toBeNull();
+});
+
+test("imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira aviso no lugar do ícone quebrado", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["avif"], { type: "image/avif" }));
+  const foto = { name: `${"2".repeat(32)}-ferramenta.avif`, mime: "image/avif" };
+  const anexo = { name: `${"3".repeat(32)}-foto.avif`, path: "/dados/foto.avif", mime: "image/avif" };
+  const avifEvents = [
+    { seq: 1, ts, type: "user_message", text: "veja", attachments: [anexo] },
+    { seq: 2, ts, type: "tool_call", id: "f", name: "Read", input: {} },
+    { seq: 3, ts, type: "tool_result", id: "f", output: "", is_error: false, images: [foto] },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(avifEvents as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  const list = await screen.findByRole("list", { name: "Imagens de Read" });
+  fireEvent.error((await within(list).findByRole("button", { name: "Ver imagem 1 de 1" })).querySelector("img")!);
+  expect(await within(list).findByText("Imagem indisponível")).toBeTruthy();
+  // O anexo vira o cartão com o nome, que abre o arquivo.
+  fireEvent.error(within(await screen.findByRole("button", { name: "Ver foto.avif" })).getByRole("img"));
+  expect(await screen.findByRole("link", { name: "Abrir foto.avif" })).toBeTruthy();
+});
+
+test("SVG e AVIF da pasta da tarefa citados pelo agent também viram miniatura", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const load = vi.spyOn(api, "taskFileImage").mockResolvedValue(new Blob(["<svg/>"], { type: "image/svg+xml" }));
+  const events = [{ seq: 1, ts, type: "message", text: "![Fluxo](/projeto/docs/fluxo.svg)\n\n![Foto](/projeto/foto.avif)" }] as const;
+  render(<QueryClientProvider client={new QueryClient()}>
+    <Transcript messages={createTranscript().update(events)} running={false} taskId="t1" roots={["/projeto"]} />
+  </QueryClientProvider>);
+  expect(await screen.findByRole("button", { name: "Ampliar Fluxo" })).toBeTruthy();
+  expect(load).toHaveBeenCalledWith("t1", "docs/fluxo.svg");
+  expect(load).toHaveBeenCalledWith("t1", "foto.avif");
+});

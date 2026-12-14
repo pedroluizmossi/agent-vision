@@ -15,6 +15,14 @@ export function isImage(mime: string | undefined): boolean {
   return !!mime && mime.startsWith("image/");
 }
 
+/**
+ * O arquivo pode abrir numa aba nova pela URL `blob:`? SVG não: ele leva script, que dentro de `<img>` não roda, mas
+ * aberto como documento rodaria na origem do app. SVG só aparece em `<img>` (miniatura e visualizador).
+ */
+export function canOpenInTab(mime: string | null | undefined): boolean {
+  return !mime?.toLowerCase().startsWith("image/svg");
+}
+
 /** O nome que o usuário reconhece: o guardado sem o prefixo aleatório do daemon. */
 export function attachmentLabel(name: string): string {
   const match = /^[0-9a-f]{32}-(.+)$/i.exec(name);
@@ -36,18 +44,17 @@ export function useObjectUrl(blob: Blob | null | undefined): string | null {
   return url;
 }
 
-/** URL de um anexo já guardado no daemon (a imagem vem com o token, por isso não vai direto no `src`). */
-export function useAttachmentUrl(taskId: string, name: string): string | null {
-  return useAttachment(taskId, name).url;
-}
-
-/** Como [`useAttachmentUrl`], dizendo também se a busca falhou (o anexo sumiu ou a rota recusou). */
-export function useAttachment(taskId: string, name: string): { url: string | null; failed: boolean } {
+/**
+ * URL local de um anexo já guardado no daemon (a imagem vem com o token, por isso não vai direto no `src`), se a
+ * busca falhou (o anexo sumiu ou a rota recusou) e o tipo com que o daemon serviu o arquivo (o da mensagem pode ser
+ * de antes: um `.svg` antigo foi guardado como texto).
+ */
+export function useAttachment(taskId: string, name: string): { url: string | null; failed: boolean; type: string | null } {
   const query = useQuery({
     queryKey: ["attachment", taskId, name],
     queryFn: () => api.attachmentBlob(taskId, name),
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
-  return { url: useObjectUrl(query.data), failed: query.isError };
+  return { url: useObjectUrl(query.data), failed: query.isError, type: query.data?.type ?? null };
 }

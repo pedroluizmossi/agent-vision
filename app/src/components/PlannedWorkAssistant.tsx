@@ -7,7 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, isIdle, type AgentKind, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
-import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
+import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
 import { eventsQuery, useAgents, useModels, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
 import {
   ASSISTANT_INSTRUCTIONS, assistantPrompt, assistantReplies, liveReplyText, parseAssistantReply,
@@ -240,20 +240,23 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
   );
 }
 
+/** Um anexo enviado: miniatura ou cartão, que abre numa aba nova. SVG fica só na miniatura, sem abrir como documento
+ * (`canOpenInTab`); a imagem que o navegador não desenha vira o cartão. */
 function SentAttachment({ taskId, attachment }: { taskId: string; attachment: Attachment }) {
   const { t } = useTranslation();
-  const url = useAttachmentUrl(taskId, attachment.name);
+  const { url, type } = useAttachment(taskId, attachment.name);
+  const [broken, setBroken] = useState(false);
   const name = attachmentLabel(attachment.name);
+  const content = isImage(attachment.mime) && !broken
+    ? <img src={url ?? undefined} alt={name} onError={() => setBroken(true)} className="size-16 object-cover" />
+    : <><FileTextIcon aria-hidden className="ms-2 size-4 shrink-0" /><span className="py-2 pe-2">{name}</span></>;
   return (
     <li className="border-line bg-bg max-w-full overflow-hidden rounded-md border text-xs">
-      {url ? (
-        <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name })}
-          className="flex items-center gap-2">
-          {isImage(attachment.mime)
-            ? <img src={url} alt={name} className="size-16 object-cover" />
-            : <><FileTextIcon aria-hidden className="ms-2 size-4 shrink-0" /><span className="py-2 pe-2">{name}</span></>}
-        </a>
-      ) : <span className="block px-2 py-2">{name}</span>}
+      {!url ? <span className="block px-2 py-2">{name}</span>
+        : canOpenInTab(type) ? (
+          <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name })}
+            className="flex items-center gap-2">{content}</a>
+        ) : <span className="flex items-center gap-2">{content}</span>}
     </li>
   );
 }

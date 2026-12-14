@@ -203,6 +203,7 @@ pub(crate) async fn work_item_image(
             (header::CONTENT_TYPE, image.mime),
             (header::CACHE_CONTROL, "private, max-age=3600"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, crate::routes::FILE_CSP),
         ],
         image.bytes,
     )

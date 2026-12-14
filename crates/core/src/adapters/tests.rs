@@ -601,6 +601,15 @@ mod token_tests {
         let codex_mixed = build_invocation(&spec(AgentKind::Codex), "codex".into(), &mixed);
         assert!(!codex_mixed.args.iter().any(|a| a.contains("c.log")));
         assert!(codex_mixed.stdin.contains("- /dados/attachments/t/c.log") && !codex_mixed.stdin.contains("a.png"));
+        // SVG e AVIF o modelo não recebe como imagem: vão pelo caminho, como o texto.
+        let mut vector = turn.clone();
+        vector.attachments = vec![
+            Attachment { name: "d.svg".into(), path: "/dados/attachments/t/d.svg".into(), mime: "image/svg+xml".into() },
+            Attachment { name: "e.avif".into(), path: "/dados/attachments/t/e.avif".into(), mime: "image/avif".into() },
+        ];
+        let codex_vector = build_invocation(&spec(AgentKind::Codex), "codex".into(), &vector);
+        assert!(!codex_vector.args.iter().any(|a| a.starts_with("--image")), "{:?}", codex_vector.args);
+        assert!(codex_vector.stdin.contains("- /dados/attachments/t/d.svg") && codex_vector.stdin.contains("- /dados/attachments/t/e.avif"));
         // Oh My Pi: os caminhos no prompt, lidos pela ferramenta `read`.
         let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
         assert!(omp.stdin.contains("- /dados/attachments/t/a.png"));

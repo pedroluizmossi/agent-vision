@@ -61,7 +61,7 @@ item aparece como foi escrito. Um JSON colado com um item de lista por linha vir
 Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai nas instruções do Delegar.
 
 - **Imagem anexada ao item** (`/_apis/wit/attachments/` da organização): o daemon baixa pelo `az`, com o seu login, e
-  o app mostra na janela **Work items**. Só png, jpeg, gif e webp, até 10 MB.
+  o app mostra na janela **Work items**. Só png, jpeg, gif, webp e avif, até 10 MB (SVG não, por ser conteúdo de terceiros).
 - **Imagem de outro site** (Zendesk, GitHub...): o daemon também baixa e o app mostra, sem credencial, cookie nem
   `Referer`. Só `https` na porta padrão, só a que está no texto do item, até 10 MB e 20 s, e nunca de um endereço da
   rede interna, nem por redirecionamento. O site vê o IP da sua máquina. Se ela exigir login, aparecem o motivo e

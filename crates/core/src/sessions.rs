@@ -1218,7 +1218,7 @@ pub fn codex_generated_images(
         .filter(|(name, kind)| {
             *kind == crate::nofollow::Kind::File
                 && Path::new(name).extension().and_then(|e| e.to_str())
-                    .is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.to_ascii_lowercase().as_str()))
+                    .is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"].contains(&e.to_ascii_lowercase().as_str()))
         })
         .filter_map(|(name, _)| {
             let file = folder.open_regular(&name).ok()??;
@@ -1233,7 +1233,8 @@ pub fn codex_generated_images(
         .filter_map(|(_, name, file)| {
             let mut bytes = Vec::new();
             file.take(limit + 1).read_to_end(&mut bytes).ok()?;
-            let mime = crate::integrations::image_mime(&bytes)?;
+            // A pasta é da sessão local da CLI: SVG vale.
+            let mime = crate::images::mime(&bytes, crate::images::Svg::Accept)?;
             Some(crate::adapters::GeneratedImage {
                 path: dir.join(&name).display().to_string(),
                 image: crate::model::ToolImage {
@@ -2068,14 +2069,17 @@ mod tests {
         write("primeira.png", png, at(2));
         write("falsa.png", b"<svg/>", at(3));
         write("notas.txt", png, at(3));
+        // SVG de verdade vale: a pasta é da sessão local.
+        write("diagrama.svg", br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#, at(4));
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.join("primeira.png"), dir.join("link.png")).unwrap();
 
         let images = codex_generated_images(root.path(), "t1", turn);
         let names: Vec<_> = images.iter().map(|i| Path::new(&i.path).file_name().unwrap().to_str().unwrap()).collect();
         // Da mais antiga à mais nova, sem a de outro turno, a que não é imagem, o texto e o link.
-        assert_eq!(names, ["primeira.png", "segunda.png"]);
+        assert_eq!(names, ["primeira.png", "diagrama.svg", "segunda.png"]);
         assert_eq!(images[0].image.mime, "image/png");
+        assert_eq!(images[1].image.mime, "image/svg+xml");
         assert!(images[0].image.data.is_some());
         assert!(codex_generated_images(root.path(), "../t1", turn).is_empty());
         assert!(codex_generated_images(root.path(), "outra", turn).is_empty());

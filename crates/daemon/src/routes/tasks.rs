@@ -815,6 +815,7 @@ async fn remote_image(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q):
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "private, max-age=3600"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, super::FILE_CSP),
         ],
         bytes,
     )
@@ -892,12 +893,14 @@ async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid,
         Ok((bytes, mime))
     })
     .await?;
-    // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script.
+    // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script; a política isola
+    // quem abrir a URL direto (um anexo SVG leva script).
     Ok((
         [
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "private, max-age=86400"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, super::FILE_CSP),
         ],
         bytes,
     )

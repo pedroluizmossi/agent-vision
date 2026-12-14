@@ -202,8 +202,9 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         args.extend(mcp);
         env = token;
     }
-    // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes.
-    let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_image()).map(|a| a.path.as_str()).collect();
+    // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes. SVG e AVIF vão pelo
+    // caminho no prompt, como texto e PDF.
+    let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_model_image()).map(|a| a.path.as_str()).collect();
     if !images.is_empty() {
         args.push(format!("--image={}", images.join(",")));
     }

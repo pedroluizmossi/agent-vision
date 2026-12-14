@@ -37,7 +37,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
 import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
-import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
+import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
@@ -379,16 +379,17 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
 }
 
 /** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
- * numa aba nova. */
+ * numa aba nova. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o cartão. */
 function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attachment: Attachment; onOpen: () => void }) {
   const { t } = useTranslation();
-  const url = useAttachmentUrl(taskId, attachment.name);
+  const { url, type } = useAttachment(taskId, attachment.name);
+  const [broken, setBroken] = useState(false);
   const label = attachmentLabel(attachment.name);
-  if (!isImage(attachment.mime)) {
+  if (!isImage(attachment.mime) || broken) {
     return (
       <li className="border-line bg-muted flex h-12 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm">
         <FileTextIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
-        {url
+        {url && canOpenInTab(type)
           ? <a href={url} target="_blank" rel="noreferrer" className="min-w-0 truncate" aria-label={t("transcript.openAttachment", { name: label })}>{label}</a>
           : <span className="min-w-0 truncate">{label}</span>}
       </li>
@@ -399,7 +400,7 @@ function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attac
       {url && (
         <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
           aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
-          <img src={url} alt={label} className="size-full object-cover" />
+          <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
         </button>
       )}
     </li>

@@ -102,7 +102,12 @@ pub(crate) async fn image(
 ) -> Response {
     run_response(state, Scope::Task, id, move |root| {
         let (mime, bytes) = read_image(root, &query.path)?;
-        Ok(([("content-type", mime), ("x-content-type-options", "nosniff")], bytes).into_response())
+        let headers = [
+            ("content-type", mime),
+            ("x-content-type-options", "nosniff"),
+            ("content-security-policy", crate::routes::FILE_CSP),
+        ];
+        Ok((headers, bytes).into_response())
     }).await
 }
 
@@ -114,7 +119,8 @@ fn read_image(root: &Path, path: &str) -> Result<(&'static str, Vec<u8>), FileEr
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit { return Err(FileError::Image); }
-    let mime = av_core::integrations::image_mime(&bytes).ok_or(FileError::Image)?;
+    // A pasta é da tarefa, na máquina: SVG vale (a resposta vai com `FILE_CSP`).
+    let mime = av_core::images::mime(&bytes, av_core::images::Svg::Accept).ok_or(FileError::Image)?;
     Ok((mime, bytes))
 }
 
@@ -409,6 +415,14 @@ mod tests {
         assert!(read_image(root.path(), "../icone.png").is_err());
         std::fs::write(&path, "<svg/>").unwrap();
         assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
+        // SVG de verdade e AVIF valem, pelo conteúdo; HTML com nome de SVG, não.
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+        std::fs::write(root.path().join("diagrama.svg"), svg).unwrap();
+        assert_eq!(read_image(root.path(), "diagrama.svg").unwrap(), ("image/svg+xml", svg.to_vec()));
+        std::fs::write(root.path().join("foto.avif"), b"\0\0\0\x14ftypavif\0\0\0\0mif1").unwrap();
+        assert_eq!(read_image(root.path(), "foto.avif").unwrap().0, "image/avif");
+        std::fs::write(root.path().join("pagina.svg"), "<!DOCTYPE html><html><script>alert(1)</script></html>").unwrap();
+        assert!(matches!(read_image(root.path(), "pagina.svg"), Err(FileError::Image)));
         File::create(&path).unwrap().set_len(av_core::manager::MAX_ATTACHMENT_BYTES as u64 + 1).unwrap();
         assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
     }

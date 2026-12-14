@@ -23,6 +23,7 @@ pub mod health;
 pub mod formats;
 pub mod git;
 mod html_markdown;
+pub mod images;
 pub mod integrations;
 pub mod jobs;
 pub mod journal;

@@ -119,8 +119,10 @@ export function AttachmentStrip({ draft }: { draft: AttachmentDraft }) {
 
 function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: () => void }) {
   const { t } = useTranslation();
-  const image = isImage(item.file.type);
-  const url = useObjectUrl(image ? item.file : null);
+  // A imagem que o navegador não desenha (AVIF num WebKitGTK antigo) fica como cartão com o nome.
+  const [broken, setBroken] = useState(false);
+  const image = isImage(item.file.type) && !broken;
+  const url = useObjectUrl(isImage(item.file.type) ? item.file : null);
   const name = item.file.name || t("task.composer.attachmentAlt");
   return (
     <li
@@ -132,7 +134,7 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
       title={name}
     >
       {image ? (
-        url && <img src={url} alt={name} className="size-full object-cover" />
+        url && <img src={url} alt={name} onError={() => setBroken(true)} className="size-full object-cover" />
       ) : (
         <>
           <FileTextIcon aria-hidden className="text-muted-fg size-5 shrink-0" />

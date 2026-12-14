@@ -3185,6 +3185,7 @@ esac"#
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "image/gif");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["content-security-policy"], crate::routes::FILE_CSP);
         assert_eq!(response.headers()["cache-control"], "private, max-age=3600");
         assert_eq!(axum::body::to_bytes(response.into_body(), 1024).await.unwrap().as_ref(), b"GIF89a...");
 
@@ -3468,6 +3469,42 @@ esac"#
             (resp.status(), axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap(), kind)
         };
         assert_eq!((status, &bytes[..], kind.as_deref()), (StatusCode::OK, &b"\x89PNG\r\n\x1a\n"[..], Some("image/png")));
+        // SVG (com script) entra como imagem e volta com `nosniff` e a política que isola quem abrir a URL direto.
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+        let (status, body, _) = call_bytes(&app, &format!("{uri}?name=diagrama.svg"), "image/svg+xml", svg, TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let attachment: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(attachment["mime"], "image/svg+xml");
+        let (status, _, _) = call_bytes(&app, &format!("{uri}?name=pagina.svg"), "image/svg+xml", b"<!DOCTYPE html><html></html>", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        {
+            use tower::ServiceExt;
+            let req = axum::http::Request::builder()
+                .uri(format!("{uri}/{}", attachment["name"].as_str().unwrap()))
+                .header(header::HOST, "127.0.0.1:7317")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
+            assert!(crate::routes::FILE_CSP.starts_with("sandbox;") && crate::routes::FILE_CSP.contains("default-src 'none'"));
+            // A imagem da pasta da tarefa que o agent citou sai do mesmo jeito.
+            std::fs::write(dir.path().join("diagrama.svg"), svg).unwrap();
+            let req = axum::http::Request::builder()
+                .uri(format!("/api/tasks/{}/file-image?path=diagrama.svg", task.id))
+                .header(header::HOST, "127.0.0.1:7317")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
+        }
         let (status, _) = call(&app, Method::GET, &format!("{uri}/..%2F..%2Fetc%2Fpasswd"), None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 

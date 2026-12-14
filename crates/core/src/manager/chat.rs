@@ -52,9 +52,17 @@ const FIRST_MESSAGE_FILE: &str = "first-message.json";
 /// Maior nome de tarefa.
 pub const MAX_TITLE_CHARS: usize = 120;
 
-/// Extensões de imagem aceitas e o tipo de cada uma.
-const IMAGE_TYPES: &[(&str, &str)] =
-    &[("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp")];
+/// Extensões de imagem aceitas e o tipo de cada uma. Anexo e imagem de ferramenta nascem na máquina: SVG vale
+/// ([`crate::images`]).
+const IMAGE_TYPES: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+    ("avif", "image/avif"),
+    ("svg", "image/svg+xml"),
+];
 /// Tipo de um anexo de texto (o daemon serve como texto puro, nunca como HTML ou script).
 const TEXT_MIME: &str = "text/plain; charset=utf-8";
 /// Maior nome de arquivo guardado, sem o prefixo.
@@ -196,11 +204,11 @@ fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes
         "application/pdf" => bytes.starts_with(b"%PDF"),
         TEXT_MIME => std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0),
         // Imagem confere pela assinatura: uma extensão de imagem com outro conteúdo não passa.
-        image => crate::integrations::image_mime(bytes) == Some(image),
+        image => crate::images::mime(bytes, crate::images::Svg::Accept) == Some(image),
     };
     if !accepted {
         return Err(ManagerError::Invalid(
-            "tipo de arquivo não aceito: só imagens (PNG, JPEG, GIF, WebP), PDF e arquivos de texto".into(),
+            "tipo de arquivo não aceito: só imagens (PNG, JPEG, GIF, WebP, AVIF, SVG), PDF e arquivos de texto".into(),
         ));
     }
     std::fs::create_dir_all(dir).map_err(anyhow::Error::from)?;
@@ -306,7 +314,7 @@ impl Manager {
 
     /// Grava na pasta de anexos as imagens que uma ferramenta devolveu (`EventKind::ToolResult.images`) e tira os
     /// bytes do evento, que vai ao banco só com o nome. O tipo sai da assinatura dos bytes, não do que a ferramenta
-    /// disse; a que não é PNG, JPEG, GIF ou WebP, passa de [`MAX_ATTACHMENT_BYTES`] ou não grava fica de fora.
+    /// disse; a que não é PNG, JPEG, GIF, WebP, AVIF ou SVG, passa de [`MAX_ATTACHMENT_BYTES`] ou não grava fica de fora.
     pub(crate) fn keep_tool_images(&self, task: Uuid, images: &mut Vec<crate::model::ToolImage>) {
         use base64::Engine;
         if images.iter().all(|i| i.data.is_none()) {
@@ -321,7 +329,7 @@ impl Manager {
                 return false;
             }
             let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.trim()) else { return false };
-            let Some(mime) = crate::integrations::image_mime(&bytes) else { return false };
+            let Some(mime) = crate::images::mime(&bytes, crate::images::Svg::Accept) else { return false };
             if bytes.len() > MAX_ATTACHMENT_BYTES {
                 return false;
             }
@@ -794,5 +802,41 @@ mod tests {
         assert!(write_attachment(dir.path(), Some("a.pdf"), "application/pdf", b"%PDF-1.7").is_ok());
         let csv = write_attachment(dir.path(), Some("dados.csv"), "text/csv", b"a;b\n1;2").unwrap();
         assert_eq!(csv.mime, TEXT_MIME);
+    }
+
+    #[test]
+    fn anexo_aceita_svg_e_avif_conferidos_pelo_conteudo() {
+        let dir = tempfile::tempdir().unwrap();
+        let svg = br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+        let saved = write_attachment(dir.path(), Some("diagrama.svg"), "image/svg+xml", svg).unwrap();
+        assert_eq!(saved.mime, "image/svg+xml");
+        assert!(saved.name.ends_with("-diagrama.svg"));
+        assert_eq!(attachment_mime(&saved.name).unwrap(), "image/svg+xml");
+        let avif = b"\0\0\0\x14ftypavif\0\0\0\0mif1rest";
+        let saved = write_attachment(dir.path(), Some("foto.avif"), "image/avif", avif).unwrap();
+        assert_eq!(saved.mime, "image/avif");
+        // HTML com a extensão de SVG não passa, nem SVG com outra extensão de imagem.
+        assert!(write_attachment(dir.path(), Some("pagina.svg"), "image/svg+xml", b"<!DOCTYPE html><html></html>").is_err());
+        assert!(write_attachment(dir.path(), Some("tela.png"), "image/png", svg).is_err());
+        assert!(write_attachment(dir.path(), Some("foto.avif"), "image/avif", b"\0\0\0\x14ftypheic\0\0\0\0mif1").is_err());
+    }
+
+    #[test]
+    fn imagem_de_ferramenta_em_svg_fica_com_a_extensao_dele() {
+        use base64::Engine;
+        use crate::store::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_binaries(Store::in_memory().unwrap(), Default::default()).unwrap();
+        mgr.set_attachments_dir(dir.path().to_path_buf());
+        let task = Uuid::new_v4();
+        let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let image = |data: &[u8]| crate::model::ToolImage { name: String::new(), mime: "image/png".into(), data: Some(encode(data)) };
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
+        let mut images = vec![image(svg), image(b"<html><svg xmlns=\"http://www.w3.org/2000/svg\"></svg></html>")];
+        mgr.keep_tool_images(task, &mut images);
+        assert_eq!(images.len(), 1, "{images:?}");
+        assert_eq!(images[0].mime, "image/svg+xml");
+        assert!(images[0].name.ends_with("-ferramenta.svg"), "{}", images[0].name);
+        assert_eq!(mgr.attachment_file(task, &images[0].name).unwrap().1, "image/svg+xml");
     }
 }

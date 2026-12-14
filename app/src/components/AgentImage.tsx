@@ -32,7 +32,7 @@ export const agentMarkdownComponents: Components = {
 function imagePath(src: string, root: string | null | undefined): string | null {
   let path: string;
   try { path = decodeURIComponent(src); } catch { return null; }
-  if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp)$/i.test(path)) return null;
+  if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)) return null;
   if (!path.startsWith("/") && !isWindowsPath(path)) return null;
   const relative = relativeTo(path, root);
   return relative && !relative.split(/[\\/]/).includes("..") ? relative : null;

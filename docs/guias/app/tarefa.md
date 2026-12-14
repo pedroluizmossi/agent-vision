@@ -54,12 +54,16 @@ Configurações → Conversa):
   mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
   outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
-  ferramenta aberta. Valem as imagens em PNG, JPEG, GIF e WebP de até 10 MB, até 8 por chamada (a sobra vira uma
-  nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
+  ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
+  chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
   (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
   durante o turno e as mostra como uma ferramenta `image_gen`, depois da resposta. Uma imagem que o agent cita na
   resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
-  conversa aberta no terminal, a imagem fica só como `[imagem]` na saída.
+  conversa aberta no terminal, a imagem fica só como `[imagem]` na saída. Um SVG (um diagrama do Excalidraw, um
+  Mermaid exportado) aparece só como imagem, nunca como página: o script que ele leve não roda, e o anexo SVG não
+  abre numa aba nova. O app desktop no Linux desenha AVIF só se o WebKitGTK instalado tiver suporte; sem ele, a
+  miniatura vira **Imagem indisponível** (o anexo, o cartão com o nome). Uma imagem de fora citada na resposta pode
+  ser AVIF, nunca SVG (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)).
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
@@ -101,10 +105,11 @@ Configurações → Conversa):
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
-- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP), PDF ou texto
-  (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto, e a sessão viva do Claude Code
-  também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto, e tudo no Oh My Pi, vai pelo
-  caminho e a CLI lê o arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
+- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP, AVIF, SVG), PDF ou texto
+  (código, logs, CSV, JSON...), até 10 MB (SVG até 5 MB). O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
+  e a sessão viva do Claude Code também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto (SVG e
+  AVIF, que os modelos não recebem como imagem, também), e tudo no Oh My Pi, vai pelo caminho e a CLI lê o
+  arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
   outros, como cartão com o nome.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.

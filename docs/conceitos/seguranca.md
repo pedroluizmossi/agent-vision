@@ -167,6 +167,14 @@ continuam confiáveis dentro da autonomia escolhida.
   provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
   item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
   Cada pedido tem 30 s.
+- **Imagens** (`crates/core/src/images.rs`): o tipo sai dos bytes, nunca da extensão ou do que a origem diz.
+  PNG, JPEG, GIF, WebP e AVIF valem em todo lugar. SVG é texto que pode levar script e buscar recurso de fora,
+  então só vale para o que nasce na máquina (imagens das ferramentas, anexos, arquivos da tarefa, sessões locais),
+  até 5 MiB, com o elemento raiz `<svg` no namespace do SVG e sem DOCTYPE com entidades; HTML com nome de SVG não
+  passa. Imagem baixada da internet, anexo de work item e avatar recusam SVG. O SVG aceito não é limpo: o app só o
+  mostra num `<img>` com URL `blob:` (onde o navegador não roda script nem busca nada) e nunca o abre numa aba, e
+  toda resposta do daemon que serve imagem ou anexo vai com `x-content-type-options: nosniff` e
+  `Content-Security-Policy: sandbox; default-src 'none'`, para quem abrir a URL direto.
 - **URL de saúde dos serviços**: só host local, conferido de novo antes de cada consulta, sem
   redirecionamento nem proxy.
 - **Links no app desktop**: o comando `open_url` (`app/src-tauri/src/links.rs`) só abre `https://` e,
