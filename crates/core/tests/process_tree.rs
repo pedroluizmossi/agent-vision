@@ -105,6 +105,21 @@ async fn largar_o_filho_fecha_o_job_e_mata_o_que_sobrou() {
     drop(saida);
 }
 
+/// O `kill_on_drop` do tokio só mata o filho. Largar o filho ainda vivo, com outra cópia da árvore aberta (o
+/// `children` do `Manager`, quando o runtime cai com um turno no meio), encerra também o neto, e a saída fecha:
+/// senão o neto segura o pipe e a leitura dela, no pool bloqueante do tokio, prende o runtime.
+#[tokio::test]
+async fn largar_o_filho_vivo_com_kill_on_drop_encerra_o_neto_mesmo_com_copia_da_arvore() {
+    let mut child = spawn(&mut com_neto(false)).unwrap();
+    let mut saida = Saida::de(&mut child);
+    let neto: u32 = saida.valor("neto").await.parse().unwrap();
+    let copia = child.tree().clone();
+    drop(child);
+    espera_sumir(neto, "o neto, depois de largar o filho vivo,").await;
+    while saida.linha().await.is_some() {}
+    assert!(!copia.alive());
+}
+
 #[tokio::test]
 async fn desligar_encerra_todas_as_arvores() {
     let mut a = spawn(&mut com_neto(false)).unwrap();
