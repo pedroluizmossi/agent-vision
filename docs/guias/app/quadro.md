@@ -93,7 +93,9 @@ no navegador (`av.boardWork`).
 ### Painel da sprint
 
 O botão **Painel da sprint** (ou **Painel da sprint no quadro**, em Configurações → Geral) mostra embaixo,
-só para leitura, o board da fonte: a sprint atual do Azure DevOps ou as issues do GitHub. As colunas
+só para leitura, o board da fonte: o do Azure DevOps ou as issues do GitHub. Os filtros **Atribuídos a
+mim** e **Sprint atual** da Entrada valem também aqui: com **Sprint atual** desligado, aparece o board
+inteiro, com os itens que não estão em sprint nenhuma. Só entram itens não encerrados. As colunas
 seguem a ordem da fonte, com as vazias; as que ela não listou vão no fim. Cada item ligado mostra o estado
 da execução, ou do item planejado, e abre o detalhe; os outros abrem na janela **Work items**. O painel
 segue o projeto do quadro ou, em **Todos os projetos**, o escolhido nele. O tamanho fica em

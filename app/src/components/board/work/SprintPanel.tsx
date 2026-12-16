@@ -28,11 +28,11 @@ export function SprintPanel({ projectId: boardProject, projects, index, onItem, 
   const [view, update] = useWorkItemsView();
   const known = (id: string | null | undefined) => (id && projects.some((p) => p.id === id) ? id : null);
   const projectId = known(boardProject) ?? known(view.projectId) ?? projects[0]?.id ?? null;
-  // O painel é o board da sprint: o filtro de sprint da Entrada não o muda.
-  const { sources, source, provider, items, list, summaries, columns } = useProjectWorkItems(projectId, { ...view, sprint: true });
+  // Segue o filtro "Sprint atual" da Entrada: sem ele, é o board inteiro, com os itens fora de sprint.
+  const { sources, source, provider, items, list, summaries, columns } = useProjectWorkItems(projectId, view);
   const byUrl = useMemo(() => new Map([...index.links.values()].map((link) => [link.url, link.item_id])), [index]);
   const groups = orderColumns(groupWorkItems(list), columns);
-  const title = source?.sprint
+  const title = source?.sprint && view.sprint
     ? t("boardWork.sprint.of", { source: sourceName(t, provider, source) })
     : source ? sourceBoardTitle(t, provider, source) : t("boardWork.sprint.title");
   return (

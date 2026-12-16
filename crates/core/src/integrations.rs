@@ -2105,8 +2105,9 @@ struct AzureDevOps {
     program: PathBuf,
 }
 
-/// Estados que contam como encerrados nos processos padrão (Agile, Scrum, CMMI, Basic).
-const ADO_CLOSED: &str = "'Closed', 'Done', 'Removed', 'Resolved', 'Completed', 'Cut'";
+/// Estados que contam como encerrados nos processos padrão (Agile, Scrum, CMMI, Basic). `Resolved` fica de fora:
+/// o item ainda espera verificação ou deploy, numa coluna própria do board.
+const ADO_CLOSED: &str = "'Closed', 'Done', 'Removed', 'Completed', 'Cut'";
 
 /// O que o cartão mostra além do básico. Nem toda organização tem todos os campos (`Blocked` é do CMMI), e a
 /// consulta que pede um que não existe falha inteira: [`AzureDevOps::list`] a refaz sem eles.
@@ -3582,6 +3583,7 @@ exit 1
         assert!(wiql.contains("[System.AssignedTo] = @Me"));
         assert!(wiql.contains("@CurrentIteration('[Projeto Exemplo]\\EQUIPE')"));
         assert!(wiql.contains("[System.BoardColumn]"));
+        assert!(wiql.contains("'Closed'") && !wiql.contains("'Resolved'"), "Resolved ainda está no board");
         assert!(!wiql.contains("@Today"));
         assert!(parse_team_areas(&json!({"values": []})).is_err());
     }

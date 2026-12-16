@@ -285,6 +285,19 @@ test("o painel da sprint mostra as colunas da fonte na ordem dela, com as vazias
   await waitFor(() => expect(screen.queryByRole("region", { name: "Sprint do Azure DevOps" })).toBeNull());
 });
 
+test("o painel segue o filtro Sprint atual: desligado, pede e mostra o board inteiro", async () => {
+  localStorage.setItem("av.workItems", JSON.stringify({ projectId: "p1", provider: null, mine: true, sprint: false }));
+  const list = vi.spyOn(api, "workItems");
+  list.mockClear();
+  renderApp("/board/p1?view=work");
+  fireEvent.click(await screen.findByRole("button", { name: "Painel da sprint", pressed: false }));
+  const panel = await column("Board do Azure DevOps");
+  await panel.findByText("Pagar com Pix");
+  expect(screen.queryByRole("region", { name: "Sprint do Azure DevOps" })).toBeNull();
+  expect(list.mock.calls.length).toBeGreaterThan(0);
+  expect(list.mock.calls.every(([, , , , filters]) => filters?.sprint === false)).toBe(true);
+});
+
 test("só os arrastos que o daemon atende são aceitos", () => {
   const index = indexWork(overview);
   const byId = (id: string) => ({ item: index.byId.get(id) });

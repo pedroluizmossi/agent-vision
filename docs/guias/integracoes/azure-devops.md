@@ -38,8 +38,8 @@ A lista segue o board do time:
 
 - as áreas do time (`az boards area team list`);
 - o nível do backlog (Stories = categoria de requisitos: User Story, PBI, Requirement ou Issue);
-- os itens não encerrados (fora dos estados Closed, Done, Removed, Resolved, Completed e Cut), com a
-  coluna do board de cada um.
+- os itens não encerrados (fora dos estados Closed, Done, Removed, Completed e Cut), com a coluna do board
+  de cada um. Resolved conta como aberto: o item ainda espera verificação ou deploy.
 
 Com o time configurado, o daemon lê também as colunas do board do nível escolhido, na ordem dele (em
 **todos** os níveis, vale o de requisitos), por `az devops invoke` nos recursos `backlogs` e `columns` da
