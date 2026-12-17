@@ -180,6 +180,8 @@ fn set_linux_app_id() {
 
 #[tauri_runtime_cef::cef_entry_point]
 fn main() {
+    // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
+    av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
     set_linux_app_id();
 

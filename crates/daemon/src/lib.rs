@@ -17,6 +17,8 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub(crate) mod plugins;
+/// Para quem hospeda o daemon (app e CLI) chamar no começo do `main`.
+pub use av_core::memory::limit_allocator;
 /// Para quem escreve plugins: o que o `av plugin` usa sem passar pelo daemon (conferir uma pasta...).
 pub use plugins::dev as plugin_dev;
 mod project_context;

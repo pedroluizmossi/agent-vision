@@ -96,7 +96,8 @@ Cada estado tem um matiz próprio e fixo, igual em todos os temas: `queued` (cin
 (verde 155), `failed` (vermelho 25), `cancelled` (âmbar 70). A exceção é `review`, que usa o destaque do tema.
 Classes `text-<estado>` e `bg-<estado>`. O `StatusBadge` é o jeito padrão de mostrar um estado: bolinha
 `size-2 rounded-pill` + texto `text-xs font-medium` na cor do estado; a bolinha de `running` pulsa
-(`animate-pulse motion-reduce:animate-none`).
+(`animate-pulse motion-reduce:animate-none`), em degraus para não redesenhar a janela a cada quadro
+([consumo de CPU](docs/contribuir/consumo-de-recursos.md)).
 
 Não use essas cores para outra coisa. Num gráfico, a cor de uma série vem de quem ela é, nunca da posição no
 ranking (`seriesColorer` em `lib/usage.ts`, posta em `--series` por `seriesStyle` e pintada com `bg-series`): um agent ou modelo usa a

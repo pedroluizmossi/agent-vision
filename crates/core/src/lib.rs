@@ -30,6 +30,7 @@ pub mod jobs;
 pub mod limits;
 pub mod redaction;
 pub mod manager;
+pub mod memory;
 pub mod model;
 pub mod nofollow;
 pub mod orchestration;

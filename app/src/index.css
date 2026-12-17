@@ -1092,7 +1092,17 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   }
 }
 
+/* O pulso de "rodando" fica na tela por horas. O `animate-pulse` original do Tailwind é contínuo: muda a opacidade
+   em todo quadro, e no WebKitGTK isso gastava meio núcleo de CPU (44%) com o app parado. Em degraus (`steps`), a tela
+   só é redesenhada quando a opacidade muda de degrau, poucas vezes por segundo, e o consumo caiu para 9% a 13%. A
+   troca é na variável do tema para valer em todo `animate-pulse`. Não volte para uma curva contínua: medições em
+   docs/contribuir/consumo-de-recursos.md. */
+@keyframes av-pulse {
+  50% { opacity: 0.5; }
+}
+
 @theme inline {
+  --animate-pulse: av-pulse 2s steps(4, end) infinite;
   --font-sans: var(--ui-font-sans);
   --font-mono: var(--ui-font-mono);
   --color-bg: var(--ui-background);

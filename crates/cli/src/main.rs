@@ -660,8 +660,15 @@ enum TemplatesAction {
     },
 }
 
+fn main() -> ExitCode {
+    // Antes do runtime, e por isso fora do `#[tokio::main]`: as threads dele já nascem com o alocador limitado
+    // (`av_core::memory`).
+    av_daemon::limit_allocator();
+    start()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn start() -> ExitCode {
     match run(Cli::parse().normalized()).await {
         Ok(code) => code,
         Err(e) => {
