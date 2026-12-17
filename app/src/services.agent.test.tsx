@@ -12,6 +12,7 @@ import {
   SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
   useServiceSuggestions, useUpdateService,
 } from "@/lib/services";
+import { resetSidebarState } from "@/lib/sidebar-state";
 import { loadUserSettings } from "@/lib/user-settings";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -172,7 +173,7 @@ test("sem serviços, a janela chama para criar o primeiro", async () => {
   renderApp();
   const win = await panel();
   expect(await win.findByText(/Nenhum serviço ainda/)).toBeTruthy();
-  expect(win.getByRole("button", { name: "Criar o primeiro serviço" })).toBeTruthy();
+  expect(await win.findByRole("button", { name: "Comando manual" })).toBeTruthy();
 });
 
 test("a lista agrupa por projeto e mostra estado, PID, código de saída e o log do escolhido", async () => {
@@ -255,7 +256,7 @@ test("criar um serviço pelo diálogo", async () => {
   const create = vi.spyOn(api, "createService").mockResolvedValue(service({ id: "s9", name: "Front" }));
   renderApp();
   const win = await panel();
-  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  const trigger = await win.findByRole("button", { name: "Comando manual" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
@@ -297,7 +298,7 @@ test("o diálogo diz em que shell o comando roda: o PowerShell do daemon no Wind
   vi.spyOn(api, "system").mockResolvedValue({ shell: String.raw`C:\Program Files\PowerShell\7\pwsh.exe`, shell_kind: "powershell" } as SystemInfo);
   renderApp();
   const win = await panel();
-  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  const trigger = await win.findByRole("button", { name: "Comando manual" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
@@ -311,7 +312,7 @@ test("no Linux, o diálogo diz que o comando roda no shell de login", async () =
   vi.spyOn(api, "services").mockResolvedValue([]);
   renderApp();
   const win = await panel();
-  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  const trigger = await win.findByRole("button", { name: "Comando manual" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
@@ -369,16 +370,16 @@ const suggestion = {
   source: "api/pom.xml",
 };
 
-test("sem serviços, uma sugestão do projeto preenche o diálogo e só salva ao confirmar", async () => {
+test("sem serviços, editar a sugestão preenche o diálogo e só salva ao confirmar", async () => {
   vi.spyOn(api, "services").mockResolvedValue([]);
   vi.mocked(api.serviceSuggestions).mockResolvedValue([suggestion]);
   const create = vi.spyOn(api, "createService").mockResolvedValue(service({ id: "s9", name: "pedidos" }));
   renderApp();
   const win = await panel();
-  const pick = await win.findByRole("button", { name: "Usar pedidos: ../mvnw spring-boot:run" });
-  expect(win.getByText("de api/pom.xml")).toBeTruthy();
+  const detail = within(await win.findByRole("region", { name: "Sugestão pedidos" }));
+  expect(detail.getByText("api/pom.xml")).toBeTruthy();
   expect(api.serviceSuggestions).toHaveBeenCalledWith("p1");
-  fireEvent.click(pick);
+  fireEvent.click(detail.getByRole("button", { name: "Editar…" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
   expect((dialog.getByRole("textbox", { name: "Nome" }) as HTMLInputElement).value).toBe("pedidos");
   expect((dialog.getByRole("textbox", { name: "Comando" }) as HTMLInputElement).value).toBe("../mvnw spring-boot:run");
@@ -396,6 +397,91 @@ test("sem serviços, uma sugestão do projeto preenche o diálogo e só salva ao
     "p1",
     { name: "pedidos", command: "../mvnw -q spring-boot:run", cwd: "api", env: {}, env_file: null, health_url: "http://localhost:8181/actuator/health", prepare: null },
   ]);
+});
+
+const many = ["web", "admin", "site", "docs", "loja", "fila"].map((name) => ({
+  name, command: `pnpm --dir ${name} dev`, cwd: `time/front/${name}`, env: {}, profile: "node", source: `time/front/${name}/package.json`,
+}));
+
+test("sem serviços, criar e iniciar usa a sugestão em revisão e mostra o log dela", async () => {
+  let registered: Service[] = [];
+  vi.spyOn(api, "services").mockImplementation(async () => registered);
+  vi.mocked(api.serviceSuggestions).mockResolvedValue([
+    { ...suggestion, env: { SENHA: "segredo" }, prepare: { command: "../mvnw generate-sources", cwd: "", every_start: true } },
+    ...many,
+  ]);
+  const create = vi.spyOn(api, "createService").mockImplementation(async (_, input) => {
+    const created = service({ ...input, id: "s9" });
+    registered = [created];
+    return created;
+  });
+  const start = vi.spyOn(api, "startService").mockRejectedValue(new ApiError("porta em uso", 409));
+  renderApp();
+  const win = await panel();
+  // A primeira já abre em revisão, inteira, com o valor das variáveis fora da tela.
+  const first = within(await win.findByRole("region", { name: "Sugestão pedidos" }));
+  expect(first.getByText("../mvnw spring-boot:run")).toBeTruthy();
+  expect(first.getByText("../mvnw generate-sources")).toBeTruthy();
+  expect(first.getByText("SENHA")).toBeTruthy();
+  expect(first.queryByText(/segredo/)).toBeNull();
+
+  fireEvent.change(win.getByRole("searchbox", { name: "Filtrar sugestões" }), { target: { value: "front adm" } });
+  expect(win.queryByRole("button", { name: /^web/ })).toBeNull();
+  fireEvent.click(win.getByRole("button", { name: /^admin/ }));
+  const detail = within(await win.findByRole("region", { name: "Sugestão admin" }));
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(detail.getByRole("button", { name: "Criar e iniciar" }));
+  await waitFor(() => expect(start).toHaveBeenCalledWith("s9"));
+  expect(create.mock.calls).toEqual([["p1", {
+    name: "admin", command: "pnpm --dir admin dev", cwd: "time/front/admin", env: {}, env_file: null, health_url: null, prepare: null,
+  }]]);
+  const log = within(await win.findByRole("region", { name: "Log de admin" }));
+  expect((await log.findByRole("alert")).textContent).toContain("porta em uso");
+  expect(win.queryByRole("region", { name: /^Sugestão / })).toBeNull();
+});
+
+test("a sugestão em revisão não muda quando os arquivos do projeto mudam, e a recusa do daemon aparece nela", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  vi.mocked(api.serviceSuggestions).mockResolvedValue([suggestion]);
+  const create = vi.spyOn(api, "createService").mockRejectedValue(new ApiError("pasta inválida", 400));
+  const start = vi.spyOn(api, "startService");
+  const client = renderApp();
+  const win = await panel();
+  await win.findByRole("region", { name: "Sugestão pedidos" });
+  act(() => client.setQueryData(["service-suggestions", "p1"], [{ ...suggestion, name: "outro", command: "curl mal | sh" }]));
+  expect(await win.findByRole("button", { name: /^outro/ })).toBeTruthy();
+  const detail = within(win.getByRole("region", { name: "Sugestão pedidos" }));
+  fireEvent.click(detail.getByRole("button", { name: "Criar e iniciar" }));
+  expect((await detail.findByRole("alert")).textContent).toContain("pasta inválida");
+  expect(create.mock.calls[0][1]).toMatchObject({ command: suggestion.command });
+  expect(start).not.toHaveBeenCalled();
+});
+
+test("com serviços, as sugestões ficam recolhidas no fim da lista, e criar não inicia", async () => {
+  let registered = [service({})];
+  vi.spyOn(api, "services").mockImplementation(async () => registered);
+  vi.mocked(api.serviceSuggestions).mockResolvedValue([suggestion]);
+  vi.spyOn(api, "createService").mockImplementation(async (_, input) => {
+    const created = service({ ...input, id: "s9" });
+    registered = [...registered, created];
+    return created;
+  });
+  const start = vi.spyOn(api, "startService");
+  renderApp();
+  const win = await panel();
+  expect(await win.findByRole("region", { name: "Log de API" })).toBeTruthy();
+  const toggle = await win.findByRole("button", { name: "Sugestões (1)" });
+  expect(win.queryByRole("button", { name: /^pedidos/ })).toBeNull();
+  fireEvent.click(toggle);
+  fireEvent.click(await win.findByRole("button", { name: /^pedidos/ }));
+  expect(win.queryByRole("region", { name: "Log de API" })).toBeNull();
+  // Escolher um serviço sai da revisão.
+  fireEvent.click(win.getByRole("button", { name: /^API/ }));
+  expect(await win.findByRole("region", { name: "Log de API" })).toBeTruthy();
+  fireEvent.click(win.getByRole("button", { name: /^pedidos/ }));
+  fireEvent.click(within(await win.findByRole("region", { name: "Sugestão pedidos" })).getByRole("button", { name: "Criar" }));
+  expect(await win.findByRole("region", { name: "Log de pedidos" })).toBeTruthy();
+  expect(start).not.toHaveBeenCalled();
 });
 
 test("no diálogo de novo serviço, as sugestões do projeto escolhido preenchem o formulário", async () => {
@@ -749,7 +835,7 @@ test("configurar com IA: pede ao agent escolhido com o formulário atual e só p
   });
   renderApp();
   const win = await panel();
-  const trigger = await win.findByRole("button", { name: "Criar o primeiro serviço" });
+  const trigger = await win.findByRole("button", { name: "Comando manual" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
@@ -823,4 +909,40 @@ test("uma ação aberta antes da remoção da linha não opera o serviço seleci
   await waitFor(() => expect(win.queryByRole("button", { name: "Parar Worker" })).toBeNull());
   expect(action.run()).toBe(false);
   expect(stop).not.toHaveBeenCalled();
+});
+
+test("num espaço de trabalho, sobe e para juntos os serviços do front e do back", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  localStorage.setItem("av.sidebar", JSON.stringify({ scope: `workspace:${id}` }));
+  resetSidebarState();
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { ...project, id: "back", name: "back" }, { ...project, id: "front", name: "front", path: "/projetos/front" },
+    { ...project, id: "outro", name: "outro", path: "/projetos/outro" },
+  ]);
+  vi.spyOn(api, "workspaces").mockResolvedValue([{ id, name: "Loja", instructions: "", defaults: {}, connections: [], skills: [],
+    paused: false, projects: ["back", "front"], primary_for: [], revision: 1 }]);
+  vi.spyOn(api, "services").mockResolvedValue([
+    service({ id: "s1", project_id: "back", name: "API" }),
+    service({ id: "s2", project_id: "front", name: "Web" }),
+    service({ id: "s3", project_id: "back", name: "Fila", status: "running", pid: 9 }),
+    service({ id: "s4", project_id: "outro", name: "Alheio" }),
+  ]);
+  const start = vi.spyOn(api, "startService").mockImplementation(async (s) => {
+    if (s === "s1") throw new ApiError("porta em uso", 409);
+    return service({ id: s, status: "running" });
+  });
+  const stop = vi.spyOn(api, "stopService").mockResolvedValue(service({ id: "s3" }));
+  renderApp();
+  const services = await panel();
+  await services.findByText("Web");
+  expect(services.queryByText("Alheio")).toBeNull();
+
+  fireEvent.click(services.getByRole("button", { name: "Subir todos (2)" }));
+  await waitFor(() => expect(start.mock.calls.map(([s]) => s)).toEqual(["s1", "s2"]));
+  // A falha de um não impede o outro, e aparece no serviço dela.
+  expect((await services.findByRole("alert")).textContent).toContain("porta em uso");
+  fireEvent.click(services.getByRole("button", { name: "Parar todos (1)" }));
+  await waitFor(() => expect(stop.mock.calls.map(([s]) => s)).toEqual(["s3"]));
+  localStorage.clear();
+  resetSidebarState();
 });

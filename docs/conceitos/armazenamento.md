@@ -261,6 +261,7 @@ chaves com o prefixo `av.`:
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
 | `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central e quais estão fixadas. |
 | `lib/services.ts` | `av.services.selected` | O serviço escolhido na janela Serviços. |
+| `components/ServicesPanel.tsx` | `av.services.suggestions` | A seção **Sugestões** da janela Serviços aberta ou recolhida. |
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |

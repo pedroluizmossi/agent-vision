@@ -70,6 +70,11 @@ export function pathDepth(path: string): number {
   return isWindowsPath(path) ? windowsParts(path).length : trimUnix(path).length;
 }
 
+/** A pasta que contém `path`, com a grafia original; vazio quando só sobra a raiz. */
+export function parentPath(path: string): string {
+  return trimPath(path).replace(isWindowsPath(path) ? /[\\/][^\\/]*$/ : /\/[^/]*$/, "");
+}
+
 /** O último nome do caminho (a pasta ou o arquivo); a raiz, se não houver outro. */
 export function basename(path: string): string {
   if (!isWindowsPath(path)) return path.split("/").filter(Boolean).pop() ?? path;

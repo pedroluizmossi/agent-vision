@@ -118,7 +118,7 @@ export function mergeEnv(rows: EnvRow[], vars: [string, string][]): EnvRow[] {
   return out;
 }
 
-const suggestionKey = (s: ServiceSuggestion) => `${s.cwd}\n${s.command}`;
+export const suggestionKey = (s: ServiceSuggestion) => `${s.cwd}\n${s.command}`;
 
 type Problem = "required" | "name" | "command" | "envName" | "envDuplicate";
 
@@ -148,6 +148,9 @@ export function serviceInput(draft: Draft): ServiceInput | Problem {
     prepare: prepare ? { command: prepare, cwd: draft.prepareCwd.trim(), every_start: draft.prepareEveryStart } : null,
   };
 }
+
+/** A sugestão como vai no POST, com a mesma limpeza do formulário. */
+export const suggestionInput = (suggestion: ServiceSuggestion) => serviceInput(draftOf(suggestion, null));
 
 export function warningText(t: TFunction, warning: SuggestionWarning): string {
   return warning.found == null
@@ -273,7 +276,7 @@ export function ServiceDialog({
   projects: Project[];
   /** Projeto do contexto na criação (grupo, serviço escolhido ou tela aberta); sem ele, o primeiro. */
   projectId?: string | null;
-  /** Sugestão escolhida antes de abrir (estado vazio da janela): o formulário nasce dela. */
+  /** Sugestão escolhida antes de abrir ("Editar" no detalhe dela): o formulário nasce dela. */
   suggestion?: ServiceSuggestion | null;
   /** Rascunho de fora (o `service_propose` de um agent, ADR 0032): o formulário nasce dele. */
   initial?: ServiceInput | null;

@@ -8,6 +8,7 @@ import {
   ArrowDownToLineIcon,
   BotIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   EllipsisVerticalIcon,
   ExternalLinkIcon,
@@ -15,15 +16,16 @@ import {
   MinusIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PlayIcon,
   PlusIcon,
   SearchIcon,
   ServerIcon,
+  SquareIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -44,6 +46,7 @@ import { openProjectFile, useWorkspaceStore } from "@/lib/task-workspace";
 import { useProjects, useTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 import { elapsed } from "@/lib/format";
+import { useScope } from "@/lib/workspaces";
 import {
   SELECTED_SERVICE_KEY,
   SERVICES_KEY,
@@ -54,16 +57,19 @@ import {
   runKey,
   canRunService,
   serviceControls,
+  useCreateService,
   usePendingServiceActions,
   useServiceAction,
   useServiceProfiles,
+  useServiceSuggestions,
   useResourceUsage,
   useServices,
   usageParts,
   type ServiceAction,
 } from "@/lib/services";
 import { toolWindows, useLayout } from "@/lib/tool-windows";
-import { ServiceDialog, ServiceSuggestions } from "./ServiceDialog";
+import { ServiceDialog, suggestionInput } from "./ServiceDialog";
+import { SuggestionDetail, SuggestionList } from "./ServiceSuggestionPane";
 import { ThemedTerminalScreen, type OutputTransform, type TerminalLink } from "./TerminalView";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
@@ -106,19 +112,34 @@ type DialogState = {
 
 /**
  * A janela Serviços, como Services/Run do IntelliJ: à esquerda os serviços de cada projeto com o
- * estado que o daemon informa, à direita o log ao vivo do escolhido (o mesmo xterm dos terminais).
+ * estado que o daemon informa, à direita o log ao vivo do escolhido (o mesmo xterm dos terminais). As
+ * sugestões do projeto usam as mesmas duas colunas: a lista à esquerda, a revisão da escolhida à direita.
  */
 export function ServicesPanel() {
   const { t } = useTranslation();
   const services = useServices();
-  const projects = useProjects().data ?? [];
+  const scope = useScope();
+  const allProjects = useProjects().data ?? [];
+  const projects = allProjects.filter((project) => scope.includes(project.id));
   const run = useServiceAction();
   const pending = usePendingServiceActions();
   const layout = useLayout();
   const info = useToolWindow();
   const [selectedId, setSelectedId] = usePersistentState<string | null>(SELECTED_SERVICE_KEY, null);
+  // A sugestão em revisão, guardada como foi mostrada: se os arquivos do projeto mudarem com ela na tela,
+  // os botões ainda criam o que a pessoa leu.
+  const [review, setReview] = useState<{ projectId: string; suggestion: ServiceSuggestion } | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const showReview = useCallback((next: typeof review) => {
+    setReview(next);
+    setCreateError(null);
+  }, []);
+  const select = useCallback((id: string) => {
+    setSelectedId(id);
+    showReview(null);
+  }, [setSelectedId, showReview]);
   // O mural ao vivo escolhe o serviço daqui com a janela já aberta.
-  useEffect(() => onServiceSelected(setSelectedId), [setSelectedId]);
+  useEffect(() => onServiceSelected(select), [select]);
   // A lista recolhida deixa a janela inteira para o log; a escolha fica guardada.
   const [listOpen, setListOpen] = usePersistentState("av.services.list", true);
   useActionHandler("services.toggleList", () => setListOpen((open) => !open));
@@ -126,12 +147,13 @@ export function ServicesPanel() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const list = services.data ?? [];
+  // Com um espaço de trabalho escolhido, só os serviços dos projetos dele; o escolhido (pelo mural) fica à vista.
+  const list = (services.data ?? []).filter((s) => scope.includes(s.project_id) || s.id === selectedId);
   const showUsage = useUserSettings().serviceUsage;
   const usage = useResourceUsage(showUsage && list.some((s) => hasProcess(s.status))).data;
   const byId = new Map(list.map((service) => [service.id, service]));
   const selected = (selectedId ? byId.get(selectedId) : undefined) ?? list[0] ?? null;
-  const groups = groupByProject(list, projects);
+  const groups = groupByProject(list, allProjects);
   // Nas laterais a janela é estreita: a lista fica em cima do log.
   const side = (layout.windows.services?.anchor ?? "bottom") !== "bottom" && !info?.maximized && !info?.floating;
 
@@ -146,12 +168,26 @@ export function ServicesPanel() {
   const perform = (action: ServiceAction) => (ctx: ActionContext) => {
     const service = serviceFor(ctx);
     if (!service) return false;
-    setSelectedId(service.id);
+    select(service.id);
     setErrors(({ [service.id]: _, ...rest }) => rest);
     run.mutate(
       { id: service.id, action },
       { onError: (e) => setErrors((all) => ({ ...all, [service.id]: e.message })) },
     );
+  };
+  const ready = (action: ServiceAction) => list.filter((s) => scope.includes(s.project_id) && canRunService(s, action, !!pending[s.id]));
+  const startable = ready("start");
+  const stoppable = ready("stop");
+  const performAll = (action: ServiceAction, targets: Service[]) => {
+    const ids = new Set(targets.map((s) => s.id));
+    setErrors((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !ids.has(id))));
+    for (const { id, name } of targets) {
+      // `mutateAsync`: o aviso do `mutate` só vale para a última chamada, e cada serviço guarda o próprio erro.
+      run.mutateAsync({ id, action }).catch((e: Error) => {
+        setErrors((all) => ({ ...all, [id]: e.message }));
+        toast.error(t("services.allError", { name }), { description: e.message });
+      });
+    }
   };
   useActionHandler("services.start", perform("start"), available("start"));
   useActionHandler("services.stop", perform("stop"), available("stop"));
@@ -166,7 +202,42 @@ export function ServicesPanel() {
   const known = (id: string | null | undefined) => (id && projects.some((p) => p.id === id) ? id : null);
   const contextProject = known(selected?.project_id) ?? known(routeProject);
   const [suggestFor, setSuggestFor] = useState<string | null>(null);
-  const suggestProject = known(suggestFor) ?? known(routeProject) ?? projects[0]?.id ?? null;
+  const suggestProject = known(suggestFor) ?? contextProject ?? projects[0]?.id ?? null;
+  const empty = list.length === 0;
+  const { data: suggestions, isPending: searching } = useServiceSuggestions(services.isSuccess ? suggestProject : null);
+  const [suggestionsOpen, setSuggestionsOpen] = usePersistentState("av.services.suggestions", false);
+  const reviewing = review && review.projectId === suggestProject ? review.suggestion : null;
+  // Sem serviços não há log para mostrar: a primeira sugestão já abre em revisão.
+  const first = suggestions?.[0];
+  useEffect(() => {
+    if (services.isSuccess && empty && !reviewing && first && suggestProject) showReview({ projectId: suggestProject, suggestion: first });
+  }, [services.isSuccess, empty, reviewing, first, suggestProject, showReview]);
+  const create = useCreateService();
+  const createSuggested = async (start: boolean) => {
+    if (!review || create.isPending) return;
+    const input = suggestionInput(review.suggestion);
+    // Sugestão sem nome ou comando não vira serviço: o formulário diz o que falta.
+    if (typeof input === "string") return openNew(review.projectId, review.suggestion);
+    setCreateError(null);
+    try {
+      const { id } = await create.mutateAsync({ projectId: review.projectId, input });
+      select(id);
+      if (start) run.mutate({ id, action: "start" }, { onError: (e) => setErrors((all) => ({ ...all, [id]: e.message })) });
+    } catch (e) {
+      setCreateError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // Sem serviços, a lista é o único caminho: o recolhimento guardado não vale.
+  const showList = listOpen || empty;
+  const suggestionList = suggestProject && (
+    <SuggestionList
+      projects={projects}
+      projectId={suggestProject}
+      onProject={setSuggestFor}
+      selected={reviewing}
+      onSelect={(suggestion) => showReview({ projectId: suggestProject, suggestion })}
+    />
+  );
 
   return (
     <section aria-label={t("services.title")} className="bg-bg flex h-full min-h-0 flex-col">
@@ -183,6 +254,18 @@ export function ServicesPanel() {
           >
             <PlusIcon aria-hidden className="size-4" />
           </Button>
+          {list.length > 1 && (
+            <>
+              <Button onClick={() => performAll("start", startable)} disabled={startable.length === 0}
+                title={t("services.startAllHint")} className="h-7 gap-1 px-2 text-xs">
+                <PlayIcon aria-hidden className="size-3.5" /> <span>{t("services.startAll", { count: startable.length })}</span>
+              </Button>
+              <Button onClick={() => performAll("stop", stoppable)} disabled={stoppable.length === 0}
+                className="h-7 gap-1 px-2 text-xs">
+                <SquareIcon aria-hidden className="size-3.5" /> <span>{t("services.stopAll", { count: stoppable.length })}</span>
+              </Button>
+            </>
+          )}
           {list.length > 0 && (
             <Button
               aria-label={listOpen ? t("services.hideList") : t("services.showList")}
@@ -205,41 +288,13 @@ export function ServicesPanel() {
         <p role="alert" className="text-failed p-4 text-sm">
           {t("services.loadError", { message: services.error.message })}
         </p>
-      ) : services.isPending ? null : list.length === 0 ? (
-        <div className="text-muted-fg flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
-          <ServerIcon aria-hidden className="size-6" />
-          <p>{t("services.empty")}</p>
-          {projects.length === 0 && <p className="text-xs">{t("services.emptyNoProjects")}</p>}
-          <Button onClick={() => openNew(suggestProject)} disabled={projects.length === 0} className="bg-primary text-primary-fg border-primary">
-            <PlusIcon aria-hidden /> {t("services.createFirst")}
-          </Button>
-          {suggestProject && (
-            <div className="flex w-full max-w-md flex-col gap-2">
-              {projects.length > 1 && (
-                <Select
-                  value={suggestProject}
-                  onValueChange={(value) => typeof value === "string" && setSuggestFor(value)}
-                  items={projects.map((p) => ({ value: p.id, label: p.name }))}
-                >
-                  <SelectTrigger aria-label={t("services.suggestionsFor")} className="min-w-0 justify-between text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projects.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              <ServiceSuggestions projectId={suggestProject} onPick={(picked) => openNew(suggestProject, picked)} />
-            </div>
-          )}
-        </div>
+      ) : services.isPending ? null : empty && !suggestProject ? (
+        <p className="text-muted-fg p-4 text-sm">{t("services.empty")} {t("services.emptyNoProjects")}</p>
       ) : (
         <div
           className={cx(
             "grid min-h-0 flex-1",
-            !listOpen
+            !showList
               ? "grid-cols-1 grid-rows-[minmax(0,1fr)]"
               : side
                 ? "grid-rows-[minmax(0,2fr)_minmax(0,3fr)]"
@@ -247,9 +302,10 @@ export function ServicesPanel() {
           )}
         >
           <nav
-            aria-label={t("services.list")}
-            hidden={!listOpen}
-            className={cx("border-line min-h-0 overflow-y-auto py-1", side ? "border-b" : "border-e", !listOpen && "hidden")}
+            aria-label={empty ? t("services.suggestions") : t("services.list")}
+            hidden={!showList}
+            // Sem espaço no topo: o cabeçalho fixo das sugestões pararia abaixo dele, e o texto rolado apareceria na fresta.
+            className={cx("border-line min-h-0 overflow-y-auto pb-1", side ? "border-b" : "border-e", !showList && "hidden")}
           >
             {groups.map((group) => (
               <section key={group.projectId} aria-labelledby={`services-${group.projectId}`} className="py-1">
@@ -278,15 +334,59 @@ export function ServicesPanel() {
                       key={service.id}
                       service={service}
                       usage={showUsage ? usage?.services[service.id] : undefined}
-                      selected={service.id === selected?.id}
-                      onSelect={() => setSelectedId(service.id)}
+                      selected={!reviewing && service.id === selected?.id}
+                      onSelect={() => select(service.id)}
                     />
                   ))}
                 </ul>
               </section>
             ))}
+            {empty ? (
+              <>
+                {suggestionList}
+                {reviewing && (
+                  <Button onClick={() => openNew(suggestProject)} className={cx(ghost, "mx-2 mt-1 gap-1.5 px-2 text-xs")}>
+                    <PlusIcon aria-hidden className="size-3.5" /> {t("services.manual")}
+                  </Button>
+                )}
+              </>
+            ) : (
+              // Com outro projeto para escolher, a seção vale mesmo sem sugestões neste.
+              (projects.length > 1 || !!suggestions?.length) && (
+                <div className="border-line mt-1 border-t py-1">
+                  <button
+                    type="button"
+                    aria-expanded={suggestionsOpen}
+                    onClick={() => setSuggestionsOpen(!suggestionsOpen)}
+                    className="text-muted-fg hover:text-fg focus-visible:outline-primary flex w-full items-center gap-1 px-2 py-1 text-start text-xs font-medium focus-visible:outline-2"
+                  >
+                    <ChevronRightIcon aria-hidden className={cx("size-3.5 shrink-0", suggestionsOpen && "rotate-90")} />
+                    {suggestions ? t("services.suggestionsCount", { total: suggestions.length }) : t("services.suggestionsShort")}
+                  </button>
+                  {suggestionsOpen && suggestionList}
+                </div>
+              )
+            )}
           </nav>
-          {selected && (
+          {reviewing ? (
+            <SuggestionDetail
+              suggestion={reviewing}
+              pending={create.isPending}
+              error={createError}
+              onCreate={(start) => void createSuggested(start)}
+              onEdit={() => openNew(suggestProject, reviewing)}
+            />
+          ) : empty ? (
+            <div className="flex flex-col items-start gap-3 p-4">
+              <p className="text-muted-fg max-w-3xl text-sm">{t("services.empty")}</p>
+              {/* Enquanto procura, sem botão: ele trocaria de lugar quando a primeira sugestão abrisse. */}
+              {!searching && (
+                <Button onClick={() => openNew(suggestProject)} className="bg-primary text-primary-fg border-primary">
+                  <PlusIcon aria-hidden className="size-4" /> {t("services.manual")}
+                </Button>
+              )}
+            </div>
+          ) : selected && (
             <ServiceLog
               service={selected}
               error={errors[selected.id]}
@@ -305,7 +405,7 @@ export function ServicesPanel() {
           projects={projects}
           projectId={dialog.projectId}
           suggestion={dialog.suggestion}
-          onSaved={(saved) => setSelectedId(saved.id)}
+          onSaved={(saved) => select(saved.id)}
         />
       )}
     </section>

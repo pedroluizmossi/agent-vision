@@ -429,7 +429,7 @@ aberta. "Atualizações perdidas" são as que clientes lentos perderam (ver [`re
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
-`av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
+`av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

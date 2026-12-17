@@ -314,6 +314,13 @@ de [detalhes](app/chat.md#detalhes-da-conversa).
 A janela de ferramentas **Serviços** fica embaixo, fechada no começo; abre com `Alt+4` ou o botão na
 faixa.
 
+### Vários de uma vez
+
+**Subir todos** e **Parar todos**, no topo da janela, agem em todos os serviços da lista. Com um
+[espaço de trabalho](app/README.md#espaços-de-trabalho) escolhido, a lista traz só os serviços dos projetos dele:
+junte o front e o back num espaço e suba os dois com um clique. Se um falhar, os outros continuam, e o erro fica
+no serviço que falhou.
+
 ### Lista
 
 Os serviços aparecem agrupados por projeto, com:
@@ -333,8 +340,15 @@ Cada linha tem **Rodar**/**Parar** e **Reiniciar** (desligados nos estados inter
 e, para quem tem preparação, **Rodar só a preparação**.
 
 O **+** do cabeçalho cria um serviço no projeto do serviço escolhido (ou no da tela de projeto aberta;
-senão no primeiro), e o **+** de cada grupo, no projeto do grupo. Sem serviços, a janela mostra as
-sugestões de um projeto: escolher uma abre o diálogo preenchido.
+senão no primeiro), e o **+** de cada grupo, no projeto do grupo.
+
+As sugestões de um projeto ficam na mesma lista, agrupadas por pasta: sem serviços, ocupam a coluna
+inteira; com serviços, ficam na seção **Sugestões**, recolhida no fim dela. A partir de 6, aparece um
+filtro por nome, pasta, comando e linguagem. Escolher uma mostra à direita, sem cortes, o comando, a pasta,
+a preparação, os nomes das variáveis, a origem e o aviso, se houver:
+
+- **Criar e iniciar** salva o serviço, roda e mostra o log no mesmo lugar; **Criar** só salva.
+- **Editar…** abre o diálogo preenchido, e **Comando manual** (sem serviços) abre o de um serviço novo.
 
 ### Diálogo
 
@@ -347,7 +361,7 @@ O cabeçalho e os botões de salvar e cancelar ficam à vista ao rolar.
   você não editou, e trocar de projeto recarrega as sugestões. Sem sugestão, o nome do projeto vem como
   nome.
 - **Configurar com IA**, numa coluna à direita do formulário (embaixo dele em tela estreita), pede a um agent que proponha o serviço (veja [abaixo](#configurar-com-ia)).
-- Nada é salvo nem executado sem o **Salvar**. O aviso de campo obrigatório só aparece depois de tentar
+- No diálogo, nada é salvo nem executado sem o **Salvar**. O aviso de campo obrigatório só aparece depois de tentar
   salvar e diz qual falta.
 - Nas variáveis, os valores ficam mascarados (o olho de cada linha mostra).
 - **Colar lista** aceita pares `NOME=valor` separados por `;` (o formato do IntelliJ) ou um por linha, com

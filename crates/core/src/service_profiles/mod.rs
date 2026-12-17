@@ -24,7 +24,8 @@
 //!   [`MAX_FILE_BYTES`], no máximo [`MAX_READS`] leituras e [`MAX_ENTRIES`] entradas de pasta por
 //!   consulta, profundidade limitada.
 //! - **Sugestão não é configuração.** Nada aqui salva nem executa: a rota só devolve sugestões, e o
-//!   usuário revisa o comando inteiro no diálogo antes de salvar. O comando de uma sugestão é sempre
+//!   usuário revisa o comando inteiro (no detalhe da sugestão, na janela Serviços, ou no diálogo) antes
+//!   de criar. O comando de uma sugestão é sempre
 //!   montado pelo perfil a partir de formas conhecidas (`./mvnw spring-boot:run`...); texto lido de
 //!   arquivo só entra depois de passar por um conjunto de caracteres restrito, e nunca como comando.
 //!   Campos com tamanho limitado ([`MAX_NAME`], [`MAX_COMMAND`]). O rascunho do "Configurar com IA" é outra
