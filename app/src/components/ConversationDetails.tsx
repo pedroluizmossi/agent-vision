@@ -31,7 +31,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   const size = preview ?? settings.detailWidth;
   const close = closeLabel ?? t("task.closeDetails");
   return (
-    <aside id={id} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
+    <aside id={id} data-dragging={preview !== undefined ? "" : undefined} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
       style={width ? undefined : { width: size }} aria-label={label} className={cx(
       "av-details border-line absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
       width ?? "max-w-full lg:max-w-[max(280px,60%)]",

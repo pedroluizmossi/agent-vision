@@ -570,6 +570,21 @@
   }
 }
 
+/* Ao arrastar uma divisória, o painel muda de tamanho a cada quadro, e o desfoque, o degradê e a sombra são repintados
+   nele inteiro: num monitor de 3440x1440 sobravam 12 a 24 quadros por segundo, contra 30 a 60 no tema comum. Sem eles
+   só durante o arraste, o vidro empata com o tema comum, e a cor do painel fica. O `!important` é porque as regras do
+   vidro têm seletores mais específicos. Medições em docs/contribuir/consumo-de-recursos.md. */
+:root[data-av-preset^="glass"] :is([data-slot="resizable"][data-dragging], .av-chat-layout:has(.av-details[data-dragging])) {
+  & :is([data-workbench-main], [data-tool-window], .av-chat-reading, .av-details, .bg-bg) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  & :is([data-workbench-main], [data-tool-window], .av-chat-reading, .av-details) {
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+}
+
 /* A moldura fica dentro do espaço de cada painel. As alças de redimensionamento mantêm a posição. */
 :root[data-av-preset^="glass"]:not([data-av-preset="glass"]) {
   --av-gap: var(--av-pane-gap-choice, clamp(5px, 0.6vw, 12px));
