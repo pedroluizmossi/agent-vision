@@ -1,5 +1,6 @@
 //! Configurações gravadas na tabela `settings`: favoritos, regras de etiqueta e integrações.
 
+use crate::limits::{self, ResourceLimits, ResourceLimitsStatus};
 use crate::model::TaskSpec;
 
 use super::{Manager, ManagerError, Result};
@@ -10,6 +11,7 @@ const INTEGRATIONS_KEY: &str = "integrations";
 /// Chave da tabela `settings` com os prompts favoritos.
 const FAVORITES_KEY: &str = "favorite_prompts";
 const LABEL_RULES_KEY: &str = "label_rules";
+const RESOURCE_LIMITS_KEY: &str = "resource_limits";
 /// Modelos bloqueados por CLI ([`crate::model::BlockedModels`]).
 const BLOCKED_MODELS_KEY: &str = "blocked_models";
 /// Ids bloqueados por CLI e tamanho de cada id.
@@ -154,6 +156,28 @@ impl Manager {
     pub fn save_setting<T: serde::Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let data = serde_json::to_string(value).map_err(anyhow::Error::from)?;
         Ok(self.inner.store.set_setting(key, &data)?)
+    }
+
+    /// O limite de CPU e memória do que o daemon abre (`crate::limits`).
+    pub fn resource_limits(&self) -> Result<ResourceLimitsStatus> {
+        Ok(ResourceLimitsStatus {
+            settings: self.load_setting(RESOURCE_LIMITS_KEY)?,
+            supported: limits::supported(),
+            active: limits::active(),
+        })
+    }
+
+    /// Só salva depois que o sistema aceitou: a tela não mostra como ligado um limite que não vale.
+    pub fn set_resource_limits(&self, settings: ResourceLimits) -> Result<ResourceLimitsStatus> {
+        settings.check().and_then(|()| limits::apply(&settings)).map_err(ManagerError::Invalid)?;
+        self.save_setting(RESOURCE_LIMITS_KEY, &settings)?;
+        self.resource_limits()
+    }
+
+    /// Liga o limite salvo, na subida do daemon.
+    pub fn apply_resource_limits(&self) -> Result<()> {
+        let settings: ResourceLimits = self.load_setting(RESOURCE_LIMITS_KEY)?;
+        if settings.enabled { limits::apply(&settings).map_err(ManagerError::Invalid) } else { Ok(()) }
     }
 
     /// Configuração das integrações; a padrão se nunca foi salva.

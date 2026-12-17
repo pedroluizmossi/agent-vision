@@ -268,6 +268,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     if config.token.is_empty() {
         config.token = token::load_or_create(&config.db_path)?;
     }
+    // Antes de religar o que ficou pela metade, para essas tarefas já entrarem no limite.
+    let limited = manager.clone();
+    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || limited.apply_resource_limits()).await {
+        tracing::warn!("o limite de CPU e memória não entrou: {e}");
+    }
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());

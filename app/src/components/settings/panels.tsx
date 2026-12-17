@@ -14,6 +14,7 @@ import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
+import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
@@ -101,6 +102,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
+  resourceLimits: () => <ResourceLimitsPanel />,
   maintenance: () => <MaintenancePanel />,
   system: ({ target }) => <SystemPanel active target={target} />,
   setupWizard: () => <SetupWizardPanel />,

@@ -328,7 +328,9 @@ fn task_tree(pty: &Pty, task: bool) -> anyhow::Result<Option<av_core::process::T
 }
 
 #[cfg(not(windows))]
-fn task_tree(_pty: &Pty, _task: bool) -> anyhow::Result<Option<av_core::process::Tree>> {
+fn task_tree(pty: &Pty, _task: bool) -> anyhow::Result<Option<av_core::process::Tree>> {
+    // Todo terminal, também o solto: é dele que sai muito build pesado.
+    pty.pid().inspect(|pid| av_core::limits::confine(*pid));
     Ok(None)
 }
 

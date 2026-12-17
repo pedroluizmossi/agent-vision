@@ -17,7 +17,7 @@ use av_core::BinarySource;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{ApiResult, error, off_runtime, respond};
+use super::{ApiResult, blocking, error, off_runtime, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -27,6 +27,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
         .route("/api/usage", get(usage))
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
@@ -222,6 +223,15 @@ struct SystemInfo {
     env_set: Vec<&'static str>,
     /// A pasta do usuário do daemon (`av_core::paths::home`): o "Copiar diagnóstico" troca por `~`.
     home: Option<String>,
+}
+
+/// O limite de CPU e memória (`av_core::limits`). Só o token mestre: um agent não muda o próprio teto.
+async fn resource_limits(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.resource_limits()).await)
+}
+
+async fn set_resource_limits(State(s): State<AppState>, Json(settings): Json<av_core::limits::ResourceLimits>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_resource_limits(settings)).await)
 }
 
 /// Como este daemon está rodando: processo, armazenamento e orquestração. Só leitura.

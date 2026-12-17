@@ -1336,3 +1336,34 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
   fireEvent.click(item);
   await waitFor(() => expect(loadUserSettings().defaultModels.codex).toBe("alpha"));
 });
+
+test("o limite de CPU e memória vem desligado, salva as porcentagens e mostra a recusa do sistema", async () => {
+  const off = { enabled: false, cpu_percent: 70, memory_percent: 60 };
+  vi.spyOn(api, "resourceLimits").mockResolvedValue({ settings: off, supported: true, active: false });
+  const save = vi.spyOn(api, "saveResourceLimits").mockRejectedValueOnce(new Error("o systemd recusou"))
+    .mockImplementation(async (settings) => ({ settings, supported: true, active: true }));
+  const { ResourceLimitsPanel } = await import("@/components/settings/ResourceLimitsPanel");
+  render(<QueryClientProvider client={new QueryClient()}><ResourceLimitsPanel /></QueryClientProvider>);
+
+  const enabled = await screen.findByRole("switch", { name: "Limitar o que os agents e serviços usam" });
+  expect(enabled.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("combobox", { name: "CPU" })).toBeNull();
+  fireEvent.click(enabled);
+  fireEvent.click(screen.getByRole("combobox", { name: "CPU" }));
+  fireEvent.click(await screen.findByRole("option", { name: "50%" }));
+  fireEvent.click(screen.getByRole("button", { name: "Salvar limite" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("o systemd recusou");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar limite" }));
+  expect(await screen.findByText("Limite salvo.")).toBeTruthy();
+  expect(save.mock.calls[1]![0]).toEqual({ enabled: true, cpu_percent: 50, memory_percent: 60 });
+});
+
+test("sem systemd, o limite de CPU e memória não pode ser ligado", async () => {
+  vi.spyOn(api, "resourceLimits").mockResolvedValue({
+    settings: { enabled: false, cpu_percent: 70, memory_percent: 60 }, supported: false, active: false,
+  });
+  const { ResourceLimitsPanel } = await import("@/components/settings/ResourceLimitsPanel");
+  render(<QueryClientProvider client={new QueryClient()}><ResourceLimitsPanel /></QueryClientProvider>);
+  expect(await screen.findByText("Só no Linux com systemd.")).toBeTruthy();
+  expect(screen.getByRole("switch").hasAttribute("disabled") || screen.getByRole("switch").getAttribute("aria-disabled") === "true").toBe(true);
+});

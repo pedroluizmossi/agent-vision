@@ -88,3 +88,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0045](0045-trabalho-continuo-por-projeto.md) | Trabalho contínuo por projeto | 2026-12-18 |
 | [0046](0046-perfis-e-etapas-de-orquestracao.md) | Perfis e etapas extensíveis de orquestração | 2026-12-20 |
 | [0047](0047-clonar-projetos-do-git.md) | Clonar projetos do Git | 2026-12-21 |
+| [0048](0048-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |

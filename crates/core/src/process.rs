@@ -28,6 +28,8 @@
 //!   - **Processo que já roda** ([`Tree::adopt`], o PTY de serviços e terminais, que o `portable-pty` abre):
 //!     no Unix, o grupo dele (o `portable-pty` chama `setsid`); no Windows, o job entra depois da partida, e
 //!     o que o processo abrir antes disso escapa.
+//! - **Limite de CPU e memória:** [`spawn`] e [`Tree::adopt`] põem o processo no grupo do `crate::limits`, quando o
+//!   usuário liga o limite.
 //! - **CLIs de agent** ([`spawn_agent`], [`Tree::adopt_agent`]): toda CLI aberta com `adapters::TASK_ENV`.
 //!   No Unix é o [`spawn`] (a marca é a variável de ambiente, que o `av mcp` procura nos processos acima).
 //!   No Windows o filho entra antes no job das tarefas ([`AGENTS_JOB`], de nome conhecido, sem limites e
@@ -146,7 +148,10 @@ impl Tree {
     fn adopt_in(pid: u32, _agent: bool) -> std::io::Result<Tree> {
         // Nunca 0 nem 1: `kill(0)` e `kill(-1)` atingiriam o próprio daemon ou tudo do usuário.
         match i32::try_from(pid) {
-            Ok(pgid) if pgid > 1 => Ok(Tree { pgid }),
+            Ok(pgid) if pgid > 1 => {
+                crate::limits::confine(pid);
+                Ok(Tree { pgid })
+            }
             _ => Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("pid inválido para um grupo: {pid}"))),
         }
     }
@@ -283,6 +288,7 @@ fn spawn_in(cmd: &mut Command, _agent: bool) -> std::io::Result<Spawned> {
     let child = spawn_when_not_busy(cmd)?;
     // Com `process_group(0)`, o id do grupo é o pid do filho.
     let pgid = child.id().and_then(|pid| i32::try_from(pid).ok()).unwrap_or(0);
+    child.id().inspect(|pid| crate::limits::confine(*pid));
     Ok(Spawned { child, tree: Tree { pgid } })
 }
 

@@ -413,6 +413,8 @@ export const SETTINGS: readonly SettingDef[] = [
 
   { id: "maintenance", kind: "panel", section: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
 
+  { id: "resourceLimits", kind: "panel", manualSave: true, section: "system", label: "resourceLimits.title", description: "resourceLimits.description" },
+
   { id: "system", kind: "panel", section: "system", label: "settings.tab.system", description: "settings.system.description" },
 ];
 
@@ -457,6 +459,7 @@ const aliases: Record<string, string> = {
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",
   notifications: "alertas avisos alerts",
+  resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory",
 };
 
 /**
