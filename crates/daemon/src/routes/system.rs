@@ -247,6 +247,8 @@ struct SystemInfo {
     formats: Vec<av_core::formats::FormatStats>,
     /// Quais das variáveis de [`PANEL_ENV`] estão definidas (não vazias) no ambiente do daemon.
     env_set: Vec<&'static str>,
+    /// A pasta do usuário do daemon (`av_core::paths::home`): o "Copiar diagnóstico" troca por `~`.
+    home: Option<String>,
 }
 
 /// Como este daemon está rodando: processo, armazenamento e orquestração. Só leitura.
@@ -309,6 +311,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         spent_last_day_error: spent.error,
         formats: s.manager.formats(),
         env_set: PANEL_ENV.iter().copied().filter(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())).collect(),
+        home: av_core::paths::home().map(|p| p.display().to_string()),
     }))
 }
 

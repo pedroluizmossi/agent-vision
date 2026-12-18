@@ -321,7 +321,7 @@ mod tests {
     fn sandbox_ready() -> bool {
         match av_daemon::plugin_dev::sandbox() {
             av_daemon::plugin_dev::Availability::Ready { .. } => true,
-            av_daemon::plugin_dev::Availability::Unavailable { reason } => {
+            av_daemon::plugin_dev::Availability::Unavailable { reason, .. } => {
                 if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
                     panic!("AV_REQUIRE_SANDBOX=1, mas o sandbox está indisponível: {reason}");
                 }

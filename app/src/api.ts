@@ -593,6 +593,8 @@ export interface SystemInfo {
   spent_last_day_error?: string | null;
   /** Quais variáveis `AV_*` da aba Sistema estão definidas no ambiente do daemon (só os nomes). */
   env_set?: string[];
+  /** Pasta do usuário do daemon; o "Copiar diagnóstico" a troca por `~`. */
+  home?: string | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
