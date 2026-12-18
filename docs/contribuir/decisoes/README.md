@@ -80,3 +80,6 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0037](0037-servicos-na-worktree-da-tarefa.md) | Os serviços do projeto também rodam na worktree da tarefa | 2026-12-14 |
 | [0038](0038-pull-request-da-tarefa.md) | A tarefa isolada vira pull request | 2026-12-14 |
 | [0039](0039-assistente-que-controla-o-agent-vision.md) | Um assistente que controla o agent-vision | 2026-12-14 |
+| [0040](0040-retomada-da-coordenacao.md) | Retomada da coordenação após aceite | 2026-12-17 |
+| [0041](0041-supervisao-do-plano.md) | Supervisão das execuções planejadas | 2026-12-18 |
+| [0042](0042-verificacao-do-plano.md) | Verificação e controle do plano | 2026-12-18 |

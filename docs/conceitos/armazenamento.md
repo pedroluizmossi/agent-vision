@@ -218,6 +218,11 @@ política de sincronização do projeto, com o nível em que cada tipo da fonte 
 `work_sync_policies`. Trazer um item grava `work_items` e `work_external` na mesma transação
 ([ADR 0024](../contribuir/decisoes/0024-quadro-plano-trabalho-e-execucoes.md)).
 A fila continua representando execuções, que não dão aceite por si só.
+A tabela `work_steps` registra por coordenadora, item, execução e turno o início, a repetição, a redistribuição, a resposta ou a correção na mesma transação da entrega. O resumo criptográfico da falha evita repetir a mesma tentativa depois de reiniciar.
+
+A tabela `work_resumptions` liga a coordenadora às tarefas bloqueadas do plano, com as revisões iniciais,
+a indicação de aceite pendente de processamento e o turno que recebeu o aviso
+([ADR 0040](../contribuir/decisoes/0040-retomada-da-coordenacao.md)).
 
 ### Espaço em disco
 
@@ -288,3 +293,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
 
 `usage_before_cumulative` guarda a tarefa, a observação e os eventos como eram antes de o uso acumulado da sessão
 ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não a lê.
+
+## Controle e verificação do plano
+
+`plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0042](../contribuir/decisoes/0042-verificacao-do-plano.md).

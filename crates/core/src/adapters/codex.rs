@@ -6,6 +6,10 @@ use crate::model::{Autonomy, Cumulative, PlanItem, PlanStatus, StopReason};
 pub(super) struct Codex;
 
 impl Adapter for Codex {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!("Error: thread/resume: thread/resume failed: no rollout found for thread id {id} (code -32600)")
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         codex_invocation(spec, program, turn)
     }

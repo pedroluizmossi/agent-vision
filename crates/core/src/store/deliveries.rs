@@ -78,12 +78,16 @@ const FILL_CODES: &str = "UPDATE task_deliveries SET reason_code = CASE
 pub(crate) struct TurnStart {
     /// A tarefa que invocou este turno por `delegate` ou `send`: recebe o resultado.
     pub invoked_by: Option<Uuid>,
+    pub recovery: Option<String>,
+    pub fallback: bool,
     /// Entregas que o turno leva à tarefa.
     pub deliveries: Vec<Uuid>,
     /// Espera vaga na fila de subtarefas. Os turnos de entrega e os do usuário não esperam.
     pub gated: bool,
     /// Avisos das subtarefas (`notify_parent`) que vão de carona no turno de entrega.
     pub notes: Vec<Uuid>,
+    /// Dependências liberadas que esta coordenadora vai tratar.
+    pub targets: Vec<Uuid>,
 }
 
 fn now() -> String {
@@ -123,7 +127,9 @@ pub(super) fn task_saved(conn: &Connection, task: &Task) -> anyhow::Result<()> {
 }
 
 pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
+    super::work::stop_coordination(conn, id)?;
     let id = id.to_string();
+    conn.execute("DELETE FROM work_steps WHERE parent = ?1", [&id])?;
     conn.execute("DELETE FROM task_deliveries WHERE parent = ?1", [&id])?;
     conn.execute(
         "UPDATE task_deliveries SET state = CASE state WHEN 'held' THEN 'held' ELSE 'ready' END,
@@ -162,7 +168,9 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         keep_user_fields(&tx, task)?;
+        super::work::claim_targets(&tx, task, &start.targets)?;
         // A pergunta era do turno anterior; este pode ser a resposta.
+        let answering = task.asking;
         task.asking = false;
         upsert_task(&tx, task)?;
         // Um turno novo: o cancelamento do anterior não é o fim deste.
@@ -170,22 +178,7 @@ impl Store {
             &format!("UPDATE task_deliveries SET cancelled_by_user = 0 WHERE child = ?1 AND cancelled_by_user AND state IN {WAITING}"),
             [task.id.to_string()],
         )?;
-        if let Some(parent) = start.invoked_by {
-            // Outra instrução de quem já esperava: quem responde agora é o turno novo.
-            tx.execute(
-                &format!(
-                    "UPDATE task_deliveries SET state = 'dropped', reason = 'substituída por uma instrução nova',
-                         reason_code = ?4, updated_at = ?3
-                     WHERE parent = ?1 AND child = ?2 AND state IN {WAITING}"
-                ),
-                params![parent.to_string(), task.id.to_string(), now(), DeliveryReason::Superseded.as_str()],
-            )?;
-            tx.execute(
-                "INSERT INTO task_deliveries (id, parent, child, child_turn, state, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?5)",
-                params![Uuid::new_v4().to_string(), parent.to_string(), task.id.to_string(), task.turns, now()],
-            )?;
-        }
+        Self::record_invocation(&tx, task, start, answering)?;
         for id in &start.deliveries {
             tx.execute(
                 "UPDATE task_deliveries SET state = 'sending', sent_turn = ?2, updated_at = ?3 WHERE id = ?1",
@@ -204,6 +197,38 @@ impl Store {
         Ok(())
     }
 
+    /// Na primeira invocação de um item, a atribuição e a entrega nascem juntas, mesmo se o
+    /// daemon cair antes do Runner. Nas demais, a transação é a de start_turn.
+    pub(crate) fn record_invocation(tx: &Connection, task: &Task, start: &TurnStart, answering: bool) -> anyhow::Result<()> {
+        if let Some(parent) = start.invoked_by {
+            if let Some(item) = super::work::execution_item_id(tx, task.id)? {
+                let action = if start.fallback { "fallback" }
+                    else if start.recovery.is_some() { "retry" }
+                    else if answering { "answer" }
+                    else if tx.query_row("SELECT EXISTS(SELECT 1 FROM work_steps WHERE parent=?1 AND item=?2)",
+                        params![parent.to_string(), item.to_string()], |r| r.get::<_, bool>(0))? { "correction" }
+                    else { "initial" };
+                tx.execute("INSERT INTO work_steps(parent,item,child,turn,action,fingerprint) VALUES (?1,?2,?3,?4,?5,?6)",
+                    params![parent.to_string(), item.to_string(), task.id.to_string(), task.turns, action, start.recovery])?;
+            }
+            // Outra instrução de quem já esperava: quem responde agora é o turno novo.
+            tx.execute(
+                &format!(
+                    "UPDATE task_deliveries SET state = 'dropped', reason = 'substituída por uma instrução nova',
+                         reason_code = ?4, updated_at = ?3
+                     WHERE parent = ?1 AND child IN (?2, ?5) AND state IN {WAITING}"
+                ),
+                params![parent.to_string(), task.id.to_string(), now(), DeliveryReason::Superseded.as_str(), task.retry_of.map(|id| id.to_string())],
+            )?;
+            tx.execute(
+                "INSERT INTO task_deliveries (id, parent, child, child_turn, state, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?5)",
+                params![Uuid::new_v4().to_string(), parent.to_string(), task.id.to_string(), task.turns, now()],
+            )?;
+        }
+        Ok(())
+    }
+
     /// O estado que [`Store::close_turn`] vai gravar. Com `claims` da tarefa seguro, os dois não divergem.
     pub(crate) fn turn_state(&self, task: &Task, status: TaskStatus) -> anyhow::Result<TaskStatus> {
         turn_state(&self.read(), task, status)
@@ -215,6 +240,10 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let id = task.id.to_string();
+        tx.execute(
+            "DELETE FROM work_resumptions WHERE execution_id=?1 AND (sent_turn IS NOT NULL OR ?2)",
+            params![id, status == TaskStatus::Cancelled],
+        )?;
         match status {
             // A CLI não chegou a confirmar: volta para a fila, e o pai que falhou a retém.
             TaskStatus::Failed => {

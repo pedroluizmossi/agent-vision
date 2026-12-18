@@ -400,17 +400,19 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
           <SegmentedControlIndicator />
           <SegmentedControlItem value="ask">{t("quickAsk.ask")}</SegmentedControlItem>
           <SegmentedControlItem value="delegate">{t("delegate.submit")}</SegmentedControlItem>
+          <SegmentedControlItem value="coordinate">{t("orch.short")}</SegmentedControlItem>
         </SegmentedControl>
         <Button aria-label={t("home.quick.more")} title={t("home.quick.more")} aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)} className="text-muted-fg hover:text-fg aria-expanded:bg-muted size-8 border-transparent bg-transparent p-0 shadow-none">
           <SlidersHorizontalIcon aria-hidden />
         </Button>
       </div>
-      <div hidden={mode !== "ask"}>
+      <div hidden={mode === "delegate"}>
         <NewChatForm
+          coordinate={mode === "coordinate"}
           className="max-w-none p-0"
           heading={false}
-          showOptions={expanded && mode === "ask"}
+          showOptions={expanded && mode !== "delegate"}
           input={{ prompt, setPrompt }}
           onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
         />

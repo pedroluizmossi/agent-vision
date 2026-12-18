@@ -10,6 +10,9 @@ import { keys, type TaskPages } from "./cache";
 import { cachedTask } from "./tasks";
 
 export function upsertTask(qc: QueryClient, task: Task) {
+  // As duas superfícies compartilham a consulta da coordenadora.
+  refreshSoon(qc, ["planned-work", "plan", task.id]);
+  if (task.parent_id) refreshSoon(qc, ["planned-work", "plan", task.parent_id]);
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
   const changed = !before || before.status !== task.status || !!before.chat !== !!task.chat;
   const finished = isIdle(task.status) && (changed || before?.finished_at !== task.finished_at || before?.turns !== task.turns);
@@ -90,7 +93,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
   syncConversations(qc, task);
   if (changed) refreshSoon(qc, keys.counts);
   // O estado da execução muda o que o item planejado aceita (`blocked`).
-  if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
+  if ((before && before.status !== task.status) || worktreeChanged) void qc.invalidateQueries({ queryKey: ["planned-work"] });
   // Um turno que terminou provavelmente mexeu nos arquivos.
   if (finished || worktreeChanged) {
     refreshSoon(qc, ["git"]);

@@ -38,7 +38,11 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
 | `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
 | `AV_MAX_TREE_TASKS` | `50` | Total de subtarefas criadas por árvore (nas tarefas dos terminais, por sessão). Acima, o `delegate` é recusado. | sim |
-| `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares do custo somado da árvore para continuar delegando. | sim |
+| `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares da árvore, conferido a cada turno, inclusive entrega e revisão. | sim |
+| `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
+| `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
+| `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |
+| `AV_WORK_FALLBACK_PRESET` | vazio | UUID do preset alternativo para uma [redistribuição](../guias/app/backlog.md#supervisão-de-execuções). Precisa estar liberado para a coordenadora. | sim |
 | `AV_MAX_RUNNING` | vazio (sem limite) | Tarefas do usuário rodando ao mesmo tempo por projeto; as demais esperam na fila em ordem de envio. `0` vale como sem limite. | sim |
 | `AV_MAX_DAILY_COST` | vazio (sem teto) | Em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h, mais o diário, já custaram isso. Aparece também numa barra na tela **Uso**. | sim |
 | `AV_RETRY_DELAY` | `10` | Segundos de espera antes de uma tentativa automática; a espera é esse valor × o número da tentativa (1×, 2× e 3×) (ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#tentativa-automática)). | sim |

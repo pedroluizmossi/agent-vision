@@ -31,6 +31,33 @@ Uma tarefa que depende de outra só pode ser delegada depois que a outra for ace
 **Marcar como feita sem execução** serve só para trabalho feito fora do agent-vision: nenhum agent roda, a
 tarefa é aceita na hora e as dependentes são liberadas. Pede confirmação.
 
+### Sugerir critérios
+
+Num item sem critérios de aceite, **Sugerir critérios** (no detalhe e no menu do item) abre o editor com o
+pedido já escrito no assistente de planejamento. Você envia, lê a proposta, aplica o que servir e salva. Nada
+é gravado antes de **Salvar item de trabalho**, e o botão some quando o item tem pelo menos um critério.
+
+### Diagnosticar antes de consertar
+
+Para defeitos, marque **Diagnosticar antes de consertar** no editor da tarefa. A execução responsável passa a
+trabalhar em duas etapas:
+
+1. **Diagnóstico.** O agent recebe a orientação de não alterar arquivos, investiga e registra com
+   `diagnose_work_item` a causa mais provável com a evidência, como reproduzir, o conserto que propõe e o que
+   não conseguiu confirmar. A tarefa fica **esperando**, com o diagnóstico no detalhe do item.
+2. **Conserto.** Você lê e usa **Responder**: a resposta libera o conserto, corrige o rumo ou encerra o assunto.
+   Só o turno aberto pela resposta pode declarar a entrega.
+
+O que o daemon garante é a ordem: sem diagnóstico registrado, `finish_work_item` é recusado, e no turno do
+diagnóstico também. Não alterar arquivos nessa etapa é uma instrução ao agent, não uma trava do daemon: confira
+o diff da execução antes de liberar. O diagnóstico fica com o item entre as tentativas e é apagado quando o item
+é reaberto.
+
+Um item trazido da fonte como tarefa já vem com a opção marcada quando o tipo dele lá é `Bug`; desmarque no
+editor se não quiser. Numa feature executada por uma coordenadora, o resultado da executora volta para a
+coordenadora, que pode responder ela mesma e liberar o conserto: para decidir pessoalmente, delegue a tarefa
+direto.
+
 ## Executar uma feature
 
 Numa feature (ou num épico), **Executar feature** abre o Delegar com o preset coordenador e um prompt com a
@@ -40,8 +67,18 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
 
 - O preset vem de **Configurações → Planejamento → Preset que executa features** (padrão: o preset padrão **Tech lead**, mesmo renomeado). Ele precisa
   poder delegar a outros presets.
-- Tarefas que exigem revisão esperam você. Se só restarem tarefas assim, o coordenador encerra o turno dizendo
-  o que falta; depois de aceitá-las, use **Executar de novo** para continuar.
+- Tarefas que exigem revisão esperam você. Quando o aceite libera uma tarefa que estava bloqueada no início
+  da coordenação e ainda não tem execução, o daemon chama a mesma coordenadora para continuar. Esse turno
+  pode ter custo. O aceite do último filho leva o conjunto para revisão sem abrir outro turno.
+- A pausa do projeto segura a retomada. Ao reativar o projeto ou reiniciar o daemon, ele confere o que ainda
+  está pendente. Cancelar a coordenação desfaz as retomadas pendentes. Uma pergunta em aberto espera resposta.
+- Se você editar a tarefa dependente, ela sai da retomada automática. Editar a feature ou o épico coordenado
+  invalida as retomadas daquela coordenação. Use **Executar de novo** para trabalhar com o novo plano ou
+  quando a execução anterior falhou ou teve a worktree encerrada.
+- Se a CLI informar que a sessão da coordenadora não existe mais, o daemon tenta uma vez abrir outra
+  sessão na mesma execução. Reconstrói o contexto com o pedido, os critérios, as dependências, as execuções
+  e as evidências. A conversa anterior continua no histórico. Falha de login, erro genérico ou falha após
+  início do trabalho não provocam essa nova tentativa.
 - Se a revisão do coordenador achar um problema numa tarefa já entregue, ele a **devolve**: a tarefa volta a
   andar com a nota "Devolvido pela coordenadora", e o ajuste roda na mesma conversa ou, se o trabalho já foi
   mesclado, numa nova tentativa da mesma tarefa. Uma tarefa que você aceitou ele não reabre.
@@ -49,10 +86,37 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
 - Até 4 tarefas andam ao mesmo tempo, o limite de subtarefas por árvore (`AV_MAX_SUBTASKS`, em
   [Ambiente](../../referencia/ambiente.md)).
 
+### Supervisão de execuções
+
+Quando chega o resultado de uma tarefa planejada e a coordenadora está livre, o daemon verifica a atribuição e o estado do item. Fila, espera por filhos, aprovação e silêncio da CLI não disparam recuperação. Uma pergunta segue para a coordenadora com as demais entregas prontas. Ela deve responder usando decisões já registradas no plano e juntar as dúvidas restantes para o usuário.
+
+Após erro de rede, limite temporário, interrupção ou estouro do prazo, o daemon pode repetir o turno na mesma execução e pasta. O padrão é uma repetição após dez segundos. A mesma falha sem mudança de evidência interrompe as repetições. O cancelamento do usuário permanece cancelado. A coordenadora pode pedir até duas correções por item, inclusive ao abrir outra execução. Responder a uma pergunta não consome uma correção. O total de respostas automáticas é limitado ao número de correções mais uma.
+
+Para permitir redistribuição, configure `AV_WORK_FALLBACK_PRESET` com o UUID de um preset autorizado que use outra CLI. Ele pode assumir quando o executável falta, a autenticação falha ou as repetições acabam. A alternativa respeita o teto de autonomia anterior. A execução substituída continua no histórico. Se era isolada, a nova ganha outra worktree, sem incorporar automaticamente alterações da anterior. Confira o diff antes de integrar. Sem alternativa válida, a falha chega à coordenadora. Consulte os [limites](../../referencia/ambiente.md) e veja os valores ativos em Configurações → Sistema.
+
+## Verificação integrada
+
+Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. A verificação é obrigatória quando a coordenação é isolada ou o objetivo exige integração. Sem uma worktree ativa, o plano que exige integração fica bloqueado.
+
+Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios em modo somente leitura. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item dispensa aceite humano, o merge conclui a entrega automaticamente.
+
+Para uma revisão final que só entrega um relatório, a coordenadora delega uma tarefa do plano com `work_item`, `autonomy: read_only` e `isolated: true` depois de integrar as implementações. Essa tarefa não deve exigir outra revisão nem integração própria. A executora declara as evidências na versão integrada, sem criar um commit. O daemon compara o HEAD e a árvore de arquivos com os da coordenadora. Se o conjunto mudar, a verificação exige uma nova revisão.
+
+No painel do plano, autorize uma suíte apenas em projetos confiáveis. Ela executa **código do projeto com as permissões do usuário**, inclusive alterações dos agents. A escolha vale para novas tentativas dessa coordenação.
+
+| Opção | Comando |
+| --- | --- |
+| `python` | `python3 -I -B -m unittest discover` (no Windows, `python`) |
+| `cargo` | `cargo test --locked` |
+| `node` | `node --test` |
+| `go` | `go test ./...` |
+
+Com as entregas aceitas e integradas, a coordenadora chama `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O resultado positivo ainda exige declaração por critério e aceite explícito do objetivo antes da integração no projeto.
+
 ## O pai acompanha os filhos
 
 - Uma tarefa que começa põe a feature em andamento.
-- Com todas as tarefas aceitas, a feature vai para revisão (sem coordenador rodando nela).
+- Com todas as tarefas aceitas, a feature vai para revisão (sem coordenador rodando nela e sem verificação integrada pendente).
 - Reabrir uma tarefa, ou criar uma tarefa nova numa feature aceita, devolve a feature para em andamento.
 
 ## Backlog externo

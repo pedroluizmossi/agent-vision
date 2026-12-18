@@ -101,6 +101,14 @@ export function SystemPanel({ active }: { active: boolean }) {
                 <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
                 <Row label={t("settings.system.maxDepth")}>{count(limits.max_depth)}</Row>
                 <Row label={t("settings.system.maxActive")}>{count(limits.max_active)}</Row>
+                {limits.work_retries != null && (
+                  <>
+                    <Row label={t("settings.system.workRetries")}>{count(limits.work_retries)}</Row>
+                    <Row label={t("settings.system.workCorrections")}>{count(limits.work_corrections ?? 0)}</Row>
+                    <Row label={t("settings.system.workTimeout")}>{limits.work_timeout_secs ? span(limits.work_timeout_secs) : t("settings.system.noLimit")}</Row>
+                    <Row label={t("settings.system.workFallback")} mono>{limits.work_fallback_preset ?? t("settings.system.mcpOff")}</Row>
+                  </>
+                )}
                 <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
                 <Row label={t("settings.system.maxCost")}>
                   {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}

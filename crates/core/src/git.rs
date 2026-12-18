@@ -400,6 +400,13 @@ fn task_diff<T>(
     }
 }
 
+pub(crate) fn contains_commit(path: &str, commit: &str) -> Result<bool, GitError> {
+    let repo = Repository::open(path)?;
+    let head = repo.head()?.peel_to_commit()?.id();
+    let id = Oid::from_str(commit)?;
+    Ok(head == id || repo.graph_descendant_of(head, id)?)
+}
+
 /// Diff entre o commit de partida e o estado atual da worktree (com arquivos novos e mudanças
 /// sem commit). Depois do merge, compara com o commit mesclado.
 pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
@@ -567,15 +574,30 @@ fn summarize(mut diff: Diff<'_>, target_branch: Option<String>) -> Result<TaskRe
     Ok(review)
 }
 
+/// Identidade da árvore que seria integrada, sem escrever no índice nem no banco do projeto.
+pub(crate) fn snapshot(path: &str) -> Result<String, GitError> {
+    let repo = Repository::open(path)?;
+    let odb = repo.odb()?;
+    let _memory = odb.add_new_mempack_backend(1000)?;
+    let mut index = repo.index()?;
+    if index.has_conflicts() { return Err(GitError::Conflict("há conflitos na worktree".into())); }
+    index.add_all(["*"], IndexAddOption::DEFAULT, None)?;
+    index.update_all(["*"], None)?;
+    Ok(format!("{}:{}", head_commit(&repo)?.id(), index.write_tree()?))
+}
+
 /// Grava num commit tudo o que estiver solto na worktree. Devolve o HEAD da branch da tarefa.
-fn commit_all(repo: &Repository, message: &str) -> Result<Oid, GitError> {
+fn commit_all(repo: &Repository, message: &str, expected: Option<&str>) -> Result<Oid, GitError> {
     let mut index = repo.index()?;
     index.add_all(["*"], IndexAddOption::DEFAULT, None)?;
     // `add_all` não tira do índice o que foi apagado da pasta.
     index.update_all(["*"], None)?;
-    index.write()?;
     let tree_id = index.write_tree()?;
     let head = repo.head()?.peel_to_commit()?;
+    if expected.is_some_and(|key| key != format!("{}:{tree_id}", head.id())) {
+        return Err(GitError::Conflict("o código mudou desde a verificação".into()));
+    }
+    index.write()?;
     if head.tree_id() == tree_id {
         return Ok(head.id());
     }
@@ -596,7 +618,11 @@ fn signature(repo: &Repository) -> Result<Signature<'static>, GitError> {
 /// Não mexe em nada se houver conflito ou se mudanças locais do projeto fossem sobrescritas.
 /// Devolve o commit da tarefa. Não remove a worktree.
 pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
-    let theirs_id = commit_all(&Repository::open(&wt.path)?, summary)?;
+    merge_checked(wt, summary, None)
+}
+
+pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&str>) -> Result<Oid, GitError> {
+    let theirs_id = commit_all(&Repository::open(&wt.path)?, summary, expected)?;
     if theirs_id.to_string() == wt.base {
         return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
     }

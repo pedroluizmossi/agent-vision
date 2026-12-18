@@ -18,7 +18,7 @@ import { PlannedWorkEditorDialog } from "./PlannedWorkEditor";
 type Modal =
   | { kind: "reply"; target: PlannedTarget }
   | { kind: "done"; target: PlannedTarget }
-  | { kind: "editor"; mode: "split" | "edit" | "child"; target: PlannedTarget };
+  | { kind: "editor"; mode: "split" | "criteria" | "edit" | "child"; target: PlannedTarget };
 
 /** Quem executa as ações de item planejado (`lib/actions/planned.ts`), montado uma vez no shell. */
 export function PlannedWorkActionHost() {
@@ -67,6 +67,7 @@ export function PlannedWorkActionHost() {
       (error: Error) => void toast.error(t("plannedWork.actionFailed"), { description: error.message }),
     ));
   handle("planned.split", (target) => setModal({ kind: "editor", mode: "split", target }));
+  handle("planned.criteria", (target) => setModal({ kind: "editor", mode: "criteria", target }));
   handle("planned.edit", (target) => setModal({ kind: "editor", mode: "edit", target }));
   handle("planned.child", (target) => setModal({ kind: "editor", mode: "child", target }));
   handle("planned.markDone", (target) => setModal({ kind: "done", target }), true);
@@ -81,10 +82,12 @@ export function PlannedWorkActionHost() {
       onConfirm={(integrated) => void transition(item, { action: "accept", ...(item.integration_required && { integrated }) })} />;
   }
   const mode = modal.mode;
+  const question = mode === "split" ? t(`boardPlan.splitQuestion.${item.kind}`)
+    : mode === "criteria" ? t("plannedWork.criteriaQuestion") : undefined;
   return <PlannedWorkEditorDialog projectId={item.project_id}
     items={index.items.filter((work) => work.project_id === item.project_id)}
     item={mode === "child" ? undefined : item} parentItem={mode === "child" ? item : undefined}
-    question={mode === "split" ? t(`boardPlan.splitQuestion.${item.kind}`) : undefined}
+    question={question}
     onOpenChange={(next) => { if (!next) dismiss(); }}
     onSaved={(saved) => {
       dismiss();

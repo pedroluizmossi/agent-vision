@@ -826,7 +826,7 @@ pub async fn changes(mgr: &Manager, caller: Uuid, args: &Value) -> Result<String
 }
 
 /// O diff de uma worktree para o agent, até [`MAX_DIFF`] caracteres; com `path`, só daquele arquivo.
-fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> String {
+pub(crate) fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> String {
     let mut out = format!(
         "Mudanças na worktree ({} arquivos, +{} -{}):\n",
         review.files.len() + review.omitted,
@@ -983,7 +983,7 @@ mod tests {
              seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
              numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \
              (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
-             - Pedem o clique em qualquer nível: `service_create`, `worktree_merge`, `worktree_discard`, \
+             - Pedem o clique em qualquer nível: `task_delegate` com `work_id` ou `plan`, `service_create`, `worktree_merge`, `worktree_discard`, \
              `pull_publish`, `task_delete` e `project_remove`; `project_add` numa pasta fora da pasta do usuário ou \
              que não é um repositório git; e `task_message` e `task_cancel` numa tarefa que a conversa não delegou.\n\
              - Na conversa chamada por `@assistente`, o que sai do projeto dela pede o clique também: delegar ou \

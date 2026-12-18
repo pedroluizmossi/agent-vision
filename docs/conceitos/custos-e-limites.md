@@ -142,7 +142,11 @@ A tela **Uso** mostra quanto o período deve fechar (`GET /api/stats/usage/forec
 | Da tarefa | **Teto de custo (US$)** do preset | cada tarefa do preset, somando os turnos | O Claude Code (`--max-budget-usd`) e o Oh My Pi (`--max-cost`) recebem o que ainda resta; o Codex não tem opção equivalente. Atingido o teto, a tarefa não aceita mensagens novas. |
 | Diário global | `AV_MAX_DAILY_COST` | envios do usuário | Recusa novos envios quando as tarefas criadas nas últimas 24 h, mais o [diário](../guias/app/diario.md#gasto-do-diário), já consumiram o valor. |
 | Diário do projeto | **Teto de gasto diário (US$)** do projeto | envios do usuário dentro da pasta do projeto | O mesmo, contando só as tarefas do projeto (o mais específico que contém a pasta) e o diário dele. |
-| Da árvore | `AV_MAX_TREE_COST` | delegação entre agents | Um agent não delega mais quando a árvore (a tarefa do usuário e todas as subtarefas) já consumiu o valor. |
+| Da árvore | `AV_MAX_TREE_COST` | turnos da árvore | O daemon soma o consumo conhecido da raiz e das subtarefas, inclusive tentativas anteriores, antes de abrir a CLI. Retém entregas quando o teto se esgota. |
+
+### Teto da árvore
+
+Com teto da árvore, a abertura de cada turno reserva uma parcela estimada do teto dividindo-o pelo número de vagas de subtarefas mais duas (raiz e coordenação). A reserva nunca ultrapassa o saldo nem o limite da tarefa. O daemon libera a reserva ao gravar o fim do turno. Um custo sem medição é desconhecido e não entra na soma. Turnos simultâneos podem ultrapassar a estimativa e CLIs sem limite rígido podem exceder o saldo durante a execução.
 
 ### Teto diário
 

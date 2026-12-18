@@ -584,6 +584,7 @@ impl Manager {
         let level = assistant::level_of(&conversation, settings.level);
         let reason = forced.or_else(|| (level == AssistantLevel::Ask).then(|| "o nível do assistente é perguntar".to_owned()));
         let now = Utc::now();
+        let planned = tool == "task_delegate" && prepared["work_id"].is_string();
         let mut action = AssistantAction {
             id: Uuid::new_v4(),
             task_id: task,
@@ -591,7 +592,7 @@ impl Manager {
             summary: assistant::summarize(tool, &prepared),
             arguments: prepared,
             state: ActionState::Pending,
-            guarded: assistant::class_of(tool) == Some(ActionClass::Guarded),
+            guarded: planned || assistant::class_of(tool) == Some(ActionClass::Guarded),
             reason,
             result: None,
             decided_by: None,
@@ -687,7 +688,11 @@ impl Manager {
                 let (prepared, rule) = self.assistant_prepare_project(arguments)?;
                 (prepared, rule.map(str::to_owned))
             }
-            "task_delegate" => (self.assistant_prepare_delegate(conversation, arguments)?, None),
+            "task_delegate" => {
+                let prepared = self.assistant_prepare_delegate(conversation, arguments)?;
+                let reason = prepared["work_id"].is_string().then(|| "coordenar um item do plano exige aprovação".to_owned());
+                (prepared, reason)
+            }
             "task_message" => {
                 let target = self.assistant_target(arguments)?;
                 let text = required(arguments, "text")?;
@@ -821,6 +826,20 @@ impl Manager {
         Ok((json!({ "path": path, "name": name }), rule))
     }
 
+    /// Políticas exibidas na prévia e conferidas de novo antes de gravar o plano.
+    fn supervision_preview(&self) -> Result<Value> {
+        let limits = self.inner.limits;
+        let fallback = match limits.work_fallback_preset {
+            Some(id) => self.presets()?.into_iter().find(|p| p.id == id)
+                .map(|p| json!({"id":id, "name":p.name, "revision":p.updated_at})),
+            None => None,
+        };
+        Ok(json!({
+            "retries":limits.work_retries, "corrections":limits.work_corrections,
+            "timeout":limits.work_timeout_secs, "delay":limits.retry_delay_secs, "fallback":fallback
+        }))
+    }
+
     /// Os argumentos de `task_delegate` conferidos: o projeto achado, o agent e a autonomia já com o teto.
     fn assistant_prepare_delegate(&self, conversation: &Task, arguments: &Value) -> Result<Value> {
         let projects = self.projects()?;
@@ -870,6 +889,42 @@ impl Manager {
             _ => wanted,
         };
         let agent = preset.as_ref().map_or(conversation.spec.agent, |p| p.agent);
+        let new_plan = arguments.get("plan").is_some();
+        let mut plan = Vec::new();
+        let mut refs = Vec::new();
+        let mut referenced = Vec::new();
+        if new_plan || arguments.get("work_id").is_some() {
+            if conversation.parent_id.is_some() || self.inner.limits.max_depth < 2 || autonomy == Autonomy::ReadOnly
+                || preset.as_ref().is_some_and(|p| p.delegates_to.is_empty())
+            {
+                return Err(invalid("a coordenação exige o Assistente principal e permissão para delegar em dois níveis"));
+            }
+            if new_plan {
+                if arguments.get("work_id").is_some() { return Err(invalid("use plan ou work_id por vez")); }
+                plan = self.draft_plan(project.id, required(arguments, "plan")?)?;
+                let title = &plan[0].fields.title;
+                if self.inner.store.assistant_actions(conversation.id)?.iter().any(|a| {
+                    a.state == ActionState::Pending && !a.overdue(Utc::now()) && a.arguments["project"] == project.id.to_string()
+                        && a.arguments["work_title"] == *title
+                }) { return Err(invalid("esse plano já espera aprovação")); }
+            } else {
+                let id = required(arguments, "work_id")?.parse::<Uuid>().map_err(|_| invalid("work_id inválido"))?;
+                let item = self.work_item(project.id, id)?;
+                if item.kind == crate::work::WorkKind::Task || item.blocked.is_some() {
+                    return Err(invalid("escolha uma feature ou épico disponível para execução"));
+                }
+                let revisions = self.plan_revisions(project.id, id)?;
+                plan.push(item);
+                plan.extend(self.work_items(project.id)?.into_iter().filter(|i| i.id != id && revisions.iter().any(|(k, _)| *k == i.id)));
+            }
+            for item in self.work_items(project.id)? {
+                if !plan.iter().any(|i| i.id == item.id) && plan.iter().any(|i| i.fields.dependencies.contains(&item.id)) {
+                    refs.push((item.id, item.revision));
+                    referenced.push(json!({"id": item.id, "title": item.fields.title, "status":item.status}));
+                }
+            }
+        }
+        let work = plan.first();
         let can_edit = autonomy != Autonomy::ReadOnly;
         let isolated = arguments["isolated"]
             .as_bool()
@@ -879,6 +934,13 @@ impl Manager {
             && git2::Repository::open(Path::new(&project.path)).is_ok();
         Ok(json!({
             "project": project.id,
+            "work_id": work.map(|w| w.id),
+            "work_title": work.map(|w| &w.fields.title),
+            "preset_revision": preset.as_ref().map(|p| p.updated_at),
+            "plan": plan, "new_plan": new_plan, "refs": refs, "referenced": referenced,
+            "max_active": self.inner.limits.max_active, "max_cost": self.inner.limits.max_cost,
+            "supervision": work.map(|_| self.supervision_preview()).transpose()?,
+            "preset_cost": preset.as_ref().and_then(|p| p.max_cost_usd),
             "project_name": project.name,
             "cwd": project.path,
             "prompt": prompt,
@@ -934,18 +996,65 @@ impl Manager {
                 if let Some(preset) = arguments["preset"].as_str() {
                     spec["preset_id"] = json!(preset);
                 }
-                let spec: TaskSpec = serde_json::from_value(spec).map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
                 let meta = BTreeMap::from([(assistant::META_FROM.to_owned(), conversation.id.to_string())]);
-                let options = SubmitOptions { meta, ..SubmitOptions::default() };
+                let work_id = if arguments["work_id"].is_string() {
+                    let id = uuid("work_id")?;
+                    if project.paused || conversation.closed_at.is_some() || conversation.status == crate::TaskStatus::Cancelled {
+                        return Err(invalid("projeto pausado ou conversa encerrada"));
+                    }
+                    if arguments["max_active"] != json!(self.inner.limits.max_active)
+                        || arguments["max_cost"] != json!(self.inner.limits.max_cost)
+                        || arguments["supervision"] != self.supervision_preview()?
+                        || self.inner.limits.max_depth < 2 || arguments["cwd"] != project.path
+                    {
+                        return Err(invalid("a pasta ou os limites mudaram. Peça uma nova prévia"));
+                    }
+                    if arguments["preset"].is_string() {
+                        let preset_id = uuid("preset")?;
+                        if !self.presets()?.iter().any(|p| p.id == preset_id && arguments["preset_revision"] == json!(p.updated_at)) {
+                            return Err(invalid("o preset mudou. Peça uma nova prévia"));
+                        }
+                    }
+                    self.check_tree_room(conversation)?;
+                    if self.terminal_ceiling_chosen(project.id)?.is_some_and(|ceiling| {
+                        arguments["autonomy"].as_str().and_then(|s| s.parse::<Autonomy>().ok()).is_none_or(|a| a > ceiling.unattended())
+                    }) {
+                        return Err(invalid("o teto de autonomia do projeto mudou"));
+                    }
+                    let plan: Vec<crate::work::WorkItem> = serde_json::from_value(arguments["plan"].clone()).map_err(|_| invalid("plano inválido"))?;
+                    let refs: Vec<(Uuid, i64)> = serde_json::from_value(arguments["refs"].clone()).map_err(|_| invalid("referências inválidas"))?;
+                    if plan.first().map(|w| w.id) != Some(id) { return Err(invalid("objetivo inválido")); }
+                    if arguments["new_plan"] == true {
+                        self.approve_plan(project.id, &plan, &refs)?;
+                    } else {
+                        let current = self.plan_revisions(project.id, id)?;
+                        let changed = plan.iter().find(|i| !current.contains(&(i.id, i.revision)));
+                        if let Some(item) = changed {
+                            return Err(invalid(format!("o item “{}” mudou. Peça uma nova prévia", item.fields.title)));
+                        }
+                        let items = self.work_items(project.id)?;
+                        if current.len() != plan.len() || refs.iter().any(|(key, rev)| !items.iter().any(|i| i.id == *key && i.revision == *rev))
+                            || self.work_item(project.id, id)?.blocked.is_some() {
+                            return Err(invalid("os filhos, as dependências ou a disponibilidade do plano mudaram. Peça uma nova prévia"));
+                        }
+                    }
+                    spec["prompt"] = json!(format!("{}\n\nCoordene o item {id}. Delegue as tarefas liberadas com work_item. Respeite revisões e aceite humano.\n{}",
+                        required(arguments, "prompt")?, self.work_prompt(project.id, id, Default::default())?));
+                    Some(id)
+                } else { None };
+                let spec: TaskSpec = serde_json::from_value(spec).map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
+                let options = SubmitOptions { meta, work_id, ..SubmitOptions::default() };
                 // Subtarefa invocada pela conversa: fica debaixo dela na árvore e o resultado volta sozinho (ADR
                 // 0022). Repositório sem commits (ou sem como abrir a worktree): a isolação padrão cede; a que o
                 // usuário ou o preset pediu, não.
-                let fallback = arguments["isolated_asked"].as_bool() != Some(true);
-                let (task, _) = self.submit_bot_child(conversation, spec, options, fallback)?;
+                let fallback = work_id.is_none() && arguments["isolated_asked"].as_bool() != Some(true);
+                let (task, _) = self.submit_bot_child(conversation, spec, options, fallback).map_err(|e| {
+                    if let Some(id) = work_id { invalid(format!("plano {id} disponível no backlog, execução não iniciada: {e}")) } else { e }
+                })?;
                 // A conversa parada (o pedido aprovado entre os turnos) passa a esperar a entrega.
                 self.deliver(conversation.id);
                 Ok(pretty(&json!({
-                    "id": task.id, "status": task.status, "project": project.name, "agent": task.spec.agent.label(),
+                    "id": task.id, "work_id": work_id, "status": task.status, "project": project.name, "agent": task.spec.agent.label(),
                     "autonomy": task.spec.autonomy, "isolated": task.spec.isolated,
                     "returns": "o resultado chega a esta conversa sozinho quando a tarefa terminar",
                 })))

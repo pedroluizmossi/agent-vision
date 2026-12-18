@@ -158,6 +158,7 @@ function EditorForm({ projectId, item, parentItem, items, open, onSaved, questio
   const [dependencies, setDependencies] = useState(item?.dependencies ?? []);
   const [review, setReview] = useState(item?.review_required ?? false);
   const [integration, setIntegration] = useState(item?.integration_required ?? false);
+  const [diagnose, setDiagnose] = useState(item?.diagnose_first ?? false);
   const childKey = useRef(0);
   const [childDrafts, setChildDrafts] = useState<Record<PlannedWorkKind, WorkChildDraft[]>>({ epic: [], feature: [], task: [] });
   const childDraft = childDrafts[kind];
@@ -266,6 +267,15 @@ function EditorForm({ projectId, item, parentItem, items, open, onSaved, questio
         <Checkbox checked={integration} onCheckedChange={(value) => setIntegration(value === true)}><CheckboxIndicator /></Checkbox>
         <FieldLabel>{t("plannedWork.requireIntegration")}</FieldLabel>
       </Field>
+      {kind === "task" && (
+        <Field>
+          <div className="flex items-center gap-2">
+            <Checkbox checked={diagnose} onCheckedChange={(value) => setDiagnose(value === true)}><CheckboxIndicator /></Checkbox>
+            <FieldLabel>{t("plannedWork.diagnoseFirst")}</FieldLabel>
+          </div>
+          <FieldDescription>{t("plannedWork.diagnoseFirstHint")}</FieldDescription>
+        </Field>
+      )}
       {kind !== "task" && <PlannedWorkChildren kind={kind} items={childDraft} onChange={setChildren}
         makeChild={makeChild} full={count >= MAX_NEW_WORK_ITEMS} />}
     </div>
@@ -282,6 +292,7 @@ function EditorForm({ projectId, item, parentItem, items, open, onSaved, questio
         dependencies: kind === "task" ? dependencies : [],
         review_required: review,
         integration_required: integration,
+        diagnose_first: kind === "task" && diagnose,
         ...(children.length ? { children } : {}),
       });
     }}>

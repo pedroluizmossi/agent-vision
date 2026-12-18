@@ -68,3 +68,15 @@ test("atualiza e remove a tarefa nos espaços em cache sem repetir a paginação
   expect(qc.getQueryData(chats)).toEqual([]);
   qc.clear();
 });
+
+test("o merge atualiza o bloqueio do quadro mesmo sem mudar o estado da execução", () => {
+  vi.useFakeTimers();
+  const qc = new QueryClient();
+  const worktree = { repo: "/p", path: "/w", dir: "/w", name: "w", branch: "av/w", base: "a", commit: null };
+  qc.setQueryData(keys.task(task.id), { ...task, worktree: { ...worktree, state: "active" } });
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  upsertTask(qc, { ...task, worktree: { ...worktree, state: "merged", commit: "b" } });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["planned-work"] });
+  vi.advanceTimersByTime(200);
+  qc.clear();
+});

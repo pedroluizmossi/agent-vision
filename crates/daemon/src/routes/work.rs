@@ -11,6 +11,8 @@ use super::{blocking, respond};
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/work", get(overview))
+        // Sem escopo externo: autorizar uma suíte permite executar código do projeto.
+        .route("/api/plans/{id}", get(plan).post(command))
         .route("/api/projects/{project_id}/work", get(list).post(create))
         .route("/api/projects/{project_id}/work/policies", get(super::work_sync::policies).put(super::work_sync::update_policies))
         .route("/api/projects/{project_id}/work/import", post(super::work_sync::import))
@@ -19,6 +21,18 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{project_id}/work/{id}/transition", post(transition))
         .route("/api/projects/{project_id}/work/{id}/external", get(super::work_sync::get_link)
             .put(super::work_sync::bind).delete(super::work_sync::unlink).post(super::work_sync::sync))
+}
+
+async fn plan(State(s):State<AppState>,Path(id):Path<Uuid>)->Response{
+    respond(blocking(&s.manager,move |m|m.plan_state(id)).await)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanCommand { version:String, action:String, #[serde(default)] value:Value }
+
+async fn command(State(s):State<AppState>,Path(id):Path<Uuid>,Json(body):Json<PlanCommand>)->Response{
+    respond(blocking(&s.manager,move |m|m.plan_command(id,&body.version,&body.action,body.value)).await)
 }
 
 async fn overview(State(s): State<AppState>) -> Response {
@@ -94,10 +108,25 @@ que não depende entre si, espere com wait ou encerre o turno (o resultado de ca
 aceite, delegue as tarefas que ficaram liberadas. Para pedir um ajuste numa tarefa já entregue (em revisão ou \
 aceita sem revisão exigida), use send na subtarefa que respondeu por ela: a tarefa volta a andar, e se a worktree \
 já foi mesclada o agent-vision abre uma nova tentativa do mesmo item. Não junte o ajuste a outra tarefa. \
-Uma tarefa em revisão espera o usuário; se só restarem \
-tarefas assim, encerre o turno dizendo o que falta. Quando todas forem aceitas, encerre: o item vai para \
-a revisão do usuário.")
+Depois de integrar, se só faltar o aceite no quadro, encerre o turno informando quais itens \
+aguardam aceite. Não abra uma pergunta para repetir o aceite. Para um plano isolado ou com integração obrigatória, \
+use isolated=true nas executoras. Para uma tarefa de revisão final sem mudanças, use work_item, \
+autonomy=read_only e isolated=true depois dos merges. Ela declara evidências sem merge próprio. Antes de integrar uma tarefa com review_required, delegue revisão \
+somente leitura com delegate(review), confira result e devolva achados com send. Integre cada entrega \
+aprovada por merge na worktree da coordenação. Com todas aceitas, chame verify_plan. Se falhar, \
+identifique a causa, envie a correção por send, integre de novo e repita verify_plan. Sem suíte autorizada \
+ou com conflito, relate o bloqueio. Só depois do sucesso use finish_work_item com evidências por critério. \
+Relate alterações, testes, reprodução, riscos e custo. O aceite final é do usuário.")
 }
+
+/// Orientação do turno de diagnóstico (`diagnose_first`). A trava é do `Manager`: sem o diagnóstico
+/// registrado, `finish_work_item` é recusado.
+const DIAGNOSE_FIRST: &str = "Este item pede o diagnóstico antes do conserto. Neste turno não altere, crie nem apague \
+arquivos do projeto: investigue o código, o histórico e, se der, reproduza o problema. Depois registre com \
+diagnose_work_item, em texto curto: a causa mais provável e a evidência dela (arquivo e linha, saída de comando), \
+como reproduzir, o conserto que você propõe e o que não conseguiu confirmar. Se não achou a causa, diga isso em vez \
+de supor. Registrado o diagnóstico, encerre o turno: o usuário lê e libera o conserto. Se faltar informação para \
+diagnosticar, pergunte com update_work_item (waiting). finish_work_item só vale depois da liberação.";
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({"name": name, "description": description, "inputSchema": {"type":"object", "properties":properties, "required":required, "additionalProperties":false}})
@@ -109,6 +138,12 @@ impl ToolSource for WorkTools {
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
+            // Item com diagnóstico pendente: a execução investiga e espera a liberação antes de consertar.
+            let diagnose = self.assigned && self.coordinates.is_none() && {
+                let (manager, task) = (self.manager.clone(), self.task);
+                tokio::task::spawn_blocking(move || manager.work_diagnosis_pending(task)).await
+                    .map_err(|error| error.to_string())?.map_err(|error| error.to_string())?
+            };
             let mut tools = vec![
                 tool("list_work_items", "Lista itens planejados do projeto, em páginas de até 25.", json!({"offset":{"type":"integer","minimum":0}}), &[]),
                 tool("get_work_item", "Detalha um item do projeto e seus critérios de aceite.", json!({"id":{"type":"string","format":"uuid"}}), &["id"]),
@@ -119,10 +154,17 @@ impl ToolSource for WorkTools {
                     tool("finish_work_item", "Declara seu item pronto. Dê uma evidência por critério; só o fim bem-sucedido do turno aplica a declaração.", json!({"evidence":{"type":"array","items":{"type":"string"}}}), &["evidence"]),
                 ]);
             }
+            if diagnose {
+                tools.push(tool("diagnose_work_item", "Registra o diagnóstico do seu item e o deixa à espera do usuário, que libera o conserto. Use antes de alterar qualquer arquivo.", json!({"diagnosis":{"type":"string"}}), &["diagnosis"]));
+            }
+            if self.assigned && self.coordinates.is_some() {
+                tools.push(tool("verify_plan","Executa a suíte autorizada no conjunto integrado. Confira ok antes de declarar a entrega.",json!({}),&[]));
+            }
             Ok(SourceCatalog {
                 tools,
                 instructions: match (self.coordinates, self.assigned) {
                     (Some(item), _) => Some(coordinator_instructions(item)),
+                    (None, true) if diagnose => Some(DIAGNOSE_FIRST.into()),
                     (None, true) => Some("O fim do turno não conclui o item planejado. Use finish_work_item só quando os critérios estiverem satisfeitos; se precisar de informação, registre a espera em update_work_item.".into()),
                     (None, false) => None,
                 },
@@ -136,6 +178,12 @@ impl ToolSource for WorkTools {
             let Some(token) = self.token.clone() else { return Err("turno sem credencial".into()); };
             let manager = self.manager.clone();
             let (task, project, assigned) = (self.task, self.project, self.assigned);
+            if name == "verify_plan" && assigned && self.coordinates.is_some() {
+                return Ok(match manager.verify_plan(task, &token).await {
+                    Ok(value) => text_result(value.to_string(), false),
+                    Err(error) => text_result(error.to_string(), true),
+                });
+            }
             let (name, args) = (name.to_owned(), args.clone());
             let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
                 anyhow::ensure!(manager.task_token_matches(task, &token), "turno não está mais ativo");
@@ -159,6 +207,11 @@ impl ToolSource for WorkTools {
                         let note = serde_json::from_value(args["note"].clone())?;
                         let waiting = args["waiting"].as_bool().unwrap_or(false);
                         Ok(serde_json::to_value(manager.report_work(task, &token, Some((note, waiting)), None)?)?)
+                    }
+                    "diagnose_work_item" if assigned => {
+                        let diagnosis = serde_json::from_value(args["diagnosis"].clone())?;
+                        manager.report_diagnosis(task, &token, diagnosis)?;
+                        Ok(json!({"recorded":true,"next":"encerre o turno e espere a liberação do usuário"}))
                     }
                     "finish_work_item" if assigned => {
                         let evidence = serde_json::from_value(args["evidence"].clone())?;

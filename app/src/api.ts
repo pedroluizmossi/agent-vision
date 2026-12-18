@@ -560,6 +560,10 @@ export interface SystemInfo {
   limits: {
     max_depth: number;
     max_active: number;
+    work_retries?: number;
+    work_corrections?: number;
+    work_timeout_secs?: number | null;
+    work_fallback_preset?: string | null;
     max_tree_tasks: number;
     max_cost: number | null;
     max_running: number | null;
@@ -1452,6 +1456,28 @@ export interface ListedWorkItem extends WorkItem {
 
 export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
 
+export interface PlanState {
+  decisions?: string[];
+  verifying?: boolean;
+  stages?: Record<string, "delivered" | "reviewing" | "changes" | "integrating">;
+  steps?: { at: string; action: "initial" | "retry" | "answer" | "correction" | "fallback"; item: string; agent: string }[];
+  version: string;
+  policy: { paused: boolean; cancelled?: boolean; check: string | null; budget: number | null };
+  lead: PlannedWorkItem;
+  items: PlannedWorkItem[];
+  tasks: { id: string; parent: string | null; agent: AgentKind; role: string | null; status: TaskStatus; turns: number;
+    asking?: boolean; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
+    review: string | null; cost: number | null; previous: string | null; branch: string | null; commit: string | null }[];
+  history: { at: string; detail: { action: string; value?: string | number; ok?: boolean; command?: string; target?: string } }[];
+  spent: number;
+  unknown: boolean;
+  cap: number | null;
+  required: boolean;
+  verified: boolean;
+  proof: { ok: boolean; command?: string; stamp?: string; code?: number | null } | null;
+  next: string;
+}
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1750,6 +1776,9 @@ export const api = {
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
+  planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
+  planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
+    request<PlanState>(`/plans/${id}`, { method: "POST", body: JSON.stringify(body) }),
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),

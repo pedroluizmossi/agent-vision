@@ -203,7 +203,7 @@ async fn entrega_nao_disputa_a_vaga_das_subtarefas() {
 }
 
 #[tokio::test]
-async fn custo_estourado_na_fila_cancela_e_entrega_o_motivo() {
+async fn custo_estourado_na_fila_cancela_e_retem_a_entrega_com_o_motivo() {
     let s = Scene::with(Limits { max_cost: Some(0.5), ..limit(1) });
     let parent = s.submit("pai").await;
     let a = s.delegate(parent.id, "a");
@@ -215,10 +215,13 @@ async fn custo_estourado_na_fila_cancela_e_entrega_o_motivo() {
     assert!(b.summary.as_deref().is_some_and(|m| m.contains("limite US$ 0.50")), "{:?}", b.summary);
     assert!(b.started_at.is_none());
     s.go("pai");
-    s.until(parent.id, |t| t.status == TaskStatus::Completed).await;
-    assert!(s.prompts().contains("limite US$ 0.50"), "{}", s.prompts());
-    // Quem cancelou foi o teto: o pai não pode ler que foi o usuário.
-    assert!(!s.prompts().contains("pelo usuário"), "{}", s.prompts());
+    let end = s.until(parent.id, |t| t.status == TaskStatus::Blocked).await;
+    assert_eq!(end.turns, 1, "entregar abriria outro turno acima do teto");
+    let delivery = s.mgr.deliveries(parent.id).unwrap().into_iter().find(|d| d.child == b.id).unwrap();
+    assert_eq!(delivery.state, DeliveryState::Held);
+    assert_eq!(delivery.reason_code, Some(av_core::model::DeliveryReason::CostLimit));
+    assert!(!delivery.cancelled_by_user);
+    assert!(delivery.reason.unwrap().contains("limite US$ 0.50"));
 }
 
 fn commit(s: &Scene, file: &str) -> String {

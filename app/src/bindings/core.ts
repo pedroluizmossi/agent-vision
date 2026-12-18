@@ -1639,7 +1639,7 @@ export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 /**
  * O motivo de um item não aceitar execução.
  */
-export type PlannedWorkBlock = "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
+export type PlannedWorkBlock = "pending_merge" | "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
 
 /**
  * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
@@ -1649,14 +1649,29 @@ export type PlannedWorkExecution = { execution_id: string, item_id: string, };
 
 export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: string, url: string, remote_state: string | null, synced_at: string | null, error: string | null, local_status: PlannedWorkStatus, };
 
-export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
+/**
+ * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
+ * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
+ */
+diagnose_first?: boolean, };
 
-export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
+export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, 
+/**
+ * O diagnóstico que a execução registrou num item com `diagnose_first`. Fica entre as tentativas e
+ * some quando o item é reaberto.
+ */
+diagnosis?: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
 /**
  * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
  * (`manager/work.rs`); nunca é gravado.
  */
-blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
+/**
+ * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
+ * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
+ */
+diagnose_first?: boolean, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
 

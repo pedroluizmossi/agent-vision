@@ -1,3 +1,4 @@
+import { createAgent } from "@ui-sdk/react/agent";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -117,7 +118,11 @@ test("o que não tem volta aparece marcado como pedido que sempre precisa do cli
   const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...remove, state: "denied", decided_by: "user" });
   renderApp(`/chat/${chat.id}`);
   const pending = within(await screen.findByRole("list", { name: "Pedidos esperando você" }));
-  expect(pending.getByText("Sempre pede o seu clique, em qualquer nível")).toBeTruthy();
+  const warning = pending.getByText("Sempre pede o seu clique, em qualquer nível");
+  expect(warning.classList.contains("text-cancelled")).toBe(true);
+  const approve = pending.getByRole("button", { name: `Aprovar: ${remove.summary}` });
+  expect(approve.classList.contains("bg-primary")).toBe(true);
+  expect(approve.classList.contains("text-primary-fg")).toBe(true);
   expect(pending.getByText("Por que pergunta: leva junto os serviços e as configurações do projeto")).toBeTruthy();
   fireEvent.click(pending.getByRole("button", { name: "Recusar: Remover do cadastro o projeto Loja (/home/dev/loja)" }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, remove.id, false));
@@ -155,4 +160,139 @@ test("a conversa que chamou o assistente mostra os pedidos dele e responde na co
   expect(requests.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
   fireEvent.click(requests.getByRole("button", { name: "Aprovar: Delegar em Site (Codex, edit): Mude o site" }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(helperId, outside.id, true));
+});
+
+test("a prévia do plano mostra critérios e dependências antes de decidir", async () => {
+  const proposal = { ...action, tool: "task_delegate", summary: "Criar e coordenar Login", arguments: {
+    agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4, max_cost: 5, preset_cost: null,
+    supervision: { retries: 1, corrections: 2, timeout: 45, fallback: { name: "Revisor" } },
+    new_plan: true, prompt: "Implemente o login", referenced: [], plan: [
+      { id: "a", kind: "feature", title: "Login", criteria: ["Sessão válida"], dependencies: [] },
+      { id: "b", kind: "task", title: "API", parent_id: "a", criteria: ["Aceita credenciais"], dependencies: [] },
+      { id: "c", kind: "task", title: "Tela", parent_id: "a", criteria: ["Mostra erros"], dependencies: ["b"], review_required: true },
+    ],
+  } };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([proposal]);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...proposal, state: "denied" });
+  renderApp(`/chat/${chat.id}`);
+  const preview = within(await screen.findByRole("region", { name: "Prévia do plano" }));
+  expect(preview.getByText(/Repetições por item 1.*Correções 2.*Revisor/)).toBeTruthy();
+  expect(preview.getByText(/Custos sem medição são desconhecidos/)).toBeTruthy();
+  expect(preview.getByText("Depende de API")).toBeTruthy();
+  expect(preview.getByText("Mostra erros")).toBeTruthy();
+  expect(preview.getByText("Exige revisão humana")).toBeTruthy();
+  expect(preview.getByText(/Worktree isolada/)).toBeTruthy();
+  expect(decide).not.toHaveBeenCalled();
+  const approve = screen.getByRole("button", { name: "Aprovar: Criar e coordenar Login" });
+  const deny = screen.getByRole("button", { name: "Recusar: Criar e coordenar Login" });
+  // Com o SVG como único elemento filho, o ui-sdk reserva largura só para o ícone.
+  expect(approve.querySelector(":scope > span")?.textContent).toBe("Aprovar");
+  expect(deny.querySelector(":scope > span")?.textContent).toBe("Recusar");
+  fireEvent.click(deny);
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, proposal.id, false));
+});
+
+test("o painel da coordenadora mostra evidências e envia a versão exibida ao pausar", async () => {
+  const result = JSON.stringify({ id: chat.id, work_id: "feature" });
+  vi.spyOn(api, "assistantActions").mockResolvedValue([{ ...action, tool: "task_delegate", state: "done", result }]);
+  const state: import("@/api").PlanState = {
+    version: "v1", policy: { paused: false, check: null, budget: null }, next: "work", verified: false, proof: null,
+    required: false, history: [], spent: 1, cap: 4, unknown: false, items: [],
+    lead: { id: "feature", project_id: "p", title: "Validar entrega", kind: "feature", criteria: ["Funciona"],
+      evidence: ["Teste de integração"], status: "in_progress", description: "", dependencies: [], revision: 1,
+      integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null },
+    tasks: [{ id: chat.id, status: "running", agent: "codex", turns: 2, cost: 1, review: null, parent: null, role: "Líder", previous: null, branch: null, commit: null }],
+  };
+  state.next = "decision";
+  state.decisions = ["decision", "authorize"];
+  state.tasks[0].tool = { name: "Bash", at: new Date(Date.now() - 12000).toISOString() };
+  state.tasks[0].asking = true;
+  state.items = [
+    { ...state.lead, id: "a", kind: "task", execution_id: "a1", title: "Domínio", status: "in_review", evidence: [] },
+    { ...state.lead, id: "b", kind: "task", execution_id: "b1", title: "Interface", status: "in_review", blocked: "pending_merge", evidence: [] },
+  ];
+  state.stages = { b: "reviewing" };
+  state.steps = [{ at: chat.created_at, action: "retry", item: "a", agent: "a1" }];
+  vi.spyOn(api, "planState").mockImplementation(async () => ({ ...state }));
+  const command = vi.spyOn(api, "planCommand").mockImplementation(async () => {
+    state.version = "v2";
+    state.next = "paused";
+    state.decisions = [];
+    state.policy = { ...state.policy, paused: true };
+    return { ...state };
+  });
+  renderApp(`/chat/${chat.id}`);
+  expect(await screen.findByText("Autorize uma suíte para testar a integração")).toBeTruthy();
+  expect(screen.getByText("Conferir entrega · Domínio")).toBeTruthy();
+  expect(screen.getByText("Responder à tarefa 11111111")).toBeTruthy();
+  expect(screen.getByText("Revisão técnica")).toBeTruthy();
+  expect(screen.queryByText("Conferir entrega · Interface")).toBeNull();
+  expect(screen.getByText("Recuperada após falha · Domínio")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /Validar entrega/ }));
+  expect(await screen.findByText(/Bash · em execução há/)).toBeTruthy();
+  expect(await screen.findByText("Teste de integração")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Pausar plano" }));
+  await waitFor(() => expect(command).toHaveBeenCalledWith(chat.id, { version: "v1", action: "pause", value: undefined }));
+  expect(await screen.findByRole("button", { name: "Retomar plano" })).toBeTruthy();
+});
+
+test("planejar no chat preserva o objetivo e só envia ao confirmar", async () => {
+  vi.spyOn(api, "openAssistant").mockResolvedValue({ preset, cwd: "/dados/assistant", settings: { level: "full", actions_per_hour: 30 } });
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  renderApp("/chat");
+  const form = within(await screen.findByRole("form", { name: "Novo chat" }));
+  fireEvent.input(form.getByRole("textbox", { name: "Mensagem" }), { target: { value: "Integrar a loja" } });
+  await createAgent({ allow: () => true }).act({ steps: [{ action: "press", ref: "Planejar com agents" }] });
+  await screen.findByRole("heading", { name: "O que a equipe deve entregar?" });
+  expect(form.getByDisplayValue("Integrar a loja")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(form.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0][0].meta).toMatchObject({ "assistant.coordinate": "1" });
+  expect(submit.mock.calls[0][0].prompt).toContain("task_delegate");
+  expect(submit.mock.calls[0][0].prompt).toMatch(/Integrar a loja[\s\S]+plano isolado/);
+});
+
+test("a central mostra progresso, redistribuição, filtros e criação de plano", async () => {
+  const item = { id: "feature", project_id: "p", title: "Login", kind: "feature", criteria: [], evidence: [],
+    status: "in_progress", description: "", dependencies: [], revision: 1,
+    integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null } as const;
+  const lead = { ...item, criteria: [], evidence: [], dependencies: [] };
+  const child = { ...lead, id: "api", kind: "task" as const, execution_id: "agent", parent_id: lead.id, title: "API OAuth" };
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead, child], executions: [], links: [] });
+  const row = { id: chat.id, agent: "codex" as const, status: "running" as const, turns: 1, parent: null, role: null, review: null, cost: 1, previous: null, branch: null, commit: null };
+  vi.spyOn(api, "planState").mockResolvedValue({
+    version: "v1", policy: { paused: false, check: null, budget: null }, next: "authorize", verified: false, proof: null,
+    required: true, history: [], spent: 1, cap: 4, unknown: false, items: [child], lead,
+    tasks: [row, { ...row, id: "agent", parent: chat.id }],
+    steps: [{ at: chat.created_at, action: "fallback", item: child.id, agent: "agent" }],
+  });
+  renderApp("/orchestration");
+  expect(await screen.findByText(/API OAuth.*redistribuída para Codex/)).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Tarefas aceitas" }).getAttribute("aria-valuenow")).toBe("0");
+  fireEvent.click(screen.getByRole("button", { name: "Encerrados" }));
+  await screen.findByText("Nenhum plano encerrado neste escopo");
+  fireEvent.click(screen.getByRole("button", { name: "Pedem atenção" }));
+  await screen.findByText("Autorize uma suíte para testar a integração");
+  fireEvent.click(screen.getByText("Novo plano"));
+  await screen.findByRole("heading", { name: "O que a equipe deve entregar?" });
+});
+
+test("o turno encerrado só com texto fica na central e o pedido de proposta é editável", async () => {
+  const draft = { ...chat, prompt: "Ajustar tarefas", meta: { ...chat.meta, "assistant.coordinate": "1" } };
+  vi.spyOn(api, "tasks").mockResolvedValue([draft]);
+  vi.spyOn(api, "task").mockResolvedValue(draft);
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [], executions: [], links: [] });
+  renderApp("/orchestration");
+  const text = "O turno terminou sem proposta para aprovar";
+  await screen.findByText(text);
+  fireEvent.click(screen.getByText("Abrir conversa"));
+  const button = await screen.findByRole("button", { name: "Preparar pedido de proposta" });
+  expect(screen.getByText(text)).toBeTruthy();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  const field = await screen.findByDisplayValue(/Ainda não aprovo a execução/);
+  expect((field as HTMLTextAreaElement).value.match(/task_delegate/g)).toHaveLength(1);
 });

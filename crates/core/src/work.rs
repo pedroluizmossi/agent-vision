@@ -37,6 +37,10 @@ pub struct WorkFields {
     pub review_required: bool,
     #[serde(default)]
     pub integration_required: bool,
+    /// Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
+    /// ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diagnose_first: bool,
 }
 
 /// Descendente novo na gravação de um plano. O pai vem da estrutura da árvore.
@@ -63,6 +67,10 @@ pub struct WorkItem {
     pub status: WorkStatus,
     pub execution_id: Option<Uuid>,
     pub note: Option<String>,
+    /// O diagnóstico que a execução registrou num item com `diagnose_first`. Fica entre as tentativas e
+    /// some quando o item é reaberto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnosis: Option<String>,
     pub evidence: Vec<String>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub revision: i64,
@@ -78,6 +86,8 @@ pub struct WorkItem {
 #[ts(export, export_to = "core.ts", rename = "PlannedWorkBlock")]
 #[serde(rename_all = "snake_case")]
 pub enum WorkBlock {
+    /// Ainda falta integrar a entrega na worktree da coordenação.
+    PendingMerge,
     Accepted,
     InReview,
     /// A execução responsável ainda não assentou.
