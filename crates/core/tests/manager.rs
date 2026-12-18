@@ -1324,7 +1324,12 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     assert!(assistant.code_index);
     assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
     assert_eq!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
-    assert_eq!(mgr.presets().unwrap().iter().filter(|p| p.code_index).count(), 5, "o assistente e os quatro de trabalho");
+    let presets = mgr.presets().unwrap();
+    assert_eq!(presets.len(), 5, "o assistente e os quatro de trabalho");
+    for preset in presets {
+        // No Linux o acesso dos presets de trabalho depende da escolha do plugin.
+        assert_eq!(preset.code_index, preset.id == assistant.id || cfg!(windows), "preset {}", preset.name);
+    }
 
     // O acesso vem do preset, e a tarefa só leitura recebe o MCP do daemon para as ferramentas.
     let task = mgr
