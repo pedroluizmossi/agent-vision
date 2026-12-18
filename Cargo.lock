@@ -347,6 +347,7 @@ dependencies = [
  "libc",
  "portable-pty",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

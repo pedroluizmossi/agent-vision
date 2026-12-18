@@ -861,7 +861,16 @@ pub struct CliStatus {
 pub struct ToolCheck {
     pub provider: Provider,
     pub binary: String,
-    /// Caminho encontrado; `None`: não está instalada.
+    /// O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). O
+    /// daemon sempre manda os três (opcionais no app só por daemons antigos).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<crate::model::BinarySource>,
+    /// A variável que troca o executável (`AV_GH_BIN`, `AV_AZ_BIN`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_var: Option<String>,
+    /// Caminho encontrado; `None`: não está instalada (ou `requested` não existe).
     pub path: Option<String>,
     pub version: Option<String>,
     /// Conta logada. Sem ela e com `error`, o login falhou (ou a CLI não alcançou o serviço).
@@ -1015,10 +1024,19 @@ impl Default for Integrations {
 }
 
 fn integration_program(provider: Provider, override_path: Option<&Path>) -> Option<PathBuf> {
+    which::which(integration_request(provider, override_path).0).ok()
+}
+
+/// O que o daemon procura para a CLI e de onde veio: o caminho dos testes, `AV_GH_BIN`/`AV_AZ_BIN` ou o
+/// nome padrão no PATH (variável vazia vale como não definida).
+fn integration_request(provider: Provider, override_path: Option<&Path>) -> (PathBuf, crate::model::BinarySource) {
     let configured = override_path
         .map(Path::to_path_buf)
-        .or_else(|| std::env::var_os(provider.env_var()).map(PathBuf::from));
-    which::which(configured.unwrap_or_else(|| provider.binary().into())).ok()
+        .or_else(|| std::env::var_os(provider.env_var()).filter(|v| !v.is_empty()).map(PathBuf::from));
+    match configured {
+        Some(path) => (path, crate::model::BinarySource::Env),
+        None => (provider.binary().into(), crate::model::BinarySource::Path),
+    }
 }
 
 impl Integrations {
@@ -1144,9 +1162,13 @@ impl Integrations {
     }
 
     async fn check_one(&self, provider: Provider) -> ToolCheck {
+        let (requested, source) = integration_request(provider, self.binaries.get(&provider).map(PathBuf::as_path));
         let mut check = ToolCheck {
             provider,
             binary: provider.binary().to_owned(),
+            requested: Some(requested.display().to_string()),
+            source: Some(source),
+            env_var: Some(provider.env_var().to_owned()),
             path: None,
             version: None,
             account: None,

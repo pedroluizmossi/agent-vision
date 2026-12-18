@@ -31,7 +31,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{Availability, Checked, PROBE_TIMEOUT, Plan, ProbeDirs, run_with_timeout};
+use super::{Availability, Checked, PROBE_TIMEOUT, Plan, ProbeDirs, Unavailable, run_with_timeout};
 
 /// Pastas do sistema que o sandbox monta só para leitura, se existirem.
 const SYSTEM_DIRS: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
@@ -172,16 +172,17 @@ pub(crate) fn plan(spec: &Checked, tool: &Path, layout: &Layout, features: Featu
 
 /// Acha o bwrap (`AV_BWRAP_BIN` ou o `PATH`) e roda um teste real com as mesmas opções de um plugin.
 pub(crate) fn probe() -> Availability {
-    let unavailable = |reason: String| Availability::Unavailable { reason };
+    let missing = |reason: String| Availability::Unavailable { kind: Unavailable::Missing, reason };
+    let unavailable = |reason: String| Availability::Unavailable { kind: Unavailable::Broken, reason };
     let tool = match std::env::var("AV_BWRAP_BIN").ok().filter(|v| !v.trim().is_empty()) {
         Some(bin) => match which::which(bin.trim()) {
             Ok(path) => path,
-            Err(_) => return unavailable(format!("AV_BWRAP_BIN={bin} não foi encontrado")),
+            Err(_) => return missing(format!("AV_BWRAP_BIN={bin} não foi encontrado")),
         },
         None => match which::which("bwrap") {
             Ok(path) => path,
             Err(_) => {
-                return unavailable(
+                return missing(
                     "o bubblewrap (bwrap) não está instalado; instale o pacote `bubblewrap` da sua distro".into(),
                 );
             }

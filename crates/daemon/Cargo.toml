@@ -41,6 +41,8 @@ libc = "0.2"
 av-fake-cli = { workspace = true }
 # O plugin de exemplo (`examples/plugin_exemplo.rs`) é escrito sobre o SDK.
 av-plugin-sdk = { workspace = true }
+# Os testes da aba Sistema estragam uma tabela do banco para a leitura do gasto falhar.
+rusqlite = { version = "0.43", features = ["bundled"] }
 tempfile = "3"
 
 [build-dependencies]

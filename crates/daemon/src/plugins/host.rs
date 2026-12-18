@@ -617,7 +617,7 @@ impl Hosts {
         let check = self.options.availability;
         match tokio::task::spawn_blocking(check).await {
             Ok(Availability::Ready { .. }) => {}
-            Ok(Availability::Unavailable { reason }) => return Err(LaunchError::Blocked(format!("sandbox indisponível: {reason}"))),
+            Ok(Availability::Unavailable { reason, .. }) => return Err(LaunchError::Blocked(format!("sandbox indisponível: {reason}"))),
             Err(e) => return Err(LaunchError::Failed(format!("não deu para conferir o sandbox: {e}"))),
         }
         let plugin = host.plugin.lock().unwrap().clone();

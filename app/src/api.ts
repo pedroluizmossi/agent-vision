@@ -42,6 +42,7 @@ import type {
   AgentMessage,
   Autonomy,
   AzureSettings,
+  BinarySource,
   BacklogLevel,
   CiState,
   ClaudeAccount,
@@ -311,6 +312,7 @@ export type {
   AgentMessage,
   Autonomy,
   AzureSettings,
+  BinarySource,
   BacklogLevel,
   CiState,
   ClaudeAccount,
@@ -584,8 +586,13 @@ export interface SystemInfo {
   };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
-  /** Gasto das tarefas criadas nas últimas 24 h. */
+  /** `env` quando veio de `AV_EDITOR`; `path`, o padrão do daemon. */
+  editor_source?: BinarySource;
+  /** Gasto das tarefas criadas nas últimas 24 h; `null` com `spent_last_day_error` quando a leitura falhou. */
   spent_last_day?: number | null;
+  spent_last_day_error?: string | null;
+  /** Quais variáveis `AV_*` da aba Sistema estão definidas no ambiente do daemon (só os nomes). */
+  env_set?: string[];
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
@@ -721,7 +728,10 @@ export type PluginRuntime = "not_started" | "starting" | "running" | "blocked" |
 /** O sandbox dos plugins nesta máquina (`plugin_sandbox` de `GET /system`). */
 export type PluginSandbox =
   | { available: true; tool: string; version: string }
-  | { available: false; reason: string };
+  | { available: false; reason: string; kind?: SandboxUnavailable };
+
+/** Por que o sandbox está indisponível: o sistema não tem sandbox, falta a ferramenta ou ela não funciona. */
+export type SandboxUnavailable = "unsupported" | "missing" | "broken";
 
 /** O que um plugin pede ou o que foi aprovado. `max_autonomy` só existe com `tasks:write`. */
 export interface PluginPermissions {
@@ -843,7 +853,10 @@ export interface PluginLogLine {
   line: string;
 }
 
-/** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
+/**
+ * Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos e sem o
+ * token mestre. É o que a aba Sistema relê a toda hora; o resto fica em `SystemInfo`.
+ */
 export interface DaemonHealth {
   native_integrations?: boolean;
   ok: boolean;
@@ -861,6 +874,9 @@ export interface DaemonHealth {
   terminals?: number;
   /** Serviços com processo. */
   services?: number;
+  /** Gasto das tarefas criadas nas últimas 24 h; `null` com `spent_last_day_error` quando a leitura falhou. */
+  spent_last_day?: number | null;
+  spent_last_day_error?: string | null;
 }
 
 /** Consumo de um processo (`GET /usage`): `null` onde o daemon não sabe medir. */
@@ -884,9 +900,19 @@ export interface ResourceUsage {
   sampled_at: string;
 }
 
+/** Um executável que o daemon procura: o pedido (variável ou nome padrão), a origem e o que achou. */
+export interface ToolBinary {
+  requested: string;
+  source: BinarySource;
+  env_var: string;
+  path: string | null;
+}
+
 export interface SystemTools {
   integrations: ToolCheck[];
-  editor: { command: string; path: string | null };
+  editor: { command: string; path: string | null } & Partial<Omit<ToolBinary, "path">>;
+  /** A CLI do ai-memory (`AV_AI_MEMORY_BIN` ou `ai-memory` do PATH); falta em daemons antigos. */
+  ai_memory?: ToolBinary;
 }
 
 /** Estado de execução de um serviço (só na memória do daemon). */
