@@ -85,3 +85,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0042](0042-supervisao-do-plano.md) | Supervisão das execuções planejadas | 2026-12-18 |
 | [0043](0043-verificacao-do-plano.md) | Verificação e controle do plano | 2026-12-18 |
 | [0044](0044-verificacao-por-execucao-e-desfechos.md) | Verificação por execução, diagnóstico antes do conserto e desfecho das entregas | 2026-12-18 |
+| [0045](0045-trabalho-continuo-por-projeto.md) | Trabalho contínuo por projeto | 2026-12-18 |

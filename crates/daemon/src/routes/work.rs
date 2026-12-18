@@ -16,6 +16,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{project_id}/work", get(list).post(create))
         .route("/api/projects/{project_id}/work/policies", get(super::work_sync::policies).put(super::work_sync::update_policies))
         .route("/api/projects/{project_id}/work/import", post(super::work_sync::import))
+        .route("/api/projects/{project_id}/work/continuous", get(continuous).put(set_continuous))
         .route("/api/projects/{project_id}/work/{id}", get(detail).put(update))
         .route("/api/projects/{project_id}/work/{id}/prompt", get(prompt))
         .route("/api/projects/{project_id}/work/{id}/transition", post(transition))
@@ -238,4 +239,24 @@ impl ToolSource for WorkTools {
 }
 async fn transition(State(s): State<AppState>, Path((project, id)): Path<(Uuid, Uuid)>, Json(body): Json<Transition>) -> Response {
     respond(blocking(&s.manager, move |m| m.transition_work_item(project, id, body.action, body.integrated)).await)
+}
+
+/// Trabalho contínuo do projeto (ADR 0045): a política, as decisões de agora e o que já foi aberto. Sem linha
+/// nos escopos: ligar isto faz o daemon abrir execuções sozinho, então é só do token mestre.
+async fn continuous(State(s): State<AppState>, Path(project): Path<Uuid>) -> Response {
+    let clock = s.system.schedules;
+    let local = chrono::Local::now().naive_local();
+    respond(blocking(&s.manager, move |m| m.continuous_state(project, local)).await.map(|mut state| {
+        state.clock = clock;
+        state
+    }))
+}
+
+async fn set_continuous(State(s): State<AppState>, Path(project): Path<Uuid>, Json(policy): Json<av_core::continuous::ContinuousPolicy>) -> Response {
+    let clock = s.system.schedules;
+    let local = chrono::Local::now().naive_local();
+    respond(blocking(&s.manager, move |m| m.set_continuous_policy(project, policy, local)).await.map(|mut state| {
+        state.clock = clock;
+        state
+    }))
 }

@@ -824,6 +824,58 @@ cwd?: string | null, };
  */
 export type ContextUse = { used: number, window?: number, };
 
+export type ContinuousDecision = { item: string, title: string, source: string, origin: string, version: string, start: boolean, reason: ContinuousReason, };
+
+export type ContinuousMode = "off" | "simulate" | "active";
+
+/**
+ * O que o daemon já registrou sobre uma versão.
+ */
+export type ContinuousOutcome = "baseline" | "observed" | "started" | "failed";
+
+export type ContinuousPolicy = { mode: ContinuousMode, 
+/**
+ * Quem executa. Sem preset, os padrões do projeto.
+ */
+preset_id: string | null, 
+/**
+ * Fontes autorizadas: [`LOCAL`] ou o id do provedor. Vazio não autoriza nenhuma.
+ */
+sources: Array<string>, 
+/**
+ * Dias da semana, 0 = segunda. Vazio vale todos.
+ */
+days: Array<number>, 
+/**
+ * Hora local em que a janela abre e fecha (a de fechar não entra). Iguais valem o dia inteiro.
+ */
+from_hour: number, to_hour: number, per_hour: number, 
+/**
+ * Segundos sem mudança antes de uma demanda disparar.
+ */
+quiet_secs: number, 
+/**
+ * Quando a política saiu de `off`. Só o daemon grava.
+ */
+since?: string, };
+
+export type ContinuousReason = "ready" | "baseline" | "done" | "failed" | "kind" | "source" | "blocked" | "overlap" | "coordinated" | "paused" | "window" | "settling" | "cap";
+
+export type ContinuousRun = { origin: string, version: string, title: string, at: string, outcome: ContinuousOutcome, task?: string, detail?: string, };
+
+/**
+ * O que a tela recebe: a política, o teto do daemon, as decisões de agora e o que já foi aberto.
+ */
+export type ContinuousState = { policy: ContinuousPolicy, cap: number, 
+/**
+ * O projeto está pausado.
+ */
+paused: boolean, 
+/**
+ * O relógio do daemon está ligado (`AV_SCHEDULES`).
+ */
+clock: boolean, decisions: Array<ContinuousDecision>, runs: Array<ContinuousRun>, };
+
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };

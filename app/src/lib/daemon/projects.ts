@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type IntegrationProvider, type IntegrationSettings, type ProjectDefaults } from "@/api";
+import { api, type ContinuousPolicy, type IntegrationProvider, type IntegrationSettings, type ProjectDefaults } from "@/api";
 import { itemHome } from "@/lib/work-item-sources";
 import { type ItemSource } from "@/lib/work-items";
 import { keys } from "./cache";
@@ -206,6 +206,24 @@ export function useSetProjectCheck() {
     mutationFn: ({ id, check, command }: { id: string; check: string | null; command?: string }) =>
       api.setProjectCheck(id, check, command),
     onSuccess: () => invalidateProjects(qc),
+  });
+}
+
+/** Trabalho contínuo do projeto. Relê de tempos em tempos: as decisões mudam com a hora e com o que o relógio abre. */
+export function useContinuousWork(id: string) {
+  return useQuery({
+    queryKey: ["continuous-work", id],
+    queryFn: () => api.continuousWork(id),
+    refetchInterval: 15_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useSetContinuousWork(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (policy: ContinuousPolicy) => api.setContinuousWork(id, policy),
+    onSuccess: (state) => qc.setQueryData(["continuous-work", id], state),
   });
 }
 

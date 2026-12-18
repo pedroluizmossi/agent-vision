@@ -77,7 +77,10 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
   da coordenação e ainda não tem execução, o daemon chama a mesma coordenadora para continuar. Esse turno
   pode ter custo. O aceite do último filho leva o conjunto para revisão sem abrir outro turno.
 - A pausa do projeto segura a retomada. Ao reativar o projeto ou reiniciar o daemon, ele confere o que ainda
-  está pendente. Cancelar a coordenação desfaz as retomadas pendentes. Uma pergunta em aberto espera resposta.
+  está pendente. Cancelar a coordenação desfaz as retomadas pendentes.
+- Se a coordenadora encerrou o turno com uma pergunta e, depois, o seu aceite liberou tarefas, ela é
+  retomada mesmo assim: a pergunta costuma ser sobre o próprio aceite. O aviso manda seguir se era isso e
+  repetir a pergunta no fim do turno se era outra coisa.
 - Se você editar a tarefa dependente, ela sai da retomada automática. Editar a feature ou o épico coordenado
   invalida as retomadas daquela coordenação. Use **Executar de novo** para trabalhar com o novo plano ou
   quando a execução anterior falhou ou teve a worktree encerrada.
@@ -146,6 +149,47 @@ No painel do plano, autorize uma suíte apenas em projetos confiáveis. Ela exec
 | `go` | `go test ./...` |
 
 Com as entregas aceitas e integradas, a coordenadora chama `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O resultado positivo ainda exige declaração por critério e aceite explícito do objetivo antes da integração no projeto.
+
+## Trabalho contínuo
+
+No bloco **Saúde do projeto**, **Trabalho contínuo** deixa o daemon iniciar sozinho as tarefas planejadas do
+projeto. Começa desligado. São três modos:
+
+- **Desligado.** Nada inicia sozinho.
+- **Simulação.** O daemon calcula as mesmas decisões e mostra o que iniciaria e por quê, sem abrir nada.
+- **Ativo.** O que a decisão autoriza é iniciado, uma execução por tarefa.
+
+A política diz o que está autorizado:
+
+- **Quem executa.** Um preset, ou os padrões do projeto. A execução roda sem ninguém olhando: a autonomia é a
+  do preset sem pedir aprovação, nunca acima de `edit` nem do teto de delegação do projeto.
+- **Fontes.** **Criadas aqui** são os itens feitos no agent-vision. Cada provedor de um item trazido de fora
+  aparece na lista quando há um item dele no plano, e vem desmarcado.
+- **Dias e horário.** Na hora do computador. Início e fim iguais valem o dia inteiro, e a janela pode virar a
+  meia-noite.
+- **Teto por hora.** Quantas execuções o projeto abre por hora, até o teto do daemon
+  ([`AV_BOT_RUNS_PER_HOUR`](../../referencia/ambiente.md)).
+
+O que nunca dispara:
+
+- **O que já existia.** Ligar a política, ou autorizar uma fonte, marca como anterior todo item daquela fonte
+  que já está no plano. Só uma tarefa criada ou editada depois é iniciada. Reiniciar o daemon não muda isso.
+- **A mesma demanda duas vezes.** A chave é o projeto, a origem e a versão do pedido (título, descrição,
+  critérios e dependências). Uma versão que já abriu execução não abre outra, nem depois de falhar. Editar o
+  pedido é uma versão nova.
+- **Feature e épico.** Só tarefas iniciam sozinhas. Uma tarefa de uma feature com coordenadora rodando fica com
+  ela.
+- **Tarefa com dependência sem aceite**, projeto pausado, fora da janela ou acima do teto.
+
+Uma tarefa nova espera dois minutos sem mudar antes de iniciar, para a execução não abrir enquanto você ainda
+escreve o item. Se o pedido mudar com alguém trabalhando nele, a lista mostra a sobreposição e nada é aberto.
+
+A lista de decisões traz o motivo de cada item, e **Iniciadas pelo trabalho contínuo** liga para as execuções
+abertas. Uma abertura que falha fica marcada e não se repete. O trabalho contínuo usa o relógio dos
+agendamentos: com `AV_SCHEDULES=0` nada inicia, e a tela avisa. Passar de simulação para ativo inicia o que a
+simulação estava mostrando.
+
+Ligar e mudar a política é só do token mestre: plugins e tokens com escopo não alcançam.
 
 ## O pai acompanha os filhos
 

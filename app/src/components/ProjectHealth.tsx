@@ -22,6 +22,7 @@ import { useCostDisplay } from "@/lib/cost";
 import { useProjectHealth, useSetProjectCheck } from "@/lib/daemon";
 import { suites } from "./PlanPanel";
 import { AgentChip } from "./StatusBadge";
+import { ContinuousWork } from "./ContinuousWork";
 
 const percent = (ratio: number) => `${count(Math.round(ratio * 100))}%`;
 const seconds = (s: number | null) => (s == null ? "—" : elapsed(s * 1000));
@@ -144,6 +145,7 @@ export function ProjectHealth({ project }: { project: Project }) {
       </div>
 
       <Deliveries project={project} groups={summary.deliveries} />
+      <ContinuousWork project={project} />
 
       <p className="text-muted-fg text-xs">{t("projectHealth.hint")}</p>
     </section>

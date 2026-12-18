@@ -94,6 +94,8 @@ Reutilizar bots, agenda e vigias. Começar em simulação, mostrando o que seria
 
 **Teste de saída.** Um evento repetido e uma agenda simultânea para o mesmo item geram um objetivo. Reiniciar o daemon não dispara o backlog antigo. Desativar a política impede novas execuções.
 
+**Estado.** Implementada para tarefas planejadas ([ADR 0045](decisoes/0045-trabalho-continuo-por-projeto.md)). Feature e épico continuam iniciando pelo assistente.
+
 ### 7. Melhorar escolha de agentes e memória
 
 Começar com regras explicáveis por papel, disponibilidade, permissões, custo e preferência do projeto. Depois medir aceite na primeira revisão, retrabalho, duração e consumo por tipo de tarefa. Comparar perfis equivalentes e manter o preset escolhido pelo usuário quando a amostra for insuficiente. Guardar decisões reutilizáveis com origem, escopo e validade. Resumos do diário e ai-memory continuam sujeitos às configurações e autorizações existentes.

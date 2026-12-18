@@ -12,6 +12,7 @@ pub mod cli_link;
 pub mod cli_skill;
 pub mod comms;
 pub mod connections;
+pub mod continuous;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;

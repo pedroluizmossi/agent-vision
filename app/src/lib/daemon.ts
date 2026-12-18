@@ -48,6 +48,8 @@ export {
   useDirectoryListing,
   useAddProject,
   useSetProjectCheck,
+  useContinuousWork,
+  useSetContinuousWork,
   useUpdateProject,
   useRemoveProject,
 } from "./daemon/projects";

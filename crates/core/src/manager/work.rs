@@ -12,6 +12,7 @@ mod proposal;
 mod supervision;
 mod verification;
 mod control;
+mod continuous;
 pub(crate) mod outcomes;
 
 use chrono::Utc;
@@ -375,13 +376,15 @@ impl Manager {
 
     pub fn create_work_item_with_children(&self, project: Uuid, kind: WorkKind, fields: WorkFields, children: Vec<WorkChild>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|tx| {
+        let item = self.inner.store.write_work(|tx| {
             let item = new_item(project, kind, fields);
             save_tree(tx, &item, children)?;
             // Filho novo num pai aceito: o conjunto deixou de estar entregue.
             reopen_ancestors(tx, &item)?;
             Ok(shown(tx, item)?)
-        })
+        })?;
+        self.continuous_kick(project);
+        Ok(item)
     }
 
     /// Traz um item da fonte para o plano: o item nasce já vinculado, na mesma transação. Nada é escrito
@@ -389,13 +392,15 @@ impl Manager {
     pub fn import_work_item(&self, project: Uuid, kind: WorkKind, parent: Option<Uuid>, remote: &crate::integrations::WorkItem, remote_state: Option<String>) -> Result<WorkItem> {
         self.check_work_project(project)?;
         let (item, link) = imported(project, kind, parent, remote, remote_state);
-        self.inner.store.write_work(|tx| {
+        let item = self.inner.store.write_work(|tx| {
             refuse_linked(tx, project, item.id, &link)?;
             save_tree(tx, &item, Vec::new())?;
             reopen_ancestors(tx, &item)?;
             db::save_external(tx, item.id, &link)?;
             Ok(shown(tx, item)?)
-        })
+        })?;
+        self.continuous_kick(project);
+        Ok(item)
     }
 
     /// Traz um item da fonte já com a execução que saiu dele antes de ele estar no plano. O item nasce **em revisão**:
@@ -437,7 +442,7 @@ impl Manager {
 
     pub fn update_work_item_with_children(&self, project: Uuid, id: Uuid, fields: WorkFields, children: Vec<WorkChild>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|tx| {
+        let item = self.inner.store.write_work(|tx| {
             let mut item = get(tx, project, id)?;
             if item.status == WorkStatus::Accepted { return Err(conflict("reabra o item antes de editar")); }
             db::stop_coordination(tx, id)?;
@@ -450,7 +455,9 @@ impl Manager {
             save_tree(tx, &item, children)?;
             reopen_ancestors(tx, &item)?;
             Ok(shown(tx, item)?)
-        })
+        })?;
+        self.continuous_kick(project);
+        Ok(item)
     }
 
     pub fn transition_work_item(&self, project: Uuid, id: Uuid, action: WorkAction, integrated: bool) -> Result<WorkItem> {

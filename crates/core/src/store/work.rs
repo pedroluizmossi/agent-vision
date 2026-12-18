@@ -57,6 +57,14 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE TABLE IF NOT EXISTS work_external (
             item_id TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS work_continuous (
+            project_id TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS work_continuous_seen (
+            project_id TEXT NOT NULL, origin TEXT NOT NULL, version TEXT NOT NULL, title TEXT NOT NULL,
+            at TEXT NOT NULL, outcome TEXT NOT NULL, task TEXT, detail TEXT,
+            PRIMARY KEY (project_id, origin, version)
          );",
     )?;
     Ok(())
