@@ -12,8 +12,9 @@
 //!   escreve no stdin. O turno se prende a ela ([`LiveHandle::attach`]) e recebe as linhas já lidas ([`Out`]). Sem
 //!   turno preso, o que chega é saída atrasada, gravada no log sem abrir turno, ou um `system/init` novo: a CLI
 //!   abriu um turno sozinha, e o `Manager` abre um turno da tarefa para ele (`Manager::open_cli_turn`), que recebe
-//!   as linhas guardadas enquanto ele abria; até ele se prender, o processo conta como ocupado, e se fechar antes as
-//!   linhas guardadas vão para o log. Ao se soltar, o turno devolve o que não leu, e um `system/init` ali vira turno
+//!   as linhas guardadas enquanto ele abria; até ele se prender (também depois de aberto, enquanto o `Runner` não
+//!   chega, com o prazo de `OPEN_CLI_TURN_WAIT`), o processo conta como ocupado, e se fechar antes as linhas guardadas
+//!   vão para o log. Ao se soltar, o turno devolve o que não leu, e um `system/init` ali vira turno
 //!   da CLI do mesmo jeito.
 //! - **Saída atrasada só sob `claims` e sem turno** (`append_late`): o `Runner` e o terminal numeram os eventos por
 //!   conta própria, e o banco grava por cima (`INSERT OR REPLACE`); com turno aberto, ela espera ele acabar.
@@ -607,6 +608,7 @@ impl Manager {
             turn: Some(out_tx),
             held: None,
             opening: None,
+            attach_by: None,
             hold: 0,
             pending: HashMap::new(),
             ask,
@@ -808,6 +810,9 @@ struct Actor {
     held: Option<Vec<Out>>,
     /// Resposta de `Manager::open_cli_turn`: `false`, as linhas guardadas viram saída atrasada.
     opening: Option<oneshot::Receiver<bool>>,
+    /// O turno da tarefa que `Manager::open_cli_turn` abriu ainda não se prendeu: até ele chegar (ou até este prazo,
+    /// se ele nunca chegar), as linhas guardadas são dele e a ociosidade não as manda para o log.
+    attach_by: Option<Instant>,
     /// O número com que o turno da CLI que abre ocupou o processo ([`Manager::live_hold`]): solta com ele se ninguém
     /// se prender. Um turno que se prende ocupa com um número novo, e este já não solta nada.
     hold: u64,
@@ -889,7 +894,10 @@ impl Actor {
                 },
                 keep = opened(&mut self.opening), if self.opening.is_some() => {
                     self.opening = None;
-                    if !keep && let Some(held) = self.held.take() {
+                    if keep {
+                        // O turno abriu, mas o `Runner` ainda vai se prender: entre um e outro, o processo é dele.
+                        self.attach_by = Some(Instant::now() + OPEN_CLI_TURN_WAIT);
+                    } else if let Some(held) = self.held.take() {
                         self.late(held);
                         if let Some(mgr) = self.manager() {
                             mgr.live_release(self.id, self.serial, self.hold);
@@ -897,11 +905,13 @@ impl Actor {
                     }
                 }
                 _ = tokio::time::sleep_until(idle_at.unwrap_or_else(Instant::now)), if idle_at.is_some() => {
-                    // Um turno da CLI ainda abrindo segura o processo; um que ninguém levou vai para o log.
-                    if self.opening.is_some() {
+                    // Um turno da CLI ainda abrindo, ou aberto e ainda sem se prender, segura o processo; um que ninguém
+                    // levou vai para o log.
+                    if self.opening.is_some() || self.attach_by.is_some_and(|at| Instant::now() < at) {
                         self.idle_since = Instant::now();
                         continue;
                     }
+                    self.attach_by = None;
                     if let Some(held) = self.held.take() {
                         self.late(held);
                         self.idle_since = Instant::now();
@@ -947,6 +957,7 @@ impl Actor {
                 }
                 self.note = None;
                 self.opening = None;
+                self.attach_by = None;
                 self.turn = Some(tx);
                 let _ = ack.send(());
             }
