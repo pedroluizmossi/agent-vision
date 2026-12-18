@@ -39,6 +39,7 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
+        "native_integrations": cfg!(windows),
         "uptime_secs": (chrono::Utc::now() - s.system.started_at).num_seconds().max(0),
         "tasks": health.as_ref().map(|h| json!({ "running": h.running, "queued": h.queued, "processes": h.processes })),
         "subscribers": health.as_ref().map(|h| h.subscribers),
@@ -140,6 +141,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         // Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados).
         "plugin_sandbox": sandbox,
         // A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; vazio: o `ai-memory` do PATH.
+        "native_integrations": cfg!(windows),
         "ai_memory_bin": crate::ai_memory::configured_bin(),
         // O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); vazio: o `bwrap` do PATH.
         "bwrap_bin": std::env::var("AV_BWRAP_BIN").ok().filter(|v| !v.trim().is_empty()),

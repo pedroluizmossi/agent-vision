@@ -2,6 +2,104 @@
   "version": 1,
   "plugins": [
     {
+      "id": "ai-memory",
+      "name": "ai-memory",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Consulta e grava memórias do projeto com a instalação externa do ai-memory. O daemon acessa o servidor ou a CLI em nome da tarefa.",
+      "publisher": "agent-vision",
+      "category": "development",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "ai-memory",
+        "mcp",
+        "cli"
+      ],
+      "path": "plugins/ai-memory",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "ceae47199ef85eef4b85f2b4c6f437285c645291b1f8d5d64f0e5a57c3d339ed",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "434047b49e15714d6c8ffe7307511d8162286ba64eeaa5b5a62936dae277f6e0",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "38c7dade6d7f5b15b973a3e93f5f377bf40628e2741bbfb1c70264ef57e3e38b",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "c0388fe4940d721510df85f2b55a804d9003d3d5744ac04a8a0e02ec851afbdb",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "code-index",
+      "name": "Code Index",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Pesquisa código, símbolos e relações com o login ou a CLI do Code Index. O daemon acessa o servidor ou a CLI em nome da tarefa.",
+      "publisher": "agent-vision",
+      "category": "development",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "code-index",
+        "mcp",
+        "cli"
+      ],
+      "path": "plugins/code-index",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "b9625f782afb88c4b48a1cb739ff9a875f007ae77be15bdf1343bbd30c0f3d2a",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "6e2c63b6a417bf26d2f80771c36695d671461fbe6fefd9bddc31a8b64161b08f",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "8bba847544029af0a89a44d1993cecb31a982d7a4ae4c8a1a1521c78c958ae66",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "28c4310505c27ab3408e0dc574a1547c3d6c0ee54adf0ee8172e946f326dd4ba",
+          "executable": false
+        }
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",

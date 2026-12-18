@@ -118,7 +118,7 @@ fn walk(dir: &Path, rel: &Path, hasher: &mut Sha256, state: &mut Walk) -> Result
 }
 
 /// Uma entrada no resumo: tipo, caminho e dados, com o tamanho de cada parte (nada de ambiguidade entre nomes).
-fn record(hasher: &mut Sha256, kind: u8, path: &str, data: &[u8]) {
+pub(super) fn record(hasher: &mut Sha256, kind: u8, path: &str, data: &[u8]) {
     hasher.update([kind]);
     hasher.update((path.len() as u64).to_le_bytes());
     hasher.update(path.as_bytes());

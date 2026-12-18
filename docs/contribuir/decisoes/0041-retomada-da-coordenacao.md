@@ -1,4 +1,4 @@
-# 0040. Retomada da coordenação após aceite
+# 0041. Retomada da coordenação após aceite
 
 - **Estado** aceita
 - **Data** 2026-12-17
@@ -37,7 +37,7 @@ retroativa a partir do histórico do projeto.
 O adapter reconhece o diagnóstico de sessão inexistente pelo ID que a CLI tentou abrir. Antes de qualquer
 trabalho do modelo, o Runner pode repetir uma vez a abertura no mesmo turno, com o pedido original e o
 estado atual do plano. A sessão nova recebe outra medição e a tarefa conserva os custos já registrados.
-O histórico distingue a recuperação por um aviso. A [supervisão](0041-supervisao-do-plano.md) estende essa regra à recuperação de uma executora do plano.
+O histórico distingue a recuperação por um aviso. A [supervisão](0042-supervisao-do-plano.md) estende essa regra à recuperação de uma executora do plano.
 
 Para iniciar pelo chat, `task_delegate` também admite um rascunho no campo `plan`. A ferramenta normaliza
 o rascunho e guarda a prévia na ação pendente da conversa. Referências entre tarefas novas usam títulos

@@ -1,4 +1,4 @@
-# 0042. Verificação e controle do plano
+# 0043. Verificação e controle do plano
 
 - **Estado** aceita
 - **Data** 2026-12-18

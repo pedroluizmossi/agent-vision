@@ -58,3 +58,22 @@ fn separa_arquivos_por_id_e_descarta_area_temporaria() {
     assert!(!root.exists());
     assert!(super::catalog::stage(tmp.path(), "../a").is_err());
 }
+
+/// As pontes do daemon só atendem pacotes idênticos aos embutidos, inclusive os modos.
+/// Os dois pacotes são planos (sem subpastas).
+pub(crate) fn integration(id: &str, digest: Option<&str>) -> bool {
+    use sha2::{Digest, Sha256};
+    if !matches!(id, "ai-memory" | "code-index") || digest.is_none() {
+        return false;
+    }
+    let mut files: Vec<_> = FILES.iter().filter(|f| f.0 == id).collect();
+    files.sort_by_key(|f| f.1);
+    let mut hash = Sha256::new();
+    for &(_, path, bytes, executable) in files {
+        let mut payload = vec![u8::from(executable)];
+        payload.extend_from_slice(&Sha256::digest(bytes));
+        super::digest::record(&mut hash, b'F', path, &payload);
+    }
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    digest == Some(format!("sha256:{hex}").as_str())
+}

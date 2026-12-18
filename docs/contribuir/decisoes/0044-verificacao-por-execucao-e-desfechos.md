@@ -1,18 +1,18 @@
-# 0043. Verificação por execução, diagnóstico antes do conserto e desfecho das entregas
+# 0044. Verificação por execução, diagnóstico antes do conserto e desfecho das entregas
 
 - **Estado** aceita
 - **Data** 2026-12-18
 
 ## Contexto
 
-A [0042](0042-verificacao-do-plano.md) verifica o conjunto integrado de uma feature. Fora dela, a evidência de
+A [0043](0043-verificacao-do-plano.md) verifica o conjunto integrado de uma feature. Fora dela, a evidência de
 uma entrega era o que o próprio agent escrevia: um "terminei" sem conferência. Num defeito, a execução ia
 direto ao remendo. E o "sucesso" da saúde do projeto dizia só que a CLI terminou bem, não o que aconteceu com a
 entrega depois.
 
 ## Decisão
 
-**Suíte do projeto.** O projeto guarda uma suíte: um dos comandos fixos da 0042 ou um comando que o usuário
+**Suíte do projeto.** O projeto guarda uma suíte: um dos comandos fixos da 0043 ou um comando que o usuário
 escreve (`custom`), que roda pelo shell do daemon como um serviço. Só o token mestre a escolhe
 (`PUT /api/projects/{id}/check`, sem linha em `scopes.rs`), e ela não viaja em bundle. O modelo nunca fornece
 comando nem argumento. O plano integrado continua restrito aos comandos fixos.

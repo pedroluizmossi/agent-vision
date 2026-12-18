@@ -1361,7 +1361,12 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     assert!(assistant.code_index);
     assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
     assert_eq!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
-    assert_eq!(mgr.presets().unwrap().iter().filter(|p| p.code_index).count(), 5, "o assistente e os quatro de trabalho");
+    let presets = mgr.presets().unwrap();
+    assert_eq!(presets.len(), 5, "o assistente e os quatro de trabalho");
+    for preset in presets {
+        // No Linux o acesso dos presets de trabalho depende da escolha do plugin.
+        assert_eq!(preset.code_index, preset.id == assistant.id || cfg!(windows), "preset {}", preset.name);
+    }
 
     // O acesso vem do preset, e a tarefa só leitura recebe o MCP do daemon para as ferramentas.
     let task = mgr
@@ -1652,10 +1657,10 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
     assert_eq!(by_id(reviewer.id).model.as_deref(), Some("opus"));
     assert_eq!(by_id(mine.id), &mine);
-    // Os de trabalho vêm editando, com qualquer comando, code-index e ai-memory.
+    // As integrações nativas só são padrão no Windows.
     let updated = by_id(reviewer.id);
     assert_eq!((updated.autonomy, updated.commands.as_slice()), (Autonomy::Edit, ["*".to_owned()].as_slice()));
-    assert!(updated.code_index && updated.ai_memory);
+    assert_eq!((updated.code_index, updated.ai_memory), (cfg!(windows), cfg!(windows)));
 
     // Editar mantém a marca, duplicar não a copia, e a subida seguinte não desfaz a edição.
     let mut input = preset_input("Líder");

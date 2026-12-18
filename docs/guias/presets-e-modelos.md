@@ -14,8 +14,7 @@ Um preset é um agent já configurado para um papel:
 - se roda em worktree própria;
 - instruções;
 - para quais presets pode delegar (**Pode delegar para**);
-- **Consulta o code-index**;
-- **Consulta o ai-memory**;
+- ferramentas dos [plugins habilitados](plugins.md#ferramentas-externas);
 - **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills));
 - **Comandos liberados** (ver [abaixo](#comandos-liberados));
 - teto de custo.
@@ -33,10 +32,10 @@ Os presets que vêm com o agent-vision aparecem com o selo **Padrão**. A marca 
 fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar** não a leva.
 
 - **Atualização**: quando uma versão do agent-vision muda um preset padrão, a subida do daemon troca a
-  descrição, as instruções, a autonomia, a worktree, o teto de custo e o acesso ao code-index, **inclusive se
-  você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acesso ao ai-memory e
+  descrição, as instruções, a autonomia, a worktree e o teto de custo, **inclusive se
+  você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acessos anteriores às integrações e
   os presets que você acrescentou em **Pode delegar para**. Os comandos liberados do padrão só entram num preset
-  que não libera nenhum, e o ai-memory do padrão só liga, nunca desliga. Para uma versão só sua, duplique. Um padrão
+  que não libera nenhum. Para uma versão só sua, duplique. Um padrão
   apagado não volta.
 - **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
   outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
@@ -44,8 +43,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
   já existiam). O gasto fica limitado pelos tetos gerais de [Custos e limites](../conceitos/custos-e-limites.md)
   e pelo teto que você puser no preset.
 - **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com **Pode editar**, **Qualquer
-  comando**, **Consulta o code-index** e **Consulta o ai-memory** (versão 3 das definições, aplicada também aos que
-  já existiam). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as ferramentas deles. O Revisor e o
+  comando** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
   Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
   alterem arquivos. O Assistente code-index, que é a ajuda do app, continua só leitura.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
@@ -75,12 +73,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
   delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre para
   delegar a qualquer preset ou agent.
-- **Consulta o code-index**: as tarefas do preset recebem as ferramentas de busca do code-index pelo MCP
-  do daemon (ver [code-index](integracoes/code-index.md)). O **Assistente
-  code-index**, usado pelo botão de ajuda, é criado na primeira vez, com o code-index configurado.
-- **Consulta o ai-memory**: as tarefas do preset recebem as ferramentas `memory_*` do ai-memory pelo MCP do
-  daemon, presas ao projeto da tarefa; as que gravam na memória só quando o preset não é só leitura (ver
-  [ai-memory](integracoes/ai-memory.md)).
+- Os plugins [Code Index](integracoes/code-index.md) e [ai-memory](integracoes/ai-memory.md) oferecem ferramentas pelo MCP do daemon. No Windows os controles correspondentes continuam no preset. A memória só aceita gravação quando a tarefa permite escrita.
 - **Teto de custo**: vale por tarefa, somando os turnos; atingido, a tarefa não aceita novas mensagens.
   Como cada CLI recebe o teto está em [Custos e limites](../conceitos/custos-e-limites.md#tetos-de-gasto).
 

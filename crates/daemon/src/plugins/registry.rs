@@ -521,7 +521,7 @@ impl Registry {
             .map(|schema| schema.effective(&stored.config))
             .unwrap_or_default();
         let digest = digest_of(folder);
-        if requires_approval(&stored, digest.as_ref()) { return Ok(None); }
+        if requires_approval(id, &stored, digest.as_ref()) { return Ok(None); }
         Ok(Some(ApprovedPlugin { generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
     }
 
@@ -549,7 +549,7 @@ impl Registry {
         let digest = digest_of(folder);
         let approved_digest = stored.approved.as_ref().and_then(|a| a.digest.as_ref());
         let content_changed = approved_digest.is_some_and(|a| digest.as_ref() != Some(a));
-        let (status, changes) = if status == PluginStatus::Enabled && requires_approval(stored, digest.as_ref()) {
+        let (status, changes) = if status == PluginStatus::Enabled && requires_approval(&id, stored, digest.as_ref()) {
             (PluginStatus::NeedsApproval, vec!["digest"])
         } else { (status, changes) };
         PluginInfo {
@@ -631,9 +631,9 @@ fn digest_of(folder: &Path) -> Option<String> {
 }
 
 /// Uma troca de código não herda as permissões sensíveis.
-fn requires_approval(stored: &Stored, digest: Option<&String>) -> bool {
+fn requires_approval(id: &str, stored: &Stored, digest: Option<&String>) -> bool {
     let Some(approved) = &stored.approved else { return true };
-    let privileged = approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
+    let privileged = matches!(id, "ai-memory" | "code-index") || approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
     privileged && (digest.is_none() || approved.digest.as_ref() != digest)
 }
 

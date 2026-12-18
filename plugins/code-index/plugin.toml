@@ -1,0 +1,14 @@
+id = "code-index"
+name = "Code Index"
+version = "1.0.0"
+description = "Pesquisa código, símbolos e relações com o login ou a CLI do Code Index. O daemon acessa o servidor ou a CLI em nome da tarefa."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+
+[permissions]
+network = false
+scopes = []

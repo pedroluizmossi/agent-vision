@@ -1,0 +1,36 @@
+{
+  "fields": [
+    {
+      "key": "transport",
+      "label": "Conexão",
+      "type": "select",
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Automático"
+        },
+        {
+          "value": "server",
+          "label": "Servidor MCP"
+        },
+        {
+          "value": "cli",
+          "label": "CLI"
+        }
+      ]
+    },
+    {
+      "key": "workspace",
+      "label": "Workspace do servidor (opcional)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "project",
+      "label": "Projeto do servidor (por projeto do AV, opcional)",
+      "type": "text",
+      "default": ""
+    }
+  ]
+}

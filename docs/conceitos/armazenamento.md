@@ -222,7 +222,7 @@ A tabela `work_steps` registra por coordenadora, item, execução e turno o iní
 
 A tabela `work_resumptions` liga a coordenadora às tarefas bloqueadas do plano, com as revisões iniciais,
 a indicação de aceite pendente de processamento e o turno que recebeu o aviso
-([ADR 0040](../contribuir/decisoes/0040-retomada-da-coordenacao.md)).
+([ADR 0041](../contribuir/decisoes/0041-retomada-da-coordenacao.md)).
 
 ### Espaço em disco
 
@@ -296,4 +296,4 @@ ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não 
 
 ## Controle e verificação do plano
 
-`work_outcomes` guarda o desfecho das entregas das tarefas planejadas: uma linha por execução que assume o item, entrega declarada, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e veredito de revisão, com a CLI e o modelo copiados na hora (apagar a tarefa não apaga o histórico). Só a saúde do projeto lê essa tabela; nada escolhe agent por ela. `plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0042](../contribuir/decisoes/0042-verificacao-do-plano.md).
+`work_outcomes` guarda o desfecho das entregas das tarefas planejadas: uma linha por execução que assume o item, entrega declarada, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e veredito de revisão, com a CLI e o modelo copiados na hora (apagar a tarefa não apaga o histórico). Só a saúde do projeto lê essa tabela; nada escolhe agent por ela. `plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0043](../contribuir/decisoes/0043-verificacao-do-plano.md).

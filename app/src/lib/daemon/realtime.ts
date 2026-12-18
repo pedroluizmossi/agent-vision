@@ -262,7 +262,10 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
         else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);
-        else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+        else if (bus.kind === "plugins_changed") {
+          void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+          void qc.invalidateQueries({ queryKey: keys.codeIndexSettings });
+        }
         else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
         else if (bus.kind === "work_watch_changed") {

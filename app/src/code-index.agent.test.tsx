@@ -190,7 +190,8 @@ test("erro do servidor mostra a mensagem e tentar de novo passa por cima do cach
   expect(await screen.findByText("Serviço de pedidos da loja.")).toBeTruthy();
 });
 
-test("Configurações → Code Index testa e salva o code-index sem mostrar o token", async () => {
+test("no Windows, Configurações → Code Index testa e salva o code-index sem mostrar o token", async () => {
+  vi.spyOn(api, "health").mockResolvedValue({ native_integrations: true } as Awaited<ReturnType<typeof api.health>>);
   vi.spyOn(api, "integrationSettings").mockResolvedValue({
     settings: {
       github: { enabled: true, assigned_to_me: true },
@@ -212,7 +213,7 @@ test("Configurações → Code Index testa e salva o code-index sem mostrar o to
   renderAt("/");
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Code Index" }));
+  fireEvent.click(await dialog.findByRole("tab", { name: "Code Index" }));
   const block = within((await dialog.findByRole("heading", { name: "code-index" })).closest("section")!);
   expect(block.getByText("Usando http://localhost:8765, com o token de `code-index login`.")).toBeTruthy();
 

@@ -1,0 +1,24 @@
+{
+  "fields": [
+    {
+      "key": "transport",
+      "label": "Conexão",
+      "type": "select",
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Automático"
+        },
+        {
+          "value": "server",
+          "label": "Servidor MCP"
+        },
+        {
+          "value": "cli",
+          "label": "CLI"
+        }
+      ]
+    }
+  ]
+}

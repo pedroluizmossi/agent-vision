@@ -126,7 +126,7 @@ agent sozinho: você decide se manda corrigir. Tarefa só leitura, conversa e re
 
 O que isso não garante: o agent pode enfraquecer ou apagar um teste para a suíte passar. A revisão do diff
 continua sendo o que pega isso. A decisão está na
-[0043](../../contribuir/decisoes/0043-verificacao-por-execucao-e-desfechos.md).
+[0044](../../contribuir/decisoes/0044-verificacao-por-execucao-e-desfechos.md).
 
 ## Verificação integrada
 

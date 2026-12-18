@@ -111,10 +111,16 @@ struct Daemon {
     manager: Manager,
     app: axum::Router,
     hosts: Arc<Hosts>,
+    #[cfg(unix)]
+    state: crate::AppState,
 }
 
 impl Daemon {
     fn new(options: HostOptions) -> Self {
+        Self::with_memory(options, None)
+    }
+
+    fn with_memory(options: HostOptions, ai_memory_bin: Option<PathBuf>) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = av_core::paths::canonicalize(tmp.path()).unwrap();
         // Uma CLI falsa que responde e sai: as tarefas vão do começo ao fim.
@@ -125,10 +131,10 @@ impl Daemon {
         std::fs::create_dir_all(root.join("projeto")).unwrap();
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, cli)].into()).unwrap();
         manager.add_project(root.join("projeto").to_str().unwrap(), None).unwrap();
-        let config = Config { db_path: root.join("agent-vision.db"), ..Config::for_tests() };
-        let (app, hosts, ..) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
+        let config = Config { db_path: root.join("agent-vision.db"), ai_memory_bin, ..Config::for_tests() };
+        let (app, hosts, _, _, _state) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
         hosts.start();
-        Self { _tmp: tmp, root, manager, app, hosts }
+        Self { _tmp: tmp, root, manager, app, hosts, #[cfg(unix)] state: _state }
     }
 
     fn sandboxed() -> Self {
@@ -956,4 +962,99 @@ async fn diagnostico_de_plugin_desconhecido_e_404_e_reinstalar_oficial_e_409() {
     d.install("todo", &manifesto_sh("todo", "true"), None);
     let (status, body) = d.call(Method::POST, "/api/plugins/catalog/todo/install", None).await;
     assert_eq!((status, body["code"].as_str()), (409, Some("plugin_already_installed")), "{body}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn integracoes_oficiais_exigem_aprovacao_e_respeitam_revogacao() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let ctx = json!({"preset_id":"p"});
+    for id in ["ai-memory", "code-index"] {
+        let (status, info) = d.call(Method::POST, &format!("/api/plugins/catalog/{id}/install"), None).await;
+        assert!((200..300).contains(&status), "{info}");
+        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
+        d.enable(id).await;
+        assert!(d.hosts.integration(id, Some(&json!({}))).await.is_err());
+        let (_, plan) = d.hosts.integration(id, Some(&ctx)).await.unwrap();
+        assert_eq!(plan["transports"], json!(["server", "cli"]));
+        if id == "code-index" {
+            assert_eq!(plan["tools"][0]["name"], "search_code");
+        }
+        let file = d.root.join("plugins").join(id).join("README.md");
+        std::fs::write(&file, "mudou").unwrap();
+        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
+        // Nem uma nova aprovação do pacote modificado dá acesso à ponte oficial.
+        d.enable(id).await;
+        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
+        d.disable(id).await;
+        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
+    }
+    d.hosts.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn integracoes_oficiais_escopo_e_autonomia_na_tarefa() {
+    if !sandbox_ready() { return; }
+    let dir = tempfile::tempdir().unwrap();
+    let bin = av_fake_cli::sh(&dir.path().join("memoria"), r#"
+        if [ "$#" = 1 ]; then
+            echo '[{"name":"memory_query","inputSchema":{"type":"object"}},{"name":"memory_write_page","inputSchema":{"type":"object"}}]'
+        else
+            printf '%s|%s' "$PWD" "$3"
+        fi
+    "#);
+    let d = Daemon::with_memory(HostOptions { timings: fast(), ..HostOptions::default() }, Some(av_fake_cli::program(&bin)));
+    d.state.plugins.install_official(&d.manager, "ai-memory").unwrap();
+    d.enable("ai-memory").await;
+    let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/config", Some(json!({"transport":"cli"}))).await;
+    assert_eq!(status, 200);
+    let preset = d.manager.create_preset(serde_json::from_value(json!({
+        "name":"Leitor", "agent":"claude_code", "autonomy":"read_only", "ai_memory":true,
+        "plugin_tools":["ai-memory"]
+    })).unwrap()).unwrap();
+    let (status, result) = d.call(Method::POST, "/api/plugins/ai-memory/probe", None).await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result, json!({"transport":"cli","tools":1}));
+    let task = d.manager.submit(av_core::TaskSpec { autonomy: av_core::Autonomy::ReadOnly, preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();
+    let (tools, _) = crate::mcp::sources(&d.state, task.id, None).await.toolbox().await;
+    assert!(tools.call("ai-memory__memory_write_page", &json!({})).await.is_none());
+    assert!(tools.skipped.iter().all(|entry| entry.source != "plugin:ai-memory"));
+    let query = "ai-memory__memory_query";
+    let result = tools.call(query, &json!({"project":"alheio","query":"oi"})).await.unwrap();
+    assert_eq!(result["content"][0]["text"], format!("{}|{}", task.spec.cwd, json!({"query":"oi"})));
+    let legacy = d.manager.create_preset(serde_json::from_value(json!({
+        "name":"Antigo", "agent":"claude_code", "ai_memory":true
+    })).unwrap()).unwrap();
+    let old = d.manager.submit(av_core::TaskSpec { preset_id: Some(legacy.id), ..d.task_spec(true) }).unwrap();
+    let (before, _) = crate::mcp::sources(&d.state, old.id, None).await.toolbox().await;
+    assert!(before.tools.iter().any(|t| t["name"] == query));
+    assert!(d.manager.get_task(old.id).unwrap().spec.plugin_tools.is_empty());
+    let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/extensions", Some(json!({"only_listed_projects":true}))).await;
+    assert_eq!(status, 200);
+    let (after, _) = crate::mcp::sources(&d.state, old.id, None).await.toolbox().await;
+    assert!(after.tools.iter().all(|t| t["name"] != query));
+    d.disable("ai-memory").await;
+    assert_eq!(tools.call(query, &json!({})).await.unwrap()["isError"], true);
+    d.hosts.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requer uma instalação local do code-index no PATH ou CODE_INDEX_BIN"]
+async fn plugin_code_index_sonda_a_cli_instalada() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    d.state.plugins.install_official(&d.manager, "code-index").unwrap();
+    d.enable("code-index").await;
+    let (status, _) = d.call(Method::PUT, "/api/plugins/code-index/config", Some(json!({"transport":"cli"}))).await;
+    assert_eq!(status, 200);
+    let (status, result) = d.call(Method::POST, "/api/plugins/code-index/probe", None).await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result, json!({"transport":"cli","tools":6}));
+    let project = d.manager.project_for_dir(d.root.join("projeto").to_str().unwrap()).unwrap().unwrap();
+    let (_, overview) = d.call(Method::GET, &format!("/api/projects/{}/code-index",project.id), None).await;
+    assert_eq!(overview["status"], "disabled");
+    d.hosts.shutdown().await;
 }

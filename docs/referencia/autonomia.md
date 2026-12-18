@@ -67,8 +67,7 @@ todo comando negado (`permission_denials`), a menos que a configuração do usu�
 
 ### Exceção: Claude Code só leitura com ferramentas do daemon
 
-Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com **Consulta o
-code-index**, **Consulta o ai-memory**, conexões, skills, servidores MCP antigos ou ferramentas de plugin)
+Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com integrações nativas, conexões, skills, servidores MCP antigos ou ferramentas de plugin)
 roda com:
 
 ```sh

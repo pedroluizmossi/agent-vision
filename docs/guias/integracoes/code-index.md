@@ -14,6 +14,14 @@ Integração com o code-index (projeto `database-index`), um índice de código 
 servidor próprio. Com ele configurado, o agent-vision mostra na visão de cada projeto o que o índice sabe
 do repositório e dá às tarefas as ferramentas de busca dele.
 
+## Instalação e transporte
+
+No Linux, instale e habilite o [plugin oficial](../plugins.md#ferramentas-externas) e marque **Code Index** no preset. O AV não instala o servidor ou a CLI. No Windows a integração permanece nativa.
+
+- **Servidor MCP** usa o catálogo do servidor e o login existente. O painel do projeto e as ações de delegação usam a API HTTP.
+- **CLI** usa `code-index` do PATH ou `CODE_INDEX_BIN`. O plugin oferece busca, símbolo, grep e grafo (chamadores, chamados e implementações), com filtro opcional `repo`. Não há painel HTTP do projeto nesse modo. A CLI usa sua própria configuração. **Verificar transporte** confere se o executável responde a `--help`.
+- **Automático** tenta o catálogo MCP antes da CLI. O transporte é escolhido antes da chamada. Uma consulta que falhou não é reenviada.
+
 ## Login
 
 O login é o mesmo do `code-index login`:
@@ -22,7 +30,7 @@ O login é o mesmo do `code-index login`:
   `$XDG_CONFIG_HOME/code-index/credentials.toml` (sem `XDG_CONFIG_HOME`,
   `~/.config/code-index/credentials.toml`). `CODE_INDEX_CREDENTIALS` muda o caminho.
 - Vale a regra da CLI do code-index: o token do arquivo só vale para o servidor gravado com ele.
-- O daemon não guarda token. Em **Configurações → Code Index** ficam só o liga/desliga e uma
+- O daemon não guarda token. No cartão do plugin em **Configurações → Plugins** (no Windows, **Configurações → Code Index**) ficam só o liga/desliga e uma
   URL opcional (vazia usa a do ambiente ou do `code-index login`), com **Testar conexão** (mostra o dono
   do token e os scopes).
 - O token só vai no header `Authorization` das chamadas do daemon e nunca chega ao app nem às CLIs. O
@@ -59,10 +67,10 @@ Sem o code-index configurado, a seção da visão do projeto não aparece.
 
 ## Ferramentas nas tarefas
 
-Um preset com **Consulta o code-index** (ver [Presets](../presets-e-modelos.md#como-funciona)) faz as
+Um preset com o plugin habilitado (no Windows, **Consulta o code-index**) (ver [Presets](../presets-e-modelos.md#como-funciona)) faz as
 tarefas dele receberem, pelo MCP do daemon (`/mcp/{tarefa}`), as ferramentas do MCP do code-index
 (`search_code`, `find_symbol`, `find_callers`, `impact`, `read_file_lines`...). O daemon repassa cada
-chamada com o token.
+chamada HTTP com o token. O plugin prefixa os nomes com `code-index__`, por exemplo `code-index__search_code`.
 
 - Vale para Claude Code e Codex. O Oh My Pi recebe por `av_tools` e `av_call`, menos na tarefa só leitura,
   que roda sem extensões ([Conexões e skills](../conexoes.md#oh-my-pi)).

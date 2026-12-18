@@ -744,7 +744,7 @@ impl Manager {
         let event = match last {
             Some("AV_APPROVED") => Some(outcomes::Event::ReviewApproved),
             Some("AV_CHANGES") => Some(outcomes::Event::ReviewChanges),
-            // No plano só a aprovação explícita vale (ADR 0042): o resto são achados.
+            // No plano só a aprovação explícita vale (ADR 0043): o resto são achados.
             _ if !automatic => Some(outcomes::Event::ReviewChanges),
             _ => None,
         };

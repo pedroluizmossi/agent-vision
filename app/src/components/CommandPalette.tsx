@@ -53,6 +53,7 @@ import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
 import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings-registry";
+import { useNativeIntegrations } from "@/lib/plugins";
 import { TaskMark } from "./TaskFace";
 
 const RECENT_TASKS = 30;
@@ -86,6 +87,7 @@ export function CommandPalette() {
   const language = i18n.resolvedLanguage?.startsWith("pt") ? "pt" : "en";
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const native = useNativeIntegrations(open);
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
@@ -261,6 +263,7 @@ export function CommandPalette() {
                 <CommandGroup>
                   <CommandGroupLabel>{t("palette.group.settings")}</CommandGroupLabel>
                   {SETTINGS.map((def) => {
+                    if (!native && def.section === "codeIndex") return null;
                     const label = t(def.label);
                     const section = t(`settings.tab.${def.section}`);
                     return (
