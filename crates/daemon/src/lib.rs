@@ -94,6 +94,9 @@ pub struct Config {
     /// o daemon embutido no app e o `av daemon --exit-on-eof`, que termina com quem segura a entrada
     /// padrão dele. Desligá-los por fora deixaria o dono (a janela do app, por exemplo) sem daemon.
     pub api_shutdown: bool,
+    /// CLI falsa compartilhada pelo roteador e pelas fontes MCP, sem mudar o ambiente dos outros testes.
+    #[cfg(test)]
+    pub(crate) ai_memory_bin: Option<PathBuf>,
     /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
     /// padrão 300).
     pub credential_ttl_secs: u64,
@@ -170,6 +173,8 @@ impl Config {
             limits: av_core::Limits::from_env(),
             token: String::new(),
             api_shutdown: true,
+            #[cfg(test)]
+            ai_memory_bin: None,
             credential_ttl_secs: std::env::var("AV_CREDENTIAL_TTL_SECS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -211,6 +216,8 @@ impl Config {
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
             api_shutdown: true,
+            #[cfg(test)]
+            ai_memory_bin: None,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
@@ -528,10 +535,13 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         &config.db_path,
     ));
+    let memory = ai_memory::AiMemory::default();
+    #[cfg(test)]
+    let memory = config.ai_memory_bin.clone().map(ai_memory::AiMemory::with_bin).unwrap_or(memory);
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
-        ai_memory: std::sync::Arc::default(),
+        ai_memory: std::sync::Arc::new(memory),
         mcp_servers: std::sync::Arc::default(),
         connections: connections.clone(),
         manager,

@@ -117,6 +117,10 @@ struct Daemon {
 
 impl Daemon {
     fn new(options: HostOptions) -> Self {
+        Self::with_memory(options, None)
+    }
+
+    fn with_memory(options: HostOptions, ai_memory_bin: Option<PathBuf>) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = av_core::paths::canonicalize(tmp.path()).unwrap();
         // Uma CLI falsa que responde e sai: as tarefas vão do começo ao fim.
@@ -127,7 +131,7 @@ impl Daemon {
         std::fs::create_dir_all(root.join("projeto")).unwrap();
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, cli)].into()).unwrap();
         manager.add_project(root.join("projeto").to_str().unwrap(), None).unwrap();
-        let config = Config { db_path: root.join("agent-vision.db"), ..Config::for_tests() };
+        let config = Config { db_path: root.join("agent-vision.db"), ai_memory_bin, ..Config::for_tests() };
         let (app, hosts, _, _, _state) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
         hosts.start();
         Self { _tmp: tmp, root, manager, app, hosts, #[cfg(unix)] state: _state }
@@ -993,15 +997,15 @@ async fn integracoes_oficiais_exigem_aprovacao_e_respeitam_revogacao() {
 #[tokio::test]
 async fn integracoes_oficiais_escopo_e_autonomia_na_tarefa() {
     if !sandbox_ready() { return; }
-    let mut d = Daemon::sandboxed();
-    let bin = av_fake_cli::sh(&d.root.join("memoria"), r#"
+    let dir = tempfile::tempdir().unwrap();
+    let bin = av_fake_cli::sh(&dir.path().join("memoria"), r#"
         if [ "$#" = 1 ]; then
             echo '[{"name":"memory_query","inputSchema":{"type":"object"}},{"name":"memory_write_page","inputSchema":{"type":"object"}}]'
         else
             printf '%s|%s' "$PWD" "$3"
         fi
     "#);
-    d.state.ai_memory = Arc::new(crate::ai_memory::AiMemory::with_bin(av_fake_cli::program(&bin)));
+    let d = Daemon::with_memory(HostOptions { timings: fast(), ..HostOptions::default() }, Some(av_fake_cli::program(&bin)));
     d.state.plugins.install_official(&d.manager, "ai-memory").unwrap();
     d.enable("ai-memory").await;
     let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/config", Some(json!({"transport":"cli"}))).await;
@@ -1012,7 +1016,7 @@ async fn integracoes_oficiais_escopo_e_autonomia_na_tarefa() {
     })).unwrap()).unwrap();
     let (status, result) = d.call(Method::POST, "/api/plugins/ai-memory/probe", None).await;
     assert_eq!(status, 200, "{result}");
-    assert_eq!(result["transport"], "cli");
+    assert_eq!(result, json!({"transport":"cli","tools":1}));
     let task = d.manager.submit(av_core::TaskSpec { autonomy: av_core::Autonomy::ReadOnly, preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();
     let (tools, _) = crate::mcp::sources(&d.state, task.id, None).await.toolbox().await;
     assert!(tools.call("ai-memory__memory_write_page", &json!({})).await.is_none());
