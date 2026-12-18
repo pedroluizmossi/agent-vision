@@ -19,8 +19,7 @@ import {
   type HealthPeriod, type HealthSort, type HealthSortKey,
 } from "@/lib/project-health";
 import { useCostDisplay } from "@/lib/cost";
-import { useProjectHealth, useSetProjectCheck } from "@/lib/daemon";
-import { suites } from "./PlanPanel";
+import { useCheckSuites, useProjectHealth, useSetProjectCheck } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
 import { ContinuousWork } from "./ContinuousWork";
 
@@ -162,6 +161,7 @@ const CUSTOM_SUITE = "custom";
 function Deliveries({ project, groups }: { project: Project; groups: DeliveryGroup[] }) {
   const { t } = useTranslation();
   const setCheck = useSetProjectCheck();
+  const suites = useCheckSuites();
   const options = [
     { value: NO_SUITE, label: t("projectHealth.deliveries.noSuite") }, ...suites,
     { value: CUSTOM_SUITE, label: t("projectHealth.deliveries.customSuite") },

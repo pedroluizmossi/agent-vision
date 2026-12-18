@@ -1773,6 +1773,8 @@ JSON
         assert!(system["limits"]["max_running"].is_null());
         assert!(system["limits"]["prune_days"].is_null());
         assert_eq!(system["limits"]["bot_runs_per_hour"], av_core::BOT_RUNS_PER_HOUR);
+        assert!(system["check_suites"].as_array().unwrap().iter()
+            .any(|s| s["value"] == "cargo" && s["label"] == "cargo test --locked"), "a lista das suítes vem do daemon");
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
         assert_eq!((&system["session_scan_secs"], &system["session_watch_secs"]), (&json!(0), &json!(0)));

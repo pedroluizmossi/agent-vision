@@ -43,6 +43,7 @@ const continuousOff: ContinuousState = { policy, cap: 6, paused: false, clock: t
 function setup(health: ProjectHealth, continuous: ContinuousState = continuousOff) {
   vi.spyOn(api, "continuousWork").mockResolvedValue(continuous);
   vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "system").mockResolvedValue({ check_suites: [{ value: "cargo", label: "cargo test --locked" }] } as Awaited<ReturnType<typeof api.system>>);
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);

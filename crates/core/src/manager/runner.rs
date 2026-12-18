@@ -361,7 +361,9 @@ impl Runner {
                 Err(e) => return self.end_waiting(TaskStatus::Cancelled, Some(e.to_string())),
             }
         }
-        if let Err(error) = self.mgr.begin_work(id) {
+        // Só o turno que responde ao usuário libera o conserto depois do diagnóstico.
+        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty();
+        if let Err(error) = self.mgr.begin_work(id, by_user) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
         }
         self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());

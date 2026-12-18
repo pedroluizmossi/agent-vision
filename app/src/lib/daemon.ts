@@ -58,6 +58,7 @@ export {
   useAgents,
   useDaemonShell,
   useSystem,
+  useCheckSuites,
   useHealth,
   useSystemTools,
   useModelName,

@@ -99,6 +99,17 @@ fn record(conn: &Connection, project: Uuid, c: &Candidate, outcome: ContinuousOu
     Ok(())
 }
 
+/// Marca a versão como anterior à política. Uma versão que só tinha sido vista (numa simulação, antes de desligar)
+/// também passa a anterior; a que já abriu ou falhou guarda o histórico.
+fn baseline(conn: &Connection, project: Uuid, c: &Candidate, at: DateTime<Utc>) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO work_continuous_seen(project_id,origin,version,title,at,outcome) VALUES (?1,?2,?3,?4,?5,'baseline')
+         ON CONFLICT(project_id,origin,version) DO UPDATE SET outcome='baseline', at=excluded.at WHERE outcome='observed'",
+        params![project.to_string(), c.origin, c.version, c.title, stamp(at)],
+    )?;
+    Ok(())
+}
+
 fn started_last_hour(conn: &Connection, project: Uuid, now: DateTime<Utc>) -> anyhow::Result<usize> {
     let count: i64 = conn.query_row(
         "SELECT count(*) FROM work_continuous_seen WHERE project_id=?1 AND outcome IN ('started','failed') AND at>=?2",
@@ -179,7 +190,7 @@ impl Manager {
                             item: item.id, title: item.fields.title.clone(), kind: item.kind, source, origin,
                             version: version(item.kind, &item.fields), responsible: Responsible::None, blocked: false, seen: None,
                         };
-                        record(conn, project, &c, ContinuousOutcome::Baseline, now)?;
+                        baseline(conn, project, &c, now)?;
                     }
                 }
             }

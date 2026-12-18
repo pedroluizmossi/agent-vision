@@ -10,21 +10,13 @@ import { toast } from "@ui-sdk/react/toast";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Link } from "@tanstack/react-router";
 import { planDecisions, planDelivery, planQuery, planSummary, planTimeline, type PlanDecision } from "@/lib/orchestration";
-import { useTaskReview } from "@/lib/daemon";
+import { useCheckSuites, useTaskReview } from "@/lib/daemon";
 import { WorkLink, WORK_STATUS_TEXT } from "./WorkTrail";
 import { NetworkIcon, ArrowRightIcon, GitBranchIcon, ChevronRightIcon } from "lucide-react";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { count, dateTime, elapsed, money } from "@/lib/format";
 import { AgentChip, StatusBadge } from "./StatusBadge";
-
-/** As suítes que o daemon sabe rodar (`verification::suite` no core). */
-export const suites = [
-  { value: "python", label: "python -I -B -m unittest discover" },
-  { value: "cargo", label: "cargo test --locked" },
-  { value: "go", label: "go test ./..." },
-  { value: "node", label: "node --test" },
-];
 
 function ToolActivity({ tool }: { tool: NonNullable<PlanState["tasks"][number]["tool"]> }) {
   const { t } = useTranslation();
@@ -155,6 +147,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   const [message, setMessage] = useState("");
   const [amount, setAmount] = useState("");
   const [suite, setSuite] = useState<string | null>(null);
+  const suites = useCheckSuites();
   const [confirm, setConfirm] = useState<string | null>(null);
   const command = useMutation({
     mutationFn: (body: Parameters<typeof api.planCommand>[1]) => api.planCommand(id, body),

@@ -836,10 +836,14 @@ impl Manager {
     }
 
     /// O turno da execução responsável começou: o item que esperava resposta, ou que foi reaberto, volta a andar.
-    pub(super) fn begin_work(&self, execution: Uuid) -> Result<()> {
+    /// `by_user`: o turno responde ao usuário. Só ele libera o conserto depois do diagnóstico
+    /// ([`WorkItem::diagnosis_held`]); o turno que a CLI abre sozinha, a recuperação e as entregas deixam o item
+    /// esperando.
+    pub(super) fn begin_work(&self, execution: Uuid, by_user: bool) -> Result<()> {
         off_runtime(|| self.inner.store.write_work(|conn| {
             let Some(mut item) = db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()
                 .filter(|item| item.execution_id == Some(execution)) else { return Ok(()) };
+            if item.diagnosis_held && !by_user { return Ok(()); }
             // Turno de diagnóstico: guarda como a pasta estava, para o registro recusar se algo mudar.
             if diagnosis_pending(&item)
                 && let Ok(task) = verification::task(conn, execution)
@@ -1120,8 +1124,12 @@ mod tests {
         assert!(!mgr.finish_work(&task, TaskStatus::Review).unwrap());
         assert_eq!(read().status, WorkStatus::Waiting);
 
+        // Um turno que não responde ao usuário (a CLI sozinha, a recuperação) não libera o conserto.
+        mgr.begin_work(task.id, false).unwrap();
+        assert_eq!((read().status, read().diagnosis_held), (WorkStatus::Waiting, true));
+        assert!(finish().unwrap_err().to_string().contains("liberação"));
         // A resposta do usuário abre outro turno: o item volta a andar e a entrega passa a valer.
-        mgr.begin_work(task.id).unwrap();
+        mgr.begin_work(task.id, true).unwrap();
         assert_eq!((read().status, read().diagnosis_held), (WorkStatus::InProgress, false));
         finish().unwrap();
         assert!(mgr.finish_work(&task, TaskStatus::Review).unwrap());
@@ -1130,6 +1138,26 @@ mod tests {
         // Reaberto, o diagnóstico anterior não vale mais.
         let reopened = mgr.transition_work_item(item.project_id, item.id, WorkAction::Reopen, false).unwrap();
         assert_eq!(reopened.diagnosis, None);
+    }
+
+    #[test]
+    fn execucao_apagada_nao_quebra_a_lista_do_plano() {
+        let (mgr, _dir, item, task) = running();
+        let feature = mgr.create_work_item(item.project_id, WorkKind::Feature, WorkFields { title: "F".into(), ..Default::default() }).unwrap();
+        mgr.inner.store.write_work(|conn| {
+            let mut work = db::get(conn, item.id)?.unwrap();
+            work.status = WorkStatus::InReview;
+            db::save(conn, &work)?;
+            let mut lead = db::get(conn, feature.id)?.unwrap();
+            lead.execution_id = Some(Uuid::new_v4());
+            db::save(conn, &lead)?;
+            Ok(())
+        }).unwrap();
+        assert!(mgr.inner.store.delete_task(task.id).unwrap());
+        let items = mgr.work_items(item.project_id).expect("a lista abre sem a execução");
+        assert_eq!(items.iter().find(|i| i.id == item.id).unwrap().blocked, Some(WorkBlock::InReview));
+        // A feature cuja coordenadora sumiu volta à política de antes: nada a verificar.
+        assert!(!mgr.inner.store.read_work(|conn| verification::required(conn, &db::get(conn, feature.id)?.unwrap())).unwrap());
     }
 
     #[test]

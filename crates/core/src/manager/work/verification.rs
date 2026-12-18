@@ -10,12 +10,15 @@ use serde_json::{Value, json};
 use std::{process::Stdio, time::Duration};
 
 pub(super) fn task(conn: &Connection, id: Uuid) -> anyhow::Result<Task> {
-    let raw: String = conn.query_row(
-        "SELECT data FROM tasks WHERE id=?1",
-        [id.to_string()],
-        |r| r.get(0),
-    )?;
-    Ok(serde_json::from_str(&raw)?)
+    find(conn, id)?.ok_or_else(|| anyhow::anyhow!("a execução {id} foi apagada"))
+}
+
+/// A execução pode ter sido apagada pelo usuário sem desligar o item, que continua apontando para ela.
+pub(super) fn find(conn: &Connection, id: Uuid) -> anyhow::Result<Option<Task>> {
+    let raw: Option<String> = conn
+        .query_row("SELECT data FROM tasks WHERE id=?1", [id.to_string()], |r| r.get(0))
+        .optional()?;
+    Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
 }
 
 pub(super) fn control(conn: &Connection, id: Uuid) -> anyhow::Result<Value> {
@@ -47,8 +50,10 @@ pub(super) fn required(conn: &Connection, item: &WorkItem) -> anyhow::Result<boo
     let Some(id) = item.execution_id.filter(|_| item.kind != WorkKind::Task) else {
         return Ok(false);
     };
+    // Sem a coordenadora não há o que verificar: o item volta à política de antes da coordenação.
+    let Some(lead) = find(conn, id)? else { return Ok(false) };
     Ok(item.fields.integration_required
-        || task(conn, id)?.spec.isolated
+        || lead.spec.isolated
         || control(conn, id)?["check"].is_string())
 }
 
@@ -103,7 +108,9 @@ pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Resul
     let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task) else {
         return Ok(false);
     };
-    let child = task(conn, id)?;
+    let Some(child) = find(conn, id)? else {
+        return Ok(false);
+    };
     let Some(parent) = child.parent_id else {
         return Ok(false);
     };
@@ -249,6 +256,7 @@ pub(super) fn approved(reviewer: &Task, record: &Value) -> bool {
             .summary
             .as_deref()
             .and_then(|s| s.trim().lines().last())
+            .map(str::trim)
             == Some("AV_APPROVED")
 }
 
@@ -339,6 +347,9 @@ impl Manager {
         })?
     }
 }
+
+/// As suítes fixas, na ordem em que as telas as oferecem. Cada nome tem o comando em [`suite`].
+const SUITES: [&str; 4] = ["python", "cargo", "go", "node"];
 
 // O nome é o identificador autorizado pelo usuário, nunca um comando vindo do modelo.
 pub(super) fn suite(name: &str) -> Option<(&'static str, &'static [&'static str])> {
@@ -451,7 +462,8 @@ fn same_check(data: &Value, check: &ProjectCheck) -> bool {
 /// A declaração de entrega só vale com a suíte do projeto passando no código que está na pasta. Sem suíte
 /// (ou fora do alcance dela), uma prova antiga deixa de contar.
 pub(super) fn checked(conn: &Connection, item: &WorkItem, t: &Task, check: Option<&ProjectCheck>) -> Result<()> {
-    let Some(check) = check.filter(|_| individual(conn, item, t).unwrap_or(false)) else {
+    let applies = individual(conn, item, t)?;
+    let Some(check) = check.filter(|_| applies) else {
         conn.execute("DELETE FROM plan_proofs WHERE execution=?1 AND kind='check'", [t.id.to_string()]).map_err(anyhow::Error::from)?;
         return Ok(());
     };
@@ -489,6 +501,15 @@ fn excerpt(diagnostics: &str) -> String {
 }
 
 impl Manager {
+    /// As suítes fixas que o daemon sabe rodar: o nome e o comando por extenso. O app mostra esta lista em vez
+    /// de repeti-la.
+    pub fn check_suites(&self) -> Vec<(String, String)> {
+        SUITES.iter().filter_map(|name| {
+            let (program, args) = suite(name)?;
+            Some(((*name).to_owned(), format!("{program} {}", args.join(" "))))
+        }).collect()
+    }
+
     /// Escolhe a suíte do projeto (`None` desliga). `custom` leva o comando do usuário, que roda pelo shell
     /// do daemon na pasta da execução. Só o token mestre chega aqui.
     pub fn set_project_check(&self, id: Uuid, check: Option<String>, command: Option<String>) -> Result<crate::Project> {

@@ -624,6 +624,8 @@ export interface SystemInfo {
   shell?: string;
   /** Sintaxe desse shell: o comando de um serviço é escrito nela. */
   shell_kind?: ShellKind;
+  /** As suítes fixas que conferem as entregas: o nome e o comando por extenso. */
+  check_suites?: { value: string; label: string }[];
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
   service_health_secs?: number;
   /** Teto de serviços de tarefas de pé (`AV_TASK_SERVICES_MAX`). */

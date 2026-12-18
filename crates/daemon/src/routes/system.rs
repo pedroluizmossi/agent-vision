@@ -106,6 +106,9 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "worktrees": s.manager.worktrees_dir().display().to_string(),
         "mcp_url": s.manager.orchestration_url(),
         "limits": s.manager.limits(),
+        // As suítes fixas que conferem as entregas (`check` do projeto e do plano), com o comando por extenso.
+        "check_suites": s.manager.check_suites().into_iter()
+            .map(|(value, label)| json!({ "value": value, "label": label })).collect::<Vec<_>>(),
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,

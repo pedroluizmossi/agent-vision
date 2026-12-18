@@ -91,7 +91,9 @@ impl Manager {
             return Ok(false);
         };
         let item = self.work_item(lead.project_id, id)?;
+        // O diagnóstico espera a liberação do usuário: a recuperação automática não passa por cima dela.
         if item.execution_id != Some(child.id)
+            || item.diagnosis_held
             || item.status != WorkStatus::InProgress
             || !self.work_dependencies_ready(child.id)?
         {

@@ -24,9 +24,11 @@ fn snapshot(c: &Connection, id: Uuid) -> Result<(String, Value, WorkItem, Vec<Wo
         hash.update(i.revision.to_le_bytes());
         if let Some(t) = i.execution_id {
             hash.update(t.as_bytes());
-            let t = v::task(c, t)?;
-            hash.update(t.turns.to_le_bytes());
-            hash.update(t.status.as_str());
+            // Execução apagada: entra só o id, e o painel do plano continua abrindo.
+            if let Some(t) = v::find(c, t)? {
+                hash.update(t.turns.to_le_bytes());
+                hash.update(t.status.as_str());
+            }
         }
     }
     let version = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();

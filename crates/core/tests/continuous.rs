@@ -43,6 +43,21 @@ fn continuous(mgr: &Manager, project: Uuid) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn religar_depois_da_simulacao_nao_dispara_o_que_ja_tinha_sido_visto() {
+    let mgr = manager(Store::in_memory().unwrap());
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    mgr.set_continuous_policy(project, policy(ContinuousMode::Simulate), monday()).unwrap();
+    // Nasce durante a simulação: a volta do relógio a registra como vista.
+    let seen = task(&mgr, project, "Vista na simulação");
+    assert!(mgr.continuous_run(project, monday()).unwrap().is_empty());
+    mgr.set_continuous_policy(project, policy(ContinuousMode::Off), monday()).unwrap();
+    let state = mgr.set_continuous_policy(project, policy(ContinuousMode::Active), monday()).unwrap();
+    assert_eq!(state.decisions.iter().find(|d| d.item == seen).unwrap().reason, ContinuousReason::Baseline);
+    assert!(mgr.continuous_run(project, monday()).unwrap().is_empty(), "ligar de novo não dispara o que já existia");
+    assert_eq!(continuous(&mgr, project), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn evento_repetido_e_relogio_juntos_abrem_um_objetivo_e_o_passado_nao_dispara() {
     let mgr = manager(Store::in_memory().unwrap());
     let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
