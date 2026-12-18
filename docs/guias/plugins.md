@@ -20,6 +20,12 @@ protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
 Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado e preserva instalações existentes. Para rodar, revise as permissões e ligue o plugin.
 
+### Ferramentas externas
+
+No Linux, [ai-memory](integracoes/ai-memory.md) e [Code Index](integracoes/code-index.md) são plugins opcionais. Cada pacote usa Python 3 do sistema e o sandbox do AV. Instale e configure a ferramenta externa separadamente. Depois de ligar o plugin, abra **Configurações** no cartão dele, escolha **Automático**, **Servidor MCP** ou **CLI** e salve. **Verificar transporte** consulta o catálogo do servidor ou detecta a CLI. O teste usa a configuração global e não executa uma tarefa.
+
+Em **Agents**, marque o plugin no preset desejado. Presets e tarefas anteriores que já tinham acesso voltam a recebê-lo quando você aprova o pacote oficial. Não há instalação automática. Desativar ou remover o plugin revoga a ponte do AV e mantém intactos o programa externo, a configuração e os hooks das CLIs. No Windows os controles nativos continuam disponíveis.
+
 ### Integrar uma tela ao app
 
 Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar entradas ao menu principal, links com contadores à barra de projetos e botões próprios à faixa de ferramentas. O botão ao lado do link abre a janela sem sair da conversa. Se houver várias telas, selecione uma na parte superior da janela.

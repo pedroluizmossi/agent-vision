@@ -1,6 +1,6 @@
 # Plugins oficiais
 
-O [My TODO](todo/README.md) é o primeiro plugin oficial. Cada futuro plugin oficial fica em uma pasta com o mesmo nome do seu `id`. A pasta contém `plugin.toml`, os arquivos necessários para execução e `package.toml`. Os [exemplos didáticos](../examples/plugins/README.md) ficam fora do catálogo.
+O catálogo inclui [My TODO](todo/README.md), [ai-memory](ai-memory/README.md) e [Code Index](code-index/README.md). Cada futuro plugin oficial fica em uma pasta com o mesmo nome do seu `id`. A pasta contém `plugin.toml`, os arquivos necessários para execução e `package.toml`. Os [exemplos didáticos](../examples/plugins/README.md) ficam fora do catálogo.
 
 O manifesto define nome, versão, descrição e API. Para distribuição use versão independente no formato `x.y.z`. O arquivo de empacotamento define os arquivos permitidos e os metadados adicionais. Um exemplo de formato para um interpretador do sistema é
 

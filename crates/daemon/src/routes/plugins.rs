@@ -22,6 +22,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/projects/{project}/items", post(write_item))
         .route("/api/plugins/{id}/actions/{action}", post(action))
         .route("/api/plugins/{id}/diagnostics", get(diagnostics))
+        .route("/api/plugins/{id}/probe", post(probe))
         .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
         .route("/api/plugins/catalog", get(|| async { Json(crate::plugins::catalog::list()) }))
         .route("/api/plugins/catalog/{id}/install", post(install_official))
@@ -82,6 +83,11 @@ async fn install_official(State(s): State<AppState>, Path(id): Path<String>) -> 
     let installed = change(&s, move |registry, manager| registry.install_official(manager, &id)).await?;
     s.manager.notify_plugins_changed();
     Ok(installed)
+}
+
+async fn probe(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    crate::plugins::integration::Integration::probe(&s, id).await.map(Json)
+        .map_err(|e| super::error(StatusCode::BAD_REQUEST, &e).into())
 }
 
 async fn diagnostics(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -271,6 +277,7 @@ scopes = ["tasks:read"]
             (Method::POST, "/api/plugins/catalog/fluxo/install", None),
             (Method::GET, "/api/plugins/fluxo/extensions", None),
             (Method::GET, "/api/plugins/fluxo/diagnostics", None),
+            (Method::POST, "/api/plugins/ai-memory/probe", None),
             (Method::PUT, "/api/plugins/fluxo/extensions", Some(json!({}))),
             (Method::POST, "/api/plugins/fluxo/actions/revisar", Some(json!({}))),
             (Method::POST, "/api/plugins/fluxo/projects/p/items", Some(json!({}))),

@@ -18,7 +18,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openPresets(preset: Preset) {
+async function openPresets(preset: Preset, plugins: string[] = [], native = false) {
+  vi.spyOn(api, "health").mockResolvedValue({ native_integrations: native } as Awaited<ReturnType<typeof api.health>>);
+  vi.spyOn(api, "plugins").mockResolvedValue(plugins.map((id) => ({
+    id, status: "enabled", manifest: { name: id, contributes: { tools: true } },
+  })) as Awaited<ReturnType<typeof api.plugins>>);
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
@@ -44,9 +48,9 @@ async function openPresets(preset: Preset) {
   return within(document.body);
 }
 
-test("o preset liga a consulta ao ai-memory e salva o campo", async () => {
+test("no Windows o preset liga a consulta ao ai-memory e salva o campo", async () => {
   const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
-  const dialog = await openPresets(reviewer);
+  const dialog = await openPresets(reviewer, [], true);
 
   // Preset antigo, sem o campo: começa desligado.
   const toggle = await dialog.findByRole("switch", { name: "Consulta o ai-memory" });
@@ -61,6 +65,25 @@ test("o preset liga a consulta ao ai-memory e salva o campo", async () => {
 });
 
 test("no Oh My Pi o aviso diz que as ferramentas chegam por av_call", async () => {
-  const dialog = await openPresets({ ...reviewer, agent: "omp", ai_memory: true });
-  expect(await dialog.findByText(/No Oh My Pi, as ferramentas do ai-memory chegam por av_tools e av_call/)).toBeTruthy();
+  const dialog = await openPresets({ ...reviewer, agent: "omp", ai_memory: true }, ["ai-memory"]);
+  expect(await dialog.findByText(/No Oh My Pi, as ferramentas de plugin chegam por av_tools e av_call/)).toBeTruthy();
+});
+
+test("sem plugins não há controles de memória nem de índice no Linux", async () => {
+  const dialog = await openPresets({ ...reviewer, ai_memory: true, code_index: true });
+  await dialog.findByRole("button", { name: "Salvar preset" });
+  expect(dialog.queryByText(/Consulta o (ai-memory|code-index)/)).toBeNull();
+  expect(dialog.queryByRole("checkbox", { name: /ai-memory|code-index/ })).toBeNull();
+});
+
+test("a seleção de plugins substitui o acesso antigo sem duplicar ferramentas", async () => {
+  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
+  const dialog = await openPresets({ ...reviewer, ai_memory: true }, ["ai-memory", "code-index"]);
+  const memory = await dialog.findByRole("checkbox", { name: /ai-memory/ });
+  expect(memory.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(memory);
+  fireEvent.click(dialog.getByRole("checkbox", { name: /code-index/ }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar preset" }));
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  expect(update.mock.calls[0][1]).toMatchObject({ ai_memory: false, plugin_tools: ["code-index"] });
 });

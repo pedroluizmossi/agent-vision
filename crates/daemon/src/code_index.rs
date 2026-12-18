@@ -850,7 +850,37 @@ fn settings_response(settings: CodeIndexSettings) -> SettingsResponse {
     SettingsResponse { settings, connection }
 }
 
+/// A visão do projeto usa a API HTTP do índice. A mesma aprovação e as mesmas
+/// restrições do plugin valem mesmo quando a resposta já está no cache.
+async fn index_enabled(s: &AppState, project: Option<Uuid>) -> bool {
+    if cfg!(windows) { return true; }
+    let registry = s.plugins.clone();
+    let manager = s.manager.clone();
+    let sandbox = s.plugin_hosts.availability_fn();
+    tokio::task::spawn_blocking(move || {
+        let Ok(Some(p)) = registry.approved_plugin(&manager, "code-index") else { return false };
+        if !crate::plugins::catalog::integration("code-index", p.digest.as_deref()) { return false; }
+        if !matches!(sandbox(), crate::sandbox::Availability::Ready { .. }) { return false; }
+        let mut config = p.config;
+        if let Some(id) = project {
+            match p.extensions.project(Some(&id.to_string())) {
+                Err(_) => return false,
+                Ok(Some(policy)) => config.extend(policy.config.clone()),
+                Ok(None) => {}
+            }
+        }
+        project.is_none() || config.get("transport").and_then(Value::as_str) != Some("cli")
+    }).await.unwrap_or(false)
+}
+
 pub(crate) async fn get_settings(State(s): State<AppState>) -> Response {
+    if !index_enabled(&s, None).await {
+        return Json(SettingsResponse {
+            settings: CodeIndexSettings { enabled: false, url: String::new() },
+            connection: Connection { url: None, url_origin: None, token_origin: None, credentials_file: None,
+                insecure: false, problem: Some("servidor do plugin code-index desativado".into()) },
+        }).into_response();
+    }
     match s.manager.load_setting::<CodeIndexSettings>(KEY) {
         Ok(settings) => Json(settings_response(settings)).into_response(),
         Err(e) => manager_error(e),
@@ -902,10 +932,11 @@ pub(crate) async fn test(State(s): State<AppState>, Json(settings): Json<CodeInd
 pub(crate) async fn assistant(State(s): State<AppState>) -> Response {
     let manager = s.manager.clone();
     let dir = help_dir(&s.system.db_path);
+    let enabled = index_enabled(&s, None).await;
     let code_index = s.code_index.clone();
     let done = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| format!("não foi possível criar {}: {e}", dir.display()))?;
-        if !manager.has_code_index_assistant().map_err(|e| e.to_string())? && code_index.tools_target(&manager).is_none() {
+        if !manager.has_code_index_assistant().map_err(|e| e.to_string())? && (!enabled || code_index.tools_target(&manager).is_none()) {
             return Err("o code-index não está configurado".into());
         }
         let preset = manager.ensure_code_index_assistant().map_err(|e| e.to_string())?;
@@ -950,6 +981,9 @@ pub(crate) async fn project(
     RoutePath(id): RoutePath<Uuid>,
     Query(q): Query<ProjectQuery>,
 ) -> Response {
+    if !index_enabled(&s, Some(id)).await {
+        return Json(ProjectIndex::Disabled).into_response();
+    }
     let settings = match s.manager.load_setting::<CodeIndexSettings>(KEY) {
         Ok(settings) => settings,
         Err(e) => return manager_error(e),

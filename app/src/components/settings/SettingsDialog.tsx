@@ -5,6 +5,7 @@ import { changedKeys, changeLabels, previousValues } from "@/lib/settings-profil
 import { SettingsProfiles } from "./SettingsProfiles";
 import { FavoriteButton, Match, SettingTools } from "./SettingTools";
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { useNativeIntegrations } from "@/lib/plugins";
 import { useTranslation } from "react-i18next";
 import {
   PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NotebookTextIcon, NetworkIcon, FileSearchIcon, ChartColumnIcon, WebhookIcon, WalletIcon,
@@ -101,6 +102,7 @@ type Update = (patch: Partial<UserSettings>) => void;
 export function SettingsDialog({ settings, onChange }: { settings: UserSettings; onChange: Update }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const native = useNativeIntegrations(open);
   const [view, setView] = useState<string>("general");
   const [expanded, setExpanded] = useState<string>();
   const [query, setQuery] = useState("");
@@ -128,10 +130,12 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   const group = SECTION_GROUPS.find((g) => tab && g.sections.some((key) => key === tab));
   const searching = !!query.trim();
   const title = searching ? t("settings.searchResults") : block ? t(`settings.block.${block}`) : t(`settings.tab.${section}`);
-  const found = searching ? searchSettings(query, t)
+  const results = searching ? searchSettings(query, t)
     : view === "favorites" ? SETTINGS.filter((def) => favorites.includes(def.id))
     : view === "modified" ? SETTINGS.filter((def) => isModified(def, settings))
     : [];
+
+  const found = results.filter((def) => native || def.section !== "codeIndex");
 
   function navigate(value: string, field?: string) {
     setQuery("");
@@ -209,6 +213,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                       {t(`settings.group.${group.id}`)}
                     </span>
                     {group.sections.map((key) => {
+                      if (key === "codeIndex" && !native) return null;
                       const Icon = SECTION_ICON[key];
                       const blocks = subsections.get(key)!;
                       return (

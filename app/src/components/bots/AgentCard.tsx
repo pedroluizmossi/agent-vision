@@ -1,3 +1,4 @@
+import { useNativeIntegrations } from "@/lib/plugins";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -15,6 +16,7 @@ const PILL = "border-line text-muted-fg rounded-pill border px-2 text-xs whitesp
  */
 export function AgentCard({ preset, actions }: { preset: Preset | undefined; actions?: ReactNode }) {
   const { t } = useTranslation();
+  const native = useNativeIntegrations();
   if (!preset) {
     return (
       <div className="border-line flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
@@ -45,8 +47,9 @@ export function AgentCard({ preset, actions }: { preset: Preset | undefined; act
         <span className={PILL}>{preset.model ?? t("bots.agent.defaultModel")}</span>
         <span className={PILL}>{t(`delegate.autonomy.${preset.autonomy}`)}</span>
         <span className={PILL}>{commandText}</span>
-        {preset.code_index && <span className={PILL}>{t("bots.agent.codeIndex")}</span>}
-        {preset.ai_memory && <span className={PILL}>{t("bots.agent.aiMemory")}</span>}
+        {preset.plugin_tools?.map((id) => <span key={id} className={PILL}>{id}</span>)}
+        {(native && preset.code_index) && <span className={PILL}>{t("bots.agent.codeIndex")}</span>}
+        {native && preset.ai_memory && <span className={PILL}>{t("bots.agent.aiMemory")}</span>}
       </div>
     </div>
   );

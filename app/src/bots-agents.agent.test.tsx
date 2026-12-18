@@ -11,7 +11,7 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 
 const investigator: Preset = {
   id: "inv", name: "Investigador", description: "Explora o código.", agent: "claude_code", model: null, effort: null,
-  autonomy: "edit", isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: true, ai_memory: true,
+  autonomy: "edit", isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, plugin_tools: ["code-index", "ai-memory"],
   commands: ["*"], created_at: now, updated_at: now,
 };
 const reviewer: Preset = { ...investigator, id: "rev", name: "Revisor", code_index: false, ai_memory: false, commands: ["gh"] };

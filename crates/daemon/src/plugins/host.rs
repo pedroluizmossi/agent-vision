@@ -817,12 +817,46 @@ impl Hosts {
         let mut hosts = self.hosts.lock().unwrap();
         if let Some(current) = hosts.get(id) {
             let old = current.plugin.lock().unwrap();
-            if old.extensions != plugin.extensions || old.manifest != plugin.manifest {
+            if old.extensions != plugin.extensions || old.manifest != plugin.manifest
+                || (matches!(id, "ai-memory" | "code-index")
+                    && (old.digest != plugin.digest || old.generation != plugin.generation || old.config != plugin.config))
+            {
                 return Err("permissões em transição, tente novamente".into());
             }
         }
         let host = hosts.entry(id.to_owned()).or_insert_with(|| Arc::new(Host::new(plugin, self.log_for(id))));
         Ok(host.clone())
+    }
+
+    /// Reconfere a aprovação, a política e a origem inclusive na chamada. A resposta do
+    /// plugin nunca escolhe executável, URL, diretório, projeto ou credencial.
+    pub(crate) async fn integration(self: &Arc<Self>, id: &str, context: Option<&Value>) -> Result<(Value, Value), String> {
+        let host = self.tools_host(id).await?;
+        // Sem contexto só na sondagem do token mestre, que não executa ferramentas.
+        if let Some(ctx) = context {
+            host.authorize_tools(ctx)?;
+        }
+        let config = {
+            let plugin = host.plugin.lock().unwrap();
+            if !super::catalog::integration(id, plugin.digest.as_deref()) {
+                return Err("a integração exige o pacote do catálogo oficial".into());
+            }
+            let mut config = plugin.config.clone();
+            // Uma coordenada global misturaria a memória de repositórios diferentes.
+            config.remove("workspace");
+            config.remove("project");
+            if let Some(ctx) = context
+                && let Some(local) = plugin.extensions.project(ctx["project_id"].as_str())?
+            {
+                config.extend(local.config.clone());
+            }
+            Value::Object(config)
+        };
+        let peer = self.ensure_running(&host).await?;
+        let plan = peer.request("integration/resolve", json!({"config": config}), crate::tool_sources::LIST_TIMEOUT)
+            .await.map_err(|e| e.message)?;
+        host.touch();
+        Ok((config, plan))
     }
 
     async fn tools_host(self: &Arc<Self>, id: &str) -> Result<Arc<Host>, String> {

@@ -635,6 +635,7 @@ export interface SystemInfo {
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
   /** A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; `null` usa a do PATH. */
+  native_integrations?: boolean;
   ai_memory_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
@@ -844,6 +845,7 @@ export interface PluginLogLine {
 
 /** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
 export interface DaemonHealth {
+  native_integrations?: boolean;
   ok: boolean;
   version: string;
   uptime_secs?: number;
@@ -1611,6 +1613,8 @@ export const api = {
   pluginExtensions: (id: string) => request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`),
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
+  probePlugin: (id: string) =>
+    request<{ transport: "server" | "cli"; tools: number }>(`/plugins/${encodeURIComponent(id)}/probe`, { method: "POST" }),
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
   pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {

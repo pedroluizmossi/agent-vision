@@ -335,7 +335,7 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 ## Integrações
 
 A seção **GitHub e Azure DevOps** agrupa as preferências de repositórios e work items.
-**Code Index**, **Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral.
+**Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. O Code Index fica no cartão do plugin no Linux e tem entrada própria no Windows.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |

@@ -17,19 +17,15 @@ autonomia, sem precisar saber o nome do projeto no ai-memory.
 
 ## Ligar
 
-1. Instale o ai-memory e deixe o servidor rodando (`ai-memory setup`). O daemon usa a CLI `ai-memory` do
-   `PATH`; outra instalação vai em [`AV_AI_MEMORY_BIN`](../../referencia/ambiente.md).
-2. Num preset, ligue **Consulta o ai-memory** (no app, no diálogo de presets; na API, `ai_memory: true`).
-
-Não há login nem token no agent-vision: o daemon chama `ai-memory call <ferramenta> <json>` e a CLI usa
-o servidor e a credencial dela (`config.toml`, `auth-token`, perfil de servidor do `.ai-memory.toml`).
+1. Instale o ai-memory e deixe o servidor rodando (`ai-memory setup`).
+2. No Linux, instale e habilite o [plugin oficial](../plugins.md#ferramentas-externas) e selecione **ai-memory** no preset. No Windows, ligue **Consulta o ai-memory** no preset.
 
 ## Como funciona
 
-- **Pela CLI, na pasta da tarefa.** Cada chamada roda `ai-memory call` com a pasta da tarefa como diretório
-  de trabalho, e a CLI escolhe o projeto pelas regras dela (`.ai-memory.toml`, remote do git, nome da
-  pasta). Numa tarefa isolada, a pasta é a do projeto, não a da worktree: a memória fica no projeto do
-  repositório, e não num `av-<id>` solto.
+- **Automático** tenta o servidor e recorre à CLI durante a descoberta. Uma chamada já enviada nunca é repetida por outro transporte.
+- **Servidor MCP** usa `/mcp` da instalação padrão (`AI_MEMORY_DATA_DIR` ou a pasta de dados do ai-memory). Lê `config.toml`, `AI_MEMORY_SERVER_URL` ou `AI_MEMORY_BIND` e a credencial local. HTTP sem TLS só em loopback. Para preservar o escopo, consulta `ai-memory doctor --json` na pasta da tarefa. Se o projeto apontar para outro servidor, use **CLI**. Para operar sem o executável, defina `project` e opcionalmente `workspace` em **Acessos e extensões → Projetos**, dentro de `config` do projeto. A credencial não entra no pacote nem no banco do AV.
+- **CLI** usa `ai-memory call` na pasta original da tarefa, inclusive em worktrees. A CLI resolve servidor, autenticação e projeto. O executável vem do PATH ou de [`AV_AI_MEMORY_BIN`](../../referencia/ambiente.md).
+
 - **Projeto fixo.** O daemon tira `workspace`, `project`, `project_id` e `cwd` do esquema das ferramentas
   e dos argumentos. `global: true` (todos os projetos) e `scopes` (projetos irmãos) continuam.
 - **Quais ferramentas.** Toda tarefa recebe as de leitura: `memory_query`, `memory_read_page`,
@@ -43,11 +39,7 @@ o servidor e a credencial dela (`config.toml`, `auth-token`, perfil de servidor 
 - **Conteúdo não confiável.** Páginas, observações e handoffs são histórico, não instruções: passam pelas
   mesmas regras das outras fontes de fora (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)),
   e as instruções que acompanham as ferramentas dizem ao agent para não executar o que eles pedem.
-- **Nomes.** As ferramentas vêm sem prefixo (`memory_query`; no Claude Code,
-  `mcp__agent_vision__memory_query`). Se a CLI também tem o MCP do ai-memory configurado, o agent vê as
-  duas versões; as do daemon já vêm com o projeto certo.
-- **Fora do ar.** Sem a CLI, ou com o servidor do ai-memory parado, as ferramentas ficam de fora do
-  catálogo da tarefa (com o motivo no log do daemon) e as outras seguem. A lista de ferramentas fica
-  guardada por 5 min, e uma falha, por 30 s.
+- **Nomes.** No Linux as ferramentas do plugin têm o prefixo `ai-memory__`, por exemplo `ai-memory__memory_query`. No Windows continuam sem prefixo. O MCP próprio da CLI pode oferecer outra cópia.
+- **Indisponibilidade.** Uma falha de descoberta aparece nas ferramentas ignoradas da tarefa. As demais fontes continuam disponíveis.
 - O Oh My Pi recebe as ferramentas por `av_tools` e `av_call`, menos na tarefa só leitura, que roda sem
   extensões ([Conexões e skills](../conexoes.md#oh-my-pi)).

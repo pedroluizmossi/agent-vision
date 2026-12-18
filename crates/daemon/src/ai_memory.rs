@@ -1,12 +1,10 @@
-//! Integração com o [ai-memory](https://github.com/akitaonrails/ai-memory) (memória de longo prazo dos
-//! projetos: outro projeto, com servidor próprio). Liga por preset (`Preset::ai_memory`), como o
-//! code-index, e as ferramentas chegam à tarefa pelo MCP do daemon (`mcp.rs`).
+//! Transporte pela CLI do [ai-memory](https://github.com/akitaonrails/ai-memory) e regras
+//! de escopo comuns ao plugin e à integração nativa do Windows. A ponte HTTP do plugin
+//! fica em `plugins/integration.rs`.
 //!
-//! **O daemon não fala com o servidor do ai-memory.** Ele chama a CLI, `ai-memory call <ferramenta>
-//! <json>` (`AV_AI_MEMORY_BIN`, padrão `ai-memory` do `PATH`), com a pasta da tarefa como diretório de
-//! trabalho. A CLI resolve sozinha o servidor, o token e o projeto pelas regras dela (`.ai-memory.toml`,
-//! remote do git, nome da pasta): o daemon não lê nem guarda credencial do ai-memory, e uma tarefa numa
-//! worktree (`av-<id>`) cai no projeto do repositório, porque a pasta é a da tarefa, não a da worktree.
+//! A CLI recebe `ai-memory call <ferramenta> <json>` (`AV_AI_MEMORY_BIN`, padrão `ai-memory`
+//! do PATH). O diretório é a pasta original da tarefa. A CLI resolve servidor, credencial
+//! e projeto pelas regras dela mesmo quando a tarefa usa uma worktree.
 //!
 //! - **Escopo fixo no projeto da tarefa.** Os campos de escopo ([`SCOPE_FIELDS`]) saem do `inputSchema`
 //!   e dos argumentos; `global` (todos os projetos) e `scopes` (projetos irmãos, só leitura) ficam.
@@ -145,7 +143,7 @@ fn text_busy(_: &std::io::Error) -> bool {
 }
 
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.
-async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+pub(crate) async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     // No Windows, procurado com o `PATHEXT` (a CLI pode ser um `.cmd` do `npm`).
     let program = av_core::process::resolve_program(bin, cwd);
     let mut command = tokio::process::Command::new(&program);
@@ -197,7 +195,7 @@ fn error_message(stderr: &str) -> Option<String> {
 }
 
 /// A ferramenta como a tarefa a vê: sem os campos de escopo no `inputSchema`.
-fn without_scope(tool: &Value) -> Value {
+pub(crate) fn without_scope(tool: &Value) -> Value {
     let mut tool = tool.clone();
     if let Some(schema) = tool.get_mut("inputSchema").and_then(Value::as_object_mut) {
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
@@ -213,7 +211,7 @@ fn without_scope(tool: &Value) -> Value {
 }
 
 /// Os argumentos sem os campos de escopo: o projeto é sempre o da tarefa.
-fn scoped_arguments(arguments: &Value) -> Value {
+pub(crate) fn scoped_arguments(arguments: &Value) -> Value {
     let mut out = match arguments {
         Value::Object(map) => map.clone(),
         _ => Map::new(),
@@ -233,7 +231,7 @@ pub(crate) struct AiMemorySource {
 }
 
 impl AiMemorySource {
-    fn allowed(&self, tool: &str) -> bool {
+    pub(crate) fn allowed(&self, tool: &str) -> bool {
         READ_TOOLS.contains(&tool) || (self.autonomy != Autonomy::ReadOnly && WRITE_TOOLS.contains(&tool))
     }
 }

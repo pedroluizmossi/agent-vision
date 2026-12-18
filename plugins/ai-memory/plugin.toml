@@ -1,0 +1,14 @@
+id = "ai-memory"
+name = "ai-memory"
+version = "1.0.0"
+description = "Consulta e grava memórias do projeto com a instalação externa do ai-memory. O daemon acessa o servidor ou a CLI em nome da tarefa."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+
+[permissions]
+network = false
+scopes = []

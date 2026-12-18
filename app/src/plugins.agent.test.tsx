@@ -704,3 +704,17 @@ test("revogar um plugin invalida também uma ação já resolvida e remove o ata
   expect(runAction(id)).toBe(false);
   expect(invoke).not.toHaveBeenCalled();
 });
+
+test("o plugin oficial verifica o transporte salvo sem enviar uma tarefa", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, id: "ai-memory", manifest: { ...workflow, id: "ai-memory", name: "ai-memory" } }]);
+  vi.spyOn(api, "pluginConfig").mockResolvedValue({ schema: null, values: {} });
+  const probe = vi.spyOn(api, "probePlugin").mockResolvedValue({ transport: "server", tools: 8 });
+  const dialog = await openPlugins();
+  expect(within(dialog).queryByRole("tab", { name: "Code Index" })).toBeNull();
+  const card = await within(dialog).findByRole("listitem", { name: "ai-memory" });
+  fireEvent.click(within(card).getByRole("button", { name: "Configurações" }));
+  fireEvent.click(await within(card).findByRole("button", { name: "Verificar transporte" }));
+  expect(await within(card).findByText("Catálogo do servidor MCP disponível.")).toBeTruthy();
+  expect(probe).toHaveBeenCalledWith("ai-memory");
+});

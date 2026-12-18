@@ -13,6 +13,12 @@ const KEY = PLUGINS_KEY;
 /** De quanto em quanto tempo os logs abertos são relidos (o daemon não os manda pelo barramento). */
 const LOGS_REFRESH_MS = 2000;
 
+/** No Windows o daemon ainda usa os controles nativos, sem sandbox de plugins. */
+export function useNativeIntegrations(enabled = true) {
+  const { data } = useQuery({ queryKey: ["health"], queryFn: () => api.health(), retry: false, staleTime: Infinity, enabled });
+  return data?.native_integrations === true;
+}
+
 export function usePlugins(enabled = true) {
   return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false, enabled });
 }
