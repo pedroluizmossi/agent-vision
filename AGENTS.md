@@ -404,6 +404,17 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   `cargo test -p <crate> <filtro>` no Rust. Não rode a suíte inteira (`pnpm test`, `cargo test`) a menos que
   o usuário peça; o CI roda tudo.
 
+## Pull requests
+
+- Ao abrir ou atualizar um PR, leia [o modelo do repositório](.github/pull_request_template.md)
+  e confira o diff completo contra a branch de destino. Preencha a descrição em português, inclusive
+  ao usar a CLI ou a API. Com `gh pr create`, passe o texto preenchido por `--body-file`.
+- Explique o motivo, o que muda e como foi validado. Ajuste o detalhe ao impacto da mudança.
+  Em PRs maiores, registre as decisões, os riscos, a compatibilidade e um roteiro de revisão com
+  resultados esperados. Diferencie o que foi testado do que ainda precisa de verificação.
+- Remova comentários de orientação e seções vazias. Ao editar um PR existente, preserve as
+  contribuições de outras pessoas, os vínculos com issues e as informações que continuam válidas.
+
 ## Convenções
 
 - Comentários, nomes de testes, documentação e mensagens de commit em **português**. Commits no
