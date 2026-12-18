@@ -263,7 +263,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
+| **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Fechado | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
 
 ### Comunicação

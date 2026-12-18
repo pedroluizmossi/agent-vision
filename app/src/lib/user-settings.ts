@@ -439,7 +439,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   costDisplay: "equivalent",
   forecastPeriod: "month",
   forecastBudgetUsd: null,
-  openFiles: true,
+  openFiles: false,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
   keymap: {},
