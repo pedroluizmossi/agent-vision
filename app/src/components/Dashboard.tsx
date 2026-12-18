@@ -702,7 +702,7 @@ function TaskRow({
   reason?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const project = projectOf(task.origin_dir ?? task.cwd, projects);
+  const project = projectOf(task.cwd, projects);
   const price = costText(taskParts(task), useCostDisplay());
   const title = homeTitle(task);
   const summary = task.summary && plainText(task.summary);

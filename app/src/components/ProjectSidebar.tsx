@@ -418,7 +418,7 @@ export function GitSummary({ project, live = true }: { project: Project; live?: 
 }
 
 function Activity({ group, indicator }: { group: Group; indicator: ActivityIndicator }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { activeTasks, activeSessions } = group;
   if (activeTasks === 0 && activeSessions === 0) return null;
   const items = [

@@ -350,10 +350,9 @@ async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respon
 async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
     respond(
         blocking(&s.manager, move |m| {
-            // As etiquetas são conferidas antes de renomear: uma inválida (400) não pode deixar o título trocado.
-            if let Some(labels) = &body.labels {
-                av_core::model::normalize_labels(labels).map_err(ManagerError::Invalid)?;
-            }
+            // Notas e etiquetas são conferidas antes de renomear: uma inválida (400) não pode deixar o título trocado.
+            // O nome longo demais o `rename_task` recusa antes de gravar.
+            av_core::Manager::check_annotation(body.notes.as_deref(), body.labels.as_deref())?;
             if let Some(title) = body.title {
                 m.rename_task(id, Some(title))?;
             }

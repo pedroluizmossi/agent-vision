@@ -32,13 +32,7 @@ impl Manager {
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
     pub fn list_tasks(&self, limit: usize, before: Option<Uuid>, filter: &TaskFilter) -> Result<Vec<Task>> {
         let filter = self.store_filter(filter)?;
-        // Cursor de uma tarefa apagada entre as páginas é pedido inválido (400), não "tarefa não encontrada" (404).
-        let cursor = before
-            .map(|id| match self.get_task(id) {
-                Err(ManagerError::NotFound(_)) => Err(ManagerError::Invalid(format!("before inválido: {id} não existe"))),
-                other => other,
-            })
-            .transpose()?;
+        let cursor = before.map(|id| self.get_task(id)).transpose()?;
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 
@@ -69,13 +63,7 @@ impl Manager {
         let mut filter = self.store_filter(filter)?;
         filter.meta = meta.to_vec();
         filter.client_ref = client_ref.map(str::to_owned);
-        // Cursor de uma tarefa apagada entre as páginas é pedido inválido (400), não "tarefa não encontrada" (404).
-        let cursor = before
-            .map(|id| match self.get_task(id) {
-                Err(ManagerError::NotFound(_)) => Err(ManagerError::Invalid(format!("before inválido: {id} não existe"))),
-                other => other,
-            })
-            .transpose()?;
+        let cursor = before.map(|id| self.get_task(id)).transpose()?;
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 
@@ -260,6 +248,18 @@ impl Manager {
         ids.iter().filter_map(|id| Some((*id, self.inner.store.last_seq(*id).ok()?))).collect()
     }
 
+    /// Confere notas e etiquetas sem gravar: quem grava outra coisa junto (a rota que também renomeia) chama antes,
+    /// para um pedido inválido não deixar metade gravada.
+    pub fn check_annotation(notes: Option<&str>, labels: Option<&[String]>) -> Result<()> {
+        if notes.is_some_and(|notes| notes.chars().count() > 20_000) {
+            return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
+        }
+        if let Some(labels) = labels {
+            crate::model::normalize_labels(labels).map_err(ManagerError::Invalid)?;
+        }
+        Ok(())
+    }
+
     /// Fixa/desafixa, anota e etiqueta a tarefa. Vale com ela rodando ou parada. `labels`
     /// substitui a lista inteira, normalizada por [`crate::model::normalize_labels`].
     pub fn annotate(
@@ -269,11 +269,7 @@ impl Manager {
         notes: Option<String>,
         labels: Option<Vec<String>>,
     ) -> Result<Task> {
-        if let Some(notes) = &notes
-            && notes.chars().count() > 20_000
-        {
-            return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
-        }
+        Self::check_annotation(notes.as_deref(), labels.as_deref())?;
         let labels = labels
             .map(|labels| crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid))
             .transpose()?;

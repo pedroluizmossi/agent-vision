@@ -22,7 +22,11 @@ test("períodos do resumo usam o dia local", () => {
 test("o resumo de ontem não leva a tarefa criada à meia-noite de hoje", () => {
   const now = new Date(2026, 10, 24, 15, 0);
   const t = ((key: string) => key) as never;
-  const task = (id: string, at: Date): Task => ({ ...taskDefaults, id, agent: "codex", prompt: id, cwd: "/p", status: "completed", created_at: at.toISOString() });
+  const task = (id: string, at: Date): Task => ({
+    ...taskDefaults, id, agent: "codex", prompt: id, cwd: "/p", role: null, model: null, autonomy: "edit", status: "completed",
+    created_at: at.toISOString(), started_at: null, finished_at: null, exit_code: 0, session_id: null, cost_usd: null,
+    summary: null, retry_of: null, turns: 1,
+  });
   const tasks = [task("meia-noite", new Date(2026, 10, 24, 0, 0)), task("ontem", new Date(2026, 10, 23, 23, 59))];
   const yesterday = summaries.dailySummary(tasks, [], "yesterday", now, t);
   expect(yesterday).toContain("ontem");

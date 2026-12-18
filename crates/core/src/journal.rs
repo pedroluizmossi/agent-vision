@@ -219,7 +219,7 @@ const EDIT_TOOLS: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit", "edi
 const TEST_COMMANDS: &[&str] = &[
     "cargo test", "cargo build", "cargo clippy", "cargo check", "cargo nextest", "pnpm test", "pnpm build",
     "pnpm typecheck", "pnpm vitest", "npm test", "npm run test", "npm run build", "yarn test", "vitest", "jest",
-    "pytest", "go test", "go build", "mvn ", "gradle", "gradlew", "dotnet test", "dotnet build", "make", "tsc",
+    "pytest", "go test", "go build", "mvn ", "gradle", "gradlew", "cmake", "dotnet test", "dotnet build", "make", "tsc",
 ];
 
 impl Evidence {
@@ -436,7 +436,8 @@ impl Builder {
 fn is_test_command(command: &str) -> bool {
     let lower = command.to_lowercase();
     let before = |c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | '/' | '\'' | '"' | '`');
-    let after = |c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')' | '\'' | '"' | '`');
+    // `:` fecha a palavra: `npm run test:unit` e `pnpm build:prod` são teste e build.
+    let after = |c: char| c.is_whitespace() || matches!(c, ':' | ';' | '&' | '|' | ')' | '\'' | '"' | '`');
     TEST_COMMANDS.iter().any(|word| {
         lower.match_indices(word).any(|(i, _)| {
             let word = word.trim_end();
@@ -1033,10 +1034,13 @@ mod tests {
 
     #[test]
     fn comando_de_teste_casa_palavra_inteira() {
-        for command in ["cargo test -p av", "make", "make check", "npx jest", "cd app && pnpm vitest run", "./gradlew test", "npx tsc -b"] {
+        for command in [
+            "cargo test -p av", "make", "make check", "npx jest", "cd app && pnpm vitest run", "./gradlew test", "npx tsc -b",
+            "npm run test:unit", "pnpm build:prod", "cmake --build .",
+        ] {
             assert!(is_test_command(command), "{command}");
         }
-        for command in ["cat Makefile", "cat tsconfig.json", "cat jest.config.js", "cat build.gradle", "cmake --version"] {
+        for command in ["cat Makefile", "cat tsconfig.json", "cat jest.config.js", "cat build.gradle", "cat CMakeLists.txt"] {
             assert!(!is_test_command(command), "{command}");
         }
     }
