@@ -409,9 +409,11 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 - Ao abrir ou atualizar um PR, leia [o modelo do repositório](.github/pull_request_template.md)
   e confira o diff completo contra a branch de destino. Preencha a descrição em português, inclusive
   ao usar a CLI ou a API. Com `gh pr create`, passe o texto preenchido por `--body-file`.
-- Explique o motivo, o que muda e como foi validado. Ajuste o detalhe ao impacto da mudança.
-  Em PRs maiores, registre as decisões, os riscos, a compatibilidade e um roteiro de revisão com
-  resultados esperados. Diferencie o que foi testado do que ainda precisa de verificação.
+- Use os [exemplos preenchidos](docs/contribuir/pull-requests.md) para ajustar o detalhe ao impacto.
+  Informe no resumo qualquer ação exigida na atualização. Para correções, registre como reproduzir o
+  erro e qual teste o detecta. Para mudanças maiores, explique a decisão, o risco e onde revisar.
+- Preencha a validação com comandos e resultados observados. Identifique simulações e lacunas.
+  Marque apenas verificações realizadas. Não copie resultados dos exemplos nem antecipe o CI.
 - Remova comentários de orientação e seções vazias. Ao editar um PR existente, preserve as
   contribuições de outras pessoas, os vínculos com issues e as informações que continuam válidas.
 

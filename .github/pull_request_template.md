@@ -1,31 +1,53 @@
-<!-- Escreva para quem não acompanhou a conversa. Remova as seções que não se aplicam.
-Em mudanças pequenas, bastam o motivo, o que muda e a validação. -->
+<!--
+Título sugerido: fix(daemon): impede que uma tarefa cancelada volte a executar
+Exemplos preenchidos em docs/contribuir/pull-requests.md.
+Remova as linhas e seções que não se aplicam. Em PRs pequenos, mantenha só Resumo e Validação.
+-->
 
-## Por que mudar
+## Resumo
 
-<!-- Qual problema motivou o PR? Quem é afetado? Inclua o link do item ou da issue, se houver. -->
+<!-- Abra com quem é afetado, o problema e o resultado da mudança. Se a atualização exige ação, diga qual aqui. -->
 
-## O que muda
+<!-- Use "Closes #123" para resolver a issue no merge ou "Relacionado a #123" para apenas vinculá-la. -->
 
-<!-- Compare o comportamento anterior com o novo. Mostre um exemplo de uso quando ajudar.
-Para mudanças visuais, inclua imagens quando disponíveis, sem dados sensíveis. -->
+## Mudança de comportamento
 
-## Decisões de implementação
+| Cenário | Antes | Depois |
+| --- | --- | --- |
+| | | |
 
-<!-- Explique as escolhas que merecem revisão, as alternativas relevantes e os limites da solução.
-Indique por onde começar a ler o código e vincule a documentação ou a ADR correspondente. -->
+<!-- Para UI, inclua capturas comparáveis. Para CLI ou API, mostre uma chamada e o resultado. O exemplo pode substituir a tabela. -->
 
-## Impacto e compatibilidade
+## Para quem vai revisar
 
-<!-- O que acontece com instalações existentes? Destaque ações necessárias na atualização,
-mudanças de padrão, diferenças entre plataformas, permissões, riscos e como reverter, se pertinente. -->
+- **Decisão principal** — <!-- Qual restrição levou a esta solução? Que alternativa foi descartada e por quê? -->
+- **Ponto de atenção** — <!-- Onde uma regressão seria mais difícil de detectar? Vincule o trecho do diff, teste ou ADR. -->
+- **Fora do escopo** — <!-- Qual caso próximo continua sem solução? Vincule o acompanhamento, se houver. -->
 
-## Como verificar
+## Compatibilidade e atualização
 
-<!-- Dê um roteiro reproduzível com pré-requisitos, passos e resultado esperado.
-Inclua pelo menos um caso de erro ou regressão quando relevante. -->
+<!-- Descreva o efeito em bancos existentes, tarefas em andamento, clientes antigos ou permissões.
+Se houver quebra, detalhe quem precisa agir, como migrar e se é seguro voltar à versão anterior. -->
 
-## Validação realizada
+## Validação
 
-<!-- Quais comandos ou verificações você executou e com que resultado?
-Distinga testes com serviços reais de simulações. Registre falhas, lacunas e o que ficou para o CI. -->
+| Ambiente | Comando ou cenário executado | Resultado observado |
+| --- | --- | --- |
+| | | |
+
+**Cobertura pendente** — <!-- O que ficou sem teste, foi simulado ou depende do CI? -->
+
+### Como reproduzir
+
+1. <!-- Prepare o estado inicial mínimo. -->
+2. <!-- Execute a ação que expõe a mudança. -->
+3. <!-- Confira o resultado esperado e o sinal de regressão. -->
+
+## Checklist do autor
+
+<!-- Mantenha só os itens aplicáveis. Marque apenas o que conferiu. -->
+- [ ] Conferi o diff contra a branch de destino e removi alterações sem relação com o PR.
+- [ ] Incluí um teste que detecta a regressão ou expliquei a lacuna na validação.
+- [ ] Atualizei a documentação do comportamento visível e as referências afetadas.
+- [ ] Conferi textos em português e inglês, acessibilidade e temas nas mudanças de interface.
+- [ ] Regenerei os tipos com `cargo bindings` ou o catálogo com `python3 scripts/plugin-catalog.py`, conforme a mudança.
