@@ -1,6 +1,9 @@
 //! Retomada por aceite humano. A intenção nasce na transação do aceite, e o turno
 //! a assume em start_turn. Só o fechamento do turno a consome. Se a execução
 //! já assumiu a tarefa liberada, o próprio vínculo remove a intenção.
+//!
+//! A coordenadora que encerrou o turno perguntando também é retomada: a pergunta costuma ser sobre
+//! o próprio aceite, que o daemon já conhece. O aviso diz isso e manda repetir a pergunta se for outra.
 
 use super::{Connection, Manager, Result, Task, Uuid, WorkAction, WorkItem, WorkKind, WorkStatus, coordinated, db, descends, ready};
 use crate::manager::chat::TurnOrigin;
@@ -23,8 +26,16 @@ pub(super) fn update_targets(conn: &Connection, item: &WorkItem, action: WorkAct
 }
 
 fn eligible(task: &Task) -> bool {
-    (task.status.succeeded() || task.status == crate::TaskStatus::Failed) && !task.asking
+    (task.status.succeeded() || task.status == crate::TaskStatus::Failed)
         && task.closed_at.is_none() && task.queue.is_empty()
+}
+
+/// O que o aviso acrescenta quando o turno anterior terminou numa pergunta ainda sem resposta.
+fn open_question(task: &Task) -> &'static str {
+    if !task.asking { return ""; }
+    "\nVocê encerrou o turno anterior com uma pergunta que o usuário não respondeu. Se ela era só sobre \
+     o aceite destes itens, o aceite já a responde: siga. Se era outra, faça o que não depende dela e \
+     repita a pergunta no fim do turno."
 }
 
 impl Manager {
@@ -73,6 +84,7 @@ impl Manager {
             })? else { return Ok(()) };
             self.check_tree_room(&task)?;
             let mut text = String::from("[Aviso do agent-vision, não é uma mensagem do usuário]\nTodas as entregas estão aceitas e integradas. Execute verify_plan, corrija falhas e declare evidências por critério com finish_work_item depois do sucesso.");
+            text.push_str(open_question(&task));
             if task.session_id.is_none() { text.push_str(&self.plan_context(&task, &lead)?); }
             self.send_locked(id,text,Default::default(),TurnOrigin::Coordination(Vec::new()))?;
             self.inner.store.write_work(|c| { proof::save(c,id,"wake","",key)?; Ok(()) })?;
@@ -88,7 +100,9 @@ impl Manager {
             let mut targets = db::pending_targets(conn, &task)?;
             if targets.is_empty() { return Ok(None); }
             let Some(lead) = coordinated(conn, id)? else { return Ok(None) };
-            if lead.status != WorkStatus::InProgress { return Ok(None); }
+            // Perguntando, o objetivo espera a resposta; o turno da retomada o põe em andamento de novo.
+            let asked = task.asking && lead.status == WorkStatus::Waiting;
+            if lead.status != WorkStatus::InProgress && !asked { return Ok(None); }
             let items = db::list(conn, lead.project_id)?;
             targets.retain(|target| descends(&items, *target, lead.id));
             for target in &targets {
@@ -107,6 +121,7 @@ impl Manager {
             Consulte get_work_item para conferir critérios, evidências e execuções atuais. \
             Delegue com work_item somente as tarefas liberadas ainda sem execução. \
             Respeite a revisão e o aceite do usuário.", lead.id);
+        text.push_str(open_question(&task));
         if task.session_id.is_none() {
             text.push_str(&self.plan_context(&task, &lead)?);
         }

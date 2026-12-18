@@ -44,3 +44,10 @@ o rascunho e guarda a prévia na ação pendente da conversa. Referências entre
 únicos, e referências a tarefas existentes usam UUIDs do projeto. A aprovação confere as revisões antes
 de salvar a árvore em uma transação. Iniciar a execução é uma operação posterior, que usa a delegação
 normal. Se a abertura falhar, o plano continua disponível no backlog, com o ID na resposta.
+
+## Revisão de 2026-12-18
+
+A coordenadora que encerrou o turno com uma pergunta não era retomada, e o aceite que respondia a pergunta
+ficava sem efeito até o usuário escrever. Agora o aceite que libera tarefas a retoma mesmo perguntando: o aviso
+diz que a pergunta ficou sem resposta, manda seguir se ela era sobre o aceite e repetir no fim do turno se era
+outra. A intenção continua sendo consumida uma vez, no fechamento do turno.

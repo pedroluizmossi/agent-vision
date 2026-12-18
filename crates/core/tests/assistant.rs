@@ -16,10 +16,15 @@ fn folder() -> PathBuf {
 }
 
 fn manager(limits: Limits) -> Manager {
+    answering(limits, "Certo.")
+}
+
+/// A CLI falsa que encerra todo turno com `reply`.
+fn answering(limits: Limits, reply: &str) -> Manager {
     let claude = av_fake_cli::sh(
         &folder().join("claude"),
-        r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
-echo '{"type":"result","subtype":"success","result":"Certo."}'"#,
+        &format!(r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"result","subtype":"success","result":"{reply}"}}'"#),
     );
     Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap()
 }
@@ -533,6 +538,36 @@ async fn coordenadora_do_assistente_exige_aprovacao_e_devolve_a_retomada() {
     assert_eq!(next.turns, 2);
     assert!(serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap().contains(&b.to_string()));
     assert_eq!(mgr.deliveries(chat.id).unwrap().iter().filter(|d| d.child == lead).count(), 2);
+}
+
+#[tokio::test]
+async fn coordenadora_que_parou_perguntando_e_retomada_pelo_aceite() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind, WorkStatus};
+    let mgr = answering(Limits::default(), "Pergunta: o usuário aceita a API?");
+    let chat = conversation(&mgr, None).await;
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let create = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap().id;
+    let feature = create(WorkKind::Feature, "Login", None, vec![]);
+    let a = create(WorkKind::Task, "API", Some(feature), vec![]);
+    let b = create(WorkKind::Task, "Tela", Some(feature), vec![a]);
+    mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project, "prompt": "Coordene", "work_id": feature })).await.unwrap();
+    let action = mgr.assistant_actions(chat.id).unwrap().remove(0);
+    mgr.assistant_decide(chat.id, action.id, true).await.unwrap();
+    let lead = mgr.work_item(project, feature).unwrap().execution_id.unwrap();
+    let first = settled(&mgr, lead).await;
+    assert!(first.asking, "a coordenadora terminou perguntando");
+    assert_eq!(mgr.work_item(project, feature).unwrap().status, WorkStatus::Waiting);
+    mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+    let next = settled(&mgr, lead).await;
+    assert_eq!(next.turns, 2, "o aceite responde a pergunta e retoma a coordenação");
+    let events = serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap();
+    assert!(events.contains(&b.to_string()) && events.contains("uma pergunta que o usuário não respondeu"), "{events}");
+    // O mesmo aceite não acorda duas vezes.
+    mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(settled(&mgr, lead).await.turns, 2);
 }
 
 #[tokio::test]
