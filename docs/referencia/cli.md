@@ -6,7 +6,7 @@
 
 Todos os comandos, argumentos e opções da `av`. Para os fluxos de uso, veja o [guia da CLI](../guias/cli.md). Todo comando aceita `-h`/`--help`, e `av --version` mostra a versão. Onde o comando pede o id de uma tarefa, vale também o começo dele (prefixo).
 
-`av`: Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi).
+`av`: Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi, Antigravity).
 
 ## Opções globais
 
@@ -57,7 +57,7 @@ Valem em qualquer posição da linha de comando.
 - [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
 - [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
-- [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+- [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 - [`av connections`](#av-connections): Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
 - [`av skills`](#av-skills): Lista as skills da biblioteca do daemon; `import` copia as das pastas de skills das CLIs.
 - [`av plugin`](#av-plugin): Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuração) e, para quem escreve um plugin, conferir uma pasta.
@@ -811,7 +811,7 @@ av token revoke <ID>
 
 ### `av mcp`
 
-Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 
 ```sh
 av mcp [subcomando]

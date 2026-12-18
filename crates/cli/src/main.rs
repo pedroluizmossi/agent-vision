@@ -21,7 +21,7 @@ use clap::{Parser, Subcommand};
 use crate::client::Client;
 
 #[derive(Parser)]
-#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi)")]
+#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi, Antigravity)")]
 struct Cli {
     /// Endereço do daemon.
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
@@ -380,7 +380,7 @@ enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
-    /// Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem
+    /// Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem
     /// as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
     Mcp {
         #[command(subcommand)]

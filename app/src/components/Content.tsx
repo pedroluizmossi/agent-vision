@@ -106,7 +106,7 @@ export function CodeBlock({
               />
             }
           >
-            {copied ? <CheckIcon /> : <CopyIcon />}
+            {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
           </TooltipTrigger>
           <TooltipContent>{t(copied ? "content.copied" : "content.copy")}</TooltipContent>
         </Tooltip>

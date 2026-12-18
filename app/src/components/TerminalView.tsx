@@ -100,14 +100,14 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
               <Button
                 {...controls.reopen.button}
               >
-                <RotateCcwIcon /> {t("terminal.reopen")}
+                <RotateCcwIcon aria-hidden /> {t("terminal.reopen")}
               </Button>
             )}
             <Button
               className={exitCode == null ? "text-failed" : undefined}
               {...controls.close.button}
             >
-              <XIcon /> {t("terminal.close")}
+              <XIcon aria-hidden /> {t("terminal.close")}
             </Button>
           </div>
         </header>

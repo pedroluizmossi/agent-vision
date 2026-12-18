@@ -122,7 +122,7 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
   const worktree = task.worktree;
   const { workspace, update } = useTaskWorkspace(task);
   const { data: projects = [] } = useProjects();
-  const projectPath = projectOf(task.cwd, projects)?.path;
+  const projectPath = projectOf(task.origin_dir ?? task.cwd, projects)?.path;
   const used = workspace.filesOpen || workspace.files.length > 0;
   const review = useTaskReview(
     task.id, used && worktree != null && worktree.state !== "discarded", 0, worktree?.state === "active" ? 4000 : false,

@@ -27,7 +27,9 @@ pub(crate) fn mentions(text: &str, url: &str) -> bool {
         let rest = &text[at..];
         let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | ')' | '`')).unwrap_or(rest.len());
         let found = rest[..rest.floor_char_boundary(end.min(4096))].replace('\\', "").replace("&amp;", "&");
-        Url::parse(&found).is_ok_and(|found| found == wanted)
+        // URL solta no fim da frase ("veja https://x/a.png."): a pontuação não faz parte dela.
+        let trimmed = found.trim_end_matches(['.', ',', ';', ':', '!', '?', ']']);
+        [found.as_str(), trimmed].iter().any(|found| Url::parse(found).is_ok_and(|found| found == wanted))
     })
 }
 
@@ -178,5 +180,8 @@ mod tests {
             assert!(!mentions(text, url), "{url}");
         }
         assert!(!mentions(&format!("https://{}", "é".repeat(5000)), "https://exemplo.com/"));
+        // URL solta seguida de pontuação.
+        assert!(mentions("veja https://cdn.exemplo.com/a.png.", "https://cdn.exemplo.com/a.png"));
+        assert!(mentions("https://x.com/a.png, https://x.com/b.png!", "https://x.com/b.png"));
     }
 }

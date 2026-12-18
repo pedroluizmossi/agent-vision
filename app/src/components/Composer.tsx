@@ -98,7 +98,14 @@ export function Composer({
   // O plano fica à vista enquanto o agent trabalha ou falta algum passo.
   const plan = planOf(messages);
   const showPlan = plan && (running || plan.some((item) => item.status !== "completed"));
-  const stopper = useStop(task, text, setText);
+  // O texto atual, lido depois de um `await`: o do render do clique perderia o que foi digitado enquanto isso.
+  const textRef = useRef(text);
+  textRef.current = text;
+  const appendText = (extra: string) => {
+    const current = textRef.current;
+    setText(current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra);
+  };
+  const stopper = useStop(task, appendText);
   const formRef = useRef<HTMLFormElement>(null);
   const stopRef = useRef(stopper.stop);
   stopRef.current = stopper.stop;
@@ -283,7 +290,7 @@ export function Composer({
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
         {showsAssistantActions(task) && <AssistantActions task={task} />}
-        <QueueList task={task} onEdit={(back) => setText(text.trim() ? `${text.trimEnd()}\n\n${back}` : back)} />
+        <QueueList task={task} onEdit={appendText} />
         {toAssistant != null && !mentioned && !blocked && (
           <p className="text-muted-fg text-xs">{t("assistant.mention.asks")}</p>
         )}
@@ -410,7 +417,7 @@ export function useActiveSubtasks(task: Task): boolean {
   return tree.some((other) => other.id !== task.id && !isSettled(other.status) && isBelow(tree, other, task.id));
 }
 
-function useStop(task: Task, text: string, setText: (text: string) => void) {
+function useStop(task: Task, appendText: (text: string) => void) {
   const { t } = useTranslation();
   const cancel = useCancelTask();
   const unqueue = useUnqueueMessage();
@@ -428,7 +435,7 @@ function useStop(task: Task, text: string, setText: (text: string) => void) {
         const removed = back.filter((_, i) => results[i].status === "fulfilled");
         if (removed.length) {
           const joined = removed.map((item) => item.text).join("\n\n");
-          setText(text.trim() ? `${text.trimEnd()}\n\n${joined}` : joined);
+          appendText(joined);
         }
         const refused = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
         if (refused) toast.error(t("task.queue.error"), { description: refused.reason instanceof Error ? refused.reason.message : String(refused.reason) });

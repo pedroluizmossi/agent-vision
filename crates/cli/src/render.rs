@@ -885,10 +885,17 @@ pub fn diff_text(r: &TaskReview, color: bool) -> String {
             push_line(&mut out, paint(color, &note, |s| s.bold().yellow().to_string()));
             continue;
         }
+        // Dentro de um trecho (`@@`), `--- x` é a linha `-- x` removida, não cabeçalho de arquivo.
+        let mut in_hunk = false;
         for line in f.patch.lines() {
+            if line.starts_with("diff --git") {
+                in_hunk = false;
+            } else if line.starts_with("@@") {
+                in_hunk = true;
+            }
             let painted = if line.starts_with("diff --git") {
                 paint(color, line, |s| s.bold().yellow().to_string())
-            } else if HEADERS.iter().any(|p| line.starts_with(p)) {
+            } else if !in_hunk && HEADERS.iter().any(|p| line.starts_with(p)) {
                 paint(color, line, |s| s.bold().to_string())
             } else if line.starts_with("@@") {
                 paint(color, line, |s| s.cyan().to_string())
@@ -1141,6 +1148,16 @@ mod tests {
         // `---`/`+++` são cabeçalho, não linha removida/adicionada.
         assert!(colored.contains(&"--- a/a.rs".bold().to_string()));
         assert!(colored.contains(&"+++ b/a.rs".bold().to_string()));
+    }
+
+    #[test]
+    fn diff_pinta_linha_removida_que_parece_cabecalho() {
+        let patch = "diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- comentário\n+++ novo\n";
+        let r = review(vec![file("q.sql", FileChange::Modified, 1, 1, patch)]);
+        let colored = diff_text(&r, true);
+        assert!(colored.contains(&"--- comentário".red().to_string()), "{colored}");
+        assert!(colored.contains(&"+++ novo".green().to_string()), "{colored}");
+        assert!(colored.contains(&"--- a/q.sql".bold().to_string()));
     }
 
     #[test]

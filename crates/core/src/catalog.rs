@@ -311,7 +311,7 @@ fn agy_catalog(text: &str) -> Vec<ModelInfo> {
 /// (`gemini-4-neon-high`, `claude-opus-5-5-low`): o Claude pela tabela da Anthropic e o Gemini pelo provedor `google`
 /// do catálogo do Oh My Pi, com o id inteiro ou sem o esforço.
 pub fn agy_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPrice> {
-    let base = ["-low", "-medium", "-high", "-xhigh"].iter().find_map(|s| model.strip_suffix(s)).unwrap_or(model);
+    let base = ["-none", "-low", "-medium", "-high", "-xhigh", "-max"].iter().find_map(|s| model.strip_suffix(s)).unwrap_or(model);
     if base.starts_with("claude-") {
         return claude_price_in(omp_models, base).or_else(|| builtin_anthropic_price(base));
     }

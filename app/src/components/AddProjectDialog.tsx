@@ -125,7 +125,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
             autoFocus={autoFocus}
             value={path}
             onValueChange={setPath}
-            placeholder="~/Projetos/meu-app"
+            placeholder="~/projects/my-app"
             spellCheck={false}
             className="min-w-0 flex-1 font-mono text-xs"
           />

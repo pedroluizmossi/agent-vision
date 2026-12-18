@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import i18n from "@/lib/i18n";
-import { bytes, cost, fromNow, money, percent, toolSummary } from "@/lib/format";
+import { bytes, cost, fromNow, money, percent, perMillion, toolSummary } from "@/lib/format";
 
 const plain = (text: string | null) => text?.replace(/ /g, " ");
 
@@ -36,6 +36,15 @@ test("memória e CPU seguem o idioma ativo; CPU passa de 100% com vários núcle
   await i18n.changeLanguage("en");
   expect(bytes(1_234_000_000)).toBe("1.2 GB");
   expect(percent(2.46)).toBe("2.5%");
+});
+
+test("a unidade é escolhida depois de arredondar e preço por milhão pequeno não vira zero", async () => {
+  await i18n.changeLanguage("en");
+  expect(bytes(999_999)).toBe("1 MB");
+  expect(bytes(999)).toBe("999 byte");
+  expect(perMillion(0.0004)).toBe("$0.0004");
+  expect(perMillion(3)).toBe("$3");
+  expect(perMillion(0)).toBe("$0");
 });
 
 test("resumo da ferramenta: tira o embrulho do shell e lista os arquivos mudados", () => {

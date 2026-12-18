@@ -460,7 +460,7 @@ impl Manager {
                 let found = self.assistant_task(required(arguments, "id")?)?;
                 task_detail(&found, super::projects::project_of(&projects, &found.spec.cwd))
             }
-            "services" => {
+            "list_services" => {
                 let only = match text(arguments, "project") {
                     Some(wanted) => Some(self.assistant_project(&projects, wanted)?.id),
                     None => None,

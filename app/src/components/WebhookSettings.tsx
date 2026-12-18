@@ -58,7 +58,7 @@ export function WebhookSettings() {
       <Check label={t("webhook.enabled")} checked={draft.enabled} onChange={(v) => set("enabled", v)} />
       <Field>
         <FieldLabel>{t("webhook.url")}</FieldLabel>
-        <Input type="url" value={draft.url} placeholder="https://ntfy.sh/meu-topico"
+        <Input type="url" value={draft.url} placeholder="https://ntfy.sh/my-topic"
           onChange={(e) => set("url", e.currentTarget.value)} />
         <FieldDescription>{t("webhook.urlHint")}</FieldDescription>
       </Field>

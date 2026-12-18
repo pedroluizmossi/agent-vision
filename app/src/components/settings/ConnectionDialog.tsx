@@ -231,7 +231,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         {draft.kind === "http" ? (
           <Field>
             <FieldLabel>{t("connections.url")}</FieldLabel>
-            <Input value={draft.url} onChange={(e) => set("url", e.currentTarget.value)} placeholder="https://mcp.exemplo.com/mcp" spellCheck={false} />
+            <Input value={draft.url} onChange={(e) => set("url", e.currentTarget.value)} placeholder="https://mcp.example.com/mcp" spellCheck={false} />
           </Field>
         ) : (
           <>
@@ -240,7 +240,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
               <Input
                 value={draft.command}
                 onChange={(e) => set("command", e.currentTarget.value)}
-                placeholder="npx -y @empresa/mcp-server"
+                placeholder="npx -y @org/mcp-server"
                 className="font-mono"
                 spellCheck={false}
               />

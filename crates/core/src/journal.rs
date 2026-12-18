@@ -219,7 +219,7 @@ const EDIT_TOOLS: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit", "edi
 const TEST_COMMANDS: &[&str] = &[
     "cargo test", "cargo build", "cargo clippy", "cargo check", "cargo nextest", "pnpm test", "pnpm build",
     "pnpm typecheck", "pnpm vitest", "npm test", "npm run test", "npm run build", "yarn test", "vitest", "jest",
-    "pytest", "go test", "go build", "mvn ", "gradle", "dotnet test", "dotnet build", "make", "tsc",
+    "pytest", "go test", "go build", "mvn ", "gradle", "gradlew", "dotnet test", "dotnet build", "make", "tsc",
 ];
 
 impl Evidence {
@@ -393,7 +393,7 @@ impl Builder {
         if let (Some(id), Some(command)) = (id, command.as_deref())
             && is_test_command(command)
         {
-            self.tests.insert(id.to_owned(), one_line(command, 200));
+            self.tests.insert(id.to_owned(), one_line(&redact(command), 200));
             return;
         }
         let args = match &command {
@@ -431,9 +431,18 @@ impl Builder {
     }
 }
 
+/// Casa as palavras de [`TEST_COMMANDS`] como palavras inteiras: `cat Makefile`, `cat tsconfig.json` e
+/// `cat build.gradle` não são build.
 fn is_test_command(command: &str) -> bool {
     let lower = command.to_lowercase();
-    TEST_COMMANDS.iter().any(|word| lower.contains(word))
+    let before = |c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | '/' | '\'' | '"' | '`');
+    let after = |c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')' | '\'' | '"' | '`');
+    TEST_COMMANDS.iter().any(|word| {
+        lower.match_indices(word).any(|(i, _)| {
+            let word = word.trim_end();
+            lower[..i].chars().next_back().is_none_or(before) && lower[i + word.len()..].chars().next().is_none_or(after)
+        })
+    })
 }
 
 /// O comando de uma chamada de shell (`command` em texto ou lista).
@@ -517,7 +526,7 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
             parts.push(format!("duração {}s", (end - start).num_seconds().max(0)));
         }
         if let Some(summary) = task.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-            parts.push(format!("fim: {}", one_line(summary, 300)));
+            parts.push(format!("fim: {}", one_line(&redact(summary), 300)));
         }
         builder.push(last, EvidenceKind::Outcome, parts.join(", "));
     }
@@ -525,13 +534,13 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
         let title = sub.spec.prompt.lines().next().unwrap_or_default();
         let mut text = format!("{} ({}, {})", one_line(title, 160), sub.spec.agent.as_str(), sub.status.as_str());
         if let Some(summary) = sub.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-            text.push_str(&format!(": {}", one_line(summary, MAX_SUBTASK)));
+            text.push_str(&format!(": {}", one_line(&redact(summary), MAX_SUBTASK)));
         }
         builder.push(last, EvidenceKind::Subtask, text);
     }
     for speech in ctx.speeches {
         if let Some(at) = speech.until.filter(|at| *at > after) {
-            builder.push(at, EvidenceKind::Speech, one_line(&speech.text, 240));
+            builder.push(at, EvidenceKind::Speech, one_line(&redact(&speech.text), 240));
         }
     }
     builder.finish()
@@ -668,23 +677,32 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
 }
 
 fn redact_private_keys(text: &str) -> String {
+    const BEGIN: &str = "-----BEGIN ";
+    const END: &str = "-----END ";
+    const DASHES: &str = "-----";
     let mut out = String::new();
     let mut rest = text;
-    while let Some(start) = rest.find("-----BEGIN ") {
-        let Some(header_end) = rest[start..].find("PRIVATE KEY-----") else { break };
+    while let Some(start) = rest.find(BEGIN) {
+        // O cabeçalho vai até os cinco traços que o fecham: `-----BEGIN RSA PRIVATE KEY-----`,
+        // `-----BEGIN PGP PRIVATE KEY BLOCK-----`.
+        let label_start = start + BEGIN.len();
+        let Some(label_len) = rest[label_start..].find(DASHES) else { break };
+        let header_end = label_start + label_len + DASHES.len();
+        if !rest[label_start..label_start + label_len].contains("PRIVATE KEY") {
+            // Um certificado ou chave pública antes não pode esconder a chave privada que vem depois.
+            out.push_str(&rest[..header_end]);
+            rest = &rest[header_end..];
+            continue;
+        }
         out.push_str(&rest[..start]);
-        let after_header = start + header_end;
-        match rest[after_header..].find("-----END ") {
+        out.push_str(REDACTED);
+        match rest[header_end..].find(END) {
             Some(end) => {
-                let tail = &rest[after_header + end..];
-                let close = tail.find("KEY-----").map_or(tail.len(), |i| i + "KEY-----".len());
-                out.push_str(REDACTED);
+                let tail = &rest[header_end + end + END.len()..];
+                let close = tail.find(DASHES).map_or(tail.len(), |i| i + DASHES.len());
                 rest = &tail[close..];
             }
-            None => {
-                out.push_str(REDACTED);
-                rest = "";
-            }
+            None => rest = "",
         }
     }
     out.push_str(rest);
@@ -997,6 +1015,30 @@ mod tests {
         // Referências e valores curtos ficam.
         assert_eq!(redact("password=$SENHA e token: null"), "password=$SENHA e token: null");
         assert_eq!(redact("o desk-top skill"), "o desk-top skill");
+    }
+
+    #[test]
+    fn filtro_remove_chave_pgp_e_chave_depois_de_certificado() {
+        let pgp = "antes -----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGSegredo\n-----END PGP PRIVATE KEY BLOCK----- depois";
+        let clean = redact(pgp);
+        assert!(!clean.contains("lQOYBGSegredo"), "{clean}");
+        assert!(clean.starts_with("antes ") && clean.ends_with(" depois"), "{clean}");
+
+        let both = "-----BEGIN CERTIFICATE-----\nMIIBcert\n-----END CERTIFICATE-----\n\
+                    -----BEGIN PRIVATE KEY-----\nMIIEsegredo\n-----END PRIVATE KEY-----";
+        let clean = redact(both);
+        assert!(!clean.contains("MIIEsegredo"), "{clean}");
+        assert!(clean.contains("MIIBcert"), "o certificado não é segredo: {clean}");
+    }
+
+    #[test]
+    fn comando_de_teste_casa_palavra_inteira() {
+        for command in ["cargo test -p av", "make", "make check", "npx jest", "cd app && pnpm vitest run", "./gradlew test", "npx tsc -b"] {
+            assert!(is_test_command(command), "{command}");
+        }
+        for command in ["cat Makefile", "cat tsconfig.json", "cat jest.config.js", "cat build.gradle", "cmake --version"] {
+            assert!(!is_test_command(command), "{command}");
+        }
     }
 
     /// Os itens da sessão com estas linhas.

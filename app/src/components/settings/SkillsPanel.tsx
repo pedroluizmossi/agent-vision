@@ -277,7 +277,7 @@ export function SkillDialog({ open, name, onClose }: { open: boolean; name: stri
         </div>
         <Field invalid={nameError ? true : undefined}>
           <FieldLabel>{t("skills.name")}</FieldLabel>
-          <Input value={newName} onChange={(e) => setNewName(e.currentTarget.value)} placeholder="revisar-pr" spellCheck={false} />
+          <Input value={newName} onChange={(e) => setNewName(e.currentTarget.value)} placeholder="review-pr" spellCheck={false} />
           <FieldDescription>{name ? t("skills.renameHint") : t("skills.nameHint")}</FieldDescription>
         </Field>
         {name && files.length > 0 && (

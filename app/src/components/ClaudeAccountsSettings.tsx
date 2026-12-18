@@ -154,7 +154,7 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
         <div className="flex flex-wrap items-end gap-2">
           <Field className="min-w-48 flex-1">
             <FieldLabel>{t("claudeAccounts.addFolder")}</FieldLabel>
-            <Input value={newPath} placeholder="~/.claude-trabalho"
+            <Input value={newPath} placeholder="~/.claude-work"
               onChange={(e) => setNewPath(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {

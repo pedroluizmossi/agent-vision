@@ -109,7 +109,7 @@ export function IntegrationsSettings({
               const parsed = parseBoardUrl(text);
               if (parsed) setAzure(parsed);
             }}
-            placeholder="https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories"
+            placeholder="https://dev.azure.com/org/Project/_boards/board/t/Team/Stories"
             spellCheck={false}
             className="font-mono text-xs"
           />

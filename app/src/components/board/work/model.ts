@@ -181,7 +181,7 @@ export function adoptable(
   projects: Project[],
 ): { task: Task; projectId: string }[] {
   return (summary?.tasks ?? []).flatMap((task) => {
-    const project = projectOf(task.cwd, projects);
+    const project = projectOf(task.origin_dir ?? task.cwd, projects);
     return project && succeeded(task.status) && !task.parent_id && !index.byExecution.has(task.id) && entry.projectIds.includes(project.id)
       ? [{ task, projectId: project.id }]
       : [];

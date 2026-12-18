@@ -32,7 +32,13 @@ impl Manager {
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
     pub fn list_tasks(&self, limit: usize, before: Option<Uuid>, filter: &TaskFilter) -> Result<Vec<Task>> {
         let filter = self.store_filter(filter)?;
-        let cursor = before.map(|id| self.get_task(id)).transpose()?;
+        // Cursor de uma tarefa apagada entre as páginas é pedido inválido (400), não "tarefa não encontrada" (404).
+        let cursor = before
+            .map(|id| match self.get_task(id) {
+                Err(ManagerError::NotFound(_)) => Err(ManagerError::Invalid(format!("before inválido: {id} não existe"))),
+                other => other,
+            })
+            .transpose()?;
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 
@@ -63,7 +69,13 @@ impl Manager {
         let mut filter = self.store_filter(filter)?;
         filter.meta = meta.to_vec();
         filter.client_ref = client_ref.map(str::to_owned);
-        let cursor = before.map(|id| self.get_task(id)).transpose()?;
+        // Cursor de uma tarefa apagada entre as páginas é pedido inválido (400), não "tarefa não encontrada" (404).
+        let cursor = before
+            .map(|id| match self.get_task(id) {
+                Err(ManagerError::NotFound(_)) => Err(ManagerError::Invalid(format!("before inválido: {id} não existe"))),
+                other => other,
+            })
+            .transpose()?;
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 

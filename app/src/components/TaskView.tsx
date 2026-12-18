@@ -162,7 +162,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     />
   ) : (
     <ActionButton id="task.cancel" target={target} className="text-failed">
-      <SquareIcon /> {t("task.cancel")}
+      <SquareIcon aria-hidden /> {t("task.cancel")}
     </ActionButton>
   );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
@@ -298,7 +298,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-label={t("task.scrollToEnd")}
               className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
             >
-              <ArrowDownIcon />
+              <ArrowDownIcon aria-hidden />
             </ScrollAreaScrollToEnd>
           </ScrollArea>
         </EditorSplit>}

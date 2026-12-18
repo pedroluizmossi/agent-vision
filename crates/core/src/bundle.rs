@@ -22,7 +22,7 @@
 //!   (`off` < `propose` < `allowed`), o teto de autonomia nem afrouxa a publicação (o daqui fica, com aviso).
 //!   Gatilho de PR novo chega desligado (o que já existia no bot daqui, com o mesmo evento e ação, mantém o id e o
 //!   estado), e agendamento novo chega desligado. Agendamento de mesmo nome é atualizado e mantém o liga/desliga
-//!   daqui.
+//!   daqui, menos se estiver ligado e o pacote mudar o alvo ou a recorrência: aí fica como está, com aviso.
 
 use serde::{Deserialize, Serialize};
 
@@ -917,7 +917,17 @@ fn import_schedules(
                 ScheduleTarget::Task { project_id: project.id, preset_id, prompt }
             }
         };
-        let existing = here.iter().find(|s| same_name(&s.name, &item.name)).map(|s| s.id);
+        let current = here.iter().find(|s| same_name(&s.name, &item.name));
+        // Ligado aqui, o agendamento já age: trocar o que ele roda ou quando ampliaria isso sem o usuário ligar
+        // nada. Fica como está, com aviso, como o bot ativo.
+        if let Some(current) = current.filter(|s| s.enabled && (s.target != target || s.recurrence != item.recurrence)) {
+            report.warnings.push(format!(
+                "o agendamento {} está ligado aqui; desligue para importar por cima",
+                current.name
+            ));
+            continue;
+        }
+        let existing = current.map(|s| s.id);
         let input = ScheduleInput {
             name: item.name.clone(),
             enabled: existing.is_none().then_some(false),

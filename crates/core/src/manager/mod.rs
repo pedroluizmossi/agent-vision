@@ -171,8 +171,9 @@ pub enum ManagerError {
     SkillNotFound(String),
     #[error("job não encontrado: {0}")]
     JobNotFound(Uuid),
-    /// Bot, pedido, análise ou lacuna do bot de documentação que não existe (ADR 0033).
-    #[error("não encontrado no bot de documentação: {0}")]
+    /// Bot, vínculo, pedido, análise ou lacuna que não existe (ADR 0033 e 0034). O nome é histórico: vale
+    /// também para os bots genéricos.
+    #[error("bot, vínculo, pedido ou lacuna não encontrado: {0}")]
     DocbotNotFound(Uuid),
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]

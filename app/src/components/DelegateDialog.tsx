@@ -244,7 +244,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                   autonomy: autonomyLabel,
                 })}
               >
-                <SendIcon /> {t(form.submitting ? "delegate.submitting" : "delegate.submit")}
+                <SendIcon aria-hidden /> {t(form.submitting ? "delegate.submitting" : "delegate.submit")}
               </Button>
             </div>
           </footer>

@@ -17,6 +17,11 @@ export function periodRange(period: SummaryPeriod, now: Date): [Date, Date] {
   return [new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6), now];
 }
 
+/** O instante está no período: o fim entra só quando é "agora"; ontem termina antes da meia-noite de hoje. */
+function within(at: number, [from, to]: [Date, Date], period: SummaryPeriod): boolean {
+  return at >= from.getTime() && (period === "yesterday" ? at < to.getTime() : at <= to.getTime());
+}
+
 function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [string, Task[]][] {
   const groups = new Map<string, Task[]>();
   const outside = t("summary.outside");
@@ -33,11 +38,8 @@ function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [stri
 export function dailySummary(
   tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction, mode: CostDisplay = "equivalent",
 ): string {
-  const [from, to] = periodRange(period, now);
-  const inRange = tasks.filter((task) => {
-    const at = Date.parse(task.created_at);
-    return !task.parent_id && at >= from.getTime() && at < to.getTime() + 1;
-  });
+  const range = periodRange(period, now);
+  const inRange = tasks.filter((task) => !task.parent_id && within(Date.parse(task.created_at), range, period));
   const lines = [`## ${t(`summary.heading.${period}`)}`, ""];
   if (inRange.length === 0) return [...lines, t("summary.none")].join("\n");
   const total = inRange.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
@@ -59,12 +61,9 @@ export function dailySummary(
 
 /** Notas de versão: tarefas mescladas no período, por projeto, com o commit de cada uma. */
 export function releaseNotes(tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction): string {
-  const [from, to] = periodRange(period, now);
-  const merged = tasks.filter((task) => {
-    if (task.worktree?.state !== "merged") return false;
-    const at = Date.parse(task.finished_at ?? task.created_at);
-    return at >= from.getTime() && at < to.getTime() + 1;
-  });
+  const range = periodRange(period, now);
+  const merged = tasks.filter((task) =>
+    task.worktree?.state === "merged" && within(Date.parse(task.finished_at ?? task.created_at), range, period));
   const lines = [`## ${t(`notes.heading.${period}`)}`, ""];
   if (merged.length === 0) return [...lines, t("notes.none")].join("\n");
   for (const [name, list] of groupByProject(merged, projects, t)) {

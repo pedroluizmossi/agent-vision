@@ -459,7 +459,7 @@ async fn o_assistente_le_servicos_bots_agendamentos_e_integracoes() {
     let mgr = manager(Limits::default());
     let chat = conversation(&mgr, None).await;
     let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
-    for tool in ["services", "bots", "schedules"] {
+    for tool in ["list_services", "bots", "schedules"] {
         let listed = parsed(&mgr.assistant_call(chat.id, tool, &json!({})).await.unwrap());
         assert!(listed.is_array(), "{tool}: {listed}");
     }

@@ -353,7 +353,7 @@ function Home() {
   if (projects.data?.length === 0) {
     return (
       <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
-        <FolderPlusIcon className="size-8" />
+        <FolderPlusIcon aria-hidden className="size-8" />
         <h1 className="text-fg text-lg font-semibold">{t("router.firstProject")}</h1>
         <p className="max-w-sm text-sm">
           <Trans

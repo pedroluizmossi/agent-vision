@@ -94,7 +94,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | GET | `/api/agents/{kind}/version?refresh=` | `{version}` com a primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu. |
 | GET | `/api/agents/{kind}/login` | Só token mestre. Login da CLI pelo comando de status dela (`claude auth status --json`, `codex login status`), rodado na hora, sem cache, com prazo de 15 s: `{kind, supported, accounts: [{account?, state, method?, error?}]}`. `state` é `logged_in`, `logged_out` ou `unknown`; `method`, `subscription`, `api_key` ou `other`. No Claude Code, uma linha por conta. Sem comando de status (Oh My Pi), `supported: false` e `accounts` vazio. E-mail, organização e chave nunca saem. Usado pelo assistente de configuração do app. |
 
-`{kind}` é `claude_code`, `codex` ou `omp`.
+`{kind}` é `claude_code`, `codex`, `omp` ou `agy`.
 
 ## Tarefas
 
@@ -120,7 +120,7 @@ inválido responde 400.
 - `project`: `workspace:UUID` para os membros de um espaço, `unassigned` para os projetos sem espaço,
   id de um projeto (sem as tarefas de projetos cadastrados dentro dele) ou `none` para
   as tarefas fora de todos os projetos.
-- `agent`: `claude_code`, `codex` ou `omp`.
+- `agent`: `claude_code`, `codex`, `omp` ou `agy`.
 - `status`: `queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed` ou `cancelled`
   ([Estados](../conceitos/ciclo-da-tarefa.md#estados)).
 - `q`: trecho do prompt ou da função, sem diferenciar maiúsculas.
@@ -518,7 +518,7 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 | GET | `/api/hub/delegation` | A autonomia máxima que os terminais podem delegar em cada projeto: `{<id do projeto>: "read_only"\|"edit"\|"full"\|null}`; `null` é desligada. Sem escolha, `full`. |
 | PUT | `/api/hub/delegation/{project}` | `{"autonomy": "read_only"\|"edit"\|"full"\|null}`: muda a autonomia máxima, ou desliga com `null`. Responde como o GET. Ver [Delegar do terminal](../guias/conexoes.md#delegar-do-terminal). |
 | GET | `/api/hub/clis` | Se cada CLI está ligada ao agent-vision: `{av, clis: [{agent, account?, available, linked, command?, command_found, config, skill, skill_path, session_hooks}]}`. O Claude Code vem uma vez por conta; com mais de uma, cada uma traz `account` (o nome da pasta: `claude`, `claude-work`...; duas pastas com o mesmo nome, a segunda com o caminho inteiro), e as rotas abaixo escolhem a conta com `?account=` (sem ela, a principal). `skill`: `missing`, `current`, `outdated` ou `foreign` (editada, de outra origem ou um link). `av` é o binário que as CLIs vão abrir. |
-| POST | `/api/hub/clis/{agent}` | Liga a CLI (`claude_code`, `codex` ou `omp`): registra `av mcp` como o servidor `agent-vision`. Responde como o GET; 400 sem o `av` no PATH do daemon. |
+| POST | `/api/hub/clis/{agent}` | Liga a CLI (`claude_code`, `codex`, `omp` ou `agy`): registra `av mcp` como o servidor `agent-vision`. Responde como o GET; 400 sem o `av` no PATH do daemon. |
 | POST | `/api/hub/clis/{agent}/skill` | Instala ou atualiza só a skill `agent-vision` na CLI. Recusa uma cópia editada. Responde como o GET. |
 | DELETE | `/api/hub/clis/{agent}/skill` | Tira a skill, se não foi editada. |
 | POST | `/api/hub/clis/{agent}/hooks` | Instala os hooks de sessão da CLI. `session_hooks` reflete a configuração instalada. Responde como o GET. |

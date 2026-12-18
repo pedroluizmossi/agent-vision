@@ -724,7 +724,7 @@ const AssistantMessage = memo(function AssistantMessage({
         // O mesmo erro pode repetir no turno (tentativas): a posição é a chave, e a lista só cresce no fim.
         turn?.errors.map((error, i) => (
           <p key={i} className="text-failed flex items-center gap-2 text-sm">
-            <AlertTriangleIcon className="size-4 shrink-0" />
+            <AlertTriangleIcon aria-hidden className="size-4 shrink-0" />
             {error}
           </p>
         ))}
@@ -738,9 +738,9 @@ const AssistantMessage = memo(function AssistantMessage({
             )}
           >
             {turn.outcome.isError ? (
-              <XCircleIcon className="size-4" />
+              <XCircleIcon aria-hidden className="size-4" />
             ) : (
-              <CheckCircle2Icon className="size-4" />
+              <CheckCircle2Icon aria-hidden className="size-4" />
             )}
             {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
             {turn.outcome.stop && <span>{t(`transcript.stop.${turn.outcome.stop}`)}</span>}
@@ -934,7 +934,7 @@ function Activity({
         )}
       >
         {/* Erro discreto: o ícone e uma marca em vermelho; a saída do erro fica a um clique. */}
-        <span className={cx("flex", tone === "error" && "text-failed")}>{icon}</span>
+        <span aria-hidden className={cx("flex", tone === "error" && "text-failed")}>{icon}</span>
         <span className={cx("shrink-0", compact ? "text-fg/80" : "text-fg font-medium")}>{title}</span>
         {detail && <span className="min-w-0 truncate font-mono text-xs"> {detail}</span>}
         {tone === "error" && <span className="text-failed shrink-0 text-xs">{t("transcript.callFailed")}</span>}
@@ -1021,7 +1021,7 @@ function TechnicalRow({ line }: { line: TechnicalLine }) {
         line.kind === "error" ? "text-failed" : line.kind === "stderr" ? "text-cancelled" : "text-muted-fg",
       )}
     >
-      <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="shrink-0 tabular-nums opacity-70">{timeOfDay(line.ts)}</span>
       <span>
         {line.kind === "session"

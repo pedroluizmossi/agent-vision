@@ -302,7 +302,9 @@ pub const TOOLS: &[Tool] = &[
         params: &[param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele.")],
     },
     Tool {
-        name: "services",
+        // Não `services`: esse nome é da ferramenta de serviços (`service_tools`), que a conversa também recebe
+        // quando roda na pasta de um projeto, e o daemon descarta o nome repetido.
+        name: "list_services",
         doc: "Lista os serviços cadastrados (servidores de desenvolvimento e afins): nome, comando, pasta, URL de \
               saúde e projeto.",
         params: &[param("project", ParamKind::Text, false, "Só os deste projeto: o id ou o nome.")],
@@ -463,7 +465,7 @@ pub const TOOLS: &[Tool] = &[
 /// A classe de uma ferramenta de [`TOOLS`]; `None` se ela não existe.
 pub fn class_of(tool: &str) -> Option<ActionClass> {
     match tool {
-        "projects" | "workspaces" | "presets" | "tasks" | "task" | "task_wait" | "services" | "bots" | "schedules" | "integrations"
+        "projects" | "workspaces" | "presets" | "tasks" | "task" | "task_wait" | "list_services" | "bots" | "schedules" | "integrations"
         | "work_items" | "work_item" => Some(ActionClass::Read),
         "project_add" | "task_delegate" | "task_message" | "task_cancel" | "workspace_create" | "preset_create" => Some(ActionClass::Change),
         "service_create" | "worktree_merge" | "worktree_discard" | "pull_publish" | "task_delete" | "project_remove" => Some(ActionClass::Guarded),
@@ -473,7 +475,7 @@ pub fn class_of(tool: &str) -> Option<ActionClass> {
 
 /// O que o servidor MCP diz ao assistente junto com [`TOOLS`].
 pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramentas. `projects`, `workspaces`, \
-`presets`, `tasks`, `task`, `task_wait`, `services`, `bots`, `schedules`, `integrations`, `work_items` e `work_item` \
+`presets`, `tasks`, `task`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items` e `work_item` \
 só leem: use-as para responder antes de perguntar ao usuário. `project_add`, `task_delegate`, `task_message`, `task_cancel`, \
 `workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
 ou ficam pendentes até ele aprovar na conversa. `service_create`, `worktree_merge`, `worktree_discard`, \
@@ -592,6 +594,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn nomes_nao_colidem_com_as_outras_fontes_confiaveis() {
+        // O daemon descarta o nome repetido entre fontes: uma das duas ferramentas sumiria da conversa.
+        let others = crate::orchestration::TOOLS.iter().chain(crate::orchestration::SERVICE_TOOLS);
+        for other in others {
+            assert!(TOOLS.iter().all(|t| t.name != other.name), "{} repetido", other.name);
+        }
+    }
 
     fn task(meta: Value, parent: Option<&str>) -> Task {
         let mut task: Task = serde_json::from_value(json!({

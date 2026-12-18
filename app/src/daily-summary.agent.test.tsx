@@ -19,6 +19,17 @@ test("períodos do resumo usam o dia local", () => {
   expect(summaries.periodRange("week", now)[0].getDate()).toBe(18);
 });
 
+test("o resumo de ontem não leva a tarefa criada à meia-noite de hoje", () => {
+  const now = new Date(2026, 10, 24, 15, 0);
+  const t = ((key: string) => key) as never;
+  const task = (id: string, at: Date): Task => ({ ...taskDefaults, id, agent: "codex", prompt: id, cwd: "/p", status: "completed", created_at: at.toISOString() });
+  const tasks = [task("meia-noite", new Date(2026, 10, 24, 0, 0)), task("ontem", new Date(2026, 10, 23, 23, 59))];
+  const yesterday = summaries.dailySummary(tasks, [], "yesterday", now, t);
+  expect(yesterday).toContain("ontem");
+  expect(yesterday).not.toContain("meia-noite");
+  expect(summaries.dailySummary(tasks, [], "today", now, t)).toContain("meia-noite");
+});
+
 test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   const now = new Date().toISOString();
   const base: Task = { ...taskDefaults,

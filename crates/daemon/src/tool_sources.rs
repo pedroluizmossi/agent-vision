@@ -542,8 +542,17 @@ impl CatalogCache {
             }
             let catalog = SourceCatalog { tools, instructions: session.instructions.clone(), ..Default::default() };
             Ok::<_, McpError>((session, catalog))
-        }
-        .await;
+        };
+        // Prazo total abaixo do `LIST_TIMEOUT` do `Toolbox::assemble`: com o de fora vencendo antes, o future caía
+        // sem gravar a falha, e um servidor mudo atrasava toda mensagem MCP da tarefa em 10 s.
+        let budget = LIST_TIMEOUT.saturating_sub(Duration::from_secs(1));
+        let fetched = tokio::time::timeout(budget, fetched).await.unwrap_or_else(|_| {
+            Err(McpError {
+                kind: ErrorKind::Transport,
+                status: None,
+                message: format!("não respondeu em {} s", budget.as_secs()),
+            })
+        });
         let entry = match &fetched {
             Ok((session, catalog)) => Entry::Ready { at: Instant::now(), session: session.clone(), catalog: catalog.clone() },
             // Sem a variável do token não houve pedido: não guarda, para valer assim que ela existir.

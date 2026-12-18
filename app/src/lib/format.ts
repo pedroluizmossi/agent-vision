@@ -187,6 +187,12 @@ export const score = (n: number) =>
 
 /** Preço em dólar por milhão de tokens, sem zeros à direita ("$4", "$0.35"). */
 export function perMillion(usd: number): string {
+  // Abaixo de US$ 0,001 três casas dariam "US$ 0", e o modelo pareceria gratuito.
+  if (usd > 0 && usd < 0.001) {
+    return new Intl.NumberFormat(i18n.resolvedLanguage, {
+      style: "currency", currency: "USD", maximumSignificantDigits: 1,
+    }).format(usd);
+  }
   return new Intl.NumberFormat(i18n.resolvedLanguage, {
     style: "currency", currency: "USD", minimumFractionDigits: 0,
     maximumFractionDigits: usd >= 10 ? 1 : usd >= 1 ? 2 : 3,
@@ -256,7 +262,8 @@ export function bytes(n: number): string {
   const units = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
   let value = n;
   let i = 0;
-  while (value >= 1000 && i < units.length - 1) {
+  // Compara já arredondado (de 10 para cima não há casas): 999 999 bytes é "1 MB", não "1.000 kB".
+  while (Math.round(value) >= 1000 && i < units.length - 1) {
     value /= 1000;
     i++;
   }

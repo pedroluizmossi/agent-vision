@@ -228,7 +228,11 @@ struct PrefixQuery {
 }
 
 async fn resolve_task_prefix(State(s): State<AppState>, Query(q): Query<PrefixQuery>) -> ApiResult {
-    let prefix = q.prefix;
+    let prefix = q.prefix.trim().to_string();
+    // Prefixo vazio casaria com toda tarefa: com uma só no banco, `av show ""` abriria essa.
+    if prefix.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "informe o começo do id da tarefa").into());
+    }
     let lookup = prefix.clone();
     let (id, count) = blocking(&s.manager, move |m| m.task_prefix_matches(&lookup)).await?;
     Ok(match (id, count) {
@@ -343,11 +347,20 @@ async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respon
     respond(s.manager.promote_chat(id))
 }
 
-async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> ApiResult {
-    if let Some(title) = body.title {
-        s.manager.rename_task(id, Some(title))?;
-    }
-    Ok(respond(s.manager.annotate(id, body.pinned, body.notes, body.labels)))
+async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
+    respond(
+        blocking(&s.manager, move |m| {
+            // As etiquetas são conferidas antes de renomear: uma inválida (400) não pode deixar o título trocado.
+            if let Some(labels) = &body.labels {
+                av_core::model::normalize_labels(labels).map_err(ManagerError::Invalid)?;
+            }
+            if let Some(title) = body.title {
+                m.rename_task(id, Some(title))?;
+            }
+            m.annotate(id, body.pinned, body.notes, body.labels)
+        })
+        .await,
+    )
 }
 
 #[derive(Deserialize)]

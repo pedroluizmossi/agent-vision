@@ -19,7 +19,7 @@ export function OpenTerminalButton({ menu, target }: { menu?: boolean; target: T
     <Button
       onClick={() => void run()} disabled={open.isPending}
     >
-      <SquareTerminalIcon /> {t("terminal.open")}
+      <SquareTerminalIcon aria-hidden /> {t("terminal.open")}
     </Button>
   );
 }
