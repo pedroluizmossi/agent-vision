@@ -90,6 +90,13 @@ fn diagnosis_pending(item: &WorkItem) -> bool {
     item.kind == WorkKind::Task && item.fields.diagnose_first && item.diagnosis.is_none()
 }
 
+/// A pasta da execução mudou desde o começo do turno de diagnóstico. Só compara a mesma pasta: a worktree
+/// pode ter nascido depois do retrato, e aí não há o que afirmar.
+fn diagnosis_touched(conn: &Connection, task: &Task) -> anyhow::Result<bool> {
+    let Some((base, data)) = verification::proof(conn, task.id, "diagnosis_base")? else { return Ok(false) };
+    Ok(data["dir"] == task.run_dir() && verification::place(task).is_ok_and(|now| now != base))
+}
+
 fn refuse_linked(conn: &Connection, project: Uuid, id: Uuid, link: &ExternalWork) -> Result<()> {
     match db::linked_elsewhere(conn, project, id, link)? {
         Some(other) => Err(ManagerError::Conflict(format!("este item da fonte já está vinculado a \"{}\"", other.fields.title))),
@@ -104,7 +111,7 @@ fn is_defect(kind: &str) -> bool {
 
 fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
     WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, evidence: vec![], accepted_at: None, revision: 1,
+        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, diagnosis_held: false, evidence: vec![], accepted_at: None, revision: 1,
         check: None, blocked: None }
 }
 
@@ -474,6 +481,7 @@ impl Manager {
                     item.accepted_at = None;
                     // Reaberto é outro problema: o diagnóstico anterior não vale para ele.
                     item.diagnosis = None;
+                    item.diagnosis_held = false;
                     item.revision += 1;
                     outcomes::record_item(conn, &item, outcomes::Event::Reopened);
                     db::clear_acceptance(conn, &item)?;
@@ -580,6 +588,9 @@ impl Manager {
             let _claim = self.inner.claims.lock(item);
             self.inner.store.write_work(|conn| {
                 let Some(mut work) = db::get(conn, item)? else { return Err(ManagerError::NotFound(item)) };
+                if work.diagnosis_held {
+                    return Err(conflict("o diagnóstico deste item espera a liberação do usuário; relate isso e encerre o turno"));
+                }
                 self.check_corrections(conn, caller, item, child.asking)?;
                 if work.execution_id != Some(child.id) {
                     return Err(conflict("outra execução já responde por este item"));
@@ -686,7 +697,7 @@ impl Manager {
         let task = self.get_task(execution)?;
         let Some((project, true)) = self.work_tools_scope(&task)? else { return Err(conflict("execução não é responsável pelo item")); };
         let id = self.work_for_execution(execution)?.ok_or(ManagerError::NotFound(execution))?;
-        let check = self.project(project)?.check;
+        let check = verification::project_check(&self.project(project)?);
         self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             if task.status != TaskStatus::Running || !self.task_token_matches(execution, token) || item.execution_id != Some(execution)
@@ -706,7 +717,7 @@ impl Manager {
                 if diagnosis_pending(&item) {
                     return Err(conflict("o item pede o diagnóstico antes do conserto: registre com diagnose_work_item e encerre o turno"));
                 }
-                if item.fields.diagnose_first && item.status == WorkStatus::Waiting {
+                if item.diagnosis_held {
                     return Err(conflict("o diagnóstico espera a liberação do usuário: encerre o turno sem declarar a entrega"));
                 }
                 if evidence.is_empty() || evidence.len() < item.fields.criteria.len() || evidence.len() > 20
@@ -714,11 +725,42 @@ impl Manager {
                     return Err(invalid("informe evidência não vazia para cada critério (até 20)"));
                 }
                 verification::declare(conn, &item, &task)?;
-                verification::checked(conn, &item, &task, check.as_deref())?;
+                verification::checked(conn, &item, &task, check.as_ref())?;
                 db::declare(conn, &item, &task, &evidence)?;
             }
             Ok(item)
         })
+    }
+
+    /// Uma revisão terminou: o veredito (última linha, `AV_APPROVED` ou `AV_CHANGES`) entra no registro de
+    /// desfechos da entrega revisada. Na revisão automática, filha da própria tarefa, ele também vira aviso na
+    /// conversa dela. Nada é reenviado ao agent: quem decide o que fazer com os achados é o usuário (ou a
+    /// coordenadora, no plano).
+    pub(super) fn record_review(&self, review: &Task) {
+        let Some(target) = review.spec.review_of else { return };
+        if !review.status.succeeded() || review.asking { return; }
+        let automatic = review.parent_id == Some(target);
+        let last = review.summary.as_deref().and_then(|text| text.trim().lines().last()).map(str::trim);
+        let event = match last {
+            Some("AV_APPROVED") => Some(outcomes::Event::ReviewApproved),
+            Some("AV_CHANGES") => Some(outcomes::Event::ReviewChanges),
+            // No plano só a aprovação explícita vale (ADR 0042): o resto são achados.
+            _ if !automatic => Some(outcomes::Event::ReviewChanges),
+            _ => None,
+        };
+        if let Some(event) = event
+            && let Err(e) = self.inner.store.write_work(|conn| Ok(outcomes::record(conn, target, event)?))
+        {
+            tracing::warn!(task = %target, "o veredito da revisão não foi registrado: {e}");
+        }
+        if automatic {
+            let text = match event {
+                Some(outcomes::Event::ReviewApproved) => "A revisão automática aprovou a entrega sem ressalvas.",
+                Some(_) => "A revisão automática pediu mudanças. Leia os achados na subtarefa de revisão e decida se devolve à tarefa.",
+                None => "A revisão automática terminou sem veredito. Leia a subtarefa de revisão.",
+            };
+            let _ = self.notice_idle(target, text.into());
+        }
     }
 
     /// O item da execução ainda espera o diagnóstico ([`WorkFields::diagnose_first`]). Diz ao MCP se oferece
@@ -748,7 +790,12 @@ impl Manager {
                 return Err(conflict("execução não é responsável por um turno ativo do item"));
             }
             if !diagnosis_pending(&item) { return Err(conflict("o item não espera diagnóstico")); }
+            // Diagnóstico vem antes de qualquer mudança: a pasta tem de estar como no começo do turno.
+            if diagnosis_touched(conn, &task)? {
+                return Err(conflict("há arquivos alterados desde o começo do turno: desfaça as mudanças e registre o diagnóstico de novo"));
+            }
             item.diagnosis = Some(diagnosis);
+            item.diagnosis_held = true;
             item.note = None;
             item.status = WorkStatus::Waiting;
             let previous = item.revision;
@@ -784,14 +831,23 @@ impl Manager {
     /// O turno da execução responsável começou: o item que esperava resposta, ou que foi reaberto, volta a andar.
     pub(super) fn begin_work(&self, execution: Uuid) -> Result<()> {
         off_runtime(|| self.inner.store.write_work(|conn| {
-            if let Some(id) = db::execution_item_id(conn, execution)?
-                && let Some(mut item) = db::get(conn, id)?
-                && item.execution_id == Some(execution) && matches!(item.status, WorkStatus::Waiting | WorkStatus::Open)
+            let Some(mut item) = db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()
+                .filter(|item| item.execution_id == Some(execution)) else { return Ok(()) };
+            // Turno de diagnóstico: guarda como a pasta estava, para o registro recusar se algo mudar.
+            if diagnosis_pending(&item)
+                && let Ok(task) = verification::task(conn, execution)
+                && let Ok(base) = verification::place(&task)
             {
+                verification::save(conn, execution, "diagnosis_base", &base, serde_json::json!({"dir": task.run_dir()}))?;
+            }
+            let released = std::mem::take(&mut item.diagnosis_held);
+            if matches!(item.status, WorkStatus::Waiting | WorkStatus::Open) {
                 item.status = WorkStatus::InProgress;
                 item.note = None;
                 db::save(conn, &item)?;
                 start_ancestors(conn, &item)?;
+            } else if released {
+                db::save(conn, &item)?;
             }
             Ok(())
         }))
@@ -803,6 +859,12 @@ impl Manager {
             let Some(mut item) = db::get(conn, id)? else { return Ok(false); };
             // Com entregas em aberto o trabalho não acabou: a declaração espera a tarefa assentar.
             if !status.is_settled() { return Ok(false); }
+            // O diagnóstico foi registrado e a execução mexeu nos arquivos antes da liberação: o usuário
+            // precisa saber antes de responder.
+            if item.diagnosis_held && item.execution_id == Some(task.id) && item.note.is_none() && diagnosis_touched(conn, task)? {
+                item.note = Some("A execução alterou arquivos depois de registrar o diagnóstico, antes da sua liberação. Confira o diff antes de responder.".into());
+                db::save(conn, &item)?;
+            }
             // Terminou perguntando: o item espera a resposta, como num `update_work_item` com `waiting`, e a
             // declaração fica para o turno que responder.
             if let Some(question) = task.summary.as_deref().filter(|_| task.asking)
@@ -1043,6 +1105,7 @@ mod tests {
         mgr.report_diagnosis(task.id, &token, " Causa: índice fora da faixa em a.rs:10. ".into()).unwrap();
         let waiting = read();
         assert_eq!((waiting.status, waiting.diagnosis.as_deref()), (WorkStatus::Waiting, Some("Causa: índice fora da faixa em a.rs:10.")));
+        assert!(waiting.diagnosis_held);
         assert!(!mgr.work_diagnosis_pending(task.id).unwrap());
         // No mesmo turno do diagnóstico não há entrega, e o fim do turno deixa o item esperando.
         assert!(finish().unwrap_err().to_string().contains("liberação"));
@@ -1052,7 +1115,7 @@ mod tests {
 
         // A resposta do usuário abre outro turno: o item volta a andar e a entrega passa a valer.
         mgr.begin_work(task.id).unwrap();
-        assert_eq!(read().status, WorkStatus::InProgress);
+        assert_eq!((read().status, read().diagnosis_held), (WorkStatus::InProgress, false));
         finish().unwrap();
         assert!(mgr.finish_work(&task, TaskStatus::Review).unwrap());
         let accepted = read();

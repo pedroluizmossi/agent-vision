@@ -48,15 +48,21 @@ trabalhar em duas etapas:
 2. **Conserto.** Você lê e usa **Responder**: a resposta libera o conserto, corrige o rumo ou encerra o assunto.
    Só o turno aberto pela resposta pode declarar a entrega.
 
-O que o daemon garante é a ordem: sem diagnóstico registrado, `finish_work_item` é recusado, e no turno do
-diagnóstico também. Não alterar arquivos nessa etapa é uma instrução ao agent, não uma trava do daemon: confira
-o diff da execução antes de liberar. O diagnóstico fica com o item entre as tentativas e é apagado quando o item
-é reaberto.
+O daemon garante três coisas:
+
+- **A ordem.** Sem diagnóstico registrado, `finish_work_item` é recusado, e no turno do diagnóstico também.
+- **Diagnóstico sobre código intacto.** Se algum arquivo da pasta mudou desde o começo do turno, o registro é
+  recusado até a mudança ser desfeita. Se o agent mexer depois de registrar, o item avisa: "a execução alterou
+  arquivos antes da sua liberação".
+- **Quem libera é você.** Enquanto o diagnóstico espera, a coordenadora de uma feature não consegue responder
+  à executora.
+
+A comparação usa o git: sem repositório ela não acontece, e numa tarefa que roda na pasta do projeto, sem
+worktree, uma edição sua durante o turno conta como mudança. O diagnóstico fica com o item entre as tentativas
+e é apagado quando o item é reaberto.
 
 Um item trazido da fonte como tarefa já vem com a opção marcada quando o tipo dele lá é `Bug`; desmarque no
-editor se não quiser. Numa feature executada por uma coordenadora, o resultado da executora volta para a
-coordenadora, que pode responder ela mesma e liberar o conserto: para decidir pessoalmente, delegue a tarefa
-direto.
+editor se não quiser.
 
 ## Executar uma feature
 
@@ -99,7 +105,9 @@ Para permitir redistribuição, configure `AV_WORK_FALLBACK_PRESET` com o UUID d
 Sem suíte, a evidência de cada critério é o que o próprio agent escreveu. Para ter uma conferência que não
 depende da palavra dele, escolha a **suíte que confere cada entrega** na
 [saúde do projeto](projeto.md#saúde-do-projeto): `cargo test --locked`, `python -I -B -m unittest discover`,
-`go test ./...` ou `node --test`. O comando é fixo e só você o escolhe; o agent não passa argumento nenhum.
+`go test ./...`, `node --test` ou **Outro comando**, que você escreve (`pnpm test`, `pytest -q`) e que roda pelo
+shell do daemon, como um [serviço](../servicos.md). Só você escolhe a suíte; o agent não passa comando nem
+argumento.
 
 Com a suíte escolhida, `finish_work_item` roda a suíte na pasta da execução antes de registrar a declaração:
 
@@ -112,8 +120,13 @@ O detalhe do item mostra o resultado, o comando e em qual rodada passou. A suít
 escreve código e responde por um item. Ficam de fora a tarefa só leitura e a executora de um plano que já
 [verifica o conjunto integrado](#verificação-integrada). A pasta precisa ser um repositório git.
 
+**Tarefa comum.** Uma delegação solta, sem item no backlog, não declara entrega. Nela a suíte roda quando o
+turno termina bem e o resultado aparece como aviso na conversa, com o fim da saída se falhar. Nada volta ao
+agent sozinho: você decide se manda corrigir. Tarefa só leitura, conversa e revisão ficam de fora.
+
 O que isso não garante: o agent pode enfraquecer ou apagar um teste para a suíte passar. A revisão do diff
-continua sendo o que pega isso.
+continua sendo o que pega isso. A decisão está na
+[0043](../../contribuir/decisoes/0043-verificacao-por-execucao-e-desfechos.md).
 
 ## Verificação integrada
 

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowUpIcon, ClipboardCopyIcon, EqualIcon, HeartPulseIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
@@ -38,7 +39,7 @@ export function ProjectHealth({ project }: { project: Project }) {
   const costMode = useCostDisplay();
   const health = useProjectHealth(project.id, period, costMode);
   const summary = health.data ?? EMPTY;
-  const groupLabel = (g: HealthGroup) => `${AGENT_LABEL[g.agent]} ${g.model ?? t("usage.defaultModel")}`;
+  const groupLabel = (g: Pick<HealthGroup, "agent" | "model">) => `${AGENT_LABEL[g.agent]} ${g.model ?? t("usage.defaultModel")}`;
   const rows = sortGroups(summary.groups, sort, groupLabel);
   const toggle = (key: HealthSortKey) =>
     setSort(sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "group" ? "asc" : "desc" });
@@ -150,6 +151,7 @@ export function ProjectHealth({ project }: { project: Project }) {
 }
 
 const NO_SUITE = "none";
+const CUSTOM_SUITE = "custom";
 
 /**
  * O que aconteceu com as entregas das tarefas planejadas, por CLI e modelo, e a suíte que o daemon roda antes
@@ -158,7 +160,18 @@ const NO_SUITE = "none";
 function Deliveries({ project, groups }: { project: Project; groups: DeliveryGroup[] }) {
   const { t } = useTranslation();
   const setCheck = useSetProjectCheck();
-  const options = [{ value: NO_SUITE, label: t("projectHealth.deliveries.noSuite") }, ...suites];
+  const options = [
+    { value: NO_SUITE, label: t("projectHealth.deliveries.noSuite") }, ...suites,
+    { value: CUSTOM_SUITE, label: t("projectHealth.deliveries.customSuite") },
+  ];
+  // O comando próprio só vale depois de salvo: escolher "outro comando" abre o campo, sem gravar nada.
+  const [custom, setCustom] = useState<string | null>(null);
+  const selected = custom != null ? CUSTOM_SUITE : project.check ?? NO_SUITE;
+  const command = custom ?? project.check_command ?? "";
+  const save = (check: string | null, line?: string) => setCheck.mutate({ id: project.id, check, command: line }, {
+    onSuccess: () => setCustom(null),
+    onError: (error: Error) => toast.error(t("projectHealth.deliveries.suiteError"), { description: error.message }),
+  });
   const of = (part: number, whole: number) => (whole === 0 ? "—" : `${count(part)}/${count(whole)}`);
   return (
     <section aria-labelledby="pv-health-deliveries" className="flex flex-col gap-2">
@@ -169,13 +182,27 @@ function Deliveries({ project, groups }: { project: Project; groups: DeliveryGro
         </div>
         <label className="flex min-w-0 flex-col gap-1 text-xs">
           <span className="text-muted-fg">{t("projectHealth.deliveries.suite")}</span>
-          <Select value={project.check ?? NO_SUITE} items={options} disabled={setCheck.isPending}
-            onValueChange={(value) => value && setCheck.mutate({ id: project.id, check: value === NO_SUITE ? null : value }, {
-              onError: (error: Error) => toast.error(t("projectHealth.deliveries.suiteError"), { description: error.message }),
-            })}>
+          <Select value={selected} items={options} disabled={setCheck.isPending}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (value === CUSTOM_SUITE) setCustom(project.check_command ?? "");
+              else save(value === NO_SUITE ? null : value);
+            }}>
             <SelectTrigger aria-label={t("projectHealth.deliveries.suite")}><SelectValue /></SelectTrigger>
             <SelectContent>{options.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
           </Select>
+          {selected === CUSTOM_SUITE && (
+            <form className="flex gap-1" onSubmit={(event) => {
+              event.preventDefault();
+              if (command.trim()) save(CUSTOM_SUITE, command.trim());
+            }}>
+              <Input className="min-w-0 flex-1 font-mono text-xs" aria-label={t("projectHealth.deliveries.command")}
+                placeholder="pnpm test" value={command} onValueChange={setCustom} />
+              <Button type="submit" disabled={setCheck.isPending || !command.trim() || command.trim() === project.check_command}>
+                {t("projectHealth.deliveries.saveCommand")}
+              </Button>
+            </form>
+          )}
         </label>
       </div>
       {groups.length === 0 ? <p className="text-muted-fg text-sm">{t("projectHealth.deliveries.empty")}</p> : (
@@ -184,8 +211,8 @@ function Deliveries({ project, groups }: { project: Project; groups: DeliveryGro
             <thead className="text-muted-fg text-xs">
               <tr>
                 <th className="py-1 font-medium">{t("projectHealth.col.group")}</th>
-                {(["delivered", "accepted", "firstTry", "returned", "checks"] as const).map((key) => (
-                  <th key={key} className="py-1 text-right font-medium">{t(`projectHealth.deliveries.col.${key}`)}</th>
+                {(["delivered", "accepted", "firstTry", "returned", "checks", "reviews", "cost"] as const).map((key) => (
+                  <th key={key} className="py-1 ps-3 text-right font-medium whitespace-nowrap">{t(`projectHealth.deliveries.col.${key}`)}</th>
                 ))}
               </tr>
             </thead>
@@ -198,11 +225,15 @@ function Deliveries({ project, groups }: { project: Project; groups: DeliveryGro
                       <span className="truncate font-mono text-xs">{g.model ?? t("usage.defaultModel")}</span>
                     </span>
                   </td>
-                  <td className="py-1 text-right tabular-nums">{count(g.delivered)}</td>
-                  <td className="py-1 text-right tabular-nums">{count(g.accepted)}</td>
-                  <td className="py-1 text-right tabular-nums">{of(g.first_try, g.accepted)}</td>
-                  <td className="py-1 text-right tabular-nums">{count(g.returned)}</td>
-                  <td className="py-1 text-right tabular-nums">{of(g.checks_first, g.checks)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums">{count(g.delivered)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums">{count(g.accepted)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums">{of(g.first_try, g.accepted)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums">{count(g.returned)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums">{of(g.checks_first, g.checks)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums">{of(g.reviews_approved, g.reviews)}</td>
+                  <td className="py-1 ps-3 text-right tabular-nums whitespace-nowrap">
+                    {g.accepted_cost == null || g.accepted === 0 ? "—" : money(g.accepted_cost / g.accepted)}
+                  </td>
                 </tr>
               ))}
             </tbody>

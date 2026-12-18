@@ -896,7 +896,8 @@ test("Sugerir critérios abre o editor com o pedido pronto no assistente e nada 
 test("o diagnóstico aparece no detalhe, espera a resposta e a opção vai no salvar", async () => {
   const bug = item({
     id: "bug", title: "Busca devolve página vazia", criteria: ["A página 2 traz itens"], status: "waiting",
-    diagnose_first: true, diagnosis: "Causa: o deslocamento começa em 1 em `busca.rs:42`.", execution_id: technicalExecution.id,
+    diagnose_first: true, diagnosis: "Causa: o deslocamento começa em 1 em `busca.rs:42`.", diagnosis_held: true,
+    execution_id: technicalExecution.id,
   });
   vi.mocked(api.plannedWork).mockResolvedValue([bug]);
   const update = vi.spyOn(api, "updatePlannedWork").mockResolvedValue({ ...bug, diagnose_first: false });

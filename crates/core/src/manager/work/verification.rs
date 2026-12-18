@@ -366,25 +366,66 @@ async fn tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> String {
     crate::journal::redact(&String::from_utf8_lossy(&bytes))
 }
 
-/// O executável da suíte e o comando por extenso. Recusa o que estiver dentro da pasta da execução.
-fn suite_bin(t: &Task, name: &str) -> Result<(std::path::PathBuf, String)> {
-    let (program, args) = suite(name).ok_or_else(|| invalid("suíte desconhecida"))?;
+/// A suíte que confere as entregas de um projeto: um dos comandos fixos ou o comando que o usuário
+/// escreveu ([`crate::Project::check_command`]). Nunca vem do modelo.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProjectCheck {
+    /// `cargo`, `python`, `go`, `node` ou `custom`.
+    pub name: String,
+    /// O comando por extenso: o que aparece nas telas e o que identifica a prova.
+    pub command: String,
+}
+
+pub(crate) const CUSTOM: &str = "custom";
+const MAX_CUSTOM: usize = 2000;
+
+pub(crate) fn project_check(project: &crate::Project) -> Option<ProjectCheck> {
+    let name = project.check.clone()?;
+    let command = match suite(&name) {
+        Some((program, args)) => format!("{program} {}", args.join(" ")),
+        None => project.check_command.clone().filter(|_| name == CUSTOM)?,
+    };
+    Some(ProjectCheck { name, command })
+}
+
+/// O processo a abrir para uma suíte.
+struct Runnable {
+    name: String,
+    bin: std::path::PathBuf,
+    args: Vec<String>,
+    /// A linha crua do `cmd.exe`, que não aceita argv.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    raw: Option<String>,
+}
+
+/// Resolve a suíte para a pasta da execução. O comando fixo recusa executável de dentro da pasta; o do
+/// usuário roda pelo shell do daemon ([`crate::shell`]), como um serviço.
+fn runnable(t: &Task, check: &ProjectCheck) -> Result<Runnable> {
+    let Some((program, args)) = suite(&check.name) else {
+        if check.name != CUSTOM { return Err(invalid("suíte desconhecida")); }
+        let shell = crate::shell::Shell::current();
+        let (args, raw) = match shell.command_argv(&check.command) {
+            Some(args) => (args, None),
+            None => (Vec::new(), Some(shell.command_line(&check.command))),
+        };
+        return Ok(Runnable { name: check.name.clone(), bin: shell.program.clone(), args, raw });
+    };
     let bin = which::which(program).map_err(|_| invalid("programa da suíte não instalado"))?;
     if crate::paths::is_within(&bin.to_string_lossy(), t.run_dir()) {
         return Err(invalid("executável da suíte dentro da worktree"));
     }
-    Ok((bin, format!("{program} {}", args.join(" "))))
+    Ok(Runnable { name: check.name.clone(), bin, args: args.iter().map(|a| (*a).to_owned()).collect(), raw: None })
 }
 
 struct SuiteRun {
-    /// Saiu com sucesso e rodou pelo menos um teste.
+    /// Saiu com sucesso e, nas suítes fixas, rodou pelo menos um teste.
     passed: bool,
     code: Option<i32>,
     diagnostics: String,
 }
 
 /// Carimbo do que a execução entregaria: a worktree dela ou, sem isolamento, a pasta em que rodou.
-fn place(t: &Task) -> Result<String> {
+pub(super) fn place(t: &Task) -> Result<String> {
     git::snapshot(t.run_dir()).map_err(|_| conflict("a verificação da entrega exige um repositório git sem conflitos"))
 }
 
@@ -403,16 +444,19 @@ fn individual(conn: &Connection, item: &WorkItem, t: &Task) -> anyhow::Result<bo
     Ok(true)
 }
 
+fn same_check(data: &Value, check: &ProjectCheck) -> bool {
+    data["check"] == check.name.as_str() && data["command"] == check.command.as_str()
+}
+
 /// A declaração de entrega só vale com a suíte do projeto passando no código que está na pasta. Sem suíte
 /// (ou fora do alcance dela), uma prova antiga deixa de contar.
-pub(super) fn checked(conn: &Connection, item: &WorkItem, t: &Task, check: Option<&str>) -> Result<()> {
-    let name = check.filter(|_| individual(conn, item, t).unwrap_or(false));
-    let Some(name) = name else {
+pub(super) fn checked(conn: &Connection, item: &WorkItem, t: &Task, check: Option<&ProjectCheck>) -> Result<()> {
+    let Some(check) = check.filter(|_| individual(conn, item, t).unwrap_or(false)) else {
         conn.execute("DELETE FROM plan_proofs WHERE execution=?1 AND kind='check'", [t.id.to_string()]).map_err(anyhow::Error::from)?;
         return Ok(());
     };
     let passed = proof(conn, t.id, "check")?.is_some_and(|(key, data)| {
-        data["ok"] == true && data["check"] == name && data["turn"] == t.turns && place(t).is_ok_and(|now| now == key)
+        data["ok"] == true && same_check(&data, check) && data["turn"] == t.turns && place(t).is_ok_and(|now| now == key)
     });
     if passed { Ok(()) } else {
         Err(conflict("a suíte do projeto não passou no código atual: corrija e chame finish_work_item de novo"))
@@ -437,22 +481,42 @@ pub(super) fn last_check(conn: &Connection, item: &WorkItem) -> anyhow::Result<O
     })))
 }
 
+/// O fim da saída da suíte que cabe num aviso da conversa.
+fn excerpt(diagnostics: &str) -> String {
+    let text = diagnostics.trim();
+    let start = text.char_indices().rev().nth(1500).map_or(0, |(i, _)| i);
+    text[start..].to_owned()
+}
+
 impl Manager {
-    /// Escolhe a suíte do projeto (`None` desliga). Só o token mestre chega aqui.
-    pub fn set_project_check(&self, id: Uuid, check: Option<String>) -> Result<crate::Project> {
+    /// Escolhe a suíte do projeto (`None` desliga). `custom` leva o comando do usuário, que roda pelo shell
+    /// do daemon na pasta da execução. Só o token mestre chega aqui.
+    pub fn set_project_check(&self, id: Uuid, check: Option<String>, command: Option<String>) -> Result<crate::Project> {
         let check = check.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty());
-        if check.as_deref().is_some_and(|name| suite(name).is_none()) {
-            return Err(invalid("suíte desconhecida: use cargo, python, go ou node"));
-        }
+        let command = command.map(|line| line.trim().to_owned()).filter(|line| !line.is_empty());
+        let command = match check.as_deref() {
+            Some(CUSTOM) => {
+                let line = command.ok_or_else(|| invalid("informe o comando da suíte"))?;
+                if line.len() > MAX_CUSTOM || line.chars().any(char::is_control) {
+                    return Err(invalid("o comando da suíte passa de 2000 bytes ou tem quebra de linha"));
+                }
+                Some(line)
+            }
+            Some(name) if suite(name).is_none() => {
+                return Err(invalid("suíte desconhecida: use cargo, python, go, node ou custom"));
+            }
+            _ => None,
+        };
         let mut project = self.project(id)?;
         project.check = check;
+        project.check_command = command;
         self.inner.store.update_project(&project)?;
         self.publish(crate::BusMessage::ProjectsChanged);
         Ok(project)
     }
 
     /// A execução, a suíte e o carimbo, quando a entrega dela passa pela suíte do projeto.
-    fn delivery_input(&self, id: Uuid, token: &str) -> Result<Option<(Task, String, String)>> {
+    fn delivery_input(&self, id: Uuid, token: &str) -> Result<Option<(Task, ProjectCheck, String)>> {
         if !self.task_token_matches(id, token) || self.stopping() {
             return Err(conflict("turno encerrado"));
         }
@@ -463,35 +527,36 @@ impl Manager {
             None => Ok(None),
         })?;
         let Some(project) = applies else { return Ok(None) };
-        let Some(name) = self.project(project)?.check else { return Ok(None) };
+        let Some(check) = project_check(&self.project(project)?) else { return Ok(None) };
         let key = place(&t)?;
-        Ok(Some((t, name, key)))
+        Ok(Some((t, check, key)))
     }
 
     /// Roda a suíte do projeto sobre a entrega de uma tarefa planejada, antes da declaração
     /// (`finish_work_item`). `None`: a entrega não passa por suíte. A prova vale para o código e o turno
     /// conferidos; rodar de novo sobre o mesmo código que já passou reaproveita a prova.
     pub async fn verify_delivery(&self, id: Uuid, token: &str) -> Result<Option<Value>> {
-        let Some((t, name, key)) = off_runtime(|| self.delivery_input(id, token))? else { return Ok(None) };
+        let Some((t, check, key)) = off_runtime(|| self.delivery_input(id, token))? else { return Ok(None) };
         let _lock = self.inner.verifying.try_lock(id).ok_or_else(|| conflict("verificação em andamento"))?;
         let previous = off_runtime(|| self.inner.store.read_work(|c| proof(c, id, "check")))?;
         if let Some((stamp, data)) = &previous
-            && *stamp == key && data["ok"] == true && data["check"] == name.as_str() && data["turn"] == t.turns
+            && *stamp == key && data["ok"] == true && same_check(data, &check) && data["turn"] == t.turns
         {
             return Ok(Some(data.clone()));
         }
         let runs = previous.as_ref().map_or(0, |(_, data)| data["runs"].as_u64().unwrap_or(0)) + 1;
-        let (bin, command) = suite_bin(&t, &name)?;
-        let SuiteRun { passed, code, diagnostics } = self.run_suite(&t, &name, bin, token).await?;
+        let run = runnable(&t, &check)?;
+        let alive = || self.task_token_matches(id, token) && !off_runtime(|| self.paused_for(&t));
+        let SuiteRun { passed, code, diagnostics } = self.run_suite(&t, run, &alive).await?;
         off_runtime(|| {
             // O código não pode ter mudado enquanto a suíte rodava.
-            let ok = passed && self.delivery_input(id, token)?.is_some_and(|(after, check, now)| {
-                now == key && check == name && after.turns == t.turns
+            let ok = passed && self.delivery_input(id, token)?.is_some_and(|(after, now_check, now)| {
+                now == key && now_check == check && after.turns == t.turns
             });
-            let report = json!({"ok":ok,"code":code,"check":name,"command":command,"turn":t.turns,"runs":runs,"at":chrono::Utc::now()});
+            let report = json!({"ok":ok,"code":code,"check":check.name,"command":check.command,"turn":t.turns,"runs":runs,"at":chrono::Utc::now()});
             self.inner.store.write_work(|c| {
                 save(c, id, "check", &key, report.clone())?;
-                super::outcomes::record(c, id, if ok { "check_passed" } else { "check_failed" })?;
+                super::outcomes::record(c, id, if ok { super::outcomes::Event::CheckPassed } else { super::outcomes::Event::CheckFailed })?;
                 Ok(())
             })?;
             let mut response = report;
@@ -504,13 +569,54 @@ impl Manager {
         })
     }
 
-    /// Roda a suíte na pasta da execução, com o prazo do turno. Para se o turno acabar ou o projeto pausar.
-    async fn run_suite(&self, t: &Task, name: &str, bin: std::path::PathBuf, token: &str) -> Result<SuiteRun> {
-        let id = t.id;
-        let (_, args) = suite(name).ok_or_else(|| invalid("suíte desconhecida"))?;
-        let mut cmd = tokio::process::Command::new(bin);
-        cmd.args(args)
-            .current_dir(t.run_dir())
+    /// Tarefa comum (sem item planejado) que terminou bem: roda a suíte do projeto sobre o que ela deixou e
+    /// grava o resultado como aviso na conversa. Não devolve nada ao agent nem abre turno: quem decide o que
+    /// fazer com uma suíte vermelha é o usuário. Um turno novo no meio interrompe a rodada.
+    pub(in crate::manager) async fn check_settled(&self, id: Uuid) {
+        let input = off_runtime(|| -> Result<Option<(Task, ProjectCheck, String)>> {
+            let t = self.get_task(id)?;
+            let skip = !t.status.succeeded() || t.asking || t.spec.chat || t.spec.review_of.is_some()
+                || t.spec.autonomy == crate::model::Autonomy::ReadOnly || self.work_for_execution(id)?.is_some();
+            if skip { return Ok(None); }
+            let Some(project) = self.project_for(t.origin())? else { return Ok(None) };
+            let Some(check) = project_check(&project) else { return Ok(None) };
+            // Sem git não há como dizer a que código o resultado se refere.
+            let Ok(key) = place(&t) else { return Ok(None) };
+            Ok(Some((t, check, key)))
+        });
+        let Ok(Some((t, check, key))) = input else { return };
+        let Some(_lock) = self.inner.verifying.try_lock(id) else { return };
+        let same = off_runtime(|| self.inner.store.read_work(|c| proof(c, id, "check"))).ok().flatten()
+            .is_some_and(|(stamp, data)| stamp == key && same_check(&data, &check));
+        if same { return; }
+        let Ok(run) = runnable(&t, &check) else { return };
+        let alive = || off_runtime(|| self.get_task(id)).is_ok_and(|now| now.turns == t.turns && now.status.is_settled());
+        let Ok(SuiteRun { passed, code, diagnostics }) = self.run_suite(&t, run, &alive).await else { return };
+        off_runtime(|| {
+            if !alive() { return; }
+            let ok = passed && place(&t).is_ok_and(|now| now == key);
+            let report = json!({"ok":ok,"code":code,"check":check.name,"command":check.command,"turn":t.turns,"runs":1,"at":chrono::Utc::now()});
+            if let Err(e) = self.inner.store.write_work(|c| Ok(save(c, id, "check", &key, report)?)) {
+                tracing::warn!(task = %id, "o resultado da suíte não foi gravado: {e}");
+            }
+            let text = if ok {
+                format!("A suíte do projeto passou no que esta tarefa deixou (`{}`).", check.command)
+            } else {
+                format!("A suíte do projeto falhou no que esta tarefa deixou (`{}`). Fim da saída:\n{}", check.command, excerpt(&diagnostics))
+            };
+            let _ = self.notice_idle(id, text);
+        });
+    }
+
+    /// Roda a suíte na pasta da execução, com o prazo do turno. Para quando `alive` deixa de valer.
+    async fn run_suite(&self, t: &Task, suite: Runnable, alive: &(dyn Fn() -> bool + Sync)) -> Result<SuiteRun> {
+        let mut cmd = tokio::process::Command::new(&suite.bin);
+        cmd.args(&suite.args);
+        #[cfg(windows)]
+        if let Some(line) = &suite.raw {
+            cmd.raw_arg(line);
+        }
+        cmd            .current_dir(t.run_dir())
             .env(crate::adapters::TASK_ENV, "1")
             .env_remove("AV_TOKEN")
             .env_remove(crate::adapters::MCP_TOKEN_ENV)
@@ -550,7 +656,7 @@ impl Manager {
                 result=&mut run=>break Some(result),
                 _=&mut deadline=>break None,
                 _=tokio::time::sleep(Duration::from_millis(500))=>{
-                    if !self.task_token_matches(id,token) || self.stopping() || off_runtime(||self.paused_for(t)){break None}
+                    if self.stopping() || !alive() {break None}
                 }
             }
         };
@@ -561,7 +667,7 @@ impl Manager {
             ),
             None => (None, "verificação interrompida ou prazo esgotado".into()),
         };
-        let empty = match name {
+        let empty = match suite.name.as_str() {
             "python" => diagnostics.contains("Ran 0 tests in "),
             "node" => diagnostics
                 .lines()
@@ -611,7 +717,9 @@ impl Manager {
             .try_lock(id)
             .ok_or_else(|| conflict("verificação em andamento"))?;
         let (t, key, name, manifest) = off_runtime(|| self.check_input(id, token))?;
-        let (bin, command) = suite_bin(&t, &name)?;
+        let fixed = suite(&name).map(|(program, args)| ProjectCheck { name: name.clone(), command: format!("{program} {}", args.join(" ")) })
+            .ok_or_else(|| invalid("suíte desconhecida"))?;
+        let (run, command) = (runnable(&t, &fixed)?, fixed.command.clone());
         off_runtime(|| {
             self.inner.store.write_work(|c| {
                 save(
@@ -624,7 +732,8 @@ impl Manager {
                 Ok(())
             })
         })?;
-        let SuiteRun { passed, code, diagnostics } = self.run_suite(&t, &name, bin, token).await?;
+        let alive = || self.task_token_matches(id, token) && !off_runtime(|| self.paused_for(&t));
+        let SuiteRun { passed, code, diagnostics } = self.run_suite(&t, run, &alive).await?;
         off_runtime(|| {
             let (after, current, check, items) = self.check_input(id, token)?;
             let ok = passed

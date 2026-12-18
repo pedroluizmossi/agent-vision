@@ -20,7 +20,7 @@ use crate::model::AgentKind;
 
 /// O que aconteceu com o item. `Attempt` é uma execução nova assumindo o item.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Event { Attempt, Delivered, Accepted, Changes, Reopened, CheckPassed, CheckFailed }
+pub(crate) enum Event { Attempt, Delivered, Accepted, Changes, Reopened, CheckPassed, CheckFailed, ReviewApproved, ReviewChanges }
 
 impl Event {
     fn as_str(self) -> &'static str {
@@ -28,11 +28,13 @@ impl Event {
             Self::Attempt => "attempt", Self::Delivered => "delivered", Self::Accepted => "accepted",
             Self::Changes => "changes", Self::Reopened => "reopened",
             Self::CheckPassed => "check_passed", Self::CheckFailed => "check_failed",
+            Self::ReviewApproved => "review_approved", Self::ReviewChanges => "review_changes",
         }
     }
 
     fn parse(text: &str) -> Option<Self> {
-        [Self::Attempt, Self::Delivered, Self::Accepted, Self::Changes, Self::Reopened, Self::CheckPassed, Self::CheckFailed]
+        [Self::Attempt, Self::Delivered, Self::Accepted, Self::Changes, Self::Reopened, Self::CheckPassed, Self::CheckFailed,
+            Self::ReviewApproved, Self::ReviewChanges]
             .into_iter().find(|event| event.as_str() == text)
     }
 }
@@ -45,6 +47,8 @@ pub(crate) struct Row {
     pub at: DateTime<Utc>,
     pub agent: Option<AgentKind>,
     pub model: Option<String>,
+    /// No aceite: o que todas as execuções do item consumiram até ali, em dólares.
+    pub cost: Option<f64>,
 }
 
 /// Registra o evento do item, com a CLI e o modelo da execução responsável agora.
@@ -53,17 +57,27 @@ pub(super) fn record_item(conn: &Connection, item: &WorkItem, event: Event) {
     let task = item.execution_id.and_then(|id| super::verification::task(conn, id).ok());
     let agent = task.as_ref().map(|t| t.spec.agent.as_str().to_owned());
     let model = task.as_ref().and_then(|t| t.model_used.clone().or_else(|| t.spec.model.clone()));
+    // O aceite leva o custo de todas as tentativas do item, não só da que foi aceita.
+    let cost = (event == Event::Accepted).then(|| spent(conn, item)).flatten();
     let saved = conn.execute(
-        "INSERT INTO work_outcomes(project_id,item_id,execution_id,event,at,agent,model) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT INTO work_outcomes(project_id,item_id,execution_id,event,at,agent,model,cost) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
         params![item.project_id.to_string(), item.id.to_string(), item.execution_id.map(|id| id.to_string()),
-            event.as_str(), Utc::now().to_rfc3339(), agent, model],
+            event.as_str(), Utc::now().to_rfc3339(), agent, model, cost],
     );
     if let Err(e) = saved { tracing::warn!(item = %item.id, "o desfecho da entrega não foi registrado: {e}"); }
 }
 
+/// O consumo (gasto mais equivalente em API) das execuções que já responderam pelo item. `None` sem nenhuma.
+fn spent(conn: &Connection, item: &WorkItem) -> Option<f64> {
+    let mut stmt = conn.prepare("SELECT execution_id FROM work_executions WHERE item_id=?1").ok()?;
+    let ids: Vec<String> = stmt.query_map([item.id.to_string()], |r| r.get(0)).ok()?.flatten().collect();
+    let costs: Vec<f64> = ids.iter().filter_map(|id| id.parse().ok())
+        .filter_map(|id| super::verification::task(conn, id).ok()).map(|t| t.consumed_usd()).collect();
+    (!costs.is_empty()).then(|| costs.iter().sum())
+}
+
 /// O mesmo, a partir da execução responsável. Sem item, nada a registrar.
-pub(super) fn record(conn: &Connection, execution: Uuid, event: &str) -> anyhow::Result<()> {
-    let Some(event) = Event::parse(event) else { return Ok(()) };
+pub(super) fn record(conn: &Connection, execution: Uuid, event: Event) -> anyhow::Result<()> {
     if let Some(item) = db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()
         && item.execution_id == Some(execution)
     {
@@ -75,17 +89,17 @@ pub(super) fn record(conn: &Connection, execution: Uuid, event: &str) -> anyhow:
 /// O registro inteiro do projeto, do mais antigo para o mais novo.
 pub(crate) fn rows(conn: &Connection, project: Uuid) -> anyhow::Result<Vec<Row>> {
     let mut stmt = conn.prepare(
-        "SELECT item_id,execution_id,event,at,agent,model FROM work_outcomes WHERE project_id=?1 ORDER BY seq")?;
+        "SELECT item_id,execution_id,event,at,agent,model,cost FROM work_outcomes WHERE project_id=?1 ORDER BY seq")?;
     let rows = stmt.query_map([project.to_string()], |r| Ok((
         r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?,
-        r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?,
+        r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<f64>>(6)?,
     )))?;
     let mut out = Vec::new();
     for row in rows {
-        let (item, execution, event, at, agent, model) = row?;
+        let (item, execution, event, at, agent, model, cost) = row?;
         let (Ok(item), Some(event), Ok(at)) = (item.parse(), Event::parse(&event), DateTime::parse_from_rfc3339(&at)) else { continue };
         out.push(Row {
-            item, event, at: at.with_timezone(&Utc), model,
+            item, event, at: at.with_timezone(&Utc), model, cost,
             execution: execution.and_then(|id| id.parse().ok()),
             agent: agent.and_then(|name| serde_json::from_value(serde_json::Value::String(name)).ok()),
         });
@@ -109,6 +123,7 @@ pub(crate) fn summarize(rows: &[Row], from: DateTime<Utc>, to: DateTime<Utc>) ->
             let Some(agent) = row.agent.filter(|_| inside) else { return };
             let group = groups.entry((agent.as_str().to_owned(), row.model.clone())).or_insert_with(|| DeliveryGroup {
                 agent, model: row.model.clone(), delivered: 0, accepted: 0, first_try: 0, returned: 0, checks: 0, checks_first: 0,
+                reviews: 0, reviews_approved: 0, accepted_cost: None,
             });
             apply(group);
         };
@@ -121,12 +136,20 @@ pub(crate) fn summarize(rows: &[Row], from: DateTime<Utc>, to: DateTime<Utc>) ->
             Event::Accepted => {
                 // De primeira: uma execução só, nunca devolvida, e é o primeiro aceite do item.
                 let first = !state.accepted && !state.returned && state.attempts <= 1;
-                count(&|g| { g.accepted += 1; if first { g.first_try += 1; } });
+                count(&|g| {
+                    g.accepted += 1;
+                    if first { g.first_try += 1; }
+                    if let Some(cost) = row.cost { g.accepted_cost = Some(g.accepted_cost.unwrap_or(0.0) + cost); }
+                });
                 state.accepted = true;
             }
             Event::Changes | Event::Reopened => {
                 count(&|g| g.returned += 1);
                 state.returned = true;
+            }
+            Event::ReviewApproved | Event::ReviewChanges => {
+                let approved = row.event == Event::ReviewApproved;
+                count(&|g| { g.reviews += 1; if approved { g.reviews_approved += 1; } });
             }
             Event::CheckPassed | Event::CheckFailed => {
                 // Só a primeira rodada da suíte em cada execução diz se o código saiu certo de primeira.
@@ -151,6 +174,7 @@ mod tests {
             item: Uuid::from_u128(item), execution: Some(Uuid::from_u128(execution)), event,
             at: format!("2026-12-10T{hour:02}:00:00Z").parse().unwrap(),
             agent: serde_json::from_value(serde_json::json!(agent)).ok(), model: Some("m".into()),
+            cost: (event == Event::Accepted).then_some(1.5),
         }
     }
 
@@ -163,7 +187,8 @@ mod tests {
             row(1, 10, Delivered, 2, "codex"), row(1, 10, Accepted, 3, "codex"),
             // Item 2: devolvido uma vez e aceito depois; a suíte falhou antes de passar.
             row(2, 20, Attempt, 1, "codex"), row(2, 20, CheckFailed, 2, "codex"), row(2, 20, CheckPassed, 3, "codex"),
-            row(2, 20, Delivered, 3, "codex"), row(2, 20, Changes, 4, "codex"),
+            row(2, 20, Delivered, 3, "codex"), row(2, 20, ReviewChanges, 4, "codex"), row(2, 20, Changes, 4, "codex"),
+            row(2, 20, ReviewApproved, 5, "codex"),
             row(2, 20, Delivered, 5, "codex"), row(2, 20, Accepted, 6, "codex"),
             // Item 3: a primeira execução não entregou; outra CLI assumiu e foi aceita.
             row(3, 30, Attempt, 1, "codex"), row(3, 31, Attempt, 2, "claude_code"),
@@ -174,6 +199,7 @@ mod tests {
         let codex = of("codex");
         assert_eq!((codex.delivered, codex.accepted, codex.first_try, codex.returned), (2, 2, 1, 1));
         assert_eq!((codex.checks, codex.checks_first), (2, 1));
+        assert_eq!((codex.reviews, codex.reviews_approved, codex.accepted_cost), (2, 1, Some(3.0)));
         let claude = of("claude_code");
         assert_eq!((claude.delivered, claude.accepted, claude.first_try), (1, 1, 0));
 

@@ -206,14 +206,17 @@ struct PauseBody {
 
 #[derive(Deserialize)]
 struct CheckBody {
-    /// `cargo`, `python`, `go` ou `node`; `null` desliga.
+    /// `cargo`, `python`, `go`, `node` ou `custom`; `null` desliga.
     check: Option<String>,
+    /// O comando, quando `check` é `custom`.
+    #[serde(default)]
+    command: Option<String>,
 }
 
 /// A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada. Sem linha em `scopes.rs`:
 /// a suíte executa código do projeto, então só o token mestre a escolhe.
 async fn project_check(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<CheckBody>) -> Response {
-    respond(blocking(&s.manager, move |m| m.set_project_check(id, body.check)).await)
+    respond(blocking(&s.manager, move |m| m.set_project_check(id, body.check, body.command)).await)
 }
 
 async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PauseBody>) -> Response {

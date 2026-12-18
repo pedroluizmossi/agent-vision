@@ -83,3 +83,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0040](0040-retomada-da-coordenacao.md) | Retomada da coordenação após aceite | 2026-12-17 |
 | [0041](0041-supervisao-do-plano.md) | Supervisão das execuções planejadas | 2026-12-18 |
 | [0042](0042-verificacao-do-plano.md) | Verificação e controle do plano | 2026-12-18 |
+| [0043](0043-verificacao-por-execucao-e-desfechos.md) | Verificação por execução, diagnóstico antes do conserto e desfecho das entregas | 2026-12-18 |

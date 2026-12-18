@@ -214,7 +214,7 @@ impl Manager {
             format!("\n\nConfira cada critério de aceite (cumprido ou não, e por quê):\n{}", list.join("\n"))
         };
         let prompt = format!(
-            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}",
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}\n\nTermine com uma linha só: AV_APPROVED se aprova sem ressalvas, ou AV_CHANGES se algo precisa mudar antes de aceitar.",
             wt.branch, task.spec.prompt, diff,
             // Com comandos no preset, a revisão roda o shell (`adapters::review_shell`).
             if preset.commands.is_empty() { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },

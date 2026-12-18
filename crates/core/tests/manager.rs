@@ -242,6 +242,43 @@ async fn deliver(mgr: &Manager, lead: Uuid, item: Uuid) -> av_core::Task {
     mgr.get_task(child.id).unwrap()
 }
 
+/// O diagnóstico vem antes de qualquer mudança e quem libera o conserto é o usuário, mesmo sob coordenadora.
+#[tokio::test]
+async fn diagnostico_recusa_arquivo_alterado_e_so_o_usuario_libera() {
+    use av_core::work::{WorkFields, WorkStatus};
+    let dir = git_project();
+    let (mgr, project, _feature, tasks, lead) = coordinating(&dir, false, &["Defeito"]).await;
+    let fields = mgr.work_item(project, tasks[0]).unwrap().fields;
+    mgr.update_work_item(project, tasks[0], WorkFields { diagnose_first: true, ..fields }).unwrap();
+    let child = mgr.delegate(lead.id, av_core::Delegation { work_item: Some(tasks[0]), isolated: Some(true), ..delegation("diagnostique") }).unwrap();
+    running(&mgr, child.id).await;
+    let child = mgr.get_task(child.id).unwrap();
+    let wt = PathBuf::from(&child.worktree.as_ref().unwrap().dir);
+    let token = mgr.issue_task_token_for_tests(child.id);
+    let item = || mgr.work_item(project, tasks[0]).unwrap();
+
+    std::fs::write(wt.join("mudanca"), "x").unwrap();
+    assert!(mgr.report_diagnosis(child.id, &token, "causa".into()).unwrap_err().to_string().contains("alterados"));
+    std::fs::remove_file(wt.join("mudanca")).unwrap();
+    mgr.report_diagnosis(child.id, &token, "Causa em a.rs:1.".into()).unwrap();
+    assert!(item().diagnosis_held);
+
+    // O arquivo que solta a CLI falsa é uma mudança depois do diagnóstico: o fim do turno avisa o usuário.
+    std::fs::write(wt.join("liberar"), "").unwrap();
+    let child = wait_terminal(&mgr, child.id).await;
+    let waiting = item();
+    assert_eq!(waiting.status, WorkStatus::Waiting);
+    assert!(waiting.note.unwrap().contains("alterou arquivos"));
+
+    let refused = mgr.send_to_child(lead.id, &child, "pode consertar".into()).unwrap_err().to_string();
+    assert!(refused.contains("liberação do usuário"), "{refused}");
+    assert!(item().diagnosis_held, "a coordenadora não libera");
+    mgr.send_message(child.id, "pode consertar".into()).unwrap();
+    wait_terminal(&mgr, child.id).await;
+    let released = item();
+    assert!(!released.diagnosis_held && released.diagnosis.is_some());
+}
+
 #[tokio::test]
 async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     use av_core::work::WorkStatus;
@@ -2904,6 +2941,38 @@ async fn estimativa_relaxa_do_preset_ao_agent() {
     cleanup(dir);
 }
 
+/// O aviso que a revisão automática deixa na conversa da tarefa revisada.
+async fn review_notice(mgr: &Manager, id: Uuid) -> String {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let found = mgr.events(id, None).unwrap().into_iter().find_map(|e| match e.kind {
+                av_core::EventKind::Notice { text } if text.contains("revisão automática") => Some(text),
+                _ => None,
+            });
+            if let Some(text) = found { return text; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.expect("aviso da revisão")
+}
+
+#[tokio::test]
+async fn revisao_automatica_da_veredito_na_conversa_revisada() {
+    for (verdict, expected) in [("AV_CHANGES", "pediu mudanças"), ("AV_APPROVED", "aprovou")] {
+        let project = git_project();
+        let mgr = manager(fake_claude(&format!(
+            "read prompt\necho \"$prompt\" > feito.txt\n\
+echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"fake\"}}'\n\
+echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Achados.\\n{verdict}\"}}'"
+        )));
+        let reviewer = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input(&format!("Revisor {verdict}")) }).unwrap();
+        let task = mgr.submit(TaskSpec {
+            cwd: project.display().to_string(), isolated: true, prompt: "escreva".into(), review_with: Some(reviewer.id), ..spec()
+        }).unwrap();
+        assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Review);
+        assert!(review_notice(&mgr, task.id).await.contains(expected), "{verdict}");
+    }
+}
+
 #[tokio::test]
 async fn revisao_automatica_cria_subtarefa_com_o_diff() {
     let project = git_project();
@@ -2933,7 +3002,11 @@ async fn revisao_automatica_cria_subtarefa_com_o_diff() {
     assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
     assert!(review.spec.prompt.contains("feito.txt"), "{}", review.spec.prompt);
     assert_eq!(review.spec.cwd, task.worktree.as_ref().unwrap().dir);
+    assert!(review.spec.prompt.contains("AV_APPROVED") && review.spec.prompt.contains("AV_CHANGES"));
     wait_terminal(&mgr, review.id).await;
+    // A resposta "ok" não traz veredito: a conversa revisada fica sabendo, e nada é reenviado ao agent.
+    assert!(review_notice(&mgr, task.id).await.contains("sem veredito"));
+    assert_eq!(mgr.get_task(task.id).unwrap().turns, 1);
     assert!(matches!(
         mgr.submit(TaskSpec { review_with: Some(Uuid::new_v4()), ..spec() }),
         Err(av_core::ManagerError::PresetNotFound(_))

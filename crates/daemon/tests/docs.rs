@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     // Marcador de aprovação na última linha do parecer do revisor, sem vínculo com o ambiente.
     "AV_APPROVED",
+    // O outro veredito da revisão automática (pediu mudanças), na mesma última linha.
+    "AV_CHANGES",
     // O daemon define para a extensão do Oh My Pi (endpoint MCP da tarefa); ninguém configura.
     "AV_MCP_URL",
     // O daemon define para a CLI de cada tarefa (token dela no `/mcp/{id}`); ninguém configura.

@@ -433,6 +433,7 @@ impl Manager {
             skills: Vec::new(),
             local_summaries: false,
             check: None,
+            check_command: None,
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(

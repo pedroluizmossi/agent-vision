@@ -95,7 +95,7 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
         <div className="min-w-0">
           <h3 className="text-sm font-medium">{t("plannedWork.diagnosis")}</h3>
           <Markdown className="text-sm" text={item.diagnosis} />
-          {item.status === "waiting" && !item.note && (
+          {item.diagnosis_held && (
             <p className="text-waiting mt-1 text-sm">{t("plannedWork.diagnosisAwaits")}</p>
           )}
         </div>

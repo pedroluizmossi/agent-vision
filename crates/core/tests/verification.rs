@@ -316,8 +316,8 @@ async fn entrega_individual_passa_pela_suite_do_projeto() {
     repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
 
     let project = m.add_project(cwd.to_str().unwrap(), None).unwrap().id;
-    assert!(m.set_project_check(project, Some("rm -rf".into())).is_err());
-    assert_eq!(m.set_project_check(project, Some(" python ".into())).unwrap().check.as_deref(), Some("python"));
+    assert!(m.set_project_check(project, Some("rm -rf".into()), None).is_err());
+    assert_eq!(m.set_project_check(project, Some(" python ".into()), None).unwrap().check.as_deref(), Some("python"));
     let item = m.create_work_item(project, WorkKind::Task, WorkFields {
         title: "Solo".into(), criteria: vec!["suíte verde".into()], ..Default::default()
     }).unwrap().id;
@@ -356,5 +356,58 @@ async fn entrega_individual_passa_pela_suite_do_projeto() {
     assert_eq!((group.checks, group.checks_first), (1, 0));
 
     // Sem suíte no projeto, a entrega volta a valer pela declaração.
-    assert_eq!(m.set_project_check(project, None).unwrap().check, None);
+    assert_eq!(m.set_project_check(project, None, None).unwrap().check, None);
+}
+
+/// Tarefa comum, sem item planejado: a suíte do projeto (aqui um comando do usuário) roda quando o turno
+/// termina bem e o resultado vira aviso na conversa. Nada volta ao agent.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn tarefa_comum_recebe_o_resultado_da_suite_como_aviso() {
+    let s = Scene::new();
+    let m = &s.mgr;
+    let cwd = s.dir.path().join("cwd");
+    let repo = git2::Repository::init(&cwd).unwrap();
+    std::fs::write(cwd.join("base"), "x").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("base")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+    let project = m.add_project(cwd.to_str().unwrap(), None).unwrap().id;
+
+    // O comando próprio exige o texto, sem quebra de linha, e some ao voltar para uma suíte fixa.
+    assert!(m.set_project_check(project, Some("custom".into()), None).is_err());
+    assert!(m.set_project_check(project, Some("custom".into()), Some("a\nb".into())).is_err());
+    let saved = m.set_project_check(project, Some("custom".into()), Some(" test ! -f quebrado ".into())).unwrap();
+    assert_eq!((saved.check.as_deref(), saved.check_command.as_deref()), (Some("custom"), Some("test ! -f quebrado")));
+
+    let notice = |id: Uuid| async move {
+        for _ in 0..400 {
+            let found = m.events(id, None).unwrap().into_iter().find_map(|e| match e.kind {
+                av_core::EventKind::Notice { text } if text.contains("suíte do projeto") => Some(text),
+                _ => None,
+            });
+            if let Some(text) = found { return text; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("a suíte não avisou na conversa");
+    };
+    std::fs::write(cwd.join("quebrado"), "x").unwrap();
+    let red = m.submit(s.spec("vermelha")).unwrap().id;
+    s.opened(red).await;
+    s.go("vermelha");
+    s.until(red, |t| t.status.is_settled()).await;
+    let text = notice(red).await;
+    assert!(text.contains("falhou") && text.contains("test ! -f quebrado"), "{text}");
+
+    std::fs::remove_file(cwd.join("quebrado")).unwrap();
+    let green = m.submit(s.spec("verde")).unwrap().id;
+    s.opened(green).await;
+    s.go("verde");
+    s.until(green, |t| t.status.is_settled()).await;
+    assert!(notice(green).await.contains("passou"));
+
+    assert_eq!(m.set_project_check(project, Some("go".into()), Some("sobra".into())).unwrap().check_command, None);
 }

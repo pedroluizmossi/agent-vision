@@ -72,7 +72,7 @@ pub struct ProjectHealth {
 
 /// O que aconteceu com as entregas de uma CLI e modelo, depois de a execução terminar. É registro, não
 /// recomendação: com poucas entregas, a diferença entre dois grupos não quer dizer nada.
-#[derive(Clone, Debug, PartialEq, Serialize, ts_rs::TS)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct DeliveryGroup {
     pub agent: AgentKind,
@@ -87,6 +87,11 @@ pub struct DeliveryGroup {
     /// Execuções em que a suíte do projeto rodou, e em quantas passou na primeira rodada.
     pub checks: u64,
     pub checks_first: u64,
+    /// Revisões que deram veredito sobre a entrega, e quantas aprovaram sem ressalvas.
+    pub reviews: u64,
+    pub reviews_approved: u64,
+    /// O consumo das entregas aceitas, somando as tentativas descartadas de cada item. `null` sem custo medido.
+    pub accepted_cost: Option<f64>,
 }
 
 #[derive(Default)]

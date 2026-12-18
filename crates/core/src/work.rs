@@ -71,6 +71,10 @@ pub struct WorkItem {
     /// some quando o item é reaberto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnosis: Option<String>,
+    /// O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
+    /// declarada e a coordenadora não responde por ele.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diagnosis_held: bool,
     pub evidence: Vec<String>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub revision: i64,

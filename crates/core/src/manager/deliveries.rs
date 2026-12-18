@@ -115,6 +115,14 @@ impl Manager {
         if task.status == TaskStatus::Review && work_done && task.spec.review_with.is_some() && !task.asking {
             self.start_review(task);
         }
+        if task.spec.review_of.is_some() {
+            self.record_review(task);
+        }
+        // A suíte do projeto sobre o que a tarefa comum deixou: roda à parte e só avisa na conversa.
+        if work_done && let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (mgr, id) = (self.clone(), task.id);
+            runtime.spawn(async move { mgr.check_settled(id).await });
+        }
         if let Some(parent) = task.parent_id {
             self.deliver(parent);
         }

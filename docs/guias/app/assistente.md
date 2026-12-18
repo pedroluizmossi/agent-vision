@@ -4,6 +4,7 @@ title_en: Assistant
 category: conversations
 order: 15
 icon: Sparkles
+routes: ["/orchestration"]
 keywords: ["@assistente", "orquestrador", "cadastrar projeto", "delegar", "nível", "aprovar", "assistant", "orchestrator", "approve"]
 ---
 

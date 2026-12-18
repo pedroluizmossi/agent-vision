@@ -907,7 +907,15 @@ returned: number,
 /**
  * Execuções em que a suíte do projeto rodou, e em quantas passou na primeira rodada.
  */
-checks: number, checks_first: number, };
+checks: number, checks_first: number, 
+/**
+ * Revisões que deram veredito sobre a entrega, e quantas aprovaram sem ressalvas.
+ */
+reviews: number, reviews_approved: number, 
+/**
+ * O consumo das entregas aceitas, somando as tentativas descartadas de cada item. `null` sem custo medido.
+ */
+accepted_cost: number | null, };
 
 /**
  * Uma entrega dentro do turno que a levou ao pai.
@@ -1700,7 +1708,12 @@ export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWor
  * O diagnóstico que a execução registrou num item com `diagnose_first`. Fica entre as tentativas e
  * some quando o item é reaberto.
  */
-diagnosis?: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
+diagnosis?: string | null, 
+/**
+ * O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
+ * declarada e a coordenadora não responde por ele.
+ */
+diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, revision: number, 
 /**
  * A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
  * leitura; nunca é gravado no item.
@@ -1871,9 +1884,14 @@ skills?: Array<string>,
 local_summaries?: boolean, 
 /**
  * Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
- * (`cargo`, `python`, `go` ou `node`). Só o token mestre escolhe: a suíte executa código do projeto.
+ * (`cargo`, `python`, `go`, `node` ou `custom`, com `check_command`). Só o token mestre escolhe: a suíte
+ * executa código do projeto. Tarefa comum que termina bem também passa por ela, como aviso.
  */
-check?: string | null, };
+check?: string | null, 
+/**
+ * O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
+ */
+check_command?: string | null, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).

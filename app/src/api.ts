@@ -1772,8 +1772,8 @@ export const api = {
   pauseProject: (id: string, paused: boolean) =>
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
   /** A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada; `null` desliga. Só o token mestre. */
-  setProjectCheck: (id: string, check: string | null) =>
-    request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check }) }),
+  setProjectCheck: (id: string, check: string | null, command?: string) =>
+    request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check, command }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   githubStatus: (refresh?: boolean) =>

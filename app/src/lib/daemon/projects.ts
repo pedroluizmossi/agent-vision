@@ -203,7 +203,8 @@ export function useUpdateProject() {
 export function useSetProjectCheck() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, check }: { id: string; check: string | null }) => api.setProjectCheck(id, check),
+    mutationFn: ({ id, check, command }: { id: string; check: string | null; command?: string }) =>
+      api.setProjectCheck(id, check, command),
     onSuccess: () => invalidateProjects(qc),
   });
 }

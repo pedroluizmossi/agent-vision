@@ -49,7 +49,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE TABLE IF NOT EXISTS work_outcomes (
             seq INTEGER PRIMARY KEY, project_id TEXT NOT NULL, item_id TEXT NOT NULL, execution_id TEXT,
-            event TEXT NOT NULL, at TEXT NOT NULL, agent TEXT, model TEXT
+            event TEXT NOT NULL, at TEXT NOT NULL, agent TEXT, model TEXT, cost REAL
          );
          CREATE INDEX IF NOT EXISTS work_outcomes_project ON work_outcomes(project_id,seq);
          CREATE TABLE IF NOT EXISTS work_sync_policies (
