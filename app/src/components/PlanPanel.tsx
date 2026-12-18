@@ -17,7 +17,8 @@ import { useNow } from "@/hooks/use-now";
 import { count, dateTime, elapsed, money } from "@/lib/format";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
-const suites = [
+/** As suítes que o daemon sabe rodar (`verification::suite` no core). */
+export const suites = [
   { value: "python", label: "python -I -B -m unittest discover" },
   { value: "cargo", label: "cargo test --locked" },
   { value: "go", label: "go test ./..." },

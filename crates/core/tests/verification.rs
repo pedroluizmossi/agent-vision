@@ -298,3 +298,63 @@ async fn revisao_claude() {
 async fn autorizacao_em_pausa_acorda_uma_vez_ao_retomar() {
     scenario(None, true).await
 }
+
+/// Uma tarefa solta, sem coordenadora: a suíte do projeto roda antes da declaração e a prova vale só para
+/// o código conferido. O desfecho da entrega fica registrado por CLI e modelo.
+#[tokio::test]
+async fn entrega_individual_passa_pela_suite_do_projeto() {
+    let s = Scene::new();
+    let m = &s.mgr;
+    let cwd = s.dir.path().join("cwd");
+    let repo = git2::Repository::init(&cwd).unwrap();
+    std::fs::write(cwd.join("test_solo.py"), "import unittest, pathlib\nclass Solo(unittest.TestCase):\n def test_solo(self):\n  self.assertFalse(pathlib.Path('quebrado').exists())\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("test_solo.py")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+
+    let project = m.add_project(cwd.to_str().unwrap(), None).unwrap().id;
+    assert!(m.set_project_check(project, Some("rm -rf".into())).is_err());
+    assert_eq!(m.set_project_check(project, Some(" python ".into())).unwrap().check.as_deref(), Some("python"));
+    let item = m.create_work_item(project, WorkKind::Task, WorkFields {
+        title: "Solo".into(), criteria: vec!["suíte verde".into()], ..Default::default()
+    }).unwrap().id;
+    let id = m.submit_with(s.spec("solo"), SubmitOptions { work_id: Some(item), ..Default::default() }).unwrap().0.id;
+    s.opened(id).await;
+    let token = m.issue_task_token_for_tests(id);
+    let declare = || m.report_work(id, &token, None, Some(vec!["rodei a suíte".into()]));
+    let shown = || m.work_item(project, item).unwrap().check;
+
+    // Sem a suíte ter rodado, a palavra do agent não basta.
+    assert!(declare().unwrap_err().to_string().contains("suíte"));
+    std::fs::write(cwd.join("quebrado"), "x").unwrap();
+    let failed = m.verify_delivery(id, &token).await.unwrap().unwrap();
+    assert_eq!(failed["ok"], false);
+    assert!(failed["diagnostics"].as_str().unwrap().contains("FAILED"));
+    assert!(declare().is_err());
+    assert_eq!(shown().map(|c| (c.ok, c.runs, c.suite)), Some((false, 1, "python".into())));
+
+    std::fs::remove_file(cwd.join("quebrado")).unwrap();
+    let passed = m.verify_delivery(id, &token).await.unwrap().unwrap();
+    assert_eq!((passed["ok"].clone(), passed["runs"].clone()), (json!(true), json!(2)));
+    // O mesmo código não roda de novo; mexeu no código, a prova deixa de valer.
+    assert_eq!(m.verify_delivery(id, &token).await.unwrap().unwrap()["runs"], 2);
+    std::fs::write(cwd.join("outro"), "x").unwrap();
+    assert!(declare().is_err());
+    assert_eq!(m.verify_delivery(id, &token).await.unwrap().unwrap()["runs"], 3);
+    declare().unwrap();
+
+    s.go("solo");
+    s.until(id, |t| t.status.is_settled()).await;
+    assert_eq!(m.work_item(project, item).unwrap().status, WorkStatus::Accepted);
+    let health = m.project_health(project, 7, 0, Default::default()).unwrap();
+    let group = &health.deliveries[0];
+    assert_eq!((group.agent, group.delivered, group.accepted, group.first_try, group.returned), (AgentKind::ClaudeCode, 1, 1, 1, 0));
+    // A suíte rodou nesta execução e não passou na primeira rodada.
+    assert_eq!((group.checks, group.checks_first), (1, 0));
+
+    // Sem suíte no projeto, a entrega volta a valer pela declaração.
+    assert_eq!(m.set_project_check(project, None).unwrap().check, None);
+}

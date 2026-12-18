@@ -888,6 +888,28 @@ sent_turn: number | null,
 cancelled_by_user: boolean, created_at: string, updated_at: string, };
 
 /**
+ * O que aconteceu com as entregas de uma CLI e modelo, depois de a execução terminar. É registro, não
+ * recomendação: com poucas entregas, a diferença entre dois grupos não quer dizer nada.
+ */
+export type DeliveryGroup = { agent: AgentKind, model: string | null, 
+/**
+ * Tarefas planejadas que tiveram a primeira entrega declarada no período.
+ */
+delivered: number, accepted: number, 
+/**
+ * Aceitas com uma execução só e sem nenhuma devolução antes.
+ */
+first_try: number, 
+/**
+ * Devoluções: pedido de ajuste, devolução da coordenadora ou reabertura.
+ */
+returned: number, 
+/**
+ * Execuções em que a suíte do projeto rodou, e em quantas passou na primeira rodada.
+ */
+checks: number, checks_first: number, };
+
+/**
  * Uma entrega dentro do turno que a levou ao pai.
  */
 export type DeliveryItem = { delivery: string, child: string, 
@@ -1642,6 +1664,23 @@ export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 export type PlannedWorkBlock = "pending_merge" | "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
 
 /**
+ * O resultado da suíte do projeto sobre a entrega de uma execução. Quem roda é o daemon, não o agent.
+ */
+export type PlannedWorkCheck = { 
+/**
+ * Nome da suíte autorizada no projeto.
+ */
+suite: string, 
+/**
+ * O comando que rodou.
+ */
+command: string, ok: boolean, at: string, 
+/**
+ * Tentativas da suíte nesta execução até aqui; 1 quer dizer que passou (ou falhou) de primeira.
+ */
+runs: number, };
+
+/**
  * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
  * pela execução raiz (`Task::root_id`).
  */
@@ -1662,6 +1701,11 @@ export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWor
  * some quando o item é reaberto.
  */
 diagnosis?: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
+/**
+ * A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
+ * leitura; nunca é gravado no item.
+ */
+check?: PlannedWorkCheck, 
 /**
  * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
  * (`manager/work.rs`); nunca é gravado.
@@ -1824,7 +1868,12 @@ skills?: Array<string>,
  * Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
  * sessões do projeto e geram o panorama dele.
  */
-local_summaries?: boolean, };
+local_summaries?: boolean, 
+/**
+ * Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
+ * (`cargo`, `python`, `go` ou `node`). Só o token mestre escolhe: a suíte executa código do projeto.
+ */
+check?: string | null, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -1848,7 +1897,11 @@ days: Array<HealthDay>,
 /**
  * As falhas mais recentes do período atual, da mais nova para a mais antiga.
  */
-failures: Array<Task>, };
+failures: Array<Task>, 
+/**
+ * O desfecho das entregas de tarefas planejadas no período atual, por CLI e modelo.
+ */
+deliveries: Array<DeliveryGroup>, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.

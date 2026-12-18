@@ -114,6 +114,13 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
             {item.integration_required && <li>{t("plannedWork.requireIntegration")}</li>}
           </ul>
         )}
+        {item.check && (
+          <p className={cx("text-sm", item.check.ok ? "text-completed" : "text-failed")}>
+            {t(item.check.ok ? "plannedWork.check.passed" : "plannedWork.check.failed", {
+              command: item.check.command, runs: count(item.check.runs), at: dateTime(item.check.at),
+            })}
+          </p>
+        )}
         {blocked && <p className="text-muted-fg text-sm">{t("plannedWork.blocked")}</p>}
         {item.execution_id && !canReview && item.status !== "accepted" && (
           <p className="text-muted-fg text-sm">{t("plannedWork.awaitDeclaration")}</p>

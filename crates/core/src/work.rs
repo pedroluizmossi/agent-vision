@@ -74,11 +74,30 @@ pub struct WorkItem {
     pub evidence: Vec<String>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub revision: i64,
+    /// A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
+    /// leitura; nunca é gravado no item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub check: Option<WorkCheck>,
     /// Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
     /// (`manager/work.rs`); nunca é gravado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub blocked: Option<WorkBlock>,
+}
+
+/// O resultado da suíte do projeto sobre a entrega de uma execução. Quem roda é o daemon, não o agent.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "PlannedWorkCheck")]
+pub struct WorkCheck {
+    /// Nome da suíte autorizada no projeto.
+    pub suite: String,
+    /// O comando que rodou.
+    pub command: String,
+    pub ok: bool,
+    pub at: DateTime<Utc>,
+    /// Tentativas da suíte nesta execução até aqui; 1 quer dizer que passou (ou falhou) de primeira.
+    pub runs: u32,
 }
 
 /// O motivo de um item não aceitar execução.

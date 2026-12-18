@@ -74,6 +74,9 @@ test("a saúde do projeto mostra números, comparação, agents, falhas e custo 
       task(2, "failed", 30, { failure: "network", prompt: "subir o deploy" }),
       task(3, "failed", 10, { agent: "codex", model: null, prompt: "rodar a migração" }),
     ],
+    deliveries: [
+      { agent: "claude_code", model: "opus", delivered: 5, accepted: 4, first_try: 3, returned: 2, checks: 4, checks_first: 1 },
+    ],
   });
   const section = within((await screen.findByRole("heading", { name: "Saúde do projeto" })).closest("section")!);
   fireEvent.click(section.getByRole("radio", { name: "7 dias" }));
@@ -126,10 +129,35 @@ test("a saúde do projeto mostra números, comparação, agents, falhas e custo 
 test("sem tarefas no período, a saúde avisa e não compara", async () => {
   localStorage.setItem("av.projectHealth.period", "90");
   const none = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
-  setup({ current: none, previous: none, groups: [], days: [], failures: [] });
+  setup({ current: none, previous: none, groups: [], days: [], failures: [], deliveries: [] });
   const section = within((await screen.findByRole("heading", { name: "Saúde do projeto" })).closest("section")!);
   expect(section.getByRole("radio", { name: "90 dias" }).getAttribute("aria-checked")).toBe("true");
   expect(await section.findByText("Nenhuma tarefa neste período.")).toBeTruthy();
   expect(section.getByText("Nenhuma falha neste período.")).toBeTruthy();
+  expect(section.getByText("Nenhuma tarefa planejada foi entregue neste período.")).toBeTruthy();
   expect(section.queryByRole("img", { name: /em relação/ })).toBeNull();
+});
+
+
+test("as entregas planejadas mostram o desfecho por agent e a suíte do projeto é escolhida ali", async () => {
+  const none = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
+  setup({
+    current: none, previous: none, groups: [], days: [], failures: [],
+    deliveries: [
+      { agent: "claude_code", model: "opus", delivered: 5, accepted: 4, first_try: 3, returned: 2, checks: 4, checks_first: 1 },
+      { agent: "codex", model: null, delivered: 1, accepted: 0, first_try: 0, returned: 0, checks: 0, checks_first: 0 },
+    ],
+  });
+  const check = vi.spyOn(api, "setProjectCheck").mockResolvedValue({ ...project, check: "cargo" });
+  const table = within(await screen.findByRole("table", { name: "Entregas planejadas" }));
+  const cells = (row: HTMLElement) => within(row).getAllByRole("cell").slice(1).map((cell) => cell.textContent);
+  const [, claude, codex] = table.getAllByRole("row");
+  // Entregues, aceitas, de primeira sobre aceitas, devolvidas e suíte na primeira rodada sobre as que rodaram.
+  expect(cells(claude)).toEqual(["5", "4", "3/4", "2", "1/4"]);
+  // Sem aceite nem suíte, a proporção não inventa um zero.
+  expect(cells(codex)).toEqual(["1", "0", "—", "0", "—"]);
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Suíte que confere cada entrega" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cargo test --locked" }));
+  await waitFor(() => expect(check).toHaveBeenCalledWith("p1", "cargo"));
 });

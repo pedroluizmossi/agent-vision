@@ -47,6 +47,11 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
             item_id TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL, evidence TEXT NOT NULL,
             PRIMARY KEY (item_id, revision)
          );
+         CREATE TABLE IF NOT EXISTS work_outcomes (
+            seq INTEGER PRIMARY KEY, project_id TEXT NOT NULL, item_id TEXT NOT NULL, execution_id TEXT,
+            event TEXT NOT NULL, at TEXT NOT NULL, agent TEXT, model TEXT
+         );
+         CREATE INDEX IF NOT EXISTS work_outcomes_project ON work_outcomes(project_id,seq);
          CREATE TABLE IF NOT EXISTS work_sync_policies (
             project_id TEXT PRIMARY KEY, data TEXT NOT NULL
          );
@@ -143,7 +148,7 @@ pub(crate) fn save(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
         params![item.id.to_string(), item.revision, item.execution_id.map(|id| id.to_string()),
             matches!(item.status, crate::work::WorkStatus::InReview | crate::work::WorkStatus::Accepted)],
     )?;
-    let stored = WorkItem { blocked: None, ..item.clone() };
+    let stored = WorkItem { blocked: None, check: None, ..item.clone() };
     conn.execute(
         "INSERT INTO work_items(id,project_id,data) VALUES (?1,?2,?3)
          ON CONFLICT(id) DO UPDATE SET data = excluded.data",

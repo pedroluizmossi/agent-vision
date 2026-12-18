@@ -5,7 +5,8 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowUpIcon, ClipboardCopyIcon, EqualIcon, HeartPulseIcon } from "lucide-react";
-import { AGENT_LABEL, type HealthGroup, type HealthNumbers, type Project, type ProjectHealth as Health } from "@/api";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { AGENT_LABEL, type DeliveryGroup, type HealthGroup, type HealthNumbers, type Project, type ProjectHealth as Health } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { count, elapsed, money, relative, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
@@ -17,7 +18,8 @@ import {
   type HealthPeriod, type HealthSort, type HealthSortKey,
 } from "@/lib/project-health";
 import { useCostDisplay } from "@/lib/cost";
-import { useProjectHealth } from "@/lib/daemon";
+import { useProjectHealth, useSetProjectCheck } from "@/lib/daemon";
+import { suites } from "./PlanPanel";
 import { AgentChip } from "./StatusBadge";
 
 const percent = (ratio: number) => `${count(Math.round(ratio * 100))}%`;
@@ -25,7 +27,7 @@ const seconds = (s: number | null) => (s == null ? "—" : elapsed(s * 1000));
 
 const NONE: HealthNumbers = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
 /** Enquanto a resposta não chega. */
-const EMPTY: Health = { current: NONE, previous: NONE, groups: [], days: [], failures: [] };
+const EMPTY: Health = { current: NONE, previous: NONE, groups: [], days: [], failures: [], deliveries: [] };
 
 /** Como os agents estão indo no projeto: números do período, comparação, agents, falhas e custo por dia. */
 export function ProjectHealth({ project }: { project: Project }) {
@@ -140,7 +142,73 @@ export function ProjectHealth({ project }: { project: Project }) {
         </section>
       </div>
 
+      <Deliveries project={project} groups={summary.deliveries} />
+
       <p className="text-muted-fg text-xs">{t("projectHealth.hint")}</p>
+    </section>
+  );
+}
+
+const NO_SUITE = "none";
+
+/**
+ * O que aconteceu com as entregas das tarefas planejadas, por CLI e modelo, e a suíte que o daemon roda antes
+ * de aceitar a declaração. É registro: nada no app escolhe agent por estes números.
+ */
+function Deliveries({ project, groups }: { project: Project; groups: DeliveryGroup[] }) {
+  const { t } = useTranslation();
+  const setCheck = useSetProjectCheck();
+  const options = [{ value: NO_SUITE, label: t("projectHealth.deliveries.noSuite") }, ...suites];
+  const of = (part: number, whole: number) => (whole === 0 ? "—" : `${count(part)}/${count(whole)}`);
+  return (
+    <section aria-labelledby="pv-health-deliveries" className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h3 id="pv-health-deliveries" className="text-sm font-medium">{t("projectHealth.deliveries.title")}</h3>
+          <p className="text-muted-fg text-xs">{t("projectHealth.deliveries.hint")}</p>
+        </div>
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="text-muted-fg">{t("projectHealth.deliveries.suite")}</span>
+          <Select value={project.check ?? NO_SUITE} items={options} disabled={setCheck.isPending}
+            onValueChange={(value) => value && setCheck.mutate({ id: project.id, check: value === NO_SUITE ? null : value }, {
+              onError: (error: Error) => toast.error(t("projectHealth.deliveries.suiteError"), { description: error.message }),
+            })}>
+            <SelectTrigger aria-label={t("projectHealth.deliveries.suite")}><SelectValue /></SelectTrigger>
+            <SelectContent>{options.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </label>
+      </div>
+      {groups.length === 0 ? <p className="text-muted-fg text-sm">{t("projectHealth.deliveries.empty")}</p> : (
+        <div className="overflow-x-auto">
+          <table aria-labelledby="pv-health-deliveries" className="w-full text-left text-sm">
+            <thead className="text-muted-fg text-xs">
+              <tr>
+                <th className="py-1 font-medium">{t("projectHealth.col.group")}</th>
+                {(["delivered", "accepted", "firstTry", "returned", "checks"] as const).map((key) => (
+                  <th key={key} className="py-1 text-right font-medium">{t(`projectHealth.deliveries.col.${key}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <tr key={`${g.agent} ${g.model ?? ""}`} className="border-line border-t">
+                  <td className="py-1">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <AgentChip agent={g.agent} />
+                      <span className="truncate font-mono text-xs">{g.model ?? t("usage.defaultModel")}</span>
+                    </span>
+                  </td>
+                  <td className="py-1 text-right tabular-nums">{count(g.delivered)}</td>
+                  <td className="py-1 text-right tabular-nums">{count(g.accepted)}</td>
+                  <td className="py-1 text-right tabular-nums">{of(g.first_try, g.accepted)}</td>
+                  <td className="py-1 text-right tabular-nums">{count(g.returned)}</td>
+                  <td className="py-1 text-right tabular-nums">{of(g.checks_first, g.checks)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

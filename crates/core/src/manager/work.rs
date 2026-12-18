@@ -12,6 +12,7 @@ mod proposal;
 mod supervision;
 mod verification;
 mod control;
+pub(crate) mod outcomes;
 
 use chrono::Utc;
 use rusqlite::{Connection, Transaction};
@@ -103,7 +104,8 @@ fn is_defect(kind: &str) -> bool {
 
 fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
     WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, evidence: vec![], accepted_at: None, revision: 1, blocked: None }
+        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, evidence: vec![], accepted_at: None, revision: 1,
+        check: None, blocked: None }
 }
 
 /// O item planejado e o vínculo de um item da fonte, ainda não gravados.
@@ -200,13 +202,17 @@ fn block(conn: &Connection, items: &[WorkItem], item: &WorkItem) -> anyhow::Resu
 /// Preenche `blocked` nos itens de um projeto.
 fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> {
     let blocks = items.iter().map(|item| block(conn, items, item)).collect::<anyhow::Result<Vec<_>>>()?;
-    for (item, blocked) in items.iter_mut().zip(blocks) { item.blocked = blocked; }
+    for (item, blocked) in items.iter_mut().zip(blocks) {
+        item.blocked = blocked;
+        item.check = verification::last_check(conn, item)?;
+    }
     Ok(())
 }
 
 /// O item como a API o devolve, com o bloqueio calculado.
 fn shown(conn: &Connection, mut item: WorkItem) -> anyhow::Result<WorkItem> {
     item.blocked = block(conn, &db::list(conn, item.project_id)?, &item)?;
+    item.check = verification::last_check(conn, &item)?;
     Ok(item)
 }
 
@@ -282,6 +288,7 @@ fn accept(conn: &Connection, item: &mut WorkItem) -> Result<()> {
     item.accepted_at = Some(Utc::now());
     item.revision += 1;
     db::record_acceptance(conn, item)?;
+    outcomes::record_item(conn, item, outcomes::Event::Accepted);
     Ok(settle_parent(conn, item)?)
 }
 
@@ -468,12 +475,14 @@ impl Manager {
                     // Reaberto é outro problema: o diagnóstico anterior não vale para ele.
                     item.diagnosis = None;
                     item.revision += 1;
+                    outcomes::record_item(conn, &item, outcomes::Event::Reopened);
                     db::clear_acceptance(conn, &item)?;
                     reopen_ancestors(conn, &item)?;
                 }
                 WorkAction::RequestChanges if item.status == WorkStatus::InReview => {
                     item.status = WorkStatus::InProgress;
                     item.revision += 1;
+                    outcomes::record_item(conn, &item, outcomes::Event::Changes);
                 }
                 _ => return Err(conflict("transição inválida para o estado do item")),
             }
@@ -530,6 +539,7 @@ impl Manager {
             item.evidence.clear();
             item.revision += 1;
             db::bind(conn, &item, task)?;
+            outcomes::record_item(conn, &item, outcomes::Event::Attempt);
             crate::Store::record_invocation(conn, task, start, false)?;
             if item.kind != WorkKind::Task && may_coordinate {
                 for target in tasks_below(&db::list(conn, project)?, &item) {
@@ -591,6 +601,7 @@ impl Manager {
                 work.evidence.clear();
                 work.note = Some(note.clone());
                 work.revision += 1;
+                outcomes::record_item(conn, &work, outcomes::Event::Changes);
                 db::save(conn, &work)?;
                 reopen_ancestors(conn, &work)?;
                 Ok(())
@@ -675,6 +686,7 @@ impl Manager {
         let task = self.get_task(execution)?;
         let Some((project, true)) = self.work_tools_scope(&task)? else { return Err(conflict("execução não é responsável pelo item")); };
         let id = self.work_for_execution(execution)?.ok_or(ManagerError::NotFound(execution))?;
+        let check = self.project(project)?.check;
         self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             if task.status != TaskStatus::Running || !self.task_token_matches(execution, token) || item.execution_id != Some(execution)
@@ -702,6 +714,7 @@ impl Manager {
                     return Err(invalid("informe evidência não vazia para cada critério (até 20)"));
                 }
                 verification::declare(conn, &item, &task)?;
+                verification::checked(conn, &item, &task, check.as_deref())?;
                 db::declare(conn, &item, &task, &evidence)?;
             }
             Ok(item)
@@ -839,7 +852,15 @@ impl Manager {
                 db::save(conn, &item)?;
                 return Ok(false);
             }
+            if !verification::current_check(conn, task).unwrap_or(false) {
+                item.note = Some("O código mudou depois que a suíte do projeto passou. Declare a entrega de novo para ela rodar outra vez.".into());
+                item.status = WorkStatus::Waiting;
+                item.revision += 1;
+                db::save(conn, &item)?;
+                return Ok(false);
+            }
             if !ready(conn, &item)? { return Ok(false); }
+            outcomes::record_item(conn, &item, outcomes::Event::Delivered);
             item.evidence = evidence;
             item.note = None;
             if item.fields.review_required || item.fields.integration_required || task.spec.review_with.is_some()

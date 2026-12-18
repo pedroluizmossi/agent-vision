@@ -151,7 +151,7 @@ impl ToolSource for WorkTools {
             if self.assigned {
                 tools.extend([
                     tool("update_work_item", "Registra progresso, pergunta ou impedimento no seu item. Marque waiting para esperar resposta.", json!({"note":{"type":"string"},"waiting":{"type":"boolean"}}), &["note"]),
-                    tool("finish_work_item", "Declara seu item pronto. Dê uma evidência por critério; só o fim bem-sucedido do turno aplica a declaração.", json!({"evidence":{"type":"array","items":{"type":"string"}}}), &["evidence"]),
+                    tool("finish_work_item", "Declara seu item pronto. Dê uma evidência por critério; só o fim bem-sucedido do turno aplica a declaração. Se o projeto tem suíte de verificação, ela roda antes: falhando, a chamada devolve a saída e nada é declarado; corrija e chame de novo.", json!({"evidence":{"type":"array","items":{"type":"string"}}}), &["evidence"]),
                 ]);
             }
             if diagnose {
@@ -183,6 +183,14 @@ impl ToolSource for WorkTools {
                     Ok(value) => text_result(value.to_string(), false),
                     Err(error) => text_result(error.to_string(), true),
                 });
+            }
+            // A suíte do projeto roda antes da declaração: falhou, o agent recebe a saída e corrige.
+            if name == "finish_work_item" && assigned {
+                match manager.verify_delivery(task, &token).await {
+                    Ok(Some(report)) if report["ok"] != true => return Ok(text_result(report.to_string(), true)),
+                    Ok(_) => {}
+                    Err(error) => return Ok(text_result(error.to_string(), true)),
+                }
             }
             let (name, args) = (name.to_owned(), args.clone());
             let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {

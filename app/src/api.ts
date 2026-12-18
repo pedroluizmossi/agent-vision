@@ -171,8 +171,8 @@ export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated }
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
-import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
-export type { HealthGroup, HealthNumbers, ProjectHealth };
+import type { DeliveryGroup, HealthGroup, HealthNumbers, PlannedWorkCheck, ProjectHealth } from "@/bindings/core";
+export type { DeliveryGroup, HealthGroup, HealthNumbers, PlannedWorkCheck, ProjectHealth };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
@@ -1771,6 +1771,9 @@ export const api = {
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   pauseProject: (id: string, paused: boolean) =>
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
+  /** A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada; `null` desliga. Só o token mestre. */
+  setProjectCheck: (id: string, check: string | null) =>
+    request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   githubStatus: (refresh?: boolean) =>

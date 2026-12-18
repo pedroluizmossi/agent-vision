@@ -94,6 +94,27 @@ Após erro de rede, limite temporário, interrupção ou estouro do prazo, o dae
 
 Para permitir redistribuição, configure `AV_WORK_FALLBACK_PRESET` com o UUID de um preset autorizado que use outra CLI. Ele pode assumir quando o executável falta, a autenticação falha ou as repetições acabam. A alternativa respeita o teto de autonomia anterior. A execução substituída continua no histórico. Se era isolada, a nova ganha outra worktree, sem incorporar automaticamente alterações da anterior. Confira o diff antes de integrar. Sem alternativa válida, a falha chega à coordenadora. Consulte os [limites](../../referencia/ambiente.md) e veja os valores ativos em Configurações → Sistema.
 
+## Verificação da entrega
+
+Sem suíte, a evidência de cada critério é o que o próprio agent escreveu. Para ter uma conferência que não
+depende da palavra dele, escolha a **suíte que confere cada entrega** na
+[saúde do projeto](projeto.md#saúde-do-projeto): `cargo test --locked`, `python -I -B -m unittest discover`,
+`go test ./...` ou `node --test`. O comando é fixo e só você o escolhe; o agent não passa argumento nenhum.
+
+Com a suíte escolhida, `finish_work_item` roda a suíte na pasta da execução antes de registrar a declaração:
+
+- **Falhou** (ou não achou nenhum teste): nada é declarado e o agent recebe o fim da saída para corrigir e
+  chamar de novo.
+- **Passou**: a prova fica presa ao commit e aos arquivos conferidos. Se o código mudar depois, a prova cai:
+  a declaração é recusada no mesmo turno, e no fim do turno o item volta a **esperando**.
+
+O detalhe do item mostra o resultado, o comando e em qual rodada passou. A suíte vale para a tarefa que
+escreve código e responde por um item. Ficam de fora a tarefa só leitura e a executora de um plano que já
+[verifica o conjunto integrado](#verificação-integrada). A pasta precisa ser um repositório git.
+
+O que isso não garante: o agent pode enfraquecer ou apagar um teste para a suíte passar. A revisão do diff
+continua sendo o que pega isso.
+
 ## Verificação integrada
 
 Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. A verificação é obrigatória quando a coordenação é isolada ou o objetivo exige integração. Sem uma worktree ativa, o plano que exige integração fica bloqueado.

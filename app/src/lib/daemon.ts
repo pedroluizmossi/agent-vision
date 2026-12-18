@@ -47,6 +47,7 @@ export {
   useSaveIntegrationSettings,
   useDirectoryListing,
   useAddProject,
+  useSetProjectCheck,
   useUpdateProject,
   useRemoveProject,
 } from "./daemon/projects";

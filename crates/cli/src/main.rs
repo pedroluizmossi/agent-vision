@@ -1947,7 +1947,7 @@ mod tests {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
+            local_summaries: false, check: None,
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

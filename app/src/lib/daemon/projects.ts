@@ -199,6 +199,15 @@ export function useUpdateProject() {
   });
 }
 
+/** Escolhe a suíte de verificação das entregas do projeto (`null` desliga). */
+export function useSetProjectCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, check }: { id: string; check: string | null }) => api.setProjectCheck(id, check),
+    onSuccess: () => invalidateProjects(qc),
+  });
+}
+
 export function useRemoveProject() {
   const qc = useQueryClient();
   return useMutation({

@@ -1755,6 +1755,10 @@ pub struct Project {
     /// sessões do projeto e geram o panorama dele.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_summaries: bool,
+    /// Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
+    /// (`cargo`, `python`, `go` ou `node`). Só o token mestre escolhe: a suíte executa código do projeto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.

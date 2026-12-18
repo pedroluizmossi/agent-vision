@@ -917,3 +917,14 @@ test("o diagnóstico aparece no detalhe, espera a resposta e a opção vai no sa
   fireEvent.click(dialog.getByRole("button", { name: "Salvar item de trabalho" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith(project.id, bug.id, expect.objectContaining({ diagnose_first: false })));
 });
+
+test("o detalhe mostra o resultado da suíte que o daemon rodou na entrega", async () => {
+  const delivered = item({
+    id: "checked", title: "Paginar a busca", status: "in_review", review_required: true, execution_id: technicalExecution.id,
+    check: { suite: "cargo", command: "cargo test --locked", ok: true, runs: 2, at: "2026-11-24T12:00:00Z" },
+  });
+  vi.mocked(api.plannedWork).mockResolvedValue([delivered]);
+  renderApp(`${PLAN}&item=${delivered.id}`);
+  const opened = await details(delivered.title);
+  expect(await opened.findByText(/A suíte do projeto passou \(cargo test --locked\), rodada 2 desta execução/)).toBeTruthy();
+});
