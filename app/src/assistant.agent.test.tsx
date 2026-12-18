@@ -210,7 +210,9 @@ test("o painel da coordenadora mostra evidências e envia a versão exibida ao p
   state.items = [
     { ...state.lead, id: "a", kind: "task", execution_id: "a1", title: "Domínio", status: "in_review", evidence: [] },
     { ...state.lead, id: "b", kind: "task", execution_id: "b1", title: "Interface", status: "in_review", blocked: "pending_merge", evidence: [] },
+    { ...state.lead, id: "c", kind: "task", execution_id: null, title: "Integração", status: "open", dependencies: ["a"], evidence: [] },
   ];
+  state.lead = { ...state.lead, note: "Pergunta: posso seguir com a integração?" };
   state.stages = { b: "reviewing" };
   state.steps = [{ at: chat.created_at, action: "retry", item: "a", agent: "a1" }];
   vi.spyOn(api, "planState").mockImplementation(async () => ({ ...state }));
@@ -222,11 +224,20 @@ test("o painel da coordenadora mostra evidências e envia a versão exibida ao p
     return { ...state };
   });
   renderApp(`/chat/${chat.id}`);
-  expect(await screen.findByText("Autorize uma suíte para testar a integração")).toBeTruthy();
-  expect(screen.getByText("Conferir entrega · Domínio")).toBeTruthy();
-  expect(screen.getByText("Responder à tarefa 11111111")).toBeTruthy();
-  expect(screen.getByText("Revisão técnica")).toBeTruthy();
-  expect(screen.queryByText("Conferir entrega · Interface")).toBeNull();
+  // As decisões vêm antes das tarefas, cada uma com o que ela destrava e a ação.
+  const needs = await screen.findByRole("region", { name: "Precisa de você" });
+  const list = within(needs).getAllByRole("listitem");
+  expect(list).toHaveLength(3);
+  expect(list[0].textContent).toContain("A coordenadora fez uma pergunta");
+  expect(list[0].textContent).toContain("Pergunta: posso seguir com a integração?");
+  expect(within(list[0]).getByRole("link", { name: "Responder" })).toBeTruthy();
+  expect(list[1].textContent).toContain("“Domínio” foi entregue e espera a sua revisão");
+  expect(list[1].textContent).toContain("O aceite libera: Integração.");
+  expect(list[2].textContent).toContain("Autorize uma suíte para testar a integração");
+  expect(list[2].textContent).toContain("o plano não pode ser aceito");
+  // A entrega que ainda falta integrar não é decisão do usuário.
+  expect(needs.textContent).not.toContain("Interface");
+  expect(needs.compareDocumentPosition(screen.getByText("Revisão técnica")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText("Recuperada após falha · Domínio")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /Validar entrega/ }));
   expect(await screen.findByText(/Bash · em execução há/)).toBeTruthy();
@@ -277,6 +288,56 @@ test("a central mostra progresso, redistribuição, filtros e criação de plano
   await screen.findByText("Autorize uma suíte para testar a integração");
   fireEvent.click(screen.getByText("Novo plano"));
   await screen.findByRole("heading", { name: "O que a equipe deve entregar?" });
+});
+
+test("o conjunto pronto mostra o resumo da entrega e a linha do tempo só com o que foi registrado", async () => {
+  const base = { id: "feature", project_id: "p", title: "Login", kind: "feature", criteria: [], evidence: [],
+    status: "in_review", description: "", dependencies: [], revision: 1,
+    integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null } as const;
+  const lead = { ...base, criteria: [], evidence: [], dependencies: [] };
+  const api1 = { ...lead, id: "api", kind: "task" as const, execution_id: "agent", parent_id: lead.id, title: "API OAuth", status: "accepted" as const,
+    criteria: ["Autentica", "Renova o token"], evidence: ["teste a", ""] };
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead, api1], executions: [], links: [] });
+  vi.spyOn(api, "taskReview").mockResolvedValue({ files: [{}, {}, {}] } as never);
+  const row = { id: chat.id, agent: "claude_code" as const, status: "review" as const, turns: 4, parent: null, role: null, review: null, cost: 1, previous: null, branch: null, commit: null };
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 14, minute)).toISOString();
+  vi.spyOn(api, "planState").mockResolvedValue({
+    version: "v1", policy: { paused: false, check: "cargo", budget: null }, next: "accept", decisions: ["accept"], verified: true,
+    proof: { ok: true, command: "cargo test --locked" }, required: true, spent: 3.5, cap: null, unknown: false, items: [api1], lead,
+    tasks: [row, { ...row, id: "agent", agent: "codex", parent: chat.id }, { ...row, id: "rev", parent: chat.id, review: "agent" }],
+    history: [{ at: at(5), detail: { action: "verify", ok: true, command: "cargo test --locked" } }],
+    steps: [{ at: at(0), action: "initial", item: "api", agent: "agent" }, { at: at(2), action: "correction", item: "api", agent: "agent" }],
+    outcomes: [
+      { at: at(1), item: "api", event: "review_changes", agent: "codex", execution: "agent" },
+      { at: at(3), item: "api", event: "review_approved", agent: "codex", execution: "agent" },
+      { at: at(4), item: "api", event: "accepted", agent: "codex", execution: "agent" },
+    ],
+  });
+  renderApp("/orchestration");
+  const summary = within(await screen.findByRole("region", { name: "Resumo da entrega" }));
+  const cell = (label: string) => summary.getByText(label).parentElement?.querySelector("dd")?.textContent;
+  expect(cell("Tarefas aceitas")).toBe("1/1");
+  // Duas execuções de trabalho (a revisora não conta), de duas CLIs.
+  expect(cell("Execuções")).toBe("2 · Claude Code, Codex");
+  expect(cell("Correções pedidas")).toBe("1");
+  expect(cell("Revisões aprovadas")).toBe("1/2");
+  expect(cell("Suíte integrada")).toBe("Teste aprovado");
+  await waitFor(() => expect(cell("Arquivos alterados")).toBe("3"));
+  expect(summary.getByText("Critérios com evidência 1/2")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Precisa de você" })).getByRole("link", { name: "Conferir e aceitar" })).toBeTruthy();
+  // O indicador da barra conta a mesma decisão, em qualquer tela.
+  expect(screen.getByRole("status", { name: "1 decisão pendente nos planos" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Acompanhar" }));
+  const timeline = within(await screen.findByRole("list", { name: "Linha do tempo" })).getAllByRole("listitem").map(li => li.textContent?.split(" · ").slice(1).join(" · "));
+  expect(timeline).toEqual([
+    "Teste integrado · cargo test --locked · Teste aprovado",
+    "Você aceitou “API OAuth”",
+    "A revisão aprovou “API OAuth”",
+    "Correção de “API OAuth” solicitada a Codex",
+    "A revisão pediu mudanças em “API OAuth”",
+    "Tarefa “API OAuth” delegada a Codex",
+  ]);
 });
 
 test("o turno encerrado só com texto fica na central e o pedido de proposta é editável", async () => {

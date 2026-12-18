@@ -8,8 +8,7 @@ import { useScope } from "@/lib/workspaces";
 import { assistantActionsKey, proposalPhase, requestsPlan } from "@/lib/assistant";
 import { api } from "@/api";
 import { useChats, useProjects } from "@/lib/daemon";
-import { useWorkOverview } from "@/lib/planned-work";
-import { planQuery, planSummary } from "@/lib/orchestration";
+import { usePlans } from "@/lib/orchestration";
 import { count } from "@/lib/format";
 import { PlanPanel } from "./PlanPanel";
 import { WorkLink } from "./WorkTrail";
@@ -21,7 +20,7 @@ export function Orchestration() {
   const [filter, setFilter] = useState<typeof filters[number]>("open");
   const scope = useScope();
   const projects = useProjects().data ?? [];
-  const overview = useWorkOverview();
+  const { rows, overview, loading } = usePlans(filter === "closed");
   const chats = (useChats(true, scope.param).data ?? []).filter(requestsPlan);
   const actions = useQueries({ queries: chats.map(chat => ({
     queryKey: assistantActionsKey(chat.id), queryFn: () => api.assistantActions(chat.id), staleTime: 5_000,
@@ -32,19 +31,10 @@ export function Orchestration() {
     return phase ? [{ chat, phase }] : [];
   });
   const drafts = proposals.filter(({ phase }) => filter === "open" || (filter === "attention" && phase !== "preparing"));
-  const leads = (overview.data?.items ?? []).filter(i => i.kind !== "task" && i.execution_id && scope.includes(i.project_id));
-  const queried = leads.filter(i => filter === "closed" || i.status !== "accepted");
-  const states = useQueries({ queries: queried.map(i => planQuery(i.execution_id!)) });
-  const rows = queried.map((item, i) => {
-    const plan = states[i].data;
-    const summary = plan && planSummary(plan);
-    return { item, summary, closed: summary?.closed ?? item.status === "accepted" };
-  });
   const attention = rows.filter(r => r.summary?.attention).length + proposals.filter(p => p.phase !== "preparing").length;
   const active = rows.reduce((sum, r) => sum + (r.summary?.running.length ?? 0), 0);
   const shown = rows.filter(r => filter === "attention" ? r.summary?.attention : r.closed === (filter === "closed"))
     .sort((a, b) => Number(!!b.summary?.attention) - Number(!!a.summary?.attention));
-  const loading = overview.isPending || states.some(q => q.isPending);
   return (
     <section aria-label={t("orch.title")} className="min-h-0 min-w-0 flex-1 overflow-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4 md:p-6">

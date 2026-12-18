@@ -23,7 +23,7 @@ use crate::model::AgentKind;
 pub(crate) enum Event { Attempt, Delivered, Accepted, Changes, Reopened, CheckPassed, CheckFailed, ReviewApproved, ReviewChanges }
 
 impl Event {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Attempt => "attempt", Self::Delivered => "delivered", Self::Accepted => "accepted",
             Self::Changes => "changes", Self::Reopened => "reopened",

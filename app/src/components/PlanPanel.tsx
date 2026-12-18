@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@ui-sdk/react/toast";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Link } from "@tanstack/react-router";
-import { planQuery, planSummary, planTimeline } from "@/lib/orchestration";
+import { planDecisions, planDelivery, planQuery, planSummary, planTimeline, type PlanDecision } from "@/lib/orchestration";
+import { useTaskReview } from "@/lib/daemon";
 import { WorkLink, WORK_STATUS_TEXT } from "./WorkTrail";
 import { NetworkIcon, ArrowRightIcon, GitBranchIcon, ChevronRightIcon } from "lucide-react";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
@@ -59,6 +60,89 @@ function Executors({ plan, parent }: { plan: PlanState; parent?: string }) {
   );
 }
 
+/**
+ * O que o plano espera do usuário, antes de qualquer outra coisa do cartão: o que aconteceu, o que a decisão
+ * destrava e a ação. A lista vem de `planDecisions`, que lê o que o daemon marcou como pendência.
+ */
+function Needs({ plan, needs, onChoose }: { plan: PlanState; needs: PlanDecision[]; onChoose: () => void }) {
+  const { t } = useTranslation();
+  const lead = plan.tasks[0]?.id;
+  const action = "shrink-0 text-primary underline";
+  return (
+    <section aria-label={t("orch.needs.title")} className="space-y-1.5 rounded-md border border-primary/40 bg-primary/5 p-2.5">
+      <h4 className="font-semibold">{t("orch.needs.title")} <span className="tabular-nums">{count(needs.length)}</span></h4>
+      <ul className="space-y-2">
+        {needs.map(need => (
+          <li key={need.key} className="flex flex-wrap items-start gap-x-3 gap-y-1">
+            <div className="min-w-40 flex-1 space-y-0.5">
+              <p className="font-medium text-fg">
+                {need.kind === "answer" ? t(need.lead ? "orch.needs.answerLead" : "orch.needs.answer", { id: need.task.slice(0, 8) })
+                  : need.kind === "review" ? t("orch.needs.review", { name: need.item.title })
+                  : t(`plan.next.${need.kind}`)}
+              </p>
+              {need.kind === "answer" && need.question && <p className="line-clamp-4 break-words">{need.question}</p>}
+              <p className="text-muted-fg">
+                {need.kind === "review" ? (need.unlocks.length ? t("orch.needs.unlocks", { names: need.unlocks.join(", ") }) : t("orch.needs.then.review"))
+                  : t(`orch.needs.then.${need.kind}`)}
+              </p>
+            </div>
+            {need.kind === "answer" ? <Link className={action} to="/tasks/$taskId" params={{ taskId: need.task }} search={s => s}>{t("orch.needs.do.answer")}</Link>
+              : need.kind === "review" ? <WorkLink className={action} item={need.item}>{t("orch.needs.do.review")}</WorkLink>
+              : need.kind === "accept" ? <WorkLink className={action} item={plan.lead}>{t("orch.needs.do.accept")}</WorkLink>
+              : need.kind === "authorize" || need.kind === "budget" ? <Button type="button" onClick={onChoose}>{t(`orch.needs.do.${need.kind}`)}</Button>
+              : lead && <Link className={action} to="/tasks/$taskId" params={{ taskId: lead }} search={s => s}>{t("orch.run")}</Link>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * O resumo da entrega quando o conjunto está pronto para o aceite, ou já aceito. Só números e registros do
+ * daemon: tarefas, execuções, correções, revisões, a suíte, os arquivos e o custo. Nenhum texto de agent.
+ */
+function Delivery({ plan }: { plan: PlanState }) {
+  const { t } = useTranslation();
+  const d = planDelivery(plan);
+  const lead = plan.tasks[0];
+  // O diff é o da worktree da coordenação; mesclada ou encerrada, a contagem some em vez de mostrar zero.
+  const review = useTaskReview(lead?.id ?? "", !!lead && plan.next === "accept", 60_000);
+  const files = review.data?.files.length;
+  const suite = plan.proof ? t(plan.verified ? "plan.passed" : "plan.invalid") : t("orch.delivery.noSuite");
+  const cells: [string, string][] = [
+    [t("orch.delivery.tasks"), `${count(d.accepted)}/${count(d.tasks.length)}`],
+    [t("orch.delivery.executions"), `${count(d.executions)} · ${d.agents.map(a => AGENT_LABEL[a]).join(", ")}`],
+    [t("orch.delivery.corrections"), count(d.corrections + d.returned)],
+    [t("orch.delivery.recoveries"), count(d.recoveries)],
+    [t("orch.delivery.reviews"), d.reviews ? `${count(d.reviewsApproved)}/${count(d.reviews)}` : "—"],
+    [t("orch.delivery.suite"), suite],
+    ...(files == null ? [] : [[t("orch.delivery.files"), count(files)] as [string, string]]),
+    [t("orch.delivery.cost"), `${money(plan.spent)}${plan.unknown ? ` · ${t("plan.partial")}` : ""}`],
+  ];
+  return (
+    <section aria-label={t("orch.delivery.title")} className="space-y-2 rounded-md border border-line bg-muted/40 p-2.5">
+      <h4 className="font-semibold">{t(plan.next === "done" ? "orch.delivery.done" : "orch.delivery.ready")}</h4>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+        {cells.map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="text-muted-fg">{label}</dt><dd className="truncate font-medium tabular-nums">{value}</dd>
+        </div>)}
+      </dl>
+      <ul className="space-y-0.5">
+        {d.tasks.map(item => {
+          const proven = item.criteria.filter((_, i) => item.evidence[i]).length;
+          return <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-2">
+            <WorkLink item={item} className="min-w-20 flex-1 truncate hover:underline">{item.title}</WorkLink>
+            <span className="text-muted-fg">{item.criteria.length ? t("orch.delivery.criteria", { done: count(proven), total: count(item.criteria.length) }) : t("orch.delivery.noCriteria")}</span>
+          </li>;
+        })}
+      </ul>
+      <p className="text-muted-fg">{t("orch.delivery.hint")}</p>
+      {lead && <Link className="text-primary underline" to="/tasks/$taskId" params={{ taskId: lead.id }} search={s => s}>{t("orch.delivery.changes")}</Link>}
+    </section>
+  );
+}
+
 export function PlanPanel({ id, central = false }: { id: string; central?: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -95,8 +179,13 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   const run = (action: string, value?: string | number) => command.mutate({ version: plan.version, action, value });
   const { tasks, accepted, running, closed: stopped, attention, decisions, recovered } = planSummary(plan);
   const timeline = planTimeline(plan);
-  const describe = ({ step, detail }: (typeof timeline)[number]) => {
-    if (step) {
+  const describe = ({ step, detail, outcome }: (typeof timeline)[number]) => {
+    if (outcome) {
+      const item = tasks.find(i => i.id === outcome.item);
+      return t(`orch.outcome.${outcome.event}`, { name: item?.title ?? outcome.item.slice(0, 8), agent: outcome.agent ? AGENT_LABEL[outcome.agent] : t("orch.someone") });
+    }
+    if (!detail) {
+      if (!step) return "";
       const row = plan.tasks.find(r => r.id === step.agent);
       const item = tasks.find(i => i.id === step.item);
       return t(`orch.step.${step.action}`, { name: item?.title ?? step.item.slice(0, 8), agent: row ? AGENT_LABEL[row.agent] : step.agent.slice(0, 8) });
@@ -107,7 +196,6 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   };
   const priority = (item: PlanState["items"][number]) => item.status === "in_review" ? 2 : item.status === "in_progress" ? 1 : 0;
   const first = [...tasks].sort((a, b) => priority(b) - priority(a)).slice(0, central ? 6 : 3);
-  const pending = plan.items.filter(i => i.status === "in_review" && i.blocked !== "pending_merge");
   const stage = (item: PlanState["items"][number]) => {
     const state = plan.stages?.[item.id];
     if (state) return t("orch.stage." + state);
@@ -117,6 +205,10 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
     return t("plannedWork.status." + item.status);
   };
   const leader = plan.tasks[0];
+  const needs = planDecisions(plan);
+  // O que o rodapé ainda diz: o andamento, sem repetir o que já está em "Precisa de você".
+  const status = needs.length ? [] : decisions;
+  const delivered = plan.next === "accept" || plan.next === "done";
   const busy = command.isPending || query.isError;
   const paused = plan.policy.paused;
   const amountValue = Number(amount.replace(",", "."));
@@ -132,6 +224,8 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
             {money(plan.spent)}{plan.cap != null && ` / ${money(plan.cap)}`}{plan.unknown && ` · ${t("plan.partial")}`}
           </span>
         </div>
+        {needs.length > 0 && <Needs plan={plan} needs={needs} onChoose={() => setExpanded(true)} />}
+        {delivered && <Delivery plan={plan} />}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1 font-medium"><NetworkIcon aria-hidden className="size-4 text-primary" />{t("orch.lead")}</span>
           {leader && <><AgentChip agent={leader.agent} /><StatusBadge status={leader.status} /></>}
@@ -156,20 +250,16 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
         </ul>}
         {!expanded && !stopped && tasks.length > first.length && <p className="ps-5 text-muted-fg">{t("orch.more", { n: count(tasks.length - first.length) })}</p>}
         {tasks.filter(item => recovered.has(item.id)).map(item => <p key={item.id} className="text-completed">{t("orch.recovered", { name: item.title })}</p>)}
-        {!expanded && timeline[0] && <p className="flex items-start gap-1.5 text-muted-fg">
-          <GitBranchIcon className="size-3.5 shrink-0" aria-hidden /><span className="line-clamp-2 break-words">{describe(timeline[0])}</span>
-        </p>}
+        {!expanded && timeline.slice(0, central ? 3 : 1).map((entry, i) => <p key={entry.at + i} className="flex items-start gap-1.5 text-muted-fg">
+          <GitBranchIcon className="size-3.5 shrink-0" aria-hidden /><span className="line-clamp-2 break-words">{describe(entry)}</span>
+        </p>)}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
           <div role="status" className="min-w-36 flex-1 space-y-1">
-            {decisions.map(reason => <p key={reason} className={attention ? "text-cancelled" : stopped ? "text-muted-fg" : "text-primary"}>{t("plan.next." + reason)}</p>)}
+            {status.map(reason => <p key={reason} className={attention ? "text-cancelled" : stopped ? "text-muted-fg" : "text-primary"}>{t("plan.next." + reason)}</p>)}
+            {needs.length > 0 && <p className="text-muted-fg">{t("orch.needs.count", { count: needs.length })}</p>}
             {plan.verifying && !decisions.includes("verifying") && <p>{t("plan.next.verifying")}</p>}
-            {decisions.includes("decision") && <>
-              {pending.map(item => <WorkLink key={item.id} className="block text-primary underline" item={item}>{t("orch.inspect", { name: item.title })}</WorkLink>)}
-              {plan.tasks.filter(row => row.asking).map(row => <Link key={row.id} className="block text-primary underline" to="/tasks/$taskId" params={{ taskId: row.id }} search={s => s}>{t("orch.respond", { id: row.id.slice(0, 8) })}</Link>)}
-            </>}
-            {decisions.includes("accept") && <WorkLink className="text-primary underline" item={plan.lead}>{t("orch.board")}</WorkLink>}
           </div>
-          <Button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t(expanded ? "orch.less" : decisions.includes("authorize") ? "orch.choose" : "orch.follow")}</Button>
+          <Button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t(expanded ? "orch.less" : "orch.follow")}</Button>
           {!stopped && <>
             <Button type="button" disabled={busy} onClick={() => run(paused ? "resume" : "pause")}>{t(paused ? "plan.resume" : "plan.pause")}</Button>
             {!paused && <Button type="button" disabled={busy} onClick={() => {
@@ -228,9 +318,11 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
           {!plan.verifying && plan.proof && <p>{t(plan.verified ? "plan.passed" : "plan.invalid")} · <code>{plan.proof.command} {plan.proof.stamp}</code></p>}
           <div>
             <h4 className="font-medium">{t("plan.history")}</h4>
-            {timeline.map((entry, i) => <p key={entry.at + i} className="mt-1">
-              <span className="text-muted-fg">{dateTime(entry.at)}</span> · {describe(entry)}
-            </p>)}
+            <ol aria-label={t("plan.history")}>
+              {timeline.map((entry, i) => <li key={entry.at + i} className="mt-1">
+                <span className="text-muted-fg">{dateTime(entry.at)}</span> · {describe(entry)}
+              </li>)}
+            </ol>
           </div>
         </div>
       </CollapsiblePanel>

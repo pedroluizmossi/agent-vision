@@ -81,6 +81,7 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
+import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
@@ -210,6 +211,7 @@ function AppShell() {
               <Icon aria-hidden />
               <span className={cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
                 (to === "/schedules" || to === "/usage" || to === "/bots") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
+              {to === "/orchestration" && <PlanPulse />}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}

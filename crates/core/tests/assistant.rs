@@ -637,6 +637,11 @@ async fn plano_do_chat_so_grava_apos_aprovacao_e_retoma_com_dependencias_aceitas
     assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
     mgr.transition_work_item(p, items[2].id, WorkAction::Accept, false).unwrap();
     assert_eq!(settled(&mgr, lead).await.turns, 2);
+    // O estado do plano leva os desfechos registrados das tarefas, para a linha do tempo.
+    let outcomes = mgr.plan_state(lead).unwrap()["outcomes"].as_array().unwrap().clone();
+    let accepted: Vec<_> = outcomes.iter().filter(|o| o["event"] == "accepted").map(|o| o["item"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(accepted, [items[1].id.to_string(), items[2].id.to_string()], "{outcomes:?}");
+    assert!(outcomes.iter().all(|o| o["event"] != "attempt"));
     assert!(propose().await.is_err());
     assert_eq!(mgr.work_items(p).unwrap().len(), 4);
 }

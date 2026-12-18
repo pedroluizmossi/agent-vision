@@ -21,6 +21,24 @@ No **Início**, escolha **Orquestrar**. No **Chat**, use **Planejar com agents**
 
 A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados.
 
+Cada plano é um cartão, e o que ele espera de você vem primeiro:
+
+- **Precisa de você** abre o cartão e lista cada decisão pendente: a pergunta de uma execução (com o texto da
+  pergunta), a entrega que espera revisão, a suíte a autorizar, o teto esgotado, o conjunto pronto para o
+  aceite. Cada linha diz o que a decisão destrava (por exemplo, quais tarefas o aceite libera) e traz a ação.
+  A lista é a que o daemon marca como pendência; uma entrega que ainda falta integrar não aparece ali.
+- **O indicador na barra** fica ao lado de **Orquestração** em qualquer tela: o número de decisões pendentes
+  nos planos abertos do escopo, ou um ponto quando só há agents rodando. Pedidos de proposta ainda sem plano
+  não entram na conta.
+- **Linha do tempo**, em **Acompanhar**, junta o que foi registrado: delegações, correções, novas tentativas,
+  redistribuições, entregas declaradas, aceites, devoluções, resultado da suíte, vereditos de revisão e os
+  seus comandos. Nenhuma linha é escrita por modelo. O cartão recolhido mostra as três mais recentes.
+- **Resumo da entrega** aparece quando o conjunto está pronto para o aceite e depois de aceito: tarefas
+  aceitas, execuções e CLIs, correções pedidas, novas tentativas, revisões aprovadas, a suíte integrada, os
+  arquivos alterados na worktree da coordenação e o custo, mais os critérios com evidência de cada tarefa.
+  São registros do daemon; a evidência de cada critério continua sendo texto do agent, e o resumo lembra de
+  conferir o diff.
+
 A central também mostra pedidos de orquestração entre as 30 conversas recentes do escopo. Um turno concluído pode ter apenas uma resposta em texto. Nesse caso, abra a conversa e use **Preparar pedido de proposta**. O botão só preenche a mensagem. Confira as perguntas, edite e envie. A coordenação começa após a aprovação pelo cartão.
 
 A barra conta tarefas aceitas, sem contar a feature e o épico como tarefas extras. Uma barra cheia ainda pode exigir testes e aceite final. A última decisão vem dos registros do daemon. **Acompanhar** mostra a equipe, dependências, evidências e histórico, incluindo repetições e redistribuições. **Orientar** abre o campo de mensagem para a coordenadora. **Abrir no quadro** leva ao detalhe do item.

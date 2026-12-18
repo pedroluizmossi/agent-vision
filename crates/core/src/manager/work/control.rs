@@ -183,8 +183,14 @@ impl Manager {
                         else { "work" };
                     decisions.first().copied().unwrap_or(progress)
                 };
+                // O que o registro de desfechos guarda sobre as tarefas do plano, para a linha do tempo. A
+                // execução que assume o item já aparece em `steps`.
+                let outcomes: Vec<Value> = super::outcomes::rows(c, lead.project_id)?.into_iter()
+                    .filter(|r| r.event != super::outcomes::Event::Attempt && items.iter().any(|i| i.id == r.item))
+                    .map(|r| json!({"at": r.at, "item": r.item, "event": r.event.as_str(), "agent": r.agent, "execution": r.execution}))
+                    .collect();
                 Ok(
-                    json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,
+                    json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,"outcomes":outcomes,
                 "unknown":unknown,"cap":cap,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying}),
                 )
             })())

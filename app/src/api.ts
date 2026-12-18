@@ -1465,6 +1465,9 @@ export interface PlanState {
   verifying?: boolean;
   stages?: Record<string, "delivered" | "reviewing" | "changes" | "integrating">;
   steps?: { at: string; action: "initial" | "retry" | "answer" | "correction" | "fallback"; item: string; agent: string }[];
+  /** O que o registro de desfechos guarda sobre as tarefas do plano: entrega, aceite, devolução, suíte e revisão. */
+  outcomes?: { at: string; item: string; agent: AgentKind | null; execution: string | null;
+    event: "delivered" | "accepted" | "changes" | "reopened" | "check_passed" | "check_failed" | "review_approved" | "review_changes" }[];
   version: string;
   policy: { paused: boolean; cancelled?: boolean; check: string | null; budget: number | null };
   lead: PlannedWorkItem;
