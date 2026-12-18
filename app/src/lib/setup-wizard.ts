@@ -23,7 +23,8 @@ export type SetupState = {
 };
 
 const KEY = "av.setup";
-const DOCS = "https://github.com/pedroluizmossi/agent-vision/blob/master/docs";
+/** A pasta `docs/` no GitHub: os links de ajuda do app apontam para lá. */
+export const DOCS_URL = "https://github.com/pedroluizmossi/agent-vision/blob/master/docs";
 export const SETUP_DEFAULT: SetupState = { status: "new", skipped: [], confirmed: [], cardHidden: false };
 
 const steps = (value: unknown): SetupStep[] => (Array.isArray(value) ? SETUP_STEPS.filter((step) => value.includes(step)) : []);
@@ -158,7 +159,7 @@ export function loginCommand(kind: AgentKind, accountPath?: string | null): stri
   return kind === "claude_code" && accountPath ? `CLAUDE_CONFIG_DIR=${accountPath} ${command}` : command;
 }
 
-export const INSTALL_DOCS_URL = `${DOCS}/comecar/instalacao.md#clis-dos-agents`;
+export const INSTALL_DOCS_URL = `${DOCS_URL}/comecar/instalacao.md#clis-dos-agents`;
 
 /** A linha de login que vale para uma conta: a do Claude Code escolhida, ou a principal (a primeira). */
 export function accountLogin(login: AgentLogin | undefined, account: string | null): AccountLogin | undefined {
@@ -204,8 +205,8 @@ export function daemonSetup(desktop: boolean): DaemonSetup {
 }
 
 export const DAEMON_DOCS_URL: Record<DaemonSetup, string> = {
-  desktop: `${DOCS}/comecar/daemon-e-app.md#daemon-embutido-no-app`,
-  browser: `${DOCS}/comecar/daemon-e-app.md#só-a-ui-no-navegador`,
+  desktop: `${DOCS_URL}/comecar/daemon-e-app.md#daemon-embutido-no-app`,
+  browser: `${DOCS_URL}/comecar/daemon-e-app.md#só-a-ui-no-navegador`,
 };
 
 /** Pedidos prontos do último passo: só leitura, para a primeira tarefa não mexer em nada. */

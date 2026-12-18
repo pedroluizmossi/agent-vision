@@ -9,7 +9,8 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon, AlertTriangleIcon } from "lucide-react";
 import type { Project, UsageRow } from "@/api";
-import { useProjects, useSystem, useUsage } from "@/lib/daemon";
+import { useHealth, useProjects, useSystem, useUsage } from "@/lib/daemon";
+import { spending } from "@/lib/system-diagnostics";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
 import type { TFunction } from "i18next";
 import { count, money, percent } from "@/lib/format";
@@ -105,8 +106,11 @@ export function UsageView() {
   // Sessões e diário não têm falhas; só as tarefas abrem uma tela própria.
   const sessionsOnly = prefs.source === "sessions" || prefs.source === "journal";
   const system = useSystem(true).data;
+  // O gasto muda a toda hora: vem do `/health`, relido no intervalo; o teto, do `/system`. Sem leitura, a barra
+  // diz que está indisponível em vez de mostrar zero.
+  const daily = spending(useHealth(true).data, system);
   const dailyMax = system?.limits.max_daily_cost ?? null;
-  const spent = system?.spent_last_day ?? 0;
+  const spent = daily.kind === "capped" || daily.kind === "uncapped" ? daily.spent : 0;
   const projects = useProjects().data ?? [];
   const scope = useScope();
   const global = !scope.param;
@@ -248,8 +252,10 @@ export function UsageView() {
               className="border-line mt-2 flex flex-col gap-2 rounded-lg border px-3 py-2">
               <span className="flex justify-between gap-2 text-sm">
                 <MeterLabel>{t("usage.dailyCap")}</MeterLabel>
-                <span className={cx("tabular-nums", spent >= dailyMax && "text-failed")}>
-                  {t("usage.dailyCapValue", { spent: money(spent), max: money(dailyMax) })}
+                <span className={cx("tabular-nums", (spent >= dailyMax || daily.kind === "unavailable") && "text-failed")}>
+                  {daily.kind === "unavailable"
+                    ? t("usage.dailyCapUnavailable", { max: money(dailyMax) })
+                    : t("usage.dailyCapValue", { spent: money(spent), max: money(dailyMax) })}
                 </span>
               </span>
               <MeterTrack className="bg-muted h-2 overflow-hidden rounded-pill">

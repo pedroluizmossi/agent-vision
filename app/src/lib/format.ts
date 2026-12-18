@@ -82,6 +82,27 @@ export function elapsed(ms: number): string {
   return `${hours.format(Math.floor(s / 3600))} ${minutes.format(Math.floor((s % 3600) / 60))}`;
 }
 
+/**
+ * Duração em segundos como texto curto, sem zeros à toa ("45 s", "5 min", "2 h 30 min", "3 dias"), no
+ * idioma ativo. Para um prazo ou uma validade; a frequência ("a cada 5 s") monta a frase em volta.
+ */
+export function span(secs: number): string {
+  const s = Math.max(0, Math.round(Number.isFinite(secs) ? secs : 0));
+  const unit = (name: string, value: number) =>
+    new Intl.NumberFormat(i18n.resolvedLanguage, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const parts: string[] = [];
+  const days = Math.floor(s / 86_400);
+  const hours = Math.floor((s % 86_400) / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const seconds = s % 60;
+  if (days) parts.push(unit("day", days));
+  if (hours) parts.push(unit("hour", hours));
+  // Acima de um dia, minutos e segundos só poluem; abaixo, entram os que não são zero.
+  if (!days && minutes) parts.push(unit("minute", minutes));
+  if (!days && !hours && seconds) parts.push(unit("second", seconds));
+  return parts.length ? parts.join(" ") : unit("second", 0);
+}
+
 export function timeOfDay(iso: string): string {
   const timestamp = Date.parse(iso);
   return Number.isFinite(timestamp) ? getFormatters().time.format(timestamp) : "—";

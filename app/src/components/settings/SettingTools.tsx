@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { StarIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { normalizeSearch, type SettingDef } from "@/lib/settings-registry";
+import { matchesWords, normalizeSearch, searchWords, type SettingDef } from "@/lib/settings-registry";
 import { cx } from "@/lib/cx";
 
 export const SettingTools = createContext<{ favorites: string[]; toggle: (id: string) => void; query: string } | null>(null);
@@ -25,8 +25,9 @@ export function FavoriteButton({ def }: { def: SettingDef }) {
 export function Match({ text }: { text: string }) {
   const query = useContext(SettingTools)?.query;
   if (!query) return text;
-  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
-  return text.split(/([\p{L}\p{M}\p{N}]+)/u).map((part, index) =>
-    words.some((word) => normalizeSearch(part).startsWith(word))
+  const words = searchWords(query);
+  // `_` faz parte da palavra: `AV_MAX_RUNNING` acende inteiro, com a mesma regra da busca.
+  return text.split(/([\p{L}\p{M}\p{N}_]+)/u).map((part, index) =>
+    words.some((word) => matchesWords([word], normalizeSearch(part)))
       ? <mark key={index} className="bg-primary/20 text-fg rounded-sm">{part}</mark> : part);
 }

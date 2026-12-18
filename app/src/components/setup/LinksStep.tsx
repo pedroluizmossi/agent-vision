@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { DownloadIcon } from "lucide-react";
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { ConnectionImportDialog } from "@/components/settings/ConnectionsPanel";
-import { ToolsSection } from "@/components/settings/SystemPanel";
+import { ToolsSection } from "@/components/settings/system/SystemAgents";
 import { useConnections } from "@/lib/connections";
 
 /**

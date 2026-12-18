@@ -57,6 +57,7 @@ import {
   type SettingsSection,
 } from "@/lib/settings-registry";
 import { isOneOf, type UserSettings } from "@/lib/user-settings";
+import { fieldLabel, searchSystemFields, systemTarget, type SystemField } from "@/lib/system-fields";
 
 const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
   details: PanelRightIcon,
@@ -136,6 +137,8 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     : [];
 
   const found = results.filter((def) => native || def.section !== "codeIndex");
+  // As linhas da aba Sistema (só leitura) entram na busca pelo registro delas, com a variável `AV_*`.
+  const systemFound = searching ? searchSystemFields(query, t) : [];
 
   function navigate(value: string, field?: string) {
     setQuery("");
@@ -274,8 +277,8 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
             <SettingTools.Provider value={{ favorites, toggle, query }}>
               <TabsPanel key={view} value={view} className="min-h-0 flex-1 scroll-pt-20 overflow-y-auto overscroll-y-contain p-5 max-sm:p-3">
                 {searching || view === "favorites" || view === "modified" ? (
-                  <SearchResults found={found} title={title} query={query} settings={settings} update={update}
-                    onOpen={(def) => navigate(def.section, def.id)} />
+                  <SearchResults found={found} system={systemFound} title={title} query={query} settings={settings} update={update}
+                    onOpen={(def) => navigate(def.section, def.id)} onOpenSystem={(field) => navigate("system", systemTarget(field.id))} />
                 ) : view === "profiles" ? (
                   <SettingsProfiles settings={settings} update={update} />
                 ) : view === "history" ? (
@@ -365,7 +368,7 @@ function SectionView({ section, block, settings, update, target }: { target?: st
               <FavoriteButton def={chunk.def} />
               {chunk.def.manualSave ? t("settings.manualSave") : t("settings.favoritePanel")}
             </div>
-            {SETTINGS_PANELS[chunk.def.id]?.()}
+            {SETTINGS_PANELS[chunk.def.id]?.({ target })}
           </div>
         ) : (
           <Block key={chunk.defs[0]!.id} hideHeading={!!block || (!!chunk.block && t(`settings.tab.${section}`) === t(`settings.block.${chunk.block}`))} block={chunk.block} defs={chunk.defs} settings={settings} update={update} />
@@ -402,17 +405,19 @@ function Block({ block, defs, settings, update, title, hideHeading }: {
   );
 }
 
-function SearchResults({ found, title, query, settings, update, onOpen }: {
+function SearchResults({ found, system, title, query, settings, update, onOpen, onOpenSystem }: {
   found: SettingDef[];
+  system: SystemField[];
   title: string;
   query: string;
   settings: UserSettings;
   update: Update;
   onOpen: (def: SettingDef) => void;
+  onOpenSystem: (field: SystemField) => void;
 }) {
   const { t } = useTranslation();
 
-  if (found.length === 0) {
+  if (found.length === 0 && system.length === 0) {
     return (
       <p role="status" className="text-muted-fg p-6 text-sm">
         {query.trim() ? t("settings.searchEmpty", { query: query.trim() }) : t("settings.emptyList")}
@@ -449,6 +454,28 @@ function SearchResults({ found, title, query, settings, update, onOpen }: {
           </div>
         );
       })}
+      {system.length > 0 && (
+        <section aria-labelledby="settings-search-system" className="flex flex-col gap-2">
+          <h3 id="settings-search-system" className="text-sm font-medium">{t("settings.tab.system")}</h3>
+          <ul aria-labelledby="settings-search-system" className="border-line divide-line flex flex-col divide-y rounded-lg border">
+            {system.map((field) => (
+              <li key={field.id} className="flex items-center justify-between gap-4 px-4 py-2">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm"><Match text={fieldLabel(field, t)} /></span>
+                  <span className="text-muted-fg text-xs">
+                    {t(`settings.system.group.${field.group}`)}
+                    {field.env?.map((name) => <code key={name} className="ms-2 font-mono"><Match text={name} /></code>)}
+                  </span>
+                </div>
+                <Button onClick={() => onOpenSystem(field)} className="shrink-0"
+                  aria-label={t("settings.system.openField", { label: fieldLabel(field, t) })}>
+                  {t("settings.openSection", { section: t("settings.tab.system") })}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

@@ -5,11 +5,11 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
-import { api } from "@/api";
+import { ApiError, api } from "@/api";
 import * as glassWallpaper from "@/lib/glass-wallpaper";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
-import { taskCountsDefaults } from "@/test/fixtures";
+import { systemInfoDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const narrationDefaults = {
@@ -542,31 +542,59 @@ test("as fontes que o app traz podem ser escolhidas para títulos e números, em
   expect(loadUserSettings()).toMatchObject({ titleFont: "dseg" });
 });
 
-test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {
+const systemTools = {
+  integrations: [
+    { provider: "github" as const, binary: "gh", requested: "gh", source: "path" as const, env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", extension: null, error: null },
+    {
+      provider: "azure_devops" as const, binary: "az", requested: "az", source: "path" as const, env_var: "AV_AZ_BIN", path: "/usr/bin/az", version: "2.67.0", account: null, extension: null,
+      error: "Please run 'az login' to setup account.",
+    },
+  ],
+  editor: { command: "code", path: null, requested: "code", source: "path" as const, env_var: "AV_EDITOR" },
+  ai_memory: { requested: "ai-memory", source: "path" as const, env_var: "AV_AI_MEMORY_BIN", path: null },
+};
+const systemAgents = [
+  { kind: "claude_code" as const, label: "Claude Code", binary: "claude", requested: "claude", source: "path" as const, env_var: "AV_CLAUDE_BIN", path: "/bin/claude", available: true },
+  { kind: "codex" as const, label: "Codex", binary: "codex", requested: "/opt/sem-codex/codex", source: "env" as const, env_var: "AV_CODEX_BIN", path: null, available: false },
+];
+const systemHealth = {
+  ok: true, version: "0.1.0", uptime_secs: 7200, tasks: { running: 2, queued: 1, processes: 3 },
+  subscribers: 2, bus_lagged: 0, db_bytes: 3_000_000, terminals: 1, services: 2, unknown_lines: 0, spent_last_day: 0,
+};
+
+/** Abre a aba Sistema; devolve o diálogo e um leitor do valor de uma linha pelo rótulo. */
+async function openSystem() {
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
+  const value = async (label: string) => {
+    const dt = await within(dialog).findByText(label, { selector: "dt" });
+    const dd = dt.nextElementSibling as HTMLElement;
+    return (dd.querySelector("[data-system-value]") ?? dd).textContent?.replace(/\s/g, " ");
+  };
+  const group = (name: string) => within(dialog).getByRole("button", { name: new RegExp(`^${name}`) });
+  return { dialog, value, group };
+}
+
+test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores por assunto", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  vi.spyOn(api, "agents").mockResolvedValue([
-    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
-    { kind: "codex", label: "Codex", binary: "codex", path: null, available: false },
-  ]);
+  vi.spyOn(api, "agents").mockResolvedValue(systemAgents);
   const system = vi.spyOn(api, "system").mockResolvedValue({
-    version: "0.1.0",
-    addr: "127.0.0.1:7317",
-    pid: 4242,
-    executable: "/usr/bin/av",
-    started_at: "2026-11-24T05:00:00Z",
-    db_path: "/dados/agent-vision.db",
-    worktrees: "/dados/worktrees",
-    mcp_url: "http://127.0.0.1:7317/mcp",
+    ...systemInfoDefaults,
     limits: {
-      max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3,
-      prune_days: 60, resume_interrupted: true, github_status_secs: 120,
-      live_sessions: 4, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800,
-      bot_runs_per_hour: 10,
+      max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3, max_daily_cost: 20, retry_delay_secs: 10,
+      prune_days: 60, resume_interrupted: true, github_status_secs: 0,
+      live_sessions: 0, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800, bot_runs_per_hour: 10,
     },
+    env_set: ["AV_MAX_RUNNING"],
     session_scan_secs: 60,
     session_watch_secs: 3,
+    credential_ttl_secs: 0,
+    stdio_idle_secs: 600,
     schedules_enabled: true,
+    benchmarks: { ttl_hours: 24, tier: "free", key_configured: true, key_source: "env", cached_models: 3, fetched_at: null, stale: false },
     formats: [
       { agent: "claude_code", source: "stream", lines: 120, unknown_lines: 0, unknown_types: [], last_unknown_at: null },
       {
@@ -575,28 +603,11 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
       },
     ],
   });
-  vi.spyOn(api, "health").mockResolvedValue({
-    ok: true,
-    version: "0.1.0",
-    tasks: { running: 2, queued: 1, processes: 3 },
-    subscribers: 2,
-    bus_lagged: 0,
-    db_bytes: 3_000_000,
-  });
-  const tools = vi.spyOn(api, "systemTools").mockResolvedValue({
-    integrations: [
-      { provider: "github", binary: "gh", path: "/usr/bin/gh", version: "2.63.0", account: "ana", extension: null, error: null },
-      {
-        provider: "azure_devops", binary: "az", path: "/usr/bin/az", version: "2.67.0", account: null, extension: null,
-        error: "Please run 'az login' to setup account.",
-      },
-    ],
-    editor: { command: "code", path: null },
-  });
+  const health = vi.spyOn(api, "health").mockResolvedValue({ ...systemHealth, spent_last_day: 5 });
+  const tools = vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
   const usage = vi.spyOn(api, "resourceUsage").mockResolvedValue({
-    daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 },
-    services: {},
-    sampled_at: "2026-11-24T05:10:00Z",
+    daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 }, services: {}, sampled_at: "2026-11-24T05:10:00Z",
   });
   const version = vi.spyOn(api, "agentVersion")
     .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
@@ -608,79 +619,230 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(system).not.toHaveBeenCalled();
   expect(usage).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
+  const value = async (label: string) => {
+    const dt = await within(dialog).findByText(label, { selector: "dt" });
+    const dd = dt.nextElementSibling as HTMLElement;
+    return (dd.querySelector("[data-system-value]") ?? dd).textContent?.replace(/\s/g, " ");
+  };
+  const group = (name: string) => within(dialog).getByRole("button", { name: new RegExp(`^${name}`) });
 
-  const value = async (label: string) =>
-    (await within(dialog).findByText(label, { selector: "dt" })).nextElementSibling?.textContent;
+  // Resumo no topo.
+  expect((await within(dialog).findAllByRole("status")).some((s) => s.textContent === "conectado")).toBe(true);
   expect(await value("Versão")).toBe("0.1.0");
-  expect(await value("Estado")).toBe("conectado");
-  expect(await value("Processo")).toBe("/usr/bin/av · PID 4242");
-  expect(await value("Banco de dados")).toBe("/dados/agent-vision.db");
-  expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
-  expect(await value("Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)")).toBe("120 s");
-  expect(await value("Subtarefas simultâneas")).toBe("4");
-  expect(await value("Teto de custo por árvore")).toBe("sem limite");
-  expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
-  expect(await value("Execuções de bot por evento, por hora (AV_BOT_RUNS_PER_HOUR)")).toBe("10 por bot");
-  expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");
-  expect(await value("Retomar interrompidas (AV_RESUME_INTERRUPTED)")).toBe("sim");
-  expect(await value("Sessões vivas do Claude Code (AV_LIVE_SESSIONS)")).toBe("até 4 processos ao mesmo tempo");
-  expect(await value("Fechar a sessão viva ociosa depois de (AV_LIVE_IDLE_SECS)")).toBe("10 min");
-  expect(await value("Esperar comandos em segundo plano até (AV_LIVE_BACKGROUND_SECS)")).toBe("150 min");
-  expect(await value("Negar o pedido de permissão sem resposta depois de (AV_PERMISSION_TIMEOUT_SECS)")).toBe("30 min");
-  expect(await value("Tarefas ativas")).toBe("2 rodando, 1 na fila");
-  expect(await value("Clientes conectados")).toBe("2");
-  expect(await value("Atualizações perdidas")).toBe("0");
-  expect(await value("Tamanho do banco")).toBe("3 MB");
-  expect((await value("Memória e CPU"))?.replace(/\s/g, " ")).toBe("130 MB · CPU 0,4%");
+  expect(await value("No ar há")).toBe("2 h");
+  expect(await value("Tarefas ativas")).toBe("2 rodando, 1 na fila3 processos de CLI");
+  expect(await value("Memória e CPU")).toBe("130 MB · CPU 0,4%");
+  expect(within(dialog).getByText(/^Atualizado às/)).toBeTruthy();
 
-  // As integrações dizem se estão instaladas, a versão e se há login.
-  const list = await within(dialog).findByRole("list", { name: "Ferramentas das integrações" });
-  const items = within(list).getAllByRole("listitem");
-  expect(within(items[0]!).getByRole("img", { name: "funcionando" })).toBeTruthy();
-  expect(items[0]!.textContent).toContain("versão 2.63.0");
-  expect(items[0]!.textContent).toContain("logado como ana");
-  expect(within(items[1]!).getByRole("img", { name: "precisa de atenção" })).toBeTruthy();
-  expect(items[1]!.textContent).toContain("sem login: Please run 'az login' to setup account.");
-  expect(items[1]!.textContent).toContain("sem a extensão azure-devops");
-  expect(within(items[2]!).getByRole("img", { name: "não instalada" })).toBeTruthy();
-  expect(items[2]!.textContent).toContain("não encontrado no PATH do daemon (defina AV_EDITOR)");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
-  await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
-  expect(await value("Indexação das sessões locais (AV_SESSION_SCAN_SECS)")).toBe("a cada 60 s");
-  expect(await value("Atualização ao vivo das sessões recentes (AV_SESSION_WATCH_SECS)")).toBe("a cada 3 s");
-  expect(await value("Relógio dos agendamentos (AV_SCHEDULES)")).toBe("a cada 15 s");
-
+  // "Atenção": a CLI com caminho inválido diz o caminho configurado; o grupo dela abre sozinho.
+  const attention = await within(dialog).findByRole("list", { name: /^Atenção/ });
+  await waitFor(() => expect(attention.textContent).toContain("Codex: AV_CODEX_BIN aponta para /opt/sem-codex/codex, que não existe"));
+  expect(attention.textContent).toContain("az está sem login");
+  expect(group("CLIs e ferramentas").getAttribute("aria-expanded")).toBe("true");
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
-  expect(clis.textContent).toContain("/bin/claude");
-  expect(clis.textContent).toContain("codex não encontrado no PATH do daemon");
+  expect(clis.textContent).toContain("Configurado em AV_CODEX_BIN:/opt/sem-codex/codex");
+  expect(clis.textContent).toContain("/opt/sem-codex/codex não existe; corrija AV_CODEX_BIN e reinicie o daemon");
+  expect(clis.textContent).toContain("Nome padrão, procurado no PATH:claude");
+  expect(clis.textContent).toContain("Encontrado:/bin/claude");
   await waitFor(() => expect(clis.textContent).toContain("versão 2.1.0 (Claude Code)"));
   expect(version).toHaveBeenCalledWith("claude_code");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Claude Code de novo" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Claude Code novamente" }));
   await waitFor(() => expect(clis.textContent).toContain("não responde a --version: travou"));
   expect(version).toHaveBeenLastCalledWith("claude_code", true);
+  // Mesmo sem a CLI, dá para conferir de novo (relê a lista).
+  const agents = vi.mocked(api.agents);
+  const before = agents.mock.calls.length;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Codex novamente" }));
+  await waitFor(() => expect(agents.mock.calls.length).toBeGreaterThan(before));
 
-  // Linhas de log que nenhum parser reconheceu, por agent e origem.
+  // gh, az, editor e o ai-memory opcional.
+  const list = within(dialog).getByRole("list", { name: "Ferramentas das integrações" });
+  const items = within(list).getAllByRole("listitem");
+  expect(within(items[0]!).getByRole("img", { name: "funcionando" })).toBeTruthy();
+  expect(items[0]!.textContent).toContain("logado como ana");
+  expect(within(items[1]!).getByRole("img", { name: "precisa de atenção" })).toBeTruthy();
+  expect(items[1]!.textContent).toContain("sem a extensão azure-devops");
+  expect(within(items[2]!).getByRole("img", { name: "não instalada" })).toBeTruthy();
+  expect(within(items[3]!).getByRole("img", { name: "opcional, não instalada" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
+  await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
+
+  // Os grupos abrem pelo teclado: o gatilho é um botão nativo no Tab (Enter e Espaço o ativam), com
+  // aria-expanded e aria-controls. O jsdom não converte a tecla em clique, então a ativação vai direto.
+  const orchestration = group("Orquestração, fila e custos");
+  expect(orchestration.tagName).toBe("BUTTON");
+  expect(orchestration.tabIndex).toBe(0);
+  expect(orchestration.getAttribute("aria-expanded")).toBe("false");
+  orchestration.focus();
+  expect(document.activeElement).toBe(orchestration);
+  fireEvent.click(orchestration);
+  await waitFor(() => expect(orchestration.getAttribute("aria-expanded")).toBe("true"));
+  expect(document.getElementById(orchestration.getAttribute("aria-controls")!)).toBeTruthy();
+  expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
+  expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
+  // Cada linha diz a variável e se é o padrão.
+  const running = within(dialog).getByText("Tarefas ao mesmo tempo por projeto (fila)", { selector: "dt" }).nextElementSibling!;
+  expect(running.textContent).toContain("AV_MAX_RUNNING");
+  expect(running.textContent).toContain("definida no ambiente");
+  const depth = within(dialog).getByText("Níveis de subtarefas", { selector: "dt" }).nextElementSibling!;
+  expect(depth.textContent).toContain("padrão");
+  expect(within(depth as HTMLElement).getByRole("link", { name: "Ajuda: Níveis de subtarefas" })).toBeTruthy();
+  // Com teto: o gasto, o que resta e o percentual da janela de 24 h.
+  expect(await value("Teto de gasto diário")).toBe("US$ 5,00 de US$ 20,00 nas últimas 24 h");
+  const daily = within(dialog).getByText("Teto de gasto diário", { selector: "dt" }).nextElementSibling!;
+  expect(daily.textContent?.replace(/\s/g, " ")).toContain("restam US$ 15,00 · 25% usado");
+  expect(await value("Espera antes de uma tentativa automática")).toBe("10 s × o número da tentativa");
+
+  // Sessão viva desligada: os prazos dela somem; durações saem como duração.
+  fireEvent.click(group("Sessões e permissões"));
+  expect(await value("Sessões vivas do Claude Code")).toBe("desligada: um processo por turno");
+  expect(within(dialog).queryByText("Fechar a sessão viva ociosa depois de", { selector: "dt" })).toBeNull();
+  expect(await value("Negar o pedido de permissão sem resposta depois de")).toBe("30 min");
+  expect(await value("Indexação das sessões locais")).toBe("a cada 1 min");
+  expect(await value("Atualização ao vivo das sessões recentes")).toBe("a cada 3 s");
+
+  // Duração zero: consultar a cada uso, não "a cada 0 s".
+  fireEvent.click(group("Conexões e MCP"));
+  expect(await value("Credencial de comando guardada por")).toBe("Consultar a cada uso");
+  expect(await value("Conexão stdio ociosa fechada depois de")).toBe("10 min");
+  fireEvent.click(group("Automações e agendamentos"));
+  expect(await value("Cache do estado do GitHub")).toBe("Consultar a cada uso");
+  expect(await value("Relógio dos agendamentos")).toBe("a cada 15 s");
+
+  // Benchmarks: a origem da chave, nunca o valor.
+  fireEvent.click(group("Diário, narração e benchmarks"));
+  const bench = within(dialog).getByText("Benchmarks de modelos (Artificial Analysis)", { selector: "dt" }).nextElementSibling!;
+  expect(bench.textContent).toContain("Chave de AV_ARTIFICIAL_ANALYSIS_API_KEY");
+  expect(bench.textContent).toContain("nunca buscado");
+
+  // Daemon e armazenamento: PID traduzido e copiar caminhos.
+  fireEvent.click(group("Daemon e armazenamento"));
+  expect(await value("Processo")).toBe("/usr/bin/av · PID 4242");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copiar Banco de dados" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith("/dados/agent-vision.db"));
+
+  // Formato dos logs.
+  fireEvent.click(group("Compatibilidade dos logs"));
   const formats = within(dialog).getByRole("list", { name: "Formato dos logs" });
   const rows = within(formats).getAllByRole("listitem");
-  expect(rows[0]!.textContent).toContain("Saída das tarefas · 0 desconhecidas de 120 linhas");
   expect(rows[1]!.textContent).toContain("Sessões locais · 497 desconhecidas de 4.000 linhas");
   expect(rows[1]!.textContent).toContain("model_usage ×497");
-  expect(rows[1]!.textContent).toContain("última desconhecida em");
-  expect(rows[0]!.textContent).not.toContain("última desconhecida");
+
+  // O que quase não muda é lido na abertura; só a saúde fica no intervalo.
+  expect(system).toHaveBeenCalledTimes(1);
+  expect(health.mock.calls.length).toBeGreaterThanOrEqual(1);
 });
 
-test("a aba Sistema avisa quando o daemon não responde", async () => {
+test("a aba Sistema separa daemon fora, acesso negado e /system com erro com o /health de pé", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  vi.spyOn(api, "system").mockRejectedValue(new Error("sem conexão"));
+  const system = vi.spyOn(api, "system").mockRejectedValue(new ApiError("falhou", 500, "internal"));
+  vi.spyOn(api, "health").mockResolvedValue(systemHealth);
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
+  const { dialog } = await openSystem();
+  await waitFor(() => expect(within(dialog).getByText("conectado, com problemas")).toBeTruthy());
+  expect(within(dialog).getByText(/O daemon respondeu com erro interno \(500\)/)).toBeTruthy();
+  expect(within(dialog).queryByText("daemon indisponível")).toBeNull();
+
+  system.mockRejectedValue(new ApiError("Token inválido", 401, "unauthorized"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar novamente" }));
+  await waitFor(() => expect(within(dialog).getByText("acesso negado")).toBeTruthy());
+
+  system.mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.mocked(api.health).mockRejectedValue(new TypeError("Failed to fetch"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar novamente" }));
+  await waitFor(() => expect(within(dialog).getByText("daemon indisponível")).toBeTruthy());
+  expect(within(dialog).getByText(/O daemon não responde neste endereço/)).toBeTruthy();
+});
+
+test("a aba Sistema guarda a última leitura boa e diz que está velha quando o daemon cai", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const system = vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
+  const health = vi.spyOn(api, "health").mockResolvedValue(systemHealth);
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
+  const { dialog, value } = await openSystem();
+  expect(await value("Versão")).toBe("0.1.0");
+  system.mockRejectedValue(new TypeError("Failed to fetch"));
+  health.mockRejectedValue(new TypeError("Failed to fetch"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar novamente" }));
+  await waitFor(() => expect(within(dialog).getByText("daemon indisponível")).toBeTruthy());
+  expect(within(dialog).getByText(/mostrando a última leitura boa/)).toBeTruthy();
+  expect(await value("Versão")).toBe("0.1.0");
+});
+
+test("a aba Sistema mostra o sandbox indisponível e o gasto que não deu para ler, com os grupos abertos", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "system").mockResolvedValue({
+    ...systemInfoDefaults,
+    plugin_sandbox: { available: false, kind: "missing", reason: "o bubblewrap (bwrap) não está instalado" },
+    plugins_dir: "/dados/plugins",
+  });
+  vi.spyOn(api, "health").mockResolvedValue({ ...systemHealth, spent_last_day: null, spent_last_day_error: "no such table: journal" });
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
+  vi.spyOn(api, "plugins").mockResolvedValue([
+    { id: "a", status: "enabled", runtime: "blocked", runtime_reason: "sandbox" },
+    { id: "b", status: "enabled", runtime: "running" },
+  ] as never);
+  const { dialog, value, group } = await openSystem();
+  const attention = await within(dialog).findByRole("list", { name: /^Atenção/ });
+  await waitFor(() => expect(attention.textContent).toContain("Sandbox dos plugins indisponível"));
+  expect(attention.textContent).toContain("1 plugin bloqueado");
+  expect(attention.textContent).toContain("Não deu para ler o gasto das últimas 24 h");
+  await waitFor(() => expect(group("Plugins e sandbox").getAttribute("aria-expanded")).toBe("true"));
+  expect(await value("Sandbox dos plugins (bubblewrap)")).toBe("bubblewrap não encontrado: os plugins ficam bloqueados");
+  const sandbox = within(dialog).getByText("Sandbox dos plugins (bubblewrap)", { selector: "dt" }).nextElementSibling!;
+  expect(sandbox.textContent).toContain("reinicie o daemon");
+  expect(await value("Plugins")).toBe("ativos: 1 · bloqueados: 1 · com falha: 0 · total: 2");
+  // Gasto indisponível não é zero.
+  expect(group("Orquestração, fila e custos").getAttribute("aria-expanded")).toBe("true");
+  expect(await value("Teto de gasto diário")).toBe("Indisponível: não deu para ler o gasto das últimas 24 h");
+  // "Ver" leva à linha e a destaca.
+  fireEvent.click(within(attention).getByRole("button", { name: /Ver detalhe: Sandbox dos plugins/ }));
+  await waitFor(() => expect(dialog.querySelector('[data-system-field="pluginSandbox"]')?.hasAttribute("data-highlight")).toBe(true));
+});
+
+test("a busca da central acha as linhas do Sistema pela variável e abre o grupo certo", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "system").mockResolvedValue({ ...systemInfoDefaults, jdk_dirs: [] });
+  vi.spyOn(api, "health").mockResolvedValue(systemHealth);
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
-  await waitFor(() =>
-    expect(within(dialog).getByText("Estado", { selector: "dt" }).nextElementSibling?.textContent).toBe("daemon offline"),
-  );
-  expect(within(dialog).queryByText("Versão")).toBeNull();
+  const search = within(dialog).getByRole("searchbox", { name: "Buscar nas configurações" });
+  fireEvent.change(search, { target: { value: "AV_JDK_DIRS" } });
+  expect(await within(dialog).findByText("AV_JDK_DIRS", { selector: "code > mark, code" })).toBeTruthy();
+  fireEvent.change(search, { target: { value: "AV_MAX_RUNNING" } });
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Abrir Tarefas ao mesmo tempo por projeto (fila) no Sistema" }));
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: /^Orquestração, fila e custos/ }).getAttribute("aria-expanded")).toBe("true"));
+  await waitFor(() => expect(dialog.querySelector('[data-system-field="maxRunning"]')?.hasAttribute("data-highlight")).toBe(true));
+});
+
+test("copiar o diagnóstico leva só os campos permitidos e esconde a pasta do usuário", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "system").mockResolvedValue({ ...systemInfoDefaults, home: "/home/ana", db_path: "/home/ana/.local/share/av.db" });
+  vi.spyOn(api, "health").mockResolvedValue(systemHealth);
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const { dialog } = await openSystem();
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Copiar diagnóstico" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  const report = writeText.mock.calls[0]![0] as string;
+  expect(report).toContain("db_path: ~/.local/share/av.db");
+  expect(report).not.toContain("/home/ana");
+  expect(report).not.toContain("ana\n");
+  expect(report).toContain("logged_in=true");
+  fireEvent.click(within(dialog).getByRole("switch", { name: "Esconder caminhos pessoais" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copiar diagnóstico" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+  expect(writeText.mock.calls[1]![0]).toContain("db_path: /home/ana/.local/share/av.db");
 });
 
 test("a aba Notificações grava quais eventos avisam, onde, o som e testa o aviso com o que está na tela", async () => {
