@@ -824,6 +824,58 @@ cwd?: string | null, };
  */
 export type ContextUse = { used: number, window?: number, };
 
+export type ContinuousDecision = { item: string, title: string, source: string, origin: string, version: string, start: boolean, reason: ContinuousReason, };
+
+export type ContinuousMode = "off" | "simulate" | "active";
+
+/**
+ * O que o daemon já registrou sobre uma versão.
+ */
+export type ContinuousOutcome = "baseline" | "observed" | "started" | "failed";
+
+export type ContinuousPolicy = { mode: ContinuousMode, 
+/**
+ * Quem executa. Sem preset, os padrões do projeto.
+ */
+preset_id: string | null, 
+/**
+ * Fontes autorizadas: [`LOCAL`] ou o id do provedor. Vazio não autoriza nenhuma.
+ */
+sources: Array<string>, 
+/**
+ * Dias da semana, 0 = segunda. Vazio vale todos.
+ */
+days: Array<number>, 
+/**
+ * Hora local em que a janela abre e fecha (a de fechar não entra). Iguais valem o dia inteiro.
+ */
+from_hour: number, to_hour: number, per_hour: number, 
+/**
+ * Segundos sem mudança antes de uma demanda disparar.
+ */
+quiet_secs: number, 
+/**
+ * Quando a política saiu de `off`. Só o daemon grava.
+ */
+since?: string, };
+
+export type ContinuousReason = "ready" | "baseline" | "done" | "failed" | "kind" | "source" | "blocked" | "overlap" | "coordinated" | "paused" | "window" | "settling" | "cap";
+
+export type ContinuousRun = { origin: string, version: string, title: string, at: string, outcome: ContinuousOutcome, task?: string, detail?: string, };
+
+/**
+ * O que a tela recebe: a política, o teto do daemon, as decisões de agora e o que já foi aberto.
+ */
+export type ContinuousState = { policy: ContinuousPolicy, cap: number, 
+/**
+ * O projeto está pausado.
+ */
+paused: boolean, 
+/**
+ * O relógio do daemon está ligado (`AV_SCHEDULES`).
+ */
+clock: boolean, decisions: Array<ContinuousDecision>, runs: Array<ContinuousRun>, };
+
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
@@ -886,6 +938,36 @@ sent_turn: number | null,
  * O usuário cancelou a subtarefa (e não um teto ou uma dependência).
  */
 cancelled_by_user: boolean, created_at: string, updated_at: string, };
+
+/**
+ * O que aconteceu com as entregas de uma CLI e modelo, depois de a execução terminar. É registro, não
+ * recomendação: com poucas entregas, a diferença entre dois grupos não quer dizer nada.
+ */
+export type DeliveryGroup = { agent: AgentKind, model: string | null, 
+/**
+ * Tarefas planejadas que tiveram a primeira entrega declarada no período.
+ */
+delivered: number, accepted: number, 
+/**
+ * Aceitas com uma execução só e sem nenhuma devolução antes.
+ */
+first_try: number, 
+/**
+ * Devoluções: pedido de ajuste, devolução da coordenadora ou reabertura.
+ */
+returned: number, 
+/**
+ * Execuções em que a suíte do projeto rodou, e em quantas passou na primeira rodada.
+ */
+checks: number, checks_first: number, 
+/**
+ * Revisões que deram veredito sobre a entrega, e quantas aprovaram sem ressalvas.
+ */
+reviews: number, reviews_approved: number, 
+/**
+ * O consumo das entregas aceitas, somando as tentativas descartadas de cada item. `null` sem custo medido.
+ */
+accepted_cost: number | null, };
 
 /**
  * Uma entrega dentro do turno que a levou ao pai.
@@ -1639,7 +1721,24 @@ export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 /**
  * O motivo de um item não aceitar execução.
  */
-export type PlannedWorkBlock = "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
+export type PlannedWorkBlock = "pending_merge" | "accepted" | "in_review" | "active" | "dependencies" | "no_pending_tasks";
+
+/**
+ * O resultado da suíte do projeto sobre a entrega de uma execução. Quem roda é o daemon, não o agent.
+ */
+export type PlannedWorkCheck = { 
+/**
+ * Nome da suíte autorizada no projeto.
+ */
+suite: string, 
+/**
+ * O comando que rodou.
+ */
+command: string, ok: boolean, at: string, 
+/**
+ * Tentativas da suíte nesta execução até aqui; 1 quer dizer que passou (ou falhou) de primeira.
+ */
+runs: number, };
 
 /**
  * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
@@ -1649,14 +1748,39 @@ export type PlannedWorkExecution = { execution_id: string, item_id: string, };
 
 export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: string, url: string, remote_state: string | null, synced_at: string | null, error: string | null, local_status: PlannedWorkStatus, };
 
-export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
+/**
+ * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
+ * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
+ */
+diagnose_first?: boolean, };
 
-export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, 
+export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, 
+/**
+ * O diagnóstico que a execução registrou num item com `diagnose_first`. Fica entre as tentativas e
+ * some quando o item é reaberto.
+ */
+diagnosis?: string | null, 
+/**
+ * O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
+ * declarada e a coordenadora não responde por ele.
+ */
+diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, revision: number, 
+/**
+ * A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
+ * leitura; nunca é gravado no item.
+ */
+check?: PlannedWorkCheck, 
 /**
  * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
  * (`manager/work.rs`); nunca é gravado.
  */
-blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
+/**
+ * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
+ * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
+ */
+diagnose_first?: boolean, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
 
@@ -1809,7 +1933,17 @@ skills?: Array<string>,
  * Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
  * sessões do projeto e geram o panorama dele.
  */
-local_summaries?: boolean, };
+local_summaries?: boolean, 
+/**
+ * Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
+ * (`cargo`, `python`, `go`, `node` ou `custom`, com `check_command`). Só o token mestre escolhe: a suíte
+ * executa código do projeto. Tarefa comum que termina bem também passa por ela, como aviso.
+ */
+check?: string | null, 
+/**
+ * O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
+ */
+check_command?: string | null, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -1833,7 +1967,11 @@ days: Array<HealthDay>,
 /**
  * As falhas mais recentes do período atual, da mais nova para a mais antiga.
  */
-failures: Array<Task>, };
+failures: Array<Task>, 
+/**
+ * O desfecho das entregas de tarefas planejadas no período atual, por CLI e modelo.
+ */
+deliveries: Array<DeliveryGroup>, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.

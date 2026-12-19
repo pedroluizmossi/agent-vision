@@ -9,6 +9,10 @@ use crate::model::{Autonomy, LimitStatus, ModelTurn, StopReason, Cumulative};
 pub(super) struct ClaudeCode;
 
 impl Adapter for ClaudeCode {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!("No conversation found with session ID: {id}")
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         claude_invocation(spec, program, turn)
     }

@@ -1,6 +1,6 @@
 import {
   CheckCheckIcon, CheckIcon, CopyIcon, ExternalLinkIcon, ListPlusIcon, MessageSquareReplyIcon, PencilIcon, PlayIcon,
-  RotateCcwIcon, ScissorsIcon, UndoIcon,
+  RotateCcwIcon, ScissorsIcon, SparklesIcon, UndoIcon,
 } from "lucide-react";
 import type { PlannedWorkItem } from "@/api";
 import type { ActionContext, ActionDef } from "@/lib/actions";
@@ -37,7 +37,7 @@ export function canMarkDone(item: PlannedWorkItem, children: number) {
  * confirmada (`integrated`, do detalhe). Sem isso, quem chama abre o detalhe, que diz o que falta.
  */
 export function acceptable({ item, index, integrated }: PlannedTarget) {
-  return item.status === "in_review" && childrenAccepted(item, index.items)
+  return item.status === "in_review" && item.blocked !== "pending_merge" && childrenAccepted(item, index.items)
     && pendingDependencies(item, index.byId).length === 0 && (!item.integration_required || !!integrated);
 }
 
@@ -88,6 +88,12 @@ export const PLANNED_ACTIONS: ActionDef[] = [
   planned({
     id: "planned.split", title: "boardPlan.split", icon: ScissorsIcon, menu: [2, 0],
     visible: (x) => x.item.kind !== "task" && x.item.status !== "accepted" && childrenOf(x).length === 0,
+  }),
+  // Item sem critérios de aceite: o editor, com o pedido de sugestão pronto no assistente. Nada é gravado
+  // sem o usuário aplicar e salvar.
+  planned({
+    id: "planned.criteria", title: "plannedWork.suggestCriteria", icon: SparklesIcon, menu: [2, 0],
+    visible: ({ item }) => item.status !== "accepted" && item.criteria.length === 0,
   }),
   planned({ id: "planned.edit", title: "plannedWork.edit", icon: PencilIcon, menu: [2, 1] }),
   planned({

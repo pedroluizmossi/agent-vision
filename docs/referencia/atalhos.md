@@ -18,6 +18,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
 | Ir para a visão geral | `G` depois `H` | Ir para | - | sim | `go.home` |
+| Central de orquestração | - | Ir para | - | sim | `go.orchestration` |
 | Ir para o quadro | `G` depois `B` | Ir para | - | sim | `go.board` |
 | Todas as tarefas | - | Ir para | - | sim | `go.table` |
 | Ao vivo | - | Ir para | - | sim | `go.live` |

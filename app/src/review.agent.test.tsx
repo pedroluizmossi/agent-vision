@@ -290,12 +290,16 @@ test("abre o diff no editor ao lado da conversa, referencia linhas e resolve con
   ]);
 });
 
-test("o painel de arquivos já vem aberto e a lista ocupa o painel até escolher um arquivo", async () => {
+test("o painel de arquivos vem fechado, abre pelo botão e a lista ocupa o painel até escolher um arquivo", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   renderApp();
   const trigger = await screen.findByRole("button", { name: "Arquivos" });
-  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  // Sem a preferência gravada, o padrão é fechado: o painel só aparece quando o usuário pede.
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("complementary", { name: "Arquivos" })).toBeNull();
+  fireEvent.click(trigger);
+  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
   const panel = screen.getByRole("complementary", { name: "Arquivos" });
   expect(screen.getByRole("separator", { name: "Redimensionar painel de arquivos" })).toBeTruthy();
   const list = within(panel).getByRole("tabpanel");

@@ -1149,9 +1149,9 @@ pub fn validate_meta(meta: &std::collections::BTreeMap<String, String>) -> Resul
     Ok(())
 }
 
-/// Prefixos de `client_ref` que só o daemon usa: as execuções dos bots (`bot:`) e dos agendamentos
-/// (`schedule:`). Quem envia pela API não pode ocupá-los antes (o envio idempotente devolveria a tarefa dele).
-pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 2] = ["bot:", "schedule:"];
+/// Prefixos de `client_ref` que só o daemon usa: as execuções dos bots (`bot:`), dos agendamentos
+/// (`schedule:`) e do trabalho contínuo (`continuous:`). Quem envia pela API não pode ocupá-los antes (o envio idempotente devolveria a tarefa dele).
+pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 3] = ["bot:", "schedule:", "continuous:"];
 
 /// O `client_ref` que veio de fora (rota, plugin, token com escopo): válido e sem prefixo reservado
 /// ([`RESERVED_CLIENT_REF_PREFIXES`], sem diferenciar maiúsculas).
@@ -1755,6 +1755,14 @@ pub struct Project {
     /// sessões do projeto e geram o panorama dele.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_summaries: bool,
+    /// Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
+    /// (`cargo`, `python`, `go`, `node` ou `custom`, com `check_command`). Só o token mestre escolhe: a suíte
+    /// executa código do projeto. Tarefa comum que termina bem também passa por ela, como aviso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    /// O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_command: Option<String>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.

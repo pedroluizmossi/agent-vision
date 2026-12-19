@@ -16,10 +16,15 @@ fn folder() -> PathBuf {
 }
 
 fn manager(limits: Limits) -> Manager {
+    answering(limits, "Certo.")
+}
+
+/// A CLI falsa que encerra todo turno com `reply`.
+fn answering(limits: Limits, reply: &str) -> Manager {
     let claude = av_fake_cli::sh(
         &folder().join("claude"),
-        r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
-echo '{"type":"result","subtype":"success","result":"Certo."}'"#,
+        &format!(r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"result","subtype":"success","result":"{reply}"}}'"#),
     );
     Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap()
 }
@@ -502,4 +507,162 @@ async fn a_conversa_do_assistente_roda_com_a_autonomia_do_nivel() {
     let caller = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "edit", "chat": true })).unwrap()).unwrap().id).await;
     let scoped = settled(&mgr, mgr.assistant_ask(caller.id, "veja as tarefas").unwrap().id).await;
     assert_eq!(scoped.spec.autonomy, Autonomy::Edit);
+}
+
+#[tokio::test]
+async fn coordenadora_do_assistente_exige_aprovacao_e_devolve_a_retomada() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let create = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap().id;
+    let feature = create(WorkKind::Feature, "Login", None, vec![]);
+    let a = create(WorkKind::Task, "API", Some(feature), vec![]);
+    let b = create(WorkKind::Task, "Tela", Some(feature), vec![a]);
+    let args = |work_id| json!({ "project": project, "prompt": "Coordene", "work_id": work_id });
+    assert!(mgr.assistant_call(chat.id, "task_delegate", &args(b)).await.is_err());
+    let reply = mgr.assistant_call(chat.id, "task_delegate", &args(feature)).await.unwrap();
+    assert!(reply.starts_with("pendente"), "{reply}");
+    assert!(mgr.work_item(project, feature).unwrap().execution_id.is_none());
+    let action = mgr.assistant_actions(chat.id).unwrap().remove(0);
+    let result = mgr.assistant_decide(chat.id, action.id, true).await.unwrap();
+    assert_eq!(result.state, ActionState::Done, "{result:?}");
+    let lead = mgr.work_item(project, feature).unwrap().execution_id.unwrap();
+    let first = settled(&mgr, lead).await;
+    assert_eq!(first.parent_id, Some(chat.id));
+    assert!(!Manager::uses_assistant_tools(&first));
+    mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+    let next = settled(&mgr, lead).await;
+    assert_eq!(next.turns, 2);
+    assert!(serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap().contains(&b.to_string()));
+    assert_eq!(mgr.deliveries(chat.id).unwrap().iter().filter(|d| d.child == lead).count(), 2);
+}
+
+#[tokio::test]
+async fn coordenadora_que_parou_perguntando_e_retomada_pelo_aceite() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind, WorkStatus};
+    let mgr = answering(Limits::default(), "Pergunta: o usuário aceita a API?");
+    let chat = conversation(&mgr, None).await;
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let create = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap().id;
+    let feature = create(WorkKind::Feature, "Login", None, vec![]);
+    let a = create(WorkKind::Task, "API", Some(feature), vec![]);
+    let b = create(WorkKind::Task, "Tela", Some(feature), vec![a]);
+    mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project, "prompt": "Coordene", "work_id": feature })).await.unwrap();
+    let action = mgr.assistant_actions(chat.id).unwrap().remove(0);
+    mgr.assistant_decide(chat.id, action.id, true).await.unwrap();
+    let lead = mgr.work_item(project, feature).unwrap().execution_id.unwrap();
+    let first = settled(&mgr, lead).await;
+    assert!(first.asking, "a coordenadora terminou perguntando");
+    assert_eq!(mgr.work_item(project, feature).unwrap().status, WorkStatus::Waiting);
+    mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+    let next = settled(&mgr, lead).await;
+    assert_eq!(next.turns, 2, "o aceite responde a pergunta e retoma a coordenação");
+    let events = serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap();
+    assert!(events.contains(&b.to_string()) && events.contains("uma pergunta que o usuário não respondeu"), "{events}");
+    // O mesmo aceite não acorda duas vezes.
+    mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(settled(&mgr, lead).await.turns, 2);
+}
+
+#[tokio::test]
+async fn coordenadora_recusa_aprovacao_de_plano_que_mudou() {
+    use av_core::work::{WorkFields, WorkKind};
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let feature = mgr.create_work_item(project, WorkKind::Feature, WorkFields {
+        title: "Feature".into(), ..Default::default()
+    }).unwrap().id;
+    let child = mgr.create_work_item(project, WorkKind::Task, WorkFields {
+        title: "Original".into(), parent_id: Some(feature), ..Default::default()
+    }).unwrap();
+    mgr.assistant_call(chat.id, "task_delegate", &json!({
+        "project": project, "prompt": "Coordene", "work_id": feature
+    })).await.unwrap();
+    let pending = mgr.assistant_actions(chat.id).unwrap().remove(0);
+    mgr.update_work_item(project, child.id, WorkFields { title: "Novo escopo".into(), ..child.fields }).unwrap();
+    let action = mgr.assistant_decide(chat.id, pending.id, true).await.unwrap();
+    assert_eq!(action.state, ActionState::Failed);
+    assert!(mgr.work_item(project, feature).unwrap().execution_id.is_none());
+}
+
+fn pedido_de_plano(project: Uuid) -> Value {
+    let draft = json!({
+        "kind":"feature", "title":"Login", "criteria":["Sessão válida"],
+        "children":[
+            {"kind":"task","title":"API","criteria":["Autentica"], "review_required":true},
+            {"kind":"task","title":"Tela","criteria":["Mostra erros"]},
+            {"kind":"task","title":"Integrar","dependencies":["API","Tela"],"criteria":["Login completo"]}
+        ]
+    });
+    json!({"project":project, "prompt":"Coordene o login", "plan":draft.to_string()})
+}
+
+#[tokio::test]
+async fn plano_do_chat_so_grava_apos_aprovacao_e_retoma_com_dependencias_aceitas() {
+    use av_core::work::WorkAction;
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let p = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let args = pedido_de_plano(p);
+    let propose = || mgr.assistant_call(chat.id, "task_delegate", &args);
+    assert!(propose().await.unwrap().starts_with("pendente"));
+    assert!(propose().await.is_err());
+    assert!(mgr.work_items(p).unwrap().is_empty());
+    let pending = || mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+    mgr.assistant_decide(chat.id, pending().id, false).await.unwrap();
+    assert!(mgr.work_items(p).unwrap().is_empty());
+    settled(&mgr, chat.id).await;
+    propose().await.unwrap();
+    let proposal = pending();
+    assert_eq!(proposal.arguments["supervision"]["retries"], 1);
+    assert_eq!(proposal.arguments["supervision"]["corrections"], 2);
+    assert_eq!(proposal.arguments["plan"][3]["dependencies"][0], proposal.arguments["plan"][1]["id"]);
+    let done = mgr.assistant_decide(chat.id, proposal.id, true).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    assert!(mgr.assistant_decide(chat.id, proposal.id, true).await.is_err());
+    let items = mgr.work_items(p).unwrap();
+    assert_eq!(items.len(), 4);
+    let lead = items[0].execution_id.unwrap();
+    assert_eq!(settled(&mgr, lead).await.turns, 1);
+    assert!(items[1].fields.review_required);
+    assert_eq!(items[3].fields.dependencies, [items[1].id, items[2].id]);
+    mgr.transition_work_item(p, items[1].id, WorkAction::Accept, false).unwrap();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
+    mgr.transition_work_item(p, items[2].id, WorkAction::Accept, false).unwrap();
+    assert_eq!(settled(&mgr, lead).await.turns, 2);
+    // O estado do plano leva os desfechos registrados das tarefas, para a linha do tempo.
+    let outcomes = mgr.plan_state(lead).unwrap()["outcomes"].as_array().unwrap().clone();
+    let accepted: Vec<_> = outcomes.iter().filter(|o| o["event"] == "accepted").map(|o| o["item"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(accepted, [items[1].id.to_string(), items[2].id.to_string()], "{outcomes:?}");
+    assert!(outcomes.iter().all(|o| o["event"] != "attempt"));
+    assert!(propose().await.is_err());
+    assert_eq!(mgr.work_items(p).unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn plano_do_chat_recusa_ciclos_duplicatas_hierarquia_invalida_e_outro_projeto() {
+    use av_core::work::{WorkKind, WorkFields};
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let p = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let other = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let foreign = mgr.create_work_item(other, WorkKind::Task, WorkFields { title:"Externa".into(), ..Default::default() }).unwrap();
+    let mut args = pedido_de_plano(p);
+    let original: Value = serde_json::from_str(args["plan"].as_str().unwrap()).unwrap();
+    for (key,value) in [("dependencies",json!(["Integrar"])), ("dependencies",json!([foreign.id])),
+        ("title",json!(" tela ")), ("kind",json!("feature")), ("criteria",json!([]))] {
+        let mut draft = original.clone();
+        draft["children"][0][key] = value;
+        args["plan"] = json!(draft.to_string());
+        assert!(mgr.assistant_call(chat.id, "task_delegate", &args).await.is_err(), "{key}");
+    }
+    assert!(mgr.assistant_actions(chat.id).unwrap().is_empty());
+    assert!(mgr.work_items(p).unwrap().is_empty());
 }

@@ -66,6 +66,32 @@ pub struct ProjectHealth {
     pub days: Vec<HealthDay>,
     /// As falhas mais recentes do período atual, da mais nova para a mais antiga.
     pub failures: Vec<Task>,
+    /// O desfecho das entregas de tarefas planejadas no período atual, por CLI e modelo.
+    pub deliveries: Vec<DeliveryGroup>,
+}
+
+/// O que aconteceu com as entregas de uma CLI e modelo, depois de a execução terminar. É registro, não
+/// recomendação: com poucas entregas, a diferença entre dois grupos não quer dizer nada.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct DeliveryGroup {
+    pub agent: AgentKind,
+    pub model: Option<String>,
+    /// Tarefas planejadas que tiveram a primeira entrega declarada no período.
+    pub delivered: u64,
+    pub accepted: u64,
+    /// Aceitas com uma execução só e sem nenhuma devolução antes.
+    pub first_try: u64,
+    /// Devoluções: pedido de ajuste, devolução da coordenadora ou reabertura.
+    pub returned: u64,
+    /// Execuções em que a suíte do projeto rodou, e em quantas passou na primeira rodada.
+    pub checks: u64,
+    pub checks_first: u64,
+    /// Revisões que deram veredito sobre a entrega, e quantas aprovaram sem ressalvas.
+    pub reviews: u64,
+    pub reviews_approved: u64,
+    /// O consumo das entregas aceitas, somando as tentativas descartadas de cada item. `null` sem custo medido.
+    pub accepted_cost: Option<f64>,
 }
 
 #[derive(Default)]
@@ -171,6 +197,8 @@ pub fn summarize(rows: &[UsageRow], tasks: Vec<Task>, days: u32, today: NaiveDat
         groups,
         days: costs.into_iter().map(|(day, cost)| HealthDay { day: day.to_string(), cost }).collect(),
         failures,
+        // Quem preenche é o `Manager`, com o registro de desfechos do projeto.
+        deliveries: Vec::new(),
     }
 }
 

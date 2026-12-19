@@ -142,7 +142,7 @@ flowchart LR
    cada aviso do barramento e a cada 2 s. Se a anterior falhar, for cancelada ou apagada, esta é
    cancelada sem abrir a CLI, com o motivo no resumo.
 3. **Pausa do projeto** (`Project.paused`): enquanto o projeto mais específico da pasta estiver pausado,
-   as tarefas novas do usuário esperam. Subtarefas não param, porque quem as delegou está esperando.
+   as tarefas novas do usuário esperam. Subtarefas ligadas a um item também esperam a retomada do projeto do item. As demais seguem normalmente.
 4. **Vaga** (`AV_MAX_RUNNING`): com o limite configurado, cada projeto (ou pasta fora de projetos) roda
    no máximo esse número de tarefas do usuário ao mesmo tempo; as outras esperam numa fila por ordem de
    envio. Subtarefas não entram na fila: o pai já ocupa a vaga.

@@ -24,6 +24,7 @@ Valem em qualquer posição da linha de comando.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
 - [`av projects`](#av-projects): Lista os projetos cadastrados, com pausa e teto diário.
+- [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
 - [`av ps`](#av-ps): Lista tarefas.
@@ -152,6 +153,22 @@ Lista os projetos cadastrados, com pausa e teto diário.
 ```sh
 av projects
 ```
+
+### `av deliveries`
+
+Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+
+```sh
+av deliveries [opções] [PROJECT]
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[PROJECT]` | não | Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--days <DAYS>` | `30` | Tamanho do período, em dias. |
 
 ### `av pause`
 

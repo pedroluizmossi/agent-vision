@@ -16,6 +16,29 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          CREATE TABLE IF NOT EXISTS work_executions (
             execution_id TEXT PRIMARY KEY, item_id TEXT NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS plan_controls (
+            lead TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS plan_proofs (
+            execution TEXT NOT NULL, kind TEXT NOT NULL, stamp TEXT NOT NULL, data TEXT NOT NULL,
+            PRIMARY KEY(execution,kind)
+         );
+         CREATE TABLE IF NOT EXISTS plan_history (
+            seq INTEGER PRIMARY KEY, lead TEXT NOT NULL, data TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS plan_history_lead ON plan_history(lead,seq);
+         CREATE TABLE IF NOT EXISTS work_steps (
+            parent TEXT NOT NULL, item TEXT NOT NULL, child TEXT NOT NULL, turn INTEGER NOT NULL,
+            action TEXT NOT NULL, fingerprint TEXT, PRIMARY KEY (child, turn)
+         );
+         CREATE INDEX IF NOT EXISTS work_steps_item ON work_steps(parent,item,action);
+         CREATE TABLE IF NOT EXISTS work_resumptions (
+            execution_id TEXT NOT NULL, objective TEXT NOT NULL, objective_revision INTEGER NOT NULL,
+            target TEXT NOT NULL, target_revision INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
+            sent_turn INTEGER, PRIMARY KEY (execution_id, target)
+         );
+         CREATE UNIQUE INDEX IF NOT EXISTS work_resumptions_target ON work_resumptions(target);
+         CREATE INDEX IF NOT EXISTS work_resumptions_objective ON work_resumptions(objective);
          CREATE TABLE IF NOT EXISTS work_declarations (
             execution_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, revision INTEGER NOT NULL,
             evidence TEXT NOT NULL
@@ -24,11 +47,24 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
             item_id TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL, evidence TEXT NOT NULL,
             PRIMARY KEY (item_id, revision)
          );
+         CREATE TABLE IF NOT EXISTS work_outcomes (
+            seq INTEGER PRIMARY KEY, project_id TEXT NOT NULL, item_id TEXT NOT NULL, execution_id TEXT,
+            event TEXT NOT NULL, at TEXT NOT NULL, agent TEXT, model TEXT, cost REAL
+         );
+         CREATE INDEX IF NOT EXISTS work_outcomes_project ON work_outcomes(project_id,seq);
          CREATE TABLE IF NOT EXISTS work_sync_policies (
             project_id TEXT PRIMARY KEY, data TEXT NOT NULL
          );
          CREATE TABLE IF NOT EXISTS work_external (
             item_id TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS work_continuous (
+            project_id TEXT PRIMARY KEY, data TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS work_continuous_seen (
+            project_id TEXT NOT NULL, origin TEXT NOT NULL, version TEXT NOT NULL, title TEXT NOT NULL,
+            at TEXT NOT NULL, outcome TEXT NOT NULL, task TEXT, detail TEXT,
+            PRIMARY KEY (project_id, origin, version)
          );",
     )?;
     Ok(())
@@ -113,7 +149,14 @@ pub(crate) fn get(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkItem
 }
 
 pub(crate) fn save(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
-    let stored = WorkItem { blocked: None, ..item.clone() };
+    // Editar o plano ou trocar a execução invalida a autorização anterior.
+    conn.execute(
+        "DELETE FROM work_resumptions WHERE (target=?1 AND target_revision<>?2)
+         OR (objective=?1 AND (execution_id IS NOT ?3 OR ?4))",
+        params![item.id.to_string(), item.revision, item.execution_id.map(|id| id.to_string()),
+            matches!(item.status, crate::work::WorkStatus::InReview | crate::work::WorkStatus::Accepted)],
+    )?;
+    let stored = WorkItem { blocked: None, check: None, ..item.clone() };
     conn.execute(
         "INSERT INTO work_items(id,project_id,data) VALUES (?1,?2,?3)
          ON CONFLICT(id) DO UPDATE SET data = excluded.data",
@@ -225,4 +268,64 @@ impl Store {
             })
         })
     }
+}
+
+/// Só as tarefas bloqueadas quando a coordenadora recebeu o plano podem acordá-la.
+pub(crate) fn watch(conn: &Connection, lead: &WorkItem, target: &WorkItem, execution: Uuid) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO work_resumptions(execution_id,objective,objective_revision,target,target_revision)
+         VALUES (?1,?2,?3,?4,?5)",
+        params![execution.to_string(), lead.id.to_string(), lead.revision, target.id.to_string(), target.revision],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn release_target(conn: &Connection, target: Uuid, ready: bool) -> anyhow::Result<Option<Uuid>> {
+    let id = conn.query_row("UPDATE work_resumptions SET pending=?2 WHERE target=?1 AND sent_turn IS NULL RETURNING execution_id",
+        params![target.to_string(), ready], |row| row.get::<_, String>(0)).optional()?;
+    Ok(id.map(|id| Uuid::parse_str(&id)).transpose()?)
+}
+
+pub(crate) fn pending_leads(conn: &Connection) -> anyhow::Result<Vec<Uuid>> {
+    let mut stmt = conn.prepare("SELECT execution_id FROM work_resumptions WHERE pending=1
+         UNION SELECT lead FROM plan_controls WHERE json_extract(data,'$.check') IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM plan_proofs WHERE execution=lead AND kind='integration')")?;
+    stmt.query_map([], |r| r.get::<_, String>(0))?
+        .map(|id| Ok(Uuid::parse_str(&id?)?)).collect()
+}
+
+pub(crate) fn pending_targets(conn: &Connection, task: &Task) -> anyhow::Result<Vec<Uuid>> {
+    let mut stmt = conn.prepare(
+        "SELECT target FROM work_resumptions WHERE execution_id=?1 AND pending=1
+         AND (sent_turn IS NULL OR sent_turn=?2) ORDER BY target")?;
+    stmt.query_map(params![task.id.to_string(), task.turns], |r| r.get::<_, String>(0))?
+        .map(|id| Ok(Uuid::parse_str(&id?)?)).collect()
+}
+
+pub(crate) fn claim_targets(conn: &Connection, task: &Task, targets: &[Uuid]) -> anyhow::Result<()> {
+    for target in targets {
+        let count = conn.execute(
+            "UPDATE work_resumptions SET sent_turn=?3 WHERE execution_id=?1 AND target=?2 AND pending=1
+             AND (sent_turn IS NULL OR sent_turn=?3-1)
+             AND EXISTS (SELECT 1 FROM work_items w JOIN projects p ON p.id=w.project_id
+                         WHERE w.id=work_resumptions.objective AND NOT coalesce(json_extract(p.data, '$.paused'), 0))",
+            params![task.id.to_string(), target.to_string(), task.turns],
+        )?;
+        anyhow::ensure!(count == 1 && task.closed_at.is_none(), "o plano mudou antes da retomada");
+    }
+    Ok(())
+}
+
+pub(crate) fn stop_coordination(conn: &Connection, id: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.execute("DELETE FROM work_resumptions WHERE execution_id=?1 OR objective=?1", [id.to_string()])? > 0)
+}
+
+pub(crate) fn has_pending(conn: &Connection, id: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM work_resumptions WHERE execution_id=?1 AND pending=1)",
+        [id.to_string()], |r| r.get(0))?)
+}
+
+pub(crate) fn resuming(conn: &Connection, id: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM work_resumptions WHERE execution_id=?1 AND sent_turn IS NOT NULL)",
+        [id.to_string()], |r| r.get(0))?)
 }

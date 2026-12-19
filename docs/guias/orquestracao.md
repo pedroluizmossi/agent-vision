@@ -9,7 +9,9 @@ A referência completa das ferramentas, com os parâmetros, está em [MCP](../re
 O MCP de um turno pode consultar o backlog do seu projeto com `list_work_items` (páginas de até 25)
 e `get_work_item` (`id`). A execução atribuída a uma tarefa planejada também pode usar
 `update_work_item` (`note`, `waiting?`) para informar progresso ou pedir informação e
-`finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. A declaração
+`finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. Numa tarefa que
+pede [diagnóstico antes do conserto](app/backlog.md#diagnosticar-antes-de-consertar), ela recebe também
+`diagnose_work_item` (`diagnosis`) enquanto o diagnóstico não foi registrado. A declaração
 só produz uma transição se o turno acabar com sucesso e a atribuição continuar válida. Ela não concede
 permissão para administrar outros itens ou alterar o provedor remoto. A execução que coordena uma feature ou
 um épico delega as tarefas dele com `delegate` e `work_item`, e cada subtarefa passa a responder pela sua

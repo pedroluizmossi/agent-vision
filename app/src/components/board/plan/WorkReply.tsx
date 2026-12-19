@@ -59,6 +59,7 @@ export function ReplyDialog({ item, onClose }: { item: PlannedWorkItem; onClose:
         <DialogTitle>{t(review ? "plannedWork.requestChanges" : "plannedWork.reply")}</DialogTitle>
         <DialogDescription>{item.title}</DialogDescription>
         {!review && item.note && <p className="border-waiting border-s-2 ps-2 text-sm whitespace-pre-wrap wrap-anywhere">{item.note}</p>}
+        {!review && item.diagnosis_held && <p className="text-muted-fg text-sm">{t("plannedWork.diagnosisAwaits")}</p>}
         <form className="flex flex-col gap-3" onSubmit={(event) => {
           event.preventDefault();
           if (item.execution_id ? body : review) void submit(item.execution_id ? body : "");

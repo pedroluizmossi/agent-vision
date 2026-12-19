@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type ProjectHealth, type Task } from "@/api";
+import { api, type ContinuousState, type ProjectHealth, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -37,7 +37,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(health: ProjectHealth) {
+const policy = { mode: "off" as const, preset_id: null, sources: ["local"], days: [], from_hour: 0, to_hour: 0, per_hour: 2, quiet_secs: 120 };
+const continuousOff: ContinuousState = { policy, cap: 6, paused: false, clock: true, decisions: [], runs: [] };
+
+function setup(health: ProjectHealth, continuous: ContinuousState = continuousOff) {
+  vi.spyOn(api, "continuousWork").mockResolvedValue(continuous);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "system").mockResolvedValue({ check_suites: [{ value: "cargo", label: "cargo test --locked" }] } as Awaited<ReturnType<typeof api.system>>);
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
@@ -73,6 +79,9 @@ test("a saúde do projeto mostra números, comparação, agents, falhas e custo 
     failures: [
       task(2, "failed", 30, { failure: "network", prompt: "subir o deploy" }),
       task(3, "failed", 10, { agent: "codex", model: null, prompt: "rodar a migração" }),
+    ],
+    deliveries: [
+      { agent: "claude_code", model: "opus", delivered: 5, accepted: 4, first_try: 3, returned: 2, checks: 4, checks_first: 1, reviews: 2, reviews_approved: 1, accepted_cost: 6 },
     ],
   });
   const section = within((await screen.findByRole("heading", { name: "Saúde do projeto" })).closest("section")!);
@@ -121,15 +130,87 @@ test("a saúde do projeto mostra números, comparação, agents, falhas e custo 
   const md = writeText.mock.calls[0][0] as string;
   expect(md).toMatch(/^## .+: últimos 7 dias\n\n- Tarefas: /);
   expect(md).toContain("| Agent e modelo |");
+  expect(md).toContain("### Entregas planejadas");
+  expect(md).toMatch(/\| .*opus \| 5 \| 4 \| 3\/4 \| 2 \| 1\/4 \| 1\/2 \| /);
 });
 
 test("sem tarefas no período, a saúde avisa e não compara", async () => {
   localStorage.setItem("av.projectHealth.period", "90");
   const none = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
-  setup({ current: none, previous: none, groups: [], days: [], failures: [] });
+  setup({ current: none, previous: none, groups: [], days: [], failures: [], deliveries: [] });
   const section = within((await screen.findByRole("heading", { name: "Saúde do projeto" })).closest("section")!);
   expect(section.getByRole("radio", { name: "90 dias" }).getAttribute("aria-checked")).toBe("true");
   expect(await section.findByText("Nenhuma tarefa neste período.")).toBeTruthy();
   expect(section.getByText("Nenhuma falha neste período.")).toBeTruthy();
+  expect(section.getByText("Nenhuma tarefa planejada foi entregue neste período.")).toBeTruthy();
   expect(section.queryByRole("img", { name: /em relação/ })).toBeNull();
+});
+
+
+test("as entregas planejadas mostram o desfecho por agent e a suíte do projeto é escolhida ali", async () => {
+  const none = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
+  setup({
+    current: none, previous: none, groups: [], days: [], failures: [],
+    deliveries: [
+      { agent: "claude_code", model: "opus", delivered: 5, accepted: 4, first_try: 3, returned: 2, checks: 4, checks_first: 1, reviews: 2, reviews_approved: 1, accepted_cost: 6 },
+      { agent: "codex", model: null, delivered: 1, accepted: 0, first_try: 0, returned: 0, checks: 0, checks_first: 0, reviews: 0, reviews_approved: 0, accepted_cost: null },
+    ],
+  });
+  const check = vi.spyOn(api, "setProjectCheck").mockResolvedValue({ ...project, check: "cargo" });
+  const table = within(await screen.findByRole("table", { name: "Entregas planejadas" }));
+  const cells = (row: HTMLElement) => within(row).getAllByRole("cell").slice(1).map((cell) => cell.textContent);
+  const [, claude, codex] = table.getAllByRole("row");
+  // Entregues, aceitas, de primeira sobre aceitas, devolvidas e suíte na primeira rodada sobre as que rodaram.
+  expect(cells(claude)?.slice(0, 6)).toEqual(["5", "4", "3/4", "2", "1/4", "1/2"]);
+  // Custo por entrega aceita: 6 dólares em 4 aceitas.
+  expect(cells(claude)?.[6]).toMatch(/1[,.]50/);
+  // Sem aceite nem suíte, a proporção não inventa um zero.
+  expect(cells(codex)).toEqual(["1", "0", "—", "0", "—", "—", "—"]);
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Suíte que confere cada entrega" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cargo test --locked" }));
+  await waitFor(() => expect(check).toHaveBeenCalledWith("p1", "cargo", undefined));
+
+  // Outro comando: escolher só abre o campo; quem grava é o Salvar.
+  fireEvent.click(screen.getByRole("combobox", { name: "Suíte que confere cada entrega" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Outro comando…" }));
+  const command = await screen.findByRole("textbox", { name: "Comando da suíte" });
+  expect(check).toHaveBeenCalledTimes(1);
+  fireEvent.input(command, { target: { value: " pnpm test " } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(check).toHaveBeenLastCalledWith("p1", "custom", "pnpm test"));
+});
+
+test("o trabalho contínuo mostra o que iniciaria e por quê, e a política só é gravada no Salvar", async () => {
+  const none = { tasks: 0, success: null, cost: 0, avg_cost: null, median_duration: null };
+  const decision = (title: string, reason: ContinuousState["decisions"][number]["reason"]) => ({
+    item: title, title, source: "local", origin: `local:${title}`, version: "v1", start: reason === "ready", reason,
+  });
+  const simulating: ContinuousState = {
+    policy: { ...policy, mode: "simulate" }, cap: 6, paused: false, clock: false,
+    decisions: [decision("Tela nova", "ready"), decision("Legado", "baseline"), { ...decision("Bug do board", "source"), source: "github" }],
+    runs: [{ origin: "local:x", version: "v0", title: "Corrigir login", at: new Date().toISOString(), outcome: "started", task: "11111111-2222-3333-4444-555555555555" }],
+  };
+  setup({ current: none, previous: none, groups: [], days: [], failures: [], deliveries: [] }, simulating);
+  const save = vi.spyOn(api, "setContinuousWork").mockResolvedValue({ ...simulating, policy: { ...simulating.policy, mode: "active" } });
+  const list = within(await screen.findByRole("list", { name: "Decisões do trabalho contínuo" }));
+  expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "Tela novainicia", "Legadojá existia antes da política", "Bug do boardfonte não autorizada",
+  ]);
+  expect(screen.getByText("Iniciaria 1 tarefa agora")).toBeTruthy();
+  // O relógio desligado aparece: ativo ou em simulação, nada inicia sem ele.
+  expect(screen.getByText(/relógio do daemon está desligado/)).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "Iniciadas pelo trabalho contínuo" })).getByRole("link", { name: "Corrigir login" })).toBeTruthy();
+  // A fonte que aparece no plano entra na lista, desmarcada.
+  const github = screen.getByRole("checkbox", { name: "github" });
+  expect(github.getAttribute("aria-checked")).toBe("false");
+
+  const button = screen.getByRole("button", { name: "Salvar política" });
+  expect(button).toHaveProperty("disabled", true);
+  fireEvent.click(github);
+  fireEvent.click(screen.getByRole("combobox", { name: "Modo" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Ativo" }));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledWith("p1", { ...policy, mode: "active", sources: ["local", "github"] }));
 });

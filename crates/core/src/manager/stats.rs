@@ -89,7 +89,13 @@ impl Manager {
         let mut tasks = self.inner.store.tasks_created_since(usage_since(days * 2, tz))?;
         tasks.retain(|task| own(task.origin()));
         let today = (Utc::now() + chrono::Duration::minutes(tz.into())).date_naive();
-        Ok(crate::health::summarize(&rows, tasks, days, today, tz, cost))
+        let mut health = crate::health::summarize(&rows, tasks, days, today, tz, cost);
+        // O mesmo período dos números acima: do primeiro dia, na hora local, até agora.
+        let first = today - chrono::Days::new(u64::from(days) - 1);
+        let from = first.and_time(chrono::NaiveTime::MIN).and_utc() - chrono::Duration::minutes(tz.into());
+        let outcomes = self.inner.store.read_work(|conn| super::work::outcomes::rows(conn, id))?;
+        health.deliveries = super::work::outcomes::summarize(&outcomes, from, Utc::now() + chrono::Duration::days(1));
+        Ok(health)
     }
 
     pub fn durable_usage(&self, filter: &crate::store::HistoryFilter) -> Result<Vec<UsageRow>> {

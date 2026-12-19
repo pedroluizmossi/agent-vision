@@ -9,9 +9,11 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { toast } from "@ui-sdk/react/toast";
 import { PlayIcon } from "lucide-react";
 import { type PlannedWorkItem } from "@/api";
+import { PlanPanel } from "@/components/PlanPanel";
 import { PlannedWorkEditor } from "@/components/PlannedWorkEditor";
 import { PlannedWorkExternal } from "@/components/PlannedWorkExternal";
 import { AgentChip, StatusBadge } from "@/components/StatusBadge";
+import { Markdown } from "@/components/Content";
 import { WorkItemMarkdown } from "@/components/WorkItemMarkdown";
 import { WORK_STATUS_TEXT } from "@/components/WorkTrail";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -55,6 +57,7 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
           }} />
         )}
       </header>
+      {item.kind !== "task" && item.execution_id && <PlanPanel key={item.execution_id} id={item.execution_id} />}
       {item.description && (
         <WorkItemMarkdown text={item.description} source={link ? { projectId: item.project_id, provider: link.provider, id: link.item } : null} />
       )}
@@ -70,7 +73,10 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
         </div>
       )}
       <div className="flex flex-col gap-4">
-        <TextList title={t("plannedWork.criteria")} values={item.criteria} empty={t("plannedWork.noCriteria")} />
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <TextList title={t("plannedWork.criteria")} values={item.criteria} empty={t("plannedWork.noCriteria")} />
+          <ActionButton id="planned.criteria" target={target} variant="ghost" className="h-auto px-1 py-0.5 text-xs" />
+        </div>
         <div className="min-w-0">
           <h3 className="text-sm font-medium">{t("plannedWork.dependencies")}</h3>
           {dependencies.length ? (
@@ -85,6 +91,15 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
           ) : <p className="text-muted-fg text-sm">{t("plannedWork.noDependencies")}</p>}
         </div>
       </div>
+      {item.diagnosis && (
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium">{t("plannedWork.diagnosis")}</h3>
+          <Markdown className="text-sm" text={item.diagnosis} />
+          {item.diagnosis_held && (
+            <p className="text-waiting mt-1 text-sm">{t("plannedWork.diagnosisAwaits")}</p>
+          )}
+        </div>
+      )}
       {item.note && <div>
         <h3 className="text-sm font-medium">{t("plannedWork.note")}</h3>
         <p className="text-sm whitespace-pre-wrap wrap-anywhere">{item.note}</p>
@@ -92,16 +107,25 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
       {item.evidence.length > 0 && <TextList title={t("plannedWork.evidence")} values={item.evidence} />}
       <div className="border-line flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-medium">{t("plannedWork.acceptance")}</h3>
-        {(item.review_required || item.integration_required) && (
+        {(item.review_required || item.integration_required || item.diagnose_first) && (
           <ul className="text-muted-fg list-inside list-disc text-sm">
+            {item.diagnose_first && <li>{t(item.diagnosis ? "plannedWork.diagnosisDone" : "plannedWork.diagnosisPending")}</li>}
             {item.review_required && <li>{t("plannedWork.requireReview")}</li>}
             {item.integration_required && <li>{t("plannedWork.requireIntegration")}</li>}
           </ul>
+        )}
+        {item.check && (
+          <p className={cx("text-sm", item.check.ok ? "text-completed" : "text-failed")}>
+            {t(item.check.ok ? "plannedWork.check.passed" : "plannedWork.check.failed", {
+              command: item.check.command, runs: count(item.check.runs), at: dateTime(item.check.at),
+            })}
+          </p>
         )}
         {blocked && <p className="text-muted-fg text-sm">{t("plannedWork.blocked")}</p>}
         {item.execution_id && !canReview && item.status !== "accepted" && (
           <p className="text-muted-fg text-sm">{t("plannedWork.awaitDeclaration")}</p>
         )}
+        {item.blocked === "pending_merge" && <p className="text-cancelled text-sm">{t("plannedWork.blockedBy.pending_merge")}</p>}
         {canReview && acceptedChildren < children.length && <p className="text-muted-fg text-sm">{t("plannedWork.childrenBlock")}</p>}
         {canReview && item.integration_required && (
           <Field className="flex-row items-center gap-2">

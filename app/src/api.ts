@@ -171,8 +171,10 @@ export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated }
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
-import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
-export type { HealthGroup, HealthNumbers, ProjectHealth };
+import type { DeliveryGroup, HealthGroup, HealthNumbers, PlannedWorkCheck, ProjectHealth } from "@/bindings/core";
+export type { DeliveryGroup, HealthGroup, HealthNumbers, PlannedWorkCheck, ProjectHealth };
+import type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState } from "@/bindings/core";
+export type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
@@ -560,6 +562,10 @@ export interface SystemInfo {
   limits: {
     max_depth: number;
     max_active: number;
+    work_retries?: number;
+    work_corrections?: number;
+    work_timeout_secs?: number | null;
+    work_fallback_preset?: string | null;
     max_tree_tasks: number;
     max_cost: number | null;
     max_running: number | null;
@@ -618,6 +624,8 @@ export interface SystemInfo {
   shell?: string;
   /** Sintaxe desse shell: o comando de um serviço é escrito nela. */
   shell_kind?: ShellKind;
+  /** As suítes fixas que conferem as entregas: o nome e o comando por extenso. */
+  check_suites?: { value: string; label: string }[];
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
   service_health_secs?: number;
   /** Teto de serviços de tarefas de pé (`AV_TASK_SERVICES_MAX`). */
@@ -1454,6 +1462,31 @@ export interface ListedWorkItem extends WorkItem {
 
 export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
 
+export interface PlanState {
+  decisions?: string[];
+  verifying?: boolean;
+  stages?: Record<string, "delivered" | "reviewing" | "changes" | "integrating">;
+  steps?: { at: string; action: "initial" | "retry" | "answer" | "correction" | "fallback"; item: string; agent: string }[];
+  /** O que o registro de desfechos guarda sobre as tarefas do plano: entrega, aceite, devolução, suíte e revisão. */
+  outcomes?: { at: string; item: string; agent: AgentKind | null; execution: string | null;
+    event: "delivered" | "accepted" | "changes" | "reopened" | "check_passed" | "check_failed" | "review_approved" | "review_changes" }[];
+  version: string;
+  policy: { paused: boolean; cancelled?: boolean; check: string | null; budget: number | null };
+  lead: PlannedWorkItem;
+  items: PlannedWorkItem[];
+  tasks: { id: string; parent: string | null; agent: AgentKind; role: string | null; status: TaskStatus; turns: number;
+    asking?: boolean; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
+    review: string | null; cost: number | null; previous: string | null; branch: string | null; commit: string | null }[];
+  history: { at: string; detail: { action: string; value?: string | number; ok?: boolean; command?: string; target?: string } }[];
+  spent: number;
+  unknown: boolean;
+  cap: number | null;
+  required: boolean;
+  verified: boolean;
+  proof: { ok: boolean; command?: string; stamp?: string; code?: number | null } | null;
+  next: string;
+}
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1749,11 +1782,21 @@ export const api = {
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   pauseProject: (id: string, paused: boolean) =>
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
+  /** A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada; `null` desliga. Só o token mestre. */
+  setProjectCheck: (id: string, check: string | null, command?: string) =>
+    request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check, command }) }),
+  /** Trabalho contínuo do projeto: a política, o que seria iniciado agora e o que já foi aberto. */
+  continuousWork: (id: string) => request<ContinuousState>(`/projects/${id}/work/continuous`),
+  setContinuousWork: (id: string, policy: ContinuousPolicy) =>
+    request<ContinuousState>(`/projects/${id}/work/continuous`, { method: "PUT", body: JSON.stringify(policy) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
+  planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
+  planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
+    request<PlanState>(`/plans/${id}`, { method: "POST", body: JSON.stringify(body) }),
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),

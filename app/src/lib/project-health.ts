@@ -47,7 +47,7 @@ export function healthMarkdown(
   summary: ProjectHealth,
   project: string,
   period: number,
-  format: { money: (v: number) => string; percent: (v: number) => string; seconds: (v: number) => string; group: (g: HealthGroup) => string },
+  format: { money: (v: number) => string; percent: (v: number) => string; seconds: (v: number) => string; group: (g: Pick<HealthGroup, "agent" | "model">) => string },
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   const { current } = summary;
@@ -65,6 +65,15 @@ export function healthMarkdown(
     lines.push("", `| ${t("projectHealth.col.group")} | ${t("projectHealth.col.tasks")} | ${t("projectHealth.col.success")} | ${t("projectHealth.col.cost")} |`, "|---|---:|---:|---:|");
     for (const g of summary.groups) {
       lines.push(`| ${format.group(g)} | ${g.tasks} | ${g.success == null ? dash : format.percent(g.success)} | ${format.money(g.cost)} |`);
+    }
+  }
+  if (summary.deliveries.length > 0) {
+    const of = (part: number, whole: number) => (whole === 0 ? dash : `${part}/${whole}`);
+    const cols = ["delivered", "accepted", "firstTry", "returned", "checks", "reviews", "cost"].map((key) => t(`projectHealth.deliveries.col.${key}`));
+    lines.push("", `### ${t("projectHealth.deliveries.title")}`, "", `| ${t("projectHealth.col.group")} | ${cols.join(" | ")} |`, `|---|${cols.map(() => "---:").join("|")}|`);
+    for (const g of summary.deliveries) {
+      const cost = g.accepted_cost == null || g.accepted === 0 ? dash : format.money(g.accepted_cost / g.accepted);
+      lines.push(`| ${format.group(g)} | ${g.delivered} | ${g.accepted} | ${of(g.first_try, g.accepted)} | ${g.returned} | ${of(g.checks_first, g.checks)} | ${of(g.reviews_approved, g.reviews)} | ${cost} |`);
     }
   }
   return lines.join("\n") + "\n";

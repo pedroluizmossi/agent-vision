@@ -38,7 +38,11 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
 | `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
 | `AV_MAX_TREE_TASKS` | `50` | Total de subtarefas criadas por árvore (nas tarefas dos terminais, por sessão). Acima, o `delegate` é recusado. | sim |
-| `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares do custo somado da árvore para continuar delegando. | sim |
+| `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares da árvore, conferido a cada turno, inclusive entrega e revisão. | sim |
+| `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
+| `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
+| `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |
+| `AV_WORK_FALLBACK_PRESET` | vazio | UUID do preset alternativo para uma [redistribuição](../guias/app/backlog.md#supervisão-de-execuções). Precisa estar liberado para a coordenadora. | sim |
 | `AV_MAX_RUNNING` | vazio (sem limite) | Tarefas do usuário rodando ao mesmo tempo por projeto; as demais esperam na fila em ordem de envio. `0` vale como sem limite. | sim |
 | `AV_MAX_DAILY_COST` | vazio (sem teto) | Em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h, mais o diário, já custaram isso. Aparece também numa barra na tela **Uso**. | sim |
 | `AV_RETRY_DELAY` | `10` | Segundos de espera antes de uma tentativa automática; a espera é esse valor × o número da tentativa (1×, 2× e 3×) (ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#tentativa-automática)). | sim |
@@ -60,7 +64,7 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_LIVE_IDLE_SECS` | `600` | Segundos sem turno até o processo vivo de uma tarefa fechar; o próximo turno abre outro com `--resume`. Mínimo 1. | sim |
 | `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. Mínimo 1. | sim |
 | `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que um pedido de permissão de uma tarefa [`ask`](autonomia.md#ask-perguntar) espera você responder. Passado o prazo, a ferramenta é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |
-| `AV_BOT_RUNS_PER_HOUR` | `10` | Execuções que um [bot](../guias/app/bots.md#eventos) abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas por bot. Acima disso o disparo não abre nada e fica no histórico do bot (o PR é tentado de novo na volta seguinte). Pedido direto e agendamento não contam. `0` desliga o teto. | sim |
+| `AV_BOT_RUNS_PER_HOUR` | `10` | Execuções que um [bot](../guias/app/bots.md#eventos) abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas por bot. Acima disso o disparo não abre nada e fica no histórico do bot (o PR é tentado de novo na volta seguinte). Pedido direto e agendamento não contam. `0` desliga o teto. | sim É também o teto do [trabalho contínuo](../guias/app/backlog.md#trabalho-contínuo) de cada projeto (com `0`, até 60 por hora). |
 | `AV_ASSISTANT_ACTIONS_PER_HOUR` | `30` | Mudanças que o [assistente](../guias/app/assistente.md#níveis) executa por hora sem a aprovação do usuário, contadas por conversa. Acima disso a ferramenta recusa com o motivo; o que o usuário aprova não conta. `0`: sem teto. |
 
 ### Sessões locais e contas

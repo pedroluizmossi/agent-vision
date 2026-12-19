@@ -84,8 +84,10 @@ pub struct MessageOptions {
 /// Quem abre o turno.
 pub(super) enum TurnOrigin {
     User,
+    Coordination(Vec<Uuid>),
     /// A tarefa mãe, por `send`: recebe o resultado.
     Invoked(Uuid),
+    Recovery(Uuid, String),
     /// Uma sessão do terminal, por `send`.
     Terminal,
     /// O daemon, com o resultado de subtarefas e os avisos que vão de carona.
@@ -393,9 +395,11 @@ impl Manager {
                 },
             ));
         }
-        let session = task.session_id.clone().ok_or_else(|| {
-            ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into())
-        })?;
+        self.check_turn_cost(&task)?;
+        let session = task.session_id.clone();
+        if session.is_none() && !matches!(origin, TurnOrigin::Coordination(_) | TurnOrigin::Recovery(..)) {
+            return Err(ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into()));
+        }
         // Na conversa do assistente quem manda é o nível, que pode ter mudado desde o último turno (ADR 0039).
         let leveled = self.assistant_turn_autonomy(&task)?;
         if let Some(autonomy) = leveled {
@@ -437,13 +441,6 @@ impl Manager {
             task.spec.effort = (!effort.is_empty()).then(|| effort.to_owned());
         }
         let program = self.program_for(task.spec.agent)?;
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
-            return Err(ManagerError::Refused(
-                DeliveryReason::CostLimit,
-                format!("a tarefa já atingiu o teto de custo de US$ {max:.2}"),
-            ));
-        }
-
         task.status = TaskStatus::Queued;
         task.finished_at = None;
         task.exit_code = None;
@@ -453,7 +450,7 @@ impl Manager {
         let seq = self.inner.store.last_seq(id)?;
         let turn = Turn {
             prompt: text,
-            resume: Some(session),
+            resume: session,
             orchestration: None,
             budget_usd: None,
             attachments: options.attachments,
@@ -468,6 +465,12 @@ impl Manager {
         };
         let start = match origin {
             TurnOrigin::User => TurnStart::default(),
+            TurnOrigin::Coordination(targets) => TurnStart {
+                targets, invoked_by: task.parent_id, gated: task.parent_id.is_some(), ..TurnStart::default()
+            },
+            TurnOrigin::Recovery(parent, key) => TurnStart {
+                invoked_by: Some(parent), recovery: Some(key), gated: true, ..TurnStart::default()
+            },
             TurnOrigin::Invoked(parent) => TurnStart { invoked_by: Some(parent), gated: true, ..TurnStart::default() },
             TurnOrigin::Terminal => TurnStart { gated: true, ..TurnStart::default() },
             TurnOrigin::Deliveries(items, notes) => {
@@ -511,8 +514,12 @@ impl Manager {
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
     /// [`Manager::send_message_with`]); rodando, entra na fila e sai no fim do turno.
     pub fn queue_message(&self, id: Uuid, text: String, attachments: Vec<Attachment>) -> Result<Task> {
-        validate_message(&text, &attachments)?;
         let _claim = self.inner.claims.lock(id);
+        self.queue_locked(id, text, attachments)
+    }
+
+    pub(super) fn queue_locked(&self, id: Uuid, text: String, attachments: Vec<Attachment>) -> Result<Task> {
+        validate_message(&text, &attachments)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {

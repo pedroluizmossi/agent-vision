@@ -111,6 +111,16 @@ enum Command {
     Presets,
     /// Lista os projetos cadastrados, com pausa e teto diário.
     Projects,
+    /// Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas,
+    /// de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+    Deliveries {
+        /// Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
+        #[arg(default_value = ".")]
+        project: String,
+        /// Tamanho do período, em dias.
+        #[arg(long, default_value_t = 30)]
+        days: u32,
+    },
     /// Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id
     /// ou `.` (o projeto da pasta atual).
     Pause {
@@ -1021,6 +1031,18 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 for project in &projects {
                     println!("{}", render::project_line(project, color()));
                 }
+            }
+        }
+        Command::Deliveries { project, days } => {
+            let projects = client.projects().await?;
+            let cwd = std::env::current_dir()?.display().to_string();
+            let target = args::find_project(&projects, &project, &cwd)?;
+            let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
+            let groups = client.project_deliveries(target.id, days, tz_offset).await?;
+            if cli.json {
+                print_json(&groups)?;
+            } else {
+                print!("{}", render::deliveries(target, &groups, days, color()));
             }
         }
         command @ (Command::Pause { .. } | Command::Resume { .. }) => {
@@ -1947,7 +1969,7 @@ mod tests {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
+            local_summaries: false, check: None, check_command: None,
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

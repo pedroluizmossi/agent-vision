@@ -214,6 +214,9 @@ pub const GENERATED_IMAGE_TOOL: &str = "image_gen";
 
 /// Uma CLI de agent. Os métodos com corpo são o caso comum: só quem foge dele os escreve.
 pub trait Adapter: Sync {
+    /// Diagnóstico de abertura para o ID pedido. Nunca inferir expiração de erro genérico.
+    fn missing_session(&self, line: &str, id: &str) -> bool;
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation;
 
     /// Uma linha JSON da saída; `None` quando ela não é de um tipo que o parser lê.

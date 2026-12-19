@@ -36,7 +36,7 @@
 //! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
 //!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
 //!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
-//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas não param) e vaga
+//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas sem item não param) e vaga
 //!   (`Limits.max_running`: um `Semaphore` FIFO por projeto em `slot_for`; subtarefas não entram na fila, o
 //!   pai ocupa a vaga). `start_now` marca a tarefa em `forced` e acorda o `Runner` (`force_wake`), que pula
 //!   todas.
@@ -269,6 +269,7 @@ struct Inner {
     store: Store,
     bus: broadcast::Sender<BusMessage>,
     local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
+    reservations: Mutex<HashMap<Uuid, (Uuid, f64)>>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
     /// Processo vivo do Claude Code de cada tarefa (ADR 0028), com ou sem turno: separado de `running`, que é o
     /// turno. Trava folha, como `running` ([`live`]).
@@ -340,6 +341,7 @@ struct Inner {
     /// Uma decisão por tarefa (ou por árvore) de cada vez: quem confere o estado e depois age segura
     /// a trava da chave entre as duas coisas ([`KeyLocks`]).
     claims: KeyLocks,
+    verifying: KeyLocks,
     /// Tarefas com a worktree sendo mesclada ou descartada: ninguém abre um turno nelas até o fim.
     merging: Mutex<std::collections::HashSet<Uuid>>,
     /// Vagas das subtarefas ([`slots`]).
@@ -367,6 +369,10 @@ struct KeyGuard<'a> {
 }
 
 impl KeyLocks {
+    fn try_lock(&self, key: Uuid) -> Option<KeyGuard<'_>> {
+        self.held().insert(key).then(|| KeyGuard { locks: self, key })
+    }
+
     fn lock(&self, key: Uuid) -> KeyGuard<'_> {
         if !self.held().insert(key) {
             // Quem espera aqui pode estar numa task do runtime (o MCP delegando).
@@ -449,8 +455,13 @@ pub struct Limits {
     pub max_active: usize,
     /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
     pub max_tree_tasks: usize,
-    /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
+    /// Custo somado, em dólares, a partir do qual não se abre outro turno (`AV_MAX_TREE_COST`).
     pub max_cost: Option<f64>,
+    /// Supervisão das tarefas de um plano, por coordenadora e item.
+    pub work_retries: u8,
+    pub work_corrections: u8,
+    pub work_timeout_secs: Option<u32>,
+    pub work_fallback_preset: Option<Uuid>,
     /// Tarefas do usuário rodando ao mesmo tempo por projeto (`AV_MAX_RUNNING`); as outras
     /// esperam na fila, na ordem de envio. `None`: sem limite.
     #[serde(default)]
@@ -505,6 +516,10 @@ impl Default for Limits {
             max_active: 4,
             max_tree_tasks: 50,
             max_cost: None,
+            work_retries: 1,
+            work_corrections: 2,
+            work_timeout_secs: None,
+            work_fallback_preset: None,
             max_running: None,
             max_daily_cost: None,
             retry_delay_secs: 10,
@@ -533,7 +548,11 @@ impl Limits {
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
             max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
-            max_cost: var("AV_MAX_TREE_COST"),
+            max_cost: var::<f64>("AV_MAX_TREE_COST").filter(|n| n.is_finite() && *n >= 0.0),
+            work_retries: var("AV_WORK_RETRIES").unwrap_or(default.work_retries),
+            work_corrections: var("AV_WORK_CORRECTIONS").unwrap_or(default.work_corrections),
+            work_timeout_secs: var("AV_WORK_TIMEOUT_SECS").filter(|n| (1..=86400).contains(n)),
+            work_fallback_preset: var("AV_WORK_FALLBACK_PRESET"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
             retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
@@ -664,9 +683,11 @@ impl Manager {
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
-            task.interrupted = task.session_id.is_some();
+            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
+            task.interrupted = task.session_id.is_some() || (task.parent_id.is_some()
+                && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
             task.closed_at = None;
-            store.save_task(&task)?;
+            store.save_task_state(&mut task)?;
             if task.interrupted && task.parent_id.is_none() {
                 interrupted.push(task.id);
             }
@@ -689,6 +710,7 @@ impl Manager {
                 store,
                 bus,
                 local_session_events: broadcast::channel(1024).0,
+                reservations: Mutex::default(),
                 running: Mutex::new(HashMap::new()),
                 live: Mutex::default(),
                 terminal_turns: Mutex::new(HashMap::new()),
@@ -733,6 +755,7 @@ impl Manager {
                 session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),
                 claims: KeyLocks::default(),
+                verifying: KeyLocks::default(),
                 send_now: Mutex::default(),
                 merging: Mutex::default(),
                 subtask_slots: Default::default(),

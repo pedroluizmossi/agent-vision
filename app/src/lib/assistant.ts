@@ -2,6 +2,7 @@
 // pediu. As regras são do daemon; aqui só se lê e se manda a resposta do usuário.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, type AssistantAction, type AssistantLevel, type AssistantSettings, type Task } from "@/api";
+import { invalidatePlannedWork } from "@/lib/planned-work";
 import { upsertTask } from "@/lib/daemon/task-sync";
 
 /** A meta que só o token mestre grava e que faz de um chat a conversa do assistente. */
@@ -10,6 +11,26 @@ export const ASSISTANT_CONVERSATION = "conversation";
 export const ASSISTANT_LEVEL = "assistant.level";
 /** Valor do seletor de pasta do novo chat que abre o assistente, sem projeto. */
 export const ASSISTANT_FOLDER = "@assistant";
+export const PLAN_REQUEST = "assistant.coordinate";
+
+// Antes da marca persistente só o texto anexado pelo formulário identificava o pedido.
+const previousRequests = [
+  "Proponha um plano isolado para minha aprovação. Divida o objetivo em tarefas com critérios de aceite, delegue em paralelo o que for independente, supervisione as correções e verifique a integração com testes autorizados. Pergunte o que faltar.",
+  "Propose an isolated plan for my approval. Break the goal into tasks with acceptance criteria, delegate independent work in parallel, supervise corrections and verify the integrated result with authorized tests. Ask me about any missing details.",
+];
+
+export function requestsPlan(task: Task) {
+  return !task.parent_id && isAssistantConversation(task) && (task.meta?.[PLAN_REQUEST] === "1"
+    || previousRequests.some(suffix => task.prompt.trimEnd().endsWith(suffix)));
+}
+
+export function proposalPhase(task: Task, actions: AssistantAction[]) {
+  const plans = actions.filter(a => a.tool === "task_delegate" && a.arguments && typeof a.arguments === "object" && ("work_id" in a.arguments && !!a.arguments.work_id || "plan" in a.arguments && Array.isArray(a.arguments.plan) && a.arguments.plan.length > 0));
+  if (plans.some(a => a.state === "pending")) return "pending";
+  if (plans.length || !requestsPlan(task) || task.closed_at || task.status === "cancelled") return null;
+  if (task.status === "queued" || task.status === "running") return "preparing";
+  return "missing";
+}
 
 export const ASSISTANT_KEY = ["assistant"] as const;
 export const assistantActionsKey = (taskId: string) => ["assistant-actions", taskId] as const;
@@ -71,8 +92,10 @@ export function useDecideAssistantAction(taskId: string) {
     mutationKey: ["assistant-decide", taskId],
     mutationFn: ({ action, approve }: { action: AssistantAction; approve: boolean }) =>
       api.decideAssistantAction(action.task_id, action.id, approve),
-    onSuccess: (action: AssistantAction) =>
-      qc.setQueryData<AssistantAction[]>(assistantActionsKey(taskId), (list) => list?.map((a) => (a.id === action.id ? action : a))),
+    onSuccess: (action: AssistantAction) => {
+      qc.setQueryData<AssistantAction[]>(assistantActionsKey(taskId), (list) => list?.map((a) => (a.id === action.id ? action : a)));
+      if (action.tool === "task_delegate") void invalidatePlannedWork(qc);
+    },
     // Pedido já respondido em outra janela, ou vencido: a lista diz como ficou.
     onSettled: () => invalidateAssistantActions(qc, taskId),
   });

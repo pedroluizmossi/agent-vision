@@ -22,6 +22,10 @@ use crate::model::{Autonomy, Cumulative, StopReason};
 pub(super) struct Agy;
 
 impl Adapter for Agy {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!(r#"error: conversation "{id}" not found"#)
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         agy_invocation(spec, program, turn)
     }

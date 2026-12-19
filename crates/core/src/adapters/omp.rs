@@ -6,6 +6,10 @@ use crate::model::{Autonomy, StopReason};
 pub(super) struct Omp;
 
 impl Adapter for Omp {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!(r#"Error: Session "{id}" not found."#)
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         omp_invocation(spec, program, turn)
     }

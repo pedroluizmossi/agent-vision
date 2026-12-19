@@ -1,6 +1,7 @@
 import { canRunService, type ServiceAction } from "./services";
 import { isTarget } from "./action-target";
 import {
+  NetworkIcon,
   ActivityIcon,
   HammerIcon,
   PlayIcon,
@@ -99,6 +100,7 @@ const acceptsBot = ({ payload }: ActionContext) => payload === undefined || isTa
 export const APP_ACTIONS: ActionDef[] = [
   { id: "templates.variables", title: "templates.varsTitle", category: "tasks", contextual: true },
   go("go.home", "/", { title: "palette.home", description: "shortcuts.home", icon: HouseIcon, keys: ["g h"] }),
+  go("go.orchestration", "/orchestration", { title: "orch.title", icon: NetworkIcon, keywords: ["planos", "agents", "plans", "assistente"] }),
   go("go.board", "/board", { title: "palette.board", description: "shortcuts.board", icon: SquareKanbanIcon, keys: ["g b"] }),
   go("go.table", "/tasks", { title: "table.title", icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] }),
   go("go.live", "/live", { title: "nav.live", icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] }),

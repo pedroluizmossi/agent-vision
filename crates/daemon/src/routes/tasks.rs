@@ -420,7 +420,7 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
 /// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos, e
 /// o papel, o nível e a origem das conversas do assistente (ADR 0039), que é o que dá a uma tarefa o poder de
 /// mudar o agent-vision.
-const DAEMON_META_NAMESPACES: [&str; 3] = ["bot", "schedule", av_core::assistant::META_NAMESPACE];
+const DAEMON_META_NAMESPACES: [&str; 4] = ["bot", "schedule", "continuous", av_core::assistant::META_NAMESPACE];
 
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
 /// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o

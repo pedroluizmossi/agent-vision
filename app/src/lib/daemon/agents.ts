@@ -8,6 +8,13 @@ export function useAgents() {
   return useQuery(agentsQuery);
 }
 
+/** As suítes fixas que o daemon roda para conferir as entregas (`check_suites` de `GET /api/system`). A lista
+ * é do daemon: o app só mostra. */
+export function useCheckSuites() {
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity });
+  return data?.check_suites ?? [];
+}
+
 /** O shell que roda os comandos dos serviços (`shell` e `shell_kind` de `GET /api/system`); não muda com o
  * daemon no ar, então é lido uma vez. */
 export function useDaemonShell() {

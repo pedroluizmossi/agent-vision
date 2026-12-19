@@ -7,6 +7,14 @@
 //! revisão quando todos são aceitos (o aceite do conjunto continua explícito) e volta a andar quando
 //! um filho é reaberto.
 
+mod coordination;
+mod proposal;
+mod supervision;
+mod verification;
+mod control;
+mod continuous;
+pub(crate) mod outcomes;
+
 use chrono::Utc;
 use rusqlite::{Connection, Transaction};
 use uuid::Uuid;
@@ -23,6 +31,7 @@ const WORK_NOTE_CHARS: usize = 1_000;
 const MAX_TITLE: usize = 512;
 const MAX_DESCRIPTION: usize = 32_768;
 const MAX_IMPORT_KINDS: usize = 50;
+const MAX_DIAGNOSIS: usize = 8192;
 const MAX_IMPORT_KIND_CHARS: usize = 128;
 
 fn invalid(message: &str) -> ManagerError { ManagerError::Invalid(message.into()) }
@@ -52,6 +61,9 @@ fn validate(items: &[WorkItem], item: &WorkItem) -> Result<()> {
     if item.fields.dependencies.len() > 100 {
         return Err(invalid("no máximo 100 dependências"));
     }
+    if item.fields.diagnose_first && item.kind != WorkKind::Task {
+        return Err(invalid("diagnóstico antes do conserto só vale em tarefa"));
+    }
     let mut seen = std::collections::HashSet::new();
     let mut pending = item.fields.dependencies.clone();
     while let Some(id) = pending.pop() {
@@ -74,6 +86,18 @@ fn clip(text: &str, max: usize) -> String {
     format!("{}…", text[..text.floor_char_boundary(max - '…'.len_utf8())].trim_end())
 }
 
+/// O item pede o diagnóstico e a execução ainda não o registrou.
+fn diagnosis_pending(item: &WorkItem) -> bool {
+    item.kind == WorkKind::Task && item.fields.diagnose_first && item.diagnosis.is_none()
+}
+
+/// A pasta da execução mudou desde o começo do turno de diagnóstico. Só compara a mesma pasta: a worktree
+/// pode ter nascido depois do retrato, e aí não há o que afirmar.
+fn diagnosis_touched(conn: &Connection, task: &Task) -> anyhow::Result<bool> {
+    let Some((base, data)) = verification::proof(conn, task.id, "diagnosis_base")? else { return Ok(false) };
+    Ok(data["dir"] == task.run_dir() && verification::place(task).is_ok_and(|now| now != base))
+}
+
 fn refuse_linked(conn: &Connection, project: Uuid, id: Uuid, link: &ExternalWork) -> Result<()> {
     match db::linked_elsewhere(conn, project, id, link)? {
         Some(other) => Err(ManagerError::Conflict(format!("este item da fonte já está vinculado a \"{}\"", other.fields.title))),
@@ -81,9 +105,15 @@ fn refuse_linked(conn: &Connection, project: Uuid, id: Uuid, link: &ExternalWork
     }
 }
 
+/// O tipo da fonte é um defeito (`Bug` no Azure DevOps e no GitHub).
+fn is_defect(kind: &str) -> bool {
+    matches!(kind.trim().to_lowercase().as_str(), "bug" | "defect" | "defeito")
+}
+
 fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
     WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-        status: WorkStatus::Open, execution_id: None, note: None, evidence: vec![], accepted_at: None, revision: 1, blocked: None }
+        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, diagnosis_held: false, evidence: vec![], accepted_at: None, revision: 1,
+        check: None, blocked: None }
 }
 
 /// O item planejado e o vínculo de um item da fonte, ainda não gravados.
@@ -93,6 +123,8 @@ fn imported(project: Uuid, kind: WorkKind, parent: Option<Uuid>, remote: &crate:
         title: clip(&remote.title, MAX_TITLE),
         description: clip(remote.body.as_deref().unwrap_or_default(), MAX_DESCRIPTION),
         parent_id: parent,
+        // Defeito trazido como tarefa pede o diagnóstico primeiro; o usuário desmarca no editor.
+        diagnose_first: kind == WorkKind::Task && remote.kind.as_deref().is_some_and(is_defect),
         ..WorkFields::default()
     });
     let link = ExternalWork {
@@ -166,6 +198,7 @@ fn has_pending_task(items: &[WorkItem], item: &WorkItem) -> bool {
 fn block(conn: &Connection, items: &[WorkItem], item: &WorkItem) -> anyhow::Result<Option<WorkBlock>> {
     Ok(match item.status {
         WorkStatus::Accepted => Some(WorkBlock::Accepted),
+        WorkStatus::InReview if verification::pending_merge(conn, item)? => Some(WorkBlock::PendingMerge),
         WorkStatus::InReview => Some(WorkBlock::InReview),
         _ if item.execution_id.map(|e| active(conn, e)).transpose()?.unwrap_or(false) => Some(WorkBlock::Active),
         _ if !ready(conn, item)? => Some(WorkBlock::Dependencies),
@@ -177,13 +210,17 @@ fn block(conn: &Connection, items: &[WorkItem], item: &WorkItem) -> anyhow::Resu
 /// Preenche `blocked` nos itens de um projeto.
 fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> {
     let blocks = items.iter().map(|item| block(conn, items, item)).collect::<anyhow::Result<Vec<_>>>()?;
-    for (item, blocked) in items.iter_mut().zip(blocks) { item.blocked = blocked; }
+    for (item, blocked) in items.iter_mut().zip(blocks) {
+        item.blocked = blocked;
+        item.check = verification::last_check(conn, item)?;
+    }
     Ok(())
 }
 
 /// O item como a API o devolve, com o bloqueio calculado.
 fn shown(conn: &Connection, mut item: WorkItem) -> anyhow::Result<WorkItem> {
     item.blocked = block(conn, &db::list(conn, item.project_id)?, &item)?;
+    item.check = verification::last_check(conn, &item)?;
     Ok(item)
 }
 
@@ -251,12 +288,16 @@ fn reopen_ancestors(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn accept(conn: &Connection, item: &mut WorkItem) -> anyhow::Result<()> {
+fn accept(conn: &Connection, item: &mut WorkItem) -> Result<()> {
+    if verification::pending_merge(conn, item)? {
+        return Err(conflict("aguarde a revisão e a integração na worktree da coordenação antes de aceitar"));
+    }
     item.status = WorkStatus::Accepted;
     item.accepted_at = Some(Utc::now());
     item.revision += 1;
     db::record_acceptance(conn, item)?;
-    settle_parent(conn, item)
+    outcomes::record_item(conn, item, outcomes::Event::Accepted);
+    Ok(settle_parent(conn, item)?)
 }
 
 /// Todos os filhos aceitos põem o pai em revisão, a não ser que uma execução coordenadora ainda
@@ -269,6 +310,7 @@ fn settle_parent(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
     {
         return Ok(());
     }
+    if verification::required(conn, &parent)? { return Ok(()); }
     parent.status = WorkStatus::InReview;
     parent.revision += 1;
     db::save(conn, &parent)
@@ -315,6 +357,12 @@ impl Manager {
         })?.ok_or(ManagerError::NotFound(id))
     }
 
+    /// Inclui os descendentes, que podem mudar sem incrementar a revisão do pai.
+    pub(super) fn plan_revisions(&self, project: Uuid, id: Uuid) -> Result<Vec<(Uuid, i64)>> {
+        let items = self.inner.store.read_work(|conn| db::list(conn, project))?;
+        Ok(items.iter().filter(|i| i.id == id || descends(&items, i.id, id)).map(|i| (i.id, i.revision)).collect())
+    }
+
     /// O prompt com que o item é executado ([`crate::work::execution_prompt`]).
     pub fn work_prompt(&self, project: Uuid, id: Uuid, lang: PromptLang) -> Result<String> {
         let item = self.work_item(project, id)?;
@@ -328,13 +376,15 @@ impl Manager {
 
     pub fn create_work_item_with_children(&self, project: Uuid, kind: WorkKind, fields: WorkFields, children: Vec<WorkChild>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|tx| {
+        let item = self.inner.store.write_work(|tx| {
             let item = new_item(project, kind, fields);
             save_tree(tx, &item, children)?;
             // Filho novo num pai aceito: o conjunto deixou de estar entregue.
             reopen_ancestors(tx, &item)?;
             Ok(shown(tx, item)?)
-        })
+        })?;
+        self.continuous_kick(project);
+        Ok(item)
     }
 
     /// Traz um item da fonte para o plano: o item nasce já vinculado, na mesma transação. Nada é escrito
@@ -342,13 +392,15 @@ impl Manager {
     pub fn import_work_item(&self, project: Uuid, kind: WorkKind, parent: Option<Uuid>, remote: &crate::integrations::WorkItem, remote_state: Option<String>) -> Result<WorkItem> {
         self.check_work_project(project)?;
         let (item, link) = imported(project, kind, parent, remote, remote_state);
-        self.inner.store.write_work(|tx| {
+        let item = self.inner.store.write_work(|tx| {
             refuse_linked(tx, project, item.id, &link)?;
             save_tree(tx, &item, Vec::new())?;
             reopen_ancestors(tx, &item)?;
             db::save_external(tx, item.id, &link)?;
             Ok(shown(tx, item)?)
-        })
+        })?;
+        self.continuous_kick(project);
+        Ok(item)
     }
 
     /// Traz um item da fonte já com a execução que saiu dele antes de ele estar no plano. O item nasce **em revisão**:
@@ -369,6 +421,8 @@ impl Manager {
         let (mut item, mut link) = imported(project, WorkKind::Task, parent, remote, remote_state);
         item.execution_id = Some(execution);
         item.status = WorkStatus::InReview;
+        // O conserto já foi feito: não há o que diagnosticar antes.
+        item.fields.diagnose_first = false;
         link.local_status = item.status;
         self.inner.store.write_work(|tx| {
             refuse_linked(tx, project, item.id, &link)?;
@@ -388,9 +442,10 @@ impl Manager {
 
     pub fn update_work_item_with_children(&self, project: Uuid, id: Uuid, fields: WorkFields, children: Vec<WorkChild>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|tx| {
+        let item = self.inner.store.write_work(|tx| {
             let mut item = get(tx, project, id)?;
             if item.status == WorkStatus::Accepted { return Err(conflict("reabra o item antes de editar")); }
+            db::stop_coordination(tx, id)?;
             item.fields = fields;
             item.revision += 1;
             if item.status == WorkStatus::InReview {
@@ -400,15 +455,17 @@ impl Manager {
             save_tree(tx, &item, children)?;
             reopen_ancestors(tx, &item)?;
             Ok(shown(tx, item)?)
-        })
+        })?;
+        self.continuous_kick(project);
+        Ok(item)
     }
 
     pub fn transition_work_item(&self, project: Uuid, id: Uuid, action: WorkAction, integrated: bool) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|conn| {
+        let (changed, leads) = self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             match action {
-                WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok(shown(conn, item)?),
+                WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok((shown(conn, item)?, Vec::new())),
                 WorkAction::Accept => {
                     if item.fields.integration_required && !integrated { return Err(conflict("confirme a integração da entrega")); }
                     if item.kind == WorkKind::Task && item.execution_id.is_some() && item.status != WorkStatus::InReview {
@@ -420,24 +477,41 @@ impl Manager {
                     if !ready(conn, &item)? || db::list(conn, project)?.iter().any(|child| child.fields.parent_id == Some(id) && child.status != WorkStatus::Accepted) {
                         return Err(conflict("há dependências ou itens filhos sem aceite"));
                     }
+                    if verification::required(conn, &item)? {
+                        if item.status != WorkStatus::InReview { return Err(conflict("falta verificar a integração do plano")); }
+                        verification::valid(conn, &item)?;
+                    }
                     accept(conn, &mut item)?;
                 }
                 WorkAction::Reopen if item.status == WorkStatus::Accepted => {
                     item.status = WorkStatus::Open;
                     item.accepted_at = None;
+                    // Reaberto é outro problema: o diagnóstico anterior não vale para ele.
+                    item.diagnosis = None;
+                    item.diagnosis_held = false;
                     item.revision += 1;
+                    outcomes::record_item(conn, &item, outcomes::Event::Reopened);
                     db::clear_acceptance(conn, &item)?;
                     reopen_ancestors(conn, &item)?;
                 }
                 WorkAction::RequestChanges if item.status == WorkStatus::InReview => {
                     item.status = WorkStatus::InProgress;
                     item.revision += 1;
+                    outcomes::record_item(conn, &item, outcomes::Event::Changes);
                 }
                 _ => return Err(conflict("transição inválida para o estado do item")),
             }
             db::save(conn, &item)?;
-            Ok(shown(conn, item)?)
-        })
+            let mut released = coordination::update_targets(conn, &item, action)?;
+            if matches!(action, WorkAction::Accept) {
+                for id in ancestors(conn, &item)?.iter().filter_map(|a| a.execution_id) {
+                    if !released.contains(&id) { released.push(id); }
+                }
+            }
+            Ok((shown(conn, item)?, released))
+        })?;
+        for lead in leads { self.resume_lead(lead); }
+        Ok(changed)
     }
 
     pub(super) fn work_for_execution(&self, id: Uuid) -> Result<Option<Uuid>> {
@@ -450,15 +524,25 @@ impl Manager {
         self.inner.store.read_work(|conn| Ok(bindable(conn, project, id, revision, retry_of)))?.map(drop)
     }
 
-    pub(super) fn bind_work_execution(&self, project: Uuid, id: Uuid, revision: i64, task: &Task) -> Result<()> {
+    pub(super) fn bind_work_execution(&self, project: Uuid, id: Uuid, revision: i64, task: &Task, start: &crate::store::deliveries::TurnStart) -> Result<()> {
+        let assistant = task.parent_id.filter(|p| task.meta.get(crate::assistant::META_FROM) == Some(&p.to_string()))
+            .map(|id| self.get_task(id)).transpose()?.is_some_and(|p| crate::assistant::is_conversation(&p));
+        let may_coordinate = (task.parent_id.is_none() || assistant) && self.can_delegate(task);
         let _claim = self.inner.claims.lock(id);
         self.inner.store.write_work(|conn| {
             let mut item = bindable(conn, project, id, revision, task.retry_of)?;
-            if let Some(parent) = task.parent_id {
+            if assistant {
+                if item.kind == WorkKind::Task || !may_coordinate {
+                    return Err(invalid("a delegação do assistente exige uma coordenadora de feature ou épico"));
+                }
+            } else if let Some(parent) = task.parent_id {
                 // Subtarefa ligada a um item: só a coordenadora de um ancestral delega, e só o que já pode começar.
                 let lead = coordinated(conn, parent)?.ok_or_else(|| conflict("só a execução que coordena a feature delega os itens dela"))?;
                 if lead.project_id != project || item.kind != WorkKind::Task || !descends(&db::list(conn, project)?, item.id, lead.id) {
                     return Err(invalid("o item não é uma tarefa da feature ou do épico que você coordena"));
+                }
+                if task.retry_of.is_none() {
+                    self.check_corrections(conn, parent, id, false)?;
                 }
                 if !ready(conn, &item)? {
                     return Err(conflict("a tarefa depende de itens ainda sem aceite"));
@@ -470,6 +554,15 @@ impl Manager {
             item.evidence.clear();
             item.revision += 1;
             db::bind(conn, &item, task)?;
+            outcomes::record_item(conn, &item, outcomes::Event::Attempt);
+            crate::Store::record_invocation(conn, task, start, false)?;
+            if item.kind != WorkKind::Task && may_coordinate {
+                for target in tasks_below(&db::list(conn, project)?, &item) {
+                    if target.status == WorkStatus::Open && target.execution_id.is_none() && !ready(conn, target)? {
+                        db::watch(conn, &item, target, task.id)?;
+                    }
+                }
+            }
             start_ancestors(conn, &item)?;
             Ok(())
         })
@@ -484,12 +577,28 @@ impl Manager {
         let (Some(item), Some(_)) = (item, self.work_coordinated(caller)?) else {
             return self.send_invoked(caller, child.id, message);
         };
+        let root = self.get_task(caller)?.root();
+        let _root = (root != caller).then(|| self.inner.claims.lock(root));
+        let claim = self.claim_invoker(caller)?;
+        let _child_claim = self.inner.claims.lock(child.id);
+        let child = self.get_task(child.id)?;
+        if child.parent_id != Some(caller) || !child.status.is_settled() || self.engaged(child.id) {
+            return Err(ManagerError::Busy(child.id));
+        }
+        self.check_turn_cost(&child)?;
+        if !child.queue.is_empty() || child.closed_at.is_some() {
+            return Err(conflict("a tarefa foi fechada ou tem mensagens pendentes"));
+        }
         let reason: String = message.chars().take(1_000).collect();
         let note = format!("Devolvido pela coordenadora: {reason}");
         {
             let _claim = self.inner.claims.lock(item);
             self.inner.store.write_work(|conn| {
                 let Some(mut work) = db::get(conn, item)? else { return Err(ManagerError::NotFound(item)) };
+                if work.diagnosis_held {
+                    return Err(conflict("o diagnóstico deste item espera a liberação do usuário; relate isso e encerre o turno"));
+                }
+                self.check_corrections(conn, caller, item, child.asking)?;
                 if work.execution_id != Some(child.id) {
                     return Err(conflict("outra execução já responde por este item"));
                 }
@@ -510,6 +619,7 @@ impl Manager {
                 work.evidence.clear();
                 work.note = Some(note.clone());
                 work.revision += 1;
+                outcomes::record_item(conn, &work, outcomes::Event::Changes);
                 db::save(conn, &work)?;
                 reopen_ancestors(conn, &work)?;
                 Ok(())
@@ -517,7 +627,7 @@ impl Manager {
         }
         let merged = child.worktree.as_ref().is_some_and(|w| w.state != crate::model::WorktreeState::Active);
         if !merged {
-            return self.send_invoked(caller, child.id, message);
+            return self.send_locked(child.id, message, super::MessageOptions::default(), super::chat::TurnOrigin::Invoked(caller));
         }
         // A worktree foi mesclada e removida: uma nova tentativa do mesmo item, que já parte do código mesclado.
         let summary: String = child.summary.as_deref().unwrap_or_default().chars().take(2_000).collect();
@@ -527,7 +637,6 @@ impl Manager {
              Resumo da tentativa anterior:\n{summary}",
             child.spec.prompt, &child.id.simple().to_string()[..8],
         );
-        let claim = self.claim_invoker(caller)?;
         self.check_tree_tasks(self.tree(caller)?.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
         let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt), true)?;
         drop(claim);
@@ -595,6 +704,7 @@ impl Manager {
         let task = self.get_task(execution)?;
         let Some((project, true)) = self.work_tools_scope(&task)? else { return Err(conflict("execução não é responsável pelo item")); };
         let id = self.work_for_execution(execution)?.ok_or(ManagerError::NotFound(execution))?;
+        let check = verification::project_check(&self.project(project)?);
         self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             if task.status != TaskStatus::Running || !self.task_token_matches(execution, token) || item.execution_id != Some(execution)
@@ -611,27 +721,144 @@ impl Manager {
                 db::carry_declaration(conn, &task, previous, (!waiting).then_some(item.revision))?;
             }
             if let Some(evidence) = evidence {
+                if diagnosis_pending(&item) {
+                    return Err(conflict("o item pede o diagnóstico antes do conserto: registre com diagnose_work_item e encerre o turno"));
+                }
+                if item.diagnosis_held {
+                    return Err(conflict("o diagnóstico espera a liberação do usuário: encerre o turno sem declarar a entrega"));
+                }
                 if evidence.is_empty() || evidence.len() < item.fields.criteria.len() || evidence.len() > 20
                     || evidence.iter().any(|e| e.trim().is_empty() || e.len() > 4096) {
                     return Err(invalid("informe evidência não vazia para cada critério (até 20)"));
                 }
+                verification::declare(conn, &item, &task)?;
+                verification::checked(conn, &item, &task, check.as_ref())?;
                 db::declare(conn, &item, &task, &evidence)?;
             }
             Ok(item)
         })
     }
 
+    /// Uma revisão terminou: o veredito (última linha, `AV_APPROVED` ou `AV_CHANGES`) entra no registro de
+    /// desfechos da entrega revisada. Na revisão automática, filha da própria tarefa, ele também vira aviso na
+    /// conversa dela. Nada é reenviado ao agent: quem decide o que fazer com os achados é o usuário (ou a
+    /// coordenadora, no plano).
+    pub(super) fn record_review(&self, review: &Task) {
+        let Some(target) = review.spec.review_of else { return };
+        if !review.status.succeeded() || review.asking { return; }
+        let automatic = review.parent_id == Some(target);
+        let last = review.summary.as_deref().and_then(|text| text.trim().lines().last()).map(str::trim);
+        let event = match last {
+            Some("AV_APPROVED") => Some(outcomes::Event::ReviewApproved),
+            Some("AV_CHANGES") => Some(outcomes::Event::ReviewChanges),
+            // No plano só a aprovação explícita vale (ADR 0043): o resto são achados.
+            _ if !automatic => Some(outcomes::Event::ReviewChanges),
+            _ => None,
+        };
+        if let Some(event) = event
+            && let Err(e) = self.inner.store.write_work(|conn| Ok(outcomes::record(conn, target, event)?))
+        {
+            tracing::warn!(task = %target, "o veredito da revisão não foi registrado: {e}");
+        }
+        if automatic {
+            let text = match event {
+                Some(outcomes::Event::ReviewApproved) => "A revisão automática aprovou a entrega sem ressalvas.",
+                Some(_) => "A revisão automática pediu mudanças. Leia os achados na subtarefa de revisão e decida se devolve à tarefa.",
+                None => "A revisão automática terminou sem veredito. Leia a subtarefa de revisão.",
+            };
+            let _ = self.notice_idle(target, text.into());
+        }
+    }
+
+    /// O item da execução ainda espera o diagnóstico ([`WorkFields::diagnose_first`]). Diz ao MCP se oferece
+    /// `diagnose_work_item` e a orientação de não mexer no código neste turno.
+    pub fn work_diagnosis_pending(&self, execution: Uuid) -> Result<bool> {
+        Ok(self.inner.store.read_work(|conn| {
+            let Some(id) = db::execution_item_id(conn, execution)? else { return Ok(false) };
+            Ok(db::get(conn, id)?.is_some_and(|item| item.execution_id == Some(execution) && diagnosis_pending(&item)))
+        })?)
+    }
+
+    /// Registra o diagnóstico do item e o deixa à espera do usuário, que libera o conserto respondendo à
+    /// execução. Vale uma vez por item: depois de registrado, a execução segue pelas ferramentas de sempre.
+    pub fn report_diagnosis(&self, execution: Uuid, token: &str, diagnosis: String) -> Result<WorkItem> {
+        if !self.task_token_matches(execution, token) { return Err(conflict("turno não está mais ativo")); }
+        let task = self.get_task(execution)?;
+        let Some((project, true)) = self.work_tools_scope(&task)? else { return Err(conflict("execução não é responsável pelo item")); };
+        let id = self.work_for_execution(execution)?.ok_or(ManagerError::NotFound(execution))?;
+        let diagnosis = diagnosis.trim().to_owned();
+        if diagnosis.is_empty() || diagnosis.len() > MAX_DIAGNOSIS {
+            return Err(invalid("informe um diagnóstico de até 8192 bytes"));
+        }
+        self.inner.store.write_work(|conn| {
+            let mut item = get(conn, project, id)?;
+            if task.status != TaskStatus::Running || !self.task_token_matches(execution, token) || item.execution_id != Some(execution)
+                || matches!(item.status, WorkStatus::InReview | WorkStatus::Accepted) {
+                return Err(conflict("execução não é responsável por um turno ativo do item"));
+            }
+            if !diagnosis_pending(&item) { return Err(conflict("o item não espera diagnóstico")); }
+            // Diagnóstico vem antes de qualquer mudança: a pasta tem de estar como no começo do turno.
+            if diagnosis_touched(conn, &task)? {
+                return Err(conflict("há arquivos alterados desde o começo do turno: desfaça as mudanças e registre o diagnóstico de novo"));
+            }
+            item.diagnosis = Some(diagnosis);
+            item.diagnosis_held = true;
+            item.note = None;
+            item.status = WorkStatus::Waiting;
+            let previous = item.revision;
+            item.revision += 1;
+            db::save(conn, &item)?;
+            db::carry_declaration(conn, &task, previous, None)?;
+            Ok(item)
+        })
+    }
+
+    /// Sem aceite humano obrigatório, a integração conclui a entrega.
+    pub(super) fn accept_merged(&self, task: &Task) -> Result<()> {
+        if task.spec.review_with.is_some() { return Ok(()); }
+        let Some(parent) = task.parent_id else { return Ok(()) };
+        let changed = self.inner.store.write_work(|conn| {
+            let Some(id) = db::execution_item_id(conn, task.id)? else { return Ok(false) };
+            let Some(mut item) = db::get(conn, id)? else { return Ok(false) };
+            if item.kind != WorkKind::Task || item.execution_id != Some(task.id)
+                || item.status != WorkStatus::InReview || item.fields.review_required
+                || item.fields.integration_required || !ready(conn, &item)?
+                || verification::proof(conn, task.id, "delivery")?.is_none() {
+                return Ok(false);
+            }
+            accept(conn, &mut item)?;
+            db::save(conn, &item)?;
+            coordination::update_targets(conn, &item, WorkAction::Accept)?;
+            Ok(true)
+        })?;
+        if changed { self.resume_lead(parent); }
+        Ok(())
+    }
+
     /// O turno da execução responsável começou: o item que esperava resposta, ou que foi reaberto, volta a andar.
-    pub(super) fn begin_work(&self, execution: Uuid) -> Result<()> {
+    /// `by_user`: o turno responde ao usuário. Só ele libera o conserto depois do diagnóstico
+    /// ([`WorkItem::diagnosis_held`]); o turno que a CLI abre sozinha, a recuperação e as entregas deixam o item
+    /// esperando.
+    pub(super) fn begin_work(&self, execution: Uuid, by_user: bool) -> Result<()> {
         off_runtime(|| self.inner.store.write_work(|conn| {
-            if let Some(id) = db::execution_item_id(conn, execution)?
-                && let Some(mut item) = db::get(conn, id)?
-                && item.execution_id == Some(execution) && matches!(item.status, WorkStatus::Waiting | WorkStatus::Open)
+            let Some(mut item) = db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()
+                .filter(|item| item.execution_id == Some(execution)) else { return Ok(()) };
+            if item.diagnosis_held && !by_user { return Ok(()); }
+            // Turno de diagnóstico: guarda como a pasta estava, para o registro recusar se algo mudar.
+            if diagnosis_pending(&item)
+                && let Ok(task) = verification::task(conn, execution)
+                && let Ok(base) = verification::place(&task)
             {
+                verification::save(conn, execution, "diagnosis_base", &base, serde_json::json!({"dir": task.run_dir()}))?;
+            }
+            let released = std::mem::take(&mut item.diagnosis_held);
+            if matches!(item.status, WorkStatus::Waiting | WorkStatus::Open) {
                 item.status = WorkStatus::InProgress;
                 item.note = None;
                 db::save(conn, &item)?;
                 start_ancestors(conn, &item)?;
+            } else if released {
+                db::save(conn, &item)?;
             }
             Ok(())
         }))
@@ -643,6 +870,12 @@ impl Manager {
             let Some(mut item) = db::get(conn, id)? else { return Ok(false); };
             // Com entregas em aberto o trabalho não acabou: a declaração espera a tarefa assentar.
             if !status.is_settled() { return Ok(false); }
+            // O diagnóstico foi registrado e a execução mexeu nos arquivos antes da liberação: o usuário
+            // precisa saber antes de responder.
+            if item.diagnosis_held && item.execution_id == Some(task.id) && item.note.is_none() && diagnosis_touched(conn, task)? {
+                item.note = Some("A execução alterou arquivos depois de registrar o diagnóstico, antes da sua liberação. Confira o diff antes de responder.".into());
+                db::save(conn, &item)?;
+            }
             // Terminou perguntando: o item espera a resposta, como num `update_work_item` com `waiting`, e a
             // declaração fica para o turno que responder.
             if let Some(question) = task.summary.as_deref().filter(|_| task.asking)
@@ -666,6 +899,17 @@ impl Manager {
                 if !matches!(item.status, WorkStatus::Open | WorkStatus::InProgress | WorkStatus::Waiting) || !children_accepted(conn, &item, None)? {
                     return Ok(false);
                 }
+                if verification::required(conn, &item)? {
+                    let reason = verification::valid(conn,&item).err().map(|e|e.to_string()).or_else(||
+                        evidence.is_none().then(|| "declare as evidências do conjunto com finish_work_item".to_owned()));
+                    if let Some(reason) = reason {
+                        item.note = Some(reason);
+                        item.status = WorkStatus::Waiting;
+                        item.revision += 1;
+                        db::save(conn,&item)?;
+                        return Ok(false);
+                    }
+                }
                 item.evidence = evidence.unwrap_or_default();
                 item.note = None;
                 item.status = WorkStatus::InReview;
@@ -674,10 +918,26 @@ impl Manager {
                 return Ok(true);
             }
             let Some(evidence) = evidence else { return Ok(false); };
+            if !verification::current_delivery(conn, task, &item).unwrap_or(false) {
+                item.note = Some("A entrega mudou depois da declaração. Confira o código e declare as evidências de novo.".into());
+                item.status = WorkStatus::Waiting;
+                item.revision += 1;
+                db::save(conn, &item)?;
+                return Ok(false);
+            }
+            if !verification::current_check(conn, task).unwrap_or(false) {
+                item.note = Some("O código mudou depois que a suíte do projeto passou. Declare a entrega de novo para ela rodar outra vez.".into());
+                item.status = WorkStatus::Waiting;
+                item.revision += 1;
+                db::save(conn, &item)?;
+                return Ok(false);
+            }
             if !ready(conn, &item)? { return Ok(false); }
+            outcomes::record_item(conn, &item, outcomes::Event::Delivered);
             item.evidence = evidence;
             item.note = None;
-            if item.fields.review_required || item.fields.integration_required || task.spec.review_with.is_some() {
+            if item.fields.review_required || item.fields.integration_required || task.spec.review_with.is_some()
+                || verification::pending_merge(conn, &item)? {
                 item.status = WorkStatus::InReview;
             } else {
                 accept(conn, &mut item)?;
@@ -781,7 +1041,7 @@ impl Manager {
                 if active { return Err(conflict("o item tem execução ativa")); }
             }
             if status == WorkStatus::Accepted {
-                if item.fields.integration_required || (item.fields.review_required && item.status != WorkStatus::InReview)
+                if verification::required(conn, &item)? || item.fields.integration_required || (item.fields.review_required && item.status != WorkStatus::InReview)
                     || (item.execution_id.is_some() && item.status != WorkStatus::InReview) || !ready(conn, &item)?
                     || db::list(conn, project)?.iter().any(|child| child.fields.parent_id == Some(id) && child.status != WorkStatus::Accepted) {
                     return Err(conflict("o aceite externo não satisfaz a política local"));
@@ -807,11 +1067,15 @@ mod tests {
 
     /// Um item com a execução `task` rodando, e a pasta do projeto (que precisa viver enquanto o teste roda).
     fn running() -> (Manager, tempfile::TempDir, WorkItem, Task) {
+        running_with(false)
+    }
+
+    fn running_with(diagnose_first: bool) -> (Manager, tempfile::TempDir, WorkItem, Task) {
         let dir = tempfile::tempdir().unwrap();
         let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
         let project = mgr.add_project(dir.path().to_str().unwrap(), None).unwrap();
         let item = mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
-            title: "Entrega".into(), criteria: vec!["passou".into()], ..Default::default()
+            title: "Entrega".into(), criteria: vec!["passou".into()], diagnose_first, ..Default::default()
         }).unwrap();
         let task: Task = serde_json::from_value(serde_json::json!({
             "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": project.path, "status": "running",
@@ -819,7 +1083,7 @@ mod tests {
             "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
         })).unwrap();
         mgr.inner.store.save_task(&task).unwrap();
-        mgr.bind_work_execution(project.id, item.id, item.revision, &task).unwrap();
+        mgr.bind_work_execution(project.id, item.id, item.revision, &task, &Default::default()).unwrap();
         let item = mgr.work_item(project.id, item.id).unwrap();
         (mgr, dir, item, task)
     }
@@ -836,6 +1100,83 @@ mod tests {
         assert!(mgr.finish_work(&task, TaskStatus::Review).unwrap());
         let accepted = mgr.work_item(item.project_id, item.id).unwrap();
         assert_eq!((accepted.status, accepted.evidence), (WorkStatus::Accepted, vec!["passou".to_owned()]));
+    }
+
+    #[test]
+    fn diagnostico_vem_antes_da_entrega_e_espera_a_liberacao() {
+        let (mgr, _dir, item, task) = running_with(true);
+        let token = mgr.issue_task_token_for_tests(task.id);
+        let read = || mgr.work_item(item.project_id, item.id).unwrap();
+        let finish = || mgr.report_work(task.id, &token, None, Some(vec!["passou".into()]));
+        assert!(mgr.work_diagnosis_pending(task.id).unwrap());
+        assert!(finish().unwrap_err().to_string().contains("diagnóstico"));
+        assert!(mgr.report_diagnosis(task.id, &token, "  ".into()).is_err());
+        assert!(mgr.report_diagnosis(task.id, &token, "x".repeat(MAX_DIAGNOSIS + 1)).is_err());
+
+        mgr.report_diagnosis(task.id, &token, " Causa: índice fora da faixa em a.rs:10. ".into()).unwrap();
+        let waiting = read();
+        assert_eq!((waiting.status, waiting.diagnosis.as_deref()), (WorkStatus::Waiting, Some("Causa: índice fora da faixa em a.rs:10.")));
+        assert!(waiting.diagnosis_held);
+        assert!(!mgr.work_diagnosis_pending(task.id).unwrap());
+        // No mesmo turno do diagnóstico não há entrega, e o fim do turno deixa o item esperando.
+        assert!(finish().unwrap_err().to_string().contains("liberação"));
+        assert!(mgr.report_diagnosis(task.id, &token, "outro".into()).is_err());
+        assert!(!mgr.finish_work(&task, TaskStatus::Review).unwrap());
+        assert_eq!(read().status, WorkStatus::Waiting);
+
+        // Um turno que não responde ao usuário (a CLI sozinha, a recuperação) não libera o conserto.
+        mgr.begin_work(task.id, false).unwrap();
+        assert_eq!((read().status, read().diagnosis_held), (WorkStatus::Waiting, true));
+        assert!(finish().unwrap_err().to_string().contains("liberação"));
+        // A resposta do usuário abre outro turno: o item volta a andar e a entrega passa a valer.
+        mgr.begin_work(task.id, true).unwrap();
+        assert_eq!((read().status, read().diagnosis_held), (WorkStatus::InProgress, false));
+        finish().unwrap();
+        assert!(mgr.finish_work(&task, TaskStatus::Review).unwrap());
+        let accepted = read();
+        assert_eq!((accepted.status, accepted.diagnosis.is_some()), (WorkStatus::Accepted, true));
+        // Reaberto, o diagnóstico anterior não vale mais.
+        let reopened = mgr.transition_work_item(item.project_id, item.id, WorkAction::Reopen, false).unwrap();
+        assert_eq!(reopened.diagnosis, None);
+    }
+
+    #[test]
+    fn execucao_apagada_nao_quebra_a_lista_do_plano() {
+        let (mgr, _dir, item, task) = running();
+        let feature = mgr.create_work_item(item.project_id, WorkKind::Feature, WorkFields { title: "F".into(), ..Default::default() }).unwrap();
+        mgr.inner.store.write_work(|conn| {
+            let mut work = db::get(conn, item.id)?.unwrap();
+            work.status = WorkStatus::InReview;
+            db::save(conn, &work)?;
+            let mut lead = db::get(conn, feature.id)?.unwrap();
+            lead.execution_id = Some(Uuid::new_v4());
+            db::save(conn, &lead)?;
+            Ok(())
+        }).unwrap();
+        assert!(mgr.inner.store.delete_task(task.id).unwrap());
+        let items = mgr.work_items(item.project_id).expect("a lista abre sem a execução");
+        assert_eq!(items.iter().find(|i| i.id == item.id).unwrap().blocked, Some(WorkBlock::InReview));
+        // A feature cuja coordenadora sumiu volta à política de antes: nada a verificar.
+        assert!(!mgr.inner.store.read_work(|conn| verification::required(conn, &db::get(conn, feature.id)?.unwrap())).unwrap());
+    }
+
+    #[test]
+    fn diagnostico_so_em_tarefa_e_defeito_trazido_ja_pede() {
+        let (mgr, _dir, item, task) = running();
+        let project = item.project_id;
+        assert!(!mgr.work_diagnosis_pending(task.id).unwrap());
+        let token = mgr.issue_task_token_for_tests(task.id);
+        assert!(mgr.report_diagnosis(task.id, &token, "causa".into()).is_err());
+        let feature = WorkFields { title: "F".into(), diagnose_first: true, ..Default::default() };
+        assert!(mgr.create_work_item(project, WorkKind::Feature, feature).is_err());
+
+        let bug = crate::integrations::WorkItem { kind: Some(" Bug".into()), ..remote(7) };
+        assert!(mgr.import_work_item(project, WorkKind::Task, None, &bug, None).unwrap().fields.diagnose_first);
+        let story = crate::integrations::WorkItem { kind: Some("User Story".into()), ..remote(8) };
+        assert!(!mgr.import_work_item(project, WorkKind::Task, None, &story, None).unwrap().fields.diagnose_first);
+        // Defeito trazido como feature não leva a marca: ela só vale em tarefa.
+        let wide = crate::integrations::WorkItem { kind: Some("Bug".into()), ..remote(9) };
+        assert!(!mgr.import_work_item(project, WorkKind::Feature, None, &wide, None).unwrap().fields.diagnose_first);
     }
 
     fn remote(number: u32) -> crate::integrations::WorkItem {

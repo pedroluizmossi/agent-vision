@@ -5,6 +5,8 @@
 //!   marcada vencida, um de cada vez, fora do runtime (`blocking`). A hora é a do computador (`chrono::Local`).
 //! - **Na subida**, antes da primeira volta, `Manager::resume_schedules`: o que venceu com o daemon desligado roda
 //!   uma vez só com `catch_up`; sem ele, só ganha a próxima data.
+//! - **Trabalho contínuo** (ADR 0045): a mesma volta chama `Manager::continuous_tick`, que abre as execuções que a
+//!   política de cada projeto autoriza. Com o relógio desligado, ele também não roda.
 //! - `AV_SCHEDULES=0` desliga o relógio (os agendamentos continuam cadastrados, e o "Rodar agora" vale).
 //! - Não avisa pelo barramento: a tarefa aberta já sai como `task_created`, e o app relê a lista dos agendamentos
 //!   de tempos em tempos.
@@ -45,6 +47,14 @@ pub(crate) async fn tick_once(manager: &Manager) -> usize {
             Ok(None) => {}
             Err(e) => tracing::warn!(schedule = %id, "não deu para disparar o agendamento: {e}"),
         }
+    }
+    let local = chrono::Local::now().naive_local();
+    match tokio::task::spawn_blocking({
+        let manager = manager.clone();
+        move || manager.continuous_tick(local)
+    }).await {
+        Ok(n) => opened += n,
+        Err(e) => tracing::warn!("a volta do trabalho contínuo caiu: {e}"),
     }
     opened
 }

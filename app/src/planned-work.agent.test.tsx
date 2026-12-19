@@ -459,6 +459,16 @@ test("a feature recebe tarefas do assistente, mas só salva as que passaram pelo
   })));
 });
 
+test("a entrega isolada espera o merge antes de liberar o aceite", async () => {
+  const delivery = item({ id: "delivery", title: "Entrega isolada", status: "in_review", review_required: true,
+    blocked: "pending_merge", execution_id: technicalExecution.id });
+  vi.spyOn(api, "plannedWork").mockResolvedValue([delivery]);
+  renderApp(`${PLAN}&item=${delivery.id}`);
+  const opened = await details(delivery.title);
+  expect(opened.getByText(/Aguarde a revisão e a integração/)).toBeTruthy();
+  expect(opened.getByRole("button", { name: "Aceitar item de trabalho" })).toHaveProperty("disabled", true);
+});
+
 test("separa fim da execução, revisão, integração e aceite que desbloqueia dependência", async () => {
   const delivery = item({ id: "delivery", title: "Entrega da busca", status: "in_review", review_required: true,
     integration_required: true, execution_id: technicalExecution.id, evidence: ["PR 42"] });
@@ -868,4 +878,54 @@ test("o painel mostra as tentativas e os filhos, e o Esc fecha só com o foco ne
   fireEvent.keyDown(close, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhe do item" })).toBeNull());
   expect(router.state.location.search).not.toHaveProperty("item");
+});
+
+test("Sugerir critérios abre o editor com o pedido pronto no assistente e nada é gravado", async () => {
+  const bare = item({ id: "bare", title: "Corrigir paginação" });
+  vi.mocked(api.plannedWork).mockResolvedValue([bare]);
+  const update = vi.spyOn(api, "updatePlannedWork");
+  renderApp(`${PLAN}&item=${bare.id}`);
+  const opened = await details(bare.title);
+  fireEvent.click(await opened.findByRole("button", { name: "Sugerir critérios" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Editar item de trabalho" }));
+  expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Mensagem para o assistente de planejamento" }).value)
+    .toMatch(/^Sugira critérios de aceite/);
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("o diagnóstico aparece no detalhe, espera a resposta e a opção vai no salvar", async () => {
+  const bug = item({
+    id: "bug", title: "Busca devolve página vazia", criteria: ["A página 2 traz itens"], status: "waiting",
+    diagnose_first: true, diagnosis: "Causa: o deslocamento começa em 1 em `busca.rs:42`.", diagnosis_held: true,
+    execution_id: technicalExecution.id,
+  });
+  vi.mocked(api.plannedWork).mockResolvedValue([bug]);
+  const update = vi.spyOn(api, "updatePlannedWork").mockResolvedValue({ ...bug, diagnose_first: false });
+  renderApp(`${PLAN}&item=${bug.id}`);
+  const opened = await details(bug.title);
+  expect(await opened.findByRole("heading", { name: "Diagnóstico" })).toBeTruthy();
+  expect(opened.getByText(/o deslocamento começa em 1/)).toBeTruthy();
+  expect(opened.getByText("Leia o diagnóstico e responda à execução para liberar o conserto.")).toBeTruthy();
+  expect(opened.getByText("Diagnóstico antes do conserto: registrado")).toBeTruthy();
+  // Já tem critérios: o atalho de sugerir não aparece.
+  expect(opened.queryByRole("button", { name: "Sugerir critérios" })).toBeNull();
+
+  fireEvent.click(opened.getByRole("button", { name: "Editar item de trabalho" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Editar item de trabalho" }));
+  const option = dialog.getByRole("checkbox", { name: "Diagnosticar antes de consertar" });
+  expect(option.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(option);
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar item de trabalho" }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(project.id, bug.id, expect.objectContaining({ diagnose_first: false })));
+});
+
+test("o detalhe mostra o resultado da suíte que o daemon rodou na entrega", async () => {
+  const delivered = item({
+    id: "checked", title: "Paginar a busca", status: "in_review", review_required: true, execution_id: technicalExecution.id,
+    check: { suite: "cargo", command: "cargo test --locked", ok: true, runs: 2, at: "2026-11-24T12:00:00Z" },
+  });
+  vi.mocked(api.plannedWork).mockResolvedValue([delivered]);
+  renderApp(`${PLAN}&item=${delivered.id}`);
+  const opened = await details(delivered.title);
+  expect(await opened.findByText(/A suíte do projeto passou \(cargo test --locked\), rodada 2 desta execução/)).toBeTruthy();
 });

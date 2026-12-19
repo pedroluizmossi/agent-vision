@@ -61,7 +61,9 @@ impl Manager {
     pub(super) fn close_turn(&self, task: &mut Task, status: TaskStatus, seq: Option<u64>) -> bool {
         let _claim = self.inner.claims.lock(task.id);
         self.inner.running.lock().unwrap().remove(&task.id);
-        self.close_locked(task, status, seq)
+        let done = self.close_locked(task, status, seq);
+        self.inner.reservations.lock().unwrap().remove(&task.id);
+        done
     }
 
     /// [`Manager::close_turn`] já com `claims` seguro.
@@ -98,6 +100,9 @@ impl Manager {
         self.settled(task, work_done);
         self.deliver(task.id);
         self.deliver_queued(task.id);
+        if task.status.succeeded() && (task.parent_id.is_none() || task.meta.contains_key(crate::assistant::META_FROM)) {
+            self.resume_lead(task.id);
+        }
     }
 
     /// Efeitos de assentar, uma vez por assentamento. Sem efeito numa tarefa que não assentou.
@@ -109,6 +114,14 @@ impl Manager {
         // perguntando não acabou o trabalho.
         if task.status == TaskStatus::Review && work_done && task.spec.review_with.is_some() && !task.asking {
             self.start_review(task);
+        }
+        if task.spec.review_of.is_some() {
+            self.record_review(task);
+        }
+        // A suíte do projeto sobre o que a tarefa comum deixou: roda à parte e só avisa na conversa.
+        if work_done && let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (mgr, id) = (self.clone(), task.id);
+            runtime.spawn(async move { mgr.check_settled(id).await });
         }
         if let Some(parent) = task.parent_id {
             self.deliver(parent);
@@ -126,6 +139,8 @@ impl Manager {
             return;
         }
         let settled = {
+            let root = self.get_task(parent).ok().map(|t| t.root());
+            let _root = root.filter(|id| *id != parent).map(|id| self.inner.claims.lock(id));
             let _claim = self.inner.claims.lock(parent);
             self.deliver_locked(parent, force)
         };
@@ -159,6 +174,21 @@ impl Manager {
         if ready.is_empty() || self.paused_for(&task) {
             return self.reassess(task);
         }
+        let mut ready = ready;
+        let lead = self.work_coordinated(parent)?;
+        if let Some(lead) = &lead {
+            ready.retain(|(delivery, child)| {
+                let Some(child) = child else { return true };
+                match self.supervise(&task, lead, delivery, child) {
+                    Ok(restarted) => !restarted,
+                    Err(error) => {
+                        tracing::warn!(child = %child.id, %error, "recuperação recusada");
+                        true
+                    }
+                }
+            });
+            if ready.is_empty() { return self.reassess(task); }
+        }
         let items: Vec<DeliveryItem> = ready
             .iter()
             .map(|(delivery, child)| DeliveryItem {
@@ -170,7 +200,10 @@ impl Manager {
             .collect();
         // As notas das subtarefas vão de carona: nunca abrem turno sozinhas.
         let notes = store.unread_notes(parent)?;
-        let text = delivery_text(&ready, &notes);
+        let mut text = delivery_text(&ready, &notes);
+        if lead.is_some() {
+            self.supervision_report(&mut text, &ready);
+        }
         // As notas ficam lidas quando a CLI confirma, junto com as entregas (`Store::confirm_deliveries`).
         let note_ids = notes.iter().map(|n| n.id).collect();
         match self.send_locked(parent, text, MessageOptions::default(), TurnOrigin::Deliveries(items, note_ids)) {
@@ -258,6 +291,7 @@ impl Manager {
             Ok(parents) => parents.into_iter().for_each(|parent| self.deliver(parent)),
             Err(e) => tracing::warn!("não deu para retomar as entregas de subtarefas: {e:#}"),
         }
+        self.resume_coordination();
     }
 
     /// Espera até alguma das tarefas assentar sem que `reader` tenha visto, ou chegar uma nota urgente para ele.
@@ -462,6 +496,34 @@ mod tests {
         mgr.inner.store.save_task(&parent).unwrap();
         mgr.inner.store.start_turn(&mut child, &TurnStart { invoked_by: Some(parent.id), ..Default::default() }).unwrap();
         (parent, child)
+    }
+
+    #[test]
+    fn supervisao_distingue_custo_desconhecido_de_zero_medido() {
+        let mgr = manager();
+        let (parent, mut child) = family(&mgr);
+        let delivery = mgr.deliveries(parent.id).unwrap().remove(0);
+        let mut report = String::new();
+        mgr.supervision_report(&mut report, &[(delivery.clone(), Some(child.clone()))]);
+        assert!(report.contains("custo desconhecido"));
+        child.cost_usd = Some(0.0);
+        report.clear();
+        mgr.supervision_report(&mut report, &[(delivery, Some(child))]);
+        assert!(report.contains("US$ 0.0000"));
+    }
+
+    #[test]
+    fn reservas_da_arvore_descontam_saldo_ate_o_fim_do_turno() {
+        let limits = crate::Limits { max_active: 2, max_cost: Some(4.0), ..Default::default() };
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::new(), limits).unwrap();
+        let (parent, mut child) = family(&mgr);
+        let other = task(TaskStatus::Running, Some(parent.id));
+        assert_eq!(mgr.reserve_turn(&child, None).unwrap(), Some(4.0));
+        assert_eq!(mgr.reserve_turn(&other, None).unwrap(), Some(3.0));
+        child.cost_usd = Some(0.5);
+        mgr.close_turn(&mut child, TaskStatus::Completed, None);
+        assert_eq!(mgr.reserve_turn(&other, None).unwrap(), Some(3.5));
+        assert_eq!(mgr.reserve_turn(&other, Some(0.2)).unwrap(), Some(0.2));
     }
 
     #[test]

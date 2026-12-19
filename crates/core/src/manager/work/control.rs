@@ -1,0 +1,355 @@
+//! Comandos exclusivos do usuário. A versão cobre o plano inteiro, inclusive filhos
+//! editados em outra janela. Só a política e o histórico ficam aqui, nunca cópias das tarefas.
+use super::{
+    Manager, Result, Task, Uuid, WorkItem, conflict, db, descends, invalid, verification as v,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+fn snapshot(c: &Connection, id: Uuid) -> Result<(String, Value, WorkItem, Vec<WorkItem>)> {
+    let lead = super::coordinated(c, id)?
+        .ok_or_else(|| conflict("coordenação substituída ou inexistente"))?;
+    let policy = v::control(c, id)?;
+    let all = db::list(c, lead.project_id)?;
+    let items: Vec<_> = all
+        .iter()
+        .filter(|i| descends(&all, i.id, lead.id))
+        .cloned()
+        .collect();
+    let mut hash = Sha256::new();
+    hash.update(policy.to_string());
+    for i in std::iter::once(&lead).chain(&items) {
+        hash.update(i.id.as_bytes());
+        hash.update(i.revision.to_le_bytes());
+        if let Some(t) = i.execution_id {
+            hash.update(t.as_bytes());
+            // Execução apagada: entra só o id, e o painel do plano continua abrindo.
+            if let Some(t) = v::find(c, t)? {
+                hash.update(t.turns.to_le_bytes());
+                hash.update(t.status.as_str());
+            }
+        }
+    }
+    let version = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok((version, policy, lead, items))
+}
+
+// O painel precisa só do nome e da hora, nunca dos argumentos nem da saída.
+fn activity(c: &Connection, id: Uuid) -> anyhow::Result<Value> {
+    let mut stmt = c.prepare_cached(
+        "SELECT json_extract(data,'$.type'), json_extract(data,'$.id'),
+                json_extract(data,'$.name'), json_extract(data,'$.ts')
+         FROM events WHERE task_id=?1 ORDER BY seq DESC LIMIT 64",
+    )?;
+    let mut rows = stmt.query([id.to_string()])?;
+    let mut finished = std::collections::HashSet::new();
+    let mut result = Value::Null;
+    while let Some(row) = rows.next()? {
+        let kind: String = row.get(0)?;
+        if kind == "status" {
+            break;
+        }
+        let Some(key) = row.get::<_, Option<String>>(1)? else {
+            continue;
+        };
+        if kind == "tool_result" {
+            finished.insert(key);
+        } else if kind == "tool_call" && !finished.contains(&key) {
+            result = json!({"name":row.get::<_,String>(2)?, "at":row.get::<_,String>(3)?});
+            break;
+        }
+    }
+    Ok(result)
+}
+
+fn record(c: &Connection, id: Uuid, mut policy: Value, action: &str, value: &Value) -> Result<()> {
+    policy["version"] = json!(policy["version"].as_u64().unwrap_or_default() + 1);
+    c.execute(
+        "INSERT OR REPLACE INTO plan_controls(lead,data) VALUES(?1,?2)",
+        params![id.to_string(), policy.to_string()],
+    )
+    .map_err(anyhow::Error::from)?;
+    v::log(c, id, json!({"action":action,"value":value}))?;
+    Ok(())
+}
+
+impl Manager {
+    pub fn plan_state(&self, id: Uuid) -> Result<Value> {
+        let task = self.get_task(id)?;
+        let mut tasks = self.descendants(&task)?;
+        tasks.reverse();
+        tasks.insert(0, task);
+        let spent: f64 = tasks.iter().map(Task::consumed_usd).sum();
+        let unknown = tasks
+            .iter()
+            .any(|t| t.cost_usd.is_none() && t.api_equivalent_usd.is_none());
+        let mut rows: Vec<_> = tasks
+            .iter()
+            .map(|t| {
+                json!({"id":t.id,"parent":t.parent_id,"agent":t.spec.agent,
+            "role":t.spec.role,"status":t.status,"turns":t.turns,"waiting":t.waiting,"review":t.spec.review_of,
+            "cost":(t.cost_usd.is_some()||t.api_equivalent_usd.is_some()).then(||t.consumed_usd()),"previous":t.retry_of,
+            "asking":t.asking || t.waiting == Some(crate::model::WaitReason::Permission),"worktree":t.worktree.as_ref().map(|w|w.state),
+            "branch":t.worktree.as_ref().map(|w|&w.branch),"commit":t.worktree.as_ref().and_then(|w|w.commit.as_ref())})
+            })
+            .collect();
+        self.inner.store.read_work(|c| {
+            Ok((|| -> Result<Value> {
+                let (version, policy, lead, mut items) = snapshot(c, id)?;
+                for (row, t) in rows.iter_mut().zip(&tasks) {
+                    if t.status == crate::TaskStatus::Running {
+                        row["tool"] = activity(c, t.id)?;
+                    }
+                }
+                let mut stages = serde_json::Map::new();
+                for item in &mut items {
+                    if item.status == super::WorkStatus::InReview && v::pending_merge(c,item)? {
+                        item.blocked = Some(crate::work::WorkBlock::PendingMerge);
+                        if let Some(child) = item.execution_id {
+                            let review = v::proof(c, child, "review")?.filter(|(_, report)|
+                                tasks.iter().any(|t| t.id == child && report["target_turn"] == t.turns));
+                            let stage = match review {
+                                Some((_, report)) => {
+                                    let reviewer = tasks.iter().find(|t| report["reviewer"] == json!(t.id));
+                                    match reviewer {
+                                        Some(t) if !t.status.is_settled() => "reviewing",
+                                        Some(t) if v::approved(t, &report) => "integrating",
+                                        _ => "changes",
+                                    }
+                                }
+                                None if item.fields.review_required => "delivered",
+                                None => "integrating",
+                            };
+                            stages.insert(item.id.to_string(), json!(stage));
+                        }
+                    }
+                }
+                let mut stmt = c
+                    .prepare("SELECT data FROM plan_history WHERE lead=?1 ORDER BY seq DESC LIMIT 50")
+                    .map_err(anyhow::Error::from)?;
+                let history = stmt
+                    .query_map([id.to_string()], |r| r.get::<_, String>(0))
+                    .map_err(anyhow::Error::from)?
+                    .map(|r| Ok(serde_json::from_str::<Value>(&r?)?))
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                // A entrega fixa o instante da decisão, inclusive após trocar de execução.
+                let mut steps = c.prepare(
+                    "SELECT d.created_at, s.action, s.item, s.child
+                     FROM work_steps s JOIN task_deliveries d
+                     ON d.parent=s.parent AND d.child=s.child AND d.child_turn=s.turn
+                     WHERE s.parent=?1 ORDER BY d.created_at DESC, s.rowid DESC LIMIT 50"
+                ).map_err(anyhow::Error::from)?;
+                let steps = steps.query_map([id.to_string()], |r| Ok(json!({
+                    "at":r.get::<_,String>(0)?, "action":r.get::<_,String>(1)?,
+                    "item":r.get::<_,String>(2)?, "agent":r.get::<_,String>(3)?
+                }))).map_err(anyhow::Error::from)?.collect::<rusqlite::Result<Vec<_>>>().map_err(anyhow::Error::from)?;
+                let required = v::required(c, &lead)?;
+                let verifying = self.inner.verifying.held().contains(&id);
+                let proof = v::proof(c, id, "integration")?.filter(|_| !verifying).map(|(_, r)| r);
+                let merged = lead.status == super::WorkStatus::Accepted
+                    && tasks[0]
+                        .worktree
+                        .as_ref()
+                        .is_some_and(|w| w.state == crate::model::WorktreeState::Merged);
+                let verified = proof.as_ref().is_some_and(|p| p["ok"] == true) && (merged || v::valid(c, &lead).is_ok());
+                let cap = policy["budget"].as_f64().or(self.inner.limits.max_cost);
+                let mut decisions = Vec::new();
+                let next = if policy["cancelled"] == true || tasks[0].status == crate::TaskStatus::Cancelled {
+                    "cancelled"
+                } else if policy["paused"] == true {
+                    "paused"
+                } else if lead.status == super::WorkStatus::Accepted {
+                    "done"
+                } else {
+                    if cap.is_some_and(|n| spent >= n) { decisions.push("budget"); }
+                    if tasks.iter().any(|t| t.asking || t.waiting == Some(crate::model::WaitReason::Permission))
+                        || items.iter().any(|i| i.status == super::WorkStatus::InReview
+                            && i.blocked != Some(crate::work::WorkBlock::PendingMerge)) {
+                        decisions.push("decision");
+                    }
+                    if required && tasks[0].worktree.is_none() {
+                        decisions.push("isolation");
+                    } else if required && policy["check"].is_null() {
+                        decisions.push("authorize");
+                    }
+                    if lead.status == super::WorkStatus::InReview && (!required || verified) {
+                        decisions.push("accept");
+                    }
+                    if required && !verified && proof.is_some() && !verifying { decisions.push("repair"); }
+                    if matches!(tasks[0].status, crate::TaskStatus::Blocked | crate::TaskStatus::Failed) {
+                        decisions.push("blocked");
+                    }
+                    let progress = if verifying { "verifying" }
+                        else if required && !verified && items.iter().all(|i| i.status == super::WorkStatus::Accepted) { "verify" }
+                        else { "work" };
+                    decisions.first().copied().unwrap_or(progress)
+                };
+                // O que o registro de desfechos guarda sobre as tarefas do plano, para a linha do tempo. A
+                // execução que assume o item já aparece em `steps`.
+                let outcomes: Vec<Value> = super::outcomes::rows(c, lead.project_id)?.into_iter()
+                    .filter(|r| r.event != super::outcomes::Event::Attempt && items.iter().any(|i| i.id == r.item))
+                    .map(|r| json!({"at": r.at, "item": r.item, "event": r.event.as_str(), "agent": r.agent, "execution": r.execution}))
+                    .collect();
+                Ok(
+                    json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,"outcomes":outcomes,
+                "unknown":unknown,"cap":cap,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying}),
+                )
+            })())
+        })?
+    }
+
+    pub fn plan_command(
+        &self,
+        id: Uuid,
+        version: &str,
+        action: &str,
+        value: Value,
+    ) -> Result<Value> {
+        let claim = self.inner.claims.lock(id);
+        let t = self.get_task(id)?;
+        self.inner.store.write_work(|c| {
+            let (current, mut policy, lead, _) = snapshot(c, id)?;
+            if version != current
+                || policy["cancelled"] == true
+                || lead.status == super::WorkStatus::Accepted
+            {
+                return Err(conflict(
+                    "o plano mudou ou encerrou. Confira o estado atual",
+                ));
+            }
+            match action {
+                "pause" | "resume" => policy["paused"] = json!(action == "pause"),
+                "cancel" => {
+                    policy["paused"] = json!(true);
+                    policy["cancelled"] = json!(true);
+                }
+                "budget" => {
+                    let cap = value
+                        .as_f64()
+                        .filter(|n| n.is_finite() && *n > 0.0)
+                        .ok_or_else(|| invalid("informe um orçamento positivo"))?;
+                    if policy["budget"]
+                        .as_f64()
+                        .or(self.inner.limits.max_cost)
+                        .is_some_and(|n| cap >= n)
+                    {
+                        return Err(invalid("só é permitido reduzir o orçamento"));
+                    }
+                    policy["budget"] = json!(cap);
+                }
+                "check" => {
+                    if !t.spec.isolated || value.as_str().and_then(v::suite).is_none() {
+                        return Err(invalid("selecione uma suíte para o plano isolado"));
+                    }
+                    if self.inner.verifying.held().contains(&id) {
+                        return Err(conflict("verificação em andamento"));
+                    }
+                    policy["check"] = value.clone();
+                    c.execute(
+                        "DELETE FROM plan_proofs WHERE execution=?1 AND kind='integration'",
+                        [id.to_string()],
+                    )
+                    .map_err(anyhow::Error::from)?;
+                }
+                "redirect"
+                    if policy["paused"] != true
+                        && value
+                            .as_str()
+                            .is_some_and(|s| !s.trim().is_empty() && s.len() <= 4096) =>
+                {
+                    return Ok(());
+                }
+                _ => return Err(invalid("comando indisponível ou valor inválido")),
+            }
+            record(c, id, policy, action, &value)
+        })?;
+        if action == "redirect" {
+            // A mesma trava cobre a versão e a entrega. Só registre o que entrou na fila ou abriu turno.
+            self.queue_locked(id, value.as_str().unwrap_or_default().to_owned(), vec![])?;
+            self.inner
+                .store
+                .write_work(|c| record(c, id, v::control(c, id)?, action, &value))?;
+        }
+        drop(claim);
+        match action {
+            "resume" => {
+                self.resume_deliveries();
+                self.deliver_queued(id);
+            }
+            "cancel" => match self.cancel(id) {
+                Ok(()) | Err(super::ManagerError::NotRunning(_)) => {}
+                Err(e) => return Err(e),
+            },
+            _ => {}
+        }
+        if action == "check" {
+            self.resume_lead(id);
+        }
+        self.publish(crate::BusMessage::TaskUpdated(self.get_task(id)?));
+        self.plan_state(id)
+    }
+
+    pub(in crate::manager) fn plan_policy(&self, t: &Task) -> Result<Option<(Uuid, Value)>> {
+        self.inner
+            .store
+            .read_work(|c| {
+                let mut id = Some(t.id);
+                let mut parent = t.parent_id;
+                let mut seen = std::collections::HashSet::new();
+                while let Some(key) = id {
+                    if !seen.insert(key) {
+                        anyhow::bail!("ciclo na árvore de tarefas")
+                    }
+                    if c.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM plan_controls WHERE lead=?1)",
+                        [key.to_string()],
+                        |r| r.get::<_, bool>(0),
+                    )? {
+                        return Ok(Some((key, v::control(c, key)?)));
+                    }
+                    id = parent;
+                    parent = match id {
+                        Some(p) => c
+                            .query_row(
+                                "SELECT json_extract(data,'$.parent_id') FROM tasks WHERE id=?1",
+                                [p.to_string()],
+                                |r| r.get::<_, Option<String>>(0),
+                            )
+                            .optional()?
+                            .flatten()
+                            .map(|s| s.parse())
+                            .transpose()?,
+                        None => None,
+                    };
+                }
+                Ok(None)
+            })
+            .map_err(Into::into)
+    }
+    pub(in crate::manager) fn plan_paused(&self, t: &Task) -> bool {
+        self.plan_policy(t)
+            .map_or(true, |p| p.is_some_and(|(_, c)| c["paused"] == true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atividade_respeita_resultados_fora_de_ordem_e_limite_do_turno() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE events(task_id TEXT,seq INTEGER PRIMARY KEY,data TEXT)").unwrap();
+        let id = Uuid::new_v4();
+        let push = |data: Value| {
+            db.execute("INSERT INTO events(task_id,data) VALUES(?1,?2)", params![id.to_string(),data.to_string()]).unwrap();
+        };
+        push(json!({"type":"tool_call","id":"1","name":"Bash","ts":"agora","input":"privado"}));
+        push(json!({"type":"tool_call","id":"2","name":"Read","ts":"depois"}));
+        push(json!({"type":"tool_result","id":"2"}));
+        assert_eq!(activity(&db,id).unwrap(),json!({"name":"Bash","at":"agora"}));
+        push(json!({"type":"status"}));
+        assert!(activity(&db,id).unwrap().is_null());
+    }
+}

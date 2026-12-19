@@ -47,6 +47,9 @@ export {
   useSaveIntegrationSettings,
   useDirectoryListing,
   useAddProject,
+  useSetProjectCheck,
+  useContinuousWork,
+  useSetContinuousWork,
   useUpdateProject,
   useRemoveProject,
 } from "./daemon/projects";
@@ -55,6 +58,7 @@ export {
   useAgents,
   useDaemonShell,
   useSystem,
+  useCheckSuites,
   useHealth,
   useSystemTools,
   useModelName,

@@ -81,3 +81,8 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0038](0038-pull-request-da-tarefa.md) | A tarefa isolada vira pull request | 2026-12-14 |
 | [0039](0039-assistente-que-controla-o-agent-vision.md) | Um assistente que controla o agent-vision | 2026-12-14 |
 | [0040](0040-integracoes-opcionais.md) | Integrações externas opcionais no catálogo | 2026-12-18 |
+| [0041](0041-retomada-da-coordenacao.md) | Retomada da coordenação após aceite | 2026-12-17 |
+| [0042](0042-supervisao-do-plano.md) | Supervisão das execuções planejadas | 2026-12-18 |
+| [0043](0043-verificacao-do-plano.md) | Verificação e controle do plano | 2026-12-18 |
+| [0044](0044-verificacao-por-execucao-e-desfechos.md) | Verificação por execução, diagnóstico antes do conserto e desfecho das entregas | 2026-12-18 |
+| [0045](0045-trabalho-continuo-por-projeto.md) | Trabalho contínuo por projeto | 2026-12-18 |

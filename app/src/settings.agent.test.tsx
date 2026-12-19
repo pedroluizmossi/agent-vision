@@ -559,6 +559,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: {
+      work_retries: 1, work_corrections: 2, work_timeout_secs: 45, work_fallback_preset: null,
       max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3,
       prune_days: 60, resume_interrupted: true, github_status_secs: 120,
       live_sessions: 4, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800,
@@ -615,6 +616,9 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Estado")).toBe("conectado");
   expect(await value("Processo")).toBe("/usr/bin/av · PID 4242");
   expect(await value("Banco de dados")).toBe("/dados/agent-vision.db");
+  expect(await value("Repetições por item")).toBe("1");
+  expect(await value("Correções por item")).toBe("2");
+  expect(await value("Preset alternativo")).toBe("desligado");
   expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
   expect(await value("Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)")).toBe("120 s");
   expect(await value("Subtarefas simultâneas")).toBe("4");

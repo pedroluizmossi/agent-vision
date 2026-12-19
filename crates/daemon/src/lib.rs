@@ -1260,6 +1260,30 @@ JSON
     }
 
     #[tokio::test]
+    async fn trabalho_continuo_grava_a_politica_e_so_o_token_mestre_alcanca() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap().id;
+        manager.create_work_item(project, av_core::work::WorkKind::Task, av_core::work::WorkFields { title: "Antiga".into(), ..Default::default() }).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = format!("/api/projects/{project}/work/continuous");
+        let (status, state) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{state}");
+        assert_eq!((&state["policy"]["mode"], &state["policy"]["sources"], &state["clock"]), (&json!("off"), &json!(["local"]), &json!(false)));
+        let (status, state) = call(&app, Method::PUT, &uri, Some(json!({ "mode": "simulate", "per_hour": 1, "since": "2020-01-01T00:00:00Z" }))).await;
+        assert_eq!(status, StatusCode::OK, "{state}");
+        assert_ne!(state["policy"]["since"], json!("2020-01-01T00:00:00Z"), "a data de início é do daemon");
+        assert_eq!(state["decisions"][0]["reason"], json!("baseline"));
+        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({ "mode": "active", "per_hour": 0 }))).await.0, StatusCode::BAD_REQUEST);
+        let missing = format!("/api/projects/{}/work/continuous", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &missing, None).await.0, StatusCode::NOT_FOUND);
+        let every: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, token) = scoped_token(&app, &every).await;
+        assert_eq!(call_with(&app, Method::GET, &uri, None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call_with(&app, Method::PUT, &uri, Some(json!({ "mode": "active" })), Some(&token)).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn trabalho_planejado_salva_arvore_e_anexa_descendentes_atomicamente() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -1749,6 +1773,8 @@ JSON
         assert!(system["limits"]["max_running"].is_null());
         assert!(system["limits"]["prune_days"].is_null());
         assert_eq!(system["limits"]["bot_runs_per_hour"], av_core::BOT_RUNS_PER_HOUR);
+        assert!(system["check_suites"].as_array().unwrap().iter()
+            .any(|s| s["value"] == "cargo" && s["label"] == "cargo test --locked"), "a lista das suítes vem do daemon");
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
         assert_eq!((&system["session_scan_secs"], &system["session_watch_secs"]), (&json!(0), &json!(0)));

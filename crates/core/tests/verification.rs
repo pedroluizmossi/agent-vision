@@ -1,0 +1,413 @@
+//! Plano em repositório descartável. Só as provas ignoradas usam o revisor real.
+mod scene;
+use av_core::{
+    AgentKind, Delegation, Limits, Manager, Store, SubmitOptions, TaskSpec, TaskStatus,
+    work::{WorkAction, WorkFields, WorkKind, WorkStatus},
+};
+use scene::{Scene, delegation};
+use serde_json::json;
+use std::{collections::HashMap, path::Path, time::Duration};
+use uuid::Uuid;
+
+async fn scenario(real: Option<AgentKind>, late: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().join("cwd");
+    std::fs::create_dir(&cwd).unwrap();
+    let repo = git2::Repository::init(&cwd).unwrap();
+    std::fs::write(cwd.join("test_pair.py"),"import unittest, pathlib\nclass Pair(unittest.TestCase):\n def test_pair(self):\n  files = [pathlib.Path(x) for x in ('one', 'two')]\n  self.assertLessEqual(len({p.read_text() for p in files if p.exists()}),1)\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("test_pair.py")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+    let mut bins = HashMap::from([(AgentKind::ClaudeCode, Scene::write_cli(&dir))]);
+    let reviewer = real.unwrap_or(AgentKind::Codex);
+    let fake = av_fake_cli::sh(
+        &dir.path().join("review"),
+        r#"echo '{"type":"thread.started","thread_id":"review"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"AV_APPROVED"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":5}}'"#,
+    );
+    if real.is_none() {
+        bins.insert(reviewer, fake);
+    }
+    if reviewer == AgentKind::ClaudeCode {
+        bins.insert(
+            AgentKind::Codex,
+            av_fake_cli::sh(
+                &dir.path().join("coord"),
+                &format!(
+                    r#"echo '{{"type":"thread.started","thread_id":"coord"}}'
+while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
+                    av_fake_cli::sh_path(dir.path())
+                ),
+            ),
+        );
+        bins.remove(&AgentKind::ClaudeCode);
+    }
+    let mgr = Manager::with_limits(Store::open(&dir.path().join("test.db")).unwrap(), bins, Limits::default()).unwrap();
+    let s = Scene { mgr, dir };
+    let m = &s.mgr;
+    s.go("aviso");
+    let project = m.add_project(cwd.to_str().unwrap(), None).unwrap().id;
+    let create = |kind, title: &str, parent_id, review_required| {
+        m.create_work_item(
+            project,
+            kind,
+            WorkFields {
+                title: title.into(),
+                criteria: vec!["conteúdo esperado".into()],
+                parent_id,
+                review_required,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id
+    };
+    let feature = create(WorkKind::Feature, "Par", None, false);
+    let first = create(WorkKind::Task, "Primeira", Some(feature), true);
+    let second = create(WorkKind::Task, "Segunda", Some(feature), false);
+    let agent = if reviewer == AgentKind::ClaudeCode {
+        AgentKind::Codex
+    } else {
+        AgentKind::ClaudeCode
+    };
+    let lead = m
+        .submit_with(
+            TaskSpec {
+                agent,
+                isolated: true,
+                ..s.spec("pai")
+            },
+            SubmitOptions {
+                work_id: Some(feature),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .0
+        .id;
+    s.opened(lead).await;
+    let change = |action: &str, value: serde_json::Value| {
+        m.plan_command(lead, m.plan_state(lead).unwrap()["version"].as_str().unwrap(), action, value)
+    };
+    if !late {
+        change("check", json!("python")).unwrap();
+    }
+    let token = m.issue_task_token_for_tests(lead);
+    let assign = |item: Uuid, name: &str| {
+        m.delegate(
+            lead,
+            Delegation {
+                agent: Some(agent),
+                work_item: Some(item),
+                isolated: Some(true),
+                ..delegation(&format!("{name} faça"))
+            },
+        )
+        .unwrap()
+        .id
+    };
+    let a = assign(first, "one");
+    let submit = |id: Uuid, name: &'static str, content: &'static str| {
+        let s = &s;
+        async move {
+            s.opened(id).await;
+            let child = m.get_task(id).unwrap();
+            std::fs::write(Path::new(child.run_dir()).join(name), content).unwrap();
+            let key = m.issue_task_token_for_tests(id);
+            m.report_work(id, &key, None, Some(vec!["arquivo conferido".into()])).unwrap();
+            s.go(name);
+
+            s.until(id, |t| t.status.is_settled()).await
+        }
+    };
+    let child = submit(a, "one", "A").await;
+    assert_eq!(m.plan_state(lead).unwrap()["stages"][first.to_string()], "delivered");
+    assert!(m.transition_work_item(project, first, WorkAction::Accept, true).is_err());
+    assert_eq!(m.work_item(project, first).unwrap().blocked, Some(av_core::work::WorkBlock::PendingMerge));
+    assert!(m.merge_worktree(a).await.is_err());
+    let review=m.delegate(lead,Delegation{agent:Some(reviewer),review:Some(a),effort:(reviewer==AgentKind::Omp).then_some("low".into()),..delegation("Revise sem usar ferramentas nem comandos. A única mudança esperada é criar o arquivo one com A. Se não houver evidência suficiente diga INCONCLUSIVO.")}).unwrap();
+    if real.is_some() {
+        let state = m.plan_state(lead).unwrap();
+        assert!(
+            state["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["id"] == json!(review.id))
+        );
+        assert_eq!(change("pause", json!(null)).unwrap()["next"], "paused");
+        assert!(
+            m.plan_command(lead, state["version"].as_str().unwrap(), "resume", json!(null))
+                .is_err()
+        );
+        assert_eq!(change("resume", json!(null)).unwrap()["policy"]["paused"], false);
+    }
+    let end = tokio::time::timeout(Duration::from_secs(150), async {
+        loop {
+            let t = m.get_task(review.id).unwrap();
+            if t.status.is_settled() {
+                break t;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(end.spec.autonomy, av_core::Autonomy::ReadOnly);
+    assert_eq!(end.status, TaskStatus::Completed);
+    if real.is_none() {
+        assert_eq!(end.summary.as_deref(), Some("AV_APPROVED"));
+    }
+    let path = Path::new(child.run_dir()).join("one");
+    std::fs::write(&path, "B").unwrap();
+    assert!(m.merge_worktree(a).await.is_err());
+    std::fs::write(&path, "A").unwrap();
+    if real.is_some() {
+        eprintln!(
+            "{reviewer:?}: revisão concluída, pausa e retomada conferidas, comando obsoleto e alteração posterior recusados"
+        );
+        s.go("pai");
+        s.until(lead, |t| t.status.is_settled()).await;
+        m.discard_worktree(a).await.unwrap();
+        m.discard_worktree(lead).await.unwrap();
+        m.shutdown().await;
+        return;
+    }
+    assert_eq!(m.plan_state(lead).unwrap()["stages"][first.to_string()], "integrating");
+    m.merge_worktree(a).await.unwrap();
+    if late {
+        assert_eq!(m.plan_state(lead).unwrap()["decisions"], json!(["decision","authorize"]));
+    }
+    m.transition_work_item(project, first, WorkAction::Accept, false).unwrap();
+    let b = assign(second, "two");
+    submit(b, "two", "B").await;
+    assert_eq!(m.work_item(project, second).unwrap().status, WorkStatus::InReview);
+    m.merge_worktree(b).await.unwrap();
+    assert_eq!(m.work_item(project, second).unwrap().status, WorkStatus::Accepted);
+    if late {
+        s.go("pai");
+        let idle = s.until(lead, |t| t.status.is_settled()).await;
+        change("pause", json!(null)).unwrap();
+        change("check", json!("python")).unwrap();
+        assert_eq!(m.get_task(lead).unwrap().turns, idle.turns);
+        change("resume", json!(null)).unwrap();
+        let done = s.until(lead, |t| t.turns > idle.turns && t.status.is_settled()).await;
+        m.resume_deliveries();
+        assert_eq!(m.get_task(lead).unwrap().turns, done.turns);
+        assert!(
+            std::fs::read_to_string(s.dir.path().join("prompts"))
+                .unwrap()
+                .contains("Execute verify_plan")
+        );
+        m.discard_worktree(lead).await.unwrap();
+        return;
+    }
+    let (failed, ()) = tokio::join!(m.verify_plan(lead, &token), async {
+        // A execução é iniciada no mesmo runtime. Observe antes de a suíte encerrar.
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let view = m.plan_state(lead).unwrap();
+                if view["verifying"] == true {
+                    assert_eq!(view["next"], "verifying");
+                    assert!(view["proof"].is_null());
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+    });
+    let failed = failed.unwrap();
+    assert_eq!(m.plan_state(lead).unwrap()["next"], "repair");
+    assert_eq!(failed["ok"], false);
+    assert!(failed["diagnostics"].as_str().unwrap().contains("AssertionError"));
+    assert!(m.report_work(lead, &token, None, Some(vec!["não vale".into()])).is_err());
+    assert!(m.transition_work_item(project, feature, WorkAction::Accept, false).is_err());
+    s.unmark("go-two");
+    let next = m
+        .send_to_child(lead, &m.get_task(b).unwrap(), "corrija o par".into())
+        .unwrap();
+    submit(next.id, "two", "A").await;
+    m.merge_worktree(next.id).await.unwrap();
+    let state = m.plan_state(lead).unwrap();
+    assert_eq!(state["steps"][0]["action"], "correction");
+    assert_eq!(state["steps"][0]["item"], json!(second));
+    assert_eq!(state["steps"][0]["agent"], json!(next.id));
+    // A inspeção final só entrega evidências. Uma alteração local não pode passar por revisão.
+    let audit = create(WorkKind::Task, "Inspeção", Some(feature), false);
+    let reader = m.delegate(lead, Delegation {
+        work_item: Some(audit), isolated: None, autonomy: Some(av_core::Autonomy::ReadOnly),
+        ..delegation("auditoria confira")
+    }).unwrap().id;
+    s.opened(reader).await;
+    let reader_token = m.issue_task_token_for_tests(reader);
+    let file = Path::new(m.get_task(reader).unwrap().run_dir()).join("extra");
+    std::fs::write(&file,"alterado").unwrap();
+    let report = || m.report_work(reader, &reader_token, None, Some(vec!["conferido".into()]));
+    assert!(report().is_err());
+    std::fs::remove_file(file).unwrap();
+    report().unwrap();
+    s.go("auditoria");
+    s.until(reader, |t| t.status.is_settled()).await;
+    assert_eq!(m.work_item(project, audit).unwrap().status, WorkStatus::Accepted);
+    let ok = m.verify_plan(lead, &token).await.unwrap();
+    assert_eq!(ok["ok"], true, "{ok}");
+    m.report_work(lead, &token, None, Some(vec!["par testado".into()])).unwrap();
+    s.go("pai");
+    s.until(lead, |t| t.status.is_settled()).await;
+    assert_eq!(m.work_item(project, feature).unwrap().status, WorkStatus::InReview);
+    let path = Path::new(m.get_task(lead).unwrap().run_dir()).join("two");
+    std::fs::write(&path, "B").unwrap();
+    assert!(m.transition_work_item(project, feature, WorkAction::Accept, false).is_err());
+    std::fs::write(&path, "A").unwrap();
+    m.transition_work_item(project, feature, WorkAction::Accept, false).unwrap();
+    m.merge_worktree(lead).await.unwrap();
+    assert_eq!(m.plan_state(lead).unwrap()["verified"], true);
+    assert_eq!(std::fs::read_to_string(cwd.join("two")).unwrap(), "A");
+}
+
+#[tokio::test]
+async fn par_falha_integrado_corrige_retesta_e_invalida_alteracoes() {
+    scenario(None, false).await
+}
+#[tokio::test]
+#[ignore = "usa a conta da CLI"]
+async fn revisao_codex() {
+    scenario(Some(AgentKind::Codex), false).await
+}
+#[tokio::test]
+#[ignore = "usa a conta da CLI"]
+async fn revisao_agy() {
+    scenario(Some(AgentKind::Agy), false).await
+}
+#[tokio::test]
+#[ignore = "usa a conta da CLI"]
+async fn revisao_omp() {
+    scenario(Some(AgentKind::Omp), false).await
+}
+#[tokio::test]
+#[ignore = "usa a conta da CLI"]
+async fn revisao_claude() {
+    scenario(Some(AgentKind::ClaudeCode), false).await
+}
+
+#[tokio::test]
+async fn autorizacao_em_pausa_acorda_uma_vez_ao_retomar() {
+    scenario(None, true).await
+}
+
+/// Uma tarefa solta, sem coordenadora: a suíte do projeto roda antes da declaração e a prova vale só para
+/// o código conferido. O desfecho da entrega fica registrado por CLI e modelo.
+#[tokio::test]
+async fn entrega_individual_passa_pela_suite_do_projeto() {
+    let s = Scene::new();
+    let m = &s.mgr;
+    let cwd = s.dir.path().join("cwd");
+    let repo = git2::Repository::init(&cwd).unwrap();
+    std::fs::write(cwd.join("test_solo.py"), "import unittest, pathlib\nclass Solo(unittest.TestCase):\n def test_solo(self):\n  self.assertFalse(pathlib.Path('quebrado').exists())\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("test_solo.py")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+
+    let project = m.add_project(cwd.to_str().unwrap(), None).unwrap().id;
+    assert!(m.set_project_check(project, Some("rm -rf".into()), None).is_err());
+    assert_eq!(m.set_project_check(project, Some(" python ".into()), None).unwrap().check.as_deref(), Some("python"));
+    let item = m.create_work_item(project, WorkKind::Task, WorkFields {
+        title: "Solo".into(), criteria: vec!["suíte verde".into()], ..Default::default()
+    }).unwrap().id;
+    let id = m.submit_with(s.spec("solo"), SubmitOptions { work_id: Some(item), ..Default::default() }).unwrap().0.id;
+    s.opened(id).await;
+    let token = m.issue_task_token_for_tests(id);
+    let declare = || m.report_work(id, &token, None, Some(vec!["rodei a suíte".into()]));
+    let shown = || m.work_item(project, item).unwrap().check;
+
+    // Sem a suíte ter rodado, a palavra do agent não basta.
+    assert!(declare().unwrap_err().to_string().contains("suíte"));
+    std::fs::write(cwd.join("quebrado"), "x").unwrap();
+    let failed = m.verify_delivery(id, &token).await.unwrap().unwrap();
+    assert_eq!(failed["ok"], false);
+    assert!(failed["diagnostics"].as_str().unwrap().contains("FAILED"));
+    assert!(declare().is_err());
+    assert_eq!(shown().map(|c| (c.ok, c.runs, c.suite)), Some((false, 1, "python".into())));
+
+    std::fs::remove_file(cwd.join("quebrado")).unwrap();
+    let passed = m.verify_delivery(id, &token).await.unwrap().unwrap();
+    assert_eq!((passed["ok"].clone(), passed["runs"].clone()), (json!(true), json!(2)));
+    // O mesmo código não roda de novo; mexeu no código, a prova deixa de valer.
+    assert_eq!(m.verify_delivery(id, &token).await.unwrap().unwrap()["runs"], 2);
+    std::fs::write(cwd.join("outro"), "x").unwrap();
+    assert!(declare().is_err());
+    assert_eq!(m.verify_delivery(id, &token).await.unwrap().unwrap()["runs"], 3);
+    declare().unwrap();
+
+    s.go("solo");
+    s.until(id, |t| t.status.is_settled()).await;
+    assert_eq!(m.work_item(project, item).unwrap().status, WorkStatus::Accepted);
+    let health = m.project_health(project, 7, 0, Default::default()).unwrap();
+    let group = &health.deliveries[0];
+    assert_eq!((group.agent, group.delivered, group.accepted, group.first_try, group.returned), (AgentKind::ClaudeCode, 1, 1, 1, 0));
+    // A suíte rodou nesta execução e não passou na primeira rodada.
+    assert_eq!((group.checks, group.checks_first), (1, 0));
+
+    // Sem suíte no projeto, a entrega volta a valer pela declaração.
+    assert_eq!(m.set_project_check(project, None, None).unwrap().check, None);
+}
+
+/// Tarefa comum, sem item planejado: a suíte do projeto (aqui um comando do usuário) roda quando o turno
+/// termina bem e o resultado vira aviso na conversa. Nada volta ao agent.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn tarefa_comum_recebe_o_resultado_da_suite_como_aviso() {
+    let s = Scene::new();
+    let m = &s.mgr;
+    let cwd = s.dir.path().join("cwd");
+    let repo = git2::Repository::init(&cwd).unwrap();
+    std::fs::write(cwd.join("base"), "x").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("base")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+    let project = m.add_project(cwd.to_str().unwrap(), None).unwrap().id;
+
+    // O comando próprio exige o texto, sem quebra de linha, e some ao voltar para uma suíte fixa.
+    assert!(m.set_project_check(project, Some("custom".into()), None).is_err());
+    assert!(m.set_project_check(project, Some("custom".into()), Some("a\nb".into())).is_err());
+    let saved = m.set_project_check(project, Some("custom".into()), Some(" test ! -f quebrado ".into())).unwrap();
+    assert_eq!((saved.check.as_deref(), saved.check_command.as_deref()), (Some("custom"), Some("test ! -f quebrado")));
+
+    let notice = |id: Uuid| async move {
+        for _ in 0..400 {
+            let found = m.events(id, None).unwrap().into_iter().find_map(|e| match e.kind {
+                av_core::EventKind::Notice { text } if text.contains("suíte do projeto") => Some(text),
+                _ => None,
+            });
+            if let Some(text) = found { return text; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("a suíte não avisou na conversa");
+    };
+    std::fs::write(cwd.join("quebrado"), "x").unwrap();
+    let red = m.submit(s.spec("vermelha")).unwrap().id;
+    s.opened(red).await;
+    s.go("vermelha");
+    s.until(red, |t| t.status.is_settled()).await;
+    let text = notice(red).await;
+    assert!(text.contains("falhou") && text.contains("test ! -f quebrado"), "{text}");
+
+    std::fs::remove_file(cwd.join("quebrado")).unwrap();
+    let green = m.submit(s.spec("verde")).unwrap().id;
+    s.opened(green).await;
+    s.go("verde");
+    s.until(green, |t| t.status.is_settled()).await;
+    assert!(notice(green).await.contains("passou"));
+
+    assert_eq!(m.set_project_check(project, Some("go".into()), Some("sobra".into())).unwrap().check_command, None);
+}

@@ -172,10 +172,12 @@ impl Manager {
             let manager = self.clone();
             blocking_op(move || manager.check_gate(&manager.get_task(id)?.spec, None, Some(id))).await?;
         }
-        self.with_worktree(id, |task, mut wt| {
+        let manager = self.clone();
+        self.with_worktree(id, move |task, mut wt| {
+            let expected = manager.plan_merge_stamp(task).map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
-            let commit = git::merge(&wt, &summary)?;
+            let commit = git::merge_checked(&wt, &summary, expected.as_deref())?;
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
             git::remove_worktree(&wt)?;
@@ -264,6 +266,10 @@ impl Manager {
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.
         self.inner.store.save_task_state(&mut task)?;
+        if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Merged)
+            && let Err(e) = self.accept_merged(&task) {
+            tracing::warn!(task = %task.id, "merge concluído, aceite pendente: {e}");
+        }
         self.publish(BusMessage::TaskUpdated(task.clone()));
         Ok(task)
     }
@@ -384,9 +390,23 @@ impl Manager {
         Ok(project)
     }
 
-    /// O projeto da tarefa (o mais específico) está pausado. Subtarefas não param: o pai as espera.
+    /// Uma subtarefa comum segue o pai. A de um plano respeita a pausa do projeto do item,
+    /// inclusive se a coordenadora estiver em outra worktree.
     pub(super) fn paused_for(&self, task: &Task) -> bool {
-        task.parent_id.is_none() && self.project_for(task.origin()).map_or(true, |p| p.is_some_and(|p| p.paused))
+        if self.plan_paused(task) { return true; }
+        if task.parent_id.is_none() {
+            return self.project_for(task.origin()).map_or(true, |p| p.is_some_and(|p| p.paused));
+        }
+        let project = self.inner.store.read_work(|conn| {
+            use crate::store::work as db;
+            let Some(id) = db::execution_item_id(conn, task.id)? else { return Ok(None) };
+            Ok(db::get(conn, id)?.map(|item| item.project_id))
+        });
+        match project {
+            Ok(None) => false,
+            Ok(Some(id)) => self.project(id).map_or(true, |p| p.paused),
+            Err(_) => true,
+        }
     }
 
     /// Cadastra um diretório existente. O nome padrão é o da pasta.
@@ -412,6 +432,8 @@ impl Manager {
             connections: Vec::new(),
             skills: Vec::new(),
             local_summaries: false,
+            check: None,
+            check_command: None,
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(

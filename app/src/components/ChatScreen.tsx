@@ -10,6 +10,7 @@ import {
   CompassIcon,
   FlaskConicalIcon,
   GitCompareArrowsIcon,
+  NetworkIcon,
   MessageSquareIcon,
 } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
@@ -34,7 +35,7 @@ const SUGGESTIONS = [
 
 const RECENT_LIMIT = 4;
 
-export function NewChatScreen({ projectId }: { projectId?: string }) {
+export function NewChatScreen({ projectId, coordinate }: { projectId?: string; coordinate?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
@@ -73,6 +74,8 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
         <div className="flex flex-col gap-4">
           <NewChatForm
             projectId={projectId}
+            coordinate={coordinate}
+            onCoordinate={active => void navigate({ to: "/chat", search: s => ({ ...s, coordinate: active || undefined }), replace: true })}
             prominent
             className="max-w-none p-0"
             input={{ prompt, setPrompt }}
@@ -80,7 +83,7 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
               <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
                 <PluginChat key={project?.id} project={project?.id}
                   insert={(text) => setPrompt((old) => [old, text].filter(Boolean).join("\n\n"))} />
-                {agentOk && (
+                {coordinate ? <NetworkIcon aria-hidden className="size-10 text-primary" /> : agentOk && (
                   <div className="mb-0.5 flex items-center justify-center">
                     <AgentFace
                       agent={agent}
@@ -93,14 +96,14 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
                     />
                   </div>
                 )}
-                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t("chat.newTitle")}</h1>
-                <p className="text-muted-fg max-w-lg text-sm">{t("chat.newHint")}</p>
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t(coordinate ? "orch.goal" : "chat.newTitle")}</h1>
+                <p className="text-muted-fg max-w-lg text-sm">{t(coordinate ? "orch.goalHint" : "chat.newHint")}</p>
               </header>
             )}
             onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
           />
 
-          <div aria-label={t("chat.suggestions")} className="flex flex-wrap items-center justify-center gap-2">
+          {!coordinate && <div aria-label={t("chat.suggestions")} className="flex flex-wrap items-center justify-center gap-2">
             {SUGGESTIONS.map(({ key, icon: Icon }) => (
               <button
                 key={key}
@@ -112,7 +115,7 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
                 <span>{t(`chat.suggest.${key}`)}</span>
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
         {recentChats.length > 0 && (

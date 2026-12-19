@@ -18,7 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { NetworkIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -81,6 +81,7 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
+import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
@@ -92,6 +93,7 @@ const ActivityPanel = lazy(() => import("@/components/ActivityPanel").then((m) =
 const ReviewPanel = lazy(() => import("@/components/ReviewPanel").then((m) => ({ default: m.ReviewPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
+const Orchestration = lazyScreen(() => import("@/components/Orchestration").then((m) => m.Orchestration));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
 const CompareView = lazyScreen(() => import("@/components/CompareView").then((m) => m.CompareView));
@@ -207,7 +209,9 @@ function AppShell() {
                 activeOptions={to === "/" ? { exact: true, includeSearch: false } : undefined} />}
               className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-muted text-fg")}>
               <Icon aria-hidden />
-              <span className="max-sm:sr-only lg:max-[1320px]:sr-only">{t(key)}</span>
+              <span className={cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
+                (to === "/schedules" || to === "/usage" || to === "/bots") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
+              {to === "/orchestration" && <PlanPulse />}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}
@@ -311,6 +315,7 @@ function AppShell() {
 const DESTINATIONS = [
   ["/", "nav.home", HouseIcon],
   ["/chat", "nav.chat", MessageSquareIcon],
+  ["/orchestration", "orch.nav", NetworkIcon],
   ["/board", "nav.board", SquareKanbanIcon],
   ["/live", "nav.live", RadioIcon],
   ["/bots", "nav.bots", BotMessageSquareIcon],
@@ -418,6 +423,8 @@ const taskRoute = createRoute({
   component: TaskPage,
 });
 
+const orchestrationRoute = createRoute({ getParentRoute: () => rootRoute, path: "/orchestration", component: () => <Orchestration /> });
+
 const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/board", validateSearch: validateBoardSearch, component: () => <Board /> });
 
 const projectBoardRoute = createRoute({
@@ -434,11 +441,13 @@ const newChatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat",
   // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele.
-  validateSearch: (search: Record<string, unknown>): { project?: string } =>
-    typeof search.project === "string" && search.project ? { project: search.project } : {},
+  validateSearch: (search: Record<string, unknown>): { project?: string; coordinate?: boolean } => ({
+    ...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
+    ...(search.coordinate === true ? { coordinate: true } : {}),
+  }),
   component: function NewChatPage() {
-    const { project } = newChatRoute.useSearch();
-    return <NewChatScreen key={project ?? ""} projectId={project} />;
+    const { project, coordinate } = newChatRoute.useSearch();
+    return <NewChatScreen key={project ?? ""} projectId={project} coordinate={coordinate} />;
   },
 });
 
@@ -626,6 +635,7 @@ const routeTree = rootRoute.addChildren([
   newChatRoute,
   chatRoute,
   taskRoute,
+  orchestrationRoute,
   boardRoute,
   projectBoardRoute,
   usageRoute,

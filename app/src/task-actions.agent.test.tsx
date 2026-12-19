@@ -147,6 +147,10 @@ test("o item planejado segue o estado e o índice de quem chama; o work item de 
   // O filho ainda não foi aceito: aceitar aparece, desligado; quebrar some porque já há filhos.
   expect(menu.find((item) => item.id === "planned.accept")?.disabled).toBe(true);
   expect(menu.map((item) => item.id)).not.toContain("planned.split");
+  // Sugerir critérios só no item que ainda não tem nenhum.
+  const ids = (item: PlannedWorkItem) => resolveTargetMenu({ kind: "planned", item, index }).map((entry) => entry.id);
+  expect(ids(child)).toContain("planned.criteria");
+  expect(ids({ ...child, criteria: ["passa"] })).not.toContain("planned.criteria");
   const done = indexWork({ items: [feature, { ...child, status: "accepted" }], executions: [], links: [] });
   expect(resolveTargetMenu({ kind: "planned", item: feature, index: done }).find((item) => item.id === "planned.accept")?.disabled).toBe(false);
   const external = { id: "347", title: "Pagar com Pix", url: "https://dev.azure.com/x/347" } as WorkItem;

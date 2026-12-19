@@ -137,6 +137,20 @@ impl Ticket {
         }
     }
 
+    /// Uma pausa chegou durante a disputa. Devolve a vaga e preserva a ordem de chegada.
+    pub(super) fn requeue(&self) {
+        let mut groups = self.slots.groups();
+        if let Some(group) = groups.by_key.get_mut(&self.key)
+            && let Some(at) = group.running.iter().position(|r| r.number == self.number)
+        {
+            let entry = group.running.remove(at);
+            let at = group.waiting.partition_point(|w| w.number < self.number);
+            group.waiting.insert(at, Waiting { number: entry.number, task: entry.task, parked: true });
+        }
+        drop(groups);
+        self.slots.changed.notify_waiters();
+    }
+
     /// Espera outra coisa: as de trás podem passar. Volta ao lugar dela com `false`.
     pub(super) fn park(&self, parked: bool) {
         {
@@ -198,6 +212,22 @@ mod tests {
         assert!(!tickets[2].try_acquire(2), "cheio");
         drop(tickets);
         assert!(slots.groups().by_key.is_empty(), "nada fica para trás");
+    }
+
+    #[test]
+    fn pausa_apos_adquirir_devolve_vaga_e_retoma_na_ordem() {
+        let (slots, key) = ids();
+        let first = slots.enqueue(key, Uuid::new_v4());
+        let second = slots.enqueue(key, Uuid::new_v4());
+        let third = slots.enqueue(key, Uuid::new_v4());
+        assert!(first.try_acquire(1));
+        first.requeue();
+        assert!(second.try_acquire(1));
+        first.park(false);
+        assert!(!first.try_acquire(1));
+        drop(second);
+        assert!(!third.try_acquire(1));
+        assert!(first.try_acquire(1));
     }
 
     #[test]

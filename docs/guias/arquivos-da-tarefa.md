@@ -6,8 +6,8 @@ aberturas do app.
 
 ## Painel Arquivos
 
-- O painel já vem aberto; em **Configurações → Editor** dá para fazê-lo começar fechado. O botão ao lado
-  dos detalhes abre e fecha.
+- O painel vem fechado; o botão ao lado dos detalhes abre e fecha. Em **Configurações → Editor**, **Painel de
+  arquivos ao abrir uma tarefa** faz ele começar aberto.
 - Fica ao lado da conversa quando há largura e abaixo dela quando não há. Arraste a divisória para mudar o
   tamanho, que fica guardado. A caixa de mensagem segue a largura da coluna da conversa.
 - **Nesta tarefa** mostra o diff entre a worktree e o commit de partida, com atualização enquanto o painel

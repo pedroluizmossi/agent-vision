@@ -37,6 +37,10 @@ pub struct WorkFields {
     pub review_required: bool,
     #[serde(default)]
     pub integration_required: bool,
+    /// Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
+    /// ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diagnose_first: bool,
 }
 
 /// Descendente novo na gravação de um plano. O pai vem da estrutura da árvore.
@@ -63,9 +67,22 @@ pub struct WorkItem {
     pub status: WorkStatus,
     pub execution_id: Option<Uuid>,
     pub note: Option<String>,
+    /// O diagnóstico que a execução registrou num item com `diagnose_first`. Fica entre as tentativas e
+    /// some quando o item é reaberto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnosis: Option<String>,
+    /// O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
+    /// declarada e a coordenadora não responde por ele.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diagnosis_held: bool,
     pub evidence: Vec<String>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub revision: i64,
+    /// A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
+    /// leitura; nunca é gravado no item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub check: Option<WorkCheck>,
     /// Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
     /// (`manager/work.rs`); nunca é gravado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,11 +90,27 @@ pub struct WorkItem {
     pub blocked: Option<WorkBlock>,
 }
 
+/// O resultado da suíte do projeto sobre a entrega de uma execução. Quem roda é o daemon, não o agent.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "PlannedWorkCheck")]
+pub struct WorkCheck {
+    /// Nome da suíte autorizada no projeto.
+    pub suite: String,
+    /// O comando que rodou.
+    pub command: String,
+    pub ok: bool,
+    pub at: DateTime<Utc>,
+    /// Tentativas da suíte nesta execução até aqui; 1 quer dizer que passou (ou falhou) de primeira.
+    pub runs: u32,
+}
+
 /// O motivo de um item não aceitar execução.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "PlannedWorkBlock")]
 #[serde(rename_all = "snake_case")]
 pub enum WorkBlock {
+    /// Ainda falta integrar a entrega na worktree da coordenação.
+    PendingMerge,
     Accepted,
     InReview,
     /// A execução responsável ainda não assentou.

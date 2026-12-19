@@ -28,6 +28,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
         .route("/api/projects/{id}/pause", post(pause_project))
+        .route("/api/projects/{id}/check", put(project_check))
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/projects/{id}/base", get(project_file_base))
 }
@@ -201,6 +202,21 @@ async fn project_commits(State(s): State<AppState>, Path(id): Path<Uuid>, Query(
 #[derive(Deserialize)]
 struct PauseBody {
     paused: bool,
+}
+
+#[derive(Deserialize)]
+struct CheckBody {
+    /// `cargo`, `python`, `go`, `node` ou `custom`; `null` desliga.
+    check: Option<String>,
+    /// O comando, quando `check` é `custom`.
+    #[serde(default)]
+    command: Option<String>,
+}
+
+/// A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada. Sem linha em `scopes.rs`:
+/// a suíte executa código do projeto, então só o token mestre a escolhe.
+async fn project_check(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<CheckBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_project_check(id, body.check, body.command)).await)
 }
 
 async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PauseBody>) -> Response {

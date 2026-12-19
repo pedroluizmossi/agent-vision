@@ -4,6 +4,7 @@ title_en: Assistant
 category: conversations
 order: 15
 icon: Sparkles
+routes: ["/orchestration"]
 keywords: ["@assistente", "orquestrador", "cadastrar projeto", "delegar", "nível", "aprovar", "assistant", "orchestrator", "approve"]
 ---
 
@@ -14,6 +15,34 @@ cadastra um projeto e delega trabalho a outros agents. No nível total ele tamb�
 edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece revisão numa worktree. As decisões estão no
 [ADR 0039](../../contribuir/decisoes/0039-assistente-que-controla-o-agent-vision.md).
 
+## Orquestrar uma entrega
+
+No **Início**, escolha **Orquestrar**. No **Chat**, use **Planejar com agents** para aproveitar o rascunho atual. Você também pode abrir **Orquestração → Novo plano**. Escolha o projeto ou informe o nome na mensagem, descreva a entrega e envie. As instruções exibidas acompanham o objetivo. A conversa usa o nível de autonomia do Assistente. A proposta de plano exige aprovação mesmo no nível total.
+
+A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados.
+
+Cada plano é um cartão, e o que ele espera de você vem primeiro:
+
+- **Precisa de você** abre o cartão e lista cada decisão pendente: a pergunta de uma execução (com o texto da
+  pergunta), a entrega que espera revisão, a suíte a autorizar, o teto esgotado, o conjunto pronto para o
+  aceite. Cada linha diz o que a decisão destrava (por exemplo, quais tarefas o aceite libera) e traz a ação.
+  A lista é a que o daemon marca como pendência; uma entrega que ainda falta integrar não aparece ali.
+- **O indicador na barra** fica ao lado de **Orquestração** em qualquer tela: o número de decisões pendentes
+  nos planos abertos do escopo, ou um ponto quando só há agents rodando. Pedidos de proposta ainda sem plano
+  não entram na conta.
+- **Linha do tempo**, em **Acompanhar**, junta o que foi registrado: delegações, correções, novas tentativas,
+  redistribuições, entregas declaradas, aceites, devoluções, resultado da suíte, vereditos de revisão e os
+  seus comandos. Nenhuma linha é escrita por modelo. O cartão recolhido mostra as três mais recentes.
+- **Resumo da entrega** aparece quando o conjunto está pronto para o aceite e depois de aceito: tarefas
+  aceitas, execuções e CLIs, correções pedidas, novas tentativas, revisões aprovadas, a suíte integrada, os
+  arquivos alterados na worktree da coordenação e o custo, mais os critérios com evidência de cada tarefa.
+  São registros do daemon; a evidência de cada critério continua sendo texto do agent, e o resumo lembra de
+  conferir o diff.
+
+A central também mostra pedidos de orquestração entre as 30 conversas recentes do escopo. Um turno concluído pode ter apenas uma resposta em texto. Nesse caso, abra a conversa e use **Preparar pedido de proposta**. O botão só preenche a mensagem. Confira as perguntas, edite e envie. A coordenação começa após a aprovação pelo cartão.
+
+A barra conta tarefas aceitas, sem contar a feature e o épico como tarefas extras. Uma barra cheia ainda pode exigir testes e aceite final. A última decisão vem dos registros do daemon. **Acompanhar** mostra a equipe, dependências, evidências e histórico, incluindo repetições e redistribuições. **Orientar** abre o campo de mensagem para a coordenadora. **Abrir no quadro** leva ao detalhe do item.
+
 ## Onde começa
 
 No [chat](chat.md) novo, escolha **Assistente (sem projeto)** em **Onde o chat roda**. Sem nenhum projeto
@@ -23,6 +52,22 @@ A conversa é um chat comum (custo, sessão viva, fila e continuação como os o
 (`assistant`, ao lado do banco). O que a torna a conversa do assistente é uma marca que só o app grava: copiar o
 preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá as ferramentas dele. Só o app
 (o token mestre) fala com ela: um token com escopo ou um plugin não manda mensagem nem a reenvia.
+
+## Do pedido ao plano
+
+No Assistente principal, peça algo como “No projeto Loja, planeje e execute o login. Separe API e tela,
+deixe a integração para depois das duas e envie o plano para eu aprovar”. O Assistente pode propor uma
+feature com tarefas ou um épico com features. Para coordenar algo já planejado, indique o UUID local
+do item. O plano só começa com a sua aprovação, inclusive no nível total.
+
+A prévia mostra o pedido, quem coordena, a autonomia, a pasta ou worktree, os limites de paralelismo e
+custo, os critérios de cada item e as dependências. Confira também quais tarefas exigem revisão e integração.
+Se quiser ajustes, recuse a proposta e peça as mudanças no chat. Recusar mantém o backlog intacto.
+
+Ao aprovar, o daemon confere o plano novamente, grava os novos itens juntos e inicia a
+[coordenação](backlog.md#executar-uma-feature). Os resultados voltam à conversa. Se uma dependência
+mudar enquanto a proposta estiver aberta, peça outra prévia. Se o plano tiver sido salvo mas a execução
+não puder começar, o resultado informa o ID para continuar pelo backlog.
 
 ## De dentro de outra conversa
 
@@ -54,6 +99,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
 | `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |
+| `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
 | `preset_create` | Cria um agent (preset), com `read_only`, `edit` ou `full` | conforme o nível |
@@ -61,6 +107,12 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
 | `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada | só com o seu clique |
 | `task_delete`, `project_remove` | Apaga uma tarefa, ou tira um projeto do cadastro | só com o seu clique |
+
+Para [executar uma feature](backlog.md#executar-uma-feature) pelo Assistente principal, informe o projeto e o
+UUID do item planejado. Por exemplo, “Coordene a feature <UUID> do projeto App com o Tech lead”. Use o
+identificador local do plano, diferente do número de uma issue. Confira a proposta antes de aprovar.
+Se o plano mudar enquanto o cartão estiver aberto, peça uma nova proposta. A coordenação precisa de dois níveis
+de delegação e de um agent autorizado a delegar. O resultado de cada retomada volta à conversa.
 
 A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
@@ -98,7 +150,7 @@ ferramenta para mudar o nível.
 Mesmo no nível total:
 
 - **o que não tem volta, publica para fora ou grava um comando pede o clique**: mesclar e descartar worktree,
-  abrir pull request, apagar tarefa, remover projeto e cadastrar serviço. O cartão desses pedidos vem marcado
+  abrir pull request, apagar tarefa, remover projeto e cadastrar serviço. O cartão desses pedidos traz o aviso em amarelo
   **Sempre pede o seu clique, em qualquer nível**;
 - **mensagem e cancelamento numa tarefa que ele não delegou pedem o clique**;
 - **uma pasta fora da sua pasta de usuário, ou que não é um repositório git, pede o clique** antes de virar
@@ -120,3 +172,15 @@ ponteiro numa linha para ver o que a execução devolveu.
 
 Criar bots e agendamentos, editar o que já existe (projeto, preset, serviço, espaço de trabalho) e subir ou parar
 serviços ainda se fazem pelo app.
+
+## Acompanhar e intervir no plano
+
+Expanda o plano na conversa ou no detalhe do item no quadro. O painel mostra responsáveis e revisores, tentativas, evidências por critério, custo conhecido, próxima ação e as últimas 50 decisões e verificações. Enquanto o painel estiver montado, há avisos de decisão, bloqueio, conclusão e risco ao atingir 80% do teto. O custo pode ser parcial quando a CLI não informa consumo.
+
+O painel mostra as decisões pendentes em conjunto, com links para as perguntas e para cada entrega que aguarda aceite. A autorização dos testes pode aparecer junto delas. Acompanhe a entrega, a revisão técnica e a integração pelo estado de cada tarefa. A barra conta os itens aceitos. Durante a verificação, o painel indica que os testes estão em andamento.
+
+Se a CLI identifica a chamada de ferramenta, o painel mostra o nome e o tempo decorrido até o resultado. Quando uma nova tentativa automática ou uma redistribuição produz uma entrega, o painel também sinaliza a recuperação. Uma pergunta explícita da coordenadora continua aguardando resposta mesmo depois do aceite no quadro.
+
+A pausa segura novos turnos automáticos e interrompe a verificação. Um turno de agent já em execução pode terminar. Retomar libera as entregas pendentes. Você pode reduzir o orçamento em dólares, redirecionar a coordenadora por mensagem ou cancelar o plano com confirmação. Com duas janelas, uma ação sobre versão antiga é recusada. Confira a atualização antes de tentar de novo.
+
+Para a [verificação integrada](backlog.md#verificação-integrada), escolha a suíte no painel. Se todas as entregas já estiverem aceitas e integradas, uma coordenadora ociosa elegível recebe um aviso para verificar. Use o redirecionamento se precisar explicar como corrigir uma falha.

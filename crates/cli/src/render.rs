@@ -452,6 +452,39 @@ pub fn model(m: &av_core::ModelInfo) {
     }
 }
 
+/// O desfecho das entregas planejadas do projeto, uma linha por agent e modelo. É registro, não recomendação.
+pub fn deliveries(project: &av_core::Project, groups: &[av_core::health::DeliveryGroup], days: u32, color: bool) -> String {
+    let suite = match &project.check {
+        Some(check) => project.check_command.clone().unwrap_or_else(|| check.clone()),
+        None => "nenhuma".to_owned(),
+    };
+    let mut out = format!("{}: entregas planejadas dos últimos {days} dias (suíte: {suite})\n", project.name);
+    if groups.is_empty() {
+        out.push_str("nenhuma tarefa planejada foi entregue no período\n");
+        return out;
+    }
+    let of = |part: u64, whole: u64| if whole == 0 { "-".to_owned() } else { format!("{part}/{whole}") };
+    let rows: Vec<Vec<String>> = groups.iter().map(|g| vec![
+        g.agent.label().to_owned(),
+        g.model.clone().unwrap_or_else(|| "padrão".into()),
+        g.delivered.to_string(),
+        g.accepted.to_string(),
+        of(g.first_try, g.accepted),
+        g.returned.to_string(),
+        of(g.checks_first, g.checks),
+        of(g.reviews_approved, g.reviews),
+        match g.accepted_cost.filter(|_| g.accepted > 0) {
+            Some(cost) => format!("US$ {:.2}", cost / g.accepted as f64),
+            None => "-".into(),
+        },
+    ]).collect();
+    let header = [("AGENT", false), ("MODELO", false), ("ENTREGUES", true), ("ACEITAS", true), ("DE PRIMEIRA", true),
+        ("DEVOLVIDAS", true), ("SUÍTE 1ª", true), ("REVISÃO OK", true), ("CUSTO/ACEITA", true)];
+    out.push_str(&table(&header, &rows, color));
+    out.push_str("com poucas entregas, a diferença entre duas linhas não quer dizer nada\n");
+    out
+}
+
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
 /// Uma linha por projeto: nome, pasta e o que muda o envio (pausa, teto diário).
 pub fn project_line(p: &av_core::Project, color: bool) -> String {
@@ -461,6 +494,9 @@ pub fn project_line(p: &av_core::Project, color: bool) -> String {
     }
     if let Some(max) = p.defaults.max_daily_cost {
         marks.push(format!("teto US$ {max:.2}/dia"));
+    }
+    if let Some(check) = &p.check {
+        marks.push(format!("suíte: {}", p.check_command.as_deref().unwrap_or(check)));
     }
     let marks = if marks.is_empty() { String::new() } else { format!("  [{}]", marks.join(", ")) };
     if color {
@@ -2120,7 +2156,7 @@ mod bot_tests {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
+            local_summaries: false, check: None, check_command: None,
         }];
         let mut report = schedule(
             1,
@@ -2177,7 +2213,7 @@ mod cli_tests {
     }
 
     fn project(n: u128, name: &str, path: &str) -> Project {
-        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), local_summaries: false }
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), local_summaries: false, check: None, check_command: None }
     }
 
     fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {
@@ -2384,6 +2420,19 @@ mod cli_tests {
         project.paused = true;
         project.defaults.max_daily_cost = Some(5.0);
         assert_eq!(project_line(&project, false), "app  /w/app  [pausado, teto US$ 5.00/dia]");
+        project.check = Some("custom".into());
+        project.check_command = Some("pnpm test".into());
+        assert_eq!(project_line(&project, false), "app  /w/app  [pausado, teto US$ 5.00/dia, suíte: pnpm test]");
+
+        let group: av_core::health::DeliveryGroup = serde_json::from_value(serde_json::json!({
+            "agent": "codex", "model": null, "delivered": 5, "accepted": 4, "first_try": 3, "returned": 2,
+            "checks": 4, "checks_first": 1, "reviews": 0, "reviews_approved": 0, "accepted_cost": 6.0,
+        })).unwrap();
+        let text = deliveries(&project, &[group], 30, false);
+        assert!(text.starts_with("app: entregas planejadas dos últimos 30 dias (suíte: pnpm test)\n"), "{text}");
+        let line = text.lines().find(|line| line.starts_with("Codex")).unwrap();
+        assert_eq!(line.split_whitespace().skip(1).collect::<Vec<_>>(), ["padrão", "5", "4", "3/4", "2", "1/4", "-", "US$", "1.50"]);
+        assert!(deliveries(&project, &[], 7, false).contains("nenhuma tarefa planejada"));
     }
 
     #[test]

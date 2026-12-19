@@ -66,6 +66,13 @@ em `av.projectHealth.period`):
 - o custo por dia num minigráfico;
 - uma tabela por agent e modelo (tarefas, sucesso, custo e duração mediana), ordenável por coluna;
 - as **Falhas recentes**, até cinco, com a causa provável quando o daemon a reconheceu.
+- as **Entregas planejadas**, por agent e modelo: quantas tarefas do [backlog](backlog.md) foram entregues e
+  aceitas, quantas foram aceitas **de primeira** (uma execução só, sem devolução), quantas voltaram (pedido de
+  ajuste, devolução da coordenadora ou reabertura), em quantas execuções a suíte passou na primeira rodada,
+  quantas revisões aprovaram sem ressalvas e o custo por entrega aceita (somando as tentativas descartadas). É
+  registro, não recomendação: nada no agent-vision escolhe agent por esses números, e com poucas entregas a
+  diferença entre duas linhas não quer dizer nada. Ali também se escolhe a
+  [suíte que confere cada entrega](backlog.md#verificação-da-entrega). Na CLI, `av deliveries` mostra a mesma tabela.
 
 Os números vêm de `GET /api/projects/{id}/health` e cobrem o período inteiro. **Copiar em Markdown** leva os números e a tabela por agent e
 modelo para colar num status ou numa issue.

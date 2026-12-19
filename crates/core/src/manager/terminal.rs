@@ -176,7 +176,8 @@ impl Manager {
         self.inner.terminal_turns.lock().unwrap().insert(id, Arc::new(tokio::sync::Mutex::new(mark)));
         for event in opened { self.publish(BusMessage::TaskEvent(event)); }
         self.publish(BusMessage::TaskUpdated(task));
-        if let Err(error) = self.begin_work(id) {
+        // No terminal quem escreve é o usuário.
+        if let Err(error) = self.begin_work(id, true) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho no terminal");
         }
         let mut env = env;

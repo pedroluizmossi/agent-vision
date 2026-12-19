@@ -6,11 +6,14 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
-import { CheckIcon, ChevronRightIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { NetworkIcon, CheckIcon, ChevronRightIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { AssistantAction, AssistantLevel, Task } from "@/api";
-import { conversationLevel, isAssistantConversation, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
+import { proposalPhase, conversationLevel, isAssistantConversation, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
+import { PlanPanel } from "./PlanPanel";
+import { AssistantPlanPreview } from "./AssistantPlanPreview";
 
 const STATE_TONE: Record<AssistantAction["state"], string> = {
   pending: "text-primary",
@@ -21,46 +24,69 @@ const STATE_TONE: Record<AssistantAction["state"], string> = {
 };
 const DEFAULT = "default";
 
-export function AssistantActions({ task }: { task: Task }) {
+export function AssistantActions({ task, prepare }: { task: Task; prepare: () => void }) {
   const { t } = useTranslation();
-  const actions = useAssistantActions(task.id, true).data ?? [];
+  const query = useAssistantActions(task.id, true);
+  const actions = query.data ?? [];
+  const phase = query.isSuccess && proposalPhase(task, actions);
   const decide = useDecideAssistantAction(task.id);
   const pending = actions.filter((action) => action.state === "pending");
   const settled = actions.filter((action) => action.state !== "pending").reverse();
+  const leads = settled.flatMap((a) => {
+    if (a.tool !== "task_delegate" || a.state !== "done" || !a.result) return [];
+    try {
+      const result = JSON.parse(a.result);
+      return result.work_id && typeof result.id === "string" ? [result.id as string] : [];
+    } catch { return []; }
+  });
   const answer = (action: AssistantAction, approve: boolean) =>
     decide.mutate({ action, approve }, { onError: (e) => void toast.error(t("assistant.decideError"), { description: e.message }) });
   return (
     <section aria-label={t("assistant.actions.title")} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+          <NetworkIcon aria-hidden className="size-4" />{t("orch.title")}
+        </Link>
         <h3 className="text-muted-fg text-xs font-medium">
           {pending.length > 0 ? t("assistant.actions.pending", { count: pending.length, formatted: count(pending.length) }) : t("assistant.actions.title")}
         </h3>
         {/* O nível é da conversa do assistente; na que só o chamou, ele se muda lá. */}
         {isAssistantConversation(task) && <ConversationLevel task={task} />}
       </div>
+      {phase && phase !== "pending" && !leads.length && <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface p-2">
+        <div role="status" className="min-w-44 flex-1 text-xs">
+          <strong className={phase === "missing" ? "text-blocked" : "text-running"}>{t(`orch.phase.${phase}`)}</strong>
+          <p className="text-muted-fg">{t(phase === "missing" ? "orch.missingHint" : "orch.preparingHint")}</p>
+        </div>
+        {phase === "missing" && <Button type="button" onClick={prepare}>{t("orch.prepare")}</Button>}
+      </div>}
+      {leads.map((id) => <PlanPanel key={id} id={id} />)}
       {pending.length > 0 && (
         <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-1.5">
           {pending.map((action) => (
             <li key={action.id} className={cx("flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm",
-              action.guarded ? "border-failed/40 bg-failed/5" : "border-primary/40 bg-primary/5")}>
+              action.guarded ? "border-cancelled/40 bg-cancelled/5" : "border-primary/40 bg-primary/5")}>
               <div className="flex min-w-0 items-start gap-2">
                 {action.guarded
-                  ? <TriangleAlertIcon aria-hidden className="text-failed mt-0.5 size-4 shrink-0" />
+                  ? <TriangleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
                   : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
                 <p className="min-w-0 flex-1 break-words">{action.summary}</p>
               </div>
-              {action.guarded && <p className="text-failed ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
+              <AssistantPlanPreview action={action} />
+              {action.guarded && <p className="text-cancelled ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
               {action.reason && <p className="text-muted-fg ps-6 text-xs">{t("assistant.actions.reason", { reason: action.reason })}</p>}
-              <div className="flex gap-1.5 ps-6">
+              <div className="flex flex-wrap gap-1.5 ps-6">
                 <Button disabled={decide.isPending} onClick={() => answer(action, true)}
-                  className={cx("h-7 gap-1 px-2 text-xs", action.guarded && "text-failed")}
+                  className="bg-primary text-primary-fg border-primary h-7 gap-1 px-2 text-xs"
                   aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
-                  <CheckIcon aria-hidden className="size-3.5" />{t("assistant.actions.approve")}
+                  <CheckIcon aria-hidden className="size-3.5" />
+                  <span>{t("assistant.actions.approve")}</span>
                 </Button>
                 <Button disabled={decide.isPending} onClick={() => answer(action, false)}
                   className="text-muted-fg h-7 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none"
                   aria-label={t("assistant.actions.denyNamed", { summary: action.summary })}>
-                  <XIcon aria-hidden className="size-3.5" />{t("assistant.actions.deny")}
+                  <XIcon aria-hidden className="size-3.5" />
+                  <span>{t("assistant.actions.deny")}</span>
                 </Button>
               </div>
             </li>
