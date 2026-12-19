@@ -309,7 +309,7 @@ version = "0.21.0"
 dependencies = [
  "anyhow",
  "av-fake-cli",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dunce",
  "git2",
