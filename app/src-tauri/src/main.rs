@@ -151,8 +151,31 @@ fn confirm_close(window: tauri::Window) -> Result<(), String> {
     window.destroy().map_err(|e| e.to_string())
 }
 
+/// Define `prgname` e `RESOURCE_NAME` antes do GTK4/X11 abrir a janela. O `tauri-runtime-cef` cria
+/// o `GtkEventLoop` sem `application_id`, deixando `WM_CLASS` vazio e quebrando o vínculo com o
+/// `.desktop` (`StartupWMClass=agent-vision-app`) em barras e docks no Hyprland/Wayland.
+#[cfg(target_os = "linux")]
+fn set_linux_app_id() {
+    unsafe extern "C" {
+        fn g_set_prgname(prgname: *const std::ffi::c_char);
+        fn g_set_application_name(application_name: *const std::ffi::c_char);
+    }
+    if std::env::var_os("RESOURCE_NAME").is_none() {
+        // SAFETY: início do main, antes de qualquer outra thread existir.
+        unsafe { std::env::set_var("RESOURCE_NAME", "agent-vision-app") };
+    }
+    // SAFETY: strings estáticas terminadas em NUL, chamadas antes de o GTK iniciar.
+    unsafe {
+        g_set_prgname(c"agent-vision-app".as_ptr());
+        g_set_application_name(c"agent-vision".as_ptr());
+    }
+}
+
 #[tauri_runtime_cef::cef_entry_point]
 fn main() {
+    #[cfg(target_os = "linux")]
+    set_linux_app_id();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),

@@ -60,6 +60,9 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     target: "es2022",
+    // A CSP do app desktop (`img-src 'self' blob:`) bloqueia `data:` no Chromium/CEF; manter SVGs
+    // e outros arquivos pequenos como arquivos locais garante que ícones como `claude.svg` carreguem.
+    assetsInlineLimit: 0,
     rolldownOptions: {
       output: {
         // Bibliotecas que o app carrega sempre ficam em pedaços próprios: o principal fica menor e
