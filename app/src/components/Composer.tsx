@@ -314,7 +314,7 @@ export function Composer({
             </label>
           </div>
         )}
-        {status && <TurnStatusLine status={status} question={permission?.tool === QUESTION_TOOL} />}
+        {status && status.kind !== "working" && <TurnStatusLine status={status} question={permission?.tool === QUESTION_TOOL} />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
