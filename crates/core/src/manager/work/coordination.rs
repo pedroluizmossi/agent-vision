@@ -4,6 +4,8 @@
 //!
 //! A coordenadora que encerrou o turno perguntando também é retomada: a pergunta costuma ser sobre
 //! o próprio aceite, que o daemon já conhece. O aviso diz isso e manda repetir a pergunta se for outra.
+//! Pelo mesmo motivo, reabrir um item do plano avisa a coordenadora que parou perguntando
+//! (`resume_lead_reopened`): só ela, para a reabertura sem pergunta não gastar um turno.
 
 use super::{Connection, Manager, Result, Task, Uuid, WorkAction, WorkItem, WorkKind, WorkStatus, coordinated, db, descends, ready};
 use crate::manager::chat::TurnOrigin;
@@ -130,6 +132,47 @@ impl Manager {
 }
 
 impl Manager {
+    /// O usuário reabriu `item`, de um plano que a tarefa `id` coordena. Só a coordenadora que encerrou o turno
+    /// perguntando é retomada: a pergunta costuma pedir essa reabertura (o daemon não deixa um agent devolver o
+    /// que o usuário aceitou), e sem o aviso ela ficaria parada até alguém escrever na conversa. Sem pergunta
+    /// aberta, reabrir não gasta um turno: o item volta a aberto e espera a próxima execução do plano.
+    pub(in crate::manager) fn resume_lead_reopened(&self, id: Uuid, item: &WorkItem) {
+        if self.stopping() { return; }
+        if let Err(e) = self.try_resume_reopened(id, item) {
+            tracing::warn!(task = %id, "não deu para avisar a coordenação da reabertura: {e}");
+        }
+    }
+
+    fn try_resume_reopened(&self, id: Uuid, item: &WorkItem) -> Result<()> {
+        let Some(snapshot) = self.inner.store.get_task(id)? else { return Ok(()) };
+        let parent = snapshot.parent_id;
+        let parent_claim = parent.map(|p| self.inner.claims.lock(p));
+        let claim = self.inner.claims.lock(id);
+        let Some(task) = self.inner.store.get_task(id)? else { return Ok(()) };
+        if !task.asking || !eligible(&task) || !self.can_delegate(&task) || self.engaged(id) || self.paused_for(&task) {
+            return Ok(());
+        }
+        if let Some(parent) = parent {
+            let chat = self.get_task(parent)?;
+            if !crate::assistant::is_conversation(&chat) || chat.closed_at.is_some()
+                || chat.status == crate::TaskStatus::Cancelled { return Ok(()); }
+        }
+        let Some(lead) = self.inner.store.read_work(|c| coordinated(c, id))? else { return Ok(()) };
+        if !matches!(lead.status, WorkStatus::Waiting | WorkStatus::InProgress) { return Ok(()); }
+        self.check_tree_room(&task)?;
+        let mut text = format!("[Aviso do agent-vision, não é uma mensagem do usuário]\n\
+            O usuário reabriu a tarefa {} (\"{}\") do plano que você coordena. Você encerrou o turno anterior com uma \
+            pergunta que ele não respondeu por texto. Se ela pedia esta reabertura, está respondida: siga, e mande a \
+            correção com `send` à execução da tarefa. Se era outra, faça o que não depende dela e repita a pergunta no \
+            fim do turno. Consulte get_work_item para conferir o estado atual.", item.id, item.fields.title);
+        if task.session_id.is_none() { text.push_str(&self.plan_context(&task, &lead)?); }
+        self.send_locked(id, text, Default::default(), TurnOrigin::Coordination(Vec::new()))?;
+        drop(claim);
+        drop(parent_claim);
+        if let Some(parent) = parent { self.deliver(parent); }
+        Ok(())
+    }
+
     /// A sessão nova herda o objetivo e o estado atual, sem copiar saídas de ferramentas.
     pub(in crate::manager) fn recovery_context(&self, task: &Task) -> Result<Option<String>> {
         let Some(lead) = self.work_coordinated(task.id)? else { return Ok(None) };

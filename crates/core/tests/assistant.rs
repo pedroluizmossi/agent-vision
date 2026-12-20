@@ -571,6 +571,42 @@ async fn coordenadora_que_parou_perguntando_e_retomada_pelo_aceite() {
 }
 
 #[tokio::test]
+async fn reabrir_um_item_retoma_a_coordenadora_que_parou_perguntando() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    for asks in [true, false] {
+        let mgr = if asks { answering(Limits::default(), "Pergunta: pode reabrir a API?") } else { manager(Limits::default()) };
+        let chat = conversation(&mgr, None).await;
+        let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+        let create = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project, kind, WorkFields {
+            title: title.into(), parent_id, dependencies, ..Default::default()
+        }).unwrap().id;
+        let feature = create(WorkKind::Feature, "Login", None, vec![]);
+        let a = create(WorkKind::Task, "API", Some(feature), vec![]);
+        let _b = create(WorkKind::Task, "Tela", Some(feature), vec![a]);
+        mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project, "prompt": "Coordene", "work_id": feature })).await.unwrap();
+        let action = mgr.assistant_actions(chat.id).unwrap().remove(0);
+        mgr.assistant_decide(chat.id, action.id, true).await.unwrap();
+        let lead = mgr.work_item(project, feature).unwrap().execution_id.unwrap();
+        settled(&mgr, lead).await;
+        // O aceite libera a dependente e retoma a coordenação (turno 2).
+        mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+        assert_eq!(settled(&mgr, lead).await.turns, 2);
+        mgr.transition_work_item(project, a, WorkAction::Reopen, false).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let after = settled(&mgr, lead).await;
+        let events = serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap();
+        if asks {
+            assert_eq!(after.turns, 3, "reabrir responde a pergunta e retoma a coordenação");
+            assert!(events.contains("O usuário reabriu a tarefa") && events.contains(&a.to_string()), "{events}");
+        } else {
+            // Sem pergunta aberta, reabrir não gasta um turno.
+            assert_eq!(after.turns, 2);
+            assert!(!events.contains("O usuário reabriu a tarefa"), "{events}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn coordenadora_recusa_aprovacao_de_plano_que_mudou() {
     use av_core::work::{WorkFields, WorkKind};
     let mgr = manager(Limits::default());

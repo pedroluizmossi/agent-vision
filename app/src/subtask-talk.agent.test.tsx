@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -66,8 +66,27 @@ test("a subtarefa que terminou perguntando mostra a pergunta no cabeçalho", asy
   open(child);
   const question = await screen.findByRole("region", { name: "Terminou o turno com uma pergunta" });
   expect(within(question).getByText("Pergunta: uso a porta 8080 ou 3000?")).toBeTruthy();
-  expect(within(question).getByText(/A tarefa que delegou recebeu a pergunta/)).toBeTruthy();
+  expect(within(question).getByText(/Responda pela conversa abaixo; a tarefa que delegou também recebeu a pergunta/)).toBeTruthy();
+  // Pergunta curta: inteira, sem o botão de abrir.
+  expect(within(question).queryByRole("button", { name: "Mostrar a pergunta inteira" })).toBeNull();
   expect(screen.getAllByText("fez uma pergunta").length).toBeGreaterThan(0);
+});
+
+test("a pergunta que emenda o relatório abre recolhida, em Markdown, e se expande", async () => {
+  const report = ["Pergunta: preciso de **duas ações** suas.", "", ...Array.from({ length: 12 }, (_, i) => `- item ${i + 1} do relatório`)].join("\n");
+  open({ ...child, summary: report });
+  const question = await screen.findByRole("region", { name: "Terminou o turno com uma pergunta" });
+  // Markdown de verdade: o negrito vira elemento próprio, sem os asteriscos, e a lista vira lista.
+  expect(within(question).getByText("duas ações")).toBeTruthy();
+  expect(within(question).getAllByRole("listitem")).toHaveLength(12);
+  expect(question.textContent).not.toContain("**");
+  const text = question.querySelector("[data-question-text]")!;
+  expect(text.className).toContain("max-h-24");
+  const more = within(question).getByRole("button", { name: "Mostrar a pergunta inteira" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(more);
+  expect(text.className).toContain("overflow-y-auto");
+  expect(within(question).getByRole("button", { name: "Mostrar menos" }).getAttribute("aria-expanded")).toBe("true");
 });
 
 test("sem pergunta em aberto, o cabeçalho não mostra o bloco", async () => {

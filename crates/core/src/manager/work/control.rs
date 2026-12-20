@@ -74,6 +74,15 @@ fn record(c: &Connection, id: Uuid, mut policy: Value, action: &str, value: &Val
     Ok(())
 }
 
+/// Caracteres da pergunta que o estado do plano leva; o texto inteiro está na conversa da tarefa.
+const QUESTION_CHARS: usize = 600;
+
+fn question_excerpt(summary: &str) -> String {
+    let text = summary.trim();
+    let cut: String = text.chars().take(QUESTION_CHARS).collect();
+    if cut.len() < text.len() { format!("{cut}…") } else { cut }
+}
+
 impl Manager {
     pub fn plan_state(&self, id: Uuid) -> Result<Value> {
         let task = self.get_task(id)?;
@@ -90,7 +99,9 @@ impl Manager {
                 json!({"id":t.id,"parent":t.parent_id,"agent":t.spec.agent,
             "role":t.spec.role,"status":t.status,"turns":t.turns,"waiting":t.waiting,"review":t.spec.review_of,
             "cost":(t.cost_usd.is_some()||t.api_equivalent_usd.is_some()).then(||t.consumed_usd()),"previous":t.retry_of,
-            "asking":t.asking || t.waiting == Some(crate::model::WaitReason::Permission),"worktree":t.worktree.as_ref().map(|w|w.state),
+            "asking":t.asking || t.waiting == Some(crate::model::WaitReason::Permission),
+            // O começo da pergunta com que o turno acabou, para a tela não mandar "responder" sem dizer o quê.
+            "question":t.asking.then(|| t.summary.as_deref().map(question_excerpt)).flatten(),"worktree":t.worktree.as_ref().map(|w|w.state),
             "branch":t.worktree.as_ref().map(|w|&w.branch),"commit":t.worktree.as_ref().and_then(|w|w.commit.as_ref())})
             })
             .collect();

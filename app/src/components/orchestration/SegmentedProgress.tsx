@@ -46,10 +46,14 @@ export function SegmentedProgress({
   const { t } = useTranslation();
   const tasks = plan.items.filter((item) => item.kind === "task");
   if (!tasks.length) return null;
+  const accepted = tasks.filter((item) => item.status === "accepted").length;
   return (
     <div
-      role="group"
+      role="progressbar"
       aria-label={t("orch.progress")}
+      aria-valuemin={0}
+      aria-valuemax={tasks.length}
+      aria-valuenow={accepted}
       className={cx("flex w-full items-center gap-1", compact ? "h-1.5" : "h-2.5")}
     >
       {tasks.map((item) => {

@@ -1308,7 +1308,7 @@ export interface PlanState {
   lead: PlannedWorkItem;
   items: PlannedWorkItem[];
   tasks: { id: string; parent: string | null; agent: AgentKind; role: string | null; status: TaskStatus; turns: number;
-    asking?: boolean; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
+    asking?: boolean; /** O começo da pergunta com que o turno acabou. */ question?: string | null; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
     review: string | null; cost: number | null; previous: string | null; branch: string | null; commit: string | null }[];
   history: { at: string; detail: { action: string; value?: string | number; ok?: boolean; command?: string; target?: string } }[];
   spent: number;

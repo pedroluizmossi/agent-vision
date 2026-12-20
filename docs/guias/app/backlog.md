@@ -81,6 +81,12 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
 - Se a coordenadora encerrou o turno com uma pergunta e, depois, o seu aceite liberou tarefas, ela é
   retomada mesmo assim: a pergunta costuma ser sobre o próprio aceite. O aviso manda seguir se era isso e
   repetir a pergunta no fim do turno se era outra coisa.
+- Reabrir uma tarefa do plano também retoma a coordenadora que encerrou o turno com uma pergunta: ela costuma
+  pedir a reabertura, porque um agent não devolve o que você aceitou. Sem pergunta em aberto, reabrir não abre
+  turno. Se a tarefa reaberta é dependência de outra que espera o seu aceite, aceite a outra antes: o aceite
+  exige as dependências aceitas.
+- Na Orquestração e no painel do plano, a pergunta da coordenadora aparece em **Precisa de você** com o começo
+  do texto, um campo para responder ali mesmo e, quando há tarefas aceitas, **Reabrir a tarefa aceita**.
 - Se você editar a tarefa dependente, ela sai da retomada automática. Editar a feature ou o épico coordenado
   invalida as retomadas daquela coordenação. Use **Executar de novo** para trabalhar com o novo plano ou
   quando a execução anterior falhou ou teve a worktree encerrada.

@@ -438,13 +438,6 @@ export function Orchestration() {
               })}
             </ul>
           )}
-
-          {!shown.length && !drafts.length && !overview.isError && (
-            <div className="border-line rounded-xl border border-dashed p-6 text-center">
-              <p className="text-fg text-sm font-medium">{t(loading ? "orch.loading" : `orch.empty.${filter}`)}</p>
-              {!loading && filter === "open" && <p className="text-muted-fg mt-1.5 text-xs">{t("orch.hint")}</p>}
-            </div>
-          )}
         </aside>
 
         {/* Área principal do plano selecionado */}

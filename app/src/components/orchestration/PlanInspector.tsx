@@ -1,3 +1,4 @@
+import { PlanAnswer } from "@/components/orchestration/PlanAnswer";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -5,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import {
   AlertTriangleIcon,
@@ -22,7 +22,7 @@ import {
   ShieldCheckIcon,
 } from "lucide-react";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
-import { useCheckSuites, useTaskReview } from "@/lib/daemon";
+import { useTaskReview } from "@/lib/daemon";
 import { count, money } from "@/lib/format";
 import { planDecisions, planDelivery, planQuery, planSummary } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
@@ -66,7 +66,9 @@ function DeliverySummary({ plan }: { plan: PlanState }) {
   const suite = plan.proof ? t(plan.verified ? "plan.passed" : "plan.invalid") : t("orch.delivery.noSuite");
   const cells: [string, string][] = [
     [t("orch.delivery.tasks"), `${count(d.accepted)}/${count(d.tasks.length)}`],
-    [t("orch.delivery.executions"), count(d.executions)],
+    [t("orch.delivery.executions"), `${count(d.executions)} · ${d.agents.map((a) => AGENT_LABEL[a]).join(", ")}`],
+    [t("orch.delivery.corrections"), count(d.corrections + d.returned)],
+    [t("orch.delivery.recoveries"), count(d.recoveries)],
     [t("orch.delivery.reviews"), d.reviews ? `${count(d.reviewsApproved)}/${count(d.reviews)}` : "—"],
     [t("orch.delivery.suite"), suite],
     ...(files == null ? [] : [[t("orch.delivery.files"), count(files)] as [string, string]]),
@@ -93,6 +95,30 @@ function DeliverySummary({ plan }: { plan: PlanState }) {
           </div>
         ))}
       </dl>
+      {d.tasks.length > 0 && (
+        <ul className="space-y-1 text-xs">
+          {d.tasks.map((item) => {
+            const proven = item.criteria.filter((_, i) => item.evidence[i]).length;
+            return (
+              <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                <Link
+                  to="/board/$projectId"
+                  params={{ projectId: item.project_id }}
+                  search={(s) => ({ ...s, view: "plan", item: item.id })}
+                  className="text-fg min-w-20 flex-1 truncate font-medium no-underline hover:underline"
+                >
+                  {item.title}
+                </Link>
+                <span className="text-muted-fg text-[11px]">
+                  {item.criteria.length
+                    ? t("orch.delivery.criteria", { done: count(proven), total: count(item.criteria.length) })
+                    : t("orch.delivery.noCriteria")}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <p className="text-muted-fg text-[11px] leading-relaxed">{t("orch.delivery.hint")}</p>
     </section>
   );
@@ -110,15 +136,13 @@ export function PlanInspector({
   onSelect: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const suites = useCheckSuites();
   const command = usePlanCommand(planId);
   const [message, setMessage] = useState("");
-  const [suite, setSuite] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const selectedItem = selectedId !== LEAD_NODE_ID ? plan.items.find((i) => i.id === selectedId) : null;
-  const { closed: stopped, decisions } = planSummary(plan);
+  const { closed: stopped } = planSummary(plan);
   const needs = planDecisions(plan);
   const paused = plan.policy.paused;
   const busy = command.isPending;
@@ -131,7 +155,6 @@ export function PlanInspector({
       {
         onSuccess: () => {
           setMessage("");
-          setSuite(null);
           setConfirmCancel(false);
         },
       },
@@ -293,10 +316,13 @@ export function PlanInspector({
                       : t(`plan.next.${need.kind}`)}
                 </p>
                 {need.kind === "answer" && need.question && (
-                  <p className="text-muted-fg line-clamp-3 break-words">{need.question}</p>
+                  <p className="text-muted-fg line-clamp-6 break-words whitespace-pre-line">{need.question}</p>
                 )}
+                {need.kind === "answer" && <PlanAnswer plan={plan} need={need} />}
                 <p className="text-muted-fg text-[11px]">
-                  {need.kind === "review"
+                  {need.kind === "answer" && need.lead
+                    ? t("orch.needs.then.answerLead")
+                    : need.kind === "review"
                     ? need.unlocks.length
                       ? t("orch.needs.unlocks", { names: need.unlocks.join(", ") })
                       : t("orch.needs.then.review")
@@ -321,10 +347,6 @@ export function PlanInspector({
                     >
                       {t("orch.needs.do.accept")}
                     </Button>
-                  ) : need.kind === "authorize" ? (
-                    <Button type="button" onClick={() => inputRef.current?.focus()}>
-                      {t("orch.needs.do.authorize")}
-                    </Button>
                   ) : (
                     lead && (
                       <Button render={<Link to="/tasks/$taskId" params={{ taskId: lead.id }} search={(s) => s} />} className="no-underline">
@@ -343,33 +365,6 @@ export function PlanInspector({
 
       {!stopped && (
         <div className="space-y-3 border-b border-line pb-4 text-xs">
-          {plan.required && !decisions.includes("isolation") && (
-            <div className="space-y-1.5">
-              <p className="text-muted-fg">{t("plan.trust")}</p>
-              <div className="flex flex-wrap gap-1.5">
-                <Select value={suite ?? plan.policy.check} items={suites} onValueChange={setSuite}>
-                  <SelectTrigger aria-label={t("plan.suite")}>
-                    <SelectValue placeholder={t("plan.suite")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {suites.map((s) => (
-                      <SelectItem key={s.value} value={s.value}>
-                        {s.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="button"
-                  disabled={busy || plan.verifying || !suite || suite === plan.policy.check}
-                  onClick={() => suite && run("check", suite)}
-                >
-                  {t("plan.authorize")}
-                </Button>
-              </div>
-            </div>
-          )}
-
           <Field>
             <FieldLabel>{t("plan.direction")}</FieldLabel>
             <div className="flex gap-1.5">

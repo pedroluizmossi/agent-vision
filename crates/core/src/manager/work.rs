@@ -462,10 +462,10 @@ impl Manager {
 
     pub fn transition_work_item(&self, project: Uuid, id: Uuid, action: WorkAction, integrated: bool) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        let (changed, leads) = self.inner.store.write_work(|conn| {
+        let (changed, leads, reopened) = self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             match action {
-                WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok((shown(conn, item)?, Vec::new())),
+                WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok((shown(conn, item)?, Vec::new(), Vec::new())),
                 WorkAction::Accept => {
                     if item.fields.integration_required && !integrated { return Err(conflict("confirme a integração da entrega")); }
                     if item.kind == WorkKind::Task && item.execution_id.is_some() && item.status != WorkStatus::InReview {
@@ -508,9 +508,14 @@ impl Manager {
                     if !released.contains(&id) { released.push(id); }
                 }
             }
-            Ok((shown(conn, item)?, released))
+            // Quem coordena o plano do item reaberto: a coordenadora que parou perguntando é avisada.
+            let reopened: Vec<Uuid> = if matches!(action, WorkAction::Reopen) {
+                ancestors(conn, &item)?.iter().filter_map(|a| a.execution_id).collect()
+            } else { Vec::new() };
+            Ok((shown(conn, item)?, released, reopened))
         })?;
         for lead in leads { self.resume_lead(lead); }
+        for lead in reopened { self.resume_lead_reopened(lead, &changed); }
         Ok(changed)
     }
 

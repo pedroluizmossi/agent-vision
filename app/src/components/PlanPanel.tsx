@@ -1,3 +1,4 @@
+import { PlanAnswer } from "@/components/orchestration/PlanAnswer";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -5,12 +6,11 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Link } from "@tanstack/react-router";
 import { planDecisions, planDelivery, planQuery, planSummary, planTimeline, type PlanDecision } from "@/lib/orchestration";
-import { useCheckSuites, useTaskReview } from "@/lib/daemon";
+import { useTaskReview } from "@/lib/daemon";
 import { WorkLink, WORK_STATUS_TEXT } from "./WorkTrail";
 import { NetworkIcon, ArrowRightIcon, GitBranchIcon, ChevronRightIcon } from "lucide-react";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
@@ -56,7 +56,7 @@ function Executors({ plan, parent }: { plan: PlanState; parent?: string }) {
  * O que o plano espera do usuário, antes de qualquer outra coisa do cartão: o que aconteceu, o que a decisão
  * destrava e a ação. A lista vem de `planDecisions`, que lê o que o daemon marcou como pendência.
  */
-function Needs({ plan, needs, onChoose }: { plan: PlanState; needs: PlanDecision[]; onChoose: () => void }) {
+function Needs({ plan, needs }: { plan: PlanState; needs: PlanDecision[] }) {
   const { t } = useTranslation();
   const lead = plan.tasks[0]?.id;
   const action = "shrink-0 text-primary underline";
@@ -72,16 +72,17 @@ function Needs({ plan, needs, onChoose }: { plan: PlanState; needs: PlanDecision
                   : need.kind === "review" ? t("orch.needs.review", { name: need.item.title })
                   : t(`plan.next.${need.kind}`)}
               </p>
-              {need.kind === "answer" && need.question && <p className="line-clamp-4 break-words">{need.question}</p>}
+              {need.kind === "answer" && need.question && <p className="line-clamp-6 break-words whitespace-pre-line">{need.question}</p>}
+              {need.kind === "answer" && <PlanAnswer plan={plan} need={need} />}
               <p className="text-muted-fg">
-                {need.kind === "review" ? (need.unlocks.length ? t("orch.needs.unlocks", { names: need.unlocks.join(", ") }) : t("orch.needs.then.review"))
+                {need.kind === "answer" && need.lead ? t("orch.needs.then.answerLead")
+                  : need.kind === "review" ? (need.unlocks.length ? t("orch.needs.unlocks", { names: need.unlocks.join(", ") }) : t("orch.needs.then.review"))
                   : t(`orch.needs.then.${need.kind}`)}
               </p>
             </div>
             {need.kind === "answer" ? <Link className={action} to="/tasks/$taskId" params={{ taskId: need.task }} search={s => s}>{t("orch.needs.do.answer")}</Link>
               : need.kind === "review" ? <WorkLink className={action} item={need.item}>{t("orch.needs.do.review")}</WorkLink>
               : need.kind === "accept" ? <WorkLink className={action} item={plan.lead}>{t("orch.needs.do.accept")}</WorkLink>
-              : need.kind === "authorize" ? <Button type="button" onClick={onChoose}>{t(`orch.needs.do.${need.kind}`)}</Button>
               : lead && <Link className={action} to="/tasks/$taskId" params={{ taskId: lead }} search={s => s}>{t("orch.run")}</Link>}
           </li>
         ))}
@@ -145,14 +146,12 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   const direction = useRef<HTMLInputElement>(null);
   const plan = query.data;
   const [message, setMessage] = useState("");
-  const [suite, setSuite] = useState<string | null>(null);
-  const suites = useCheckSuites();
   const [confirm, setConfirm] = useState<string | null>(null);
   const command = useMutation({
     mutationFn: (body: Parameters<typeof api.planCommand>[1]) => api.planCommand(id, body),
     onSuccess: (state) => {
       client.setQueryData(queryKey, state);
-      setMessage(""); setSuite(null); setConfirm(null);
+      setMessage(""); setConfirm(null);
       void client.invalidateQueries({ queryKey: ["planned-work"] });
     },
     onError: (error) => {
@@ -214,7 +213,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
             {money(plan.spent)}{plan.unknown && ` · ${t("plan.partial")}`}
           </span>
         </div>
-        {needs.length > 0 && <Needs plan={plan} needs={needs} onChoose={() => setExpanded(true)} />}
+        {needs.length > 0 && <Needs plan={plan} needs={needs} />}
         {delivered && <Delivery plan={plan} />}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1 font-medium"><NetworkIcon aria-hidden className="size-4 text-primary" />{t("orch.lead")}</span>
@@ -268,16 +267,6 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
           {plan.lead.note && <p>{plan.lead.note}</p>}
           <div><h4 className="font-medium">{t("plan.team")}</h4><Executors plan={plan} /></div>
           {!stopped && <>
-            {plan.required && !decisions.includes("isolation") && <div className="space-y-1">
-              <p>{t("plan.trust")}</p>
-              <div className="flex flex-wrap gap-1">
-                <Select value={suite ?? plan.policy.check} items={suites} onValueChange={setSuite}>
-                  <SelectTrigger aria-label={t("plan.suite")}><SelectValue placeholder={t("plan.suite")} /></SelectTrigger>
-                  <SelectContent>{suites.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
-                </Select>
-                <Button disabled={busy || plan.verifying || !suite || suite === plan.policy.check} onClick={() => suite && run("check", suite)}>{t("plan.authorize")}</Button>
-              </div>
-            </div>}
             <Field>
               <FieldLabel>{t("plan.direction")}</FieldLabel>
               <div className="flex gap-1">
