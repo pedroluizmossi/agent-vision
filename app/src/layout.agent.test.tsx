@@ -88,27 +88,26 @@ function measureLayout() {
   );
 }
 
-test("a lateral recolhe e volta pelo botão do cabeçalho, e tem alça para redimensionar", async () => {
+test("a lateral recolhe e volta pelo botão da faixa, e tem alça para redimensionar", async () => {
   measureLayout();
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
   expect(screen.getByRole("separator", { name: "Redimensionar Projetos" })).toBeTruthy();
-  const hide = screen.getByRole("button", { name: "Esconder lateral" });
-  expect(hide.getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(hide);
-  const show = await screen.findByRole("button", { name: "Mostrar lateral" });
-  expect(show.getAttribute("aria-pressed")).toBe("false");
+  const toggle = screen.getByRole("button", { name: "Projetos" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("false"));
   // Escondida, a janela sai da tela (e do foco), e a escolha fica salva.
   await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projetos" })).toBeNull());
   expect(screen.queryByRole("separator", { name: "Redimensionar Projetos" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("av.layout.windows")!).visible.left).toBeNull();
-  // A tela atual continua a mesma (não remonta) e o botão da faixa reflete o estado.
+  // A tela atual continua a mesma (não remonta) e o cabeçalho segue sem botão duplicado.
   expect(screen.getByRole("heading", { name: "Visão geral" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Projetos" }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Mostrar lateral" })).toBeNull();
   expect(screen.getByRole("button", { name: "Espaço de trabalho · Todos os projetos" })).toBeTruthy();
-  fireEvent.click(show);
+  fireEvent.click(toggle);
   expect(await screen.findByRole("complementary", { name: "Projetos" })).toBeTruthy();
-  expect(await screen.findByRole("button", { name: "Esconder lateral" })).toBeTruthy();
+  await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
 });
 
 test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em telas menores", async () => {
