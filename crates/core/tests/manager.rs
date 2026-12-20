@@ -21,6 +21,21 @@ fn cleanup(dir: impl AsRef<std::path::Path>) {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Reabre o banco de um daemon encerrado. O `Runner` e as tarefas de fundo ainda seguram a trava por um instante
+/// depois do `drop` (no Windows, mais demorado): tenta de novo até 5 s.
+async fn reopen(db: &std::path::Path) -> Store {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match Store::open(db) {
+                Ok(store) => break store,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("o banco não foi solto")
+}
+
 fn manager(bin: PathBuf) -> Manager {
     let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
     Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap()
@@ -2974,7 +2989,10 @@ echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\
             cwd: project.display().to_string(), isolated: true, prompt: "escreva".into(), review_with: Some(reviewer.id), ..spec()
         }).unwrap();
         assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Review);
-        assert!(review_notice(&mgr, task.id).await.contains(expected), "{verdict}");
+        let notice = review_notice(&mgr, task.id).await;
+        // Na falha, mostra o que a revisão deixou: o aviso sozinho não diz por que o veredito não veio.
+        let reviews: Vec<_> = mgr.children(task.id).unwrap().into_iter().map(|t| (t.status, t.asking, t.summary)).collect();
+        assert!(notice.contains(expected), "{verdict}: {notice:?}, revisões: {reviews:?}");
     }
 }
 
@@ -5184,9 +5202,9 @@ async fn coordenadora_retoma_uma_vez_apos_aceite_pausa_e_reinicio() {
     let root = tempfile::tempdir().unwrap();
     let bin = fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
 echo '{"type":"result","subtype":"success","result":"ok"}'"#);
-    let open = || Manager::with_binaries(Store::open(&root.path().join("av.db")).unwrap(),
-        HashMap::from([(AgentKind::ClaudeCode, bin.clone())])).unwrap();
-    let mgr = open();
+    let db = root.path().join("av.db");
+    let open = |store| Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, bin.clone())])).unwrap();
+    let mgr = open(Store::open(&db).unwrap());
     let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
     let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
         title: title.into(), parent_id, dependencies, ..Default::default()
@@ -5205,7 +5223,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
     mgr.shutdown().await;
     drop(mgr);
-    let mgr = open();
+    let mgr = open(reopen(&db).await);
     mgr.resume_deliveries();
     assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
     mgr.set_project_paused(project.id, false).unwrap();
@@ -5215,7 +5233,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     mgr.transition_work_item(project.id, b, WorkAction::Accept, false).unwrap();
     mgr.shutdown().await;
     drop(mgr);
-    let mgr = open();
+    let mgr = open(reopen(&db).await);
     mgr.resume_deliveries();
     assert_eq!(mgr.get_task(lead).unwrap().turns, 2);
 }
@@ -5259,9 +5277,10 @@ if [ -f esperar ]; then
   while [ -f esperar ]; do sleep 0.02; done
 fi
 echo '{"type":"result","subtype":"success","result":"ok"}'"#);
-    let open = || Manager::with_limits(Store::open(&root.path().join("av.db")).unwrap(),
-        HashMap::from([(AgentKind::ClaudeCode, bin.clone())]), av_core::Limits { resume_interrupted: true, ..Default::default() }).unwrap();
-    let mgr = open();
+    let db = root.path().join("av.db");
+    let open = |store| Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, bin.clone())]),
+        av_core::Limits { resume_interrupted: true, ..Default::default() }).unwrap();
+    let mgr = open(Store::open(&db).unwrap());
     let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
     let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
         title: title.into(), parent_id, dependencies, ..Default::default()
@@ -5283,7 +5302,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     mgr.shutdown().await;
     drop(mgr);
     std::fs::remove_file(root.path().join("abriu")).unwrap();
-    let mgr = open();
+    let mgr = open(reopen(&db).await);
     assert_eq!(mgr.resume_interrupted(), 0);
     mgr.resume_deliveries();
     opened().await;
