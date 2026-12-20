@@ -348,7 +348,7 @@ subiu (ver [Ambiente](ambiente.md)).
   dos plugins, o sandbox dos plugins (ferramenta e versão, ou o motivo de estar indisponível) e o
   bubblewrap pedido em `AV_BWRAP_BIN`.
 - **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas,
-  total de subtarefas por árvore, editor do **Abrir no editor**,
+  subtarefas por árvore e a janela em que elas contam (`AV_TREE_TASKS_WINDOW_HOURS`), editor do **Abrir no editor**,
   limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo
   por projeto (`AV_MAX_RUNNING`), retomar interrompidas (`AV_RESUME_INTERRUPTED`), indexação e
   atualização ao vivo das sessões, parada e saúde dos serviços, pastas extras de JDKs, cache do estado

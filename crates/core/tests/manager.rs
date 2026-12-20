@@ -1757,6 +1757,85 @@ async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
     mgr.cancel(lead.id).unwrap();
 }
 
+/// Mesclar e descartar removem a worktree: com um revisor dela na fila ou rodando lá dentro, os dois recusam e a
+/// pasta fica; quando ele para, passam.
+#[tokio::test]
+async fn mesclar_e_descartar_esperam_o_revisor_que_roda_na_worktree() {
+    let project = git_project();
+    let limits = av_core::Limits { max_active: 1, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude(ORCHESTRATED))]), limits).unwrap();
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+    let lead = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let work = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
+    assert_eq!(wait_terminal(&mgr, work.id).await.status, TaskStatus::Review);
+    let dir = PathBuf::from(mgr.get_task(work.id).unwrap().worktree.unwrap().dir);
+    // Uma irmã ocupa a única vaga: o revisor espera na fila.
+    let busy = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(false), ..delegation("espera") }).unwrap();
+    running(&mgr, busy.id).await;
+    let review = mgr.delegate(lead.id, av_core::Delegation { review: Some(work.id), ..delegation("espera a revisão") }).unwrap();
+    assert_eq!(mgr.get_task(review.id).unwrap().status, TaskStatus::Queued);
+
+    let refused = |mgr: Manager| async move {
+        for result in [mgr.merge_worktree(work.id).await, mgr.discard_worktree(work.id).await] {
+            let err = result.unwrap_err().to_string();
+            assert!(err.contains("um revisor ainda roda nesta worktree"), "{err}");
+        }
+    };
+    refused(mgr.clone()).await;
+    assert!(dir.exists());
+    // Rodando, também.
+    mgr.cancel(busy.id).unwrap();
+    running(&mgr, review.id).await;
+    refused(mgr.clone()).await;
+    // Apagar a revisada levaria a worktree junto: também espera o revisor, que não é subtarefa dela.
+    let err = mgr.delete_task(work.id).unwrap_err().to_string();
+    assert!(err.contains("um revisor ainda roda na worktree"), "{err}");
+    assert!(dir.exists());
+    assert_eq!(mgr.get_task(work.id).unwrap().worktree.unwrap().state, av_core::WorktreeState::Active);
+
+    // Parado o revisor, a worktree é mesclada.
+    mgr.cancel(review.id).unwrap();
+    wait_terminal(&mgr, review.id).await;
+    let merged = mgr.merge_worktree(work.id).await.unwrap();
+    assert_eq!(merged.worktree.unwrap().state, av_core::WorktreeState::Merged);
+    assert!(project.join("feito.txt").exists());
+    mgr.cancel(lead.id).unwrap();
+    wait_terminal(&mgr, lead.id).await;
+    cleanup(project);
+}
+
+/// `delegate` com `preset` e outro `agent`: modelo e esforço do preset são do agent dele e ficam de fora; o que o
+/// pedido traz vale sempre.
+#[tokio::test]
+async fn delegar_preset_com_outro_agent_nao_herda_modelo_nem_esforco() {
+    let dir = plain_dir();
+    let bin = fake_claude(ORCHESTRATED);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin.clone()), (AgentKind::Codex, bin)]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    let preset = mgr.create_preset(av_core::PresetInput { effort: Some("high".into()), ..preset_input("Poeta") }).unwrap();
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    running(&mgr, parent.id).await;
+    let ask = |agent: Option<AgentKind>, model: Option<&str>| {
+        let request = av_core::Delegation { preset: Some(preset.name.clone()), agent, model: model.map(Into::into), ..delegation("espera") };
+        let child = mgr.delegate(parent.id, request).unwrap();
+        (child.spec.agent, child.spec.model, child.spec.effort)
+    };
+    let (haiku, high) = (Some("haiku".to_owned()), Some("high".to_owned()));
+    // O agent do próprio preset, dito ou não, herda.
+    assert_eq!(ask(None, None), (AgentKind::ClaudeCode, haiku.clone(), high.clone()));
+    assert_eq!(ask(Some(AgentKind::ClaudeCode), None), (AgentKind::ClaudeCode, haiku, high));
+    // Outro agent, não; o modelo pedido vale.
+    assert_eq!(ask(Some(AgentKind::Codex), None), (AgentKind::Codex, None, None));
+    assert_eq!(ask(Some(AgentKind::Codex), Some("gpt-x")), (AgentKind::Codex, Some("gpt-x".to_owned()), None));
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(dir);
+}
+
 #[tokio::test]
 async fn tarefa_copia_o_preset_e_so_delega_para_quem_ele_libera() {
     let dir = plain_dir();
@@ -4819,6 +4898,16 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
         let review = ask(serde_json::json!({ "review": target.to_string() }));
         assert!(call_from_terminal(&mgr, who, "delegate", &review).await.is_err());
     }
+    // A tarefa de outra sessão do terminal (a mesma CLI reiniciada) segue fora de alcance, mas o erro diz por quê e
+    // por onde seguir; a do usuário, de fora dos terminais, não ganha a explicação. Um começo curto não confirma nada.
+    let args = |id: &str| serde_json::json!({ "id": id });
+    let other = call_from_terminal(&mgr, &two, "result", &args(&first.to_string()[..8])).await.unwrap_err();
+    assert!(other.contains("outra sessão do terminal") && other.contains(&format!("av show {}", &first.to_string()[..8])), "{other}");
+    assert!(!other.contains("status") && !other.contains(&first.to_string()), "só confirma que existe: {other}");
+    let short = call_from_terminal(&mgr, &two, "result", &args(&first.to_string()[..4])).await.unwrap_err();
+    assert!(!short.contains("outra sessão"), "{short}");
+    let user = call_from_terminal(&mgr, &one, "result", &args(&mine.id.to_string())).await.unwrap_err();
+    assert!(!user.contains("outra sessão"), "{user}");
     assert!(call_from_terminal(&mgr, &two, "wait", &serde_json::json!({})).await.is_err());
     assert!(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "work_item": Uuid::new_v4() }))).await.is_err());
 
@@ -4840,6 +4929,50 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
     }
     mgr.set_terminal_delegation(project.id, None).unwrap();
     assert!(caller("sessao-um").is_none());
+}
+
+/// `AV_MAX_TREE_TASKS` conta só o que foi criado na janela (`AV_TREE_TASKS_WINDOW_HOURS`): as tarefas antigas da
+/// sessão não contam e as novas contam; com a janela em 0, todas contam.
+#[tokio::test]
+async fn limite_de_subtarefas_conta_so_as_criadas_na_janela() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
+    let bin = fake_claude(ORCHESTRATED);
+    let open = |window: u32| {
+        let store = Store::in_memory().unwrap();
+        let project: av_core::Project = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "name": "p", "path": cwd, "created_at": "2026-11-24T10:00:00Z"
+        })).unwrap();
+        store.insert_project(&project).unwrap();
+        // Duas tarefas da sessão de ontem, já paradas.
+        for _ in 0..2 {
+            let mut old = parked(TaskStatus::Completed, None, &cwd);
+            old.created_at = chrono::Utc::now() - chrono::Duration::hours(25);
+            old.terminal = Some(av_core::model::TerminalOrigin { session: "sessao-um".into(), client: "kiro-cli".into(), project: project.id });
+            store.save_task(&old).unwrap();
+        }
+        let limits = av_core::Limits { max_tree_tasks: 2, tree_tasks_window_hours: window, ..av_core::Limits::default() };
+        Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, bin.clone())]), limits).unwrap()
+    };
+    let ask = |mgr: &Manager| {
+        let caller = mgr.terminal_caller("sessao-um", "kiro-cli", &cwd).unwrap().unwrap();
+        mgr.delegate_from_terminal(&caller, av_core::Delegation { isolated: Some(false), ..delegation("oi") })
+    };
+
+    // Na janela de 24 h, as de ontem ficam de fora: cabem duas novas, e a terceira é recusada dizendo a janela.
+    let mgr = open(24);
+    let fresh = [ask(&mgr).unwrap().id, ask(&mgr).unwrap().id];
+    let err = ask(&mgr).unwrap_err().to_string();
+    assert!(err.contains("2 subtarefas nesta sessão nas últimas 24 h (limite 2"), "{err}");
+    assert!(err.contains("deixam de contar") && err.contains("AV_TREE_TASKS_WINDOW_HOURS"), "{err}");
+    for id in fresh {
+        wait_terminal(&mgr, id).await;
+    }
+
+    // Com 0, contam todas: as de ontem já enchem o limite.
+    let mgr = open(0);
+    let err = ask(&mgr).unwrap_err().to_string();
+    assert!(err.contains("2 subtarefas nesta sessão (limite 2") && !err.contains("AV_TREE_TASKS_WINDOW_HOURS"), "{err}");
 }
 
 /// Espera no barramento o fim do job `id`.

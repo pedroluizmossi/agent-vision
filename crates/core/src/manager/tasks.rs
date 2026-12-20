@@ -292,6 +292,11 @@ impl Manager {
         if !is_parent && self.inner.running.lock().unwrap().contains_key(&target.id) {
             return invalid("a subtarefa a revisar ainda está rodando; espere ela parar");
         }
+        // Mesclar e descartar conferem os revisores já com `merging` ocupado (`claim_worktree`): o que chega
+        // depois disso para aqui, e a pasta não some debaixo da CLI dele.
+        if self.inner.merging.lock().unwrap().contains(&target.id) {
+            return invalid("a worktree da subtarefa a revisar está sendo mesclada, descartada ou publicada; tente de novo em seguida");
+        }
         Ok(())
     }
 

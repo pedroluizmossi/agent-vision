@@ -510,6 +510,8 @@ export interface SystemInfo {
     work_timeout_secs?: number | null;
     work_fallback_preset?: string | null;
     max_tree_tasks: number;
+    /** Horas em que uma subtarefa criada conta em `max_tree_tasks` (`AV_TREE_TASKS_WINDOW_HOURS`); 0 conta todas. */
+    tree_tasks_window_hours?: number;
     max_running: number | null;
     retry_delay_secs?: number;
     prune_days?: number | null;

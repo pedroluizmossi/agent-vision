@@ -1,6 +1,21 @@
-import { isSettled, type TaskSummary } from "@/api";
+import { isSettled, type PlannedWorkItem, type TaskSummary } from "@/api";
 import { itemTitle, taskName } from "./task-name";
 import { plainText } from "./work-item-list";
+
+export type DismissedAttention = Record<string, string>;
+
+export const attentionTaskKey = (id: string) => `task:${id}`;
+export const attentionWorkKey = (id: string) => `work:${id}`;
+
+/** Carimbo do motivo de atenção: se o estado mudar (novo turno, nova pergunta, erro), o item volta a aparecer. */
+export const attentionTaskStamp = (task: TaskSummary) =>
+  `${task.status}|${task.waiting ?? ""}|${task.asking ? 1 : 0}|${task.started_at ?? ""}|${task.finished_at ?? ""}`;
+
+export const attentionWorkStamp = (item: PlannedWorkItem) =>
+  `${item.status}|${item.revision}|${item.note ?? ""}`;
+
+export const isAttentionDismissed = (dismissed: DismissedAttention, key: string, stamp: string) =>
+  dismissed[key] === stamp;
 
 const finishedAt = (task: TaskSummary) => Date.parse(task.finished_at ?? task.created_at);
 const newest = (a: TaskSummary, b: TaskSummary) => finishedAt(b) - finishedAt(a);

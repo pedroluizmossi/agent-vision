@@ -1667,6 +1667,17 @@ impl Store {
         )
     }
 
+    /// Se alguma revisão da tarefa (`TaskSpec::review_of`) ainda está na fila ou rodando, dentro da worktree dela.
+    pub fn has_open_review_of(&self, target: Uuid) -> anyhow::Result<bool> {
+        // O filtro pelo estado vem antes: poucas tarefas estão na fila ou rodando.
+        Ok(self.read().query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE status IN ('queued', 'running')
+                 AND json_extract(data, '$.review_of') = ?1)",
+            [target.to_string()],
+            |r| r.get::<_, bool>(0),
+        )?)
+    }
+
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
     }

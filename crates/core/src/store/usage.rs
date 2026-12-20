@@ -589,11 +589,12 @@ pub(crate) struct SessionPricing {
     pub catalog: Vec<crate::model::ModelInfo>,
     pub benchmarks: crate::benchmarks::BenchmarkIndex,
     pub claude_subscription: bool,
+    pub agy_subscription: bool,
 }
 
 impl SessionPricing {
-    /// A assinatura do Claude Code vem dos limites gravados, como no `Manager` ao subir: a migração
-    /// roda antes dele e não pode classificar o uso de quem assina como gasto.
+    /// A assinatura do Claude Code e do Antigravity vem dos limites gravados, como no `Manager` ao
+    /// subir: a migração roda antes dele e não pode classificar o uso de quem assina como gasto.
     pub(crate) fn from_store(conn: &Connection) -> anyhow::Result<Self> {
         let setting = |key: &str| conn.query_row("SELECT data FROM settings WHERE key = ?1", [key], |r| r.get::<_, String>(0)).optional();
         let custom = setting("model_prices")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
@@ -601,10 +602,12 @@ impl SessionPricing {
             .and_then(|v| serde_json::from_str::<crate::benchmarks::BenchmarkCache>(&v).ok())
             .map(|cache| crate::benchmarks::BenchmarkIndex::new(cache.models))
             .unwrap_or_default();
-        let claude_subscription = setting("usage_limits")?
-            .and_then(|v| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&v).ok())
-            .is_some_and(|limits| limits.iter().any(|l| l.agent == AgentKind::ClaudeCode));
-        Ok(Self { custom, catalog: Vec::new(), benchmarks, claude_subscription })
+        let limits: Vec<crate::model::AgentLimits> = setting("usage_limits")?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
+        let claude_subscription = limits.iter().any(|l| l.agent == AgentKind::ClaudeCode);
+        let agy_subscription = limits.iter().any(|l| l.agent == AgentKind::Agy);
+        Ok(Self { custom, catalog: Vec::new(), benchmarks, claude_subscription, agy_subscription })
     }
 
     fn price(&self, agent: AgentKind, model: &str) -> Option<ModelPrice> {
@@ -628,7 +631,10 @@ impl SessionPricing {
     fn money(&self, agent: AgentKind, model: &str, tokens: Option<TokenUsage>, reported_usd: Option<f64>, plan: Option<&str>) -> UsageMoney {
         let price = if reported_usd.is_none() && tokens.is_some() { self.price(agent, model) } else { None };
         UsageMoney::observed(UsageInput { agent, model, tokens: &tokens.unwrap_or_default(), reported_usd,
-            subscription: plan.is_some() || (agent == AgentKind::ClaudeCode && self.claude_subscription), price })
+            subscription: plan.is_some()
+                || (agent == AgentKind::ClaudeCode && self.claude_subscription)
+                || (agent == AgentKind::Agy && self.agy_subscription),
+            price })
     }
 }
 
@@ -760,6 +766,7 @@ impl Store {
             let Ok(mut row) = serde_json::from_str::<UsageObservation>(&data) else { continue };
             let is_sub = row.plan.is_some()
                 || (row.agent == AgentKind::ClaudeCode && pricing.claude_subscription)
+                || (row.agent == AgentKind::Agy && pricing.agy_subscription)
                 || row.agent == AgentKind::Omp
                 || row.money.subscription == Some(true);
             let has_spent = row.money.spent_reported_usd.is_some()

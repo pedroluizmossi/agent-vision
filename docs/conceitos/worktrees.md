@@ -43,6 +43,9 @@ estiver numa). Se o pedido não disser se ela deve ser isolada:
 - uma subtarefa só leitura roda na pasta do pai;
 - as outras tentam uma worktree própria e, fora de um repositório git, rodam na pasta do pai.
 
+Na pasta do pai, a subtarefa vê tudo o que está lá, inclusive o que o pai editou e não commitou. Na worktree
+própria, não: ela parte do último commit quando a subtarefa abre.
+
 O pai leva o trabalho da subtarefa para a pasta dele com as ferramentas `merge` e `discard` do MCP
 ([Orquestração](../guias/orquestracao.md)).
 
@@ -77,8 +80,12 @@ O merge **não mexe em nada** quando:
   atualizar a branch, continuando a conversa, ou resolva pelo terminal);
 - o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes).
 
-Só uma tarefa parada pode ser mesclada ou descartada. Depois de mesclar ou descartar, a worktree deixa
-de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
+Só uma tarefa parada pode ser mesclada ou descartada, e sem revisor rodando na worktree dela: enquanto a
+revisão (a automática ou a pedida com `review`) estiver na fila ou rodando, mesclar e descartar são recusados com
+"um revisor ainda roda nesta worktree"; espere ela terminar ou cancele-a. Apagar a tarefa, que leva a worktree
+junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que está sendo mesclada, descartada ou
+publicada. Depois de mesclar ou descartar, a
+worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
 
 Enquanto a worktree está aberta, dá para continuar a conversa nela, inclusive mandando comentários
 feitos nas linhas do diff (**Enviar N comentários ao agent**), abrir um terminal ou o editor nela.

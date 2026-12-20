@@ -71,8 +71,9 @@ fn unknown(account: Option<String>, error: String) -> AccountLogin {
     AccountLogin { account, state: LoginState::Unknown, method: None, error: Some(error) }
 }
 
-/// Roda o comando de status e devolve se saiu com 0 e a saída (stdout e depois stderr), cortada.
-async fn run_status(
+/// Roda um comando curto de consulta da CLI (status de login, cota de uso) e devolve se saiu com 0
+/// e a saída (stdout e depois stderr), cortada.
+pub(super) async fn run_status(
     program: &std::path::Path,
     args: &[&str],
     env: &[(&'static str, Option<PathBuf>)],

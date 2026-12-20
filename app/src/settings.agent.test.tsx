@@ -453,7 +453,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: {
       work_retries: 1, work_corrections: 2, work_timeout_secs: 45, work_fallback_preset: null,
-      max_depth: 2, max_active: 4, max_tree_tasks: 50, max_running: 3,
+      max_depth: 2, max_active: 4, max_tree_tasks: 50, tree_tasks_window_hours: 24, max_running: 3,
       prune_days: 60, resume_interrupted: true, github_status_secs: 120,
       live_sessions: 4, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800,
       bot_runs_per_hour: 10,
@@ -515,6 +515,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
   expect(await value("Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)")).toBe("120 s");
   expect(await value("Subtarefas simultâneas")).toBe("4");
+  expect(await value("Janela do limite de subtarefas (AV_TREE_TASKS_WINDOW_HOURS)")).toBe("últimas 24 horas");
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
   expect(await value("Execuções de bot por evento, por hora (AV_BOT_RUNS_PER_HOUR)")).toBe("10 por bot");
   expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");

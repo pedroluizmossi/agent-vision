@@ -756,6 +756,8 @@ mod tests {
         assert!(matches!(mgr.begin_terminal_turn(task.id), Err(ManagerError::Busy(_))));
         assert!(matches!(mgr.delete_task(task.id), Err(ManagerError::Busy(_))));
         assert!(matches!(mgr.claim_worktree(task.id), Err(ManagerError::Busy(_))));
+        // Um revisor não abre numa worktree que está saindo.
+        assert!(mgr.check_review(&task, false).unwrap_err().to_string().contains("sendo mesclada"));
         assert_eq!(mgr.queue_message(task.id, "depois".into(), vec![]).unwrap().queue.len(), 1);
         drop(busy);
         assert_eq!(mgr.send_message(task.id, "oi".into()).unwrap().turns, 2);

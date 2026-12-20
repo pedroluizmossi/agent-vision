@@ -335,7 +335,13 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     Ok(())
 }
 
+/// Intervalo mínimo entre consultas periódicas de cota por comando (como `agy usage --json`) quando
+/// nenhuma sessão daquele agent mudou.
+const CLI_LIMITS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
 /// Indexa as sessões locais das CLIs ao subir e depois a cada `secs` segundos (0 desliga).
+/// Também atualiza os limites de plano das CLIs que só informam cota por comando (como o Antigravity):
+/// na subida, quando uma sessão daquele agent mudou, ou a cada [`CLI_LIMITS_INTERVAL`].
 fn spawn_session_scan(manager: Manager, secs: u64) {
     if secs == 0 {
         return;
@@ -343,12 +349,31 @@ fn spawn_session_scan(manager: Manager, secs: u64) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(secs));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut last_cli_limits: std::collections::HashMap<av_core::AgentKind, std::time::Instant> = Default::default();
         loop {
             tick.tick().await;
-            match manager.scan_sessions().await {
-                Ok(report) if report.updated > 0 => tracing::debug!(?report, "sessões locais indexadas"),
-                Ok(_) => {}
-                Err(e) => tracing::warn!("falha ao indexar as sessões locais: {e}"),
+            let changed_agents: std::collections::HashSet<av_core::AgentKind> = match manager.scan_sessions().await {
+                Ok(report) => {
+                    if report.updated > 0 {
+                        tracing::debug!(?report, "sessões locais indexadas");
+                    }
+                    report.changed.iter().map(|s| s.agent).collect()
+                }
+                Err(e) => {
+                    tracing::warn!("falha ao indexar as sessões locais: {e}");
+                    Default::default()
+                }
+            };
+            let now = std::time::Instant::now();
+            for kind in av_core::AgentKind::ALL {
+                if av_core::adapters::of(kind).usage_limits_args().is_none() {
+                    continue;
+                }
+                let due = last_cli_limits.get(&kind).is_none_or(|at| now.saturating_duration_since(*at) >= CLI_LIMITS_INTERVAL);
+                if due || changed_agents.contains(&kind) {
+                    manager.refresh_cli_limits(kind).await;
+                    last_cli_limits.insert(kind, std::time::Instant::now());
+                }
             }
         }
     });

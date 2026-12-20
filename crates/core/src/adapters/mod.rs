@@ -266,6 +266,18 @@ pub trait Adapter: Sync {
     fn parse_login_status(&self, _success: bool, _output: &str) -> Option<(LoginState, Option<LoginMethod>)> {
         None
     }
+
+    /// Argumentos de um comando que informa os limites do plano da CLI (como `agy usage --json`); `None`
+    /// quando a CLI informa limites pelo stream ou pelos arquivos de sessão.
+    fn usage_limits_args(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
+    /// Lê os limites do plano da saída do comando [`Adapter::usage_limits_args`]. Devolve `None` quando
+    /// a CLI falhou, não está logada ou devolveu um formato desconhecido.
+    fn parse_usage_limits(&self, _success: bool, _output: &str) -> Option<(Vec<UsageLimit>, Option<String>)> {
+        None
+    }
 }
 
 /// O adapter de um agent: o único lugar que liga o tipo à implementação.

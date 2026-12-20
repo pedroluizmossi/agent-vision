@@ -37,7 +37,8 @@ ausente, salvo quando a tabela diz outra coisa.
 | -------- | ------ | --------- | -------------- |
 | `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
 | `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
-| `AV_MAX_TREE_TASKS` | `50` | Total de subtarefas criadas por árvore (nas tarefas dos terminais, por sessão). Acima, o `delegate` é recusado. | sim |
+| `AV_MAX_TREE_TASKS` | `50` | Subtarefas criadas por árvore (nas tarefas dos terminais, por sessão) dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`. Acima, o `delegate` é recusado até as mais antigas saírem da janela. | sim |
+| `AV_TREE_TASKS_WINDOW_HOURS` | `24` | Horas para trás em que uma subtarefa criada conta em `AV_MAX_TREE_TASKS`, pela data de criação. `0` conta todas, desde o começo da árvore ou da sessão. | sim |
 | `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
 | `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
 | `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |

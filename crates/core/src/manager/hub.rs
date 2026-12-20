@@ -20,7 +20,7 @@
 //!   recusa), e recusa `ask`, cuja aprovação só aparece no app. A execução leva `meta` [`BOT_TERMINAL_META`] com a
 //!   sessão (o reenvio não copia), e por ela entra em [`Manager::terminal_children`] (`wait`, `result`, `send`...) e
 //!   nos limites da sessão ([`Manager::check_session_limits`]: `AV_MAX_TREE_TASKS` conta as tarefas delegadas
-//!   e as execuções pedidas, com as árvores delas).
+//!   e as execuções pedidas, com as árvores delas, criadas dentro da janela `AV_TREE_TASKS_WINDOW_HOURS`).
 //! - **O teto de uma tarefa é o do projeto dela** ([`Manager::check_terminal_ceiling`]): a execução de bot em outro
 //!   projeto segue também o teto dos terminais de lá, e com a delegação desligada lá a sessão não age mais nela.
 
@@ -141,6 +141,19 @@ impl Manager {
         Ok(tasks)
     }
 
+    /// Se `prefix` (8 caracteres ou mais) começa o id de uma tarefa que outra sessão do terminal delegou neste
+    /// projeto: a mesma CLI reiniciada (`--resume`) vira outra sessão e perde o alcance (ADR 0020). Só confirma que
+    /// ela existe, para o erro explicar o caminho; a sessão continua sem alcançá-la.
+    pub fn other_session_task(&self, caller: &TerminalCaller, prefix: &str) -> Result<bool> {
+        let prefix = prefix.trim().to_ascii_lowercase();
+        if prefix.len() < 8 {
+            return Ok(false);
+        }
+        Ok(self.inner.store.terminal_tasks(&caller.origin.project.to_string())?.iter().any(|t| {
+            t.terminal.as_ref().is_some_and(|o| o.session != caller.origin.session) && t.id.to_string().starts_with(&prefix)
+        }))
+    }
+
     /// As execuções de bot que a sessão pediu (`ask_bot`), das mais antigas para as mais novas.
     fn session_bot_runs(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
         let meta = [(BOT_TERMINAL_META.to_owned(), caller.origin.session.clone())];
@@ -150,20 +163,21 @@ impl Manager {
         Ok(runs)
     }
 
-    /// Conta as tarefas delegadas e as execuções de bot da sessão, com suas subtarefas.
+    /// Conta as tarefas delegadas e as execuções de bot da sessão, com suas subtarefas (só as da janela, em
+    /// [`Manager::check_tree_tasks`]).
     /// Quem chama segura `claims.lock(caller.origin.project)` da contagem até a gravação.
     fn check_session_limits(&self, caller: &TerminalCaller) -> Result<()> {
         let origin = &caller.origin;
-        let mut count = 0;
+        let mut created = Vec::new();
         for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
             if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
-                count += self.inner.store.tree(task.id)?.len();
+                created.extend(self.inner.store.tree(task.id)?);
             }
         }
         for run in self.session_bot_runs(caller)? {
-            count += self.inner.store.tree(run.id)?.len();
+            created.extend(self.inner.store.tree(run.id)?);
         }
-        self.check_tree_tasks(count, "nesta sessão")
+        self.check_tree_tasks(&created, "nesta sessão")
     }
 
     /// Pede ao bot (nome ou começo do id) em nome da sessão: a execução do pedido direto, no `project` (nome ou começo

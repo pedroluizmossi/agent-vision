@@ -36,7 +36,7 @@ Sem parâmetros.
 
 ### `delegate`
 
-Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem mais autonomia que a sua. As que podem escrever rodam numa worktree git própria (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado. Pode delegar tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre sozinho, em ordem. A worktree parte do commit que existir quando ela abrir.
+Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo, não recebe o seu contexto e nunca tem mais autonomia que a sua. A só leitura (ou de um preset sem worktree) roda na sua pasta e vê o que está nela. A que pode escrever roda numa worktree git própria, que parte do último commit quando ela abre: o que você editou e não commitou não vai junto. Traga o resultado com `merge`, que recusa se a sua pasta tiver mudanças locais nos mesmos arquivos. Pode delegar tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre sozinho, em ordem.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

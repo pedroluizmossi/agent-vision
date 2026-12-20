@@ -267,10 +267,18 @@ async fn revisao_na_fila_reconfere_a_revisada_ao_abrir() {
     running(&s, b).await;
     let review = s.mgr.delegate(parent.id, Delegation { review: Some(a), ..delegation("revise") }).unwrap();
     in_queue(&s, review.id).await;
-    s.mgr.discard_worktree(a).await.unwrap();
+    // Mesclar e descartar esperam o revisor, também na fila.
+    let refused = s.mgr.discard_worktree(a).await.unwrap_err().to_string();
+    assert!(refused.contains("um revisor ainda roda nesta worktree"), "{refused}");
+    let refused = s.mgr.delete_task(a).unwrap_err().to_string();
+    assert!(refused.contains("um revisor ainda roda na worktree"), "{refused}");
+    // A revisada volta a trabalhar: a revisão confere de novo ao abrir e falha sem abrir a CLI.
+    s.mgr.send_message(a, "de novo".into()).unwrap();
+    running(&s, a).await;
     s.go("b");
     let review = s.until(review.id, |t| t.status == TaskStatus::Failed).await;
-    assert!(review.summary.as_deref().is_some_and(|m| m.contains("worktree aberta")), "{:?}", review.summary);
+    assert!(review.summary.as_deref().is_some_and(|m| m.contains("ainda está rodando")), "{:?}", review.summary);
+    s.go("de novo");
 }
 
 #[tokio::test]

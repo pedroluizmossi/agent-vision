@@ -441,8 +441,13 @@ pub struct Limits {
     pub max_depth: u32,
     /// Subtarefas rodando ao mesmo tempo, por árvore; as outras esperam na fila (`AV_MAX_SUBTASKS`).
     pub max_active: usize,
-    /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
+    /// Subtarefas criadas por árvore dentro da janela [`Limits::tree_tasks_window_hours`]; nas tarefas dos
+    /// terminais, por sessão (`AV_MAX_TREE_TASKS`). Contém laço de delegação, não dá vida útil à árvore.
     pub max_tree_tasks: usize,
+    /// Horas para trás em que uma subtarefa criada conta em [`Limits::max_tree_tasks`]
+    /// (`AV_TREE_TASKS_WINDOW_HOURS`); `0` conta todas.
+    #[serde(default)]
+    pub tree_tasks_window_hours: u32,
     /// Supervisão das tarefas de um plano, por coordenadora e item.
     pub work_retries: u8,
     pub work_corrections: u8,
@@ -485,6 +490,9 @@ pub struct Limits {
     pub assistant_actions_per_hour: u32,
 }
 
+/// Padrão de [`Limits::tree_tasks_window_hours`].
+pub const TREE_TASKS_WINDOW_HOURS: u32 = 24;
+
 /// Padrão de [`Limits::bot_runs_per_hour`].
 pub const BOT_RUNS_PER_HOUR: u32 = 10;
 
@@ -497,6 +505,7 @@ impl Default for Limits {
             max_depth: 2,
             max_active: 4,
             max_tree_tasks: 50,
+            tree_tasks_window_hours: TREE_TASKS_WINDOW_HOURS,
             work_retries: 1,
             work_corrections: 2,
             work_timeout_secs: None,
@@ -528,6 +537,7 @@ impl Limits {
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
             max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
+            tree_tasks_window_hours: var("AV_TREE_TASKS_WINDOW_HOURS").unwrap_or(default.tree_tasks_window_hours),
             work_retries: var("AV_WORK_RETRIES").unwrap_or(default.work_retries),
             work_corrections: var("AV_WORK_CORRECTIONS").unwrap_or(default.work_corrections),
             work_timeout_secs: var("AV_WORK_TIMEOUT_SECS").filter(|n| (1..=86400).contains(n)),

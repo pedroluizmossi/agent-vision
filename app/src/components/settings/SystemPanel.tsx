@@ -110,6 +110,13 @@ export function SystemPanel({ active }: { active: boolean }) {
                   </>
                 )}
                 <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
+                {limits.tree_tasks_window_hours != null && (
+                  <Row label={t("settings.system.treeTasksWindow")}>
+                    {limits.tree_tasks_window_hours > 0
+                      ? t("settings.system.treeTasksWindowValue", { count: limits.tree_tasks_window_hours })
+                      : t("settings.system.treeTasksWindowAll")}
+                  </Row>
+                )}
                 <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
                 <Row label={t("settings.system.autoPrune")}>
                   {limits.prune_days ? t("settings.system.autoPruneDays", { count: limits.prune_days }) : t("settings.system.off")}

@@ -133,28 +133,36 @@ sequenceDiagram
   autonomia maior** que a dele. Sem `autonomy`, vale a do preset ou a do pai, sempre limitada pela do pai.
 - **Worktree:** subtarefas que podem escrever rodam numa worktree própria quando a pasta é um repositório
   git; fora de um repositório, rodam na própria pasta. Uma subtarefa `read-only` ou de um preset que não
-  pede worktree roda na pasta do pai. `isolated` força uma escolha. Ver
+  pede worktree roda na pasta do pai e vê o que está nela. `isolated` força uma escolha. A worktree parte do
+  último commit quando a subtarefa abre: o que o pai editou e não commitou não vai junto, e o `merge` recusa se
+  a pasta do pai tiver mudanças locais nos arquivos que a subtarefa alterou. Ver
   [Worktrees](../conceitos/worktrees.md#subtarefas).
+- **Mesclar ou descartar espera o revisor:** enquanto uma revisão da subtarefa (a automática ou a pedida com
+  `review`) está na fila ou rodando na worktree dela, `merge` e `discard` são recusados.
 - **Um agent só enxerga e controla as subtarefas que ele mesmo delegou.**
 - **Presets:** uma tarefa com **Pode delegar para** só delega para esses presets; sem preset, ela delega a
-  qualquer preset ou agent.
+  qualquer preset ou agent. Com `preset` e um `agent` diferente do dele, o modelo e o esforço do preset ficam de
+  fora (são do agent do preset); o resto do preset vale, e o que o pedido traz sempre vale. O terminal faz o mesmo.
 - A subtarefa herda a origem do pai (issue ou work item). Uma subtarefa do Claude Code de um pai do Claude
   Code usa a mesma conta.
 - **Cancelar uma tarefa cancela as subtarefas dela.** Apagar uma tarefa apaga as subtarefas junto, e é
-  recusado enquanto alguma ainda roda.
+  recusado enquanto alguma ainda roda ou enquanto um revisor (`review`) estiver na fila ou rodando na worktree
+  dela.
 - `result` devolve até 30.000 caracteres de diff.
 
 ## Limites por árvore
 
 Os limites valem por árvore (a tarefa do usuário e tudo o que saiu dela). Passar do de subtarefas rodando não é
 erro: a subtarefa entra na [fila](../conceitos/ciclo-da-tarefa.md#fila-de-subtarefas), e o agent pode delegar
-tudo de uma vez. Nos outros, o `delegate` é recusado com uma mensagem para o agent.
+tudo de uma vez. Nos outros, o `delegate` é recusado com uma mensagem para o agent. O de subtarefas criadas
+segura um laço de delegação, não a vida da árvore: conta só as criadas dentro da janela, então uma conversa ou
+uma sessão do terminal de vários dias volta a delegar conforme as mais antigas saem dela.
 
 | Limite                         | Padrão   | Variável           |
 | ------------------------------ | -------- | ------------------ |
 | níveis de subtarefas           | 2        | `AV_MAX_DEPTH`     |
 | subtarefas rodando ao mesmo tempo | 4 | `AV_MAX_SUBTASKS` |
-| subtarefas criadas no total    | 50       | `AV_MAX_TREE_TASKS` |
+| subtarefas criadas nas últimas 24 h | 50 | `AV_MAX_TREE_TASKS` (janela em `AV_TREE_TASKS_WINDOW_HOURS`) |
 
 Ver [Ambiente](../referencia/ambiente.md) e [Custos e limites](../conceitos/custos-e-limites.md).
 

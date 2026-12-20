@@ -1066,4 +1066,48 @@ mod agy {
         assert_eq!(agy.parse_login_status(false, "Not signed in."), Some((LoginState::LoggedOut, None)));
         assert_eq!(agy.parse_login_status(true, "outra coisa"), None);
     }
+
+    #[test]
+    fn limites_do_plano_saem_do_agy_usage_json() {
+        let agy = of(AgentKind::Agy);
+        assert_eq!(agy.usage_limits_args(), Some(&["usage", "--json"][..]));
+        let sample = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.85,"reset_time":"2026-12-27T13:27:22Z"},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.97,"reset_time":"2026-12-21T02:41:34Z"}
+            ]},
+            {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":0.0},
+                {"id":"3p-5h","window":"5h","remaining_fraction":1}
+            ]}
+        ]}}}"#;
+        let (limits, plan) = agy.parse_usage_limits(true, sample).unwrap();
+        assert_eq!(plan, None);
+        assert_eq!(limits.len(), 4);
+        // 5 horas vem antes de semanal dentro de cada grupo.
+        assert_eq!(limits[0].window, "Gemini Models · five_hour");
+        assert!((limits[0].used_percent.unwrap() - 3.0).abs() < 1e-6);
+        assert_eq!(limits[0].status, LimitStatus::Allowed);
+        assert!(limits[0].resets_at.is_some());
+        assert_eq!(limits[1].window, "Gemini Models · weekly");
+        assert!((limits[1].used_percent.unwrap() - 15.0).abs() < 1e-6);
+        assert_eq!(limits[2].window, "Claude and GPT models · five_hour");
+        assert_eq!(limits[2].used_percent, Some(0.0));
+        assert_eq!(limits[2].resets_at, None);
+        assert_eq!(limits[3].window, "Claude and GPT models · weekly");
+        assert_eq!(limits[3].used_percent, Some(100.0));
+        assert_eq!(limits[3].status, LimitStatus::Rejected);
+
+        // Um único grupo usa os nomes padrão sem prefixo.
+        let single = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.6}]}
+        ]}}}"#;
+        let (limits, _) = agy.parse_usage_limits(true, single).unwrap();
+        assert_eq!(limits[0].window, "five_hour");
+        assert!((limits[0].used_percent.unwrap() - 40.0).abs() < 1e-6);
+
+        assert_eq!(agy.parse_usage_limits(false, sample), None);
+        assert_eq!(agy.parse_usage_limits(true, r#"{"status":"ERROR"}"#), None);
+        assert_eq!(agy.parse_usage_limits(true, "nao e json"), None);
+    }
 }

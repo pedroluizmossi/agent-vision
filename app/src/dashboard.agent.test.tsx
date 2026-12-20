@@ -291,7 +291,7 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
   expect(attention.queryByText("já mesclada")).toBeNull();
   // O tema reserva largura de ícone para botões com aria-label e svg:only-child.
   for (const row of rows) {
-    const button = within(row).getByRole("button");
+    const button = within(row).getByRole("button", { name: /^(Revisar|Reenviar)/ });
     expect(button.querySelector("svg:only-child")).toBeNull();
     expect(button.textContent).toMatch(/Revisar|Reenviar/);
   }
@@ -367,4 +367,27 @@ test("a permissão antiga aparece mesmo fora da primeira página do histórico",
   const attention = within(await screen.findByRole("region", { name: "Sua atenção" }));
   expect(attention.getByText("Autorizar migração")).toBeTruthy();
   expect(attention.getByText("Ver pedido").closest("a")?.href).toContain("/tasks/antiga");
+});
+
+test("permite dispensar itens de atenção individualmente ou todos e restaurar", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([
+    { ...created, id: "falhou", status: "failed", title: "Build quebrado", finished_at: "2026-11-24T10:00:00Z" },
+    { ...created, id: "pergunta", status: "completed", asking: true, title: "Escolher porta", finished_at: "2026-11-24T11:00:00Z" },
+  ]);
+  renderApp();
+  const attention = within(await screen.findByRole("region", { name: "Sua atenção" }));
+  expect(attention.getAllByRole("listitem")).toHaveLength(2);
+
+  fireEvent.click(attention.getByRole("button", { name: "Dispensar Build quebrado" }));
+  expect(attention.getAllByRole("listitem")).toHaveLength(1);
+  expect(attention.queryByText("Build quebrado")).toBeNull();
+  expect(attention.getByRole("button", { name: "Mostrar 1 dispensado" })).toBeTruthy();
+
+  fireEvent.click(attention.getByRole("button", { name: "Dispensar tudo" }));
+  expect(screen.queryByRole("region", { name: "Sua atenção" })).toBeNull();
+  const restore = screen.getByRole("button", { name: "Mostrar 2 dispensados" });
+  fireEvent.click(restore);
+
+  const restored = within(await screen.findByRole("region", { name: "Sua atenção" }));
+  expect(restored.getAllByRole("listitem")).toHaveLength(2);
 });

@@ -225,9 +225,17 @@ impl Manager {
             .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
     }
 
-    /// Tarefa que já terminou, com a worktree ainda de pé.
+    /// Tarefa que já terminou, com a worktree ainda de pé, para quem a remove (mesclar, descartar).
     pub(super) fn claim_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree, Merging<'_>)> {
         let claimed = self.hold_worktree(id)?;
+        // A revisão (`TaskSpec::review_of`: a automática ou a pedida por `review`) roda dentro desta worktree e não
+        // abre entrega nela, então a tarefa revisada assenta com o revisor ainda trabalhando. Conferido com o
+        // `Merging` já de pé, sem trava na mão: a pasta não sai debaixo da CLI dele.
+        if self.inner.store.has_open_review_of(id)? {
+            return Err(ManagerError::Invalid(
+                "um revisor ainda roda nesta worktree; espere ele terminar ou cancele-o antes de mesclar ou descartar".into(),
+            ));
+        }
         // A worktree vai embora: o processo vivo que roda nela (ADR 0028) fecha antes.
         self.close_live(id, super::live::Close::Worktree);
         Ok(claimed)

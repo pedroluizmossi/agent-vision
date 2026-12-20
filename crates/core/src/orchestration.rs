@@ -32,8 +32,9 @@ pub(crate) const QUESTION_NOTE: &str =
     "TERMINOU COM UMA PERGUNTA: o trabalho não acabou. Responda com `send` antes de mesclar ou aceitar";
 
 const WAIT_DEFAULT_SECS: u64 = 120;
-/// Algumas CLIs cortam uma chamada de ferramenta em 60 s.
+/// Padrão e teto do `wait` no terminal ([`wait_secs`]): algumas CLIs cortam uma chamada de ferramenta em 60 s.
 const TERMINAL_WAIT_SECS: u64 = 50;
+/// Teto do `wait` das tarefas: as CLIs delas abrem o MCP com prazo de 600 s.
 const WAIT_MAX_SECS: u64 = 300;
 /// Limite de caracteres de diff devolvido por `result`.
 const MAX_DIFF: usize = 30_000;
@@ -82,12 +83,13 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delegate",
-        doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. \
-              A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem \
-              mais autonomia que a sua. As que podem escrever rodam numa worktree git própria \
-              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado. Pode delegar \
-              tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre sozinho, em \
-              ordem. A worktree parte do commit que existir quando ela abrir.",
+        doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo, não recebe o \
+              seu contexto e nunca tem mais autonomia que a sua. A só leitura (ou de um preset sem worktree) \
+              roda na sua pasta e vê o que está nela. A que pode escrever roda numa worktree git própria, que \
+              parte do último commit quando ela abre: o que você editou e não commitou não vai junto. Traga o \
+              resultado com `merge`, que recusa se a sua pasta tiver mudanças locais nos mesmos arquivos. Pode \
+              delegar tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre \
+              sozinho, em ordem.",
         params: &[
             param(
                 "preset",
@@ -348,7 +350,10 @@ fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
             dos vínculos dele. Padrão: o projeto da casa do bot."
             .into(),
         ("wait", "ids") => "Tarefas a esperar. Vazio: todas as desta sessão.".into(),
-        ("wait", "timeout_seconds") => format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS})."),
+        ("wait", "timeout_seconds") => format!(
+            "Tempo máximo de espera, em segundos (padrão e máximo {TERMINAL_WAIT_SECS}; um valor maior vale como \
+             {TERMINAL_WAIT_SECS}). Se acabar antes, chame de novo para continuar esperando."
+        ),
         (_, "id") => "Id da tarefa (ou o começo dele).".into(),
         _ => return None,
     })
@@ -422,14 +427,13 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             if ids.is_empty() {
                 return Err(ManagerError::Invalid("você não delegou nenhuma tarefa".into()));
             }
-            let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
-            let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
+            let secs = wait_secs(matches!(caller, Caller::Terminal(_)), args["timeout_seconds"].as_f64());
             // Quem espera não ocupa vaga: as subtarefas dele podem precisar dela.
             let _pause = match caller {
                 Caller::Task(id) => mgr.pause_slot(id),
                 Caller::Terminal(_) => None,
             };
-            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
+            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs)).await?;
             // Os avisos das subtarefas (`notify_parent`) vão junto e ficam lidos.
             let notes = match caller {
                 Caller::Task(id) => off_runtime(|| mgr.take_notes(id))?,
@@ -847,6 +851,14 @@ pub(crate) fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> 
     out
 }
 
+/// O prazo do `wait`, em segundos: o pedido (ou o padrão) até o teto de quem chama. No terminal, o teto é
+/// [`TERMINAL_WAIT_SECS`]: a CLI que desiste da chamada não avisa o daemon, que seguiria esperando e marcaria
+/// como lido um fim que ela nunca recebeu.
+fn wait_secs(terminal: bool, requested: Option<f64>) -> u64 {
+    let (default, max) = if terminal { (TERMINAL_WAIT_SECS, TERMINAL_WAIT_SECS) } else { (WAIT_DEFAULT_SECS, WAIT_MAX_SECS) };
+    requested.map_or(default, |s| s.max(0.0) as u64).min(max)
+}
+
 fn resolve(mgr: &Manager, caller: Caller<'_>, id: &str) -> Result<Task, ManagerError> {
     let id = id.trim().to_ascii_lowercase();
     let mut matches: Vec<Task> = caller
@@ -856,7 +868,16 @@ fn resolve(mgr: &Manager, caller: Caller<'_>, id: &str) -> Result<Task, ManagerE
         .collect();
     match matches.len() {
         1 => Ok(matches.remove(0)),
-        0 => Err(ManagerError::Invalid(format!("nenhuma subtarefa sua com id `{id}`"))),
+        0 => Err(ManagerError::Invalid(match caller {
+            // A sessão só alcança o que ela delegou (ADR 0020); a CLI reiniciada é outra sessão. O erro diz que a
+            // tarefa existe e por onde seguir, sem mais nada dela.
+            Caller::Terminal(terminal) if mgr.other_session_task(terminal, &id)? => format!(
+                "nenhuma subtarefa sua com id `{id}`: a tarefa é de outra sessão do terminal neste projeto, provavelmente \
+                 de antes de a CLI reiniciar, e cada sessão só alcança o que ela mesma delegou. Acompanhe pelo app do \
+                 agent-vision ou pela CLI `av`: `av show {id}`, `av diff {id}` e, com o usuário de acordo, `av merge {id}`."
+            ),
+            _ => format!("nenhuma subtarefa sua com id `{id}`"),
+        })),
         n => Err(ManagerError::Invalid(format!("o id `{id}` é ambíguo ({n} subtarefas)"))),
     }
 }
@@ -1078,6 +1099,20 @@ mod tests {
         }
         // As tarefas seguem com o texto delas.
         assert!(TOOLS.iter().find(|t| t.name == "list_agents").unwrap().params.is_empty());
+    }
+
+    #[test]
+    fn wait_do_terminal_nao_passa_do_prazo_que_as_clis_aguentam() {
+        // No terminal, o pedido maior é reduzido ao teto, sem erro.
+        assert_eq!(wait_secs(true, None), TERMINAL_WAIT_SECS);
+        assert_eq!(wait_secs(true, Some(300.0)), TERMINAL_WAIT_SECS);
+        assert_eq!(wait_secs(true, Some(10.0)), 10);
+        assert_eq!(wait_secs(true, Some(-5.0)), 0);
+        // As tarefas seguem com 120 de padrão e 300 de máximo.
+        assert_eq!(wait_secs(false, None), 120);
+        assert_eq!(wait_secs(false, Some(200.0)), 200);
+        assert_eq!(wait_secs(false, Some(900.0)), 300);
+        assert!(terminal_param_doc("wait", "timeout_seconds").unwrap().contains(&format!("máximo {TERMINAL_WAIT_SECS}")));
     }
 
     #[test]

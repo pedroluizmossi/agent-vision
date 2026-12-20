@@ -236,7 +236,11 @@ vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mu
   da sessão, para `wait` e `result`.
 - As tarefas aparecem no app como tarefas comuns, com **Delegada no terminal por**, e seguem a
   fila e a pausa do projeto. A sessão só alcança as que ela criou; reconectar o MCP na mesma CLI mantém isso,
-  e abrir a CLI de novo começa outra sessão.
+  e abrir a CLI de novo começa outra sessão, também ao retomar a conversa (`claude --resume`). Nesse caso,
+  `result`, `send` e `merge` com o id de uma tarefa da sessão anterior respondem que ela é de outra sessão do
+  terminal; siga pelo app ou pela CLI `av` (`av show <id>`, `av diff <id>`, `av merge <id>`).
+- O `wait` do terminal espera no máximo 50 s por chamada (um pedido maior vale como 50 s), porque algumas CLIs
+  desistem da chamada de ferramenta em 60 s; chame de novo para continuar esperando.
 - `full` só vale se a chamada pedir **e** a permissão máxima for Total; sem pedir, vale no máximo Pode editar. Nesse caso, um texto malicioso lido pelo agent pode
   pedir uma tarefa sem sandbox: mantenha a aprovação de ferramentas da CLI ligada.
 - O `av` precisa ser da mesma versão do daemon.

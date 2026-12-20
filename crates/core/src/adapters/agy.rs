@@ -13,11 +13,12 @@
 //!   negadas sem regra, e as do agent-vision vão sempre liberadas (`mcp(agent_vision/*)`).
 //! - O `usage` do `result` é o **acumulado da conversa** (`Result.cumulative`); o de cada `step_update` é do passo.
 //!
-//! PENDENTE (Antigravity): o login de assinatura não informa o plano no stream (o custo sai como estimativa pelos
-//! tokens), a cota de `agy usage --json` não é lida, e nada foi conferido no Windows.
+//! PENDENTE (Antigravity): o login de assinatura não informa o nome do plano no stream nem no
+//! `agy usage --json` (mas ter limites registrados já marca o custo como equivalente em API), e nada
+//! foi conferido no Windows.
 
 use super::*;
-use crate::model::{Autonomy, Cumulative, StopReason};
+use crate::model::{Autonomy, Cumulative, LimitStatus, StopReason};
 
 pub(super) struct Agy;
 
@@ -92,6 +93,71 @@ impl Adapter for Agy {
         };
         Some((LoginState::LoggedIn, Some(method)))
     }
+
+    fn usage_limits_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["usage", "--json"])
+    }
+
+    fn parse_usage_limits(&self, success: bool, output: &str) -> Option<(Vec<UsageLimit>, Option<String>)> {
+        if !success {
+            return None;
+        }
+        let v = parse_json_payload(output)?;
+        if v["status"].as_str().is_some_and(|s| s != "SUCCESS") {
+            return None;
+        }
+        let groups = v["command"]["data"]["groups"].as_array()?;
+        let multi_group = groups.len() > 1;
+        let mut limits = Vec::new();
+        for group in groups {
+            let group_name = group["name"].as_str().map(str::trim).unwrap_or_default();
+            let mut buckets: Vec<&Value> = group["buckets"].as_array().into_iter().flatten().collect();
+            // Mantém a mesma ordem das outras CLIs: 5 horas antes de semanal.
+            buckets.sort_by_key(|b| match b["window"].as_str() {
+                Some("5h" | "five_hour") => 0u8,
+                Some("weekly") => 1,
+                _ => 2,
+            });
+            for bucket in buckets {
+                let Some(remaining) = bucket["remaining_fraction"].as_f64() else { continue };
+                let used_percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
+                let resets_at = bucket["reset_time"]
+                    .as_str()
+                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                    .map(|t| t.with_timezone(&chrono::Utc));
+                let base_window = match bucket["window"].as_str() {
+                    Some("5h" | "five_hour") => "five_hour",
+                    Some("weekly") => "weekly",
+                    Some(other) if !other.is_empty() => other,
+                    _ => bucket["id"].as_str().filter(|s| !s.is_empty()).unwrap_or("limit"),
+                };
+                let window = if multi_group && !group_name.is_empty() {
+                    format!("{group_name} · {base_window}")
+                } else {
+                    base_window.to_owned()
+                };
+                limits.push(UsageLimit {
+                    window,
+                    used_percent: Some(used_percent),
+                    resets_at,
+                    status: if used_percent >= 100.0 { LimitStatus::Rejected } else { LimitStatus::Allowed },
+                });
+            }
+        }
+        (!limits.is_empty()).then_some((limits, None))
+    }
+}
+
+/// Extrai o JSON da saída de um comando do `agy`, tolerando linhas de log antes ou depois.
+fn parse_json_payload(output: &str) -> Option<Value> {
+    let trimmed = output.trim();
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+        return Some(v);
+    }
+    output.lines().rev().find_map(|line| {
+        let line = line.trim();
+        line.starts_with('{').then(|| serde_json::from_str::<Value>(line).ok()).flatten()
+    })
 }
 
 const ERROR_PREFIX: &str = "AGY_ERROR:";

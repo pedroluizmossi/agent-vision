@@ -11,6 +11,9 @@
 //!   Claude, e só a pedido do usuário.
 //! - **Codex:** não manda no stream; no fim do turno, `sessions::codex_limits` lê o fim da sessão da
 //!   tarefa.
+//! - **Antigravity (e qualquer CLI com [`Adapter::usage_limits_args`]):** não manda no stream nem no
+//!   transcript; [`Manager::refresh_cli_limits`] consulta o comando da CLI (`agy usage --json`) no fim
+//!   dos turnos e periodicamente pelo daemon.
 //! - **Preço** (`model_price`): chave `model_prices` em `settings`, depois o catálogo do Oh My Pi
 //!   (`catalog::codex_price_in` / `claude_price_in`), a tabela embutida (`catalog::OPENAI_PRICES` /
 //!   `ANTHROPIC_PRICES`, atualize junto com as páginas de preços) e por fim o cache local de benchmarks
@@ -81,6 +84,37 @@ impl Manager {
         }
         let account = account.or_else(|| self.default_account(agent));
         self.store_limits(crate::model::AgentLimits { agent, account, limits, plan, updated_at: Utc::now() });
+    }
+
+    /// Consulta os limites do plano pela CLI de um agent que os expõe por comando
+    /// ([`crate::adapters::Adapter::usage_limits_args`]), como `agy usage --json`.
+    /// Devolve `true` quando leu e gravou limites válidos.
+    pub async fn refresh_cli_limits(&self, kind: AgentKind) -> bool {
+        let adapter = crate::adapters::of(kind);
+        let Some(args) = adapter.usage_limits_args() else {
+            return false;
+        };
+        let Some(program) = self.resolve_binary(kind) else {
+            return false;
+        };
+        let Ok((success, output)) = super::login::run_status(&program, args, &[]).await else {
+            return false;
+        };
+        let Some((limits, plan)) = adapter.parse_usage_limits(success, &output) else {
+            return false;
+        };
+        let mgr = self.clone();
+        let _ = tokio::task::spawn_blocking(move || mgr.record_limits(kind, None, limits, plan)).await;
+        true
+    }
+
+    /// Atualiza os limites de todas as CLIs que informam cota por comando.
+    pub async fn refresh_all_cli_limits(&self) {
+        for kind in AgentKind::ALL {
+            if crate::adapters::of(kind).usage_limits_args().is_some() {
+                self.refresh_cli_limits(kind).await;
+            }
+        }
     }
 
     fn store_limits(&self, entry: crate::model::AgentLimits) {

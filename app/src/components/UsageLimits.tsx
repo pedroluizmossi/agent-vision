@@ -12,9 +12,18 @@ import { useNow } from "@/hooks/use-now";
 import i18n from "@/lib/i18n";
 import { BrandDot } from "./StatusBadge";
 
-/** Nome da janela ("5 h", "Semanal"); janelas desconhecidas aparecem com o nome da CLI. */
+/** Nome da janela ("5 h", "Semanal"); janelas com grupo ("Gemini Models · five_hour") traduzem o sufixo. */
 function windowLabel(window: string, t: TFunction): string {
-  return window === "five_hour" || window === "weekly" ? t(`limits.window.${window}`) : window;
+  if (window === "five_hour" || window === "weekly") return t(`limits.window.${window}`);
+  const sep = " · ";
+  const idx = window.lastIndexOf(sep);
+  if (idx > 0) {
+    const base = window.slice(idx + sep.length);
+    if (base === "five_hour" || base === "weekly") {
+      return `${window.slice(0, idx)}${sep}${t(`limits.window.${base}`)}`;
+    }
+  }
+  return window;
 }
 
 /** Quando a janela renova: "hoje às 17:50" ou "em 1/12 às 05:00", sem segundos nem ano. */
@@ -136,12 +145,21 @@ export function LimitWarning({ agent, account = null }: { agent: AgentKind; acco
   const now = useNow(60_000);
   const alert = limitAlert(limits.data, agent, warn, now, account);
   if (!alert) return null;
+  const limitName = (window: string) => {
+    if (window === "five_hour" || window === "weekly") return t(`limits.name.${window}`);
+    const sep = " · ";
+    const idx = window.lastIndexOf(sep);
+    if (idx > 0) {
+      const base = window.slice(idx + sep.length);
+      if (base === "five_hour" || base === "weekly") {
+        return `${t(`limits.name.${base}`)} (${window.slice(0, idx)})`;
+      }
+    }
+    return t("limits.name.other", { window });
+  };
   const values = {
     agent: AGENT_LABEL[agent],
-    limit:
-      alert.window === "five_hour" || alert.window === "weekly"
-        ? t(`limits.name.${alert.window}`)
-        : t("limits.name.other", { window: alert.window }),
+    limit: limitName(alert.window),
     percent: alert.percent ?? 0,
     time: alert.resetsAt ? resetLabel(alert.resetsAt, now, t) : "",
   };

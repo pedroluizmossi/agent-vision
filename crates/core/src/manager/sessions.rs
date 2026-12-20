@@ -222,6 +222,7 @@ impl Manager {
     fn session_pricing(&self) -> Result<crate::store::SessionPricing> {
         let mut pricing = crate::store::off_runtime(|| self.inner.store.history_session_pricing())?;
         pricing.claude_subscription = self.subscription(AgentKind::ClaudeCode, None);
+        pricing.agy_subscription = self.subscription(AgentKind::Agy, None);
         Ok(pricing)
     }
 
@@ -399,12 +400,13 @@ impl Manager {
         Ok(out)
     }
 
-    /// A conta do `agent` é um plano por assinatura: o Codex grava o plano (`plan`) na sessão; o Claude
-    /// Code não grava, e o plano se reconhece por ter limites de plano registrados. O Oh My Pi não
-    /// informa o plano, mas o custo dele é sempre o preço de lista (ver [`crate::cost`]).
+    /// A conta do `agent` é um plano por assinatura: o Codex grava o plano (`plan`) na sessão; Claude
+    /// Code e Antigravity não gravam, e o plano se reconhece por ter limites de plano registrados. O Oh
+    /// My Pi não informa o plano, mas o custo dele é sempre o preço de lista (ver [`crate::cost`]).
     pub(super) fn subscription(&self, agent: AgentKind, plan: Option<&str>) -> bool {
         plan.is_some()
-            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().keys().any(|(a, _)| *a == AgentKind::ClaudeCode))
+            || (matches!(agent, AgentKind::ClaudeCode | AgentKind::Agy)
+                && self.inner.usage_limits.lock().unwrap().keys().any(|(a, _)| *a == agent))
     }
 
     /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).

@@ -222,3 +222,21 @@ test("a Início mostra só as janelas em alerta", async () => {
   expect(panel.getAllByRole("meter")).toHaveLength(1);
   expect(panel.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("85");
 });
+
+test("janelas com grupo do Antigravity traduzem o sufixo na tela Uso", async () => {
+  vi.spyOn(api, "limits").mockResolvedValue([
+    {
+      agent: "agy",
+      updated_at: new Date().toISOString(),
+      limits: [
+        { window: "Gemini Models · five_hour", used_percent: 3, resets_at: inHours(4), status: "allowed" },
+        { window: "Gemini Models · weekly", used_percent: 15, resets_at: inHours(120), status: "allowed" },
+      ],
+    },
+  ]);
+  renderApp("/usage");
+  const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
+  const agy = within(await panel.findByRole("listitem", { name: "Antigravity" }));
+  expect(agy.getByRole("meter", { name: "Gemini Models · 5 horas" }).getAttribute("aria-valuenow")).toBe("3");
+  expect(agy.getByRole("meter", { name: "Gemini Models · Semanal" }).getAttribute("aria-valuenow")).toBe("15");
+});

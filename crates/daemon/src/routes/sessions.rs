@@ -221,6 +221,7 @@ async fn scan_sessions(State(s): State<AppState>) -> Response {
     let manager = s.manager.clone();
     super::jobs::accepted(s.manager.start_job(av_core::jobs::JobSpec::new("sessions.scan", ""), move |_| async move {
         let report = manager.scan_sessions().await?;
+        manager.refresh_all_cli_limits().await;
         Ok(serde_json::to_value(report).ok())
     }))
 }

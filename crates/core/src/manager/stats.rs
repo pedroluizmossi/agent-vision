@@ -95,6 +95,7 @@ impl Manager {
         let mut pricing = self.inner.store.history_session_pricing()?;
         pricing.catalog = self.cached_models(AgentKind::Omp);
         pricing.claude_subscription = self.subscription(AgentKind::ClaudeCode, None);
+        pricing.agy_subscription = self.subscription(AgentKind::Agy, None);
         Ok(self.inner.store.recalculate_usage(&pricing)?)
     }
 

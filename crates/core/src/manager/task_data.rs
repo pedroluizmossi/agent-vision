@@ -172,6 +172,9 @@ impl Manager {
             if let Some(busy) = doomed.iter().find(|t| !t.status.is_idle() || self.engaged(t.id)) {
                 return Err(ManagerError::Busy(busy.id));
             }
+            for task in &doomed {
+                self.check_no_reviewer(task)?;
+            }
         }
         let parent = doomed.last().and_then(|t| t.parent_id);
         for task in doomed {
@@ -180,6 +183,7 @@ impl Manager {
             if self.get_task(task.id).is_ok_and(|t| !t.status.is_idle()) || self.engaged(task.id) {
                 return Err(ManagerError::Busy(task.id));
             }
+            self.check_no_reviewer(&task)?;
             self.close_live(task.id, super::live::Close::Deleted);
             // O que não foi mesclado vai embora junto com a tarefa.
             if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
@@ -193,6 +197,18 @@ impl Manager {
         }
         if let Some(parent) = parent {
             self.deliver(parent);
+        }
+        Ok(())
+    }
+
+    /// Apagar leva a worktree junto: recusa enquanto um revisor de fora da árvore apagada (o pedido por `review`,
+    /// irmão da revisada) está na fila ou rodando nela. O revisor que é subtarefa já barra o apagar por não estar
+    /// parado.
+    fn check_no_reviewer(&self, task: &Task) -> Result<()> {
+        if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) && self.inner.store.has_open_review_of(task.id)? {
+            return Err(ManagerError::Invalid(
+                "um revisor ainda roda na worktree desta tarefa; espere ele terminar ou cancele-o antes de apagar".into(),
+            ));
         }
         Ok(())
     }
