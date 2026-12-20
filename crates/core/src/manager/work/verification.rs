@@ -33,7 +33,7 @@ pub(super) fn control(conn: &Connection, id: Uuid) -> anyhow::Result<Value> {
         Some(v) => {
             let mut policy: Value = serde_json::from_str(&v)?;
             if let Some(fields) = policy.as_object_mut() {
-                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check"));
+                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check" | "profile" | "finish_runs"));
             }
             policy
         }

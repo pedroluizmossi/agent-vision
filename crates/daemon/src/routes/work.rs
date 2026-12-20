@@ -1,7 +1,8 @@
 //! Itens planejados e transições do usuário. O token mestre autoriza todas estas rotas.
 
+use av_core::orchestration_profiles::OrchestrationProfileInput;
 use av_core::work::{PromptLang, WorkAction, WorkChild, WorkFields, WorkKind};
-use axum::{Json, Router, extract::{Path, Query, State}, response::Response, routing::{get, post}};
+use axum::{Json, Router, extract::{Path, Query, State}, response::Response, routing::{delete, get, post}};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -11,8 +12,10 @@ use super::{blocking, respond};
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/work", get(overview))
-        // Sem escopo externo: autorizar uma suíte permite executar código do projeto.
+        // Sem escopo externo: controla planos e perfis de orquestração (ADR 0046).
         .route("/api/plans/{id}", get(plan).post(command))
+        .route("/api/orchestration/profiles", get(profiles).post(save_profile))
+        .route("/api/orchestration/profiles/{id}", delete(delete_profile))
         .route("/api/projects/{project_id}/work", get(list).post(create))
         .route("/api/projects/{project_id}/work/policies", get(super::work_sync::policies).put(super::work_sync::update_policies))
         .route("/api/projects/{project_id}/work/import", post(super::work_sync::import))
@@ -34,6 +37,18 @@ struct PlanCommand { version:String, action:String, #[serde(default)] value:Valu
 
 async fn command(State(s):State<AppState>,Path(id):Path<Uuid>,Json(body):Json<PlanCommand>)->Response{
     respond(blocking(&s.manager,move |m|m.plan_command(id,&body.version,&body.action,body.value)).await)
+}
+
+async fn profiles(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.orchestration_profiles()).await)
+}
+
+async fn save_profile(State(s): State<AppState>, Json(body): Json<OrchestrationProfileInput>) -> Response {
+    respond(blocking(&s.manager, move |m| m.save_orchestration_profile(body)).await)
+}
+
+async fn delete_profile(State(s): State<AppState>, Path(id): Path<String>) -> Response {
+    respond(blocking(&s.manager, move |m| m.delete_orchestration_profile(&id)).await)
 }
 
 async fn overview(State(s): State<AppState>) -> Response {

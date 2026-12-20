@@ -99,6 +99,14 @@ import type {
   ModelUsage,
   NodeRef,
   OpenWorktree,
+  OrchestrationProfile,
+  OrchestrationProfileInput,
+  OrchestrationStage,
+  PlanStageRun,
+  PlanStageStatus,
+  StageFailure,
+  StageGate,
+  StageKind,
   Preset,
   PresetInput,
   PresetUsage,
@@ -322,6 +330,14 @@ export type {
   ModelUsage,
   NodeRef,
   OpenWorktree,
+  OrchestrationProfile,
+  OrchestrationProfileInput,
+  OrchestrationStage,
+  PlanStageRun,
+  PlanStageStatus,
+  StageFailure,
+  StageGate,
+  StageKind,
   Preset,
   PresetInput,
   PresetUsage,
@@ -1317,6 +1333,8 @@ export interface PlanState {
   verified: boolean;
   proof: { ok: boolean; command?: string; stamp?: string; code?: number | null } | null;
   next: string;
+  profile?: OrchestrationProfile;
+  finish_runs?: PlanStageRun[];
 }
 
 export const api = {
@@ -1590,6 +1608,11 @@ export const api = {
   planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
   planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
     request<PlanState>(`/plans/${id}`, { method: "POST", body: JSON.stringify(body) }),
+  orchestrationProfiles: (signal?: AbortSignal) => request<OrchestrationProfile[]>("/orchestration/profiles", { signal }),
+  saveOrchestrationProfile: (body: OrchestrationProfileInput) =>
+    request<OrchestrationProfile>("/orchestration/profiles", { method: "POST", body: JSON.stringify(body) }),
+  deleteOrchestrationProfile: (id: string) =>
+    request<void>(`/orchestration/profiles/${encodeURIComponent(id)}`, { method: "DELETE" }),
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),

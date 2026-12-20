@@ -6,14 +6,17 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  BotIcon,
   CheckCircle2Icon,
   CircleIcon,
   ExternalLinkIcon,
+  FastForwardIcon,
   GitBranchIcon,
   NetworkIcon,
   PauseIcon,
@@ -24,13 +27,13 @@ import {
 import { AGENT_LABEL, api, type PlanState } from "@/api";
 import { useTaskReview } from "@/lib/daemon";
 import { count, money } from "@/lib/format";
-import { planDecisions, planDelivery, planQuery, planSummary } from "@/lib/orchestration";
+import { planDecisions, planDelivery, planQuery, planSummary, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { AgentFace } from "../TaskFace";
 import { StatusBadge } from "../StatusBadge";
 import { PlanTimelineRail } from "./PlanTimelineRail";
 import { itemStageLabel, itemVisualState } from "./SegmentedProgress";
-import { LEAD_NODE_ID } from "./PlanTopology";
+import { FINISH_NODE_PREFIX, LEAD_NODE_ID } from "./PlanTopology";
 
 const BADGE_TONE = {
   accepted: "bg-completed/15 text-completed border-completed/30",
@@ -137,17 +140,23 @@ export function PlanInspector({
 }) {
   const { t } = useTranslation();
   const command = usePlanCommand(planId);
+  const profiles = useOrchestrationProfiles().data ?? [];
   const [message, setMessage] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const selectedItem = selectedId !== LEAD_NODE_ID ? plan.items.find((i) => i.id === selectedId) : null;
+  const selectedFinish = selectedId.startsWith(FINISH_NODE_PREFIX)
+    ? (plan.finish_runs ?? []).find((r) => r.stage_id === selectedId.slice(FINISH_NODE_PREFIX.length))
+    : null;
+  const selectedItem =
+    selectedId !== LEAD_NODE_ID && !selectedFinish ? plan.items.find((i) => i.id === selectedId) : null;
   const { closed: stopped } = planSummary(plan);
   const needs = planDecisions(plan);
   const paused = plan.policy.paused;
   const busy = command.isPending;
   const delivered = plan.next === "accept" || plan.next === "done";
   const lead = plan.tasks[0];
+  const finishRuns = plan.finish_runs ?? [];
 
   const run = (action: string, value?: string | number) => {
     command.mutate(
@@ -160,6 +169,58 @@ export function PlanInspector({
       },
     );
   };
+
+  if (selectedFinish) {
+    return (
+      <aside aria-label={selectedFinish.label} className="bg-surface border-line flex min-h-0 flex-col gap-4 overflow-y-auto rounded-xl border p-4 text-xs">
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => onSelect(LEAD_NODE_ID)}
+            className="text-muted-fg hover:text-fg inline-flex cursor-pointer items-center gap-1 text-xs"
+          >
+            <ArrowLeftIcon aria-hidden className="size-3.5" />
+            {t("orch.detail.overview")}
+          </button>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h3 className="text-fg flex items-center gap-1.5 text-sm font-semibold">
+              <BotIcon aria-hidden className="text-primary size-4" />
+              {selectedFinish.label}
+            </h3>
+            <span className="bg-muted text-muted-fg border-line rounded-pill border px-2 py-0.5 text-[11px] font-medium">
+              {t(`orch.stageRun.${selectedFinish.status}`)}
+            </span>
+          </div>
+        </div>
+        {selectedFinish.error && <p className="text-failed">{selectedFinish.error}</p>}
+        <div className="flex flex-wrap gap-2">
+          {selectedFinish.status !== "running" && selectedFinish.status !== "done" && (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => run("run_stage", selectedFinish.stage_id)}
+              className="bg-primary text-primary-fg border-primary"
+            >
+              <PlayIcon aria-hidden className="size-3.5" />
+              {t("orch.stageRun.run")}
+            </Button>
+          )}
+          {selectedFinish.status !== "done" && selectedFinish.status !== "skipped" && (
+            <Button type="button" disabled={busy} onClick={() => run("skip_stage", selectedFinish.stage_id)}>
+              <FastForwardIcon aria-hidden className="size-3.5" />
+              {t("orch.stageRun.skip")}
+            </Button>
+          )}
+          {selectedFinish.task_id && (
+            <Button render={<Link to="/tasks/$taskId" params={{ taskId: selectedFinish.task_id }} search={(s) => s} />} className="no-underline">
+              {t("orch.detail.openTask")}
+              <ArrowRightIcon aria-hidden className="size-3.5" />
+            </Button>
+          )}
+        </div>
+      </aside>
+    );
+  }
 
   if (selectedItem) {
     const owner = plan.tasks.find((r) => r.id === selectedItem.execution_id);
@@ -362,6 +423,58 @@ export function PlanInspector({
       )}
 
       {delivered && <DeliverySummary plan={plan} />}
+
+      {!stopped && profiles.length > 0 && (
+        <div className="space-y-1.5 text-xs">
+          <span className="text-muted-fg block font-medium">{t("orch.profiles.active")}</span>
+          <Select
+            value={plan.profile?.id ?? "standard"}
+            items={profiles.map((p) => ({ value: p.id, label: p.name }))}
+            onValueChange={(id) => id && id !== plan.profile?.id && run("profile", id)}
+          >
+            <SelectTrigger aria-label={t("orch.profiles.active")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {profiles.map((p) => (
+                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {finishRuns.length > 0 && (
+        <section aria-label={t("orch.profiles.onFinish")} className="border-line bg-muted/20 space-y-2 rounded-lg border p-3 text-xs">
+          <h3 className="text-fg flex items-center gap-1.5 font-semibold">
+            <BotIcon aria-hidden className="text-primary size-3.5" />
+            {t("orch.profiles.onFinish")}
+          </h3>
+          <ul className="space-y-2">
+            {finishRuns.map((st) => (
+              <li key={st.stage_id} className="bg-surface border-line flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-fg truncate font-medium">{st.label}</p>
+                  <p className="text-muted-fg text-[11px]">{t(`orch.stageRun.${st.status}`)}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {st.status !== "running" && st.status !== "done" && (
+                    <Button type="button" disabled={busy} onClick={() => run("run_stage", st.stage_id)} className="h-7 px-2 text-[11px]">
+                      <PlayIcon aria-hidden className="size-3" />
+                      {t("orch.stageRun.run")}
+                    </Button>
+                  )}
+                  {st.task_id && (
+                    <Button render={<Link to="/tasks/$taskId" params={{ taskId: st.task_id }} search={(s) => s} />} className="h-7 px-2 text-[11px] no-underline">
+                      <ArrowRightIcon aria-hidden className="size-3" />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!stopped && (
         <div className="space-y-3 border-b border-line pb-4 text-xs">

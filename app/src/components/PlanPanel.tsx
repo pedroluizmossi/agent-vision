@@ -7,7 +7,6 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
-import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Link } from "@tanstack/react-router";
 import { planDecisions, planDelivery, planQuery, planSummary, planTimeline, type PlanDecision } from "@/lib/orchestration";
 import { useTaskReview } from "@/lib/daemon";
@@ -17,6 +16,8 @@ import { AGENT_LABEL, api, type PlanState } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { count, dateTime, elapsed, money } from "@/lib/format";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { AgentFace } from "./TaskFace";
+import { SegmentedProgress } from "./orchestration/SegmentedProgress";
 
 function ToolActivity({ tool }: { tool: NonNullable<PlanState["tasks"][number]["tool"]> }) {
   const { t } = useTranslation();
@@ -221,17 +222,17 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
           <span className="ms-auto text-muted-fg">{t("orch.running", { n: count(running.length) })}</span>
         </div>
         {tasks.length > 0 && <div className="flex items-center gap-3">
-          <Progress className="min-w-12 flex-1" aria-label={t("orch.progress")} value={accepted} max={tasks.length}>
-            <ProgressTrack className="h-1.5 rounded-pill bg-muted"><ProgressIndicator className="rounded-pill bg-completed" /></ProgressTrack>
-          </Progress>
-          <span className="tabular-nums">{t("orch.accepted", { done: count(accepted), total: count(tasks.length) })}</span>
+          <div className="min-w-12 flex-1">
+            <SegmentedProgress plan={plan} compact />
+          </div>
+          <span data-av-figure className="font-medium tabular-nums">{t("orch.accepted", { done: count(accepted), total: count(tasks.length) })}</span>
         </div>}
         {!expanded && !stopped && first.length > 0 && <ul className="ms-2 space-y-1.5 border-s border-line ps-3">
           {first.map(item => {
             const owner = plan.tasks.find(r => r.id === item.execution_id);
             return <li className="flex flex-wrap items-center gap-2" key={item.id}>
-              <WorkLink item={item} className="min-w-20 flex-1 truncate font-medium hover:underline">{item.title}</WorkLink>
-              {owner && <AgentChip agent={owner.agent} />}
+              <WorkLink item={item} className="min-w-20 flex-1 truncate font-medium no-underline hover:underline">{item.title}</WorkLink>
+              {owner && <span title={AGENT_LABEL[owner.agent]}><AgentFace agent={owner.agent} size="xs" /></span>}
               {owner && item.status === "in_progress" ? <StatusBadge status={owner.status} /> : <span className={WORK_STATUS_TEXT[item.status]}>{stage(item)}</span>}
               {owner?.tool && <ToolActivity tool={owner.tool} />}
             </li>;
@@ -244,7 +245,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
         </p>)}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
           <div role="status" className="min-w-36 flex-1 space-y-1">
-            {status.map(reason => <p key={reason} className={attention ? "text-cancelled" : stopped ? "text-muted-fg" : "text-primary"}>{t("plan.next." + reason)}</p>)}
+            {status.map(reason => <p key={reason} className={attention || paused ? "text-waiting" : stopped ? "text-muted-fg" : "text-primary"}>{t("plan.next." + reason)}</p>)}
             {needs.length > 0 && <p className="text-muted-fg">{t("orch.needs.count", { count: needs.length })}</p>}
             {plan.verifying && !decisions.includes("verifying") && <p>{t("plan.next.verifying")}</p>}
           </div>

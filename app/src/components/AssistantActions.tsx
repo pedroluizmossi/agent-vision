@@ -13,7 +13,7 @@ import { proposalPhase, conversationLevel, isAssistantConversation, useAssistant
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { PlanPanel } from "./PlanPanel";
-import { AssistantPlanPreview } from "./AssistantPlanPreview";
+import { AssistantPlanPreview, isPlanProposal } from "./AssistantPlanPreview";
 
 const STATE_TONE: Record<AssistantAction["state"], string> = {
   pending: "text-primary",
@@ -62,35 +62,60 @@ export function AssistantActions({ task, prepare }: { task: Task; prepare: () =>
       </div>}
       {leads.map((id) => <PlanPanel key={id} id={id} />)}
       {pending.length > 0 && (
-        <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-1.5">
-          {pending.map((action) => (
-            <li key={action.id} className={cx("flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm",
-              action.guarded ? "border-cancelled/40 bg-cancelled/5" : "border-primary/40 bg-primary/5")}>
-              <div className="flex min-w-0 items-start gap-2">
-                {action.guarded
-                  ? <TriangleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
-                  : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
-                <p className="min-w-0 flex-1 break-words">{action.summary}</p>
-              </div>
-              <AssistantPlanPreview action={action} />
-              {action.guarded && <p className="text-cancelled ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
-              {action.reason && <p className="text-muted-fg ps-6 text-xs">{t("assistant.actions.reason", { reason: action.reason })}</p>}
-              <div className="flex flex-wrap gap-1.5 ps-6">
-                <Button disabled={decide.isPending} onClick={() => answer(action, true)}
-                  className="bg-primary text-primary-fg border-primary h-7 gap-1 px-2 text-xs"
-                  aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
-                  <CheckIcon aria-hidden className="size-3.5" />
-                  <span>{t("assistant.actions.approve")}</span>
-                </Button>
-                <Button disabled={decide.isPending} onClick={() => answer(action, false)}
-                  className="text-muted-fg h-7 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none"
-                  aria-label={t("assistant.actions.denyNamed", { summary: action.summary })}>
-                  <XIcon aria-hidden className="size-3.5" />
-                  <span>{t("assistant.actions.deny")}</span>
-                </Button>
-              </div>
-            </li>
-          ))}
+        <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-2">
+          {pending.map((action) => {
+            const isPlan = isPlanProposal(action);
+            return (
+              <li
+                key={action.id}
+                className={cx(
+                  "flex flex-col gap-2.5 rounded-xl border p-3 text-sm",
+                  isPlan
+                    ? action.guarded
+                      ? "border-waiting/45 bg-surface"
+                      : "border-primary/45 bg-surface"
+                    : action.guarded
+                      ? "border-cancelled/40 bg-cancelled/5"
+                      : "border-primary/40 bg-primary/5",
+                )}
+              >
+                {!isPlan && (
+                  <div className="flex min-w-0 items-start gap-2">
+                    {action.guarded
+                      ? <TriangleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
+                      : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
+                    <p className="min-w-0 flex-1 break-words">{action.summary}</p>
+                  </div>
+                )}
+                <AssistantPlanPreview action={action} />
+                <div className={cx("flex flex-wrap items-center justify-between gap-2", !isPlan && "ps-6")}>
+                  <div className="min-w-0 flex-1 space-y-0.5 text-xs">
+                    {action.guarded && (
+                      <p className={cx("inline-flex items-center gap-1.5 font-medium", isPlan ? "text-waiting" : "text-cancelled")}>
+                        {isPlan && <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />}
+                        {t("assistant.actions.guarded")}
+                      </p>
+                    )}
+                    {action.reason && <p className="text-muted-fg">{t("assistant.actions.reason", { reason: action.reason })}</p>}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
+                    <Button disabled={decide.isPending} onClick={() => answer(action, true)}
+                      className="bg-primary text-primary-fg border-primary h-7 gap-1 px-2.5 text-xs"
+                      aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
+                      <CheckIcon aria-hidden className="size-3.5" />
+                      <span>{t("assistant.actions.approve")}</span>
+                    </Button>
+                    <Button disabled={decide.isPending} onClick={() => answer(action, false)}
+                      className="text-muted-fg h-7 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none"
+                      aria-label={t("assistant.actions.denyNamed", { summary: action.summary })}>
+                      <XIcon aria-hidden className="size-3.5" />
+                      <span>{t("assistant.actions.deny")}</span>
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       {settled.length > 0 && (

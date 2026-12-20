@@ -1432,6 +1432,21 @@ size_bytes: number | null,
 size_partial: boolean, };
 
 /**
+ * Um perfil de orquestração (embutido ou criado pelo usuário).
+ */
+export type OrchestrationProfile = { id: string, name: string, description: string, builtin: boolean, isolated: boolean, max_parallel: number, retries: number, corrections: number, per_task: Array<OrchestrationStage>, on_finish: Array<OrchestrationStage>, };
+
+/**
+ * Entrada da API para criar ou atualizar um perfil customizado.
+ */
+export type OrchestrationProfileInput = { id: string | null, name: string, description: string, isolated: boolean, max_parallel: number, retries: number, corrections: number, per_task: Array<OrchestrationStage>, on_finish: Array<OrchestrationStage>, };
+
+/**
+ * Uma etapa na pipeline `per_task` ou `on_finish` de um perfil de orquestração.
+ */
+export type OrchestrationStage = { id: string, label: string, kind: StageKind, gate: StageGate, on_failure: StageFailure, };
+
+/**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
 export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
@@ -1446,6 +1461,16 @@ export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>
  * Um passo do plano do agent ([`EventKind::Plan`]).
  */
 export type PlanItem = { text: string, status: PlanStatus, };
+
+/**
+ * Registro da execução de uma etapa `on_finish` dentro de um plano.
+ */
+export type PlanStageRun = { stage_id: string, label: string, status: PlanStageStatus, task_id?: string | null, error?: string | null, };
+
+/**
+ * Estado de execução de uma etapa `on_finish` num plano.
+ */
+export type PlanStageStatus = "pending" | "waiting_approval" | "running" | "done" | "failed" | "skipped";
 
 export type PlanStatus = "pending" | "in_progress" | "completed";
 
@@ -2133,6 +2158,21 @@ export type StackFramePattern = { pattern: string,
  * delas ficam mais apagados que os do projeto.
  */
 library: Array<string>, };
+
+/**
+ * O que fazer quando uma etapa falha.
+ */
+export type StageFailure = "block" | "retry" | "skip";
+
+/**
+ * Como a etapa inicia quando chega a vez dela.
+ */
+export type StageGate = "auto" | "ask";
+
+/**
+ * O tipo de uma etapa na pipeline de orquestração.
+ */
+export type StageKind = { "type": "implement" } | { "type": "review" } | { "type": "human_review" } | { "type": "integrate" } | { "type": "bot", bot_id: string, prompt?: string | null, } | { "type": "preset", preset_id: string, prompt: string, };
 
 /**
  * Situação do statusline de uma conta.

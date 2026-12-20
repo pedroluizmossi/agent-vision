@@ -1,5 +1,5 @@
-import { queryOptions, useQueries } from "@tanstack/react-query";
-import { api, type PlanState } from "@/api";
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type OrchestrationProfile, type OrchestrationProfileInput, type PlanState } from "@/api";
 import { useWorkOverview } from "@/lib/planned-work";
 import { useScope } from "@/lib/workspaces";
 
@@ -106,4 +106,48 @@ export function usePlans(closed = false) {
     return { item, plan, summary, closed: summary?.closed ?? item.status === "accepted" };
   });
   return { rows, overview, loading: overview.isPending || states.some(q => q.isPending) };
+}
+
+export const orchestrationProfilesKey = ["orchestration", "profiles"] as const;
+
+export function useOrchestrationProfiles(enabled = true) {
+  return useQuery({
+    queryKey: orchestrationProfilesKey,
+    queryFn: ({ signal }) => api.orchestrationProfiles(signal),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useSaveOrchestrationProfile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: OrchestrationProfileInput) => api.saveOrchestrationProfile(input),
+    onSuccess: () => void client.invalidateQueries({ queryKey: orchestrationProfilesKey }),
+  });
+}
+
+export function useDeleteOrchestrationProfile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteOrchestrationProfile(id),
+    onSuccess: () => void client.invalidateQueries({ queryKey: orchestrationProfilesKey }),
+  });
+}
+
+/** Instrução resumida injetada no pedido ao Assistente quando o usuário escolhe um perfil no Chat. */
+export function profileInstruction(profile: OrchestrationProfile): string {
+  const hasReview = profile.per_task.some((s) => s.kind.type === "review");
+  const hasHuman = profile.per_task.some((s) => s.kind.type === "human_review");
+  const parts = [
+    `Perfil de orquestração escolhido: "${profile.name}" (id: ${profile.id}).`,
+    profile.isolated ? "Use worktree isolada." : "Trabalhe direto na pasta do projeto (sem isolamento).",
+    hasReview ? "Use revisor técnico nas entregas." : "Fluxo rápido: pule o revisor técnico (não abra subtarefa de revisão).",
+    hasHuman ? "Marque review_required=true nas entregas para revisão humana." : "Marque review_required=false nas entregas.",
+    `Máximo em paralelo: ${profile.max_parallel}.`,
+  ];
+  if (profile.on_finish.length > 0) {
+    parts.push(`Etapas pós-plano configuradas: ${profile.on_finish.map((s) => s.label).join(" -> ")}.`);
+  }
+  return parts.join(" ");
 }

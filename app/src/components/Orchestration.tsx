@@ -30,6 +30,7 @@ import { cx } from "@/lib/cx";
 import { AgentFace } from "./TaskFace";
 import { LEAD_NODE_ID, PlanTopology } from "./orchestration/PlanTopology";
 import { PlanInspector, usePlanCommand } from "./orchestration/PlanInspector";
+import { OrchestrationProfilesDialog } from "./orchestration/OrchestrationProfilesDialog";
 import { itemStageLabel, itemVisualState, SegmentedProgress } from "./orchestration/SegmentedProgress";
 
 const FILTERS = ["open", "attention", "closed"] as const;
@@ -335,6 +336,8 @@ export function Orchestration() {
               <dd data-av-figure className={cx("text-sm font-semibold tabular-nums", attentionCount > 0 ? "text-waiting" : "text-fg")}>{count(attentionCount)}</dd>
             </div>
           </dl>
+
+          <OrchestrationProfilesDialog />
 
           <Button render={<Link to="/chat" search={(s) => ({ ...s, coordinate: true })} />} className="bg-primary text-primary-fg border-primary no-underline">
             <PlusIcon aria-hidden className="size-4" />

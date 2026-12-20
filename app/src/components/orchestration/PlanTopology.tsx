@@ -14,6 +14,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import {
+  BotIcon,
   CheckCircle2Icon,
   ClockIcon,
   EyeIcon,
@@ -25,7 +26,7 @@ import {
   ScanIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { AGENT_LABEL, type PlanState } from "@/api";
+import { AGENT_LABEL, type PlanStageRun, type PlanState } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
 import { count, elapsed, money } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
@@ -35,6 +36,7 @@ import { itemStageLabel, itemVisualState } from "./SegmentedProgress";
 import "./orchestration.css";
 
 export const LEAD_NODE_ID = "__lead__";
+export const FINISH_NODE_PREFIX = "finish:";
 
 type LeadNodeData = {
   plan: PlanState;
@@ -49,9 +51,16 @@ type ItemNodeData = {
   onSelect: () => void;
 };
 
+type FinishNodeData = {
+  run: PlanStageRun;
+  selected: boolean;
+  onSelect: () => void;
+};
+
 type LeadNodeType = Node<LeadNodeData, "lead">;
 type ItemNodeType = Node<ItemNodeData, "item">;
-type TopoNode = LeadNodeType | ItemNodeType;
+type FinishNodeType = Node<FinishNodeData, "finish">;
+type TopoNode = LeadNodeType | ItemNodeType | FinishNodeType;
 
 function LiveTool({ tool }: { tool: NonNullable<PlanState["tasks"][number]["tool"]> }) {
   const { t } = useTranslation();
@@ -185,7 +194,41 @@ function ItemNode({ data }: NodeProps<ItemNodeType>) {
   );
 }
 
-const nodeTypes = { lead: LeadNode, item: ItemNode };
+function FinishNode({ data }: NodeProps<FinishNodeType>) {
+  const { t } = useTranslation();
+  const { run, selected, onSelect } = data;
+  const state =
+    run.status === "done" ? "accepted"
+      : run.status === "running" ? "running"
+        : run.status === "waiting_approval" ? "review"
+          : run.status === "failed" ? "blocked"
+            : "open";
+  const Icon = STATE_ICON[state];
+  return (
+    <div className="orch-node" data-selected={selected} data-state={state}>
+      <Handle type="target" position={Position.Left} id="in" isConnectable={false} />
+      <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
+      <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        className="nodrag flex w-full cursor-pointer flex-col gap-1.5 p-3 ps-4 text-start"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className={cx("inline-flex min-w-0 items-center gap-1 truncate text-[11px] font-medium", STATE_TEXT[state])}>
+            <Icon aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{t(`orch.stageRun.${run.status}`)}</span>
+          </span>
+          <BotIcon aria-hidden className="text-primary size-3.5 shrink-0" />
+        </div>
+        <strong className="text-fg line-clamp-2 text-xs leading-snug font-semibold">{run.label}</strong>
+      </button>
+    </div>
+  );
+}
+
+const nodeTypes = { lead: LeadNode, item: ItemNode, finish: FinishNode };
 const FIT_OPTIONS = { padding: 0.18, maxZoom: 1.15 } as const;
 
 /** Calcula camadas topológicas a partir das dependências das entregas para um layout limpo da esquerda para a direita. */
@@ -271,6 +314,46 @@ function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) 
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
       });
     }
+  }
+
+  // Etapas pós-plano (on_finish) conectadas em sequência após as últimas entregas.
+  const finishRuns = plan.finish_runs ?? [];
+  if (finishRuns.length > 0) {
+    const maxCol = Math.max(1, ...columns.keys());
+    const dependents = new Set(tasks.flatMap((t) => t.dependencies));
+    const leaves = tasks.filter((t) => !dependents.has(t.id)).map((t) => t.id);
+    const leafSources = leaves.length > 0 ? leaves : [LEAD_NODE_ID];
+    let prevSources = leafSources;
+    finishRuns.forEach((run, idx) => {
+      const nodeId = `${FINISH_NODE_PREFIX}${run.stage_id}`;
+      nodes.push({
+        id: nodeId,
+        type: "finish",
+        position: { x: (maxCol + 1 + idx) * colGap + 24, y: totalHeight / 2 },
+        draggable: false,
+        data: { run, selected: selectedId === nodeId, onSelect: () => onSelect(nodeId) },
+      });
+      const active = run.status === "running";
+      const stroke = active
+        ? "var(--color-running)"
+        : run.status === "done"
+          ? "color-mix(in oklch, var(--color-completed) 70%, var(--color-line))"
+          : run.status === "waiting_approval"
+            ? "color-mix(in oklch, var(--color-waiting) 70%, var(--color-line))"
+            : "color-mix(in oklch, var(--color-primary) 45%, var(--color-line))";
+      for (const source of prevSources) {
+        edges.push({
+          id: `${source}->${nodeId}`,
+          source,
+          target: nodeId,
+          type: "smoothstep",
+          className: active ? "orch-edge-active" : undefined,
+          style: { stroke, strokeWidth: active ? 2 : 1.5 },
+          markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
+        });
+      }
+      prevSources = [nodeId];
+    });
   }
 
   return { nodes, edges };

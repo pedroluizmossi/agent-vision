@@ -10,6 +10,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, PLAN_REQUEST, useAssistantSettings } from "@/lib/assistant";
+import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { askBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
 import { useAgents, useChats, useLiveLimits, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
@@ -105,6 +106,9 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   if (prompt && folder && !picked) setPicked(folder.path);
   const projects = useEffectiveProjects();
   const [target, setTarget] = useState<string | null>(null);
+  const [profileId, setProfileId] = usePersistentState<string>("av.orchProfile", "standard");
+  const orchProfiles = useOrchestrationProfiles(Boolean(coordinate)).data ?? [];
+  const chosenProfile = orchProfiles.find((p) => p.id === profileId) ?? orchProfiles[0];
   const planProject = folders.find(f => f.path === (target ?? chosen)) ?? (target == null && !chosen && folders.length === 1 ? folders[0] : undefined);
   const project = folder ? projectOf(folder.path, projects) : null;
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
@@ -130,6 +134,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
         prompt: coordinate ? [
           prompt.trim(),
           planProject && t("orch.projectName", { name: planProject.label }),
+          chosenProfile && profileInstruction(chosenProfile),
           t("orch.template"),
           t("orch.contract"),
         ].filter(Boolean).join("\n\n") : prompt.trim(),
@@ -199,22 +204,46 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
       {typeof heading === "function"
         ? heading({ agent, agentOk, project: project ?? null, folder })
         : (heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>)}
-      {(prominent || coordinate) && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
-        <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary"><NetworkIcon className="size-5" aria-hidden /></span>
-        <div className="min-w-40 flex-1">
-          <h2 className="text-sm font-semibold">{t(coordinate ? "orch.mode" : "orch.invite")}</h2>
-          <p className="text-xs text-muted-fg">{t(coordinate ? "orch.template" : "orch.hint")}</p>
+      {(prominent || coordinate) && <div className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary"><NetworkIcon className="size-5" aria-hidden /></span>
+          <div className="min-w-40 flex-1">
+            <h2 className="text-sm font-semibold">{t(coordinate ? "orch.mode" : "orch.invite")}</h2>
+            <p className="text-xs text-muted-fg">{t(coordinate ? "orch.template" : "orch.hint")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onCoordinate && <Button type="button" disabled={context.hasItems || opening || submit.isPending} onClick={(event) => {
+              const field = event.currentTarget.closest("form")?.querySelector("textarea");
+              onCoordinate(!coordinate);
+              requestAnimationFrame(() => field?.focus());
+            }}>{t(coordinate ? "orch.exit" : "orch.start")}</Button>}
+            <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+              {t("orch.open")}<ArrowUpRightIcon aria-hidden className="size-3.5" />
+            </Link>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {onCoordinate && <Button type="button" disabled={context.hasItems || opening || submit.isPending} onClick={(event) => {
-            const field = event.currentTarget.closest("form")?.querySelector("textarea");
-            onCoordinate(!coordinate);
-            requestAnimationFrame(() => field?.focus());
-          }}>{t(coordinate ? "orch.exit" : "orch.start")}</Button>}
-          <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
-            {t("orch.open")}<ArrowUpRightIcon aria-hidden className="size-3.5" />
-          </Link>
-        </div>
+        {coordinate && orchProfiles.length > 0 && (
+          <div className="border-line flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
+            <span className="text-muted-fg me-1 font-medium">{t("orch.profiles.active")}:</span>
+            {orchProfiles.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={chosenProfile?.id === p.id}
+                onClick={() => setProfileId(p.id)}
+                title={p.description || p.name}
+                className={cx(
+                  "cursor-pointer rounded-pill border px-2.5 py-0.5 text-xs font-medium transition-colors",
+                  chosenProfile?.id === p.id
+                    ? "bg-primary text-primary-fg border-primary"
+                    : "border-line bg-muted/40 text-muted-fg hover:text-fg",
+                )}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>}
       <MessageBox
         draft={draft}

@@ -97,6 +97,7 @@ mod jobs;
 mod limits;
 mod live;
 mod login;
+mod orchestration_profiles;
 mod presets;
 mod projects;
 mod workspaces;

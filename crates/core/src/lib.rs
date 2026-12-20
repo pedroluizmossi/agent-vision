@@ -30,6 +30,7 @@ pub mod manager;
 pub mod model;
 pub mod nofollow;
 pub mod orchestration;
+pub mod orchestration_profiles;
 pub mod paths;
 pub mod process;
 pub mod schedules;
