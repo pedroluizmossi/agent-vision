@@ -22,20 +22,28 @@ export function useDaemonShell() {
   return data?.shell_kind ? { program: data.shell ?? "", kind: data.shell_kind } : undefined;
 }
 
-/** Estado do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
+/**
+ * Como o daemon está rodando (`GET /system`). Quase nada ali muda com o daemon no ar: lê quando a tela abre,
+ * quando algo invalida (o WebSocket que reconecta, uma configuração salva) e no "Verificar novamente". O que
+ * muda a toda hora vem de `useHealth`.
+ */
 export function useSystem(enabled: boolean) {
   return useQuery({
     queryKey: ["system"],
     queryFn: () => api.system(),
     enabled,
     retry: false,
-    refetchInterval: 5000,
+    staleTime: Infinity,
+    refetchOnMount: "always",
   });
 }
 
+/** Intervalo da saúde (tarefas, ouvintes, gasto) enquanto a aba Sistema está aberta. */
+export const HEALTH_INTERVAL = 5000;
+
 /** Saúde do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
 export function useHealth(enabled: boolean) {
-  return useQuery({ queryKey: ["health"], queryFn: () => api.health(), enabled, retry: false, refetchInterval: 5000 });
+  return useQuery({ queryKey: ["health"], queryFn: () => api.health(), enabled, retry: false, refetchInterval: HEALTH_INTERVAL });
 }
 
 /** Confere `gh`, `az` e o editor de verdade (chama as CLIs): só quando a aba abre ou ao pedir. */
@@ -72,15 +80,28 @@ export function usePrefetchModels() {
   return (kind: AgentKind) => void qc.prefetchQuery(modelsQuery(kind));
 }
 
+const agentVersionQuery = (kind: AgentKind) =>
+  queryOptions({ queryKey: ["agent-version", kind], queryFn: () => api.agentVersion(kind), staleTime: 10 * 60_000, retry: false });
+
 /** Versão da CLI (`--version`); só consulta quando `enabled`, porque abre o processo. */
 export function useAgentVersion(kind: AgentKind, enabled: boolean) {
-  return useQuery({
-    queryKey: ["agent-version", kind],
-    queryFn: () => api.agentVersion(kind),
-    enabled,
-    staleTime: 10 * 60_000,
-    retry: false,
-  });
+  return useQuery({ ...agentVersionQuery(kind), enabled });
+}
+
+/** As versões de várias CLIs pelo mesmo cache de `useAgentVersion` (passe só as instaladas). */
+export function useAgentVersions(kinds: readonly AgentKind[], enabled: boolean) {
+  const results = useQueries({ queries: kinds.map((kind) => ({ ...agentVersionQuery(kind), enabled })) });
+  return {
+    versions: Object.fromEntries(kinds.flatMap((kind, i) => (results[i]?.data ? [[kind, results[i].data.version]] : []))) as Partial<Record<AgentKind, string>>,
+    errors: kinds.filter((_, i) => results[i]?.isError),
+  };
+}
+
+/** Pede `--version` de novo, sem cache no daemon; o erro fica no estado da consulta. */
+export function recheckAgentVersion(qc: ReturnType<typeof useQueryClient>, kind: AgentKind) {
+  return qc
+    .fetchQuery({ queryKey: ["agent-version", kind], queryFn: () => api.agentVersion(kind, true), staleTime: 0 })
+    .then(() => undefined, () => undefined);
 }
 
 /**

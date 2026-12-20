@@ -90,7 +90,17 @@ export type AgendaEntry = { schedule_id: string, at: string, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
- * Caminho resolvido no PATH, se encontrado.
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
+ * mesmo quando nada é encontrado, para mostrar o caminho configurado que falhou. O daemon sempre
+ * manda os três; `None` só de um daemon antigo.
+ */
+requested?: string | null, source?: BinarySource | null, 
+/**
+ * A variável que troca o executável (`AV_CLAUDE_BIN`...).
+ */
+env_var?: string | null, 
+/**
+ * Caminho resolvido (de `requested`), se encontrado.
  */
 path: string | null, available: boolean, 
 /**
@@ -302,6 +312,12 @@ reset_at?: string | null, };
  * Plano/endpoint consultado na API v2 do Artificial Analysis.
  */
 export type BenchmarkTier = "free" | "pro";
+
+/**
+ * De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
+ * nome padrão no PATH. A aba Sistema mostra junto com o que foi pedido e o que foi achado.
+ */
+export type BinarySource = "env" | "path";
 
 /**
  * Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na
@@ -2798,7 +2814,16 @@ cache_write?: number, };
  */
 export type ToolCheck = { provider: BuiltinProvider, binary: string, 
 /**
- * Caminho encontrado; `None`: não está instalada.
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). O
+ * daemon sempre manda os três (opcionais no app só por daemons antigos).
+ */
+requested?: string | null, source?: BinarySource | null, 
+/**
+ * A variável que troca o executável (`AV_GH_BIN`, `AV_AZ_BIN`).
+ */
+env_var?: string | null, 
+/**
+ * Caminho encontrado; `None`: não está instalada (ou `requested` não existe).
  */
 path: string | null, version: string | null, 
 /**

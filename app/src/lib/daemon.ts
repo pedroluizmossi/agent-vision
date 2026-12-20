@@ -64,6 +64,8 @@ export {
   useModels,
   usePrefetchModels,
   useAgentVersion,
+  useAgentVersions,
+  recheckAgentVersion,
   agentLoginQuery,
   useAgentLogin,
   useAgentLogins,

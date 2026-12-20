@@ -1,13 +1,14 @@
 import { createContext, useContext } from "react";
-import { normalizeSearch } from "@/lib/settings-registry";
+import { matchesWords, normalizeSearch, searchWords } from "@/lib/settings-registry";
 
 export const SettingQuery = createContext("");
 
 export function Match({ text }: { text: string }) {
   const query = useContext(SettingQuery);
   if (!query) return text;
-  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
-  return text.split(/([\p{L}\p{M}\p{N}]+)/u).map((part, index) =>
-    words.some((word) => normalizeSearch(part).startsWith(word))
+  const words = searchWords(query);
+  // `_` faz parte da palavra: `AV_MAX_RUNNING` acende inteiro, com a mesma regra da busca.
+  return text.split(/([\p{L}\p{M}\p{N}_]+)/u).map((part, index) =>
+    words.some((word) => matchesWords([word], normalizeSearch(part)))
       ? <mark key={index} className="bg-primary/20 text-fg rounded-sm">{part}</mark> : part);
 }

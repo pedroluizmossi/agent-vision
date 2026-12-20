@@ -340,34 +340,75 @@ modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/m
 
 ## Sistema
 
-Só leitura (`GET /api/system`): como está rodando o daemon. Os valores vêm do ambiente em que ele
-subiu (ver [Ambiente](ambiente.md)).
+Só leitura: como está rodando o daemon. A maior parte dos valores vem do ambiente em que ele subiu (as
+variáveis `AV_*`, ver [Ambiente](ambiente.md)); os benchmarks também usam o que foi salvo no app, e a linha
+deles leva a **Configurar**.
 
-- **Daemon**: estado, endereço, versão, processo (executável e PID), início, tarefas ativas, memória e
-  CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco, das worktrees e
-  dos plugins, o sandbox dos plugins (ferramenta e versão, ou o motivo de estar indisponível) e o
-  bubblewrap pedido em `AV_BWRAP_BIN`.
-- **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas,
-  subtarefas por árvore e a janela em que elas contam (`AV_TREE_TASKS_WINDOW_HOURS`), editor do **Abrir no editor**,
-  limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo
-  por projeto (`AV_MAX_RUNNING`), retomar interrompidas (`AV_RESUME_INTERRUPTED`), indexação e
-  atualização ao vivo das sessões, parada e saúde dos serviços, pastas extras de JDKs, cache do estado
-  do GitHub, contas do Claude Code e pasta dos limites do statusline.
-- **CLIs de agents** (`GET /api/agents`): o caminho de cada CLI e a versão que ela informa em
-  `--version` (ou o erro, quando ela não responde: ajuda a entender por que um agent falha logo ao
-  começar), com **Verificar o ... de novo**.
-- **Formato dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das tarefas
-  e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes. Os
-  tipos que não trazem uso (títulos, anexos, estado da interface) ficam numa lista de ignorados com o
-  motivo de cada um (`session_stats.rs` e `adapters/`) e não entram na conta. Um tipo novo aqui
-  costuma ser mudança de formato da CLI, e o uso dela pode estar subcontado.
-- **Ferramentas das integrações** (`GET /api/system/tools`): o daemon roda de verdade o `gh` e o `az` e
-  mostra se estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e
-  se acha o editor do **Abrir no editor**. **Verificar de novo** repete a checagem.
+- **Topo**: o estado da conexão, com o motivo e a hora da última leitura boa: *conectado*, *conectado, com
+  problemas* (o `GET /api/health` responde, mas o `GET /api/system` falha, a versão mudou ou a saúde veio
+  sem as tarefas), *acesso negado* (o daemon recusou o token), *daemon indisponível* (nem o `/api/health`
+  responde) e, quando a última leitura falhou, o aviso de que a tela mostra a anterior. Ao lado, um resumo
+  (versão, tempo no ar, tarefas rodando e na fila, processos de CLI, memória e CPU), **Verificar novamente**
+  (relê tudo e pede `--version` de novo às CLIs) e **Copiar diagnóstico**.
+- **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo e destaca a linha.
+  Entram: CLI com `AV_*_BIN` apontando para um caminho que não existe (a CLI que só falta no PATH não é
+  problema, a não ser que falte todas), CLI que não responde a `--version`, `gh`/`az` sem login ou com
+  caminho errado, `az` sem a extensão `azure-devops`, editor não encontrado, sandbox dos plugins
+  indisponível (menos no sistema sem sandbox), plugins com falha ou bloqueados, atualizações perdidas,
+  linhas de log desconhecidas e benchmarks desatualizados.
+- **Grupos**, que abrem e fecham (pelo teclado também: o título é um botão). Um grupo com problema abre
+  sozinho uma vez. Cada linha mostra o valor em uso, a variável `AV_*` que o define (com copiar), se o valor
+  é o padrão ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando
+  não sabe) e um link de ajuda para a página do assunto. Caminhos e endereços têm botão de copiar.
+  - **CLIs e ferramentas**: cada CLI de agent (`GET /api/agents`) com o estado, a origem (`AV_*_BIN` ou o
+    nome padrão no PATH), o caminho pedido, o caminho encontrado e a versão, com **Verificar ... novamente**
+    também quando a CLI não foi encontrada e o link **Como instalar**; `gh`, `az`, o editor e o ai-memory
+    (opcional) pelo `GET /api/system/tools`, com a mesma origem e os caminhos, a versão e o login; e o MCP e
+    a skill do agent-vision em cada CLI.
+  - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco e
+    tamanho, worktrees, skills, clientes conectados e atualizações perdidas.
+  - **Orquestração e fila**: servidor MCP, níveis, subtarefas simultâneas, a supervisão do plano
+    (repetições e correções por item, prazo da tarefa planejada e preset alternativo), subtarefas por árvore
+    e a janela em que elas contam (`AV_TREE_TASKS_WINDOW_HOURS`), tarefas ao mesmo tempo por projeto, espera
+    antes de uma tentativa automática, limpeza, retomar interrompidas, execuções de bot e mudanças do
+    assistente por hora.
+  - **Sessões e permissões**: sessão viva do Claude Code (com ela desligada, os prazos dela somem), prazo
+    da permissão, plano do Claude Code, saída das ferramentas, indexação e atualização das sessões, contas
+    do Claude Code e pasta dos limites.
+  - **Conexões e MCP**: validade da credencial vinda de comando (`0` é *Consultar a cada uso*) e o fim
+    do processo stdio ocioso.
+  - **Plugins e sandbox**: o bubblewrap (ferramenta, versão e o pedido em `AV_BWRAP_BIN`) ou por que está
+    indisponível, separando o sistema sem sandbox do bubblewrap que falta ou não funciona; a pasta e a
+    contagem de plugins ativos, bloqueados e com falha, com **Abrir Plugins**. O daemon confere o sandbox
+    uma vez, ao subir: depois de corrigir, reinicie o daemon.
+  - **Serviços e ambiente**: shell e a sintaxe dele, serviços de pé, terminais abertos, parada e saúde dos
+    serviços, serviços de tarefas e pastas de JDKs.
+  - **Automações e agendamentos**: relógio dos agendamentos, as vigias (work items, PRs dos bots, PRs das tarefas)
+    e o cache do estado do GitHub.
+  - **Benchmarks**: modelos em cache, plano, validade, de onde vem a chave (nunca o valor) e quando foram
+    buscados.
+  - **Compatibilidade dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das
+    tarefas e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes.
+    Os tipos que não trazem uso ficam numa lista de ignorados com o motivo de cada um (`session_stats.rs` e
+    `adapters/`). Um tipo novo aqui costuma ser mudança de formato da CLI, e o uso dela pode estar
+    subcontado.
 
-A saúde do daemon vem de `GET /api/health` e a memória e a CPU, de `GET /api/usage` (ver
-[Consumo de memória e CPU](consumo-de-recursos.md)); "atualizações perdidas" são as que clientes lentos
-perderam (ver [`resync`](websocket.md#resync)).
+Os prazos saem como duração ("5 min"), os intervalos como frequência ("a cada 5 s"), e o zero diz o que
+faz ("desligada", "Consultar a cada uso").
+
+**Copiar diagnóstico** monta um relatório em texto para colar numa issue, só com uma lista fechada de
+campos (`diagnosticReport` em `app/src/lib/system-diagnostics.ts`): nunca token, credencial, conta logada ou
+valor de variável de ambiente (das variáveis, só os nomes das definidas). Com **Esconder caminhos pessoais**
+(ligado ao abrir), a pasta do usuário vira `~`.
+
+A busca da central de Configurações também acha as linhas do Sistema, pelo rótulo, pelo nome da variável
+(`AV_MAX_RUNNING`, `AV_JDK_DIRS`, também por pedaço, como `max_running`) ou por palavras como `bubblewrap`;
+**Abrir em Sistema** abre o grupo e destaca a linha.
+
+O que quase não muda (`GET /api/system`) é lido quando a aba abre, quando o WebSocket reconecta e no
+**Verificar novamente**; a saúde e o gasto das últimas 24 h (`GET /api/health`) e a memória e a CPU
+(`GET /api/usage`, ver [Consumo de memória e CPU](consumo-de-recursos.md)) são relidos enquanto a aba está
+aberta. "Atualizações perdidas" são as que clientes lentos perderam (ver [`resync`](websocket.md#resync)).
 
 ## Outras preferências guardadas no navegador
 

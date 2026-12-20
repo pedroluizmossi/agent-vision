@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import i18n from "@/lib/i18n";
-import { bytes, cost, fromNow, money, percent, perMillion, toolSummary } from "@/lib/format";
+import { bytes, cost, fromNow, money, percent, perMillion, span, toolSummary } from "@/lib/format";
 
 const plain = (text: string | null) => text?.replace(/ /g, " ");
 
@@ -76,4 +76,18 @@ test("quanto falta conta horas e, a partir de um dia, dias de calendário", asyn
 
 test("resumo das mudanças do Codex com caminho do Windows mostra só o nome", () => {
   expect(toolSummary([{ path: "C:\\repo\\src\\a.rs", kind: "update" }, { path: "/r/b.ts", kind: "add" }])).toBe("a.rs, +b.ts");
+});
+
+test("duração em segundos sai na maior unidade, sem zeros, no idioma ativo", async () => {
+  await i18n.changeLanguage("pt-BR");
+  expect(plain(span(0))).toBe("0 s");
+  expect(plain(span(45))).toBe("45 s");
+  expect(plain(span(300))).toBe("5 min");
+  expect(plain(span(90))).toBe("1 min 30 s");
+  expect(plain(span(9000))).toBe("2 h 30 min");
+  expect(plain(span(7200))).toBe("2 h");
+  expect(plain(span(3 * 86_400 + 60))).toBe("3 dias");
+  await i18n.changeLanguage("en");
+  expect(plain(span(300))).toBe("5 min");
+  expect(plain(span(45))).toBe("45 sec");
 });

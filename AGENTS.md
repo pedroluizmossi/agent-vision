@@ -339,8 +339,9 @@ Não crie configuração para o que só tem uma resposta certa.
 - **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida,
   com um padrão que funcione sem configurar nada, documentada em `docs/referencia/ambiente.md` (o teste
   `cargo test -p av-daemon --test docs` falha se uma `AV_*` do código faltar ali). Mostre o valor em uso na
-  aba Sistema: campo em `GET /api/system` (`crates/daemon/src/lib.rs`), em `SystemInfo` (`app/src/api.ts`) e
-  no `SystemPanel` (`components/settings/`).
+  aba Sistema: campo em `GET /api/system` e nome em `PANEL_ENV` (`crates/daemon/src/routes/system.rs`), em
+  `SystemInfo` (`app/src/api.ts`, conferido por teste), uma linha em `SYSTEM_FIELDS` (`lib/system-fields.ts`) e o
+  valor no grupo dela (`components/settings/system/`).
 
 ## UI SDK (`app/`)
 

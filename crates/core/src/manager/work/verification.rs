@@ -52,15 +52,18 @@ pub(super) fn log(conn: &Connection, id: Uuid, entry: Value) -> anyhow::Result<(
     Ok(())
 }
 
-pub(super) fn required(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
+/// O plano coordena entregas em worktree isolada (exige integração das worktrees filhas).
+pub(super) fn isolated(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     let Some(id) = item.execution_id.filter(|_| item.kind != WorkKind::Task) else {
         return Ok(false);
     };
-    // Sem a coordenadora não há o que verificar: o item volta à política de antes da coordenação.
     let Some(lead) = find(conn, id)? else { return Ok(false) };
-    Ok(item.fields.integration_required
-        || lead.spec.isolated
-        || control(conn, id)?["check"].is_string())
+    Ok(item.fields.integration_required || lead.spec.isolated)
+}
+
+/// Planos não exigem mais autorização manual de suíte de testes no orquestrador para entrega/aceite.
+pub(super) fn required(_conn: &Connection, _item: &WorkItem) -> anyhow::Result<bool> {
+    Ok(false)
 }
 
 pub(super) fn save(
@@ -123,7 +126,7 @@ pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Resul
     let Some(lead) = super::coordinated(conn, parent)? else {
         return Ok(false);
     };
-    Ok(required(conn, &lead)?
+    Ok(isolated(conn, &lead)?
         && !inspection(&child, item)
         && !child
             .worktree
@@ -137,7 +140,7 @@ pub(super) fn declare(conn: &Connection, item: &WorkItem, t: &Task) -> Result<()
     if item.kind == WorkKind::Task
         && let Some(parent) = t.parent_id
         && let Some(lead) = super::coordinated(conn, parent)?
-        && required(conn, &lead)?
+        && isolated(conn, &lead)?
     {
         let key = stamp(t)?;
         if inspection(t, item) && key != stamp(&task(conn, parent)?)? {

@@ -150,7 +150,7 @@ pub async fn check_run(dir: &Path) -> Result<CheckReport, String> {
         Ok(Availability::Ready { tool, version }) => {
             report.step("sandbox", true, format!("{} ({version})", tool.display()), started);
         }
-        Ok(Availability::Unavailable { reason }) => {
+        Ok(Availability::Unavailable { reason, .. }) => {
             report.step("sandbox", false, format!("sandbox indisponível: {reason}"), started);
             return Ok(report);
         }

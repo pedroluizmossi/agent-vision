@@ -168,8 +168,6 @@ impl Manager {
                     }
                     if required && tasks[0].worktree.is_none() {
                         decisions.push("isolation");
-                    } else if required && policy["check"].is_null() {
-                        decisions.push("authorize");
                     }
                     if lead.status == super::WorkStatus::InReview && (!required || verified) {
                         decisions.push("accept");

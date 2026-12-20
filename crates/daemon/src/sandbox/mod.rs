@@ -60,8 +60,21 @@ pub struct SandboxSpec {
 pub enum Availability {
     /// A ferramenta existe e o teste real passou.
     Ready { tool: PathBuf, version: String },
-    /// Plugins ficam bloqueados; `reason` diz o que fazer.
-    Unavailable { reason: String },
+    /// Plugins ficam bloqueados; `reason` diz o que fazer e `kind`, por que (para o app separar o sistema
+    /// sem sandbox da instalação que falta ou não funciona).
+    Unavailable { kind: Unavailable, reason: String },
+}
+
+/// Por que o sandbox está indisponível.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unavailable {
+    /// Este sistema não tem sandbox de plugins (só o Linux tem).
+    Unsupported,
+    /// A ferramenta não foi encontrada (`AV_BWRAP_BIN` errado ou o `bwrap` fora do PATH).
+    Missing,
+    /// A ferramenta existe, mas não funciona (versão, teste real, permissão do kernel).
+    Broken,
 }
 
 /// Variáveis que o sandbox define e a spec não pode trocar.
@@ -84,7 +97,10 @@ fn probe() -> Availability {
 
 #[cfg(not(target_os = "linux"))]
 fn probe() -> Availability {
-    Availability::Unavailable { reason: "não há sandbox de plugins para este sistema (só Linux)".into() }
+    Availability::Unavailable {
+        kind: Unavailable::Unsupported,
+        reason: "não há sandbox de plugins para este sistema (só Linux)".into(),
+    }
 }
 
 /// O processo do plugin já dentro do sandbox, com stdin, stdout e stderr em pipe, no próprio grupo de
@@ -94,7 +110,7 @@ pub fn command(spec: &SandboxSpec) -> anyhow::Result<Command> {
     let checked = check(spec, &system_roots())?;
     let (tool, version) = match detect() {
         Availability::Ready { tool, version } => (tool, version),
-        Availability::Unavailable { reason } => bail!("sandbox indisponível: {reason}"),
+        Availability::Unavailable { reason, .. } => bail!("sandbox indisponível: {reason}"),
     };
     let plan = build_plan(&checked, &tool, &version)?;
     Ok(plan.into_command())
@@ -472,7 +488,7 @@ mod tests {
     fn ready() -> bool {
         match detect() {
             Availability::Ready { .. } => true,
-            Availability::Unavailable { reason } => {
+            Availability::Unavailable { reason, .. } => {
                 if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
                     panic!("AV_REQUIRE_SANDBOX=1, mas o sandbox está indisponível: {reason}");
                 }

@@ -1,0 +1,158 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, type PlanState, type PlannedWorkItem, type Project } from "@/api";
+import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
+
+const projects: Project[] = [
+  { id: "p1", name: "hub-app-rust", path: "/home/dev/hub-app-rust", created_at: "2026-12-01T00:00:00Z" },
+];
+
+const baseItem = (overrides: Partial<PlannedWorkItem>): PlannedWorkItem => ({
+  id: "w-1",
+  project_id: "p1",
+  kind: "task",
+  status: "open",
+  execution_id: null,
+  note: null,
+  evidence: [],
+  accepted_at: null,
+  revision: 1,
+  title: "Item",
+  description: "",
+  parent_id: null,
+  criteria: [],
+  dependencies: [],
+  review_required: false,
+  integration_required: false,
+  diagnose_first: false,
+  ...overrides,
+});
+
+const lead = baseItem({
+  id: "w-lead",
+  kind: "feature",
+  title: "To-do rápido: prioridades e filtros inteligentes",
+  status: "in_progress",
+  execution_id: "t-lead",
+});
+
+const item1 = baseItem({
+  id: "w-1",
+  title: "Domínio e persistência (Rust)",
+  status: "accepted",
+  execution_id: "t-1",
+  parent_id: "w-lead",
+  criteria: ["Schema salvo em SQLite"],
+  evidence: ["Passou nos testes de persistência"],
+  accepted_at: "2026-12-19T10:00:00Z",
+  revision: 2,
+});
+
+const item2 = baseItem({
+  id: "w-2",
+  title: "Testes e regressões",
+  status: "in_review",
+  execution_id: "t-2",
+  parent_id: "w-lead",
+  dependencies: ["w-1"],
+  criteria: ["Cobrir filtros combinados", "Zero regressões"],
+  evidence: ["Filtros cobertos", ""],
+  note: "Aguardando aceite final",
+  revision: 3,
+});
+
+const plan: PlanState = {
+  version: "3",
+  next: "paused",
+  decisions: ["paused"],
+  spent: 22.69,
+  unknown: false,
+  required: false,
+  verifying: false,
+  verified: false,
+  proof: null,
+  policy: { paused: true, check: null },
+  lead,
+  items: [item1, item2],
+  stages: {},
+  tasks: [
+    { id: "t-lead", parent: null, agent: "claude_code", role: "Coordenador", status: "review", turns: 8, cost: 6.5, branch: "av/lead", commit: null, worktree: "active", asking: false, tool: null, review: null, previous: null },
+    { id: "t-1", parent: "t-lead", agent: "claude_code", role: "Implementador", status: "completed", turns: 5, cost: 8.1, branch: "av/t1", commit: "abc12345", worktree: "merged", asking: false, tool: null, review: null, previous: null },
+    { id: "t-2", parent: "t-lead", agent: "claude_code", role: "Revisor", status: "completed", turns: 4, cost: 8.09, branch: "av/t2", commit: "def67890", worktree: "merged", asking: false, tool: null, review: null, previous: null },
+  ],
+  history: [{ at: "2026-12-20T12:00:00Z", detail: { action: "pause" } }],
+  steps: [],
+  outcomes: [{ at: "2026-12-20T11:30:00Z", item: "w-2", event: "review_approved", agent: "claude_code", execution: "t-2" }],
+};
+
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor() {
+    queueMicrotask(() => this.onopen?.());
+  }
+  close() {}
+}
+
+class FakeResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.spyOn(api, "projects").mockResolvedValue(projects);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead, item1, item2], executions: [], links: [] });
+  vi.spyOn(api, "planState").mockResolvedValue(plan);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderOrchestration() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/orchestration"] }));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+test("central de orquestração mostra plano selecionado, barra segmentada, entregas e detalhes do nó", async () => {
+  renderOrchestration();
+  const section = within(await screen.findByRole("region", { name: "Central de orquestração" }));
+  await section.findByRole("heading", { name: "To-do rápido: prioridades e filtros inteligentes" });
+
+  // Clica no segmento de "Testes e regressões" na barra segmentada para abrir o inspetor da entrega.
+  const segment = section.getByRole("button", { name: /Testes e regressões/ });
+  fireEvent.click(segment);
+
+  const inspector = within(await section.findByRole("complementary", { name: "Testes e regressões" }));
+  expect(inspector.getByText("Cobrir filtros combinados")).toBeTruthy();
+  expect(inspector.getByText("Aguardando aceite final")).toBeTruthy();
+  expect(inspector.getByRole("link", { name: "Abrir tarefa" }).getAttribute("href")).toContain("/tasks/t-2");
+
+  // Volta ao coordenador e vê a timeline com os eventos do plano.
+  fireEvent.click(inspector.getByRole("button", { name: "Voltar ao coordenador" }));
+  const leadPanel = within(await section.findByRole("complementary", { name: "Coordenador" }));
+  expect(leadPanel.getByText(/A revisão aprovou/)).toBeTruthy();
+
+  // Alterna para visão de entregas.
+  fireEvent.click(section.getByRole("radio", { name: "Entregas" }));
+  await waitFor(() => expect(section.getByText("Domínio e persistência (Rust)")).toBeTruthy());
+});

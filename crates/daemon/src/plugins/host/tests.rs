@@ -16,7 +16,7 @@ use crate::{Config, TEST_TOKEN};
 fn sandbox_ready() -> bool {
     match availability() {
         Availability::Ready { .. } => true,
-        Availability::Unavailable { reason } => {
+        Availability::Unavailable { reason, .. } => {
             if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
                 panic!("AV_REQUIRE_SANDBOX=1, mas o sandbox está indisponível: {reason}");
             }
@@ -419,7 +419,7 @@ async fn desligamento_do_daemon_nao_deixa_processo_vivo() {
 #[tokio::test]
 async fn sem_sandbox_fica_bloqueado_e_nada_roda() {
     fn indisponivel() -> Availability {
-        Availability::Unavailable { reason: "bubblewrap ausente (teste)".into() }
+        Availability::Unavailable { kind: crate::sandbox::Unavailable::Missing, reason: "bubblewrap ausente (teste)".into() }
     }
     let d = Daemon::new(HostOptions { timings: fast(), availability: indisponivel, ..HostOptions::default() });
     // Um programa que deixaria a marca se rodasse (programa próprio, e não `/bin/sh`: vale também no Windows,
@@ -436,7 +436,7 @@ async fn sem_sandbox_fica_bloqueado_e_nada_roda() {
     let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
     assert_eq!(list[0]["runtime"], "blocked");
     let (_, system) = d.call(Method::GET, "/api/system", None).await;
-    assert_eq!(system["plugin_sandbox"], json!({ "available": false, "reason": "bubblewrap ausente (teste)" }));
+    assert_eq!(system["plugin_sandbox"], json!({ "available": false, "kind": "missing", "reason": "bubblewrap ausente (teste)" }));
     d.hosts.shutdown().await;
 }
 

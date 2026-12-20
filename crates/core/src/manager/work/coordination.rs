@@ -55,9 +55,6 @@ impl Manager {
 
     fn try_resume_lead(&self, id: Uuid) -> Result<()> {
         let pending = self.inner.store.read_work(|conn| db::has_pending(conn, id))?;
-        if !pending && !self.inner.store.read_work(|c| Ok(proof::control(c,id)?["check"].is_string()))? {
-            return Ok(());
-        }
         let Some(snapshot) = self.inner.store.get_task(id)? else { return Ok(()) };
         let parent = snapshot.parent_id;
         let parent_claim = parent.map(|p| self.inner.claims.lock(p));
@@ -75,15 +72,14 @@ impl Manager {
             if !task.status.succeeded() || self.paused_for(&task) { return Ok(()); }
             let Some((lead, key)) = self.inner.store.read_work(|c| {
                 let Some(lead) = coordinated(c,id)? else { return Ok(None) };
-                if !matches!(lead.status,WorkStatus::Waiting|WorkStatus::InProgress)
-                    || proof::proof(c,id,"integration")?.is_some() { return Ok(None); }
+                if !matches!(lead.status,WorkStatus::Waiting|WorkStatus::InProgress) { return Ok(None); }
                 let Ok(items) = proof::manifest(c,&lead) else { return Ok(None) };
-                let key = serde_json::json!([items, proof::control(c,id)?["check"]]);
+                let key = serde_json::json!(items);
                 if proof::proof(c,id,"wake")?.is_some_and(|(_,data)|data==key) { return Ok(None); }
                 Ok(Some((lead,key)))
             })? else { return Ok(()) };
             self.check_tree_room(&task)?;
-            let mut text = String::from("[Aviso do agent-vision, não é uma mensagem do usuário]\nTodas as entregas estão aceitas e integradas. Execute verify_plan, corrija falhas e declare evidências por critério com finish_work_item depois do sucesso.");
+            let mut text = String::from("[Aviso do agent-vision, não é uma mensagem do usuário]\nTodas as entregas estão aceitas e integradas. Declare as evidências por critério com finish_work_item para concluir o plano.");
             text.push_str(open_question(&task));
             if task.session_id.is_none() { text.push_str(&self.plan_context(&task, &lead)?); }
             self.send_locked(id,text,Default::default(),TurnOrigin::Coordination(Vec::new()))?;

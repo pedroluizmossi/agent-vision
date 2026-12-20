@@ -154,7 +154,13 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
 `AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
-caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
-(`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
-ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver
+caminho pedido (o valor de `AV_*_BIN` ou o nome padrão), a origem e o caminho achado (`requested`,
+`source`, `env_var` e `path` de `GET /api/agents`); `gh`, `az`, o editor e o ai-memory pelo
+`GET /api/system/tools`, com os mesmos campos; e o resto pelos campos de `GET /api/system`. Cada linha diz
+se o valor é o padrão ou veio do ambiente pelo `env_set` de `GET /api/system`: só os **nomes** das
+variáveis da aba que estão definidas (lista fechada em `PANEL_ENV`, `crates/daemon/src/routes/system.rs`,
+sem `AV_TOKEN` nem a chave dos benchmarks), nunca os valores. Uma variável nova do daemon ganha um campo
+ali, em `SystemInfo` (`app/src/api.ts`, que o teste `system_info_e_health_batem_com_os_tipos_do_app`
+compara com a resposta), uma linha em `SYSTEM_FIELDS` (`app/src/lib/system-fields.ts`, de onde saem o
+grupo, a ajuda e a busca), o nome em `PANEL_ENV` e o valor no `SystemPanel` (ver
 [Desenvolvimento](../contribuir/desenvolvimento.md#configurações-junto-com-a-funcionalidade)).

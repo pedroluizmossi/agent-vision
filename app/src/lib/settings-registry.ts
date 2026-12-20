@@ -463,7 +463,7 @@ const aliases: Record<string, string> = {
  * seção. Por início de palavra, e não por trecho: "tema" não acha "Sistema".
  */
 export function searchSettings(query: string, t: TFunction): SettingDef[] {
-  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return [];
   return SETTINGS.filter((def) => {
     const text = normalizeSearch([
@@ -476,7 +476,23 @@ export function searchSettings(query: string, t: TFunction): SettingDef[] {
       aliases[def.section] ?? "",
       def.kind === "choice" ? def.options(t).map(([, label]) => label).join(" ") : "",
     ].join(" "));
-    const vocabulary = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    return words.every((word) => vocabulary.some((term) => term.startsWith(word)));
+    return matchesWords(words, text);
   });
+}
+
+/** As palavras buscadas, já normalizadas; vazio quando não há o que buscar. */
+export function searchWords(query: string): string[] {
+  return normalizeSearch(query).split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Cada palavra começa algum termo de `text` (já normalizado). Identificadores com `_` (`AV_MAX_RUNNING`)
+ * valem inteiros, a partir de cada `_` (`max_running`) e partidos (`max`, `running`).
+ */
+export function matchesWords(words: readonly string[], text: string): boolean {
+  const vocabulary = text.split(/[^\p{L}\p{N}_]+/u).filter(Boolean).flatMap((token) => {
+    const parts = token.split("_").filter(Boolean);
+    return [token, ...parts.map((_, i) => parts.slice(i).join("_"))];
+  });
+  return words.every((word) => vocabulary.some((term) => term.startsWith(word)));
 }

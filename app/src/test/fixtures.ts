@@ -1,4 +1,4 @@
-import type { ActiveSession, IntegrationInfo, Job, Task, TaskCounts, UsageRow, WorkItem } from "@/api";
+import type { ActiveSession, IntegrationInfo, Job, SystemInfo, Task, TaskCounts, UsageRow, WorkItem } from "@/api";
 import type { LocalSession } from "@/lib/sessions";
 
 // Valores padrão dos campos que o daemon sempre envia (os tipos vêm do Rust, `app/src/bindings/core.ts`).
@@ -91,3 +91,17 @@ export function finishedJob(kind: string, result: unknown, target = ""): Job {
     cancel_requested: false,
   };
 }
+
+/** O que um `GET /system` sempre traz; cada teste espalha e muda só o que importa. */
+export const systemInfoDefaults: SystemInfo = {
+  version: "0.1.0",
+  addr: "127.0.0.1:7317",
+  pid: 4242,
+  executable: "/usr/bin/av",
+  started_at: "2026-11-24T05:00:00Z",
+  db_path: "/dados/agent-vision.db",
+  worktrees: "/dados/worktrees",
+  mcp_url: "http://127.0.0.1:7317/mcp",
+  limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_running: null },
+  env_set: [],
+};

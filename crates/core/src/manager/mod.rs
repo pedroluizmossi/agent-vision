@@ -842,10 +842,14 @@ impl Manager {
             .iter()
             .map(|&kind| {
                 let path = self.resolve_binary(kind);
+                let (requested, source) = self.requested_binary(kind);
                 AgentInfo {
                     kind,
                     label: kind.label().into(),
                     binary: kind.binary().into(),
+                    requested: Some(requested),
+                    source: Some(source),
+                    env_var: Some(binary_env_var(kind).into()),
                     available: path.is_some(),
                     path: path.map(|p| p.display().to_string()),
                     accounts: match (kind, self.homes()) {
@@ -925,12 +929,28 @@ impl Manager {
 
     fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
         self.resolve_binary(kind).ok_or_else(|| {
-            ManagerError::Refused(DeliveryReason::CliMissing, format!(
-                "`{}` não foi encontrado no PATH do daemon (ou defina {})",
-                kind.binary(),
-                binary_env_var(kind)
-            ))
+            let message = match self.requested_binary(kind) {
+                (requested, crate::model::BinarySource::Env) => format!(
+                    "`{requested}`, pedido em {}, não foi encontrado (confira o caminho)",
+                    binary_env_var(kind)
+                ),
+                (_, crate::model::BinarySource::Path) => format!(
+                    "`{}` não foi encontrado no PATH do daemon (ou defina {})",
+                    kind.binary(),
+                    binary_env_var(kind)
+                ),
+            };
+            ManagerError::Refused(DeliveryReason::CliMissing, message)
         })
+    }
+
+    /// O que o daemon procura para a CLI e de onde veio: o caminho de `AV_<NOME>_BIN` (ou dos testes) ou o
+    /// nome padrão no PATH. Diferente de [`Manager::resolve_binary`], existe mesmo sem nada encontrado.
+    pub fn requested_binary(&self, kind: AgentKind) -> (String, crate::model::BinarySource) {
+        match self.inner.binaries.get(&kind) {
+            Some(p) => (p.display().to_string(), crate::model::BinarySource::Env),
+            None => (kind.binary().to_owned(), crate::model::BinarySource::Path),
+        }
     }
 
     /// O binário da CLI do agent que o daemon usaria (`AV_<NOME>_BIN` ou o PATH).
@@ -998,7 +1018,8 @@ fn usage_since(days: u32, tz: i32) -> chrono::DateTime<Utc> {
 fn env_binaries() -> HashMap<AgentKind, PathBuf> {
     AgentKind::ALL
         .iter()
-        .filter_map(|&k| std::env::var_os(binary_env_var(k)).map(|p| (k, PathBuf::from(p))))
+        // Vazia é como não definida: vale o nome padrão no PATH.
+        .filter_map(|&k| std::env::var_os(binary_env_var(k)).filter(|p| !p.is_empty()).map(|p| (k, PathBuf::from(p))))
         .collect()
 }
 
