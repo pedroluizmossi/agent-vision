@@ -295,7 +295,7 @@ test("a aparência vale e é gravada na hora, e continua ao fechar", async () =>
   renderApp();
   const root = document.documentElement;
   const trigger = await screen.findByRole("button", { name: "Settings" });
-  expect(root.getAttribute("data-av-preset")).toBe("graphite");
+  expect(root.getAttribute("data-av-preset")).toBe("carbon");
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Appearance" }));
@@ -417,7 +417,7 @@ test("as fontes que o app traz podem ser escolhidas para títulos e números, em
   await run({ ref: "Fonte dos títulos", action: "setValue", args: ["Overpass"] });
   await run({ ref: "Fonte dos números", action: "setValue", args: ["7 segmentos"] });
   await waitFor(() => expect(root.getAttribute("data-av-figure-font")).toBe("dseg"));
-  expect(loadUserSettings()).toMatchObject({ preset: "graphite", titleFont: "overpass", figureFont: "dseg" });
+  expect(loadUserSettings()).toMatchObject({ preset: "carbon", titleFont: "overpass", figureFont: "dseg" });
 
   // Trocar de tema não desfaz a escolha; "Do tema" volta à fonte que o tema traz.
   openTab("Aparência");

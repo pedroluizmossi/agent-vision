@@ -7,7 +7,7 @@ export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type 
 export const GLASS_LEVELS = ["off", "low", "theme", "high"] as const;
 export const GLASS_BACKDROPS = ["gradient", "solid", "image"] as const;
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "glassobsidian", "glassaurora", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
+export const PRESETS = ["carbon", "graphite", "indigo", "glass", "glass3d", "glassobsidian", "glassaurora", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
 // As famílias são comuns aos cinco usos. Só a herança do tema ou da interface depende do uso.
 export const FONT_FAMILIES = [
   "geist", "inter", "roboto", "plex-sans", "atkinson", "barlow", "overpass", "jersey",
@@ -336,7 +336,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   glassDepth: "theme",
   glassBackdrop: "gradient",
   theme: "system",
-  preset: "graphite",
+  preset: "carbon",
   titleFont: "theme",
   titleFontName: "",
   figureFont: "theme",

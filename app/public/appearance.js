@@ -1,5 +1,5 @@
 // Põe a aparência salva no <html> antes da primeira pintura. Sem isto, o tema só entra quando o React monta e
-// a janela abre no claro do Grafite. É um arquivo à parte porque a CSP do desktop recusa script embutido na
+// a janela abre no padrão do Carbono. É um arquivo à parte porque a CSP do desktop recusa script embutido na
 // página, e não é módulo porque um módulo só roda depois da pintura.
 // Os campos são os de `APPEARANCE` (`src/lib/user-settings.ts`); `appearance-boot.test.ts` confere. Valor
 // inválido não casa com nenhuma regra do CSS e o app o corrige ao montar.

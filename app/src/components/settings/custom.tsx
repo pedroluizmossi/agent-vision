@@ -52,6 +52,7 @@ export function InlineField({ label, description, disabled, children }: {
 
 // `null`: nome próprio, igual nos dois idiomas (o id com maiúscula).
 const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
+  carbon: "settings.carbon",
   graphite: "settings.graphite",
   indigo: null,
   slate: "settings.slate",

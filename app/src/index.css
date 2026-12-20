@@ -108,9 +108,24 @@
   --av-on-chat: oklch(0.2 0.02 265);
 }
 
-/* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. Os blocos
-   (--av-surface) ficam um tom acima da página: branco sobre cinza no claro, mais claros no escuro. */
+/* Carbono é o tema padrão (vale também sem atributo, antes do primeiro render): cinza-carvão neutro
+   no escuro, próximo de VS Code, ChatGPT, Claude e Gemini. Os blocos (--av-surface) ficam um tom
+   acima da página para separar painéis sem depender do preto puro. */
 :root,
+:root[data-av-preset="carbon"],
+[data-av-preview="carbon"] {
+  --ui-background: light-dark(oklch(0.968 0.002 260), oklch(0.235 0.002 260));
+  --ui-foreground: light-dark(oklch(0.19 0.004 260), oklch(0.955 0.002 260));
+  --ui-muted: light-dark(oklch(0.935 0.003 260), oklch(0.305 0.003 260));
+  --ui-muted-foreground: light-dark(oklch(0.45 0.006 260), oklch(0.77 0.004 260));
+  --ui-border: light-dark(oklch(0.865 0.003 260), oklch(0.355 0.003 260));
+  --ui-input: light-dark(oklch(0.6 0.005 260), oklch(0.55 0.004 260));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.272 0.002 260));
+  --av-preset-primary: var(--ui-foreground);
+  --av-preset-primary-foreground: var(--ui-background);
+  --av-preset-ring: light-dark(oklch(0.52 0.005 260), oklch(0.7 0.005 260));
+}
+
 :root[data-av-preset="graphite"],
 [data-av-preview="graphite"] {
   --ui-background: light-dark(oklch(0.972 0.003 265), oklch(0.155 0.005 265));
