@@ -93,20 +93,21 @@ test("o tom de fundo do destaque no CSS é o mesmo que o teste confere", () => {
   const fills = [...css.matchAll(/var\(--ui-primary\) (\d+)%, oklch\(from var\(--(?!ui-border)[^\n]+\n\s*l min\(calc\(c \* ([\d.]+)\), ([\d.]+)\)/g)]
     .map(([, share, boost, cap]) => `${share}% ×${boost} ≤${cap}`);
   expect(fills.length).toBeGreaterThanOrEqual(4);
-  expect(new Set(fills)).toEqual(new Set(["10% ×2 ≤0.11"]));
+  expect(new Set(fills)).toEqual(new Set(["5% ×1.3 ≤0.045", "10% ×1.5 ≤0.07"]));
 });
 
-// O tom de `styles/accent.css`: 10% do destaque, croma dobrado até 0,11. Com 28% (o antigo "Forte"), 43 das 270
-// combinações de tema e destaque de cada modo ficavam abaixo de 4,5:1.
+// Os tons de `styles/accent.css`: 5% em superfícies grandes (`blocks`/`chrome`) e 10% em `selection`.
 test.each(TOKEN_MODES)("no modo %s, o destaque nos blocos, na seleção e no cabeçalho deixa o texto acima de 4,5:1", (_, mode) => {
   const low: string[] = [];
   for (const preset of OPAQUE) {
     for (const base of [surfaceOf(preset, mode), token(preset, "ui-background", mode)!]) {
       for (const accent of ACCENT_COLORS) {
-        const fill = tint(token(preset, accent, mode)!, base, 0.1, 2, 0.11);
-        for (const text of READING) {
-          const ratio = contrast(token(preset, text, mode)!, fill);
-          if (ratio < 4.5) low.push(`${preset}, ${accent}: ${text} ${ratio.toFixed(2)}`);
+        for (const [share, boost, cap] of [[0.05, 1.3, 0.045], [0.1, 1.5, 0.07]] as const) {
+          const fill = tint(token(preset, accent, mode)!, base, share, boost, cap);
+          for (const text of READING) {
+            const ratio = contrast(token(preset, text, mode)!, fill);
+            if (ratio < 4.5) low.push(`${preset}, ${accent} (${share * 100}%): ${text} ${ratio.toFixed(2)}`);
+          }
         }
       }
     }
