@@ -30,6 +30,26 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS bot_events_bot ON bot_events(bot_id);",
     )?;
+    migrate_links(conn)
+}
+
+/// Os bots gravados antes dos vínculos próprios levavam os vínculos no JSON (`links`): eles passam para a tabela
+/// `links`, com o mesmo id, e para `link_ids`. Idempotente: o bot migrado não tem mais `links` no JSON.
+fn migrate_links(conn: &Connection) -> anyhow::Result<()> {
+    let stored: Vec<Bot> = rows(conn, &format!("{BOT_SELECT} WHERE json_array_length(bots.data, '$.links') > 0"), [])?;
+    for mut bot in stored {
+        for link in std::mem::take(&mut bot.links) {
+            conn.execute(
+                "INSERT INTO links(id, data) VALUES (?1, ?2) ON CONFLICT(id) DO NOTHING",
+                params![link.id.to_string(), serde_json::to_string(&link)?],
+            )?;
+            if !bot.link_ids.contains(&link.id) {
+                bot.link_ids.push(link.id);
+            }
+        }
+        tracing::info!(bot = %bot.id, "bot migrado para os vínculos próprios");
+        save_bot(conn, &bot)?;
+    }
     Ok(())
 }
 
@@ -319,5 +339,25 @@ mod tests {
         assert_eq!(saved.triggers.len(), 1);
         assert_eq!(run["id"], saved.triggers[0].id.to_string());
         assert_eq!(bots(&conn).unwrap(), vec![saved]);
+    }
+
+    #[test]
+    fn bot_antigo_com_vinculos_no_json_vai_para_a_tabela_de_vinculos() {
+        let conn = Connection::open_in_memory().unwrap();
+        init(&conn).unwrap();
+        let (id, link) = (Uuid::new_v4(), Uuid::new_v4());
+        let data = serde_json::json!({
+            "id": id, "name": "Docs", "kind": "docs",
+            "links": [{"id": link, "from_project": Uuid::new_v4(), "to_project": Uuid::new_v4(), "role": "portal"}],
+            "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now()
+        });
+        conn.execute("INSERT INTO bots(id, data) VALUES (?1, ?2)", params![id.to_string(), data.to_string()]).unwrap();
+        // Na abertura seguinte do banco, e de novo sem repetir.
+        init(&conn).unwrap();
+        init(&conn).unwrap();
+        let saved = bot(&conn, id).unwrap().unwrap();
+        assert_eq!(saved.link_ids, vec![link]);
+        assert_eq!((saved.links.len(), saved.links[0].role.as_str()), (1, "portal"));
+        assert_eq!(links(&conn).unwrap().len(), 1);
     }
 }

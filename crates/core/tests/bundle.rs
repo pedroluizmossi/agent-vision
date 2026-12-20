@@ -359,3 +359,22 @@ fn bundle_antigo_sem_bots_vinculos_e_agendamentos_continua_importando() {
     let json = serde_json::to_string(&Bundle::empty()).unwrap();
     assert!(!json.contains("\"bots\"") && !json.contains("\"links\"") && !json.contains("\"schedules\""));
 }
+
+#[test]
+fn bundle_com_gatilho_de_acao_removida_importa_o_resto_e_avisa() {
+    // Um arquivo da 0.21 com o bot de documentação: a ação `docs_review` não existe mais.
+    let old: Bundle = serde_json::from_str(
+        r#"{"version":1,"presets":[],"templates":[],"bots":[{"name":"Docs","kind":"docs","triggers":[
+            {"event":"pull_opened","action":"docs_review","enabled":true},
+            {"event":"pull_updated","action":"run","enabled":true,"prompt":"Revise"}
+        ]}]}"#,
+    )
+    .unwrap();
+    let target = manager();
+    let report = bundle::import(&target, old).unwrap();
+    assert_eq!(report.bots_created, 1);
+    assert!(report.warnings.iter().any(|w| w.contains("1 gatilho(s)")), "{:?}", report.warnings);
+    let triggers = &target.bots().unwrap()[0].triggers;
+    assert_eq!(triggers.len(), 1);
+    assert_eq!((triggers[0].event, triggers[0].action, triggers[0].prompt.as_str()), (TriggerEvent::PullUpdated, TriggerAction::Run, "Revise"));
+}

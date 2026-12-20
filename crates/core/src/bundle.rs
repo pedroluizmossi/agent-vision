@@ -134,11 +134,19 @@ pub struct BundleBot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BundleTrigger {
     pub event: TriggerEvent,
-    pub action: TriggerAction,
+    /// `None`: uma ação que esta versão não tem (o `docs_review` dos arquivos antigos). O gatilho fica de fora
+    /// com aviso, sem recusar o arquivo inteiro.
+    #[serde(deserialize_with = "known_action")]
+    pub action: Option<TriggerAction>,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
     pub prompt: String,
+}
+
+fn known_action<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<TriggerAction>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// Um agendamento; sem `enabled`: o importado novo chega desligado.
@@ -401,7 +409,7 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
             triggers: b
                 .triggers
                 .into_iter()
-                .map(|t| BundleTrigger { event: t.event, action: t.action, enabled: t.enabled, prompt: t.prompt })
+                .map(|t| BundleTrigger { event: t.event, action: Some(t.action), enabled: t.enabled, prompt: t.prompt })
                 .collect(),
         })
         .collect();
@@ -793,14 +801,19 @@ fn import_bots(
                 None => report.warnings.push(format!("{owner}: o vínculo {key} não foi importado e ficou de fora")),
             }
         }
+        let unknown = item.triggers.iter().filter(|t| t.action.is_none()).count();
+        if unknown > 0 {
+            report.warnings.push(format!("{owner}: {unknown} gatilho(s) com uma ação que esta versão não tem ficaram de fora"));
+        }
         let mut used = HashSet::new();
         let mut switched_off = false;
         let triggers = item
             .triggers
             .iter()
-            .map(|t| {
+            .filter_map(|t| t.action.map(|action| (t, action)))
+            .map(|(t, action)| {
                 let same = existing.and_then(|b| {
-                    b.triggers.iter().find(|h| h.event == t.event && h.action == t.action && !used.contains(&h.id))
+                    b.triggers.iter().find(|h| h.event == t.event && h.action == action && !used.contains(&h.id))
                 });
                 let (id, enabled) = match same {
                     Some(h) => {
@@ -812,7 +825,7 @@ fn import_bots(
                         (None, false)
                     }
                 };
-                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action: t.action, prompt: t.prompt.clone() }
+                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action, prompt: t.prompt.clone() }
             })
             .collect();
         let mut avatar = item.avatar;
