@@ -24,8 +24,8 @@ export function AgentsScreen({ agentId, onSelect }: { agentId?: string; onSelect
   // A URL escolhe o agent ao abrir a tela; depois ela só acompanha o que o usuário abre (o "Novo" fica na lista).
   const [initial] = useState(agentId ?? null);
   return (
-    <BotsArea title={t("agents.screen.title")} subtitle={t("agents.screen.subtitle")}>
-      <div className="border-line flex h-[min(53rem,calc(100dvh-12rem))] min-h-[32rem] shrink-0 rounded-lg border p-4">
+    <BotsArea title={t("agents.screen.title")} subtitle={t("agents.screen.subtitle")} fill>
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border border-[var(--av-border-subtle)]">
         <PresetEditor
           active
           defaults={settings}

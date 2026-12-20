@@ -7,24 +7,25 @@ import { BotsGuide } from "@/components/bots/BotsGuide";
 import { validateRootSearch } from "@/router-search";
 
 const SUB_LINK =
-  "text-muted-fg no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
+  "text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] no-underline aria-[current=page]:bg-[var(--av-surface,var(--ui-muted))] aria-[current=page]:text-fg aria-[current=page]:font-medium aria-[current=page]:shadow-[inset_0_-2px_0_var(--ui-primary)] border-transparent bg-transparent shadow-none";
 
 /**
  * O esqueleto de uma tela de área (Bots, Agenda): a navegação da área, o título, a ação principal, a ajuda e o
- * conteúdo, com o mesmo espaçamento.
+ * conteúdo, com o mesmo espaçamento. Com `fill`, o conteúdo ocupa a altura restante sem rolagem dupla.
  */
-export function AreaPage({ nav, guide, title, subtitle, actions, children }: {
+export function AreaPage({ nav, guide, title, subtitle, actions, fill = false, children }: {
   nav?: ReactNode;
   guide?: ReactNode;
   title: string;
   subtitle: string;
   actions?: ReactNode;
+  fill?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">
+    <section className={`flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 md:px-8 ${fill ? "overflow-hidden" : "overflow-y-auto"}`}>
       {nav}
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold">{title}</h1>
           <p className="text-muted-fg max-w-3xl text-sm">{subtitle}</p>
@@ -38,15 +39,16 @@ export function AreaPage({ nav, guide, title, subtitle, actions, children }: {
 }
 
 /** As três telas da área de bots (Bots, Agents, Vínculos), com a mesma navegação e a ajuda. */
-export function BotsArea({ title, subtitle, actions, children }: {
+export function BotsArea({ title, subtitle, actions, fill, children }: {
   title: string;
   subtitle: string;
   actions?: ReactNode;
+  fill?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const nav = (
-    <nav aria-label={t("bots.area.nav")} className="-mx-1 flex flex-wrap items-center gap-0.5">
+    <nav aria-label={t("bots.area.nav")} className="-mx-1 flex shrink-0 flex-wrap items-center gap-0.5">
       <Button render={<Link to="/bots" search={(s) => validateRootSearch(s)} activeOptions={{ exact: true, includeSearch: false }} />} className={SUB_LINK}>
         <BotMessageSquareIcon aria-hidden /> {t("bots.area.bots")}
       </Button>
@@ -59,7 +61,7 @@ export function BotsArea({ title, subtitle, actions, children }: {
     </nav>
   );
   return (
-    <AreaPage nav={nav} guide={<BotsGuide />} title={title} subtitle={subtitle} actions={actions}>
+    <AreaPage nav={nav} guide={<BotsGuide />} title={title} subtitle={subtitle} actions={actions} fill={fill}>
       {children}
     </AreaPage>
   );
