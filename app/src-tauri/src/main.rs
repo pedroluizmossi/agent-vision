@@ -151,30 +151,8 @@ fn confirm_close(window: tauri::Window) -> Result<(), String> {
     window.destroy().map_err(|e| e.to_string())
 }
 
-/// WebKitGTK + Wayland derruba a janela com "Error 71 (Protocol error) dispatching to Wayland
-/// display" quando o renderizador DMA-BUF esbarra na sincronização explícita do driver NVIDIA.
-/// Com NVIDIA, desliga só a sincronização explícita e mantém o DMA-BUF (sem ele a janela parece
-/// presa em ~60 quadros num monitor de 240 Hz). Nos outros drivers,
-/// desliga o DMA-BUF como antes. O que o usuário já definiu no ambiente vale.
-#[cfg(target_os = "linux")]
-fn webkit_render_defaults() {
-    let set_default = |key: &str| {
-        if std::env::var_os(key).is_none() {
-            // SAFETY: início do main, antes de qualquer outra thread existir.
-            unsafe { std::env::set_var(key, "1") };
-        }
-    };
-    if std::path::Path::new("/proc/driver/nvidia/version").exists() {
-        set_default("__NV_DISABLE_EXPLICIT_SYNC");
-    } else {
-        set_default("WEBKIT_DISABLE_DMABUF_RENDERER");
-    }
-}
-
+#[tauri_runtime_cef::cef_entry_point]
 fn main() {
-    #[cfg(target_os = "linux")]
-    webkit_render_defaults();
-
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -182,6 +160,7 @@ fn main() {
         .init();
 
     tauri::Builder::default()
+        .runtime(tauri_runtime_cef::Cef::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded])
