@@ -36,13 +36,24 @@ export type ActionTarget =
   | TemplateTarget
   | CliLinkTarget
   | JobTarget
-  | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; view?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
+  | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; view?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void; closeOthers?: () => void; closeRight?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)
   | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)
   | { kind: "service"; id: string; prepare?: boolean; service?: Service;
       source?: { service: Service; busy: boolean; perform: (action: ServiceAction) => void } }
   | { kind: "bot"; id: string; bot?: Bot }
-  | { kind: "tab"; terminal: boolean; close: () => void; maximize: () => void; maximized: boolean };
+  | {
+      kind: "tab";
+      terminal: boolean;
+      close: () => void;
+      closeOthers?: () => void;
+      closeRight?: () => void;
+      duplicate?: () => void;
+      restart?: () => void;
+      copyPath?: () => void;
+      maximize: () => void;
+      maximized: boolean;
+    };
 
 export function isTarget<K extends "bot" | "service">(value: unknown, kind: K): value is Extract<ActionTarget, { kind: K }> {
   return !!value && typeof value === "object" && "kind" in value && value.kind === kind

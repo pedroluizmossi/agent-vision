@@ -9,10 +9,10 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ChevronDownIcon,
   Maximize2Icon,
   MessageSquareIcon,
   Minimize2Icon,
+  MinusIcon,
   PlusIcon,
   RotateCcwIcon,
   SquareTerminalIcon,
@@ -34,6 +34,7 @@ import { ChatView } from "./ChatView";
 import { NewChatForm, useFolders } from "./NewChatForm";
 import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
+import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -59,14 +60,47 @@ function useOpenPanelTerminal() {
 
 export function BottomPanel() {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const state = usePanel();
+  const folders = useFolders();
+  const terminals = useQuery(terminalsQuery).data;
+  const openTerminal = useOpenPanelTerminal();
   const active = state.tabs.find((tab) => tab.id === state.active) ?? null;
 
-  const tabTarget = (tab: PanelTab | null) => ({
-    kind: "tab" as const, terminal: tab?.kind === "terminal", maximized: state.maximized,
-    close: () => { if (tab) closeTab(tab); },
-    maximize: () => { if (tab && tab !== active) panel.select(tab.id); panel.setMaximized(!state.maximized); },
-  });
+  const terminalOf = (tab: PanelTab | null) =>
+    tab?.kind === "terminal" ? terminals?.find((term) => term.id === tab.terminalId) : undefined;
+
+  const tabTarget = (tab: PanelTab | null) => {
+    const index = tab ? state.tabs.findIndex((other) => other.id === tab.id) : -1;
+    const term = terminalOf(tab);
+    const others = tab ? state.tabs.filter((other) => other.id !== tab.id) : [];
+    const right = index >= 0 ? state.tabs.slice(index + 1) : [];
+    return {
+      kind: "tab" as const,
+      terminal: tab?.kind === "terminal",
+      maximized: state.maximized,
+      close: () => { if (tab) closeTab(tab); },
+      closeOthers: others.length > 0 ? () => { for (const other of others) closeTab(other); } : undefined,
+      closeRight: right.length > 0 ? () => { for (const other of right) closeTab(other); } : undefined,
+      duplicate: term ? () => { void openTerminal(term.agent, term.cwd); } : undefined,
+      restart: tab?.kind === "terminal" && term ? () => {
+        void api.closeTerminal(term.id).catch(() => {});
+        void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+        panel.close(tab.id);
+        void openTerminal(term.agent, term.cwd);
+      } : undefined,
+      copyPath: term ? () => {
+        void navigator.clipboard?.writeText(term.cwd).then(() => toast.success(t("panel.pathCopied"))).catch(() => {});
+      } : undefined,
+      maximize: () => { if (tab && tab !== active) panel.select(tab.id); panel.setMaximized(!state.maximized); },
+    };
+  };
+
+  const quickOpenTerminal = () => {
+    const activeTerm = terminalOf(active);
+    const cwd = activeTerm?.cwd ?? folders[0]?.path;
+    if (cwd) void openTerminal(null, cwd);
+  };
 
   return (
     <section aria-label={t("panel.title")} className="bg-bg flex h-full min-h-0 flex-col">
@@ -75,27 +109,57 @@ export function BottomPanel() {
         onValueChange={(value) => typeof value === "string" && panel.select(value)}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="border-line flex min-w-0 items-center gap-1 border-b px-2 py-1">
-          {state.tabs.length > 0 && (
-            <TabsList aria-label={t("panel.tabs")} className="flex min-w-0 flex-1 overflow-x-auto border-0">
+        <div
+          className={TAB_BAR_CLASS}
+          onDoubleClick={(e) => { if (e.target === e.currentTarget) quickOpenTerminal(); }}
+        >
+          {state.tabs.length > 0 ? (
+            <TabsList
+              aria-label={t("panel.tabs")}
+              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto border-0"
+              onDoubleClick={(e) => { if (e.target === e.currentTarget) quickOpenTerminal(); }}
+            >
               {state.tabs.map((tab) => {
                 const target = tabTarget(tab);
-                const label = <TabsTab value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
-                  <TabLabel tab={tab} />
-                </TabsTab>;
+                const term = terminalOf(tab);
+                const tabNode = (
+                  <div className={TAB_WRAP_CLASS}>
+                    <TabsTab
+                      value={tab.id}
+                      title={term ? term.cwd : undefined}
+                      {...middleClickClose(() => closeTab(tab))}
+                      className={TAB_BUTTON_CLASS}
+                    >
+                      <TabLabel tab={tab} />
+                    </TabsTab>
+                    <button
+                      type="button"
+                      aria-label={t("panel.closeTab")}
+                      title={t("panel.closeTab")}
+                      {...targetAction(target, "close").button}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        targetAction(target, "close").button.onClick();
+                      }}
+                      className={TAB_CLOSE_CLASS}
+                    >
+                      <XIcon aria-hidden className="size-3" />
+                    </button>
+                  </div>
+                );
                 return tab.kind === "chat" && tab.taskId
-                  ? <TaskByIdMenu key={tab.id} id={tab.taskId} extra={<MenuItems target={target} />}>{label}</TaskByIdMenu>
-                  : <ActionMenu key={tab.id} target={target}>{label}</ActionMenu>;
+                  ? <TaskByIdMenu key={tab.id} id={tab.taskId} extra={<MenuItems target={target} />}>{tabNode}</TaskByIdMenu>
+                  : <ActionMenu key={tab.id} target={target}>{tabNode}</ActionMenu>;
               })}
             </TabsList>
+          ) : (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <SquareTerminalIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+              <h2 className="truncate text-sm font-medium">{t("panel.consoleLabel")}</h2>
+            </div>
           )}
           <div className="ms-auto flex shrink-0 items-center gap-1">
             <NewMenu />
-            {active && (
-              <Button aria-label={t("panel.closeTab")} title={t("panel.closeTab")} {...targetAction(tabTarget(active), "close").button} className={ghost}>
-                <XIcon aria-hidden className="size-4" />
-              </Button>
-            )}
             <Button
               aria-label={t(state.maximized ? "panel.restore" : "panel.maximize")}
               title={t(state.maximized ? "panel.restore" : "panel.maximize")}
@@ -106,7 +170,7 @@ export function BottomPanel() {
             </Button>
             <ToolWindowMenu id="console" />
             <Button aria-label={t("panel.hide")} title={t("panel.hide")} onClick={() => panel.setOpen(false)} className={ghost}>
-              <ChevronDownIcon aria-hidden className="size-4" />
+              <MinusIcon aria-hidden className="size-4" />
             </Button>
           </div>
         </div>
@@ -265,11 +329,11 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
     void openTerminal(terminal.agent, terminal.cwd);
   };
   return (
-    <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)]">
-      <TerminalMenu term={term} cwd={terminal.cwd} exited={code != null} restart={restart} end={() => closeTab({ id: tabId, kind: "terminal", terminalId })}><div className="text-muted-fg flex min-w-0 items-center gap-3 px-3 pt-1 text-xs">
-        <code className="min-w-0 truncate font-mono" title={terminal.cwd}>{terminal.cwd}</code>
+    <div className={cx("grid h-full min-h-0", code != null ? "grid-rows-[max-content_minmax(0,1fr)]" : "grid-rows-[minmax(0,1fr)]")}>
+      <TerminalMenu term={term} cwd={terminal.cwd} exited={code != null} restart={restart} end={() => closeTab({ id: tabId, kind: "terminal", terminalId })}>
         {code != null && (
-          <>
+          <div className="text-muted-fg flex min-w-0 items-center gap-3 border-b border-[var(--av-border-subtle)] bg-[var(--av-chrome,var(--ui-background))] px-3 py-1 text-xs">
+            <code className="min-w-0 truncate font-mono" title={terminal.cwd}>{terminal.cwd}</code>
             <span role="status">{t("terminal.exited", { code })}</span>
             <Button
               className={cx(ghost, "text-xs")}
@@ -277,14 +341,14 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("terminal.reopen")}
             </Button>
-          </>
+          </div>
         )}
-      </div>
-      <TerminalScreen onTerminal={setTerm}
-        id={terminal.id}
-        label={terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle")}
-        onExit={setExitCode}
-      /></TerminalMenu>
+        <TerminalScreen onTerminal={setTerm}
+          id={terminal.id}
+          label={terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle")}
+          onExit={setExitCode}
+        />
+      </TerminalMenu>
     </div>
   );
 }

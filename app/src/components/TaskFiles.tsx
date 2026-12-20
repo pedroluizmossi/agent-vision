@@ -13,6 +13,7 @@ import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui
 import { api, type Project, type Task, type TaskFileListing, type TaskReview } from "@/api";
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
+import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
 import { runAction } from "@/lib/actions";
@@ -317,46 +318,52 @@ function OpenFiles({ files }: { files: FilesContext }) {
     update((state) => closeFile(state, path));
     void import("./CodeEditor").then((m) => m.disposeModel(modelUri(scope, path)), () => {});
   };
+  const closeMany = (paths: string[]) => {
+    for (const path of paths) close(path);
+  };
   return (
     <section aria-label={t("editor.title")} className="bg-bg flex min-h-0 min-w-0 flex-col">
-      <div role="tablist" aria-label={t("editor.tabs")} className="border-line flex shrink-0 overflow-x-auto border-b">
-        {tabs.map((tab) => {
+      <div role="tablist" aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
+        {tabs.map((tab, index) => {
           const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
           const selected = tab.path === current?.path;
+          const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);
+          const right = tabs.slice(index + 1).map((other) => other.path);
           const target = {
             ...fileActions(files, tab.path),
             open: () => update((state) => ({ ...state, active: tab.path })),
             close: () => close(tab.path),
+            closeOthers: others.length > 0 ? () => closeMany(others) : undefined,
+            closeRight: right.length > 0 ? () => closeMany(right) : undefined,
           };
           return (
             <ActionMenu key={tab.path} extra={<ExternalEditor scope={files.scope} />} target={target}>
-              <div
-                className={cx(
-                  "border-line flex shrink-0 items-center border-e",
-                  selected ? "text-fg shadow-[inset_0_-2px_0_var(--color-primary)]" : "bg-muted/50 text-muted-fg",
-                )}
-              >
+              <div className={TAB_WRAP_CLASS}>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={selected}
                   title={tab.path}
                   {...targetAction(target, "open").button}
-                  onAuxClick={(event) => { if (event.button === 1) close(tab.path); }}
-                  className="flex items-center gap-1.5 py-1.5 ps-3 pe-1 font-mono text-xs"
+                  {...middleClickClose(() => close(tab.path))}
+                  className={cx(TAB_BUTTON_CLASS, "font-mono")}
                 >
-                  <FileIcon aria-hidden className="size-3.5" />
-                  {name}
-                  {tab.mode === "diff" && <span className="text-muted-fg">{t("editor.diffTag")}</span>}
+                  <FileIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{name}</span>
+                  {tab.mode === "diff" && <span className="text-muted-fg shrink-0">{t("editor.diffTag")}</span>}
                 </button>
                 <button
                   type="button"
                   aria-label={t("editor.close", { name })}
                   title={t("editor.close", { name })}
                   {...targetAction(target, "close").button}
-                  className="hover:bg-muted me-1 rounded p-0.5 opacity-60 hover:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    targetAction(target, "close").button.onClick();
+                  }}
+                  className={TAB_CLOSE_CLASS}
                 >
-                  <XIcon aria-hidden className="size-3.5" />
+                  <XIcon aria-hidden className="size-3" />
                 </button>
               </div>
             </ActionMenu>

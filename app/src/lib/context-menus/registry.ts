@@ -49,6 +49,8 @@ register("file", [
   { id: "ask", title: "taskFiles.ask", group: 0, order: 3, when: (x) => !!x.ask, run: (x) => x.ask?.() },
   { id: "reference", title: "taskFiles.reference", group: 0, order: 2, when: (x) => !!x.reference, run: (x) => x.reference?.() },
   { id: "close", title: "panel.closeTab", group: 1, order: 0, when: (x) => !!x.close, run: (x) => x.close?.() },
+  { id: "closeOthers", title: "panel.closeOtherTabs", group: 1, order: 1, when: (x) => !!x.closeOthers, run: (x) => x.closeOthers?.() },
+  { id: "closeRight", title: "panel.closeTabsRight", group: 1, order: 2, when: (x) => !!x.closeRight, run: (x) => x.closeRight?.() },
 ]);
 register("code", [
   { id: "copy", title: "content.copy", icon: CopyIcon, group: 0, order: 0, run: (x) => x.copy(x.text) },
@@ -61,9 +63,14 @@ register("message", [
   { id: "delegate", title: "palette.delegate", group: 0, order: 2, run: (x) => delegate(x.cwd, x.text) },
 ]);
 register("tab", [
-  { id: "maximize", title: "panel.maximize", group: 0, order: 0, when: (x) => !x.maximized, run: (x) => x.maximize() },
-  { id: "restore", title: "panel.restore", group: 0, order: 0, when: (x) => x.maximized, run: (x) => x.maximize() },
+  { id: "duplicate", title: "panel.duplicateTerminal", group: 0, order: 0, when: (x) => !!x.duplicate, run: (x) => x.duplicate?.() },
+  { id: "restart", title: "panel.restartTerminal", group: 0, order: 1, when: (x) => !!x.restart, run: (x) => x.restart?.() },
+  { id: "copyPath", title: "panel.copyPath", icon: CopyIcon, group: 0, order: 2, when: (x) => !!x.copyPath, run: (x) => x.copyPath?.() },
+  { id: "maximize", title: "panel.maximize", group: 0, order: 3, when: (x) => !x.maximized, run: (x) => x.maximize() },
+  { id: "restore", title: "panel.restore", group: 0, order: 3, when: (x) => x.maximized, run: (x) => x.maximize() },
   { id: "close", title: "panel.closeTab", confirm: (x) => x.terminal ? "terminal.closeConfirm" : undefined, group: 1, order: 0, destructive: true, run: (x) => x.close() },
+  { id: "closeOthers", title: "panel.closeOtherTabs", group: 1, order: 1, destructive: true, when: (x) => !!x.closeOthers, run: (x) => x.closeOthers?.() },
+  { id: "closeRight", title: "panel.closeTabsRight", group: 1, order: 2, destructive: true, when: (x) => !!x.closeRight, run: (x) => x.closeRight?.() },
 ]);
 
 export function targetAction(target: MenuTarget, name: string) {

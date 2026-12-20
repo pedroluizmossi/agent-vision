@@ -35,6 +35,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useActionHandler, type ActionContext } from "@/lib/actions";
 import { colorResolver } from "@/lib/appearance";
 import { cx } from "@/lib/cx";
+import { TAB_BAR_CLASS } from "./TabStrip";
 import { openExternal } from "@/lib/links";
 import { LogFormatter, NO_PATTERNS, logPatterns } from "@/lib/log-format";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
@@ -169,7 +170,7 @@ export function ServicesPanel() {
 
   return (
     <section aria-label={t("services.title")} className="bg-bg flex h-full min-h-0 flex-col">
-      <header className="border-line flex min-w-0 items-center gap-1 border-b px-2 py-1">
+      <header className={TAB_BAR_CLASS}>
         <ServerIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         <h2 className="truncate px-1 text-sm font-medium">{t("services.title")}</h2>
         <div className="ms-auto flex shrink-0 items-center gap-1">
@@ -365,7 +366,13 @@ function ServiceRow({
   const name = service.name;
   return (
     <Menu>
-      <MenuContextTrigger render={<li />} className={cx("group flex min-w-0 items-center gap-1 px-2", selected && "bg-muted")}>
+      <MenuContextTrigger
+        render={<li />}
+        className={cx(
+          "group flex min-w-0 items-center gap-1 rounded-sm px-2 hover:bg-[var(--av-hover-surface)]",
+          selected && "bg-[var(--av-surface,var(--ui-muted))] shadow-[inset_2px_0_var(--ui-primary)]",
+        )}
+      >
         <button
           type="button"
           aria-current={selected || undefined}
@@ -462,8 +469,8 @@ function ServiceLog({
     <section aria-label={label} className="grid min-h-0 min-w-0 grid-rows-[max-content_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-1 px-3 pt-2">
         <div className="text-muted-fg flex min-w-0 items-center gap-3 text-xs">
-          <span className="text-fg truncate font-medium">{service.name}</span>
-          <code className="min-w-0 truncate font-mono" title={service.command}>{service.command}</code>
+          <span className="text-fg max-w-64 shrink-0 truncate font-medium" title={service.name}>{service.name}</span>
+          <code className="min-w-0 flex-1 truncate font-mono" title={service.command}>{service.command}</code>
           {service.cwd && <code className="shrink-0 font-mono" title={service.cwd}>{service.cwd}/</code>}
           {service.started_at && (
             <Toggle
