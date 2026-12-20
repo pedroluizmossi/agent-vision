@@ -132,13 +132,13 @@ async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::
 }
 
 #[cfg(unix)]
-fn text_busy(e: &std::io::Error) -> bool {
+pub(crate) fn text_busy(e: &std::io::Error) -> bool {
     e.raw_os_error() == Some(libc::ETXTBSY)
 }
 
 /// `ETXTBSY` é do Unix: o filho que herda o descritor entre o `fork` e o `exec` não existe no Windows.
 #[cfg(not(unix))]
-fn text_busy(_: &std::io::Error) -> bool {
+pub(crate) fn text_busy(_: &std::io::Error) -> bool {
     false
 }
 
