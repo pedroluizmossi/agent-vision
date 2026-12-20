@@ -92,14 +92,24 @@ async fn run(command: &[String]) -> Result<String, String> {
     let program = program(first);
     let mut command = tokio::process::Command::new(&program);
     av_core::process::no_window(&mut command);
-    let mut child = command
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("não deu para rodar o comando da credencial ({first}): {}", av_core::process::spawn_error(&program, &e)))?;
+        .kill_on_drop(true);
+    // O executável recém-gravado pode estar "ocupado" (`ETXTBSY`): a mesma espera curta do ai-memory.
+    let mut attempt = 0;
+    let mut child = loop {
+        match command.spawn() {
+            Err(e) if crate::ai_memory::text_busy(&e) && attempt < 5 => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(10 << attempt)).await;
+            }
+            result => break result,
+        }
+    }
+    .map_err(|e| format!("não deu para rodar o comando da credencial ({first}): {}", av_core::process::spawn_error(&program, &e)))?;
     let mut stdout = child.stdout.take().expect("stdout com pipe");
     let mut stderr = child.stderr.take().expect("stderr com pipe");
     let outcome = tokio::time::timeout(COMMAND_TIMEOUT, async {

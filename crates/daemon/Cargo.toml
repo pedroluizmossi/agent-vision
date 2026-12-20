@@ -31,7 +31,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 which = "8"
-cron = "0.15"
+cron = "0.17"
 
 [target.'cfg(unix)'.dependencies]
 # `ETXTBSY` (`ai_memory.rs`), `sysconf` (`usage.rs`) e `kill` no sandbox e no `lib.rs`.
