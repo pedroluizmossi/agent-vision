@@ -621,6 +621,7 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
               <Button
                 onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
                 aria-current={chat.id === shown ? "true" : undefined}
+                data-settled={isSettled(chat.status) ? "true" : undefined}
                 title={taskName(chat)}
                 className="av-sidebar-row av-sidebar-chat h-auto w-full justify-start rounded-md border-transparent bg-transparent text-left font-normal shadow-none"
               >
@@ -781,6 +782,7 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
           label={taskName(t)}
           title={taskHeading(t)}
           data-flip-id={t.id}
+          data-settled={isSettled(t.status) ? "true" : undefined}
           className="av-enter av-sidebar-row group flex w-full min-w-0 flex-col rounded-md text-left"
         >
           <SidebarRow

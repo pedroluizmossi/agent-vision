@@ -28,11 +28,11 @@ export function DetailGroup({ id, label, icon: Icon, children, summary, initial 
     <section aria-label={label}>
       <Collapsible {...state}>
         <h3>
-          <CollapsibleTrigger className="group hover:bg-muted flex h-auto min-h-7 whitespace-normal text-start w-full justify-start gap-2 border-0 bg-transparent px-0 text-sm font-medium shadow-none">
-            <Icon aria-hidden className="text-muted-fg size-4" />
+          <CollapsibleTrigger className="text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] group flex h-auto min-h-7 w-full justify-start gap-2 rounded-sm border-0 bg-transparent px-1 text-[11px] font-semibold tracking-wider whitespace-normal uppercase shadow-none text-start">
+            <Icon aria-hidden className="size-3.5 shrink-0 opacity-80" />
             {label}
-            <span className="text-muted-fg ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-xs font-normal tabular-nums">{summary}</span>
-            <ChevronRightIcon aria-hidden className="text-muted-fg group-aria-expanded:rotate-90" />
+            <span className="text-muted-fg ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-xs font-normal tracking-normal normal-case tabular-nums">{summary}</span>
+            <ChevronRightIcon aria-hidden className="text-muted-fg size-3.5 shrink-0 group-aria-expanded:rotate-90" />
           </CollapsibleTrigger>
         </h3>
         <CollapsiblePanel className="flex flex-col gap-2 pt-2">{children}</CollapsiblePanel>

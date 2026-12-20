@@ -141,7 +141,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     <AgentImageTask value={taskId ?? null}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
-        <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
+        <ol className="flex flex-col gap-6" aria-label={t("transcript.label")}>
           {extrasAt(-1)}
           {messages.map((m, index) => (
             <Fragment key={m.id}>
@@ -348,7 +348,7 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
       {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
       {text && (
         <MessageMenu text={text}>
-          <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+          <div className="av-user-bubble max-w-[85%] rounded-2xl rounded-br-md border border-[var(--av-border-subtle)] bg-[var(--av-surface,var(--ui-muted))] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
             {text}
           </div>
         </MessageMenu>

@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 
 /** A linha embaixo do campo, igual antes e depois do primeiro envio. Quebra entre itens, nunca no meio de um. */
 export function ComposerLine({ children }: { children: ReactNode }) {
-  return <div className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-xs tabular-nums">{children}</div>;
+  return <div className="text-muted-fg/90 flex flex-wrap items-center gap-x-3 gap-y-0.5 px-2 pt-0.5 text-[11px] tabular-nums">{children}</div>;
 }
 
 /** Escolha da linha: um menu com cara de texto. Item desabilitado mostra o motivo no `detail`. */

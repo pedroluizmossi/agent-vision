@@ -106,7 +106,7 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, identity,
   };
   const visible = detailLayout.order.filter(id => content[id] && !detailLayout.hidden.includes(id));
   return (
-    <div className="divide-line flex flex-col divide-y px-4 [&>*]:py-3">
+    <div className="flex flex-col divide-y divide-[var(--av-border-subtle)] px-4 [&>*]:py-3">
       {detailIdentity && identity}
       {visible.map(id => <Fragment key={id}>{content[id]}</Fragment>)}
       {!visible.length &&

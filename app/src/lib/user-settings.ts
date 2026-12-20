@@ -26,7 +26,7 @@ export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", 
  * Onde a cor de destaque entra, além dos botões principais e do foco, onde ela sempre está
  * (`styles/accent.css`): cabeçalho e lateral, o que está selecionado e o fundo dos blocos.
  */
-export const ACCENT_PLACES = ["chrome", "selection", "blocks"] as const;
+export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as const;
 /** Forma das peças (`styles/shapes.css`): a do tema, plana, em relevo ou com contorno de pixel. */
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;

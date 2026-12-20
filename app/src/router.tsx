@@ -203,12 +203,12 @@ function AppShell() {
           <span className="max-[1650px]:sr-only">agent-vision</span>
         </div>
         <WorkspacePicker disabled={connection !== "online"} />
-        <nav aria-label={t("nav.main")} className="border-line order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
+        <nav aria-label={t("nav.main")} className="order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto border-[var(--av-border-subtle)] [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
           {DESTINATIONS.map(([to, key, Icon]) => (
             <Button key={to} title={t(key)}
               render={<Link to={to} search={s => validateRootSearch(s)}
                 activeOptions={to === "/" ? { exact: true, includeSearch: false } : undefined} />}
-              className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-muted text-fg")}>
+              className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-[var(--av-surface,var(--ui-muted))] text-fg font-medium shadow-[inset_0_-2px_0_var(--ui-primary)]")}>
               <Icon aria-hidden />
               <span className={cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
                 (to === "/schedules" || to === "/usage" || to === "/bots") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
@@ -323,7 +323,7 @@ const DESTINATIONS = [
 ] as const;
 
 const NAV_LINK =
-  "text-muted-fg shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
+  "text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-[var(--av-surface,var(--ui-muted))] aria-[current=page]:text-fg aria-[current=page]:font-medium aria-[current=page]:shadow-[inset_0_-2px_0_var(--ui-primary)] border-transparent bg-transparent shadow-none";
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();

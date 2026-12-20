@@ -182,7 +182,7 @@ function AccentPlaces({ settings, update, label, description }: CustomProps) {
     <FieldSet>
       <FieldLegend><Match text={label} /></FieldLegend>
       {description && <FieldDescription><Match text={description} /></FieldDescription>}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {ACCENT_PLACES.map((place) => (
           <label key={place} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
             <Checkbox checked={settings.accentPlaces.includes(place)} onCheckedChange={(on) => toggle(place, on === true)}>
