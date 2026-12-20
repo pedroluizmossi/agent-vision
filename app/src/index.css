@@ -37,6 +37,7 @@
 }
 
 :root {
+  color-scheme: light dark;
   --ui-primary: var(--av-preset-primary);
   --ui-primary-foreground: var(--av-preset-primary-foreground);
   --ui-ring: var(--av-preset-ring);
@@ -1200,6 +1201,15 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
    quando o foco sai, e enquanto existir o anel não aparece. */
 [data-slot="scroll-area-viewport"][data-av-pointer]:focus-visible {
   outline: none;
+}
+
+/* Barras de rolagem nativas seguem o tema e ficam finas no Chromium/CEF (o ScrollArea define
+   `scrollbar-width: none` inline quando tem barra própria). */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-input) transparent;
+  }
 }
 
 /* Mensagens antigas da conversa (`Transcript.tsx`): pulam layout e pintura fora da tela.
