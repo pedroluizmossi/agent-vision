@@ -2979,10 +2979,12 @@ async fn review_notice(mgr: &Manager, id: Uuid) -> String {
 async fn revisao_automatica_da_veredito_na_conversa_revisada() {
     for (verdict, expected) in [("AV_CHANGES", "pediu mudanças"), ("AV_APPROVED", "aprovou")] {
         let project = git_project();
+        // `printf`, não `echo`: o `echo` do dash (o `/bin/sh` do Ubuntu) troca o `\n` do JSON por uma quebra de
+        // linha, e o `result` partido em duas linhas não seria lido.
         let mgr = manager(fake_claude(&format!(
             "read prompt\necho \"$prompt\" > feito.txt\n\
 echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"fake\"}}'\n\
-echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Achados.\\n{verdict}\"}}'"
+printf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Achados.\\n{verdict}\"}}'"
         )));
         let reviewer = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input(&format!("Revisor {verdict}")) }).unwrap();
         let task = mgr.submit(TaskSpec {

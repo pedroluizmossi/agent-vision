@@ -35,6 +35,20 @@ impl Scene {
         Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap()
     }
 
+    /// [`Scene::open`] depois de um `shutdown` e do `drop` do `Manager`: o `Runner` e as tarefas de fundo ainda
+    /// seguram a trava do banco por um instante (no Windows, mais demorado), então espera até 5 s por ela.
+    pub async fn reopen(dir: &tempfile::TempDir, limits: Limits) -> Manager {
+        let db = dir.path().join("av.db");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while Store::open(&db).is_err() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("o banco não foi solto");
+        Self::open(dir, limits)
+    }
+
     /// O caminho da CLI falsa (o `.exe` no Windows): renomeá-lo a faz faltar.
     pub fn cli(&self) -> std::path::PathBuf {
         av_fake_cli::program(&self.dir.path().join("cli"))

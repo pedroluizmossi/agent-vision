@@ -359,7 +359,7 @@ async fn reinicio_com_filha_interrompida_respeita_pausa_e_recupera_uma_vez() {
     s.mgr.shutdown().await;
     drop(s.mgr);
     let s = Scene {
-        mgr: Scene::open(&s.dir, limits),
+        mgr: Scene::reopen(&s.dir, limits).await,
         dir: s.dir,
     };
     s.mgr.resume_deliveries();
