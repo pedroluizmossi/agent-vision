@@ -23,25 +23,20 @@ const link: BotLink = {
   to_project: "p-docs",
   role: "portal",
   read: ["content/**/*.md"],
-  surface: [],
   edit: "propose",
   ceiling: "edit",
-  publish: "on_source_release",
   instructions: "",
 };
 
 const bot: Bot = {
   id: "b1",
   name: "Revisor",
-  kind: "general",
   description: "Revisa todo PR novo.",
   avatar: null,
   preset_id: null,
   instructions: "Você revisa PRs.",
   home_project: "p-api",
   triggers: [{ id: "t1", event: "pull_opened", enabled: true, action: "run", prompt: "Revise {{pull.url}}" }],
-  analyst_preset_id: null,
-  editor_preset_id: null,
   paused: false,
   link_ids: ["l1"],
   links: [link],
@@ -80,11 +75,9 @@ function setupDaemon({ bots = [bot], links = [{ link, bots: [{ id: "b1", name: "
   vi.spyOn(api, "bots").mockResolvedValue(bots);
   vi.spyOn(api, "bot").mockImplementation(async (id) => bots.find((b) => b.id === id) ?? bot);
   vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
-    bot: b, running: 2, pending: 0, last_run: now, next_schedule: null, recent: [],
+    bot: b, running: 2, last_run: now, next_schedule: null, recent: [],
   })));
   vi.spyOn(api, "botRuns").mockResolvedValue([run]);
-  vi.spyOn(api, "botRequests").mockResolvedValue([]);
-  vi.spyOn(api, "botPending").mockResolvedValue([]);
   vi.spyOn(api, "botEvents").mockResolvedValue([]);
   vi.spyOn(api, "links").mockResolvedValue(links);
   vi.spyOn(api, "schedules").mockResolvedValue([]);
@@ -137,14 +130,10 @@ test("sem bots, a tela explica o que é um bot e o modelo abre o assistente que 
   expect(wizard.getByText(/O que já aconteceu não dispara/)).toBeTruthy();
   const trigger = within(wizard.getByRole("listitem", { name: "Gatilho 1" }));
   expect((trigger.getByRole("textbox", { name: "Pedido" }) as HTMLTextAreaElement).value).toBe("Revise o PR {{pull.url}} ({{pull.title}}).");
-  // Tarefa que falha: as variáveis são as da tarefa, e a revisão de documentação (só de PR) some das ações.
+  // As variáveis passam a ser as da tarefa que falhou.
   fireEvent.click(trigger.getByRole("combobox", { name: "Quando" }));
   fireEvent.click(await screen.findByRole("option", { name: "Uma tarefa falha" }));
   expect(await trigger.findByText(/\{\{task\.error\}\}/)).toBeTruthy();
-  fireEvent.click(trigger.getByRole("combobox", { name: "O bot" }));
-  const run = await screen.findByRole("option", { name: "Roda uma tarefa" });
-  expect(screen.queryByRole("option", { name: "Revisa a documentação" })).toBeNull();
-  fireEvent.click(run);
   fireEvent.click(trigger.getByRole("combobox", { name: "Quando" }));
   fireEvent.click(await screen.findByRole("option", { name: "Um PR é aberto" }));
   fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
@@ -157,7 +146,6 @@ test("sem bots, a tela explica o que é um bot e o modelo abre o assistente que 
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   expect(create.mock.calls[0]![0]).toMatchObject({
     name: "Revisor de PR",
-    kind: "general",
     link_ids: ["l1"],
     triggers: [{ event: "pull_opened", action: "run", enabled: true, prompt: "Revise o PR {{pull.url}} ({{pull.title}})." }],
   });
@@ -235,7 +223,6 @@ test("a aba Execuções mostra a origem, o estado e o custo de cada tarefa do bo
   expect(list.getByText("agenda")).toBeTruthy();
   expect(list.getByText("Rodando")).toBeTruthy();
   expect(list.getByText(/0,42/)).toBeTruthy();
-  // Pedidos de PR só aparecem para quem revisa documentação.
   expect(screen.queryByRole("tab", { name: "Pedidos de PR" })).toBeNull();
 });
 
@@ -285,7 +272,7 @@ test("novo vínculo: o editor explica o que o bot poderá fazer e salva", async 
   expect(chosen.ok, chosen.error?.message).toBe(true);
   const summary = within(await dialog.findByRole("region", { name: "Em resumo" }));
   expect(summary.getByText("Mudanças em api podem afetar docs.")).toBeTruthy();
-  expect(summary.getByText("Lê qualquer arquivo de docs (na revisão de documentação, os .md e .mdx).")).toBeTruthy();
+  expect(summary.getByText("Lê qualquer arquivo de docs.")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Salvar vínculo" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   expect(create.mock.calls[0]![0]).toMatchObject({ from_project: "p-api", to_project: "p-docs", edit: "propose", name: "" });

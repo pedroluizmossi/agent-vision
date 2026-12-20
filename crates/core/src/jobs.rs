@@ -5,13 +5,13 @@
 //! # Regras
 //!
 //! - **Quem é job:** operação que o usuário pediu, que termina sozinha e que pode demorar, custa dinheiro
-//!   ou deve continuar sem a tela aberta (resumo, panorama, benchmarks, varrer sessões, recalcular uso).
+//!   ou deve continuar sem a tela aberta (resumo, benchmarks, varrer sessões, recalcular uso).
 //!   Tarefas, serviços, terminais e os seguidores internos do daemon **não** viram job.
 //! - **Um por `kind` e `target`:** pedir de novo o que já está rodando devolve o job em andamento
 //!   ([`crate::Manager::start_job`]), em vez de erro.
 //! - **Validação antes:** quem inicia confere o pedido (chave configurada, alvo existente) antes de abrir o
 //!   job, para o erro comum voltar na resposta da rota e não virar um job que falha na hora.
-//! - **Resultado:** o efeito durável fica onde sempre esteve (diário, cache dos benchmarks, histórico de
+//! - **Resultado:** o efeito durável fica onde sempre esteve (cache dos benchmarks, histórico de
 //!   uso); o job guarda só uma referência ou um resumo pequeno em `result`.
 //! - **Cancelar é cooperativo:** o trabalho confere [`JobHandle::check_cancelled`] nos pontos seguros dele.
 //!   Erro depois de um pedido de cancelamento conta como `cancelled`. Job sem ponto seguro nasce com
@@ -72,9 +72,9 @@ pub struct JobProgress {
 #[ts(export, export_to = "core.ts")]
 pub struct Job {
     pub id: Uuid,
-    /// O que é, com o assunto antes do ponto: `journal.summary`, `benchmarks.refresh`...
+    /// O que é, com o assunto antes do ponto: `test.run`, `benchmarks.refresh`...
     pub kind: String,
-    /// Sobre o que é, em texto (a chave da origem do diário, por exemplo). Vazio quando a operação é única.
+    /// Sobre o que é, em texto (a chave da origem do por exemplo). Vazio quando a operação é única.
     pub target: String,
     /// Nome legível do alvo (título da tarefa, nome do projeto), quando quem iniciou sabe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,7 +95,7 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
-    /// Referência ao efeito (id da entrada do diário) ou um resumo pequeno dele.
+    /// Referência ao efeito ou um resumo pequeno dele.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub result: Option<Value>,
@@ -353,12 +353,12 @@ mod tests {
     #[test]
     fn o_mesmo_kind_e_alvo_devolve_o_job_em_andamento() {
         let jobs = Jobs::default();
-        let Started::New(first, _) = jobs.start(JobSpec::new("journal.summary", "task:1")) else { panic!() };
-        let Started::Existing(again) = jobs.start(JobSpec::new("journal.summary", "task:1")) else { panic!() };
+        let Started::New(first, _) = jobs.start(JobSpec::new("test.run", "task:1")) else { panic!() };
+        let Started::Existing(again) = jobs.start(JobSpec::new("test.run", "task:1")) else { panic!() };
         assert_eq!(again.id, first.id);
-        assert!(matches!(jobs.start(JobSpec::new("journal.summary", "task:2")), Started::New(..)));
+        assert!(matches!(jobs.start(JobSpec::new("test.run", "task:2")), Started::New(..)));
         jobs.finish(first.id, Ok(None));
-        assert!(matches!(jobs.start(JobSpec::new("journal.summary", "task:1")), Started::New(..)));
+        assert!(matches!(jobs.start(JobSpec::new("test.run", "task:1")), Started::New(..)));
     }
 
     #[test]

@@ -2,41 +2,31 @@ import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ChevronRightIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
-import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileListing, type TaskReview } from "@/api";
+import { api, type Project, type Task, type TaskFileListing, type TaskReview } from "@/api";
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
 import { runAction } from "@/lib/actions";
-import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
+import { useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
 import { useUserSettings } from "@/lib/settings-context";
 import {
-  closeFile, openFile, projectWorkspaceKey, useDraftVolatile, useProjectWorkspace, useTaskWorkspace,
+  closeFile, openFile, useProjectWorkspace, useTaskWorkspace,
   type FileTab, type Workspace, type WorkspaceUpdate,
 } from "@/lib/task-workspace";
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
 import { joinPath, samePath } from "@/lib/paths";
-import { defineControl } from "@/lib/control-actions";
-const saveAction = defineControl("taskFiles.save", "taskFiles.save");
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -50,8 +40,6 @@ const fileApi = {
     scope.kind === "task" ? api.taskFiles(scope.id, path) : api.projectFiles(scope.id, path),
   read: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFile(scope.id, path) : api.projectFile(scope.id, path),
-  save: (scope: FileScope, path: string, file: TaskFile) =>
-    scope.kind === "task" ? api.saveTaskFile(scope.id, path, file) : api.saveProjectFile(scope.id, path, file),
   base: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFileBase(scope.id, path) : api.projectFileBase(scope.id, path),
 };
@@ -102,13 +90,11 @@ type Changes =
 /** Tudo o que o painel de arquivos e o editor precisam saber de uma tarefa ou de um projeto. */
 export interface FilesContext {
   scope: FileScope;
-  /** Chave do workspace (abas e rascunhos) no armazenamento. */
-  workspaceKey: string;
   subtitle: string;
   subtitleTitle: string;
   changedLabel: string;
   changes: Changes;
-  editable: boolean;
+  available: boolean;
   workspace: Workspace;
   update: WorkspaceUpdate;
   /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
@@ -129,14 +115,13 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
   );
   return {
     scope: { kind: "task", id: task.id },
-    workspaceKey: task.id,
     subtitle: worktree?.branch ?? task.cwd,
     subtitleTitle: worktree?.path ?? task.cwd,
     changedLabel: t("taskFiles.changed"),
     changes: (!worktree || worktree.state === "discarded")
       ? { unavailable: t(worktree ? "taskFiles.closed" : "taskFiles.shared") }
       : { query: review, empty: t("taskFiles.none") },
-    editable: worktree == null || worktree.state === "active",
+    available: worktree == null || worktree.state === "active",
     workspace,
     update,
     // Pela regra de caminhos (`lib/paths.ts`): no Windows o separador é `\\` e a comparação ignora maiúsculas e a barra do fim.
@@ -154,14 +139,13 @@ export function useProjectFiles(project: Project | undefined): FilesContext {
   const changes = useProjectChanges(project?.id ?? "", used);
   return {
     scope: { kind: "project", id: project?.id ?? "" },
-    workspaceKey: projectWorkspaceKey(project?.id ?? ""),
     subtitle: project?.path ?? "",
     subtitleTitle: project?.path ?? "",
     changedLabel: t("projectFiles.changed"),
     changes: changes.data === null
       ? { unavailable: t("projectFiles.noGit") }
       : { query: changes, empty: t("projectFiles.none") },
-    editable: true,
+    available: true,
     workspace,
     update,
     ask: project && { cwd: project.path, path: (path) => path },
@@ -174,7 +158,7 @@ function fileActions(files: FilesContext, path: string) {
   return {
     kind: "file" as const, scope: files.scope, path, copy: copyText, ask: askAbout(files, path),
     reference: files.onReference && (() => files.onReference?.(path)),
-    edit: files.editable && (!change || (!change.binary && change.change !== "deleted")) ? () => select("edit") : undefined,
+    view: files.available && (!change || (!change.binary && change.change !== "deleted")) ? () => select("view") : undefined,
     diff: change ? () => select("diff") : undefined,
   };
 }
@@ -236,15 +220,14 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
                 {review.data?.files.map((file) => {
                   const target = {
                     ...fileActions(files, file.path),
-                    open: () => open(file.path, file.change === "added" && files.editable ? "edit" : "diff"),
+                    open: () => open(file.path, file.change === "added" && files.available ? "view" : "diff"),
                   };
                   return (
                   <li key={file.path}>
                     <ActionMenu extra={<ExternalEditor scope={files.scope} />} target={target}>
                       <Button
                         aria-pressed={active === file.path}
-                        // Arquivo novo não tem com o que comparar: abre direto para editar (se a worktree ainda dá
-                        // para editar; encerrada, o arquivo não está no disco e fica o patch).
+                        // Arquivo novo abre direto se a worktree ainda estiver disponível.
                         {...targetAction(target, "open").button}
                         className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
                       >
@@ -267,12 +250,12 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
           )}
         </TabsPanel>
         <TabsPanel value="all" keepMounted className="min-h-0 flex-1 overflow-auto">
-          {files.editable ? (
+          {files.available ? (
             <FileTree
               files={files}
               active={filesOpen && tab === "all"}
               selected={active ?? undefined}
-              onSelect={(path) => open(path, "edit")}
+              onSelect={(path) => open(path, "view")}
             />
           ) : <p className="text-muted-fg text-sm">{t("taskFiles.closed")}</p>}
         </TabsPanel>
@@ -328,15 +311,12 @@ function modelUri(scope: FileScope, path: string) {
 
 function OpenFiles({ files }: { files: FilesContext }) {
   const { t } = useTranslation();
-  const { scope, workspace: { files: tabs, active, drafts }, update } = files;
+  const { scope, workspace: { files: tabs, active }, update } = files;
   const current = tabs.find((tab) => tab.path === active) ?? tabs[0];
-  const [confirm, setConfirm] = useState<string | null>(null);
-  const discard = (path: string) => {
+  const close = (path: string) => {
     update((state) => closeFile(state, path));
     void import("./CodeEditor").then((m) => m.disposeModel(modelUri(scope, path)), () => {});
   };
-  // Fechar a aba descarta o rascunho: com edição pendente, pergunta antes.
-  const close = (path: string) => (Object.hasOwn(drafts, path) ? setConfirm(path) : discard(path));
   return (
     <section aria-label={t("editor.title")} className="bg-bg flex min-h-0 min-w-0 flex-col">
       <div role="tablist" aria-label={t("editor.tabs")} className="border-line flex shrink-0 overflow-x-auto border-b">
@@ -368,7 +348,6 @@ function OpenFiles({ files }: { files: FilesContext }) {
                   <FileIcon aria-hidden className="size-3.5" />
                   {name}
                   {tab.mode === "diff" && <span className="text-muted-fg">{t("editor.diffTag")}</span>}
-                  {Object.hasOwn(drafts, tab.path) && <DraftMark workspaceKey={files.workspaceKey} path={tab.path} />}
                 </button>
                 <button
                   type="button"
@@ -385,99 +364,23 @@ function OpenFiles({ files }: { files: FilesContext }) {
         })}
       </div>
       {current && <OpenFile key={current.path} files={files} tab={current} />}
-      <CloseDraftDialog
-        files={files}
-        path={confirm}
-        onClose={() => setConfirm(null)}
-        onDiscard={(path) => {
-          setConfirm(null);
-          discard(path);
-        }}
-      />
     </section>
-  );
-}
-
-/** Rascunho não salvo; o anel indica que ele não coube no armazenamento e some se o app fechar. */
-function DraftMark({ workspaceKey, path }: { workspaceKey: string; path: string }) {
-  const { t } = useTranslation();
-  const volatile = useDraftVolatile(workspaceKey, path);
-  return <span title={t(volatile ? "taskFiles.unsavedVolatile" : "taskFiles.unsaved")}>{volatile ? "○" : "●"}</span>;
-}
-
-function CloseDraftDialog({ files, path, onClose, onDiscard }: {
-  files: FilesContext;
-  path: string | null;
-  onClose: () => void;
-  onDiscard: (path: string) => void;
-}) {
-  const { t } = useTranslation();
-  const client = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const draft = path ? files.workspace.drafts[path] : undefined;
-  const save = async () => {
-    if (!path || !draft) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const saved = await fileApi.save(files.scope, path, draft);
-      client.setQueryData([`${files.scope.kind}-file`, files.scope.id, path], saved);
-      void client.invalidateQueries({
-        queryKey: files.scope.kind === "task" ? keys.review(files.scope.id) : keys.changes(files.scope.id),
-      });
-      onDiscard(path);
-    } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? t("taskFiles.conflict") : e instanceof Error ? e.message : "");
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <AlertDialog open={path !== null} onOpenChange={(open) => {
-      if (!open) {
-        setError(null);
-        onClose();
-      }
-    }}>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("taskFiles.closeDraftTitle")}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">
-          {t("taskFiles.closeDraftDescription", { path: path ?? "" })}
-        </AlertDialogDescription>
-        {error !== null && <p role="alert" className="text-failed text-sm">{error || t("taskFiles.saveFailed")}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
-          <Button className="text-failed" onClick={() => path && onDiscard(path)}>{t("taskFiles.discard")}</Button>
-          {files.editable && (
-            <Button className="bg-primary text-primary-fg border-primary" {...saveAction.button(() => void save(), { disabled: saving })}>
-              {t("taskFiles.save")}
-            </Button>
-          )}
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
 function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const { scope, editable, update, workspace: { drafts } } = files;
+  const { scope, available, update } = files;
   const { path, mode } = tab;
   const editor = useRef<CodeEditorHandle>(null);
   const review = "query" in files.changes ? files.changes.query.data : undefined;
   const change = review?.files.find((file) => file.path === path);
   const deleted = change?.change === "deleted";
-  const draft = Object.hasOwn(drafts, path) ? drafts[path] : undefined;
   const queryKey = [`${scope.kind}-file`, scope.id, path];
-  const [disk, setDisk] = useState<TaskFile>();
-  const [compareError, setCompareError] = useState<string>();
   const query = useQuery({
-    queryKey, queryFn: () => fileApi.read(scope, path), enabled: editable && !deleted, retry: false,
+    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted, retry: false,
   });
-  const richDiff = mode === "diff" && editable && !!change && !change.binary;
+  const richDiff = mode === "diff" && available && !!change && !change.binary;
   const basePath = change?.old_path ?? path;
   const base = useQuery({
     queryKey: [`${scope.kind}-base`, scope.id, basePath],
@@ -485,54 +388,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     enabled: richDiff && change?.change !== "added",
     retry: false,
   });
-  const setDraft = (next?: TaskFile) => update((state) => {
-    const drafts = { ...state.drafts };
-    if (next) return { ...state, drafts: { ...drafts, [path]: next } };
-    delete drafts[path];
-    return { ...state, drafts };
-  });
-  const save = useMutation({
-    mutationFn: (file: TaskFile) => fileApi.save(scope, path, file),
-    onSuccess: (file) => {
-      client.setQueryData(queryKey, file);
-      setDraft();
-      setDisk(undefined);
-      void client.invalidateQueries({ queryKey: scope.kind === "task" ? keys.review(scope.id) : keys.changes(scope.id) });
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
-        void fileApi.read(scope, path).then(setDisk, (err: Error) => setCompareError(err.message));
-      }
-    },
-  });
-  const content = draft ?? query.data;
-  // Rascunho de antes (restaurado ou anterior a uma mudança no disco) sobre outra versão do arquivo:
-  // mostra o que está no disco, como no conflito ao salvar, em vez de gravar por cima sem aviso.
-  const stale = !!draft && !!query.data && draft.revision !== query.data.revision;
-  useEffect(() => {
-    if (stale && !disk && query.data) setDisk(query.data);
-  }, [stale, disk, query.data]);
-  const submit = () => {
-    if (draft && !save.isPending && !disk) {
-      setCompareError(undefined);
-      save.mutate(draft);
-    }
-  };
-  const onChange = (text: string) => {
-    if (!content) return;
-    if (text === query.data?.text && content.revision === query.data.revision) {
-      if (draft) setDraft();
-    } else if (text !== content.text) {
-      setDraft({ revision: content.revision, text });
-    }
-  };
-  const acceptDisk = (keepEdit: boolean) => {
-    if (!disk) return;
-    client.setQueryData(queryKey, disk);
-    setDraft(keepEdit && draft ? { ...draft, revision: disk.revision } : undefined);
-    setDisk(undefined);
-    save.reset();
-  };
+  const content = query.data;
   const onReference = files.onReference;
   const reference = onReference && (() => {
     const lines = editor.current?.selectedLines();
@@ -548,14 +404,9 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   });
   const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
   const label = t("taskFiles.editor", { path });
-  const readOnly = !editable || save.isPending || deleted;
 
   const fileTarget = { ...fileActions(files, path), open: () => setMode(mode), reference, ask: askAgent };
   const ask = askAgent && { label: t("taskFiles.ask"), run: targetAction(fileTarget, "ask").run };
-  const saveFile = saveAction.bind(submit, {
-    disabled: readOnly || !draft || !!disk || stale,
-    confirm: t("taskFiles.saveConfirm", { path }),
-  });
 
   let body: ReactNode;
   if (mode === "diff" && !change) {
@@ -579,13 +430,10 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         label={label}
         original={base.data ?? ""}
         modified={deleted ? "" : content!.text}
-        readOnly={readOnly}
-        onChange={onChange}
-        onSave={saveFile.run}
         ask={ask}
       />
     );
-  } else if (!editable && !content) {
+  } else if (!available && !content) {
     // Worktree encerrada: a leitura do disco nem roda, e o editor ficaria carregando para sempre.
     body = change ? (
       <div className="h-full overflow-auto">
@@ -601,9 +449,6 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         label={label}
         goto={tab.goto}
         value={content.text}
-        readOnly={readOnly}
-        onChange={onChange}
-        onSave={saveFile.run}
         ask={ask}
       />
     );
@@ -613,13 +458,11 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
       <ActionMenu target={fileTarget} extra={<>
         <ExternalEditor scope={scope} />
-        {editable && !deleted && <MenuItem {...saveFile.item}>{t("taskFiles.save")}</MenuItem>}
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
-        {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
-        {change && mode === "edit" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
-        {editable && mode === "diff" && change && !deleted && !change.binary && (
-          <Button {...targetAction(fileTarget, "edit").button}>{t("taskFiles.edit")}</Button>
+        {change && mode === "view" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
+        {available && mode === "diff" && change && !deleted && !change.binary && (
+          <Button {...targetAction(fileTarget, "view").button}>{t("taskFiles.view")}</Button>
         )}
         {reference && <Button {...targetAction(fileTarget, "reference").button}>{t("taskFiles.reference")}</Button>}
         {askAgent && (
@@ -627,28 +470,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
             <SparklesIcon aria-hidden /> {t("taskFiles.ask")}
           </Button>
         )}
-        {editable && !deleted && (
-          <Button
-            {...saveFile.button}
-          >{t("taskFiles.save")}</Button>
-        )}
       </div></ActionMenu>
-      {save.isError && (
-        <p role="alert" className="text-failed px-3 py-1 text-sm">
-          {save.error instanceof ApiError && save.error.status === 409 ? t("taskFiles.conflict") : save.error.message}
-          {compareError && ` ${compareError}`}
-        </p>
-      )}
-      {disk && (
-        <section aria-label={t("taskFiles.onDisk")} className="border-line mx-3 my-1 rounded border p-2">
-          <h3 className="text-sm font-medium">{t("taskFiles.onDisk")}</h3>
-          <pre className="my-2 max-h-40 overflow-auto font-mono text-xs">{disk.text}</pre>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => acceptDisk(false)}>{t("taskFiles.useDisk")}</Button>
-            <Button onClick={() => acceptDisk(true)}>{t("taskFiles.keepEdit")}</Button>
-          </div>
-        </section>
-      )}
       <div className="relative min-h-0 flex-1">
         <Suspense fallback={<Loading />}>{body}</Suspense>
       </div>

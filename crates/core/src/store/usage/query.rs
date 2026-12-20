@@ -259,15 +259,6 @@ impl Store {
         let scope = "(?2 IS NULL OR project = ?2) AND ((at >= ?3 AND at < ?4) OR (at IS NULL AND ?6))";
         tx.execute(&format!("INSERT OR IGNORE INTO usage_purged_parts
             SELECT subject, unit, part FROM usage_observations WHERE source = 'tasks' AND (?1 = 'tasks' OR ?1 = 'all') AND {scope} AND ?5 IS NOT NULL"), filter)?;
-        // A limpeza dos relatórios não libera o teto das últimas 24 h. Guarde apenas
-        // o saldo por tarefa e instante, sem o conteúdo das observações.
-        tx.execute("DELETE FROM workspace_spend_carry WHERE at < ?", [(Utc::now() - Duration::hours(24)).timestamp_micros()])?;
-        tx.execute(&format!(
-            "INSERT INTO workspace_spend_carry(at,task_id,project,amount)
-             SELECT at,subject,project,SUM(coalesce(({SPENT}),0) + coalesce(json_extract(o.data,'$.money.api_equivalent_usd'),0)) AS amount
-             FROM usage_observations o WHERE source='tasks' AND (?1='tasks' OR ?1='all')
-             AND {scope} AND at >= ?5 - 86400000000 GROUP BY at,subject,project HAVING amount > 0"
-        ), filter)?;
         let observations = tx.execute(&format!(
             "DELETE FROM usage_observations WHERE (source = ?1 OR ?1 = 'all') AND {scope} AND ?5 IS NOT NULL"
         ), filter)?;

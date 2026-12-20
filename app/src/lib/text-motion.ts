@@ -10,7 +10,7 @@ import type { ReduceMotion, TextAnimation } from "@/lib/user-settings";
  *   outra, mas nunca mais que `maxBacklogMs` atrás do texto recebido: um bloco grande entra num degradê
  *   rápido em vez de segurar a leitura. Só a resposta ao vivo e o que chega com a conversa aberta animam; o
  *   histórico aparece parado (`components/Transcript.tsx`).
- * - **Mural e narrador:** a classe `av-text-enter` (em `index.css`), que segue `data-av-text-motion` na raiz.
+ * - **Mural:** a classe `av-text-enter` (em `index.css`), que segue `data-av-text-motion` na raiz.
  * - **Reduzir animações** (ou o sistema pedindo menos movimento) desliga tudo, inclusive o cursor: o CSS
  *   global zera a duração, mas o atraso entre palavras deixaria texto invisível por um instante.
  */

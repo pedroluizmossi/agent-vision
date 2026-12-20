@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, ArrowUpRight, BookOpen, CodeXml } from "lucide-react";
 import { DocNavigate } from "../blocks";
 import { openExternal } from "@/lib/links";
-import { vertices, views, type Language, type Link, type Step } from "./model";
+import { vertices, views, type Language, type Link } from "./model";
 
 export function CodeReference({ source }: { source: string }) {
   const { t } = useTranslation();
@@ -16,7 +16,7 @@ export function CodeReference({ source }: { source: string }) {
   );
 }
 
-export function Payload({ example }: { example: Pick<Step, "request" | "response"> }) {
+function Payload({ example }: { example: Pick<Link, "request" | "response"> }) {
   const { t } = useTranslation();
   if (!example.request && !example.response) return null;
   return (

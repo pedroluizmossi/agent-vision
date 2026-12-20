@@ -8,7 +8,7 @@ import { AGENT_LABEL, DAEMON_ADDR, api, type AgentKind, type FormatStats } from 
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { AgentChip } from "@/components/StatusBadge";
 import { useAgentVersion, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
-import { bytes, cost, count, dateTime, money } from "@/lib/format";
+import { bytes, count, dateTime } from "@/lib/format";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { cx } from "@/lib/cx";
 import { tauri, useDaemonEmbedded } from "@/lib/tauri";
@@ -110,14 +110,6 @@ export function SystemPanel({ active }: { active: boolean }) {
                   </>
                 )}
                 <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
-                <Row label={t("settings.system.maxCost")}>
-                  {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
-                </Row>
-                <Row label={t("settings.system.maxDailyCost")}>
-                  {limits.max_daily_cost != null
-                    ? t("settings.system.dailySpent", { spent: money(info.spent_last_day ?? 0), max: money(limits.max_daily_cost) })
-                    : t("settings.system.noLimit")}
-                </Row>
                 <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
                 <Row label={t("settings.system.autoPrune")}>
                   {limits.prune_days ? t("settings.system.autoPruneDays", { count: limits.prune_days }) : t("settings.system.off")}
@@ -182,10 +174,10 @@ export function SystemPanel({ active }: { active: boolean }) {
                       : t("settings.system.off")}
                   </Row>
                 )}
-                {info.docbot_watch_secs != null && (
-                  <Row label={t("settings.system.docbotWatch")}>
-                    {info.docbot_watch_secs > 0
-                      ? t("settings.system.sessionScanEvery", { count: info.docbot_watch_secs })
+                {info.bot_pr_watch_secs != null && (
+                  <Row label={t("settings.system.botPrWatch")}>
+                    {info.bot_pr_watch_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.bot_pr_watch_secs })
                       : t("settings.system.off")}
                   </Row>
                 )}
@@ -208,25 +200,6 @@ export function SystemPanel({ active }: { active: boolean }) {
                   <Row label={t("settings.system.serviceStop")}>
                     {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}
                   </Row>
-                )}
-                {info.live_narration && (
-                  <Row label={t("settings.system.liveNarration")}>
-                    {info.live_narration.base_url
-                      ? `${info.live_narration.model} · ${info.live_narration.base_url}`
-                      : t("settings.system.off")}
-                  </Row>
-                )}
-                {info.journal && (
-                  <>
-                    <Row label={t("settings.system.journalProvider")}>
-                      {info.journal.provider.model ? `${info.journal.provider.name} · ${info.journal.provider.model}` : info.journal.provider.name}
-                    </Row>
-                    <Row label={t("settings.system.journalSpeechDays")}>
-                      {info.journal.speech_days === 0
-                        ? t("settings.system.journalSpeechForever")
-                        : t("settings.system.journalSpeechDaysValue", { count: info.journal.speech_days })}
-                    </Row>
-                  </>
                 )}
                 {info.benchmarks && (
                   <Row label={t("settings.system.benchmarks")}>

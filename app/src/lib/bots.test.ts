@@ -6,14 +6,12 @@ import {
   missingRefs,
   linkSentences,
   linkTitle,
-  reviewsDocs,
   runSource,
   templateDraft,
-  triggerActions,
   triggerText,
   triggerVariables,
 } from "@/lib/bots";
-import { emptyLink } from "@/lib/docbot";
+import { emptyLink } from "@/lib/bot-links";
 import i18n from "@/lib/i18n";
 
 const projects: Pick<Project, "id" | "name">[] = [
@@ -47,9 +45,8 @@ test("o resumo do bot diz, em frases, quando ele age e o que faz", async () => {
     instructions: "",
     link_ids: ["l1", "l2"],
     triggers: [
-      { id: "t1", event: "pull_opened", enabled: true, action: "docs_review", prompt: "" },
       { id: "t2", event: "pull_merged", enabled: true, action: "run", prompt: "Anote a mudança no changelog" },
-      { id: "t3", event: "pull_updated", enabled: false, action: "docs_review", prompt: "" },
+      { id: "t3", event: "pull_updated", enabled: false, action: "run", prompt: "" },
     ],
     preset_id: "pr1",
   };
@@ -62,7 +59,6 @@ test("o resumo do bot diz, em frases, quando ele age e o que faz", async () => {
   expect(sentences).toEqual([
     "Sempre que você pedir, o bot Docs roda o pedido como uma tarefa.",
     "As execuções rodam em api, com Revisor.",
-    "Quando um PR for aberto em api, o bot Docs confere a documentação de docs e sdk, aponta o que ficou desatualizado e propõe a correção.",
     "Quando um PR for mesclado em api, o bot Docs abre uma tarefa com o pedido “Anote a mudança no changelog”.",
     "Toda segunda às 09:00, o bot Docs roda com o pedido “Resuma a semana”.",
     "1 gatilho ou agendamento está desligado.",
@@ -106,24 +102,19 @@ test("tarefa que falha e item novo valem nos projetos que o bot alcança, só ro
   const alone = botSentences(t, { ...input, link_ids: [], home_project: undefined }, { projects, presets: [], links: [], schedules: [] });
   expect(alone).toContain("Sem projeto da casa nem vínculos, o bot não alcança nenhum projeto: tarefas que falham e itens novos não o disparam.");
   expect(alone).not.toContain("Sem vínculos, nenhum PR é acompanhado: adicione um vínculo para os gatilhos de PR funcionarem.");
-  expect(triggerActions("task_failed")).toEqual(["run"]);
-  expect(triggerActions("pull_opened")).toEqual(["run", "docs_review"]);
   expect(triggerVariables("task_failed")).toEqual(["{{task.title}}", "{{task.id}}", "{{task.error}}", "{{bot.name}}", "{{project.name}}"]);
   expect(triggerVariables("work_item_added")).toContain("{{item.provider}}");
 });
 
 test("as permissões do vínculo em linguagem simples", async () => {
   const t = await pt();
-  expect(linkSentences(t, link({ read: ["content/**/*.md"], surface: ["src/auth/**"], edit: "propose", publish: "on_source_release" }), projects)).toEqual([
+  expect(linkSentences(t, link({ read: ["content/**/*.md"], edit: "propose" }), projects)).toEqual([
     "Mudanças em api podem afetar docs.",
-    "Conta as mudanças em src/auth/** de api.",
     "Lê content/**/*.md em docs.",
     "Propõe edições em docs; você decide quando começar.",
-    "Publicar avisa até a mudança de api entrar numa release.",
   ]);
   expect(linkSentences(t, link({ to_project: "p-api", edit: "off", read: ["a", "b", "c", "d", "e"] }), projects)).toEqual([
     "A documentação de api fica no próprio api.",
-    "Conta qualquer arquivo alterado em api.",
     "Lê a, b, c +2 em api.",
     "Não edita api: só aponta o que falta.",
   ]);
@@ -137,9 +128,6 @@ test("o vínculo sem nome aparece como origem → destino", () => {
 
 test("os modelos já trazem os gatilhos e, no relatório, o agendamento em rascunho", async () => {
   const t = await pt();
-  const docs = templateDraft(t, "docs_review");
-  expect(docs.input.kind).toBe("docs");
-  expect(docs.input.triggers?.map((tr) => [tr.event, tr.action])).toEqual([["pull_opened", "docs_review"], ["pull_updated", "docs_review"]]);
   const review = templateDraft(t, "pr_review");
   // As variáveis do PR ficam no texto, para o daemon trocar na hora.
   expect(review.input.triggers?.[0]?.prompt).toBe("Revise o PR {{pull.url}} ({{pull.title}}).");
@@ -159,8 +147,6 @@ test("os modelos já trazem os gatilhos e, no relatório, o agendamento em rascu
 
 test("gatilho em frase curta e a origem de uma execução", async () => {
   const t = await pt();
-  expect(triggerText(t, { id: "t", event: "pull_updated", enabled: true, action: "docs_review", prompt: "" }))
-    .toBe("Um PR recebe commits novos: revisa a documentação dos projetos vinculados");
   expect(runSource({ meta: { "bot.source": "schedule" } })).toBe("schedule");
   expect(runSource({ meta: { "bot.source": "task_failed" } })).toBe("task_failed");
   expect(runSource({ meta: { "bot.source": "work_item_added" } })).toBe("work_item_added");
@@ -169,25 +155,17 @@ test("gatilho em frase curta e a origem de uma execução", async () => {
   expect(runSource({})).toBe("manual");
 });
 
-test("Pedidos de PR aparecem para quem revisa documentação, também o bot antigo sem gatilhos", () => {
-  expect(reviewsDocs({ kind: "general", triggers: [{ id: "t", event: "pull_opened", enabled: false, action: "docs_review", prompt: "" }] })).toBe(true);
-  expect(reviewsDocs({ kind: "docs", triggers: [] })).toBe(true);
-  expect(reviewsDocs({ kind: "general", triggers: [] })).toBe(false);
-});
-
 test("preset ou projeto apagado sai da entrada do bot, para salvar e pausar continuarem funcionando", () => {
   const bot: Bot = {
-    id: "b1", name: "Docs", kind: "docs", description: "", avatar: null, preset_id: "gone", instructions: "",
-    home_project: "p-sumiu", triggers: [], analyst_preset_id: "pr1", editor_preset_id: "gone-too", paused: false,
+    id: "b1", name: "Docs", description: "", avatar: null, preset_id: "gone", instructions: "",
+    home_project: "p-sumiu", triggers: [], paused: false,
     link_ids: [], links: [], created_at: "", updated_at: "",
   };
   const known = { presets: [{ id: "pr1" }], projects };
-  expect(missingRefs(botInputOf({ ...bot }), known)).toEqual(["preset_id", "editor_preset_id", "home_project"]);
+  expect(missingRefs(botInputOf({ ...bot }), known)).toEqual(["preset_id", "home_project"]);
   const input = botInputOf({ ...bot }, known);
   expect(input.preset_id).toBeUndefined();
-  expect(input.editor_preset_id).toBeUndefined();
   expect(input.home_project).toBeUndefined();
-  expect(input.analyst_preset_id).toBe("pr1");
   // Enquanto as listas não chegaram, nada é descartado.
   expect(botInputOf({ ...bot }).preset_id).toBe("gone");
 });

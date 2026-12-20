@@ -5740,7 +5740,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>A ordem é fixa: horário, dependência, pausa do projeto, vaga. Uma espera que não se aplica passa direto</li>
           <li>Horário relê o relógio a cada 60 s; com repeat_daily, ao fim da espera schedule_next cria a próxima do dia seguinte</li>
           <li>Dependência confere a anterior a cada aviso do bus e a cada 2 s; se ela falhar, for cancelada ou apagada, esta vira cancelled sem abrir a CLI</li>
-          <li>Vaga de subtarefa (subtask): AV_MAX_SUBTASKS por árvore, ou por projeto nas tarefas de terminal, por ordem de chegada. Ao abrir, confere de novo: custo ou teto estourado vira cancelled; revisada ocupada ou worktree que não se cria vira failed</li>
+          <li>Vaga de subtarefa (subtask): AV_MAX_SUBTASKS por árvore, ou por projeto nas tarefas de terminal, por ordem de chegada. Ao abrir, confere de novo: revisada ocupada ou worktree que não se cria vira failed</li>
           <li>Vaga do projeto (slot): AV_MAX_RUNNING, só para tarefas sem pai. A pausa também não para subtarefas</li>
           <li>Começar agora (start_now) pula as esperas que faltam e roda fora da fila, sem vaga</li>
         </ul>
@@ -5754,7 +5754,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>Fim de turno que saiu bem: blocked com entrega retida; waiting com entrega em aberto; review com a worktree própria aberta; senão, completed. A última entrega que fecha decide do mesmo jeito. Uma entrega retida durante o turno leva running direto a blocked</li>
           <li>Cada subtarefa que assenta abre um turno no pai, sem esperar as irmãs, com até 10 entregas. O turno não refaz a espera por dependência nem disputa vaga, mas respeita a pausa do projeto</li>
-          <li>Retida (held): sem sessão, teto de custo atingido, worktree encerrada ou CLI ausente. Tentar de novo solta as retidas e abre o turno; com o projeto pausado, a tarefa fica em waiting até ele voltar</li>
+          <li>Retida (held): sem sessão, worktree encerrada ou CLI ausente. Tentar de novo solta as retidas e abre o turno; com o projeto pausado, a tarefa fica em waiting até ele voltar</li>
           <li>O que o pai já leu com wait ou result não é entregue de novo: a última leitura também fecha a espera</li>
           <li>Em waiting e blocked o usuário também pode mandar mensagem, e em blocked uma entrega nova pode abrir turno: a tarefa volta a queued sem passar por waiting</li>
           <li>Pai que falhou retém as entregas até o próximo turno dele que acabar bem</li>
@@ -5767,7 +5767,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Envio recusado e fim do turno</h3>
         </div>
         <ul>
-          <li>O envio é recusado (sem criar Task) com: teto diário global ou do projeto atingido (só sem pai), after já failed ou cancelled, preset de review_with inexistente, start_at fora dos próximos 31 dias, mais de 3 auto_retry</li>
+          <li>O envio é recusado (sem criar Task) com: after já failed ou cancelled, preset de review_with inexistente, start_at fora dos próximos 31 dias, mais de 3 auto_retry</li>
           <li>Exit ≠ 0, result com is_error ou falha ao abrir a CLI vira failed; timeout_secs encerra o grupo de processos (SIGTERM, SIGKILL após 5 s)</li>
           <li>review e completed dividem a caixa Terminou bem. Mesclar ou descartar a worktree leva review a completed, na mesma gravação; failed e cancelled não mudam</li>
           <li>failure_kind lê stderr, erros e result do turno e grava failure: timeout, rate_limit, auth, context ou network</li>
@@ -5781,7 +5781,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Continuar, revisar e tentar de novo</h3>
         </div>
         <ul>
-          <li>As setas sem rótulo de Cancelada e Falhou para a fila são uma mensagem nova. Uma mensagem só entra com a CLI fechada (is_idle); recusa sem session_id, com worktree já encerrada ou com o teto de custo da tarefa atingido</li>
+          <li>As setas sem rótulo de Cancelada e Falhou para a fila são uma mensagem nova. Uma mensagem só entra com a CLI fechada (is_idle); recusa sem session_id ou com worktree já encerrada</li>
           <li>A continuação volta a queued com turns + 1 e reabre a CLI retomando a sessão; passa de novo pelas esperas</li>
           <li>Revisão automática: ao assentar em review com review_with, start_review cria uma subtarefa só leitura na worktree, com o diff (até 40 mil caracteres) e os critérios de aceite. Ela não gera entrega</li>
           <li>Tentativa automática: failed (não cancelled) no primeiro turno com auto_retry &gt; 0 espera AV_RETRY_DELAY × número da tentativa e reenvia como Task nova com retry_of; start_at, after e repeat_daily são limpos</li>

@@ -24,9 +24,6 @@ impl Manager {
             || w.name.chars().count() > 100
             || w.instructions.chars().count() > 20000
             || w.defaults.autonomy == Some(Autonomy::Full)
-            || w.defaults
-                .max_daily_cost
-                .is_some_and(|v| !v.is_finite() || v <= 0.)
         {
             return Err(ManagerError::Invalid(
                 "configuração de espaço inválida".into(),
@@ -82,7 +79,6 @@ impl Manager {
     pub fn effective_project(&self, mut project: Project) -> Result<Project> {
         for (w, inherited) in self.inner.store.workspace_policies(project.id)? {
             project.paused |= w.paused;
-            project.local_summaries |= w.local_summaries;
             if inherited {
                 if !w.instructions.trim().is_empty() {
                     project.instructions =
@@ -102,20 +98,5 @@ impl Manager {
             }
         }
         Ok(project)
-    }
-
-    pub(super) fn check_workspace_cost(&self, id: Uuid) -> Result<()> {
-        for w in self.workspaces()? {
-            if w.projects.contains(&id)
-                && let Some(max) = w.defaults.max_daily_cost
-                && self.inner.store.workspace_cost(&w, &self.projects()?)? >= max
-            {
-                return Err(ManagerError::Invalid(format!(
-                    "teto diário do espaço {} atingido",
-                    w.name
-                )));
-            }
-        }
-        Ok(())
     }
 }

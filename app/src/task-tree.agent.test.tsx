@@ -236,8 +236,7 @@ test("entrega retida traduz o motivo pelo código; outro código mostra o texto 
     held("d1", "texto cru do daemon", "worktree_closed"),
     held("d2", "outro texto cru", "worktree_closed"),
     held("d3", "disco cheio", "other"),
-    held("d4", null, "cost_limit"),
   ]);
   renderAt(blocked.id);
-  expect(await screen.findByText("A worktree da tarefa que delegou não está mais aberta. · disco cheio · A tarefa que delegou atingiu o limite de custo.")).toBeTruthy();
+  expect(await screen.findByText("A worktree da tarefa que delegou não está mais aberta. · disco cheio")).toBeTruthy();
 });

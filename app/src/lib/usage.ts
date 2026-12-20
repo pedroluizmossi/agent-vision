@@ -10,7 +10,7 @@ export const USAGE_GROUPS = ["project", "agent", "model"] as const;
 /** `api` = equivalente em API dos planos por assinatura. */
 export const USAGE_METRICS = ["cost", "tasks", "tokens", "hours", "api"] as const;
 /** Origem das linhas: tarefas do av, sessões locais das CLIs ou as duas. */
-export const USAGE_SOURCES = ["tasks", "sessions", "journal", "all"] as const;
+export const USAGE_SOURCES = ["tasks", "sessions", "all"] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
 export type UsageGroup = (typeof USAGE_GROUPS)[number];
 export type UsageMetric = (typeof USAGE_METRICS)[number];
@@ -111,7 +111,6 @@ function seriesColorer(group: UsageGroup, brands: Map<string, Set<Brand>>) {
 }
 
 export function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]): [string, string] {
-  // Linha do diário feita por API: o provedor (host) no lugar do agent.
   if (group === "agent") return row.agent ? [row.agent, AGENT_LABEL[row.agent]] : [`provider:${row.provider ?? ""}`, row.provider ?? ""];
   // Sem modelo informado, o modelo padrão de cada CLI é um grupo: o rótulo é o agent (ou o provedor).
   if (group === "model") {

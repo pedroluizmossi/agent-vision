@@ -28,7 +28,7 @@ const now = () => new Date().toISOString();
 
 const summary: Job = {
   id: "j1",
-  kind: "journal.summary",
+  kind: "benchmarks.refresh",
   target: "task:t1",
   subject: "migrar o banco",
   status: "running",
@@ -74,7 +74,6 @@ beforeEach(() => {
   vi.spyOn(api, "services").mockResolvedValue([service]);
   vi.spyOn(api, "terminals").mockResolvedValue([{ id: "x1", agent: null, cwd: "/projetos/loja", session_id: null, exit_code: null, task_id: null }]);
   vi.spyOn(api, "jobs").mockResolvedValue([summary, failed]);
-  vi.spyOn(api, "journal").mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -107,11 +106,10 @@ test("o botão do topo conta o que roda e a Atividade junta jobs, tarefas, servi
   const panel = within(await screen.findByRole("region", { name: "Atividade" }));
 
   const jobs = within(panel.getByRole("region", { name: /^Jobs/ }));
-  const row = jobs.getByRole("listitem", { name: "Resumo" });
-  expect(within(row).getByRole("link", { name: "migrar o banco" }).getAttribute("href")).toBe("/tasks/t1");
+  const row = jobs.getByRole("listitem", { name: "Atualização de benchmarks" });
   expect(within(row).getByText("passo 1 de 3")).toBeTruthy();
   expect(within(row).getByText("US$ 0,12")).toBeTruthy();
-  expect(within(row).getByRole("progressbar", { name: "Andamento de Resumo" }).getAttribute("aria-valuenow")).toBe("1");
+  expect(within(row).getByRole("progressbar", { name: "Andamento de Atualização de benchmarks" }).getAttribute("aria-valuenow")).toBe("1");
 
   expect(within(await panel.findByRole("region", { name: /^Tarefas/ })).getByRole("link", { name: /corrigir o login/ })).toBeTruthy();
   expect(within(await panel.findByRole("region", { name: /^Serviços/ })).getByText("API")).toBeTruthy();
@@ -121,25 +119,21 @@ test("o botão do topo conta o que roda e a Atividade junta jobs, tarefas, servi
   expect(recent.queryByRole("button", { name: /Cancelar/ })).toBeNull();
 
   const cancel = vi.spyOn(api, "cancelJob").mockResolvedValue({ ...summary, cancel_requested: true });
-  fireEvent.click(within(row).getByRole("button", { name: "Cancelar Resumo" }));
+  fireEvent.click(within(row).getByRole("button", { name: "Cancelar Atualização de benchmarks" }));
   await waitFor(() => expect(cancel).toHaveBeenCalledWith("j1"));
   expect(await within(row).findByText("Cancelando…")).toBeTruthy();
 });
 
-test("o fim de um job pelo WebSocket relê o diário e avisa, mesmo sem a tela que o pediu", async () => {
+test("o fim de um job pelo WebSocket avisa, mesmo sem a tela que o pediu", async () => {
   const success = vi.spyOn(toast, "success");
-  const journal = vi.mocked(api.journal);
   renderApp();
   await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ });
   await waitFor(() => expect(vi.mocked(api.jobs)).toHaveBeenCalled());
-  const before = journal.mock.calls.length;
 
   FakeSocket.last!.emit("job_changed", { ...summary, status: "done", finished_at: now(), progress: { step: 3, total: 3 } });
 
-  await waitFor(() => expect(success).toHaveBeenCalledWith("Resumo terminou", { description: "migrar o banco" }));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("Atualização de benchmarks terminou", { description: "migrar o banco" }));
   expect(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ })).toBeTruthy();
-  // O diário não estava na tela; a releitura vale para quando abrir.
-  expect(journal.mock.calls.length).toBe(before);
 
   // Com o aviso de jobs desligado, a falha só aparece na Atividade.
   settings({ notifyJobs: false });
@@ -161,14 +155,14 @@ test("as preferências põem os jobs no mural e na lateral e escondem o botão d
   // Padrão: o mural tem a faixa dos jobs; a lateral, não.
   const first = renderApp("/live");
   const strip = within(await screen.findByRole("region", { name: /1 job em segundo plano/ }));
-  expect(strip.getByRole("listitem", { name: "Resumo" })).toBeTruthy();
+  expect(strip.getByRole("listitem", { name: "Atualização de benchmarks" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Rodando em segundo plano" })).toBeNull();
   first.unmount();
 
   settings({ liveJobs: false, sidebarJobs: true, showActivityButton: false });
   renderApp("/live");
   const side = within(await screen.findByRole("region", { name: "Rodando em segundo plano" }));
-  expect(side.getByRole("listitem", { name: "Resumo" })).toBeTruthy();
+  expect(side.getByRole("listitem", { name: "Atualização de benchmarks" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: /job em segundo plano/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /itens rodando/ })).toBeNull();
 });

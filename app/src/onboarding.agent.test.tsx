@@ -14,7 +14,7 @@ const agent = createAgent();
 const app: Project = { id: "p1", name: "app", path: "/home/ana/app", created_at: "2026-11-24T00:00:00Z" };
 const reviewer: Preset = {
   id: "pr1", name: "Revisor", description: "Revisa o diff e aponta problemas.", agent: "codex", model: null, effort: null,
-  autonomy: "read_only", isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false,
+  autonomy: "read_only", isolated: false, instructions: "", delegates_to: [], code_index: false,
   builtin: "reviewer", created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 const accounts: ClaudeAccounts = {

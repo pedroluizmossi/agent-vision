@@ -20,7 +20,7 @@ fn recusa_nome_que_e_caminho() {
 }
 
 #[test]
-fn le_lista_e_regrava_dentro_da_pasta() {
+fn le_e_lista_dentro_da_pasta() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("sub")).unwrap();
     std::fs::write(dir.path().join("sub/a.txt"), "oi").unwrap();
@@ -31,11 +31,6 @@ fn le_lista_e_regrava_dentro_da_pasta() {
     io::Read::read_to_string(&mut sub.open_regular(OsStr::new("a.txt")).unwrap().unwrap(), &mut text).unwrap();
     assert_eq!(text, "oi");
     assert!(sub.open_regular(OsStr::new("nada")).is_err());
-    let mut temp = sub.create_new(OsStr::new("novo")).unwrap();
-    io::Write::write_all(&mut temp, b"tchau").unwrap();
-    drop(temp);
-    sub.rename(OsStr::new("novo"), OsStr::new("a.txt")).unwrap();
-    assert_eq!(std::fs::read_to_string(dir.path().join("sub/a.txt")).unwrap(), "tchau");
 }
 
 #[cfg(unix)]

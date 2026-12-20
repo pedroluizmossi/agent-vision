@@ -1289,7 +1289,7 @@ fn open_requests(mgr: &Manager, id: Uuid) -> Vec<(String, String, serde_json::Va
         .collect()
 }
 
-/// Fumaça da aprovação (`ask`) com o Claude Code de verdade, com o Haiku e teto de US$ 0,15: um `Write` permitido; um
+/// Fumaça da aprovação (`ask`) com o Claude Code de verdade, com o Haiku: um `Write` permitido; um
 /// comando do Bash permitido com "permitir sempre" (a sugestão `add_rules`) e pedido de novo no turno seguinte, que
 /// não deve perguntar; outro comando negado com motivo. No fim, nada em `.claude/` da pasta. Fora da suíte: `cargo
 /// test -p av-core --test live fumaca_ask -- --ignored --nocapture --test-threads 1`, com o `claude` no PATH (ou
@@ -1302,7 +1302,7 @@ async fn fumaca_ask_com_o_claude_code_real() {
     let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
     let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits(1)).unwrap();
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": "claude_code", "cwd": dir.path(), "autonomy": "ask", "model": "haiku", "max_cost_usd": 0.15,
+        "agent": "claude_code", "cwd": dir.path(), "autonomy": "ask", "model": "haiku",
         "prompt": "Crie o arquivo ola.txt nesta pasta com o conteúdo `oi`, usando a ferramenta Write. Não faça mais nada.",
     }))
     .unwrap();

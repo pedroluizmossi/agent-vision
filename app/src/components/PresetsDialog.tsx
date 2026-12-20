@@ -61,7 +61,6 @@ function blank(defaults: UserSettings): PresetInput {
     isolated: false,
     instructions: "",
     delegates_to: [],
-    max_cost_usd: null,
     code_index: false,
     ai_memory: false,
     mcp_servers: [],
@@ -107,14 +106,12 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   // Id do preset em edição, `NEW` para um novo, `null` enquanto nada foi escolhido.
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<PresetInput>(() => blank(defaults));
-  const [cost, setCost] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const edit = (preset: Preset | null) => {
     setSelected(preset?.id ?? NEW);
     onSelect?.(preset?.id ?? null);
     setDraft(preset ? inputOf(preset) : blank(defaults));
-    setCost(preset?.max_cost_usd != null ? String(preset.max_cost_usd) : "");
     setError(null);
   };
   // Ao abrir, começa pelo preset pedido (`initialId`), senão pelo primeiro (ou por um novo, se não houver nenhum).
@@ -151,9 +148,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
     duplicated: edit,
     used: onUse,
   }, active);
-  const maxCost = cost.trim() === "" ? null : Number(cost.replace(",", "."));
-  const costInvalid = maxCost != null && !(Number.isFinite(maxCost) && maxCost > 0);
-  const canSave = draft.name.trim() !== "" && !costInvalid && !save.isPending;
+  const canSave = draft.name.trim() !== "" && !save.isPending;
 
   const submit = async () => {
     if (!canSave) return;
@@ -165,7 +160,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           ...draft,
           model: draft.model?.trim() || null,
           effort: draft.effort?.trim() || null,
-          max_cost_usd: maxCost,
         },
       });
       edit(saved);
@@ -178,7 +172,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 
   // Até abrir o primeiro preset, um formulário em branco pareceria "novo" e receberia o que o usuário digitasse.
   if (selected === null) {
-    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>;
+    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
   }
   return (
     <div className={cx("flex min-h-0 flex-1 gap-5", className)}>
@@ -427,18 +421,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             {t(draft.autonomy === "read_only" ? "presets.delegatesReadOnly" : "presets.delegatesHint")}
           </FieldDescription>
         </FieldSet>
-
-        <Field invalid={costInvalid}>
-          <FieldLabel>{t("presets.maxCost")}</FieldLabel>
-          <Input
-            value={cost}
-            onValueChange={setCost}
-            inputMode="decimal"
-            placeholder={t("presets.noLimit")}
-            className="w-40"
-          />
-          <FieldDescription>{t("presets.maxCostHint")}</FieldDescription>
-        </Field>
 
         {error && <p role="alert" className="text-failed text-sm">{error}</p>}
         <div className="border-line bg-bg sticky bottom-0 flex flex-wrap justify-end gap-2 border-t pt-4">

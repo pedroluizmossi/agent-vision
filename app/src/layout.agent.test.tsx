@@ -219,7 +219,7 @@ test("o cartão autorizado entra na lateral, respeita posição e visibilidade e
 test("trocar de espaço no topo atualiza a atividade e mantém o recolhimento junto dos projetos", async () => {
   vi.spyOn(api, "workspaces").mockResolvedValue([{
     id: "loja", name: "Loja", projects: [project.id], primary_for: [], revision: 1,
-    instructions: "", connections: [], skills: [], local_summaries: false, paused: false, defaults: {},
+    instructions: "", connections: [], skills: [], paused: false, defaults: {},
   }]);
   vi.mocked(api.taskCounts).mockImplementation(async filter => ({
     ...taskCountsDefaults, running: filter?.project === "workspace:loja" ? 2 : 0,

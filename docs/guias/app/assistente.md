@@ -24,7 +24,7 @@ A **Central de orquestração** reúne os planos com execução coordenadora dos
 Cada plano é um cartão, e o que ele espera de você vem primeiro:
 
 - **Precisa de você** abre o cartão e lista cada decisão pendente: a pergunta de uma execução (com o texto da
-  pergunta), a entrega que espera revisão, a suíte a autorizar, o teto esgotado, o conjunto pronto para o
+  pergunta), a entrega que espera revisão, a suíte a autorizar, o conjunto pronto para o
   aceite. Cada linha diz o que a decisão destrava (por exemplo, quais tarefas o aceite libera) e traz a ação.
   A lista é a que o daemon marca como pendência; uma entrega que ainda falta integrar não aparece ali.
 - **O indicador na barra** fica ao lado de **Orquestração** em qualquer tela: o número de decisões pendentes
@@ -175,12 +175,12 @@ serviços ainda se fazem pelo app.
 
 ## Acompanhar e intervir no plano
 
-Expanda o plano na conversa ou no detalhe do item no quadro. O painel mostra responsáveis e revisores, tentativas, evidências por critério, custo conhecido, próxima ação e as últimas 50 decisões e verificações. Enquanto o painel estiver montado, há avisos de decisão, bloqueio, conclusão e risco ao atingir 80% do teto. O custo pode ser parcial quando a CLI não informa consumo.
+Expanda o plano na conversa ou no detalhe do item no quadro. O painel mostra responsáveis e revisores, tentativas, evidências por critério, custo conhecido, próxima ação e as últimas 50 decisões e verificações. Enquanto o painel estiver montado, há avisos de decisão, bloqueio e conclusão. O custo pode ser parcial quando a CLI não informa consumo.
 
 O painel mostra as decisões pendentes em conjunto, com links para as perguntas e para cada entrega que aguarda aceite. A autorização dos testes pode aparecer junto delas. Acompanhe a entrega, a revisão técnica e a integração pelo estado de cada tarefa. A barra conta os itens aceitos. Durante a verificação, o painel indica que os testes estão em andamento.
 
 Se a CLI identifica a chamada de ferramenta, o painel mostra o nome e o tempo decorrido até o resultado. Quando uma nova tentativa automática ou uma redistribuição produz uma entrega, o painel também sinaliza a recuperação. Uma pergunta explícita da coordenadora continua aguardando resposta mesmo depois do aceite no quadro.
 
-A pausa segura novos turnos automáticos e interrompe a verificação. Um turno de agent já em execução pode terminar. Retomar libera as entregas pendentes. Você pode reduzir o orçamento em dólares, redirecionar a coordenadora por mensagem ou cancelar o plano com confirmação. Com duas janelas, uma ação sobre versão antiga é recusada. Confira a atualização antes de tentar de novo.
+A pausa segura novos turnos automáticos e interrompe a verificação. Um turno de agent já em execução pode terminar. Retomar libera as entregas pendentes. Você pode redirecionar a coordenadora por mensagem ou cancelar o plano com confirmação. Com duas janelas, uma ação sobre versão antiga é recusada. Confira a atualização antes de tentar de novo.
 
 Para a [verificação integrada](backlog.md#verificação-integrada), escolha a suíte no painel. Se todas as entregas já estiverem aceitas e integradas, uma coordenadora ociosa elegível recebe um aviso para verificar. Use o redirecionamento se precisar explicar como corrigir uma falha.

@@ -12,11 +12,6 @@ import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
-const narrationDefaults = {
-  base_url: "http://127.0.0.1:8090/v1", model: "spark-x2.6-4b", temperature: 0.1,
-  max_tokens: 380, timeout_secs: 15, prompt: "Narre as novidades.", context_minutes: 10, context_tokens: 16000,
-};
-
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory());
@@ -24,7 +19,6 @@ function renderApp() {
 }
 
 function setupDaemon() {
-  vi.spyOn(api, "liveNarrationSettings").mockResolvedValue({ settings: narrationDefaults, defaults: narrationDefaults });
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([
@@ -48,104 +42,6 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-});
-
-test("a configuração do narrador permite testar um rascunho, salvar e carregar os padrões", async () => {
-  setupDaemon();
-  const preview = vi.spyOn(api, "testLiveNarrationSettings").mockResolvedValue({ text: "Fala de teste.", elapsed_ms: 840 });
-  const save = vi.spyOn(api, "saveLiveNarrationSettings").mockImplementation(async (settings) => ({ settings, defaults: narrationDefaults }));
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  renderApp();
-
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Monitoramento" }));
-  const prompt = await screen.findByRole("textbox", { name: "Prompt da narração" }) as HTMLTextAreaElement;
-  const temperature = screen.getByRole("spinbutton", { name: "Temperatura" });
-  expect(prompt.value).toBe(narrationDefaults.prompt);
-  fireEvent.change(prompt, { target: { value: "Dê prioridade a bloqueios." } });
-  fireEvent.change(temperature, { target: { value: "0.25" } });
-  fireEvent.click(screen.getByRole("button", { name: "Testar narração" }));
-  expect(await screen.findByText("Fala de teste.")).toBeTruthy();
-  const next = { ...narrationDefaults, prompt: "Dê prioridade a bloqueios.", temperature: 0.25, credential: null };
-  expect(preview).toHaveBeenCalledWith(next, "pt-BR");
-  expect(save).not.toHaveBeenCalled();
-
-  // Esforço do narrador: Padrão não manda o campo; escolhido, vai em reasoning_effort.
-  const narratorPanel = within(screen.getByRole("heading", { name: "Modelo e prompt da narração" }).closest("section")!);
-  fireEvent.click(narratorPanel.getByRole("combobox", { name: "Esforço" }));
-  fireEvent.click(await screen.findByRole("option", { name: "low" }));
-  fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da narração" }));
-  expect(await screen.findByText("Configuração da narração salva.")).toBeTruthy();
-  expect(save).toHaveBeenCalledWith({ ...next, effort: "low" });
-  fireEvent.click(screen.getByRole("button", { name: "Carregar padrões" }));
-  expect(prompt.value).toBe(narrationDefaults.prompt);
-  expect(save).toHaveBeenCalledTimes(1);
-});
-
-test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos e volta ao llama-swap local", async () => {
-  setupDaemon();
-  const save = vi.spyOn(api, "saveLiveNarrationSettings").mockImplementation(async (settings) => ({ settings, defaults: narrationDefaults, key: { host: "opencode.ai" } }));
-  const saveKey = vi.spyOn(api, "saveLiveNarrationKey").mockResolvedValue({ host: "opencode.ai" });
-  const list = vi.spyOn(api, "liveNarrationModels").mockResolvedValue({ models: [
-    { id: "beam-free", name: "Beam Free", structured_output: true },
-    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", structured_output: true },
-  ] });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  renderApp();
-
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Monitoramento" }));
-  const address = await screen.findByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
-  const model = screen.getByRole("textbox", { name: "ID do modelo" }) as HTMLInputElement;
-  const provider = () => screen.getByRole("combobox", { name: "Provedor" });
-  expect(provider().textContent).toContain("Local (llama-swap)");
-  fireEvent.click(provider());
-  fireEvent.click(await screen.findByRole("option", { name: "OpenCode Go (Beam Free)" }));
-  expect(address.value).toBe("https://opencode.ai/inference/go/openai/v1");
-  expect(model.value).toBe("beam-free");
-  expect(screen.getByText(/Nenhuma chave salva/)).toBeTruthy();
-  expect((screen.getByRole("button", { name: "Salvar configuração da narração" }) as HTMLButtonElement).disabled).toBe(true);
-
-  fireEvent.change(screen.getByLabelText("Chave"), { target: { value: "sk-segredo" } });
-  fireEvent.click(screen.getByRole("button", { name: "Salvar chave" }));
-  expect(await screen.findByText("Chave salva para opencode.ai.")).toBeTruthy();
-  expect(saveKey).toHaveBeenCalledWith("sk-segredo", "https://opencode.ai/inference/go/openai/v1");
-  expect((screen.getByLabelText("Chave") as HTMLInputElement).value).toBe("");
-
-  fireEvent.click(screen.getByRole("button", { name: "Listar modelos" }));
-  expect(await screen.findByText("2 modelos encontrados.")).toBeTruthy();
-  expect(list).toHaveBeenCalledWith(expect.objectContaining({ base_url: "https://opencode.ai/inference/go/openai/v1", credential: { from: "stored" } }));
-  fireEvent.click(screen.getByRole("combobox", { name: "Modelos disponíveis" }));
-  fireEvent.click(await screen.findByRole("option", { name: /GLM-5\.3-Flash/ }));
-  expect(model.value).toBe("glm-5.3-flash");
-
-  fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da narração" }));
-  expect(await screen.findByText("Configuração da narração salva.")).toBeTruthy();
-  expect(save).toHaveBeenLastCalledWith({
-    ...narrationDefaults,
-    base_url: "https://opencode.ai/inference/go/openai/v1",
-    model: "glm-5.3-flash",
-    credential: { from: "stored" },
-  });
-  expect(JSON.stringify(save.mock.calls)).not.toContain("sk-segredo");
-
-  // A nova consulta ao reabrir deve devolver o valor que o daemon acabou de salvar.
-  vi.mocked(api.liveNarrationSettings).mockResolvedValue(await save.mock.results.at(-1)!.value);
-  fireEvent.keyDown(screen.getByRole("dialog", { name: "Configurações" }), { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Monitoramento" }));
-  await waitFor(() => expect(provider().textContent).toContain("OpenCode Go (Beam Free)"));
-  const reopened = screen.getByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
-  fireEvent.change(reopened, { target: { value: "https://openrouter.ai/api/v1" } });
-  expect(provider().textContent).toContain("Personalizado");
-
-  fireEvent.click(provider());
-  fireEvent.click(await screen.findByRole("option", { name: "Local (llama-swap)" }));
-  expect(reopened.value).toBe(narrationDefaults.base_url);
-  expect((screen.getByRole("textbox", { name: "ID do modelo" }) as HTMLInputElement).value).toBe(narrationDefaults.model);
-  expect(provider().textContent).toContain("Local (llama-swap)");
-  expect(screen.queryByLabelText("Chave")).toBeNull();
 });
 
 // Uma ação do agent por preferência, cada uma com o app inteiro na tela: um teste por grupo de abas, para
@@ -218,14 +114,11 @@ test("preferências das tarefas são editáveis pelo agent e gravadas na hora", 
   openTab("Monitoramento");
   await run(option("Avisar de tarefa parada", "30 min"));
   await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
-  await run(option("Narrador Spark", "Texto e voz"));
-  await run(option("Intervalo de atualização", "5 s"));
   await run(option("Avisar dos limites do plano", "90%"));
   expect(saved()).toMatchObject({
     commentOnClose: "never", taskItemTitle: false,
     workTrail: "parent", workOnCards: false, workInPalette: false, workInUsage: false,
     taskTimeout: "120", stallMinutes: "30", liveSessionMinutes: "15", limitWarnPercent: "90",
-    liveNarrationMode: "voice", liveNarrationInterval: "5",
   });
 });
 
@@ -560,7 +453,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: {
       work_retries: 1, work_corrections: 2, work_timeout_secs: 45, work_fallback_preset: null,
-      max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: 3,
+      max_depth: 2, max_active: 4, max_tree_tasks: 50, max_running: 3,
       prune_days: 60, resume_interrupted: true, github_status_secs: 120,
       live_sessions: 4, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800,
       bot_runs_per_hour: 10,
@@ -622,7 +515,6 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
   expect(await value("Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)")).toBe("120 s");
   expect(await value("Subtarefas simultâneas")).toBe("4");
-  expect(await value("Teto de custo por árvore")).toBe("sem limite");
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
   expect(await value("Execuções de bot por evento, por hora (AV_BOT_RUNS_PER_HOUR)")).toBe("10 por bot");
   expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");
@@ -779,37 +671,19 @@ test("a principal que espera subtarefas conta como em execução no título e no
   expect(vi.mocked(api.taskCounts).mock.calls.every(([filter]) => filter?.roots)).toBe(true);
 });
 
-test("efeitos do terminal: liga vários, muda a ordem e o personalizado mostra o código", async () => {
+test("o terminal pode ocupar a área inteira", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
-  const effects = within(dialog.getByRole("group", { name: "Efeitos do terminal" }));
-  expect(dialog.queryByRole("textbox", { name: "Código do shader (GLSL)" })).toBeNull();
-  fireEvent.click(effects.getByRole("checkbox", { name: "CRT" }));
-  fireEvent.click(effects.getByRole("checkbox", { name: "Brilho" }));
-  // CRT foi ligado primeiro; subir o Brilho põe ele antes na cadeia.
-  expect((effects.getByRole("button", { name: "Subir CRT" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(effects.getByRole("button", { name: "Subir Brilho" }));
-  fireEvent.click(effects.getByRole("checkbox", { name: "Personalizado" }));
-  const code = await dialog.findByRole("textbox", { name: "Código do shader (GLSL)" });
-  fireEvent.click(dialog.getByRole("button", { name: "Começar pelo exemplo CRT" }));
-  expect((code as HTMLTextAreaElement).value).toContain("void mainImage");
-  fireEvent.change(code, { target: { value: "void mainImage(out vec4 c, in vec2 f) { c = texture(iChannel0, f / iResolution.xy); }" } });
   fireEvent.click(dialog.getByRole("switch", { name: "Terminal ocupa a área inteira" }));
-  await waitFor(() => expect(loadUserSettings().terminalEffects).toEqual(["glow", "crt", "custom"]));
-  expect(loadUserSettings().terminalFullBleed).toBe(true);
-  expect(loadUserSettings().terminalShaderCode).toContain("iChannel0");
+  await waitFor(() => expect(loadUserSettings().terminalFullBleed).toBe(true));
 });
 
-test("efeitos do terminal: o formato antigo vira lista e código grande demais volta ao padrão", () => {
-  localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "crt", terminalShaderCode: "x".repeat(20_001) }));
-  expect(loadUserSettings().terminalEffects).toEqual(["crt"]);
-  expect(loadUserSettings().terminalShaderCode).toBe("");
-  localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "none", terminalFullBleed: "sim" }));
-  expect(loadUserSettings().terminalEffects).toEqual([]);
+test("valor inválido para a área do terminal volta ao padrão", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ terminalFullBleed: "sim" }));
   expect(loadUserSettings().terminalFullBleed).toBe(false);
 });
 
@@ -859,32 +733,6 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Uso e c
   await waitFor(() => expect(loadUserSettings().costDisplay).toBe("spent"));
   localStorage.setItem("av.settings", JSON.stringify({ costDisplay: "tudo" }));
   expect(loadUserSettings().costDisplay).toBe("equivalent");
-});
-
-test("projeção do uso: mês corrente e sem orçamento por padrão, mudam na aba Uso e custos e são validados na leitura", async () => {
-  setupDaemon();
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
-  renderApp();
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  openTab("Uso e custos");
-  {
-    const result = await agent.act({ steps: [{ ref: "Projeção do uso", action: "setValue", args: ["Próximos 30 dias"] }] });
-    expect(result.ok, result.error?.message).toBe(true);
-  }
-  await waitFor(() => expect(loadUserSettings().forecastPeriod).toBe("next30"));
-  const budget = dialog.getByRole("spinbutton", { name: "Orçamento do período (US$)" }) as HTMLInputElement;
-  fireEvent.change(budget, { target: { value: "250" } });
-  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(250));
-  // Digitar "0.5" passa por "0", que desliga o orçamento sem apagar o que está no campo.
-  fireEvent.change(budget, { target: { value: "0" } });
-  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBeNull());
-  expect(budget.value).toBe("0");
-  fireEvent.change(budget, { target: { value: "0.5" } });
-  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(0.5));
-  localStorage.setItem("av.settings", JSON.stringify({ forecastPeriod: "ano", forecastBudgetUsd: -5 }));
-  expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
 });
 
 test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, vai para a raiz e é validada na leitura", async () => {
@@ -998,7 +846,7 @@ test("preset que executa features: Tech lead por padrão, escolhido entre os pre
   setupDaemon();
   const preset = (id: string, name: string) => ({
     id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
-    isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, ai_memory: false,
+    isolated: false, instructions: "", delegates_to: [], code_index: false, ai_memory: false,
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });
   vi.spyOn(api, "presets").mockResolvedValue([{ ...preset("lead", "Tech lead"), builtin: "tech_lead" }, preset("0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55", "Coordenador")]);
@@ -1049,77 +897,6 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
 
   fireEvent.change(search, { target: { value: "nada disso existe" } });
   expect(dialog.getByText("Nenhuma configuração encontrada para “nada disso existe”.")).toBeTruthy();
-});
-
-test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave salva à parte", async () => {
-  setupDaemon();
-  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000 };
-  const info = { kind: "cli" as const, name: "cli:claude_code", model: null, external: false };
-  let key: { host: string } | null = null;
-  vi.spyOn(api, "summarySettings").mockImplementation(async () => ({ settings: defaults, defaults, key, provider: info }));
-  const saveKey = vi.spyOn(api, "saveSummaryKey").mockImplementation(async () => (key = { host: "opencode.ai" }));
-  const save = vi.spyOn(api, "saveSummarySettings").mockImplementation(async (settings) => ({
-    settings, defaults, key: { host: "opencode.ai" }, provider: { kind: "openai", name: "opencode.ai", model: "glm-5.3", external: true },
-  }));
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  renderApp();
-
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Diário e resumos" }));
-  const panel = within((await screen.findByRole("heading", { name: "Modelo de resumo" })).closest("section")!);
-  expect(panel.getByText(/Roda a CLI com o login que você já tem/)).toBeTruthy();
-  fireEvent.click(panel.getByRole("radio", { name: "API compatível com OpenAI" }));
-  fireEvent.click(panel.getByRole("button", { name: "OpenCode Go" }));
-  expect((panel.getByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement).value).toBe("https://opencode.ai/inference/go/openai/v1");
-  fireEvent.change(panel.getByRole("textbox", { name: "Modelo" }), { target: { value: "glm-5.3" } });
-  // Sem chave salva para o host, não dá para salvar.
-  expect((panel.getByRole("button", { name: "Salvar modelo de resumo" }) as HTMLButtonElement).disabled).toBe(true);
-
-  fireEvent.change(panel.getByLabelText("Cole a chave"), { target: { value: "sk-resumo" } });
-  fireEvent.click(panel.getByRole("button", { name: "Salvar chave" }));
-  expect((await panel.findByRole("status")).textContent).toBe("Chave salva para opencode.ai.");
-  expect(saveKey).toHaveBeenCalledWith("sk-resumo", "https://opencode.ai/inference/go/openai/v1");
-  const submit = panel.getByRole("button", { name: "Salvar modelo de resumo" }) as HTMLButtonElement;
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  // Esforço da API compatível com OpenAI: vai em reasoning_effort.
-  const effort = panel.getByRole("combobox", { name: "Esforço" });
-  expect(effort.textContent).toContain("Padrão");
-  fireEvent.click(effort);
-  fireEvent.click(await screen.findByRole("option", { name: "high" }));
-  fireEvent.click(submit);
-  await waitFor(() => expect(save).toHaveBeenCalledWith({
-    provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
-    max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000, effort: "high",
-  }));
-  expect(JSON.stringify(save.mock.calls)).not.toContain("sk-resumo");
-});
-
-test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", async () => {
-  setupDaemon();
-  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000 };
-  vi.spyOn(api, "summarySettings").mockResolvedValue({
-    settings: defaults, defaults, key: null, narrator_key: { host: "opencode.ai" },
-    provider: { kind: "cli", name: "cli:claude_code", model: null, external: false },
-  });
-  const saveKey = vi.spyOn(api, "saveSummaryKey");
-  const save = vi.spyOn(api, "saveSummarySettings").mockImplementation(async (settings) => ({
-    settings, defaults, key: null, narrator_key: { host: "opencode.ai" }, provider: { kind: "openai", name: "opencode.ai", model: "glm-5.3", external: true },
-  }));
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  renderApp();
-
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Diário e resumos" }));
-  const panel = within((await screen.findByRole("heading", { name: "Modelo de resumo" })).closest("section")!);
-  fireEvent.click(panel.getByRole("radio", { name: "API compatível com OpenAI" }));
-  fireEvent.click(panel.getByRole("button", { name: "OpenCode Go" }));
-  fireEvent.change(panel.getByRole("textbox", { name: "Modelo" }), { target: { value: "glm-5.3" } });
-  expect(panel.getByText("Usando a chave do narrador para opencode.ai. Salve outra aqui só para usar uma chave diferente.")).toBeTruthy();
-  fireEvent.click(panel.getByRole("button", { name: "Salvar modelo de resumo" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
-    provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
-  })));
-  expect(saveKey).not.toHaveBeenCalled();
 });
 
 test("isolar em worktree é preferência do Delegar, e valor inválido volta ao padrão", async () => {
@@ -1355,41 +1132,6 @@ test("a foto que termina de salvar com as configurações reabertas pode ser exc
   expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
   expect(document.documentElement.style.getPropertyValue("--av-photo")).toBe("");
   expect(stored).toBeUndefined();
-});
-
-test("favoritos persistem e o histórico desfaz mudanças feitas na lista de modificadas", async () => {
-  await openSettings();
-  const label = "Contagem no título da janela";
-  await run({ ref: `Favoritar ${label}`, action: "press" });
-  openTab("Favoritos");
-  await check(label, false);
-  expect(JSON.parse(localStorage.getItem("av.settings.favorites")!)).toEqual(["titleCounts"]);
-  openTab("Modificadas");
-  expect(screen.getByRole("switch", { name: label }).getAttribute("aria-checked")).toBe("false");
-  await check(label, true);
-  expect(screen.queryByRole("switch", { name: label })).toBeNull();
-  openTab("Histórico de alterações");
-  await run({ ref: "Desfazer última alteração", action: "press" });
-  expect(saved().titleCounts).toBe(false);
-  await run({ ref: "Desfazer última alteração", action: "press" });
-  expect(saved().titleCounts).toBe(true);
-});
-
-test("um perfil local permite revisar, aplicar e desfazer preferências em conjunto", async () => {
-  await openSettings();
-  openTab("Perfis e transferência");
-  fireEvent.change(screen.getByRole("textbox", { name: "Nome do perfil" }), { target: { value: "Trabalho" } });
-  fireEvent.click(screen.getByRole("button", { name: "Salvar perfil atual" }));
-  openTab("Geral");
-  await check("Contagem no título da janela", false);
-  await check("Gasto de hoje no cabeçalho", false);
-  openTab("Perfis e transferência");
-  fireEvent.click(screen.getByRole("button", { name: "Revisar alterações" }));
-  expect(saved()).toMatchObject({ titleCounts: false, showCostToday: false });
-  fireEvent.click(screen.getByRole("button", { name: "Aplicar alterações" }));
-  expect(saved()).toMatchObject({ titleCounts: true, showCostToday: true });
-  await run({ ref: "Desfazer última alteração", action: "press" });
-  expect(saved()).toMatchObject({ titleCounts: false, showCostToday: false });
 });
 
 test("a busca de fontes filtra a lista e a barra de tamanho grava com o teclado", async () => {

@@ -18,7 +18,7 @@
 //! - Subir um serviço que já está de pé devolve o estado, sem reiniciar.
 //! - Quem sobe ou reinicia pela ferramenta fica em `ServiceState.started_by`; o daemon para o serviço quando essa
 //!   tarefa é encerrada ou apagada ([`crate::service::Services::follow_tasks`]).
-//! - O log passa por `av_core::journal::redact` antes de ir para a CLI: ele entra no contexto do modelo e no log
+//! - O log passa por `av_core::redaction::redact` antes de ir para a CLI: ele entra no contexto do modelo e no log
 //!   da tarefa. No máximo [`MAX_LINES`] linhas.
 //! - As operações seguem as travas das rotas (`Services::lifecycle`, um start/stop por serviço).
 
@@ -150,7 +150,7 @@ impl ServicesSource {
         };
         let state = self.services.state(self.key(&config));
         let head = format!("serviço {} ({}), últimas linhas:\n", config.input.name, status_text(&state));
-        Ok(if text.is_empty() { format!("{head}(sem saída ainda)") } else { head + &av_core::journal::redact(&text) })
+        Ok(if text.is_empty() { format!("{head}(sem saída ainda)") } else { head + &av_core::redaction::redact(&text) })
     }
 
     async fn control(&self, tool: &str, arguments: &Value) -> Result<String, String> {

@@ -68,34 +68,6 @@ pub struct Session {
     parent: Option<String>,
 }
 
-impl Session {
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    pub fn agent(&self) -> Agent {
-        self.agent
-    }
-
-    pub fn title(&self) -> Option<&str> {
-        self.title.as_deref()
-    }
-
-    pub fn cwd(&self) -> Option<&str> {
-        self.cwd.as_deref()
-    }
-
-    /// Última mudança no arquivo da sessão.
-    pub fn updated_at(&self) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::from_timestamp_millis(self.updated_at_ms as i64).unwrap_or_default()
-    }
-
-    /// A sessão é de uma tarefa do av (a evidência dela já está na tarefa).
-    pub fn task_id(&self) -> Option<&str> {
-        self.task_id.as_deref()
-    }
-}
-
 #[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SessionList {
@@ -106,12 +78,6 @@ pub struct SessionList {
     children: Vec<Session>,
 }
 
-impl SessionList {
-    pub fn sessions(&self) -> &[Session] {
-        &self.sessions
-    }
-}
-
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
 
 #[derive(Serialize, ts_rs::TS)]
@@ -120,18 +86,9 @@ pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
-    /// O prompt é uma entrega de subtarefas do av, e não um pedido do usuário. Só vale na conversa lida desde o
-    /// começo: o cabeçalho diz se a sessão é de um subagente.
-    #[serde(skip)]
-    #[ts(skip)]
-    delivery: bool,
 }
 
 impl ConversationEvent {
-    pub(crate) fn is_delivery(&self) -> bool {
-        self.delivery
-    }
-
     pub fn kind(&self) -> &ConversationKind {
         &self.kind
     }
@@ -156,49 +113,6 @@ pub enum ConversationKind {
         input: Value,
     },
     ToolResult { id: String, output: String, is_error: bool },
-}
-
-/// Evento de conversa vindo de um trecho novo do índice. Fica no feed local do daemon.
-#[derive(Clone)]
-pub struct LocalSessionEvent {
-    pub session: crate::model::SessionRef,
-    pub at: chrono::DateTime<chrono::Utc>,
-    pub kind: ConversationKind,
-}
-
-/// Leitor da conversa de um trecho novo do índice, quando há quem ouça o feed local; o indexador passa
-/// a ele as linhas que já leu ([`crate::session_stats::parse_lines_with`]) e entrega a
-/// [`emit_local_events`] o que ele montou.
-pub(crate) fn local_events_parser<'a>(
-    sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
-    session: &'a IndexableSession,
-) -> Option<ConversationParser<'a>> {
-    if sender.receiver_count() == 0 || session.cwd.is_none() {
-        return None;
-    }
-    Some(ConversationParser::new(session.agent, &session.id, is_child_file(session.agent, &session.path)))
-}
-
-pub(crate) fn emit_local_events(
-    sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
-    session: &IndexableSession,
-    root: Option<&str>,
-    events: Vec<ConversationEvent>,
-) {
-    let reference = crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: root.map(str::to_owned) };
-    for event in events {
-        let Some(at) = event.ts.as_deref().and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok()) else { continue };
-        let mut kind = event.kind;
-        let text = match &mut kind {
-            ConversationKind::UserMessage { text } | ConversationKind::Message { text } => text,
-            ConversationKind::ToolResult { output, .. } => output,
-            _ => continue,
-        };
-        if let Some((end, _)) = text.char_indices().nth(520) {
-            text.truncate(end);
-        }
-        let _ = sender.send(LocalSessionEvent { session: reference.clone(), at: at.to_utc(), kind });
-    }
 }
 
 /// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre
@@ -761,7 +675,7 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
     }
 }
 
-pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
+fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
     let mut parser = ConversationParser::new(agent, id, child);
     // Em bytes: uma linha com UTF-8 inválido (como a última, cortada no teto de leitura da busca no meio de um
     // caractere) só fica de fora; `lines()` devolveria erro e a conversa inteira se perderia.
@@ -773,35 +687,31 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
     Ok(parser.finish())
 }
 
-/// Monta a conversa linha a linha, a partir das linhas do log já lidas como JSON (o indexador lê cada
-/// linha uma vez só e repassa para cá).
-pub(crate) struct ConversationParser<'a> {
+/// Monta a conversa a partir das linhas do log.
+struct ConversationParser<'a> {
     agent: Agent,
     id: &'a str,
     child: bool,
-    deliveries: crate::comms::DeliveryReader,
     events: Vec<ConversationEvent>,
     /// Chamadas do Antigravity que ainda esperam a saída, na ordem (o transcript não liga uma à outra por id).
     pending: std::collections::VecDeque<String>,
 }
 
 impl<'a> ConversationParser<'a> {
-    pub(crate) fn new(agent: Agent, id: &'a str, child: bool) -> Self {
-        Self { agent, id, child, deliveries: crate::comms::DeliveryReader::default(), events: Vec::new(), pending: Default::default() }
+    fn new(agent: Agent, id: &'a str, child: bool) -> Self {
+        Self { agent, id, child, events: Vec::new(), pending: Default::default() }
     }
 
-    pub(crate) fn finish(self) -> Vec<ConversationEvent> {
+    fn finish(self) -> Vec<ConversationEvent> {
         self.events
     }
 
-    pub(crate) fn push(&mut self, row: &Value) {
+    fn push(&mut self, row: &Value) {
         let (agent, id, child) = (self.agent, self.id, self.child);
         // O Antigravity grava o horário em `created_at`.
         let ts = row["timestamp"].as_str().or_else(|| row["created_at"].as_str());
-        let delivery = self.deliveries.is_delivery(agent, row);
         let timestamp = |kind| ConversationEvent {
             ts: ts.map(str::to_owned),
-            delivery: delivery && matches!(kind, ConversationKind::UserMessage { .. }),
             kind,
         };
         match agent {
@@ -1600,7 +1510,7 @@ impl SessionReader {
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
-        for session in list.sessions.into_iter().filter(|s| s.cwd().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
+        for session in list.sessions.into_iter().filter(|s| s.cwd.as_deref().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
             if hits.len() >= limit || Instant::now() > deadline {
                 break;
             }
@@ -2294,7 +2204,7 @@ mod tests {
         for dir in ["/projeto", "/outro"] {
             let hits = reader.search_in(roots.clone(), "migração", 1, |cwd| cwd == dir);
             assert_eq!(hits.len(), 1);
-            assert_eq!(hits[0].session.cwd(), Some(dir));
+            assert_eq!(hits[0].session.cwd.as_deref(), Some(dir));
         }
         let opened = reader.conversation(vec!["/projeto".into()], Agent::Codex, "codex-id").unwrap();
         fs::remove_dir_all(&root).unwrap();

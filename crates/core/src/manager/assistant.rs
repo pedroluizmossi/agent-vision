@@ -182,7 +182,6 @@ impl Manager {
             isolated: false,
             instructions: assistant::PRESET_INSTRUCTIONS.into(),
             delegates_to: Vec::new(),
-            max_cost_usd: None,
             code_index: false,
             ai_memory: false,
             mcp_servers: Vec::new(),
@@ -483,7 +482,7 @@ impl Manager {
                     .iter()
                     .map(|b| {
                         json!({
-                            "id": b.id, "name": b.name, "kind": b.kind, "description": assistant::clip(&b.description, 300),
+                            "id": b.id, "name": b.name, "description": assistant::clip(&b.description, 300),
                             "triggers": b.triggers.len(),
                             "home_project": b.home_project.and_then(|id| projects.iter().find(|p| p.id == id)).map(|p| p.name.as_str()),
                         })
@@ -938,9 +937,8 @@ impl Manager {
             "work_title": work.map(|w| &w.fields.title),
             "preset_revision": preset.as_ref().map(|p| p.updated_at),
             "plan": plan, "new_plan": new_plan, "refs": refs, "referenced": referenced,
-            "max_active": self.inner.limits.max_active, "max_cost": self.inner.limits.max_cost,
+            "max_active": self.inner.limits.max_active,
             "supervision": work.map(|_| self.supervision_preview()).transpose()?,
-            "preset_cost": preset.as_ref().and_then(|p| p.max_cost_usd),
             "project_name": project.name,
             "cwd": project.path,
             "prompt": prompt,
@@ -1003,7 +1001,6 @@ impl Manager {
                         return Err(invalid("projeto pausado ou conversa encerrada"));
                     }
                     if arguments["max_active"] != json!(self.inner.limits.max_active)
-                        || arguments["max_cost"] != json!(self.inner.limits.max_cost)
                         || arguments["supervision"] != self.supervision_preview()?
                         || self.inner.limits.max_depth < 2 || arguments["cwd"] != project.path
                     {
@@ -1102,7 +1099,6 @@ impl Manager {
                     isolated: arguments["isolated"].as_bool().unwrap_or(false),
                     instructions: required(arguments, "instructions")?.to_owned(),
                     delegates_to: Vec::new(),
-                    max_cost_usd: None,
                     code_index: false,
                     ai_memory: false,
                     mcp_servers: Vec::new(),

@@ -367,9 +367,6 @@ impl Manager {
             if defaults.autonomy == Some(Autonomy::Full) {
                 return Err(ManagerError::Invalid("autonomia total não pode ser padrão do projeto".into()));
             }
-            if defaults.max_daily_cost.is_some_and(|max| !max.is_finite() || max <= 0.0) {
-                return Err(ManagerError::Invalid("o teto diário do projeto precisa ser maior que zero".into()));
-            }
             project.defaults = defaults;
         }
         self.inner.store.update_project(&project)?;
@@ -431,7 +428,6 @@ impl Manager {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
             check: None,
             check_command: None,
         };

@@ -19,7 +19,6 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 const bot: Bot = {
   id: "b1",
   name: "Revisor",
-  kind: "general",
   description: "Revisa todo PR novo.",
   avatar: null,
   preset_id: null,
@@ -29,8 +28,6 @@ const bot: Bot = {
     { id: "t1", event: "pull_opened", enabled: true, action: "run", prompt: "Revise {{pull.url}}" },
     { id: "t2", event: "pull_merged", enabled: false, action: "run", prompt: "" },
   ],
-  analyst_preset_id: null,
-  editor_preset_id: null,
   paused: false,
   link_ids: [],
   links: [],
@@ -102,7 +99,7 @@ function setupDaemon({ bots = [bot, quiet], list = schedules }: { bots?: Bot[]; 
   ]);
   vi.spyOn(api, "bots").mockResolvedValue(bots);
   vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
-    bot: b, running: b.id === "b1" ? 1 : 0, pending: 0, last_run: b.id === "b1" ? now : null, next_schedule: null,
+    bot: b, running: b.id === "b1" ? 1 : 0, last_run: b.id === "b1" ? now : null, next_schedule: null,
     recent: b.id === "b1" ? recent : [],
   })));
   vi.spyOn(api, "botRuns").mockResolvedValue(runs);
@@ -250,7 +247,7 @@ test("cartão com os gatilhos todos desligados diz isso, e um resumo sem `recent
   const off: Bot = { ...bot, id: "b3", name: "Parado", triggers: [{ id: "t9", event: "pull_opened", enabled: false, action: "run", prompt: "" }] };
   setupDaemon({ bots: [off], list: [] });
   vi.spyOn(api, "botSummaries").mockResolvedValue([
-    { bot: off, running: 0, pending: 0, last_run: null, next_schedule: null } as unknown as BotSummary,
+    { bot: off, running: 0, last_run: null, next_schedule: null } as unknown as BotSummary,
   ]);
   renderApp("/bots");
   const card = within(await screen.findByRole("listitem", { name: "Parado" }));
@@ -262,7 +259,6 @@ test("cartão com os gatilhos todos desligados diz isso, e um resumo sem `recent
 test("visão geral com gatilho desligado: Editar gatilhos abre o assistente em Gatilhos, com Ligado e Desligado escritos", async () => {
   setupDaemon();
   vi.spyOn(api, "bot").mockResolvedValue(bot);
-  vi.spyOn(api, "botRequests").mockResolvedValue([]);
   vi.spyOn(api, "botEvents").mockResolvedValue([]);
   renderApp("/bots/b1");
   fireEvent.click(await screen.findByRole("button", { name: "Editar gatilhos" }));
@@ -306,7 +302,6 @@ test("preset só leitura no bot avisa que ele não roda comandos", async () => {
   const readOnly = { id: "p-ro", name: "Investigador", autonomy: "read_only", agent: "claude_code", avatar: null } as unknown as Preset;
   vi.spyOn(api, "presets").mockResolvedValue([readOnly]);
   vi.spyOn(api, "bot").mockResolvedValue({ ...bot, preset_id: "p-ro" });
-  vi.spyOn(api, "botRequests").mockResolvedValue([]);
   vi.spyOn(api, "botEvents").mockResolvedValue([]);
   renderApp("/bots/b1");
   fireEvent.click(await screen.findByRole("button", { name: "Editar gatilhos" }));

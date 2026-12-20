@@ -30,8 +30,14 @@ pub(super) fn control(conn: &Connection, id: Uuid) -> anyhow::Result<Value> {
         )
         .optional()?;
     Ok(match raw {
-        Some(v) => serde_json::from_str(&v)?,
-        None => json!({"version":0,"paused":false,"check":null,"budget":null}),
+        Some(v) => {
+            let mut policy: Value = serde_json::from_str(&v)?;
+            if let Some(fields) = policy.as_object_mut() {
+                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check"));
+            }
+            policy
+        }
+        None => json!({"version":0,"paused":false,"check":null}),
     })
 }
 
@@ -374,7 +380,7 @@ async fn tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> String {
         bytes.extend_from_slice(&buf[..n]);
         bytes.drain(..bytes.len().saturating_sub(4096));
     }
-    crate::journal::redact(&String::from_utf8_lossy(&bytes))
+    crate::redaction::redact(&String::from_utf8_lossy(&bytes))
 }
 
 /// A suíte que confere as entregas de um projeto: um dos comandos fixos ou o comando que o usuário

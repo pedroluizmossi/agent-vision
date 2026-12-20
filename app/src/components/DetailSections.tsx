@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
-import { ChevronRightIcon, FileDiffIcon, PencilIcon } from "lucide-react";
+import { ChevronRightIcon, FileDiffIcon, EyeIcon } from "lucide-react";
 import type { FileDiff, GitInfo, Project, Task, TaskWorktree } from "@/api";
 import { useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
 import { compactCount, count } from "@/lib/format";
@@ -129,7 +129,7 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
                 const path = absolute && root ? relativeTo(absolute, root) : null;
                 const file = worktree && review.data?.files.find(item => item.path === path);
                 return <DetailFile {...destination} path={path} label={label} file={file || undefined}
-                  editable={!worktree || worktree.state === "active"} />;
+                  available={!worktree || worktree.state === "active"} />;
               }} />
             </ChangeRoots>
           )}
@@ -163,7 +163,7 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
           <ul aria-label={t("chat.gitChangedList")} className="flex flex-col gap-1">
             {review.files.map((file) => (
               <li key={file.path} className="flex items-baseline gap-2 font-mono text-xs">
-                <DetailFile projectId={projectId} path={file.path} label={file.path} file={file} editable />
+                <DetailFile projectId={projectId} path={file.path} label={file.path} file={file} available />
                 <FileLineCounts added={file.binary ? null : file.additions} removed={file.binary ? null : file.deletions} />
               </li>
             ))}
@@ -175,14 +175,14 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
   );
 }
 
-function DetailFile({ path, label, projectId, taskId, file, editable }: {
-  path: string | null; label: string; projectId?: string; taskId?: string; file?: FileDiff; editable: boolean;
+function DetailFile({ path, label, projectId, taskId, file, available }: {
+  path: string | null; label: string; projectId?: string; taskId?: string; file?: FileDiff; available: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const store = useWorkspaceStore();
   const valid = path && !path.split(/[\\/]/).includes("..") && (taskId || projectId);
-  const edit = valid && editable && !file?.binary && file?.change !== "deleted";
+  const view = valid && available && !file?.binary && file?.change !== "deleted";
   const diff = valid && file;
   function open(mode: FileMode) {
     if (!path || !valid) return;
@@ -193,13 +193,13 @@ function DetailFile({ path, label, projectId, taskId, file, editable }: {
   return (
     <>
       {file && <span className="text-muted-fg text-xs">{t("review.change." + file.change)}</span>}
-      {edit || diff ? (
+      {view || diff ? (
         <button type="button" className="hover:text-primary min-w-0 flex-1 truncate text-start font-mono hover:underline" dir="ltr"
-          title={path ?? label} aria-label={t(diff ? "details.diff" : "details.edit", { path: label })}
-          onClick={() => open(diff ? "diff" : "edit")}>{label}</button>
+          title={path ?? label} aria-label={t(diff ? "details.diff" : "details.view", { path: label })}
+          onClick={() => open(diff ? "diff" : "view")}>{label}</button>
       ) : <span className="min-w-0 flex-1 truncate font-mono" dir="ltr">{label}</span>}
-      {edit && diff && <button type="button" className="text-muted-fg hover:text-fg" aria-label={t("details.edit", { path: label })}
-        onClick={() => open("edit")}><PencilIcon aria-hidden className="size-3.5" /></button>}
+      {view && diff && <button type="button" className="text-muted-fg hover:text-fg" aria-label={t("details.view", { path: label })}
+        onClick={() => open("view")}><EyeIcon aria-hidden className="size-3.5" /></button>}
       <CopyButton text={label} label={t("details.copy", { path: label })} />
     </>
   );

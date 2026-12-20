@@ -109,10 +109,8 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
   const visible = projects.filter(p => [p.name, p.path].some(value => value.toLocaleLowerCase().includes(query)));
   const [draft, setDraft] = useState<Partial<Workspace>>(initial ?? { name: "", projects: [] });
   const [confirm, setConfirm] = useState(false);
-  const [invalid, setInvalid] = useState(false);
-  const updateDefaults = useCallback((defaults: ProjectDefaults, invalid: boolean) => {
+  const updateDefaults = useCallback((defaults: ProjectDefaults) => {
     setDraft(previous => ({ ...previous, defaults }));
-    setInvalid(invalid);
   }, []);
   const selected = draft.projects ?? [];
   const patch = (change: Partial<Workspace>) => setDraft(previous => ({ ...previous, ...change }));
@@ -166,7 +164,6 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
                 value={draft.instructions ?? ""} onChange={e => patch({ instructions: e.target.value })} />
             </label>
             <Toggle checked={!!draft.paused} onChange={paused => patch({ paused })}>{t("ws.pause")}</Toggle>
-            <Toggle checked={!!draft.local_summaries} onChange={local_summaries => patch({ local_summaries })}>{t("ws.local")}</Toggle>
             <ProjectDefaultsForm project={{ id: "workspace", defaults: initial?.defaults }} onDraft={updateDefaults} />
           </TabsPanel>
           <TabsPanel value="tools" className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">
@@ -174,7 +171,6 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
             <SkillChoices selected={draft.skills ?? []} onChange={skills => patch({ skills })} hint={t("ws.tools")} />
           </TabsPanel>
         </Tabs>
-        {invalid && <p role="alert" className="text-failed text-sm">{t("ws.invalid")}</p>}
         {save.error && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
         {confirm && <p role="alert" className="text-sm">{t("ws.deleteHint")}</p>}
         <div className="flex items-center gap-2">
@@ -182,7 +178,7 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
             {t(confirm ? "ws.confirm" : "ws.delete")}
           </Button>}
           <DialogClose className="ml-auto" disabled={save.isPending}>{t("projects.cancel")}</DialogClose>
-          {!confirm && <Button className="bg-primary text-primary-fg" disabled={invalid || !draft.name?.trim() || save.isPending}
+          {!confirm && <Button className="bg-primary text-primary-fg" disabled={!draft.name?.trim() || save.isPending}
             onClick={() => save.mutate(false)}>{t("ws.save")}</Button>}
         </div>
       </DialogContent>
@@ -206,9 +202,8 @@ export function WorkspaceSource({ project }: { project: Project }) {
       <Choice label={t("ws.source")} value={current?.id ?? "none"} change={value => update.mutate(value)}
         items={[{ value: "none", label: t("ws.only") }, ...spaces.map(w => ({ value: w.id, label: w.name }))]} />
       {current && <p className="text-muted-fg">{t("ws.inherited", { name: current.name })}</p>}
-      {spaces.filter(w => w.paused || w.local_summaries || w.defaults.max_daily_cost).map(w =>
-        <p key={w.id}>{w.name} · {[w.paused && t("ws.pause"), w.local_summaries && t("ws.local"),
-          w.defaults.max_daily_cost && t("projectDefaults.dailyCap")].filter(Boolean).join(" · ")}</p>)}
+      {spaces.filter(w => w.paused).map(w =>
+        <p key={w.id}>{w.name} · {t("ws.pause")}</p>)}
       {update.error && <p role="alert" className="text-failed">{update.error.message}</p>}
     </section>
   );

@@ -106,12 +106,9 @@ export interface CodeEditorHandle {
 }
 
 interface Common {
-  /** Identifica o modelo: desfazer e posição sobrevivem à troca de aba. */
+  /** Identifica o modelo: a posição sobrevive à troca de aba. */
   uri: string;
   label: string;
-  readOnly: boolean;
-  onChange: (text: string) => void;
-  onSave: () => void;
   /** "Pedir ao agent": vira ação do menu de contexto e atalho (Ctrl/⌘+Shift+A) com este rótulo. */
   ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
@@ -158,14 +155,13 @@ function addAskAction(editor: monaco.editor.IStandaloneCodeEditor, ask: { curren
   });
 }
 
-export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask, goto, ref }: Common & {
+export function CodeEditor({ uri, label, value, ask, goto, ref }: Common & {
   value: string;
   /** Linha a mostrar e onde pôr o cursor (link de stack trace); `at` repete o pedido para a mesma linha. */
   goto?: { line: number; at: number };
 }) {
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const save = useLatest(onSave);
   const asking = useLatest(ask);
   useEffect(() => {
     if (!mounted || !goto) return;
@@ -186,11 +182,9 @@ export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask,
       theme={THEME}
       keepCurrentModel
       loading={null}
-      options={{ ...baseOptions(), readOnly, ariaLabel: label }}
-      onChange={(text) => { if (text !== undefined) onChange(text); }}
+      options={{ ...baseOptions(), readOnly: true, ariaLabel: label }}
       onMount={(instance) => {
         editor.current = instance;
-        instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
         addAskAction(instance, asking);
         setMounted(instance);
       }}
@@ -198,13 +192,11 @@ export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask,
   );
 }
 
-export function CodeDiff({ uri, label, original, modified, readOnly, onChange, onSave, ask, ref }: Common & {
+export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & {
   original: string;
   modified: string;
 }) {
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
-  const save = useLatest(onSave);
-  const change = useLatest(onChange);
   const asking = useLatest(ask);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null),
@@ -231,7 +223,7 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
       loading={null}
       options={{
         ...baseOptions(),
-        readOnly,
+        readOnly: true,
         originalEditable: false,
         renderSideBySideInlineBreakpoint: 700,
         ariaLabel: label,
@@ -239,8 +231,6 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
       onMount={(instance) => {
         editor.current = instance;
         const modifiedEditor = instance.getModifiedEditor();
-        modifiedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
-        modifiedEditor.onDidChangeModelContent(() => change.current(modifiedEditor.getValue()));
         // No diff avulso, os editores internos também são standalone (têm `addAction`).
         addAskAction(modifiedEditor as monaco.editor.IStandaloneCodeEditor, asking);
       }}
@@ -248,7 +238,7 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
   );
 }
 
-/** Libera o modelo (texto e histórico de desfazer) de um arquivo cuja aba fechou. */
+/** Libera o modelo (texto e posição) de um arquivo cuja aba fechou. */
 export function disposeModel(uri: string) {
   for (const path of [uri, `${uri}.base`]) monaco.editor.getModel(monaco.Uri.parse(path))?.dispose();
 }

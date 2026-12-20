@@ -9,18 +9,17 @@
 //!   no máximo `edit`: `full` só quando alguém o pede e o projeto deixa. Baixar o teto vale também para
 //!   as tarefas que já existem (`send` e `merge`). `ask` (ADR 0028) não é teto nem nível de quem um terminal
 //!   delega (vira `edit`: ninguém aprova pelo app o que a sessão pediu); na conferência do teto, conta como `full`.
-//! - **A sessão não é uma tarefa.** O que ela delega é tarefa de topo com `Task::terminal`, então os tetos
-//!   diários, a fila e a pausa do projeto valem. Ela só alcança as tarefas da própria sessão.
+//! - **A sessão não é uma tarefa.** O que ela delega é tarefa de topo com `Task::terminal`, então
+//!   a fila e a pausa do projeto valem. Ela só alcança as tarefas da própria sessão.
 //! - `max_active` conta as tarefas de todos os terminais do projeto (abrir outra sessão não fura o limite; as
-//!   que não cabem esperam na fila)
-//!   e `max_cost`, o que a sessão gastou.
+//!   que não cabem esperam na fila).
 //! - **Pedir a um bot** ([`Manager::ask_bot_from_terminal`], ADR 0034) é o pedido direto do app (`Manager::bot_run`,
 //!   origem `manual`): a execução é do bot, com o preset e o projeto dele, e não uma tarefa de terminal. Só num
 //!   projeto que o bot alcança (`Bot::reaches`: a casa e as pontas dos vínculos). O teto vale igual: recusa se a
 //!   autonomia da execução passa do teto dos terminais no projeto da sessão ou no da execução (desligado lá,
 //!   recusa), e recusa `ask`, cuja aprovação só aparece no app. A execução leva `meta` [`BOT_TERMINAL_META`] com a
 //!   sessão (o reenvio não copia), e por ela entra em [`Manager::terminal_children`] (`wait`, `result`, `send`...) e
-//!   nos limites da sessão ([`Manager::session_load`]: `AV_MAX_TREE_TASKS` e `max_cost` contam as tarefas delegadas
+//!   nos limites da sessão ([`Manager::check_session_limits`]: `AV_MAX_TREE_TASKS` conta as tarefas delegadas
 //!   e as execuções pedidas, com as árvores delas).
 //! - **O teto de uma tarefa é o do projeto dela** ([`Manager::check_terminal_ceiling`]): a execução de bot em outro
 //!   projeto segue também o teto dos terminais de lá, e com a delegação desligada lá a sessão não age mais nela.
@@ -151,29 +150,20 @@ impl Manager {
         Ok(runs)
     }
 
-    /// Tudo o que a sessão abriu, com as árvores: as tarefas delegadas e as execuções de bot pedidas.
-    pub(super) fn session_load(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
-        let mut all = self.session_trees(&caller.origin)?;
-        for run in self.session_bot_runs(caller)? {
-            all.extend(self.inner.store.tree(run.id)?);
-        }
-        Ok(all)
-    }
-
-    /// Os limites da sessão (`AV_MAX_TREE_TASKS` e `max_cost`) antes de abrir mais uma tarefa. Quem chama segura
-    /// `claims.lock(caller.origin.project)` da contagem até a gravação.
+    /// Conta as tarefas delegadas e as execuções de bot da sessão, com suas subtarefas.
+    /// Quem chama segura `claims.lock(caller.origin.project)` da contagem até a gravação.
     fn check_session_limits(&self, caller: &TerminalCaller) -> Result<()> {
-        let all = self.session_load(caller)?;
-        self.check_tree_tasks(all.len(), "nesta sessão")?;
-        if let Some(max) = self.inner.limits.max_cost {
-            let spent: f64 = all.iter().map(Task::consumed_usd).sum();
-            if spent >= max {
-                return Err(ManagerError::Invalid(format!(
-                    "a sessão já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
-                )));
+        let origin = &caller.origin;
+        let mut count = 0;
+        for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
+            if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
+                count += self.inner.store.tree(task.id)?.len();
             }
         }
-        Ok(())
+        for run in self.session_bot_runs(caller)? {
+            count += self.inner.store.tree(run.id)?.len();
+        }
+        self.check_tree_tasks(count, "nesta sessão")
     }
 
     /// Pede ao bot (nome ou começo do id) em nome da sessão: a execução do pedido direto, no `project` (nome ou começo
@@ -229,10 +219,10 @@ impl Manager {
                 }
             )));
         }
-        let input = crate::docbot::BotRunInput {
+        let input = crate::bots::BotRunInput {
             prompt: prompt.to_owned(),
             project_id: project.map(|p| p.id),
-            source: crate::docbot::RunSource::Manual,
+            source: crate::bots::RunSource::Manual,
             schedule_id: None,
             client_ref: None,
             pull: None,

@@ -118,7 +118,7 @@ fn recusa_o_que_nao_vale() {
     let no_preset = ScheduleTarget::Task { project_id: portal.id, preset_id: Some(Uuid::new_v4()), prompt: "oi".into() };
     assert!(matches!(mgr.save_schedule(None, input("Sem preset", every(60), no_preset)), Err(ManagerError::PresetNotFound(_))));
     let no_bot = ScheduleTarget::Bot { bot_id: Uuid::new_v4(), prompt: String::new() };
-    assert!(matches!(mgr.save_schedule(None, input("Sem bot", every(60), no_bot)), Err(ManagerError::DocbotNotFound(_))));
+    assert!(matches!(mgr.save_schedule(None, input("Sem bot", every(60), no_bot)), Err(ManagerError::BotNotFound(_))));
     assert!(mgr.schedules().unwrap().is_empty());
 
     // O `once` desligado pode ficar no passado (o que já rodou continua editável).
@@ -311,7 +311,7 @@ fn na_subida_so_recupera_quem_tem_catch_up() {
 async fn alvo_bot_abre_a_execucao_do_bot_e_o_bot_pausado_recusa() {
     let mgr = manager();
     let portal = repo_project(&mgr);
-    let bot_input = |paused: bool| -> av_core::docbot::BotInput {
+    let bot_input = |paused: bool| -> av_core::bots::BotInput {
         serde_json::from_value(serde_json::json!({
             "name": "Relator", "kind": "general", "instructions": "Resuma o que mudou no portal.",
             "home_project": portal.id, "paused": paused,

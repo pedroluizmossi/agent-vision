@@ -1,5 +1,4 @@
 import { NumericPreference, PreferenceHelp } from "./PreferenceControls";
-import { FavoriteButton } from "./SettingTools";
 import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -36,7 +35,6 @@ export function SettingRow({ def, settings, update }: { def: SettingDef; setting
         stacked ? "items-start" : "items-center",
       )}
     >
-      <FavoriteButton def={def} />
       <div className="min-w-0 flex-1">
         <SettingControl def={def} settings={settings} update={update} label={label} description={description} disabled={disabled} />
       </div>

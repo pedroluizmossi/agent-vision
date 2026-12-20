@@ -155,7 +155,6 @@ impl Manager {
             preset_id: preset.map(|p| p.id),
             instructions: None,
             delegates_to: None,
-            max_cost_usd: None,
             after: None,
             start_at: None,
             repeat_daily: false,
@@ -201,7 +200,7 @@ impl Manager {
     }
 
     /// Os limites da árvore antes de `parent` invocar mais uma subtarefa (`delegate` e o pedido a um bot): níveis
-    /// (`max_depth`), subtarefas criadas (`max_tree_tasks`) e custo (`max_cost`). Quem chama segura
+    /// (`max_depth`), subtarefas criadas (`max_tree_tasks`). Quem chama segura
     /// `claims.lock(parent.root())` da conferência até a gravação.
     pub(super) fn check_tree_room(&self, parent: &Task) -> Result<()> {
         if self.plan_paused(parent) { return Err(ManagerError::Conflict("plano pausado ou cancelado".into())); }
@@ -214,9 +213,6 @@ impl Manager {
             )));
         }
         self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
-        if let Some(reason) = self.tree_over_budget(parent, Some(&tree))? {
-            return Err(ManagerError::Invalid(reason));
-        }
         Ok(())
     }
 
@@ -249,52 +245,10 @@ impl Manager {
         Ok(())
     }
 
-    /// O motivo, se a árvore (ou a sessão do terminal) já gastou o teto. `tree` é a árvore da tarefa, se quem
-    /// chama já a leu.
-    pub(super) fn tree_over_budget(&self, task: &Task, tree: Option<&[Task]>) -> Result<Option<String>> {
-        if let Some((id,policy))=self.plan_policy(task)? && let Some(limit)=policy["budget"].as_f64(){
-            let lead=self.get_task(id)?;
-            let spent=lead.consumed_usd()+self.descendants(&lead)?.iter().map(Task::consumed_usd).sum::<f64>();
-            if spent>=limit{return Ok(Some(format!("plano atingiu o limite de US$ {limit:.2}")))}
-        }
-        let Some(max) = self.inner.limits.max_cost else { return Ok(None) };
-        let read;
-        let (trees, what): (&[Task], _) = match (&task.terminal, task.parent_id, tree) {
-            (Some(origin), None, _) => {
-                read = self.session_trees(origin)?;
-                (&read, "a sessão")
-            }
-            (_, _, Some(tree)) => (tree, "a árvore"),
-            _ => {
-                read = self.inner.store.tree(task.root())?;
-                (&read, "a árvore")
-            }
-        };
-        let spent: f64 = trees.iter().map(Task::consumed_usd).sum();
-        Ok((spent >= max).then(|| format!("{what} já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais")))
-    }
-
-    /// Tudo o que uma sessão do terminal delegou neste projeto, com as subtarefas.
-    pub(super) fn session_trees(&self, origin: &crate::model::TerminalOrigin) -> Result<Vec<Task>> {
-        let mut out = Vec::new();
-        for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
-            if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
-                out.extend(self.inner.store.tree(task.id)?);
-            }
-        }
-        Ok(out)
-    }
-
     /// O que se confere de novo quando a subtarefa sai da fila. Devolve a worktree, criada agora a partir do
     /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
     pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
         let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
-        if let Some(reason) = self.tree_over_budget(task, None).map_err(failed)? {
-            return Err((TaskStatus::Cancelled, format!("não abriu: {reason}")));
-        }
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
-            return Err((TaskStatus::Cancelled, format!("não abriu: a tarefa já atingiu o teto de custo de US$ {max:.2}")));
-        }
         if let Some(target) = task.spec.review_of {
             let target = self.get_task(target).map_err(failed)?;
             self.check_review(&target, task.parent_id == Some(target.id)).map_err(failed)?;

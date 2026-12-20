@@ -1,9 +1,8 @@
 //! O desfecho das entregas, por execução: o registro que diz se uma tarefa planejada foi aceita de primeira
-//! ou voltou, e com qual CLI e modelo. O "sucesso" da saúde do projeto é só "a CLI terminou bem"; aqui fica
-//! o que aconteceu com a entrega depois.
+//! ou voltou, e com qual CLI e modelo.
 //!
 //! - **Só registra, não decide.** Nada lê esta tabela para escolher agent, preset ou modelo: ela alimenta a
-//!   saúde do projeto ([`crate::health::DeliveryGroup`]), com o tamanho da amostra à vista.
+//!   tabela de entregas ([`crate::model::DeliveryGroup`]), com o tamanho da amostra à vista.
 //! - Cada linha copia a CLI e o modelo da execução na hora: apagar a tarefa não apaga o histórico.
 //! - Só tarefas planejadas contam; feature e épico não entregam código por si.
 //! - Uma falha ao registrar nunca derruba a transição do item: quem chama ignora o erro.
@@ -15,7 +14,7 @@ use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 use super::{WorkItem, WorkKind, db};
-use crate::health::DeliveryGroup;
+use crate::model::DeliveryGroup;
 use crate::model::AgentKind;
 
 /// O que aconteceu com o item. `Attempt` é uma execução nova assumindo o item.

@@ -94,7 +94,7 @@ no menu dela:
 2. cria o commit no GitHub pela API, com o `gh` já logado, numa branch `av/<título>-<id>`. Não há `git push`: o
    binário `git` executaria a config e os hooks de pastas que os agents editam;
 3. abre o PR contra o branch padrão do repositório, com o pedido e a resposta final do agent no corpo. O título, a
-   mensagem do commit e o corpo passam pelo filtro de segredos do diário, e as menções `@nome` são desarmadas.
+   mensagem do commit e o corpo passam pelo filtro de segredos, e as menções `@nome` são desarmadas.
 
 A tarefa **continua em revisão, com a worktree aberta**, e passa a mostrar o PR e os checks do CI. O daemon
 consulta o GitHub a cada `AV_TASK_PR_WATCH_SECS` (ou em **Consultar o pull request agora**). Com um check

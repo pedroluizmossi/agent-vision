@@ -24,9 +24,9 @@ import { ProjectTools } from "./ProjectTools";
 import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectTerminalDelegation } from "./ProjectTerminalDelegation";
+import { ContinuousWork } from "./ContinuousWork";
+import { ProjectDeliveries } from "./ProjectDeliveries";
 import { ProjectCommits } from "./ProjectCommits";
-import { ProjectOverview } from "./ProjectOverview";
-import { ProjectHealth } from "./ProjectHealth";
 import { ProjectCodeIndex } from "./ProjectCodeIndex";
 import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
@@ -133,7 +133,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
       <ProjectTerminalDelegation project={project} />
 
-      <ProjectHealth project={project} />
+      <ProjectDeliveries project={project} />
+      <ContinuousWork project={project} />
 
       <QuickAsk project={project} />
 
@@ -144,8 +145,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <ProjectDefaultsForm project={project} />
 
       <ProjectCommits projectId={projectId} />
-
-      <ProjectOverview project={project} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <ProjectBots project={project} />

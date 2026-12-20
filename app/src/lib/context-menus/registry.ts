@@ -42,7 +42,7 @@ const delegate = (cwd: string, prompt = "") => runAction("tasks.delegate", { kin
 const open = { id: "open", title: "board.open", group: 0, order: 0, run: (target: Open) => target.open() };
 
 register("file", [
-  { id: "edit", title: "taskFiles.edit", group: 0, order: 4, when: (x) => !!x.edit, run: (x) => x.edit?.() },
+  { id: "view", title: "taskFiles.view", group: 0, order: 4, when: (x) => !!x.view, run: (x) => x.view?.() },
   { id: "diff", title: "taskFiles.diff", group: 0, order: 5, when: (x) => !!x.diff, run: (x) => x.diff?.() },
   open,
   { id: "copy", title: "sidebar.copyPath", icon: CopyIcon, group: 0, order: 1, run: (x) => x.copy(x.path) },

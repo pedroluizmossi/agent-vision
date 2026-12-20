@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
-  api, type ApiToken, type CliLink, type Connection, type DocRequest, type Gap, type Job, type LinkSummary, type PluginInfo, type Preset,
+  api, type ApiToken, type CliLink, type Connection, type Job, type LinkSummary, type PluginInfo, type Preset,
   type Service, type Skill, type TaskTemplate,
 } from "@/api";
 import { resolveTargetMenu } from "@/lib/actions";
@@ -83,7 +83,7 @@ test("vínculos, conexões, skills, plugins e tokens listam as ações pelo alvo
   expect(ids({ kind: "api-token", token: { id: "t1", name: "ci" } as ApiToken })).toEqual(["apiToken.revoke"]);
 });
 
-test("serviços, presets, modelos, bot de documentação, CLIs e jobs listam as ações pelo alvo", async () => {
+test("serviços, presets, modelos, CLIs e jobs listam as ações pelo alvo", async () => {
   renderApp();
   await screen.findByRole("button", { name: "Configurações" });
   const service = { id: "s1", name: "api", status: "running" } as Service;
@@ -96,13 +96,6 @@ test("serviços, presets, modelos, bot de documentação, CLIs e jobs listam as 
     .toBe("Apagar o preset Revisor? As tarefas já criadas a partir dele não mudam.");
   expect(ids({ kind: "template", template: { id: "t1", name: "Revisar" } as TaskTemplate }))
     .toEqual(["template.run", "template.duplicate", "template.delete"]);
-  const request = { id: "r1", state: "merged" } as DocRequest;
-  expect(ids({ kind: "doc-request", request })).toEqual(["docRequest.reanalyze", "docRequest.markReleased"]);
-  expect(ids({ kind: "doc-request", request: { ...request, state: "open" } })).toEqual(["docRequest.reanalyze"]);
-  // Com a análise rodando, reanalisar espera.
-  expect(resolveTargetMenu({ kind: "doc-request", request, running: true })[0].disabled).toBe(true);
-  const gap = { id: "g1", state: "open", link: { edit: "propose" } } as unknown as Gap;
-  expect(ids({ kind: "gap", gap, targetName: "docs" })).toEqual(["gap.prepare", "gap.ignore"]);
   const cli = { agent: "codex", available: true, linked: true, command_found: false, skill: "current" } as CliLink;
   expect(resolveTargetMenu({ kind: "cli", cli, av: true }).map((item) => [item.id, item.title])).toEqual([
     ["cli.relink", "connections.menu.relink"], ["cli.link", "connections.menu.unlink"], ["cli.skillRemove", "connections.menu.skillRemove"],

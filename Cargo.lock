@@ -344,6 +344,7 @@ dependencies = [
  "dirs",
  "flate2",
  "futures-util",
+ "git2",
  "libc",
  "portable-pty",
  "reqwest",

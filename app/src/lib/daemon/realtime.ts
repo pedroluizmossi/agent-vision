@@ -7,7 +7,6 @@ import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, typ
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
-import { JOURNAL_KEY } from "@/lib/journal";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
@@ -266,7 +265,6 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: keys.codeIndexSettings });
         }
-        else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
         else if (bus.kind === "work_watch_changed") {
           applyWorkWatch(qc, bus.data.changes);

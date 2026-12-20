@@ -153,7 +153,6 @@ impl Manager {
                         .as_ref()
                         .is_some_and(|w| w.state == crate::model::WorktreeState::Merged);
                 let verified = proof.as_ref().is_some_and(|p| p["ok"] == true) && (merged || v::valid(c, &lead).is_ok());
-                let cap = policy["budget"].as_f64().or(self.inner.limits.max_cost);
                 let mut decisions = Vec::new();
                 let next = if policy["cancelled"] == true || tasks[0].status == crate::TaskStatus::Cancelled {
                     "cancelled"
@@ -162,7 +161,6 @@ impl Manager {
                 } else if lead.status == super::WorkStatus::Accepted {
                     "done"
                 } else {
-                    if cap.is_some_and(|n| spent >= n) { decisions.push("budget"); }
                     if tasks.iter().any(|t| t.asking || t.waiting == Some(crate::model::WaitReason::Permission))
                         || items.iter().any(|i| i.status == super::WorkStatus::InReview
                             && i.blocked != Some(crate::work::WorkBlock::PendingMerge)) {
@@ -193,7 +191,7 @@ impl Manager {
                     .collect();
                 Ok(
                     json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,"outcomes":outcomes,
-                "unknown":unknown,"cap":cap,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying}),
+                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying}),
                 )
             })())
         })?
@@ -223,20 +221,6 @@ impl Manager {
                 "cancel" => {
                     policy["paused"] = json!(true);
                     policy["cancelled"] = json!(true);
-                }
-                "budget" => {
-                    let cap = value
-                        .as_f64()
-                        .filter(|n| n.is_finite() && *n > 0.0)
-                        .ok_or_else(|| invalid("informe um orçamento positivo"))?;
-                    if policy["budget"]
-                        .as_f64()
-                        .or(self.inner.limits.max_cost)
-                        .is_some_and(|n| cap >= n)
-                    {
-                        return Err(invalid("só é permitido reduzir o orçamento"));
-                    }
-                    policy["budget"] = json!(cap);
                 }
                 "check" => {
                     if !t.spec.isolated || value.as_str().and_then(v::suite).is_none() {
@@ -290,7 +274,7 @@ impl Manager {
         self.plan_state(id)
     }
 
-    pub(in crate::manager) fn plan_policy(&self, t: &Task) -> Result<Option<(Uuid, Value)>> {
+    pub(in crate::manager) fn plan_paused(&self, t: &Task) -> bool {
         self.inner
             .store
             .read_work(|c| {
@@ -306,7 +290,7 @@ impl Manager {
                         [key.to_string()],
                         |r| r.get::<_, bool>(0),
                     )? {
-                        return Ok(Some((key, v::control(c, key)?)));
+                        return Ok(v::control(c, key)?["paused"] == true);
                     }
                     id = parent;
                     parent = match id {
@@ -323,13 +307,9 @@ impl Manager {
                         None => None,
                     };
                 }
-                Ok(None)
+                Ok(false)
             })
-            .map_err(Into::into)
-    }
-    pub(in crate::manager) fn plan_paused(&self, t: &Task) -> bool {
-        self.plan_policy(t)
-            .map_or(true, |p| p.is_some_and(|(_, c)| c["paused"] == true))
+            .unwrap_or(true)
     }
 }
 

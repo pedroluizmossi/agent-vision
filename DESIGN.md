@@ -358,7 +358,7 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
   estados), cartões e ajudantes do Ao vivo, listas da Home, tabela de tarefas e fila da conversa. Lista nova
   que mude de ordem entra do mesmo jeito; em lista com `av-enter`, passe `{ enter: false }`.
 - A preferência **Reduzir animações** (`data-av-motion`: seguir o sistema, sempre, nunca) zera
-  animações e transições no app inteiro, inclusive os efeitos do terminal. Toda animação nova usa CSS
+  animações e transições no app inteiro. Toda animação nova usa CSS
   (`animation`/`transition`) para cair nessa regra, ou confere `motion-reduce:`.
 
 ## Terminal e código
@@ -366,8 +366,6 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
 - Terminal (xterm) e editor (Monaco) desenham em canvas e não leem CSS: pegam cores e fonte por
   `lib/appearance.ts` (`colorResolver`, `codeFont`) e se redesenham quando o tema muda.
 - Código com Shiki (`lib/highlighter.tsx`) e Markdown com Streamdown, os dois seguindo o modo do app.
-- Os efeitos de terminal (CRT, Brilho, Fósforo, Chuva...) são shaders opcionais; com eles ligados o fundo
-  do terminal fica transparente e quem pinta é o shader.
 
 ## Texto e idioma
 

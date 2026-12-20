@@ -48,7 +48,6 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Novo bot | - | Tarefas | - | sim | `bots.new` |
 | Pedir ao bot… | - | Tarefas | - | sim | `bots.run` |
 | Novo agendamento | - | Tarefas | - | sim | `schedules.new` |
-| Analisar documentação de um PR | - | Tarefas | - | sim | `docbot.analyze` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
 | Documentação | - | Ajuda | - | sim | `help.docs` |
 | Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |

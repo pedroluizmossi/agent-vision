@@ -5347,7 +5347,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="323.525" y="583" width="124.19999999999999" height="18" rx="3" class="c-mask"/>
           <text x="385.625" y="593" class="t-edge-security" font-size="11" text-anchor="middle">Manager::delegate</text>
         </g>
-        <text data-detail="context" x="319.25" y="621" class="t-muted" font-size="7"><tspan x="319.25" dy="0">Recusa se o pai não roda,</tspan><tspan x="319.25" dy="11">profundidade ≥ AV_MAX_DEPTH (2),</tspan><tspan x="319.25" dy="11">criadas na árvore ≥</tspan><tspan x="319.25" dy="11">AV_MAX_TREE_TASKS (50), custo ≥</tspan><tspan x="319.25" dy="11">AV_MAX_TREE_COST ou preset fora</tspan><tspan x="319.25" dy="11">de delegates_to. start_turn grava</tspan><tspan x="319.25" dy="11">a filha e a entrega pending</tspan><tspan x="319.25" dy="11">juntas.</tspan></text>
+        <text data-detail="context" x="319.25" y="621" class="t-muted" font-size="7"><tspan x="319.25" dy="0">Recusa se o pai não roda,</tspan><tspan x="319.25" dy="11">profundidade ≥ AV_MAX_DEPTH (2),</tspan><tspan x="319.25" dy="11">criadas na árvore ≥</tspan><tspan x="319.25" dy="11">AV_MAX_TREE_TASKS (50)</tspan><tspan x="319.25" dy="11">ou preset fora</tspan><tspan x="319.25" dy="11">de delegates_to. start_turn grava</tspan><tspan x="319.25" dy="11">a filha e a entrega pending</tspan><tspan x="319.25" dy="11">juntas.</tspan></text>
         </g>
 
         <g data-edge-from="manager" data-edge-to="mcp" data-edge-label="Task em queued" data-edge-key="7" data-edge-id="taskQueued">
@@ -5372,7 +5372,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="500.875" y="798" width="111" height="18" rx="3" class="c-mask"/>
           <text x="556.375" y="808" class="t-muted" font-size="11" text-anchor="middle">create_worktree</text>
         </g>
-        <text data-detail="context" x="490" y="836" class="t-muted" font-size="7"><tspan x="490" dy="0">Com vaga na árvore:</tspan><tspan x="490" dy="11">AV_MAX_SUBTASKS (4) rodando, por</tspan><tspan x="490" dy="11">ordem de chegada. Confere de novo</tspan><tspan x="490" dy="11">custo, teto e revisada; a</tspan><tspan x="490" dy="11">worktree nasce do commit atual.</tspan></text>
+        <text data-detail="context" x="490" y="836" class="t-muted" font-size="7"><tspan x="490" dy="0">Com vaga na árvore:</tspan><tspan x="490" dy="11">AV_MAX_SUBTASKS (4) rodando, por</tspan><tspan x="490" dy="11">ordem de chegada. Confere de novo</tspan><tspan x="490" dy="11">a tarefa revisada; a</tspan><tspan x="490" dy="11">worktree nasce do commit atual.</tspan></text>
         </g>
 
         <g data-edge-from="manager" data-edge-to="childCli" data-edge-label="abre a CLI da subtarefa" data-edge-key="10" data-edge-id="startChild">
@@ -5859,7 +5859,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>AV_MAX_SUBTASKS (padrão 4): só as que rodam. Acima disso a subtarefa espera na fila; delegate não é recusado</li>
           <li>AV_MAX_TREE_TASKS (padrão 50): total criado na árvore</li>
           <li>AV_MAX_DEPTH (padrão 2): no último nível a tarefa nem recebe as ferramentas</li>
-          <li>AV_MAX_TREE_COST (sem teto): conferido no delegate e de novo quando a subtarefa abre</li>
           <li>Turno de entrega, mensagem do usuário e revisão automática não disputam vaga</li>
         </ul>
       </div>

@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::live_narration::{KeyStore, MAX_KEY_CHARS, StoredKey};
+use crate::benchmark_key::{KeyStore, MAX_KEY_CHARS, StoredKey};
 
 const BASE_URL: &str = "https://artificialanalysis.ai/api/v2";
 const KEY_HOST: &str = "artificialanalysis.ai";

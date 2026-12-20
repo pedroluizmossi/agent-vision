@@ -26,16 +26,16 @@ Comece pelo que o usuário quer fazer, indique onde fica o controle e use o rót
 Mostre um exemplo com o resultado esperado. Se houver espera, erro ou efeito persistente, explique
 o que a pessoa verá e como continuar. Prefira exemplos fictícios e curtos, sem conteúdo de sessões reais.
 
-Em **Por dentro**, escolha uma dúvida que a interação ajude a responder. No Chat, por exemplo,
-o que muda se eu editar um arquivo entre a prévia de uma referência e o envio? A simulação acompanha
-esse pedido. As responsabilidades do daemon, o transporte dos eventos e as métricas globais ficam em
+Em **Por dentro**, escolha uma dúvida do usuário. No Chat, por exemplo,
+o que muda se eu editar um arquivo entre a prévia de uma referência e o envio?
+As responsabilidades do daemon, o transporte dos eventos e as métricas globais ficam em
 [Arquitetura](../conceitos/arquitetura.md). Mantenha uma única entrada **Chat** no menu.
 
 ## Markdown e MDX na central
 
 O arquivo `.md` em `docs/` é a página que o GitHub e o app compartilham. Escreva nele o conteúdo
 que precisa fazer sentido sem JavaScript. Para diagramas estáticos, use Mermaid no Markdown.
-Use MDX quando selecionar, comparar, avançar ou pausar ajudar o leitor a entender o exemplo.
+Use MDX quando selecionar ou comparar opções ajudar o leitor a entender o exemplo.
 
 ### Publicar uma página na central
 
@@ -86,11 +86,11 @@ acessível por links relativos. Mantenha esses links válidos para quem lê pelo
 1. Insira o marcador em uma linha própria entre parágrafos completos. Cada trecho é renderizado
    separadamente. Evite dividir listas, tabelas, blocos de código ou definições de links. Mantenha a
    conclusão útil para quem lê fora do app.
-2. Para um exemplo traduzido, crie `docs/interativos/<nome>.pt.mdx` e `<nome>.en.mdx` com o mesmo
-   roteiro. Se os componentes já se traduzem e não há texto editorial, use um único `<nome>.mdx`.
+2. Para um exemplo traduzido, crie `docs/interativos/<nome>.pt.mdx` e `<nome>.en.mdx` com a mesma
+   estrutura. Se os componentes já se traduzem e não há texto editorial, use um único `<nome>.mdx`.
    Use letras minúsculas sem acento, números e hífens. Cada marcador precisa de uma dessas opções.
 3. Use os componentes disponíveis em `app/src/docs/blocks.tsx` diretamente, sem imports de arquivos
-   do app. O MDX contém o roteiro. A apresentação, os controles e o estado ficam nos componentes.
+   do app. O MDX contém os exemplos. A apresentação, os controles e o estado ficam nos componentes.
    Só um novo tipo de interação exige implementar e registrar um componente React.
 4. Reserve o MDX a arquivos revisados em `docs/interativos/`. Não compile conteúdo de projetos,
    mensagens, plugins ou respostas da API como código.
@@ -102,9 +102,7 @@ Por exemplo, para incluir o mapa, o Markdown de [Arquitetura](../conceitos/arqui
 ```
 
 O arquivo [arquitetura.mdx](../interativos/arquitetura.mdx) contém `<Architecture />`. Uma página pode incluir
-vários blocos. Para uma simulação, compare [chat.pt.mdx](../interativos/chat.pt.mdx) com
-[chat.en.mdx](../interativos/chat.en.mdx). O `MessageFlow` representa as seis etapas do Chat.
-Preserve a sequência, as conexões, os identificadores e a ordem de leitura em ambos os idiomas.
+vários blocos. Preserve a ordem dos exemplos e as referências ao código em ambos os idiomas.
 
 ### Mapa de arquitetura
 
@@ -117,24 +115,15 @@ Edite os dados em [diagramas/arquitetura](../diagramas/arquitetura/). O app impo
    do daemon em [fontes](../diagramas/fontes/). O mapa reaproveita a origem e o destino das setas
    e o primeiro arquivo de cada componente. Defina `from` e `to` para conexões novas e `source`
    para arquivos novos ou movidos. A seta aparece onde os dois componentes estiverem presentes.
-3. Para um roteiro, siga [mensagem.json](../diagramas/arquitetura/mensagem.json). Cada etapa aponta
-   para uma seta da visão geral e traz título e descrição nos dois idiomas. Use `contract` e `source`
-   para detalhar a operação e `request` e `response` para exemplos fictícios. Registre novos roteiros
-   em `scenarios` de `app/src/docs/architecture/model.ts`. Mantenha a explicação geral no Markdown.
-4. Confira as ligações e os exemplos no código atual. Rode o teste de documentação e abra cada
+3. Confira as ligações e os exemplos no código atual. Rode o teste de documentação e abra cada
    visão para verificar se os rótulos e as setas ficam legíveis.
 
 ### Exemplos e alternativas estáticas
 
-- Use `Sequence` para acompanhar um roteiro existente em ordem cronológica. O atributo `scenario`
-  recebe a chave em `scenarios`. O diagrama e o mapa compartilham as etapas e o controle de reprodução.
 - Use `Compare` para trocar um exemplo mantendo as mesmas três colunas. Veja
   [persistencia.pt.mdx](../interativos/persistencia.pt.mdx) e
   [persistencia.en.mdx](../interativos/persistencia.en.mdx). Cada `Sample` inclui um rótulo, três
   valores, o caminho do código a partir da raiz e uma interpretação do resultado.
-- Quando a interação muda um estado, como na [reconexão](../interativos/recuperacao.mdx) ou na
-  [revisão de Git](../interativos/revisao-git.mdx), ofereça uma forma de reiniciar. Mantenha os
-  dados fictícios no exemplo e explique a regra no Markdown compartilhado.
 - Escreva diagramas em blocos de código com a linguagem `mermaid`. A central renderiza o
   desenho com as cores do app e oferece zoom e tela cheia. Para apresentar o desenho original
   como alternativa a uma interação, envolva o bloco entre `<!-- av:diagram -->` e
@@ -142,11 +131,7 @@ Edite os dados em [diagramas/arquitetura](../diagramas/arquitetura/). O app impo
 - Reserve `<!-- av:static -->` e `<!-- /av:static -->` para trechos exclusivos do repositório,
   como links para arquivos HTML locais. Deixe títulos e conclusões fora desses marcadores.
 
-### Simulação e dados reais
-
-Identifique a simulação junto aos controles. Ela deve funcionar com dados fictícios, sem executar
-comandos, iniciar tarefas, enviar mensagens ou consumir tokens. Ofereça avanço manual, pausa,
-rótulos acessíveis e uma alternativa sem movimento. Use os tokens do tema.
+### Dados reais
 
 Para dados reais, identifique o escopo, a frequência de atualização e o estado indisponível.
 Reutilize os hooks de `app/src/lib/daemon.ts` e o cache do TanStack Query. Consulte apenas o necessário
@@ -156,7 +141,7 @@ enquanto a página estiver aberta. Nunca mostre segredos ou mensagens privadas e
 
 - Leia o Markdown sem o app. Confira caminhos, âncoras e o sentido do exemplo sem a interação.
 - No app, abra o guia pela tela e pelo menu. Teste a busca, os links internos, a volta, o teclado,
-  uma janela estreita e os dois idiomas. Confira que a simulação funciona sem um agent em execução.
+  uma janela estreita e os dois idiomas.
 - Em `app/`, rode `pnpm vitest run src/documentation.test.ts`. O CI executa o mesmo teste. Ele verifica
   links locais e âncoras, cobertura de rotas e painéis, componentes, traduções das interações e referências
   do mapa. O índice rejeita campos obrigatórios ausentes, categorias desconhecidas e IDs ou vínculos repetidos.

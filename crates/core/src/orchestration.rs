@@ -963,7 +963,7 @@ mod tests {
              `service`, `existing`, `notes`); nada é salvo nem executado.\n\
              - Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação \
              do usuário.\n\
-             - O log de `service_logs` passa pelo filtro de segredos do diário antes de chegar ao agent.\n\
+             - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.\n\
              - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha \
              iniciado ou reiniciado pelo app depois.\n\n",
         );
@@ -1004,15 +1004,14 @@ mod tests {
              dos vínculos dele.\n\
              - **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (`ask` \
              conta como `edit`, e a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore \
-             (`AV_MAX_DEPTH`, `AV_MAX_TREE_TASKS` e o custo máximo) e o resultado é entregue a ela como o de `delegate`. \
+             (`AV_MAX_DEPTH` e `AV_MAX_TREE_TASKS`) e o resultado é entregue a ela como o de `delegate`. \
              Fora do teto por hora dos bots, que só vale para os eventos.\n\
              - **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou \
              no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação \
              (`ask`), porque a aprovação só aparece no app. A execução guarda a sessão na `meta` `bot.terminal` (o \
              reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a \
              alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos \
-             terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS` e \
-             o custo máximo), junto com as tarefas que ela delegou.\n\n\
+             terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS`), junto com as tarefas que ela delegou.\n\n\
              O texto de `ask_bot` abaixo é o das tarefas; o terminal recebe a mesma ferramenta descrita para a sessão.\n\n",
         );
         for tool in BOT_TOOLS {

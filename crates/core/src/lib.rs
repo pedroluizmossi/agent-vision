@@ -16,18 +16,16 @@ pub mod continuous;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;
-pub mod docbot;
+pub mod bots;
 pub mod estimate;
 pub mod export;
-pub mod forecast;
-pub mod health;
 pub mod formats;
 pub mod git;
 mod html_markdown;
 pub mod images;
 pub mod integrations;
 pub mod jobs;
-pub mod journal;
+pub mod redaction;
 pub mod manager;
 pub mod model;
 pub mod nofollow;
@@ -53,6 +51,6 @@ pub mod work;
 pub mod work_watch;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TaskServices, TerminalTurn};
+pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TaskServices, TerminalTurn};
 pub use model::*;
 pub use store::Store;

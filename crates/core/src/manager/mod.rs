@@ -27,12 +27,10 @@
 //! - **Chats do painel** (`TaskSpec.chat`): o daemon filtra `chat = Some(false)` quando a query não traz
 //!   `chat`, então listas, contagens e CSV ficam sem eles; `promote_chat` desliga a marca.
 //! - **Envio** (`prepare_spec`, também usado pela prévia `preview`): copia o preset (`role`,
-//!   `instructions`, `delegates_to`, `max_cost_usd`) e acrescenta as `instructions` do projeto mais
+//!   `instructions`, `delegates_to`) e acrescenta as `instructions` do projeto mais
 //!   específico que contém a pasta, então editar um preset nunca muda tarefas existentes. Critérios de
 //!   aceite (`criteria`) vão normalizados para as instruções, sem repetir no reenvio, e para o prompt da
 //!   revisão. `account` é validada aqui e herdada por subtarefas e pela revisão.
-//! - **Teto diário:** `Limits.max_daily_cost` e `ProjectDefaults.max_daily_cost`; `submit_inner` recusa
-//!   envios do usuário (sem pai) acima do teto.
 //! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
 //!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
 //!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
@@ -93,11 +91,9 @@ mod api_tokens;
 mod connections;
 mod delegation;
 mod deliveries;
-mod docbot;
+mod bot_registry;
 pub mod hub;
-mod forecast;
 mod jobs;
-mod journal;
 mod limits;
 mod live;
 mod login;
@@ -119,7 +115,6 @@ mod terminal;
 mod work;
 
 pub use deliveries::Reader;
-pub use docbot::{PreparedAnalysis, RefreshOutcome};
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use services::TaskServices;
@@ -171,10 +166,8 @@ pub enum ManagerError {
     SkillNotFound(String),
     #[error("job não encontrado: {0}")]
     JobNotFound(Uuid),
-    /// Bot, vínculo, pedido, análise ou lacuna que não existe (ADR 0033 e 0034). O nome é histórico: vale
-    /// também para os bots genéricos.
-    #[error("bot, vínculo, pedido ou lacuna não encontrado: {0}")]
-    DocbotNotFound(Uuid),
+    #[error("bot ou vínculo não encontrado: {0}")]
+    BotNotFound(Uuid),
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
@@ -184,8 +177,6 @@ pub enum ManagerError {
     /// O modelo pedido está na lista de bloqueados do usuário (`Manager::blocked_models`).
     #[error("{0}")]
     ModelBlocked(String),
-    /// Publicar a lacuna antes do que o vínculo pede (`docbot::state::publish_gate`); o motivo vai para o
-    /// usuário, que pode confirmar.
     #[error("{0}")]
     PublishWarn(String),
     /// Não dá para abrir um turno na tarefa; o motivo vira o `reason_code` da entrega retida. Para o cliente é
@@ -218,7 +209,7 @@ impl ManagerError {
             ManagerError::ConnectionNotFound(_) => "connection_not_found",
             ManagerError::SkillNotFound(_) => "skill_not_found",
             ManagerError::JobNotFound(_) => "job_not_found",
-            ManagerError::DocbotNotFound(_) => "docbot_not_found",
+            ManagerError::BotNotFound(_) => "bot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
@@ -263,13 +254,12 @@ pub struct ServiceTransition {
 type DefaultPlugins = dyn Fn(Option<Uuid>) -> Vec<String> + Send + Sync;
 
 struct Inner {
+    bot_gh: std::sync::RwLock<Option<std::path::PathBuf>>,
     service_transitions: broadcast::Sender<ServiceTransition>,
     default_plugins: OnceLock<Arc<DefaultPlugins>>,
     task_gate: OnceLock<Arc<TaskGate>>,
     store: Store,
     bus: broadcast::Sender<BusMessage>,
-    local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
-    reservations: Mutex<HashMap<Uuid, (Uuid, f64)>>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
     /// Processo vivo do Claude Code de cada tarefa (ADR 0028), com ou sem turno: separado de `running`, que é o
     /// turno. Trava folha, como `running` ([`live`]).
@@ -296,8 +286,6 @@ struct Inner {
     attachments_dir: std::sync::RwLock<PathBuf>,
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
     avatars_dir: std::sync::RwLock<PathBuf>,
-    /// Pacotes das análises do bot de documentação e o `gh` que ele usa ([`docbot::Paths`]).
-    docbot: std::sync::RwLock<docbot::Paths>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -455,8 +443,6 @@ pub struct Limits {
     pub max_active: usize,
     /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
     pub max_tree_tasks: usize,
-    /// Custo somado, em dólares, a partir do qual não se abre outro turno (`AV_MAX_TREE_COST`).
-    pub max_cost: Option<f64>,
     /// Supervisão das tarefas de um plano, por coordenadora e item.
     pub work_retries: u8,
     pub work_corrections: u8,
@@ -466,10 +452,6 @@ pub struct Limits {
     /// esperam na fila, na ordem de envio. `None`: sem limite.
     #[serde(default)]
     pub max_running: Option<usize>,
-    /// Gasto somado das tarefas criadas nas últimas 24 h a partir do qual novos envios do usuário
-    /// são recusados (`AV_MAX_DAILY_COST`, em dólares). `None`: sem teto.
-    #[serde(default)]
-    pub max_daily_cost: Option<f64>,
     /// Espera antes de cada tentativa automática, multiplicada pelo número da tentativa
     /// (`AV_RETRY_DELAY`, em segundos).
     pub retry_delay_secs: u64,
@@ -515,13 +497,11 @@ impl Default for Limits {
             max_depth: 2,
             max_active: 4,
             max_tree_tasks: 50,
-            max_cost: None,
             work_retries: 1,
             work_corrections: 2,
             work_timeout_secs: None,
             work_fallback_preset: None,
             max_running: None,
-            max_daily_cost: None,
             retry_delay_secs: 10,
             prune_days: None,
             resume_interrupted: false,
@@ -548,13 +528,11 @@ impl Limits {
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
             max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
-            max_cost: var::<f64>("AV_MAX_TREE_COST").filter(|n| n.is_finite() && *n >= 0.0),
             work_retries: var("AV_WORK_RETRIES").unwrap_or(default.work_retries),
             work_corrections: var("AV_WORK_CORRECTIONS").unwrap_or(default.work_corrections),
             work_timeout_secs: var("AV_WORK_TIMEOUT_SECS").filter(|n| (1..=86400).contains(n)),
             work_fallback_preset: var("AV_WORK_FALLBACK_PRESET"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
-            max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
             retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
             prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
             resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
@@ -709,8 +687,6 @@ impl Manager {
                 default_plugins: OnceLock::new(),
                 store,
                 bus,
-                local_session_events: broadcast::channel(1024).0,
-                reservations: Mutex::default(),
                 running: Mutex::new(HashMap::new()),
                 live: Mutex::default(),
                 terminal_turns: Mutex::new(HashMap::new()),
@@ -731,7 +707,7 @@ impl Manager {
                 avatars_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-avatars-{}", Uuid::new_v4())),
                 ),
-                docbot: std::sync::RwLock::new(docbot::Paths::temporary()),
+                bot_gh: std::sync::RwLock::new(None),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
@@ -785,7 +761,6 @@ impl Manager {
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
-        manager.set_docbot_dir(db_path.parent().unwrap_or(Path::new(".")).join("docbot"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
         }

@@ -1,15 +1,12 @@
 import { AgentFace } from "@/components/TaskFace";
 import { AGENT_LABEL } from "@/api";
-import { usePersistentState } from "@/hooks/use-persistent-state";
-import { changedKeys, changeLabels, previousValues } from "@/lib/settings-profiles";
-import { SettingsProfiles } from "./SettingsProfiles";
-import { FavoriteButton, Match, SettingTools } from "./SettingTools";
+import { Match, SettingQuery } from "./SettingTools";
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { useNativeIntegrations } from "@/lib/plugins";
 import { useTranslation } from "react-i18next";
 import {
-  PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NotebookTextIcon, NetworkIcon, FileSearchIcon, ChartColumnIcon, WebhookIcon, WalletIcon,
-  BellIcon, ChevronRightIcon, HistoryIcon, LayersIcon, ListFilterIcon, StarIcon, Undo2Icon,
+  PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NetworkIcon, FileSearchIcon, ChartColumnIcon, WebhookIcon, WalletIcon,
+  BellIcon, ChevronRightIcon, ListFilterIcon,
   BookCheckIcon,
   BookOpenIcon,
   CableIcon,
@@ -68,7 +65,6 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   services: BoxesIcon,
   planning: CalendarDaysIcon,
   monitoring: ActivityIcon,
-  journal: NotebookTextIcon,
   comms: NetworkIcon,
   codeIndex: FileSearchIcon,
   benchmarks: ChartColumnIcon,
@@ -109,29 +105,13 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   const [target, setTarget] = useState<string>();
   const [focus, setFocus] = useState<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  const [saved, setSaved] = usePersistentState<string[]>("av.settings.favorites", []);
-  const favorites = Array.isArray(saved) ? saved.filter((id) => findSetting(id)) : [];
-  const toggle = (id: string) => setSaved(favorites.includes(id) ? favorites.filter((key) => key !== id) : [...favorites, id]);
-  const [history, setHistory] = useState<{ labels: string[]; before: Partial<UserSettings> }[]>([]);
-  const update: Update = (patch) => {
-    const keys = changedKeys(settings, patch);
-    if (!keys.length) return;
-    const entry = { labels: changeLabels(keys), before: previousValues(settings, keys) };
-    setHistory((items) => [entry, ...items].slice(0, 50));
-    onChange(patch);
-  };
-  const undo = () => {
-    if (!history[0]) return;
-    onChange(history[0].before);
-    setHistory((items) => items.slice(1));
-  };
+  const update: Update = onChange;
   const [section, block] = view.split("/");
   const tab = isOneOf(SETTINGS_SECTIONS, section) ? section : undefined;
   const group = SECTION_GROUPS.find((g) => tab && g.sections.some((key) => key === tab));
   const searching = !!query.trim();
   const title = searching ? t("settings.searchResults") : block ? t(`settings.block.${block}`) : t(`settings.tab.${section}`);
   const results = searching ? searchSettings(query, t)
-    : view === "favorites" ? SETTINGS.filter((def) => favorites.includes(def.id))
     : view === "modified" ? SETTINGS.filter((def) => isModified(def, settings))
     : [];
 
@@ -238,7 +218,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                   </Fragment>
                 ))}
               </div>
-              <div className="border-line grid shrink-0 grid-cols-4 gap-1 border-t pt-2">
+              <div className="border-line grid shrink-0 grid-cols-3 gap-1 border-t pt-2">
                 {quickViews.map(([key, Icon]) => (
                   <TabsTab key={key} value={key} aria-label={t(`settings.tab.${key}`)} title={t(`settings.tab.${key}`)}
                     className={cx(navClass, "w-full justify-center")} onClick={() => setQuery("")}>
@@ -260,38 +240,20 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {!searching && tab && !block && <SectionReset section={tab} settings={settings} update={update} />}
-                {history.length > 0 && (view !== "history" || searching) && (
-                  <Button aria-label={t("settings.undo")} title={t("settings.undo")} onClick={undo}>
-                    <Undo2Icon aria-hidden />
-                  </Button>
-                )}
                 <DialogClose aria-label={t("settings.close")} title={t("settings.close")}
                   className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none">
                   <XIcon aria-hidden />
                 </DialogClose>
               </div>
             </header>
-            <SettingTools.Provider value={{ favorites, toggle, query }}>
+            <SettingQuery.Provider value={query}>
               <TabsPanel key={view} value={view} className="min-h-0 flex-1 scroll-pt-20 overflow-y-auto overscroll-y-contain p-5 max-sm:p-3">
-                {searching || view === "favorites" || view === "modified" ? (
+                {searching || view === "modified" ? (
                   <SearchResults found={found} title={title} query={query} settings={settings} update={update}
                     onOpen={(def) => navigate(def.section, def.id)} />
-                ) : view === "profiles" ? (
-                  <SettingsProfiles settings={settings} update={update} />
-                ) : view === "history" ? (
-                  <div className="flex flex-col gap-3 text-sm">
-                    <p className="text-muted-fg">{t("settings.historyHint")}</p>
-                    {history.length === 0 && <p>{t("settings.emptyHistory")}</p>}
-                    {history.map((item, index) => (
-                      <div key={history.length - index} className="border-line flex items-center justify-between gap-3 border-b pb-3">
-                        <span>{item.labels.map((key) => t(key)).join(", ")}</span>
-                        {index === 0 && <Button onClick={undo}>{t("settings.undo")}</Button>}
-                      </div>
-                    ))}
-                  </div>
                 ) : tab && <SectionView target={target} section={tab} block={block} settings={settings} update={update} />}
               </TabsPanel>
-            </SettingTools.Provider>
+            </SettingQuery.Provider>
           </div>
         </Tabs>
       </DialogContent>
@@ -300,7 +262,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
 }
 
 const quickViews = [
-  ["favorites", StarIcon], ["modified", ListFilterIcon], ["profiles", LayersIcon], ["history", HistoryIcon],
+  ["modified", ListFilterIcon],
 ] as const;
 
 const subsections = new Map(SETTINGS_SECTIONS.map((section) => [
@@ -361,10 +323,7 @@ function SectionView({ section, block, settings, update, target }: { target?: st
       {chunks(defs).map((chunk) =>
         chunk.kind === "panel" ? (
           <div key={chunk.def.id} data-setting={chunk.def.id} className="flex flex-col gap-3 rounded-lg data-highlight:bg-primary/10">
-            <div className="text-muted-fg flex items-center gap-2 text-xs">
-              <FavoriteButton def={chunk.def} />
-              {chunk.def.manualSave ? t("settings.manualSave") : t("settings.favoritePanel")}
-            </div>
+            {chunk.def.manualSave && <div className="text-muted-fg text-xs">{t("settings.manualSave")}</div>}
             {SETTINGS_PANELS[chunk.def.id]?.()}
           </div>
         ) : (
@@ -440,7 +399,6 @@ function SearchResults({ found, title, query, settings, update, onOpen }: {
                     {def.description && <> · <Match text={t(def.description)} /></>}
                   </span>
                 </div>
-                <FavoriteButton def={def} />
                 <Button onClick={() => onOpen(def)} className="shrink-0">
                   {t("settings.openSection", { section: t(`settings.tab.${section}`) })}
                 </Button>

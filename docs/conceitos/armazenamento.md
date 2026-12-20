@@ -65,7 +65,6 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks` | `id`, `status`, `created_at`, `data` | As tarefas (`Task` em JSON). Lista paginada por cursor (`before` = id da última tarefa da página). |
 | `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. |
 | `workspaces` | `id`, `data` | Configurações compartilhadas e revisão do espaço. |
-| `workspace_spend_carry` | `at`, `task_id`, `project`, `amount` | Saldo operacional após limpar o histórico. Só conta nas últimas 24 h. A abertura do banco e a próxima limpeza descartam saldos vencidos. |
 | `workspace_projects` | `workspace_id`, `project_id` | Vínculos e indicação da única origem de padrões por projeto. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
 | `presets` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os presets de agent. |
@@ -83,9 +82,8 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome de variável ou comando), nunca o valor. |
 | `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
-| `journal` | `id`, `level`, `target`, `project`, `created_at`, `data` | O [diário](../guias/app/diario.md): falas do narrador, trechos, resumos e panoramas (`JournalEntry` em JSON). `target` é a chave da origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`). As falas são apagadas depois de `AV_JOURNAL_SPEECH_DAYS`; o resto fica até o usuário apagar. Índices `journal_target`, `journal_project` e `journal_level`; o texto vai para a busca `journal_search` (FTS5, por triggers). |
 | `schedules` | `id`, `data` | Os [agendamentos](../guias/app/agendamentos.md) (`Schedule` em JSON): recorrência, alvo (bot ou tarefa) e o resultado da última vez (`next_run`, `last_run`, `last_task`, `last_error`). Quem dispara relê e grava na mesma transação, para não apagar a edição do usuário feita no meio. Apagar o agendamento não apaga as tarefas que ele abriu (elas guardam `meta` `schedule.id`). |
-| `bots`, `links` | `id`, `data` | Os [bots](../guias/app/bots.md) e os vínculos entre projetos, cadastro próprio que vários bots usam. O bot guarda só `link_ids`; os vínculos vêm resolvidos na leitura. Na abertura, o bot antigo com os vínculos dentro ganha cada um na tabela `links` com o mesmo id, e o bot `docs` sem gatilhos ganha `pull_opened` e `pull_updated` com `docs_review`, desligados. Pedidos, análises, lacunas e histórico do bot de documentação ficam em `bot_requests`, `bot_analyses`, `bot_gaps` e `bot_events`. |
+| `bots`, `links` | `id`, `data` | Os [bots](../guias/app/bots.md) e os vínculos entre projetos, cadastro próprio que vários bots usam. O bot guarda só `link_ids`; os vínculos vêm resolvidos na leitura. O histórico dos gatilhos fica em `bot_events`. |
 | `bot_seen` | `bot_id`, `trigger_id`, `home`, `number`, `head_sha`, `state`, `at` | Os PRs que cada gatilho de PR já viu, para não disparar de novo depois de reiniciar; a linha de `number` 0 marca a primeira volta (que só registra). Desligar o gatilho ou pausar o bot apaga as linhas dele ao salvar, e o repositório que sai dos vínculos é apagado na volta seguinte da vigia. |
 | `bot_item_seen` | `bot_id`, `trigger_id`, `board`, `item`, `at` | Os work items que cada gatilho de item novo já viu em cada board; a primeira leitura só registra, e só dispara o item criado depois dela que o gatilho nunca viu. Esquecido como o `bot_seen` (gatilho desligado, bot pausado ou apagado). |
 
@@ -129,7 +127,6 @@ Chaves conhecidas de `settings`:
 | `model_prices` | Preços de modelo definidos por você. |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |
-| `journal_summary` | O modelo de resumo do diário (provedor, limites e a referência da chave, nunca o valor). |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
@@ -257,7 +254,7 @@ chaves com o prefixo `av.`:
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da tarefa e blocos da visão geral. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
-| `lib/task-workspace.tsx` | `av.workspace` | Abas do editor, rascunhos de arquivo e mensagem não enviada, por tarefa ou projeto. |
+| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos e mensagem não enviada, por tarefa ou projeto. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
@@ -296,7 +293,7 @@ ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não 
 
 ## Controle e verificação do plano
 
-`work_outcomes` guarda o desfecho das entregas das tarefas planejadas: uma linha por execução que assume o item, entrega declarada, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e veredito de revisão, com a CLI e o modelo copiados na hora (apagar a tarefa não apaga o histórico). Só a saúde do projeto lê essa tabela; nada escolhe agent por ela. `plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0043](../contribuir/decisoes/0043-verificacao-do-plano.md).
+`work_outcomes` guarda o desfecho das entregas das tarefas planejadas: uma linha por execução que assume o item, entrega declarada, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e veredito de revisão, com a CLI e o modelo copiados na hora (apagar a tarefa não apaga o histórico). A tabela de entregas planejadas lê essa tabela; nada escolhe agent por ela. `plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0043](../contribuir/decisoes/0043-verificacao-do-plano.md).
 
 `work_continuous` guarda a política de trabalho contínuo de cada projeto, e `work_continuous_seen` o que o
 daemon já viu: uma linha por projeto, origem e versão da demanda, com o desfecho (`baseline`, `observed`,

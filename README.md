@@ -22,10 +22,10 @@ num banco SQLite, e o daemon só atende em `127.0.0.1`.
 - **Delega e acompanha.** Manda um pedido para uma CLI, com modelo, esforço e autonomia, e mostra a
   conversa, as ferramentas, o custo e o resultado ao vivo. A conversa continua depois do turno.
 - **Isola o trabalho.** A tarefa pode rodar numa worktree git própria, com diff, revisão e merge.
-- **Organiza.** Quadro por estado, fila, agenda, dependências, pausa por projeto, teto de custo diário,
+- **Organiza.** Quadro por estado, fila, agenda, dependências, pausa por projeto,
   revisão e tentativa automáticas, etiquetas, favoritos, presets e modelos de tarefa.
 - **Agents delegam para agents.** Cada tarefa recebe ferramentas MCP do próprio daemon para criar e
-  acompanhar subtarefas, com limites de profundidade, quantidade e custo.
+  acompanhar subtarefas, com limites de profundidade e quantidade.
 - **Lê o que você já fez.** Indexa as sessões locais das CLIs nos projetos cadastrados (somente leitura)
   para busca, uso e custo.
 - **Roda os serviços dos projetos.** A janela Serviços sobe, acompanha e para os serviços, com log colorido,

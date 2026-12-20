@@ -349,8 +349,8 @@ async fn entrega_individual_passa_pela_suite_do_projeto() {
     s.go("solo");
     s.until(id, |t| t.status.is_settled()).await;
     assert_eq!(m.work_item(project, item).unwrap().status, WorkStatus::Accepted);
-    let health = m.project_health(project, 7, 0, Default::default()).unwrap();
-    let group = &health.deliveries[0];
+    let deliveries = m.project_deliveries(project, 7, 0).unwrap();
+    let group = &deliveries[0];
     assert_eq!((group.agent, group.delivered, group.accepted, group.first_try, group.returned), (AgentKind::ClaudeCode, 1, 1, 1, 0));
     // A suíte rodou nesta execução e não passou na primeira rodada.
     assert_eq!((group.checks, group.checks_first), (1, 0));

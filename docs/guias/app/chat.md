@@ -5,7 +5,7 @@ category: conversations
 order: 10
 icon: MessagesSquare
 routes: ["/chat", "/chat/$taskId", "/projects/$projectId/conversation"]
-keywords: ["por dentro", "simulação", "mensagem", "inside", "simulation", "message"]
+keywords: ["por dentro", "mensagem", "inside", "message"]
 ---
 
 # Chat
@@ -32,10 +32,8 @@ Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Al
 “Resuma o que mudou nesta branch”. Se você editar mais um arquivo enquanto espera, ele entra na revisão?
 A resposta depende de [quando o contexto foi capturado](#contexto-na-mensagem).
 
-No app, escolha uma etapa ou clique em **Simular**. A simulação não lê seu repositório, não envia
-mensagens e não consome tokens.
-
-<!-- av:interactive chat -->
+Se editar o arquivo depois da prévia e antes de enviar, a nova consulta pode incluir esse caminho.
+Se a mensagem já entrou na fila, envie outra com a referência atualizada para incluir a mudança.
 
 Para conhecer os componentes do sistema e consultar as métricas do daemon no app, abra [Arquitetura](../../conceitos/arquitetura.md).
 

@@ -165,7 +165,7 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 - **Onde declarar.** Ações globais (navegação, janelas, diálogos) ficam em `lib/app-actions.ts`. As
   de um domínio ficam num arquivo próprio em `lib/actions/` (`tasks.ts`, `sessions.ts`, `projects.ts`,
   `schedules.ts`, `bots.ts`, `planned.ts`, `work-items.ts`, `links.ts`, `connections.ts`, `skills.ts`,
-  `plugins.ts`, `api-tokens.ts`, `services.ts`, `presets.ts`, `docbot.ts`, `cli-links.ts`, `jobs.ts`), importado
+  `plugins.ts`, `api-tokens.ts`, `services.ts`, `presets.ts`, `cli-links.ts`, `jobs.ts`), importado
   por `app-actions.ts`. Para um recurso simples (`{ kind, [campo]: objeto }`), `lib/actions/resource.ts` dá o
   leitor do alvo (`targetReader`) e a fábrica das definições (`resourceAction`, com `rule` para sumir pelo
   estado do recurso). Os ids `plugin.*` são dos itens que os plugins contribuem: os de plugin instalado começam
@@ -184,14 +184,14 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
   (`router.tsx`), dentro das preferências: `TaskActionHost`, `SessionActionHost`, `ProjectActionHost`,
   `ScheduleActionHost`, `BotActionHost`, `PlannedWorkActionHost`, `WorkItemActionHost`, `LinkActionHost`,
   `ConnectionActionHost`, `SkillActionHost`, `PluginAdminActionHost`, `ApiTokenActionHost`, `ServiceActionHost`,
-  `PresetActionHost`, `DocbotActionHost`, `CliLinkActionHost`, `JobActionHost` e, para as contribuições dos
+  `PresetActionHost`, `CliLinkActionHost`, `JobActionHost` e, para as contribuições dos
   plugins, o `PluginActionHost`. Ele usa os hooks de mutação, registra `useActionHandler(id, run, enabled, visible)`
   (ou `useTargetHandler(id, leitor, run, enabled)`, de `lib/action-host.ts`) para cada ação, lê o alvo e é dono
   dos diálogos (cancelar, apagar, renomear, editar, responder...). Enquanto uma mutação roda, o host desliga a
   ação daquele alvo e chama `invalidateActions()` para botões e menus abertos relerem (`useBusyKeys` faz as
   duas coisas). A definição e o host podem restringir; nenhum libera o que o outro barrou.
 - **A recusa continua no recurso.** Quando a tela mostrava o erro do daemon ao lado do recurso (o cartão do
-  plugin, o parecer do bot de documentação, o bloco das CLIs), o hook de mutação ganha uma `mutationKey` e a tela
+  plugin, o bloco das CLIs), o hook de mutação ganha uma `mutationKey` e a tela
   lê a última mutação daquele alvo do cache do Query (`lib/mutation-state.ts`: `useLastError`,
   `useLastMutation`, `usePendingVariables`). O host roda e não precisa devolver nada à tela; o resto vai em toast.
 - **O que depende da tela aberta.** O host do shell dá o comportamento de qualquer lugar, e a tela que sabe
@@ -211,13 +211,13 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 - **`forTarget`.** Quando o alvo explícito já carrega quem executa (a linha de um serviço manda o serviço
   e o `perform` da janela), a definição devolve o executor por ele, sem depender de algo montado.
 - **Registro tipado (`lib/context-menus/registry.ts`).** Publica ações `context.<tipo>.<id>` para os alvos
-  que ainda levam callbacks: arquivo (editar, diff, perguntar, referenciar, fechar na área de arquivos
+  que ainda levam callbacks: arquivo (ver, diff, perguntar, referenciar, fechar na área de arquivos
   aberta), trecho de código e mensagem da conversa (copiar, citar no rascunho, conversar, delegar com o
   texto) e aba do painel (maximizar, fechar). É a exceção para o que depende só da tela aberta (a aba, o
   rascunho, os arquivos daquela tarefa); operação de domínio nova vai para uma ação nomeada com alvo só de
   dado.
 - **`defineControl`** (`lib/control-actions.ts`) fica só onde um botão e um item de menu precisam da mesma
-  regra presa ao estado da tela: salvar o arquivo aberto (`taskFiles.save`) e reabrir ou fechar o terminal
+  regra presa ao estado da tela: reabrir ou fechar o terminal
   (`terminal.reopen`, `terminal.close`). Não acrescente outro: operação nova vira ação nomeada.
 - **Quando não é ação.** Estado local da tela (expandir, ordenar, filtros, trocar de aba ou de passo, zoom,
   editar um campo, reler uma lista, cancelar, voltar ou confirmar dentro de um diálogo) e fluxos presos à tela

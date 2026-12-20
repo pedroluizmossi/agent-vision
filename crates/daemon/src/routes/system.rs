@@ -113,13 +113,11 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
         "work_watch_secs": s.work_watch.status().interval_secs,
-        // Vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
-        "docbot_watch_secs": s.system.docbot_watch_secs,
+        // Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
+        "bot_pr_watch_secs": s.system.bot_pr_watch_secs,
         "task_pr_watch_secs": s.system.task_pr_watch_secs,
         // Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
         "schedules_enabled": s.system.schedules,
-        "live_narration": s.narrator.system_settings(&s.manager).await,
-        "journal": s.summarizer.system_settings(&s.manager).await,
         "benchmarks": s.benchmarks.system_info(&s.manager).await,
         // Shell dos terminais soltos e dos comandos dos serviços (`AV_SHELL`) e a sintaxe dele.
         "shell": av_core::shell::Shell::current().program.display().to_string(),
@@ -150,7 +148,6 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "bwrap_bin": std::env::var("AV_BWRAP_BIN").ok().filter(|v| !v.trim().is_empty()),
         "claude_homes": s.manager.claude_homes(),
         "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
-        "spent_last_day": s.manager.spent_last_day().ok(),
         "formats": s.manager.formats(),
     }))
 }

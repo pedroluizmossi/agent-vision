@@ -5,8 +5,8 @@
 //!
 //! - **Publicar é sempre um pedido do usuário** ([`Manager::publish_task`]): nada aqui roda sozinho, e o agent
 //!   não tem ferramenta para isso. Atualizar o PR depois de mais um turno é o mesmo pedido de novo.
-//! - **Sem `git push`** (ADR 0004 e 0033): o commit nasce pela API de dados do Git, pelo `gh` já logado
-//!   (`docbot::publish`), com o que a worktree mudou desde o commit de partida. Esse commit precisa estar no
+//! - **Sem `git push`** (ADR 0004 e 0038): o commit nasce pela API de dados do Git, pelo `gh` já logado
+//!   (`bots::publish`), com o que a worktree mudou desde o commit de partida. Esse commit precisa estar no
 //!   GitHub; senão a publicação é recusada com o motivo. O PR vai contra o branch padrão do repositório.
 //! - **A tarefa continua em revisão, com a worktree de pé**: o PR é mais uma saída, ao lado de mesclar e
 //!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado no GitHub, quem encerra a worktree
@@ -18,7 +18,7 @@
 //!   publicou (o "Update branch" do GitHub, um push de outra pessoa), atualizar responde
 //!   `ManagerError::PublishWarn`. Com `rebuild`, o branch é refeito a partir do commit de partida da worktree, e
 //!   esses commits saem dele.
-//! - **O texto que vai ao GitHub passa pelo filtro de segredos** (`journal::redact`, em `task_pull`).
+//! - **O texto que vai ao GitHub passa pelo filtro de segredos** (`redaction::redact`, em `task_pull`).
 //! - **A consulta do CI só grava com a tarefa parada** ([`Manager::refresh_task_pull`]): um turno em andamento
 //!   grava a tarefa no fim e apagaria o que a consulta escreveu; nesse caso ela devolve a tarefa como está, e a
 //!   próxima consulta grava.
@@ -30,13 +30,13 @@ use std::path::Path;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::docbot::publish::{self, Onto, PublishError, PublishRequest};
-use crate::docbot::{PublishedState, pr};
+use crate::bots::publish::{self, Onto, PublishError, PublishRequest};
+use crate::bots::{PublishedState, pr};
 use crate::integrations::{self, Remote};
 use crate::model::{BusMessage, Task, TaskPull, TaskWorktree};
 use crate::task_pull;
 
-use super::docbot::{clip, conflict};
+use super::bot_registry::{clip, conflict};
 use super::{Manager, ManagerError, MessageOptions, Result, blocking_op};
 
 /// Tamanho da resposta de `gh pr view` com os checks.
@@ -126,7 +126,7 @@ impl Manager {
         let (owner, repo) = github_of(&wt)?;
         let previous = task.pull.clone();
         let branch = previous.as_ref().map_or_else(|| task_pull::branch_name(&task), |pull| pull.branch.clone());
-        let gh = self.docbot_gh();
+        let gh = self.bot_gh();
         // O branch ainda está no commit que o daemon publicou? Se não der para ler (branch apagado, sem rede), a
         // publicação segue e responde por si.
         let moved = match &previous {
@@ -154,7 +154,7 @@ impl Manager {
             body: &task_pull::body(&task),
             files: &files,
             expected_head: previous.as_ref().filter(|_| !rebuild).map(|pull| pull.commit.as_str()),
-            onto: Some(Onto { tree_of: &wt.base, parent, rebuild }),
+            onto: Onto { tree_of: &wt.base, parent, rebuild },
         })
         .await
         .map_err(|e| match e {
@@ -197,7 +197,7 @@ impl Manager {
         let mgr = self.clone();
         let task = blocking_op(move || mgr.get_task(id)).await?;
         let pull = task.pull.clone().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
-        let gh = self.docbot_gh();
+        let gh = self.bot_gh();
         let repo = format!("{}/{}", pull.owner, pull.repo);
         let number = pull.number.to_string();
         let args = ["pr", "view", number.as_str(), "--repo", repo.as_str(), "--json", "state,statusCheckRollup"];

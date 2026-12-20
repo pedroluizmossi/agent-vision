@@ -22,10 +22,9 @@ botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro.
 cabeçalho, com título, estado e ações nas mesmas posições; em largura estreita as ações descem juntas para a linha
 de baixo. Na tarefa encerrada, **Reenviar como nova** e **Continuar em tarefa nova** ficam no menu **Mais**.
 
-O painel ao lado tem quatro abas: **Detalhes | Linha do tempo | Comunicação | Resumo**. Escolher uma aba abre o
+O painel ao lado tem três abas: **Detalhes | Linha do tempo | Comunicação**. Escolher uma aba abre o
 painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedido** e os links para a tarefa
-refeita e para quem delegou ficam no topo de **Detalhes**. O **Resumo** só roda quando você pede, depois da
-estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
+refeita e para quem delegou ficam no topo de **Detalhes**.
 
 **Detalhe da conversa** escolhe quanto a conversa mostra, e a escolha vale para todas as conversas (também em
 Configurações → Conversa):
@@ -133,7 +132,7 @@ Configurações → Conversa):
   tamanho que tinha, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
-- Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.
+- Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.
 - O rascunho fica guardado por tarefa, mesmo ao fechar o app.
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na

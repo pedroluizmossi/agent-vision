@@ -1,6 +1,6 @@
 # WebSocket
 
-O daemon tem um WebSocket para o barramento (`/api/ws`), um para a narração do mural e um por terminal
+O daemon tem um WebSocket para o barramento (`/api/ws`) e um por terminal
 ou serviço para a saída do processo. As rotas HTTP estão em [API REST](api-rest.md).
 
 Todos passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
@@ -15,7 +15,7 @@ Sem credencial, o upgrade responde `401`.
 
 Um [token com escopo](api-rest.md#escopos-dos-tokens) (`avt_...`) também abre o barramento, pelos mesmos
 dois jeitos, se tiver o escopo `events:read`; sem ele, o upgrade responde `403`. Os WebSockets dos
-terminais, dos serviços e da narração são só do token mestre. O barramento é ao vivo e perde o que acontece com o
+terminais e dos serviços são só do token mestre. O barramento é ao vivo e perde o que acontece com o
 cliente desconectado (ver `resync` abaixo); para acompanhar tarefas sem perder nada, um sistema externo
 segue o feed durável `GET /api/changes` (ver [Automação](../guias/automacao.md)).
 
@@ -68,7 +68,6 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
 | `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
 | `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |
-| `journal_changed` | `{target, level}` | O [diário](../guias/app/diario.md) de uma origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`) ganhou ou perdeu uma entrada do nível `level`. O cliente relê o diário dela. |
 | `job_changed` | um [job](api-rest.md#jobs) | Um job começou, andou (no máximo a cada 400 ms), recebeu pedido de cancelamento ou terminou. Vai só a quem alcança o job: os de hoje são só do token mestre. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |
 | `resync` | `{seqs}` | O cliente ficou para trás e perdeu mensagens (ver [abaixo](#resync)). |
@@ -127,22 +126,6 @@ conversas em cache precisam dessa busca. Um `task_event` com o próximo `seq` en
 na sequência aciona a mesma busca pelo cursor. Se ela falhar ou devolver uma sequência incompleta,
 o app tenta reler a conversa inteira. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
-
-## Narração ao vivo
-
-`GET /api/live/narration?interval_secs=15&language=pt-BR` usa a autenticação do WebSocket do
-barramento com o token mestre. O intervalo aceita 5, 15 ou 30 segundos. O idioma aceita `pt-BR` e `en`.
-A conexão observa eventos novos de tarefas, chats do Vision e sessões locais dos projetos
-cadastrados. O daemon reúne as novidades por
-intervalo e consulta a API local configurada quando há conteúdo. Eventos antigos, raciocínio e
-logs de depuração ficam fora do lote.
-
-- `{"kind":"ready"}` indica que a conexão está pronta para acompanhar eventos.
-- `{"kind":"narration","text":"…","task_id":"…","seq":42}` traz a fala e o evento que a originou.
-- `{"kind":"narration","text":"…","session":{"agent":"codex","id":"…"}}` aponta para uma sessão local.
-- `{"kind":"unavailable"}` indica que a narração está indisponível. O mural continua recebendo a atividade.
-
-Quando o modelo decide ficar em silêncio, o daemon espera o próximo lote de eventos novos.
 
 ## Terminais e serviços
 

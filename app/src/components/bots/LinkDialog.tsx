@@ -8,22 +8,21 @@ import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import type { Autonomy, BotLink, BotLinkInput, LinkEdit, PublishWhen } from "@/api";
+import type { Autonomy, BotLink, BotLinkInput, LinkEdit } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { linkSentences } from "@/lib/bots";
 import { useProjects, useSaveLink } from "@/lib/daemon";
-import { MAX_GLOBS, emptyLink, formatGlobs, linkInputOf, linkProblems, parseGlobs, type LinkField, type LinkProblem } from "@/lib/docbot";
+import { MAX_GLOBS, emptyLink, formatGlobs, linkInputOf, linkProblems, parseGlobs, type LinkProblem } from "@/lib/bot-links";
 
 const EDITS: readonly LinkEdit[] = ["off", "propose", "allowed"];
 const CEILINGS: readonly Autonomy[] = ["read_only", "edit"];
-const PUBLISH: readonly PublishWhen[] = ["immediately", "on_source_merge", "on_source_release"];
 
 /** O vínculo como o formulário guarda: as listas de padrões ficam no texto digitado, uma por linha. */
-type Draft = Omit<BotLinkInput, "read" | "surface"> & { read: string; surface: string };
+type Draft = Omit<BotLinkInput, "read"> & { read: string };
 
 const draftOf = (link: BotLink | null): Draft => {
   const input = link ? linkInputOf(link) : emptyLink();
-  return { ...input, read: formatGlobs(input.read), surface: formatGlobs(input.surface) };
+  return { ...input, read: formatGlobs(input.read) };
 };
 
 const inputOf = (draft: Draft): BotLinkInput => ({
@@ -32,17 +31,16 @@ const inputOf = (draft: Draft): BotLinkInput => ({
   role: draft.role.trim(),
   instructions: draft.instructions.trim(),
   read: parseGlobs(draft.read),
-  surface: parseGlobs(draft.surface),
 });
 
 export function linkProblemText(t: TFunction, problem: LinkProblem): string {
   switch (problem.kind) {
     case "glob":
-      return t(`docbot.glob.${problem.error}`, { pattern: problem.pattern });
+      return t(`botLinks.glob.${problem.error}`, { pattern: problem.pattern });
     case "tooManyGlobs":
-      return t("docbot.problem.tooManyGlobs", { max: MAX_GLOBS });
+      return t("botLinks.problem.tooManyGlobs", { max: MAX_GLOBS });
     default:
-      return t(`docbot.problem.${problem.kind}`);
+      return t(`botLinks.problem.${problem.kind}`);
   }
 }
 
@@ -78,8 +76,7 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
   const problems = linkProblems(input);
   const projectItems = (projects.data ?? []).map((p) => ({ value: p.id, label: p.name }));
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const fieldProblems = (field: LinkField) =>
-    problems.filter((p): p is Extract<LinkProblem, { field: LinkField }> => "field" in p && p.field === field);
+  const readProblems = problems.filter((p) => p.kind === "glob" || p.kind === "tooManyGlobs");
   const general = problems.filter((p) => p.kind === "linkProjects" || p.kind === "linkCeiling");
 
   const submit = async () => {
@@ -108,9 +105,9 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <ProjectField label={t("docbot.link.from")} hint={t("links.field.fromHint")} items={projectItems} value={draft.from_project}
+          <ProjectField label={t("botLinks.link.from")} hint={t("links.field.fromHint")} items={projectItems} value={draft.from_project}
             onChange={(from_project) => set({ from_project })} />
-          <ProjectField label={t("docbot.link.to")} hint={t("links.field.toHint")} items={projectItems} value={draft.to_project}
+          <ProjectField label={t("botLinks.link.to")} hint={t("links.field.toHint")} items={projectItems} value={draft.to_project}
             onChange={(to_project) => set({ to_project })} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -120,17 +117,13 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
             <FieldDescription>{t("links.field.nameHint")}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel>{t("docbot.link.role")}</FieldLabel>
-            <Input value={draft.role} onChange={(e) => set({ role: e.currentTarget.value })} placeholder={t("docbot.link.rolePlaceholder")} autoComplete="off" />
+            <FieldLabel>{t("botLinks.link.role")}</FieldLabel>
+            <Input value={draft.role} onChange={(e) => set({ role: e.currentTarget.value })} placeholder={t("botLinks.link.rolePlaceholder")} autoComplete="off" />
             <FieldDescription>{t("links.field.roleHint")}</FieldDescription>
           </Field>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <GlobField label={t("links.field.surface")} hint={t("links.field.surfaceHint")} placeholder={"src/auth/**\nopenapi/**\nREADME.md"}
-            value={draft.surface} problems={fieldProblems("surface")} onChange={(surface) => set({ surface })} />
           <GlobField label={t("links.field.read")} hint={t("links.field.readHint")} placeholder={"content/**/*.md\ncontent/**/*.mdx"}
-            value={draft.read} problems={fieldProblems("read")} onChange={(read) => set({ read })} />
-        </div>
+            value={draft.read} problems={readProblems} onChange={(read) => set({ read })} />
         <Field>
           <FieldLabel>{t("links.field.edit")}</FieldLabel>
           <SegmentedControl
@@ -143,14 +136,14 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
             className="w-full"
           >
             <SegmentedControlIndicator />
-            {EDITS.map((e) => <SegmentedControlItem key={e} value={e} className="flex-1">{t(`docbot.edit.${e}`)}</SegmentedControlItem>)}
+            {EDITS.map((e) => <SegmentedControlItem key={e} value={e} className="flex-1">{t(`botLinks.edit.${e}`)}</SegmentedControlItem>)}
           </SegmentedControl>
-          <FieldDescription>{t(`docbot.edit.${draft.edit}Hint`)}</FieldDescription>
+          <FieldDescription>{t(`botLinks.edit.${draft.edit}Hint`)}</FieldDescription>
         </Field>
         {draft.edit !== "off" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <ChoiceField
-              label={t("docbot.link.ceiling")}
+              label={t("botLinks.link.ceiling")}
               hint={t("links.field.ceilingHint")}
               items={CEILINGS.map((c) => ({ value: c, label: t(`delegate.autonomy.${c}`) }))}
               value={draft.ceiling}
@@ -159,20 +152,10 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
                 if (ceiling) set({ ceiling });
               }}
             />
-            <ChoiceField
-              label={t("docbot.link.publish")}
-              hint={t(`docbot.publish.${draft.publish}Hint`)}
-              items={PUBLISH.map((p) => ({ value: p, label: t(`docbot.publish.${p}`) }))}
-              value={draft.publish}
-              onChange={(v) => {
-                const publish = PUBLISH.find((p) => p === v);
-                if (publish) set({ publish });
-              }}
-            />
           </div>
         )}
         <Field>
-          <FieldLabel>{t("docbot.link.instructions")}</FieldLabel>
+          <FieldLabel>{t("botLinks.link.instructions")}</FieldLabel>
           <Textarea rows={2} value={draft.instructions} onChange={(e) => set({ instructions: e.currentTarget.value })} />
           <FieldDescription>{t("links.field.instructionsHint")}</FieldDescription>
         </Field>
@@ -189,7 +172,7 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
         {tried && general.map((p) => <p key={p.kind} role="alert" className="text-failed text-sm">{linkProblemText(t, p)}</p>)}
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex justify-end gap-2">
-          <DialogClose>{t("docbot.cancel")}</DialogClose>
+          <DialogClose>{t("botLinks.cancel")}</DialogClose>
           <Button onClick={() => void submit()} disabled={save.isPending} className={PRIMARY}>{t("links.dialog.save")}</Button>
         </div>
       </DialogContent>
@@ -208,7 +191,7 @@ function ProjectField({ label, hint, items, value, onChange }: {
   return (
     <Field>
       <FieldLabel>{label}</FieldLabel>
-      <Select value={value || null} items={items} placeholder={t("docbot.link.chooseProject")}
+      <Select value={value || null} items={items} placeholder={t("botLinks.link.chooseProject")}
         onValueChange={(v) => typeof v === "string" && onChange(v)}>
         <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
         <SelectContent>

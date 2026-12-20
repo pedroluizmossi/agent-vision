@@ -1,5 +1,5 @@
 //! Jobs (decisão 0017): a lista, o detalhe e o cancelamento das operações em segundo plano. Quem inicia
-//! um job é a rota do assunto (diário, benchmarks, sessões, uso), que responde `202` com ele
+//! um job é a rota do assunto (benchmarks, sessões, uso), que responde `202` com ele
 //! ([`accepted`]).
 //!
 //! - Cada job leva o escopo exigido para vê-lo (`Job::scope`); `None` é só do token mestre. A lista, o

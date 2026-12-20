@@ -17,15 +17,12 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 const bot: Bot = {
   id: "b1",
   name: "Revisor",
-  kind: "general",
   description: "Revisa todo PR novo.",
   avatar: { kind: "icon", icon: "bot", color: "teal" },
   preset_id: null,
   instructions: "Você revisa PRs.",
   home_project: "p-api",
   triggers: [],
-  analyst_preset_id: null,
-  editor_preset_id: null,
   paused: false,
   link_ids: [],
   links: [],
@@ -96,7 +93,7 @@ function setupDaemon({ bots = [bot], list = schedules, all = tasks }: { bots?: B
   ]);
   vi.spyOn(api, "bots").mockResolvedValue(bots);
   vi.spyOn(api, "botSummaries").mockResolvedValue(bots.map((b): BotSummary => ({
-    bot: b, running: 1, pending: 0, last_run: created, next_schedule: null, recent: [],
+    bot: b, running: 1, last_run: created, next_schedule: null, recent: [],
   })));
   vi.spyOn(api, "schedules").mockResolvedValue(list);
   vi.stubGlobal("WebSocket", class {
@@ -199,7 +196,7 @@ test("enquanto o resumo dos bots carrega, o bloco espera: nem 'nenhum bot' nem '
   await waitFor(() => expect(api.schedules).toHaveBeenCalled());
   expect(await block.findByText("Carregando bots…")).toBeTruthy();
   expect(block.queryByText(/Nenhum bot ou agendamento ainda/)).toBeNull();
-  resolve([{ bot, running: 0, pending: 0, last_run: null, next_schedule: null, recent: [] }]);
+  resolve([{ bot, running: 0, last_run: null, next_schedule: null, recent: [] }]);
   expect(await block.findByRole("button", { name: "Pedir a um bot…" })).toBeTruthy();
   expect(block.queryByText(/Nenhum bot ou agendamento ainda/)).toBeNull();
 });
@@ -232,7 +229,6 @@ test("Personalizar esconde o bloco Bots e agendamentos", async () => {
 test("a janela Atividade lista os três próximos agendamentos", async () => {
   setupDaemon();
   vi.spyOn(api, "services").mockResolvedValue([]);
-  vi.spyOn(api, "journal").mockResolvedValue([]);
   renderApp();
   fireEvent.click((await screen.findAllByRole("button", { name: /^Atividade/ }))[0]!);
   fireEvent.click(await screen.findByRole("button", { name: "Ver atividade completa" }));
@@ -247,7 +243,6 @@ test("a janela Atividade lista os três próximos agendamentos", async () => {
 test("o grupo Próximos agendamentos conta todos os ligados, mesmo mostrando três", async () => {
   setupDaemon();
   vi.spyOn(api, "services").mockResolvedValue([]);
-  vi.spyOn(api, "journal").mockResolvedValue([]);
   renderApp();
   fireEvent.click((await screen.findAllByRole("button", { name: /^Atividade/ }))[0]!);
   fireEvent.click(await screen.findByRole("button", { name: "Ver atividade completa" }));

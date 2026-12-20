@@ -5,8 +5,7 @@ type Invoke = () => unknown;
 const owner = Symbol("action");
 
 /**
- * Uma regra presa ao estado da tela, para um botão e um item de menu que precisam dela iguais: salvar o arquivo
- * aberto (`taskFiles.save`) e reabrir ou fechar o terminal (`terminal.reopen`, `terminal.close`). A execução fica
+ * Regra compartilhada entre botão e menu para reabrir ou fechar o terminal (`terminal.reopen`, `terminal.close`). A execução fica
  * vinculada à instância (o catálogo nunca retém a linha, o evento ou os dados de um formulário). Operação de
  * domínio não vem para cá: vira ação nomeada com alvo só de dado (`lib/actions/`).
  */
@@ -34,11 +33,7 @@ export function defineControl(name: string, title: string) {
     return {
       button: { ...props, onClick: () => { runAction(id, payload, "button"); } },
       item: { ...props, onSelect: () => { runAction(id, payload, "menu"); } },
-      run: () => runAction(id, payload),
     };
   }
-  return {
-    bind,
-    button: (run: Invoke, options?: Options) => bind(run, options).button,
-  };
+  return { bind };
 }

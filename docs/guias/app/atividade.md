@@ -39,7 +39,7 @@ Em todos esses lugares, o job mostra o mesmo que na janela: andamento, custo e *
 
 | Seção | O quê | Ao clicar |
 | --- | --- | --- |
-| **Jobs** | operações longas rodando: resumo, panorama, atualização de benchmarks, varredura de sessões, recálculo do histórico de uso, configuração de serviço com IA | o nome da tarefa, sessão ou projeto abre a origem |
+| **Jobs** | operações longas rodando: atualização de benchmarks, varredura de sessões, recálculo do histórico de uso, configuração de serviço com IA | andamento e cancelamento quando disponível |
 | **Tarefas** | as que estão rodando e as que estão na fila | abre a tarefa |
 | **Próximos agendamentos** | os três [agendamentos](agendamentos.md) ligados que rodam primeiro, com o alvo, a recorrência e quanto falta | abre Agendamentos |
 | **Serviços** | os que têm processo vivo (preparando, subindo, rodando, prontos ou parando) | abre a janela Serviços |
@@ -47,16 +47,14 @@ Em todos esses lugares, o job mostra o mesmo que na janela: andamento, custo e *
 | **Menções** | work items em que você foi mencionado nos últimos 30 dias, com o ícone e a cor do tipo do item, lidos pela [vigia do board](../integracoes/azure-devops.md#vigia-do-board); a menção que chegou depois de você abrir o app ganha um ponto | abre o item na janela Work items (no navegador, se nenhum projeto vê o board) |
 | **Terminados há pouco** | os 10 jobs mais recentes que terminaram, falharam ou foram cancelados, com o motivo da falha | |
 
-Cada job mostra o passo atual (no resumo, uma chamada ao modelo por trecho mais a que junta), o custo até
-agora e o tempo. O quadrado ao lado do nome cancela: o job para no próximo ponto seguro (no resumo, entre
-uma chamada e outra; os trechos prontos ficam guardados) e aparece como **Cancelando…** até lá. A
+Cada job mostra a etapa, o custo e o tempo. Ao cancelar, o job para no próximo ponto seguro. A
 atualização de benchmarks, a varredura e o recálculo não aceitam cancelar.
 
 ## Fechar o app ou trocar de tela
 
 Um job roda no daemon, não na tela que o pediu: trocar de tela ou fechar o app não o interrompe (a não ser com o
 [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app), que termina com o app), e ao
-voltar a tela mostra o andamento. Quando ele termina, o app relê o que mudou (o diário, os benchmarks, o
+voltar a tela mostra o andamento. Quando ele termina, o app relê o que mudou (os benchmarks, o
 uso) e avisa pelo canal das [notificações](notificacoes.md#fim-de-tarefa), com **Avisar quando um job em
 segundo plano terminar**. Reiniciar o daemon interrompe os jobs que estavam rodando.
 

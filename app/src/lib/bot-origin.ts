@@ -1,10 +1,10 @@
 // Os bots onde o usuário já olha (ADR 0034): de onde veio uma tarefa aberta por um bot ou por um agendamento, lido
-// só da `meta` que o daemon grava (`bot.id`, `bot.name`, `bot.source`, `bot.pull`, `bot.gap`, `bot.task`,
+// só da `meta` que o daemon grava (`bot.id`, `bot.name`, `bot.source`, `bot.pull`, `bot.task`,
 // `bot.item_provider`, `bot.item_id`, `bot.item_url`, `schedule.id`, `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
 import type { TFunction } from "i18next";
 import type { Bot, Schedule, Task } from "@/api";
 
-export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "fix";
+export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
 
 export interface TaskOrigin {
   kind: OriginKind;
@@ -46,8 +46,7 @@ export function taskOrigin(task: Pick<Task, "meta">): TaskOrigin | null {
     ? "schedule"
     : source && EVENT_SOURCES.has(source)
       ? (source as OriginKind)
-      // A edição de uma lacuna do bot de documentação não tem `bot.source`.
-      : !source && meta["bot.gap"] ? "fix" : "manual";
+      : "manual";
   return {
     kind,
     botId,
@@ -66,7 +65,7 @@ export function taskOrigin(task: Pick<Task, "meta">): TaskOrigin | null {
 /** Só as tarefas abertas por um bot (as de agendamento sem bot ficam de fora). */
 export const botIdOf = (task: Pick<Task, "meta">) => text(task.meta?.["bot.id"]);
 
-/** "Pedido a Revisor", "Agendamento Relatório diário", "PR #12 aberto", "Tarefa que falhou", "Item novo #7", "Correção de Docs (PR #12)". */
+/** "Pedido a Revisor", "Agendamento Relatório diário", "PR #12 aberto", "Tarefa que falhou", "Item novo #7". */
 export function originLabel(t: TFunction, origin: TaskOrigin, botName: string): string {
   switch (origin.kind) {
     case "manual":
@@ -77,8 +76,6 @@ export function originLabel(t: TFunction, origin: TaskOrigin, botName: string): 
       return t("botOrigin.task_failed");
     case "work_item_added":
       return origin.itemId ? t("botOrigin.work_item_added", { id: origin.itemId }) : t("botOrigin.work_item_addedNoId");
-    case "fix":
-      return origin.pullNumber != null ? t("botOrigin.fixPull", { bot: botName, number: origin.pullNumber }) : t("botOrigin.fix", { bot: botName });
     default:
       return origin.pullNumber != null
         ? t(`botOrigin.${origin.kind}`, { number: origin.pullNumber })

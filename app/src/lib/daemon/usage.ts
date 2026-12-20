@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, type UsageSource, type UsageForecastParams } from "@/api";
+import { api, type UsageSource } from "@/api";
 import { keys } from "./cache";
 
 export function useToolUsage(days: number, source: UsageSource = "tasks") {
@@ -31,22 +31,10 @@ export function useUsage(days: number, source: UsageSource = "tasks") {
   });
 }
 
-/** Saúde do projeto; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
-export function useProjectHealth(projectId: string, days: number, cost: "equivalent" | "spent") {
-  return useQuery({
-    queryKey: ["usage", "health", projectId, days, cost],
-    queryFn: () => api.projectHealth(projectId, days, cost),
-    placeholderData: (previous) => previous,
-  });
-}
 
-/** Projeção do uso; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
-export function useUsageForecast(params: UsageForecastParams | null) {
+export function useProjectDeliveries(projectId: string) {
   return useQuery({
-    queryKey: ["usage", "forecast", params],
-    queryFn: () => api.usageForecast(params!),
-    enabled: params != null,
-    placeholderData: (previous) => previous,
-    staleTime: 60_000,
+    queryKey: ["usage", "deliveries", projectId],
+    queryFn: () => api.projectDeliveries(projectId),
   });
 }

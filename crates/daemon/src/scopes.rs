@@ -66,7 +66,6 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/labels", "tasks:read"),
     ("GET", "/api/worktrees", "tasks:read"),
     // Traz as tarefas que falharam inteiras.
-    ("GET", "/api/projects/{id}/health", "tasks:read"),
     ("GET", "/api/tasks/{id}", "tasks:read"),
     ("GET", "/api/tasks/{id}/events", "tasks:read"),
     ("GET", "/api/tasks/{id}/export", "tasks:read"),
@@ -143,8 +142,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/projects/{id}/work-items/{item}/state", "work_items:write"),
     ("POST", "/api/work-watch/seen", "work_items:write"),
     // stats:read
+    ("GET", "/api/projects/{id}/deliveries", "tasks:read"),
     ("GET", "/api/stats/usage", "stats:read"),
-    ("GET", "/api/stats/usage/forecast", "stats:read"),
     ("GET", "/api/stats/tools", "stats:read"),
     ("GET", "/api/stats/hours", "stats:read"),
     ("GET", "/api/stats/top-tasks", "stats:read"),

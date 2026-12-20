@@ -16,8 +16,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{AgentKind, TokenUsage, UsageLimit};
-use crate::sessions::LocalSessionEvent;
-use tokio::sync::broadcast::Sender;
 
 /// O que precisa sobreviver entre uma leitura e a próxima do mesmo arquivo.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -247,19 +245,12 @@ const OMP_IGNORED: &[&str] = &[
 
 /// Lê as linhas completas de `text` (o trecho novo do arquivo) e atualiza `state`.
 pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Parsed {
-    parse_lines_with(agent, text, state, |_| {})
-}
-
-/// [`parse_lines`] que também entrega cada linha lida a `on_row`, para quem precisa dela sem ler o
-/// JSON de novo (a conversa do feed local no indexador).
-pub(crate) fn parse_lines_with(agent: AgentKind, text: &str, state: &mut ParseState, mut on_row: impl FnMut(&Value)) -> Parsed {
     let mut out = Parsed::default();
     let mut end = 0;
     for line in text.split_inclusive('\n') {
         end += line.len() as u64;
         let before = out.usage.len();
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
-        on_row(&row);
         let at = timestamp(&row);
         crate::comms::extract(agent, &row, at, &mut state.comms, &mut out.comms);
         let (unhandled, ignored) = match agent {
@@ -644,10 +635,9 @@ pub fn scan(
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
-    local_events: Option<&Sender<LocalSessionEvent>>,
 ) -> anyhow::Result<ScanOutput> {
     let pricing = store.history_session_pricing()?;
-    scan_priced(store, homes, projects, task_sessions, local_events, &pricing)
+    scan_priced(store, homes, projects, task_sessions, &pricing)
 }
 
 pub(crate) fn scan_priced(
@@ -655,7 +645,6 @@ pub(crate) fn scan_priced(
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
-    local_events: Option<&Sender<LocalSessionEvent>>,
     pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<ScanOutput> {
     let sessions = crate::sessions::indexable_sessions(homes, projects);
@@ -664,7 +653,7 @@ pub(crate) fn scan_priced(
         .filter_map(|s| Some(((s.agent, s.id.as_str()), s.parent.as_deref()?)))
         .collect();
     let roots: Vec<Option<String>> = sessions.iter().map(|s| root_of(&parents, s.agent, s.parent.as_deref())).collect();
-    index(store, sessions.into_iter().zip(roots), task_sessions, local_events, pricing)
+    index(store, sessions.into_iter().zip(roots), task_sessions, pricing)
 }
 
 /// Passada curta do laço quente: só as sessões já indexadas com o arquivo mexido a partir de
@@ -677,10 +666,9 @@ pub fn scan_hot(
     projects: &[String],
     since_mtime: i64,
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
-    local_events: Option<&Sender<LocalSessionEvent>>,
 ) -> anyhow::Result<ScanOutput> {
     let pricing = store.history_session_pricing()?;
-    scan_hot_priced(store, projects, since_mtime, task_sessions, local_events, &pricing)
+    scan_hot_priced(store, projects, since_mtime, task_sessions, &pricing)
 }
 
 pub(crate) fn scan_hot_priced(
@@ -688,7 +676,6 @@ pub(crate) fn scan_hot_priced(
     projects: &[String],
     since_mtime: i64,
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
-    local_events: Option<&Sender<LocalSessionEvent>>,
     pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<ScanOutput> {
     let changed: Vec<_> = store
@@ -706,7 +693,7 @@ pub(crate) fn scan_hot_priced(
         let session = crate::sessions::IndexableSession { agent: f.agent, id: f.id, path: f.path, cwd: f.cwd, title: f.title, parent: f.parent };
         (session, f.root)
     });
-    index(store, sessions, &task_sessions, local_events, pricing)
+    index(store, sessions, &task_sessions, pricing)
 }
 
 /// Horário de modificação em segundos desde a época (0 quando o sistema não informa).
@@ -722,7 +709,6 @@ fn index(
     store: &crate::Store,
     sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
     task_sessions: &std::collections::HashSet<String>,
-    local_events: Option<&Sender<LocalSessionEvent>>,
     pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<ScanOutput> {
     use std::io::{Read, Seek, SeekFrom};
@@ -779,8 +765,6 @@ fn index(
             legacy_baseline = None;
             reject_legacy = false;
         }
-        // Reindexar uma sessão conhecida (por exemplo ao arquivá-la) não publica o histórico de novo.
-        let publish = !skipped && (!reset || previous.is_none());
         let mut file = match previous {
             Some(p) if !reset => SessionFile { size, mtime, root, ..p },
             _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped, parent: parent.clone(), root },
@@ -805,12 +789,7 @@ fn index(
             let text = String::from_utf8_lossy(&pending[..=end]);
             // A posição refere-se a bytes do arquivo, não ao texto após substituição de UTF-8 inválido.
             let valid_utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
-            let mut conversation = local_events.filter(|_| publish).and_then(|sender| crate::sessions::local_events_parser(sender, &session));
-            let mut parsed = parse_lines_with(session.agent, &text, &mut file.state, |row| {
-                if let Some(conversation) = conversation.as_mut() {
-                    conversation.push(row);
-                }
-            });
+            let mut parsed = parse_lines(session.agent, &text, &mut file.state);
             tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
             let chunk_at = file.offset;
             file.offset += (end + 1) as u64;
@@ -827,9 +806,6 @@ fn index(
                 history_offset = file.offset;
                 legacy_baseline = None;
                 reject_legacy = false;
-            }
-            if let (Some(sender), Some(conversation)) = (local_events, conversation) {
-                crate::sessions::emit_local_events(sender, &session, file.root.as_deref(), conversation.finish());
             }
             pending.drain(..=end);
             sidecar.clear();
@@ -1088,7 +1064,7 @@ mod tests {
         let (root, homes) = claude_home();
         let store = crate::Store::in_memory().unwrap();
         let projects = vec!["/av-comms/proj".to_owned()];
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default(), None).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
         // Duas sessões e o subagente, que a lista de sessões não mostra.
         assert_eq!(report.files, 3);
 
@@ -1147,7 +1123,7 @@ mod tests {
         assert_eq!((b.model.as_deref(), b.started_at), (None, None), "bbbb não tem uso indexado");
 
         // Uma segunda passada sem mudanças não repete nada.
-        scan(&store, &homes, projects, &Default::default(), None).unwrap();
+        scan(&store, &homes, projects, &Default::default()).unwrap();
         assert_eq!(crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap().messages.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1160,13 +1136,13 @@ mod tests {
         let projects = vec!["/av-comms/proj".to_owned()];
         let tasks = std::collections::HashSet::new();
         let sref = |id: &str, root: Option<&str>| SessionRef { agent: AgentKind::ClaudeCode, id: id.into(), root: root.map(Into::into) };
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &tasks, None).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &tasks).unwrap();
         let mut changed = report.changed.clone();
         changed.sort_by(|a, b| a.id.cmp(&b.id));
         assert_eq!(changed, [sref("a1b2", Some("aaaa")), sref("aaaa", None), sref("bbbb", None)]);
         // Sem mudança: a passada completa e o laço quente não avisam nada (nem leem a lista de tarefas).
-        assert!(scan(&store, &homes, projects.clone(), &tasks, None).unwrap().0.changed.is_empty());
-        let (hot, _, _) = scan_hot(&store, &projects, 0, || panic!("nada mudou"), None).unwrap();
+        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || panic!("nada mudou")).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (0, 0));
 
         // O subagente ganha uma resposta: o laço quente relê só ele e avisa com a raiz.
@@ -1175,57 +1151,22 @@ mod tests {
         std::io::Write::write_all(&mut file, br#"{"sessionId":"aaaa","agentId":"a1b2","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:09Z","message":{"id":"s2","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":7,"output_tokens":1}}}"#).unwrap();
         std::io::Write::write_all(&mut file, b"\n").unwrap();
         drop(file);
-        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone()), None).unwrap();
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
         assert_eq!(hot.changed, [sref("a1b2", Some("aaaa"))]);
         let tokens: u64 = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().iter().map(|r| r.tokens.input).sum();
         assert_eq!(tokens, 127, "a linha nova soma no pai");
         // A passada completa não relê o que o laço quente já leu.
-        assert!(scan(&store, &homes, projects.clone(), &tasks, None).unwrap().0.changed.is_empty());
+        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
         // Fora da janela (arquivos mexidos antes de `since`) ou de um projeto, o laço quente nem olha.
         assert_eq!(store.hot_session_files(i64::MAX).unwrap(), []);
         // A sessão principal ganha só um pedaço de linha (a CLI ainda está escrevendo).
         let main = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
         // `write` e não `append`: no Windows, só acrescentar não deixa mudar o tamanho.
         std::fs::OpenOptions::new().write(true).open(&main).unwrap().set_len(std::fs::metadata(&main).unwrap().len() + 1).unwrap();
-        let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos"), None).unwrap();
+        let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos")).unwrap();
         assert!(hot.changed.is_empty());
-        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone()), None).unwrap();
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn narra_so_linhas_completas_acrescentadas_sem_repetir_ao_reindexar() {
-        use std::io::Write;
-        use crate::sessions::ConversationKind;
-
-        let (root, homes) = claude_home();
-        let store = crate::Store::in_memory().unwrap();
-        let projects = vec!["/av-comms/proj".to_owned()];
-        let tasks = std::collections::HashSet::new();
-        let path = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
-        let line = br#"{"type":"assistant","sessionId":"aaaa","timestamp":"2026-11-25T01:00:10Z","message":{"content":[{"type":"text","text":"Uma novidade."}]}}"#;
-        let (feed, _) = tokio::sync::broadcast::channel(16);
-        scan(&store, &homes, projects.clone(), &tasks, Some(&feed)).unwrap();
-        let mut updates = feed.subscribe();
-
-        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
-        file.write_all(line).unwrap();
-        scan_hot(&store, &projects, 0, || Ok(tasks.clone()), Some(&feed)).unwrap();
-        assert!(updates.try_recv().is_err(), "a última linha ainda não terminou");
-        file.write_all(b"\n").unwrap();
-        scan_hot(&store, &projects, 0, || Ok(tasks.clone()), Some(&feed)).unwrap();
-        let update = updates.try_recv().unwrap();
-        assert_eq!((update.session.agent, update.session.id.as_str()), (AgentKind::ClaudeCode, "aaaa"));
-        assert!(matches!(update.kind, ConversationKind::Message { text } if text == "Uma novidade."));
-        drop(file);
-
-        scan(&store, &homes, projects.clone(), &tasks, Some(&feed)).unwrap();
-        assert!(updates.try_recv().is_err(), "a passada completa não repete o que o laço quente já viu");
-        let rewritten = [line.as_slice(), b"\n"].concat();
-        std::fs::write(&path, rewritten).unwrap();
-        scan_hot(&store, &projects, 0, || Ok(tasks), Some(&feed)).unwrap();
-        assert!(updates.try_recv().is_err(), "a releitura após o arquivo diminuir não emite o histórico");
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1234,7 +1175,7 @@ mod tests {
         let (root, homes) = claude_home();
         let store = crate::Store::in_memory().unwrap();
         let tasks = std::collections::HashSet::from(["aaaa".to_owned()]);
-        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks, None).unwrap();
+        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks).unwrap();
         assert!(store.session_file(AgentKind::ClaudeCode, "a1b2").unwrap().unwrap().skipped);
         assert!(store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
@@ -1323,7 +1264,7 @@ mod historico_uso {
         let projects = vec!["/av-hist/proj".to_owned()];
         let db = tmp.path().join("av.db");
         let store = crate::Store::open(&db).unwrap();
-        let scan_all = |store: &crate::Store| scan(store, &homes, projects.clone(), &Default::default(), None).unwrap();
+        let scan_all = |store: &crate::Store| scan(store, &homes, projects.clone(), &Default::default()).unwrap();
         let tokens = |store: &crate::Store| store.usage_history(&Default::default()).unwrap().observations
             .into_iter().map(|o| o.tokens.unwrap().input).sum::<u64>();
         scan_all(&store);

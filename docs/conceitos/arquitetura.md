@@ -36,14 +36,9 @@ Arraste o fundo para mover a vista e use os controles para ampliar, centralizar 
 Em [Quem fala com quem](#quem-fala-com-quem) e [De uma tarefa a um processo e de volta](#de-uma-tarefa-a-um-processo-e-de-volta),
 abra **Diagrama original · Mermaid** para ver todas as conexões ou a sequência completa em tela cheia.
 
-Em **Simular**, escolha **Enviar mensagem**, **Criar tarefa** ou **Delegar subtarefa**.
-Avance etapa a etapa ou reproduza a sequência na velocidade desejada. Os exemplos são fictícios.
-A simulação não chama uma CLI nem modifica o projeto.
-
 Em **Ao vivo**, os indicadores mostram o daemon local inteiro e se atualizam a cada cinco segundos.
 O número de ouvintes inclui outros clientes conectados ao barramento. A lista mostra apenas o tipo e
 a hora de recebimento das seis mensagens mais recentes observadas enquanto esse modo está aberto.
-O mapa mostra as relações entre componentes. As setas animadas pertencem à simulação.
 
 ## Componentes
 
@@ -160,10 +155,7 @@ e a [decisão sobre a propriedade dos processos](../contribuir/decisoes/0001-dae
 ## De uma tarefa a um processo e de volta
 
 A resposta `201` confirma que o daemon aceitou uma tarefa nova. Ainda pode faltar uma vaga
-para executar a CLI. Acompanhe o pedido **Liste os módulos** e veja em que momento cada parte
-descobre que há trabalho, que a execução começou e que já existe uma resposta.
-
-<!-- av:interactive turno -->
+para executar a CLI. O diagrama mostra quando o Manager grava a tarefa e como os eventos chegam ao cliente.
 
 <!-- av:diagram -->
 
@@ -260,8 +252,6 @@ O agent que escreve pede uma revisão a outro agent. A chamada `delegate` devolv
 da subtarefa, e a revisão segue em paralelo. A subtarefa recebe o pedido do pai e trabalha com
 sua própria conversa. Por isso, o pedido precisa dizer o que revisar e qual resposta entregar.
 
-<!-- av:interactive subtarefa -->
-
 Neste exemplo, o pai termina o turno enquanto a revisão está em curso. O vínculo entre os turnos
 fica no banco. Quando a filha conclui, o Manager pode abrir outro turno do pai com o parecer.
 Se o pai ainda estiver ocupado, a entrega aguarda. A resposta da filha e uma eventual mudança
@@ -274,11 +264,6 @@ Uma tarefa isolada começa no commit atual do projeto. O daemon cria uma branch 
 trabalho próprias. As edições locais ainda sem commit ficam na pasta original. O agent pode
 entregar uma resposta no Chat enquanto a alteração no código continua aguardando revisão.
 
-No exemplo, o agent aumentou o tempo de espera de 10 para 30. Experimente mesclar, reinicie e
-marque a opção de alterar a mesma linha no projeto. Tudo acontece na simulação local.
-
-<!-- av:interactive revisao-git -->
-
 Quando duas versões da mesma linha entram em conflito, o daemon mantém a worktree aberta para
 que você possa resolver a divergência. Descartar remove a cópia isolada e suas alterações.
 Veja [Revisar, mesclar e descartar](worktrees.md#revisar-mesclar-e-descartar) para entender
@@ -288,8 +273,6 @@ o que acontece com arquivos novos, commits e mudanças locais.
 
 Você deixou uma conversa no evento 43. Enquanto a conexão estava indisponível, o daemon
 gravou os eventos 44 a 48. Como recuperar o trecho sem repetir as primeiras 43 mensagens?
-
-<!-- av:interactive recuperacao -->
 
 ### Quem percebe a lacuna
 

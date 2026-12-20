@@ -36,13 +36,11 @@ import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
 import { PresetActionHost } from "@/components/PresetActionHost";
-import { DocbotActionHost } from "@/components/DocbotActionHost";
 import { CliLinkActionHost } from "@/components/CliLinkActionHost";
 import { JobActionHost } from "@/components/JobActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
-import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
 import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
@@ -239,7 +237,6 @@ function AppShell() {
           <DocsDialog pathname={pathname} maximized={layout.maximized} />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
-          <AnalyzePullDialog />
           <BotDialogs />
         </div>
       </header>
@@ -301,7 +298,6 @@ function AppShell() {
           <ApiTokenActionHost />
           <ServiceActionHost />
           <PresetActionHost />
-          <DocbotActionHost />
           <CliLinkActionHost />
           <JobActionHost />
         </TaskWorkspaceProvider>
@@ -578,9 +574,8 @@ const botRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/bots/$botId",
   // A aba e o pedido aberto ficam na URL; sem aba, um pedido abre em Pedidos de PR e o resto na Visão geral.
-  validateSearch: (search: Record<string, unknown>): { tab?: BotTab; request?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: BotTab } => ({
     ...(BOT_TABS.some((tab) => tab === search.tab) && search.tab !== "overview" ? { tab: search.tab as BotTab } : {}),
-    ...(typeof search.request === "string" && search.request ? { request: search.request } : {}),
   }),
   component: function BotPage() {
     const { botId } = botRoute.useParams();
@@ -590,15 +585,12 @@ const botRoute = createRoute({
       <BotScreen
         key={botId}
         botId={botId}
-        tab={search.tab ?? (search.request ? "requests" : "overview")}
-        requestId={search.request}
+        tab={search.tab ?? "overview"}
         onNavigate={(next) =>
           void navigate({
             search: (s) => ({
               ...validateRootSearch(s),
-              // Um pedido aberto já leva a Pedidos de PR: a aba só entra na URL quando diz outra coisa.
-              ...(next.tab && next.tab !== "overview" && !(next.tab === "requests" && next.request) ? { tab: next.tab } : {}),
-              ...(next.request ? { request: next.request } : {}),
+              ...(next.tab && next.tab !== "overview" ? { tab: next.tab } : {}),
             }),
           })}
       />

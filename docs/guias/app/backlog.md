@@ -106,8 +106,8 @@ Para permitir redistribuição, configure `AV_WORK_FALLBACK_PRESET` com o UUID d
 ## Verificação da entrega
 
 Sem suíte, a evidência de cada critério é o que o próprio agent escreveu. Para ter uma conferência que não
-depende da palavra dele, escolha a **suíte que confere cada entrega** na
-[saúde do projeto](projeto.md#saúde-do-projeto): `cargo test --locked`, `python -I -B -m unittest discover`,
+depende da palavra dele, escolha a **suíte que confere cada entrega** em
+[Entregas planejadas](projeto.md#entregas-planejadas): `cargo test --locked`, `python -I -B -m unittest discover`,
 `go test ./...`, `node --test` ou **Outro comando**, que você escreve (`pnpm test`, `pytest -q`) e que roda pelo
 shell do daemon, como um [serviço](../servicos.md). Só você escolhe a suíte; o agent não passa comando nem
 argumento.
@@ -152,7 +152,7 @@ Com as entregas aceitas e integradas, a coordenadora chama `verify_plan` sem arg
 
 ## Trabalho contínuo
 
-No bloco **Saúde do projeto**, **Trabalho contínuo** deixa o daemon iniciar sozinho as tarefas planejadas do
+Na página do projeto, **Trabalho contínuo** deixa o daemon iniciar sozinho as tarefas planejadas do
 projeto. Começa desligado. São três modos:
 
 - **Desligado.** Nada inicia sozinho.

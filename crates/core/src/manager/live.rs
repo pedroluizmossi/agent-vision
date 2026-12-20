@@ -485,7 +485,6 @@ impl Manager {
             prompt: String::new(),
             resume: Some(session.clone()),
             orchestration: self.orchestration_for(&task),
-            budget_usd: task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0)),
             attachments: Vec::new(),
             deliveries: Vec::new(),
             code_mode: off_runtime(|| self.session_code_mode(spec.agent, &session, home.as_deref())),

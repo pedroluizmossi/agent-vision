@@ -1,9 +1,8 @@
 import { MenuItem } from "@ui-sdk/react/menu";
 import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { RowMenu } from "@/components/menus/ActionMenu";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "@tanstack/react-router";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { SquareIcon } from "lucide-react";
 import type { Job } from "@/api";
@@ -14,19 +13,6 @@ import { isRunning, jobLabel } from "@/lib/jobs";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
-/** Para onde leva um job do diário: a origem que ele resume. Os outros não têm tela própria. */
-function jobLink(job: Job): ReactNode | null {
-  const [kind, ...rest] = job.target.split(":");
-  if (!job.kind.startsWith("journal.")) return null;
-  if (kind === "task" && rest[0]) return <Link to="/tasks/$taskId" params={{ taskId: rest[0] }} search={(s) => s} className="hover:underline">{job.subject ?? rest[0]}</Link>;
-  if (kind === "project" && rest[0]) return <Link to="/projects/$projectId" params={{ projectId: rest[0] }} search={(s) => s} className="hover:underline">{job.subject ?? rest[0]}</Link>;
-  if (kind === "session" && rest.length >= 2) {
-    const [agent, ...id] = rest;
-    return <Link to="/sessions/$agent/$sessionId" params={{ agent, sessionId: id.join(":") }} search={(s) => s} className="hover:underline">{job.subject ?? id.join(":")}</Link>;
-  }
-  return null;
-}
-
 /** Um job: tipo, origem, andamento, custo, tempo, erro e o botão de cancelar. */
 export function JobItem({ job, className }: { job: Job; className?: string }) {
   const { t } = useTranslation();
@@ -35,7 +21,7 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
   // Cancelar é a ação `job.cancel` (`JobActionHost`), a mesma da linha de andamento da tela que pediu o job.
   const target = { kind: "job" as const, job };
   const label = jobLabel(job);
-  const subject = jobLink(job) ?? job.subject;
+  const subject = job.subject;
   const progress = job.progress;
   const time = isRunning(job)
     ? elapsed(now - Date.parse(job.started_at))

@@ -14,7 +14,7 @@ use crate::AppState;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
-pub(super) mod docbot;
+pub(super) mod bots;
 pub(super) mod jobs;
 pub(super) mod plugins;
 pub(super) mod presets;
@@ -134,7 +134,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::JobNotFound(_)
         | ManagerError::ConnectionNotFound(_)
         | ManagerError::SkillNotFound(_)
-        | ManagerError::DocbotNotFound(_)
+        | ManagerError::BotNotFound(_)
         | ManagerError::ScheduleNotFound(_) => {
             StatusCode::NOT_FOUND
         }

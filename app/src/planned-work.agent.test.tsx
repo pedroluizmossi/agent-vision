@@ -621,7 +621,7 @@ test("executar feature abre o Delegar com o preset coordenador e as tarefas no p
   vi.spyOn(api, "plannedWork").mockResolvedValue([feature, first, second]);
   const preset = (id: string, name: string) => ({
     id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
-    isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, ai_memory: false,
+    isolated: false, instructions: "", delegates_to: [], code_index: false, ai_memory: false,
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });
   vi.mocked(api.presets).mockResolvedValue([{ ...preset("lead", "Líder"), builtin: "tech_lead" }, preset("coord", "Coordenador")]);

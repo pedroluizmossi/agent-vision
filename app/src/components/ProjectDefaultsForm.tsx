@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
-import { Input } from "@ui-sdk/react/input";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, isAgentKind, type Project, type ProjectDefaults } from "@/api";
 import { useWorkspaces } from "@/lib/workspaces";
@@ -13,7 +12,7 @@ const ANY = "any";
 /** Escolhas locais têm prioridade sobre os padrões herdados. */
 export function ProjectDefaultsForm({ project, onDraft }: {
   project: Pick<Project, "id" | "defaults">;
-  onDraft?: (defaults: ProjectDefaults, invalid: boolean) => void;
+  onDraft?: (defaults: ProjectDefaults) => void;
 }) {
   const { t } = useTranslation();
   const presets = usePresets().data ?? [];
@@ -26,19 +25,13 @@ export function ProjectDefaultsForm({ project, onDraft }: {
   const saved = project.defaults ?? {};
   const [draft, setDraft] = useState<ProjectDefaults>(saved);
   const [status, setStatus] = useState<string | null>(null);
-  const capText = (d: ProjectDefaults | undefined) => (d?.max_daily_cost != null ? String(d.max_daily_cost) : "");
-  const [cap, setCap] = useState(capText(saved));
   useEffect(() => {
     setDraft(project.defaults ?? {});
-    setCap(capText(project.defaults));
   }, [project.defaults]);
-  const capValue = cap.trim() === "" ? null : Number(cap.replace(",", "."));
-  const capInvalid = capValue != null && !(Number.isFinite(capValue) && capValue > 0);
-  const withCap = { ...draft, max_daily_cost: capInvalid ? null : capValue };
   useEffect(() => {
-    onDraft?.(normalize({ ...draft, max_daily_cost: capInvalid ? null : capValue }), capInvalid);
-  }, [draft, capInvalid, capValue, onDraft]);
-  const dirty = JSON.stringify(normalize(withCap)) !== JSON.stringify(normalize(saved));
+    onDraft?.(normalize(draft));
+  }, [draft, onDraft]);
+  const dirty = JSON.stringify(normalize(draft)) !== JSON.stringify(normalize(saved));
 
   const choose = (label: string, value: string, options: [string, string][], onChange: (v: string) => void) => (
     <Field>
@@ -54,7 +47,7 @@ export function ProjectDefaultsForm({ project, onDraft }: {
   const save = async () => {
     setStatus(null);
     try {
-      await update.mutateAsync({ id: project.id, defaults: normalize(withCap) });
+      await update.mutateAsync({ id: project.id, defaults: normalize(draft) });
       setStatus(t("projectDefaults.saved"));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : t("projectDefaults.error"));
@@ -79,13 +72,8 @@ export function ProjectDefaultsForm({ project, onDraft }: {
           [[ANY, fallback(inherited?.isolated == null ? undefined : t(inherited.isolated ? "projectDefaults.yes" : "projectDefaults.no"))], ["yes", t("projectDefaults.yes")], ["no", t("projectDefaults.no")]],
           (v) => setDraft((d) => ({ ...d, isolated: v === ANY ? null : v === "yes" })))}
       </div>
-      <Field invalid={capInvalid}>
-        <FieldLabel>{t("projectDefaults.dailyCap")}</FieldLabel>
-        <Input value={cap} onValueChange={setCap} inputMode="decimal" placeholder={t("projectDefaults.noCap")} className="w-40" />
-        <FieldDescription>{t(onDraft ? "ws.cap" : "projectDefaults.dailyCapHint")}</FieldDescription>
-      </Field>
       {!onDraft && <div className="flex items-center gap-3">
-        <Button onClick={() => void save()} disabled={!dirty || capInvalid || update.isPending} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void save()} disabled={!dirty || update.isPending} className="bg-primary text-primary-fg border-primary">
           {t("projectDefaults.save")}
         </Button>
         {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}
@@ -100,6 +88,5 @@ function normalize(d: ProjectDefaults): ProjectDefaults {
     ...(d.preset_id ? { preset_id: d.preset_id } : {}),
     ...(d.autonomy ? { autonomy: d.autonomy } : {}),
     ...(d.isolated != null ? { isolated: d.isolated } : {}),
-    ...(d.max_daily_cost != null ? { max_daily_cost: d.max_daily_cost } : {}),
   };
 }

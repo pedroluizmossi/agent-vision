@@ -10,7 +10,7 @@
 //! - Git: branch, último commit e caminhos alterados, **sem o conteúdo**, lidos com `av_core::git`
 //!   (libgit2, nunca o binário). Com tarefa de destino, a pasta é a dela (`Task::run_dir`): a worktree,
 //!   se a tarefa for isolada. Worktree que não está aberta é erro, para não descrever outro checkout.
-//! - Tudo é conteúdo não confiável: passa por [`av_core::journal::redact`], perde caracteres de
+//! - Tudo é conteúdo não confiável: passa por [`av_core::redaction::redact`], perde caracteres de
 //!   controle e fica em [`MAX_ITEM`] caracteres. Pedido inválido falha inteiro, sem itens parciais.
 
 use std::path::{Path, PathBuf};
@@ -228,7 +228,7 @@ fn one_line(text: &str) -> String {
 
 /// Filtro de segredos, sem caracteres de controle (menos quebra de linha e tab) e no tamanho do item.
 fn finish(text: &str) -> String {
-    let redacted = av_core::journal::redact(&clip(text, MAX_INPUT));
+    let redacted = av_core::redaction::redact(&clip(text, MAX_INPUT));
     let clean: String = redacted.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
     clip(clean.trim(), MAX_ITEM)
 }

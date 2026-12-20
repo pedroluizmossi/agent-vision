@@ -1,6 +1,6 @@
 # Arquivos da tarefa
 
-Na tela da tarefa, o painel **Arquivos** mostra o que a tarefa mudou e abre os arquivos num editor ao lado
+Na tela da tarefa, o painel **Arquivos** mostra o que a tarefa mudou e abre os arquivos em modo de leitura ao lado
 da conversa. Esta página cobre o painel, o editor, o **Pedir ao agent** e o que fica guardado entre
 aberturas do app.
 
@@ -26,16 +26,11 @@ conversa** dá para escolher **Empilhados** (editor em cima, conversa embaixo).
 O editor é o Monaco, o mesmo do VS Code, com realce de sintaxe, busca, minimapa e as cores do tema do app.
 Ele só é carregado quando o primeiro arquivo abre.
 
-- Um arquivo alterado abre no diff lado a lado (original à esquerda, atual à direita, editável); arquivos
-  novos abrem direto para editar. **Editar** e **Ver diff** alternam entre os dois.
-- Cada aba guarda o rascunho e o histórico de desfazer até ser fechada.
+- **Ver arquivo** mostra o conteúdo atual. **Ver diff** compara o original e a versão atual, ambos em modo de leitura.
+- Para editar, use **Abrir no editor** no menu do arquivo. A pasta aberta é a da tarefa ou do projeto.
 - O editor abre arquivos de texto UTF-8 de até 256 KiB.
-- **Salvar arquivo** ou `Ctrl+S` (`⌘S` no macOS) grava. Se o arquivo tiver mudado no disco, o editor
-  mostra a versão atual para comparar com sua edição antes de uma nova tentativa.
 - **Referenciar no chat** insere o caminho e, quando houver uma seleção no editor, o intervalo de linhas na
   próxima mensagem.
-- Fechar a aba de um arquivo com alterações por salvar pergunta antes (**Salvar**, **Descartar** ou
-  **Cancelar**).
 
 ## Pedir ao agent
 
@@ -51,18 +46,15 @@ Sem seleção vai a linha do cursor. Trechos acima de 200 linhas são cortados, 
 
 ## O que fica guardado
 
-As abas abertas, os rascunhos não salvos e a mensagem ainda não enviada de cada tarefa (e de cada projeto,
-nas sessões locais) ficam guardados no navegador (`av.workspace`) e voltam ao reabrir o app.
+O app guarda as abas e a mensagem ainda não enviada das 40 tarefas ou projetos mais recentes
+em `av.workspace`. Ao reabrir uma aba, o app lê o arquivo do disco.
 
-- Se o arquivo mudou no disco enquanto isso (um agent editou), o editor mostra a versão do disco antes de
-  deixar salvar, como no conflito ao salvar.
-- Rascunho nunca sai por idade. Acima de 40 tarefas, saem primeiro as que não têm rascunho.
-- Um rascunho grande demais (mais de 1 milhão de caracteres, ou além de 3 milhões no total) fica só na
-  memória, marcado com ○ na aba em vez de ●.
+**Antes de atualizar**, abra os arquivos com alterações pendentes na versão anterior e copie o
+conteúdo para arquivos separados. Confira as cópias antes de fechar o app. A nova versão não
+recupera rascunhos de código e pode sobrescrever o armazenamento das abas.
 
 ## Fechar o app
 
-No app desktop, fechar a janela pergunta antes só quando há algo a perder: rascunhos que ficaram só na
-memória ou tarefas rodando no daemon embutido (o que sobe com o app e termina com ele). Com o daemon de
-fora (`av daemon`), as tarefas continuam e o app fecha direto. Ver
+O desktop pede confirmação se fechar o daemon embutido interromper tarefas ou serviços.
+Com o daemon externo, os processos continuam. Veja
 [Daemon e app](../comecar/daemon-e-app.md).

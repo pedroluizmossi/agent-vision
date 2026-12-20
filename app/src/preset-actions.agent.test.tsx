@@ -8,7 +8,7 @@ import { taskCountsDefaults } from "@/test/fixtures";
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "revisa diffs", agent: "codex", model: "gpt-6.2-sol", effort: "high", autonomy: "read_only",
-  isolated: false, instructions: "Seja direto.", delegates_to: [], max_cost_usd: 2, code_index: false, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+  isolated: false, instructions: "Seja direto.", delegates_to: [], code_index: false, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 
 afterEach(() => {
@@ -63,7 +63,7 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   fireEvent.click(dialog.getByRole("button", { name: "Salvar preset" }));
   await waitFor(() => expect(update).toHaveBeenCalled());
   expect(update.mock.calls[0][0]).toBe("copia");
-  expect(update.mock.calls[0][1]).toMatchObject({ name: "Revisor rápido", agent: "codex", instructions: "Seja direto.", max_cost_usd: 2 });
+  expect(update.mock.calls[0][1]).toMatchObject({ name: "Revisor rápido", agent: "codex", instructions: "Seja direto." });
 
   fireEvent.click((await dialog.findAllByRole("option", { name: /Revisor/ }))[0]);
   fireEvent.click(await dialog.findByRole("button", { name: "Usar agora" }));

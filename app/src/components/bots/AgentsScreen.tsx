@@ -50,7 +50,7 @@ function AgentBots({ preset }: { preset: Preset }) {
       {bots.isSuccess && using.length === 0 && <p className="text-muted-fg text-sm">{t("agents.bots.none")}</p>}
       {using.length > 0 && (
         <ul aria-label={t("agents.bots.title")} className="flex flex-wrap gap-2">
-          {using.map(({ bot, roles }) => (
+          {using.map((bot) => (
             <li key={bot.id}>
               <Link
                 to="/bots/$botId"
@@ -60,7 +60,6 @@ function AgentBots({ preset }: { preset: Preset }) {
               >
                 <EntityAvatar avatar={bot.avatar} name={bot.name} size="xs" />
                 <span className="font-medium">{bot.name}</span>
-                <span className="text-muted-fg text-xs">{roles.map((role) => t(`agents.bots.role.${role}`)).join(" · ")}</span>
               </Link>
             </li>
           ))}

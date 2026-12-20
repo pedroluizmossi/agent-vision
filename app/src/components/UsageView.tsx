@@ -9,8 +9,7 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon, AlertTriangleIcon } from "lucide-react";
 import type { Project, UsageRow } from "@/api";
-import { useProjects, useSystem, useUsage } from "@/lib/daemon";
-import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
+import { useProjects, useUsage } from "@/lib/daemon";
 import type { TFunction } from "i18next";
 import { count, money, percent } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -54,7 +53,6 @@ import { HourHeatmap } from "./HourHeatmap";
 import { ToolUsagePanel } from "./ToolUsagePanel";
 import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
-import { UsageForecastPanel } from "./UsageForecastPanel";
 import { UsageAttemptsPanel } from "./UsageAttemptsPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
 import { UsageWorkPanel } from "./UsageWorkPanel";
@@ -102,11 +100,8 @@ export function UsageView() {
   const scan = useScanSessions();
   // Nas sessões, a contagem é de sessões ativas no dia; com as duas origens, soma tudo.
   const countLabel = t(`usage.count.${prefs.source}`);
-  // Sessões e diário não têm falhas; só as tarefas abrem uma tela própria.
-  const sessionsOnly = prefs.source === "sessions" || prefs.source === "journal";
-  const system = useSystem(true).data;
-  const dailyMax = system?.limits.max_daily_cost ?? null;
-  const spent = system?.spent_last_day ?? 0;
+  // Sessões não têm falhas; só as tarefas abrem uma tela própria.
+  const sessionsOnly = prefs.source === "sessions";
   const projects = useProjects().data ?? [];
   const scope = useScope();
   const global = !scope.param;
@@ -216,7 +211,7 @@ export function UsageView() {
       {/* Em telas largas o gráfico estica até a altura da coluna ao lado (limites de várias contas). */}
       <div className={cx("grid gap-6", global && "xl:grid-cols-[minmax(0,1fr)_22rem]")}>
       <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
-        label={label} dayLabel={dayLabel} cap={global ? dailyMax : null}
+        label={label} dayLabel={dayLabel}
         title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
         controls={(
           <>
@@ -228,7 +223,7 @@ export function UsageView() {
                 onChange={(v) => set({ group: v as UsageGroup })} />
             </span>
             <span aria-hidden className="bg-line hidden h-5 w-px sm:block" />
-            {/* Com "Tarefas, sessões e diário" as métricas passam da largura do cartão: rola em vez de vazar. */}
+            {/* Com "Tarefas e sessões" as métricas passam da largura do cartão: rola em vez de vazar. */}
             <span className="flex min-w-0 max-w-full items-center gap-1.5">
               <span aria-hidden className="text-muted-fg shrink-0 text-xs">{t("usage.metric")}</span>
               <Segmented scroll label={t("usage.metric")} value={prefs.metric}
@@ -239,25 +234,7 @@ export function UsageView() {
         )} />
 
       {/* Ao lado do gráfico em telas largas; embaixo dele nas estreitas. */}
-      {global && <aside aria-label={t("usage.budget")} className="flex min-w-0 flex-col gap-4">
-        <UsageForecastPanel source={prefs.source} dayLabel={dayLabel} />
-        {dailyMax != null && (
-          <div className="flex min-w-0 flex-col">
-            <h2 className="text-sm font-semibold">{t("usage.dailyCapTitle")}</h2>
-            <Meter value={Math.min(spent, dailyMax)} max={dailyMax} format={{ style: "currency", currency: "USD" }}
-              className="border-line mt-2 flex flex-col gap-2 rounded-lg border px-3 py-2">
-              <span className="flex justify-between gap-2 text-sm">
-                <MeterLabel>{t("usage.dailyCap")}</MeterLabel>
-                <span className={cx("tabular-nums", spent >= dailyMax && "text-failed")}>
-                  {t("usage.dailyCapValue", { spent: money(spent), max: money(dailyMax) })}
-                </span>
-              </span>
-              <MeterTrack className="bg-muted h-2 overflow-hidden rounded-pill">
-                <MeterIndicator className={cx("h-full", spent >= dailyMax ? "bg-failed" : "bg-primary")} />
-              </MeterTrack>
-            </Meter>
-          </div>
-        )}
+      {global && <aside aria-label={t("usage.planLimits")} className="flex min-w-0 flex-col gap-4">
         <UsageLimitsPanel />
       </aside>}
       </div>
@@ -277,23 +254,20 @@ export function UsageView() {
 
       {/* Os relatórios abaixo e a limpeza do histórico abrangem todos os projetos. */}
       {global && <>
-        {/* O Diário mede resumos e falas: não tem tarefas, sessões nem ferramentas para listar. */}
-        {prefs.source !== "journal" && (
           <div className="grid items-start gap-6 xl:grid-cols-2">
             <CostliestTasks days={prefs.period} source={prefs.source} />
             <ToolUsagePanel days={prefs.period} source={prefs.source} />
           </div>
-        )}
 
         {/* O planejamento só recebe gasto das tarefas; as sessões locais não têm item. */}
-        {settings.workInUsage && prefs.source !== "journal" && prefs.source !== "sessions" && (
+        {settings.workInUsage && prefs.source !== "sessions" && (
           <UsageWorkPanel source={prefs.source} days={prefs.period} />
         )}
 
         {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
         {/* As tentativas são só das tarefas; as sessões locais não têm tentativa. */}
-        {prefs.source !== "journal" && prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
-        {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
+        {prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
+        {<UsageHistoryActions source={prefs.source} days={prefs.period} />}
       </>}
     </section>
   );
@@ -302,7 +276,7 @@ export function UsageView() {
 /** Diferença em pontos percentuais ("↑ 3 p.p."), com a abreviação do idioma ativo. */
 function pointsText(diff: number, t: TFunction): string {
   const points = Math.round(diff * 100);
-  const value = t("projectHealth.points", { value: count(Math.abs(points)) });
+  const value = t("usage.points", { value: count(Math.abs(points)) });
   return `${points === 0 ? "=" : points > 0 ? "↑" : "↓"} ${value}`;
 }
 

@@ -3,8 +3,6 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import i18next from "i18next";
 import { api, type Job } from "@/api";
 import { BENCHMARKS_KEY } from "@/lib/benchmarks";
-import { ANALYSIS_JOB, BOTS_KEY } from "@/lib/docbot";
-import { JOURNAL_KEY } from "@/lib/journal";
 import { notifyJobFinished } from "@/lib/notify";
 
 // Jobs (decisão 0017): operações longas que o daemon roda em segundo plano. O cache do Query é a única
@@ -20,14 +18,11 @@ export const isRunning = (job: Pick<Job, "status">) => job.status === "running";
 
 /** O que cada `kind` muda ao terminar. Um `kind` que o app não conhece não relê nada. */
 const AFTER: Record<string, (qc: QueryClient) => void> = {
-  "journal.summary": (qc) => void qc.invalidateQueries({ queryKey: JOURNAL_KEY }),
-  "journal.overview": (qc) => void qc.invalidateQueries({ queryKey: JOURNAL_KEY }),
   "benchmarks.refresh": (qc) => void qc.invalidateQueries({ queryKey: BENCHMARKS_KEY }),
   "sessions.scan": (qc) => {
     for (const key of SESSION_DATA_KEYS) void qc.invalidateQueries({ queryKey: [key] });
   },
   "usage.recalculate": (qc) => void qc.invalidateQueries(),
-  [ANALYSIS_JOB]: (qc) => void qc.invalidateQueries({ queryKey: BOTS_KEY }),
 };
 
 const byNewest = (a: Job, b: Job) => b.started_at.localeCompare(a.started_at) || b.id.localeCompare(a.id);

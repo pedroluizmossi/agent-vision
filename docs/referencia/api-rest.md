@@ -56,7 +56,7 @@ mestre).
 
 | Escopo | O que alcança | Rotas |
 | ------ | ------------- | ----- |
-| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/dashboard`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/health`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
+| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/dashboard`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/deliveries`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
@@ -86,7 +86,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | ------ | ---- | --------- |
 | GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `native_integrations` (integrações nativas do Windows), `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
 | POST | `/api/shutdown` | Desliga o daemon pelo mesmo caminho do `SIGTERM`: para serviços, plugins e as CLIs das tarefas e fecha as conexões. Responde `202` com `{ok: true}` antes de desligar e continua atendendo enquanto para; quem pediu espera o `/api/health` deixar de responder (é o que o `av daemon stop` faz). O daemon que tem dono (o embutido no app e o `av daemon --exit-on-eof`) recusa com `409`. Só o token mestre. |
-| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `credential_ttl_secs`, `stdio_idle_secs`, `skills_dir` (conexões e skills), `schedules_enabled` (o relógio dos agendamentos, `AV_SCHEDULES`), `check_suites` (as suítes fixas que conferem as entregas, `[{value, label}]`, com o comando por extenso em `label`), `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
+| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `credential_ttl_secs`, `stdio_idle_secs`, `skills_dir` (conexões e skills), `schedules_enabled` (o relógio dos agendamentos, `AV_SCHEDULES`), `check_suites` (as suítes fixas que conferem as entregas, `[{value, label}]`, com o comando por extenso em `label`) e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
@@ -180,7 +180,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
-| GET | `/api/tasks/{id}/deliveries` | As [entregas de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) para a tarefa, da mais antiga à mais nova: `[{id, parent, child, child_turn, state, reason, reason_code, sent_turn, cancelled_by_user, created_at, updated_at}]`. `reason` é texto para ler; `reason_code` diz o motivo a um programa: `parent_failed`, `parent_cancelled`, `no_session`, `cost_limit`, `worktree_closed`, `cli_missing`, `child_deleted`, `superseded`, `stopped_together`, `cancelled_by_parent` ou `other` (o texto explica), e `null` sem motivo. |
+| GET | `/api/tasks/{id}/deliveries` | As [entregas de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) para a tarefa, da mais antiga à mais nova: `[{id, parent, child, child_turn, state, reason, reason_code, sent_turn, cancelled_by_user, created_at, updated_at}]`. `reason` é texto para ler; `reason_code` diz o motivo a um programa: `parent_failed`, `parent_cancelled`, `no_session`, `worktree_closed`, `cli_missing`, `child_deleted`, `superseded`, `stopped_together`, `cancelled_by_parent` ou `other` (o texto explica), e `null` sem motivo. |
 | GET | `/api/tasks/{id}/notes` | Os avisos que a tarefa recebeu das subtarefas ou mandou a quem a delegou (`notify_parent`, [ADR 0026](../contribuir/decisoes/0026-subtarefa-pergunta-e-avisa-quem-delegou.md)), do mais antigo ao mais novo: `[{id, parent, child, text, urgent, created_at, read_at}]`. `read_at` nulo: quem delegou ainda não viu. O barramento avisa com `task_note` (`{parent, child}`). |
 | POST | `/api/tasks/{id}/deliveries/retry` | Solta as entregas retidas (`held`), tenta de novo e devolve a lista; 409 com a CLI aberta. Só o token mestre. |
 | POST | `/api/tasks/cancel-all` | Cancela tudo o que não terminou (`queued`, `running`, `waiting` e `blocked`) `{project?}`, inclusive as subtarefas de uma tarefa que já terminou, que fica como está. O projeto de uma subtarefa é o da raiz. → `{cancelled}`, em quantas árvores algo parou. |
@@ -219,8 +219,8 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `autonomy` | Nível de autonomia (ver [Autonomia](autonomia.md)). |
 | `isolated` | Roda numa worktree e branch próprias (ver [Worktrees](../conceitos/worktrees.md)). |
 | `source` | Issue ou work item de onde a tarefa saiu. |
-| `preset_id` | Com ele, a função, as instruções, os presets para os quais pode delegar e o teto de gasto vêm do preset, copiados no envio. |
-| `instructions`, `delegates_to`, `max_cost_usd` | Instruções de sistema, presets para os quais pode delegar (ausente: livre; lista vazia: não delega) e teto de gasto em dólares somando os turnos. Normalmente vêm do preset. |
+| `preset_id` | Com ele, a função, as instruções e os presets para os quais pode delegar vêm do preset, copiados no envio. |
+| `instructions`, `delegates_to` | Instruções de sistema e presets para os quais pode delegar (ausente: livre; lista vazia: não delega). Normalmente vêm do preset. |
 | `after` | Só começa quando aquela tarefa terminar bem (`review` ou `completed`); é cancelada se ela falhar ou for cancelada. |
 | `start_at` | RFC 3339, até 31 dias à frente: espera na fila até o horário. |
 | `repeat_daily` | Com `start_at`: ao começar, agenda a próxima para o mesmo horário do dia seguinte. |
@@ -258,8 +258,7 @@ Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.
 | ------ | ---- | --------- |
 | GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. |
 | GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
-| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text, revision}`. |
-| PUT | `/api/tasks/{id}/file?path=` | Salva `{text, revision}` e devolve a nova versão (409 se o arquivo mudou desde a `revision` enviada). |
+| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text}`. |
 | GET | `/api/tasks/{id}/base?path=` | Texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor. |
 
 ## Projetos
@@ -270,14 +269,14 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/workspaces` | Espaços com os IDs dos membros em `projects`, dos que herdam padrões em `primary_for` e a revisão em `revision`. |
-| POST | `/api/workspaces` | Cria um espaço com `name` e, opcionalmente, projetos e configurações. Vínculos, conexões, skills e resumos locais exigem token mestre na criação e na edição. |
+| POST | `/api/workspaces` | Cria um espaço com `name` e, opcionalmente, projetos e configurações. Vínculos, conexões e skills exigem token mestre na criação e na edição. |
 | PUT | `/api/workspaces/{id}` | Substitui a configuração e os membros com a revisão lida. `primary_for` é calculado pelo daemon. |
 | DELETE | `/api/workspaces/{id}` | Só o token mestre. Remove o espaço e seus vínculos, preservando os projetos. |
 | PUT | `/api/projects/{id}/workspace-source` | Só o token mestre. Corpo JSON com o UUID de um espaço vinculado (string) ou `null` para usar somente o projeto. |
 | GET | `/api/projects` | Projetos cadastrados. |
 | POST | `/api/projects` | Cadastra `{path, name?}` (409 se já existe). |
 | GET | `/api/projects/browse` | Subpastas de uma pasta do host, para escolher o caminho de um projeto novo no navegador: `?path=` (vazio ou ausente é a pasta pessoal; `~` é expandido). Devolve `{path, parent, dirs: [{name, path}]}`, só com nomes de pastas (sem as ocultas, sem ler arquivos). Só o token mestre. |
-| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?, local_summaries?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. `local_summaries: true` recusa provedor externo no [diário](../guias/app/diario.md#recusar-provedor-externo). `connections`, `skills` e `local_summaries` só com o token mestre. |
+| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?}`. As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. `connections` e `skills` exigem o token mestre. |
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
 | PUT | `/api/projects/{id}/check` | `{check, command?}`: a suíte que confere as entregas do projeto (`cargo`, `python`, `go`, `node` ou `custom`, com o comando em `command`; `null` desliga). Só o token mestre, porque a suíte executa código do projeto. Ver [Verificação da entrega](../guias/app/backlog.md#verificação-da-entrega). |
@@ -288,7 +287,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | GET | `/api/projects/{id}/base?path=` | Texto do arquivo no HEAD do projeto (`null` se não existia). |
 | GET | `/api/projects/{id}/file-index` | Caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50.000). |
 | GET | `/api/projects/{id}/files?path=` | Lista uma pasta do projeto, como `/api/tasks/{id}/files`. |
-| GET, PUT | `/api/projects/{id}/file?path=` | Lê e salva um arquivo do projeto, como `/api/tasks/{id}/file`. |
+| GET | `/api/projects/{id}/file?path=` | Lê um arquivo do projeto, como `/api/tasks/{id}/file`. |
 | POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. |
 
 ### Planejamento
@@ -298,7 +297,7 @@ integrações. Ver [ADR 0016](../contribuir/decisoes/0016-planejamento-e-execuca
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET, POST | `/api/plans/{id}` | Só token mestre. O ID é o da execução coordenadora. GET devolve versão, política, itens, responsáveis, custos, prova, histórico, até 50 atribuições e intervenções em `steps` (`at`, `action`, `item`, `agent` com o ID da execução) e próxima ação. `outcomes` traz os desfechos registrados das tarefas do plano (`at`, `item`, `event`, `agent`, `execution`; `event` é `delivered`, `accepted`, `changes`, `reopened`, `check_passed`, `check_failed`, `review_approved` ou `review_changes`). `decisions` reúne as pendências simultâneas, `stages` informa a etapa da entrega por item e `verifying` indica teste em execução. Em `tasks`, `tool` traz nome e início da chamada identificada mais recente ainda aberta entre os últimos 64 eventos do turno. O bloqueio `pending_merge` impede o aceite antes da integração. POST recebe `{version, action, value?}` e devolve o estado atualizado. Ações sem valor são `pause`, `resume` e `cancel`. Use `budget` com o teto em USD, `redirect` com a mensagem e `check` com a [suíte autorizada](../guias/app/backlog.md#verificação-integrada). Em conflito (409), releia antes de decidir. |
+| GET, POST | `/api/plans/{id}` | Só token mestre. O ID é o da execução coordenadora. GET devolve versão, política, itens, responsáveis, custos, prova, histórico, até 50 atribuições e intervenções em `steps` (`at`, `action`, `item`, `agent` com o ID da execução) e próxima ação. `outcomes` traz os desfechos registrados das tarefas do plano (`at`, `item`, `event`, `agent`, `execution`; `event` é `delivered`, `accepted`, `changes`, `reopened`, `check_passed`, `check_failed`, `review_approved` ou `review_changes`). `decisions` reúne as pendências simultâneas, `stages` informa a etapa da entrega por item e `verifying` indica teste em execução. Em `tasks`, `tool` traz nome e início da chamada identificada mais recente ainda aberta entre os últimos 64 eventos do turno. O bloqueio `pending_merge` impede o aceite antes da integração. POST recebe `{version, action, value?}` e devolve o estado atualizado. Ações sem valor são `pause`, `resume` e `cancel`. Use `redirect` com a mensagem e `check` com a [suíte autorizada](../guias/app/backlog.md#verificação-integrada). Em conflito (409), releia antes de decidir. |
 | GET | `/api/work` | Planejamento de todos os projetos: `{items, executions, links}`, com `executions` em `[{execution_id, item_id}]` (auxiliares valem pela execução raiz) e `links`, os vínculos com a fonte externa, em `[{item_id, provider, item, url}]`. Alimenta o [quadro](../contribuir/decisoes/0024-quadro-plano-trabalho-e-execucoes.md) e o caminho épico › feature › tarefa nas telas fora do backlog. |
 | GET, POST | `/api/projects/{project_id}/work` | Lista ou cria item (`kind`: `epic`, `feature` ou `task`; `title`, `description?`, `parent_id?`, `criteria?`, `dependencies?`, `review_required?`, `integration_required?`). O item tem `status`, `execution_id`, `note`, `evidence`, `accepted_at`, `revision` e, quando não pode receber execução agora, `blocked` com o motivo: `accepted`, `in_review`, `active`, `dependencies` ou `no_pending_tasks`. |
 | GET | `/api/projects/{project_id}/work/{id}/prompt` | O prompt com que o item é executado: `{prompt}`. `lang` (`pt`, o padrão, ou `en`) escolhe o idioma dos rótulos. |
@@ -375,7 +374,7 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/presets` | Presets de agent. |
-| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, ai_memory?, connections?, skills?, plugin_tools?, avatar?}` (409 se o nome já existe, sem diferenciar maiúsculas). `avatar` é o [rosto do preset](#avatares); sem ele, o app sorteia uma arte pelo nome. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) das tarefas do preset. `mcp_servers` (`[{name, url, token_env?}]`, o formato de antes das conexões) ainda é aceito: cada servidor vira uma conexão e o preset passa a citá-la. `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas). |
+| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, code_index?, ai_memory?, connections?, skills?, plugin_tools?, avatar?}` (409 se o nome já existe, sem diferenciar maiúsculas). `avatar` é o [rosto do preset](#avatares); sem ele, o app sorteia uma arte pelo nome. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) das tarefas do preset. `mcp_servers` (`[{name, url, token_env?}]`, o formato de antes das conexões) ainda é aceito: cada servidor vira uma conexão e o preset passa a citá-la. `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas). |
 | PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
 | DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
 | POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
@@ -407,11 +406,10 @@ valor responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `failed` e `cancelled` contam as tarefas que falharam e as canceladas (as duas já entram em `tasks`; nas sessões e no diário ficam em 0). `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
+| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `failed` e `cancelled` contam as tarefas que falharam e as canceladas (as duas já entram em `tasks`; nas sessões ficam em 0). `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions` ou `all`. Com `sessions`, `tasks` conta sessões. |
 | GET | `/api/stats/usage/history` | Observações persistentes, tentativas, entregas e cobertura. `source`: `tasks`, `sessions` ou `all`. Outros filtros: `from` e `to` em RFC 3339 (fim exclusivo), `project`, `agent`, `model`, `preset`, `result` (o histórico grava `review` como `completed`), `tz_offset`, `limit` e `offset`. |
 | GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
-| GET | `/api/projects/{id}/health` | Saúde do projeto em `days` dias (padrão 30, máximo 183) e no período anterior de mesmo tamanho: `{current, previous, groups, days, failures}`. `tz_offset` em minutos; `cost`: `equivalent` (padrão) ou `spent`. |
-| GET | `/api/stats/usage/forecast` | [Projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso) até o fim do período: `{metric, method, period_start, period_end, today, history_days, realized, total?: {p10, p50, p90}, history: [{day, value}], daily: [{day, value, cumulative}], model_mae, baseline_mae, over_budget, unpriced_tokens}`. `metric`: `equivalent` (padrão), `spent` ou `tokens`. `period`: `month` (padrão) ou `next30`. `budget`: orçamento do período, na unidade da métrica (devolve em `over_budget` a fração dos cenários acima dele). `history_days`: janela do ajuste (padrão 90, máximo 366). Filtros `source` (`all` por padrão), `project`, `agent`, `model`, `preset` e `tz_offset` como no histórico. |
+| GET | `/api/projects/{id}/deliveries` | Entregas planejadas por agent e modelo (`DeliveryGroup[]`). `days` de 1 a 183, padrão 30. `tz_offset` em minutos. |
 | POST | `/api/stats/usage/purge` | Apaga métricas do intervalo solicitado, sem apagar tarefas nem conversas. Corpo `{source, from, to, project?, include_undated?, confirm: true}`. Só o token mestre. |
 | POST | `/api/stats/usage/recalculate` | Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os preços disponíveis (incluindo o cache do Artificial Analysis). Vale para o histórico inteiro e não tem volta: com o Claude Code em assinatura hoje, o gasto antigo dele vira equivalente em API. O custo gravado nas tarefas não muda. Corpo `{confirm: true}`; abre um [job](#jobs) `usage.recalculate` (`202`), com `result` `{updated, reclassified, repriced}`. Só o token mestre. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
@@ -631,31 +629,6 @@ ou recebe `config_changed` antes da resposta.
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
 
-## Diário
-
-Falas do narrador, resumos de tarefas e sessões e panoramas de projetos
-([Diário](../guias/app/diario.md), decisão 0014). Uma entrada é `{id, level, target, project, text, data,
-until, version, model, provider, external, cost_usd, tokens, created_at}`: `level` é `speech`, `chunk`
-(resumo parcial de um trecho), `summary` ou `overview`; `target` é `{kind: "task", task_id}`,
-`{kind: "session", agent, session_id}` ou `{kind: "project", project_id, from, to}`; `data` é o resumo
-(`{requested, done, decisions, pending, files, tests, risks}`, cada um `[{text, sources}]`) ou, no panorama,
-`{format, summarized, from_evidence}`. Tudo aqui só com o token mestre: o conteúdo pode sair da máquina e
-cada chamada custa.
-
-| Método | Rota | Descrição |
-| ------ | ---- | --------- |
-| GET | `/api/journal` | Entradas, das mais novas para as mais antigas. Filtros: `level`, `task`, `agent` com `session`, `project` (id; com `level=overview`, os panoramas dele; sem, o que é do projeto), `q` (busca FTS5), `since`, `until`, `limit` (padrão 100, até 1000). |
-| DELETE | `/api/journal/{id}` | Apaga uma entrada (uma versão de resumo ou panorama, ou uma fala). `204`. |
-| GET, PUT | `/api/journal/settings` | Modelo de resumo: `{settings, defaults, key, narrator_key, provider}` (`narrator_key`: o host da chave salva do narrador, que o resumo usa quando não tem a dele para o mesmo host). O PUT recebe `{provider, max_tokens?, timeout_secs?, budget_tokens?, effort?}` (`effort`: `reasoning_effort` na API compatível com OpenAI, `output_config.effort` na Anthropic, o esforço da tarefa na CLI); `provider` é `{kind: "cli", agent, model?}`, `{kind: "openai", base_url, model, credential?}` ou `{kind: "anthropic", model, credential}`, com `credential` como no narrador (`{from: "stored"}`, `{from: "env", var}` ou `{from: "command", command}`). `provider` na resposta é `{kind, name, model, external}`. |
-| PUT, DELETE | `/api/journal/key` | Salva `{key, base_url?}` (sem `base_url`, a chave é da API da Anthropic), presa ao host, num arquivo separado da chave do narrador; ou apaga. Sem ela, `credential: {from: "stored"}` usa a chave do narrador, se for do mesmo host. Responde só `{host}`. |
-| POST | `/api/journal/models` | Lista os modelos da API compatível com OpenAI de `{settings}` (sem salvar). |
-| POST | `/api/journal/summaries/estimate` | Estimativa de `{target, update?}`: `{provider, items, chars, chunks, calls, input_tokens, output_tokens, cost_usd, update, since, blocked}`. `blocked` diz por que não dá para rodar (projeto que recusa provedor externo, nada novo...). |
-| POST | `/api/journal/summaries` | Resume `{target, update?, language?}` (`language`: `pt-BR` ou `en`) num [job](#jobs) `journal.summary` (`202`), com `target` igual à chave da origem e `result` `{entry_id, target}` da entrada `summary` nova. Com `update: true`, lê só o que veio depois do último resumo. Já havendo um resumo rodando para a origem, devolve o job dele. `400` na hora se não há o que resumir ou o projeto recusa o provedor; uma falha do modelo fica no `error` do job. O progresso conta as chamadas ao modelo (uma por trecho, mais a que junta), e cancelar para entre elas, com os trechos prontos gravados. |
-| POST | `/api/journal/overviews/estimate` | Estimativa do panorama de `{project_id, from, to, format?, missing?}`: `{provider, sources, missing, summaries, input_tokens, output_tokens, cost_usd, blocked}`. `format`: `standup` (padrão), `changelog` ou `report`; `missing`: `evidence` (padrão, usa a evidência encurtada das origens sem resumo) ou `summarize` (resume antes, até 30). Período de até um ano. |
-| POST | `/api/journal/overviews` | Gera o panorama (Markdown em `text`) num [job](#jobs) `journal.overview` (`202`, um por projeto de cada vez), com `result` `{entry_id, target}` da entrada `overview` nova. O progresso conta os resumos que faltam (com `missing: summarize`) e a chamada final; cancelar para entre eles. |
-
-O barramento avisa `journal_changed` (`{target, level}`) quando uma origem ganha ou perde uma entrada.
-
 ## Benchmarks de modelos (Artificial Analysis)
 
 Arquivo: `crates/daemon/src/benchmarks.rs`. Integração 100% opcional (BYOK) e sob demanda com a API v2 do
@@ -674,22 +647,16 @@ máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualizaç
 ## Bots e vínculos
 
 Um bot ([decisão 0034](../contribuir/decisoes/0034-bots-genericos-vinculos-e-agendamentos.md)) é um agent com
-identidade, missão, vínculos entre projetos e gatilhos; o [bot de documentação](../guias/app/bot-de-documentacao.md)
-([decisão 0033](../contribuir/decisoes/0033-bot-de-documentacao.md)) é a ação `docs_review` de um gatilho de PR:
-lê o PR do GitHub, consulta a documentação dos projetos vinculados e aponta as passagens que ficaram erradas.
-Tudo aqui só com o token mestre (sem linha em `scopes.rs`): o bot lê os projetos, roda uma CLI de agent, abre
-tarefas em outros projetos e publica PRs com o login do `gh`. Os tipos (`Bot`, `BotInput`, `BotTrigger`,
-`BotRunInput`, `BotSummary`, `BotLink`, `BotLinkInput`, `LinkSummary`, `DocRequest`, `RequestDetail`, `Analysis`,
-`Gap`, `BotPending`, `BotEvent`) estão em `app/src/bindings/core.ts`. Bot, vínculo, pedido ou lacuna que não existe
-responde `404` com `code: "docbot_not_found"`.
+identidade, missão, vínculos entre projetos e gatilhos. As rotas dos bots e vínculos exigem o token mestre.
+Bot ou vínculo inexistente devolve `404` com `code: "bot_not_found"`.
 
-Os gatilhos de PR (`pull_opened`, `pull_updated`, `pull_merged`, com a ação `run` ou `docs_review`) rodam na vigia
-(`AV_DOCBOT_WATCH_SECS`): a cada volta, o daemon lista pelo `gh` os PRs das origens dos vínculos de cada bot não
+Os gatilhos de PR (`pull_opened`, `pull_updated`, `pull_merged`, com a ação `run`) rodam na vigia
+(`AV_BOT_PR_WATCH_SECS`): a cada volta, o daemon lista pelo `gh` os PRs das origens dos vínculos de cada bot não
 pausado (`gh pr list --search sort:updated-desc`, os 30 mexidos por último). A primeira volta depois de ligar um gatilho, ou de devolver o vínculo de um repositório, só registra os PRs abertos; depois, cada PR dispara uma vez
 por evento (o que já foi visto fica no banco e sobrevive a reinício). Desligar o gatilho ou pausar o bot esquece o
 que ele viu já ao salvar. O histórico do bot ganha `trigger_fired` ou `trigger_failed`.
 
-Os gatilhos `task_failed` e `work_item_added` só aceitam a ação `run` (`docs_review` com eles é `400`) e valem nos
+Os gatilhos `task_failed` e `work_item_added` só aceitam a ação `run` e valem nos
 projetos que o bot alcança: o da casa e a origem e o destino de cada vínculo. `task_failed` dispara quando o daemon vê
 pelo barramento uma tarefa em andamento passar para `failed` (nunca a aberta por um bot, com `meta` `bot.id`, nem uma
 subtarefa, nem a interrompida pela parada do daemon, nem a que ainda vai ser reenviada pelo `auto_retry`);
@@ -705,28 +672,14 @@ acima dele nada abre, o histórico ganha `trigger_failed` com o motivo e o PR fi
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET, POST | `/api/bots` | Lista os bots ou cria um com `BotInput` (`201`): `{name, kind?, description, avatar?, preset_id?, instructions, home_project?, triggers, analyst_preset_id?, editor_preset_id?, paused?, link_ids}`, cada gatilho `{id?, event, enabled?, action, prompt}` (sem `id`, novo). O bot devolvido traz `link_ids` e os vínculos resolvidos em `links`. `409` com nome repetido (sem diferenciar maiúsculas); `404` com preset ou projeto da casa inexistente; `400` com vínculo desconhecido, dois vínculos do mesmo par origem → destino ou avatar inválido. |
-| GET | `/api/bots/summary` | A lista da tela: `[BotSummary]`, cada um `{bot, running, last_run, pending, next_schedule, recent}` (execuções em andamento, quando a última começou, lacunas pendentes, o próximo [agendamento](#agendamentos) ligado que pede ao bot e as 5 execuções mais novas, `[{id, title, status, created_at, cost_usd, api_equivalent_usd, cost_estimated}]`, da mais nova à mais antiga). As execuções de todos os bots saem de uma consulta só. |
-| GET, PUT, DELETE | `/api/bots/{id}` | Um bot; o PUT troca tudo pelo `BotInput` (o vínculo que saiu deixa as lacunas pendentes dele `orphaned`); o DELETE apaga o bot com pedidos, análises, lacunas, histórico e o que os gatilhos viram (`204`); os vínculos ficam. |
-| POST | `/api/bots/{id}/run` | Pede ao bot (`BotRunInput`: `{prompt, project_id?, source?, schedule_id?, client_ref?, pull?, parent_id?, context?, continue_id?}`) e devolve a tarefa com `201`. Com `parent_id` (o `@bot` da conversa), a execução nasce como subtarefa dessa tarefa e, sem `project_id`, roda no projeto dela quando o bot o alcança; `context: true` junta ao pedido as últimas mensagens da tarefa (até 12 e 8.000 caracteres); `continue_id` manda o pedido a uma execução parada deste bot pedida pela mesma tarefa, na mesma sessão, em vez de abrir outra (`400` se ela roda, é de outro bot ou de outra tarefa). Na execução nova: autonomia nunca acima da dela (`ask` conta como `edit`), conta nos limites da árvore (`400` acima deles), fica fora dos tetos diários e o resultado é entregue a ela ([decisão 0022](../contribuir/decisoes/0022-entrega-de-subtarefas.md)); `404` se a tarefa não existe e `400` se ela foi cancelada. Roda em `project_id`, senão no projeto da casa, senão na origem do primeiro vínculo; o preset é o do bot (sem ele, o agent padrão do projeto); a missão, os vínculos e o PR (se houver) vão nas instruções. Título `"{bot}: {primeira linha do pedido}"`, `meta` `bot.id`, `bot.name`, `bot.source` (e `schedule.id`, `schedule.name`, `bot.pull`). `source` (`manual`, `schedule`, `pull_opened`, `pull_updated`, `pull_merged`, `task_failed`, `work_item_added`) diferente de `manual` é recusado (`400`) com o bot pausado e roda com a menor autonomia entre a do preset (sem `ask`), o `ceiling` de cada vínculo do bot e o teto do projeto onde roda; por evento, nunca acima de `edit`. O disparo por PR leva no título o evento e o PR, e o título do PR vai no pedido só cercado como dado não confiável. O mesmo `client_ref` devolve a tarefa que já existe (`bot:` e `schedule:` são reservados). `400` sem pedido e sem missão, ou sem projeto. |
-| GET | `/api/bots/{id}/runs` | As tarefas do bot (`meta` `bot.id`, também as edições das lacunas), mais recentes primeiro. `limit`: padrão 50, até 200. |
-| GET, POST | `/api/links` | Lista os vínculos com quem os usa (`[LinkSummary]`: `{link, bots: [{id, name}]}`) ou cria um com `BotLinkInput` (`201`): `{name, from_project, to_project, role, read, surface, edit, ceiling, publish, instructions}`. `404` com projeto inexistente; `400` com padrão inválido ou `ceiling: full`. |
+| GET, POST | `/api/bots` | Lista os bots ou cria um com `BotInput` (`201`): `{name, description, avatar?, preset_id?, instructions, home_project?, triggers, paused?, link_ids}`, cada gatilho `{id?, event, enabled?, action, prompt}` (sem `id`, novo). O bot devolvido traz `link_ids` e os vínculos resolvidos em `links`. `409` com nome repetido (sem diferenciar maiúsculas); `404` com preset ou projeto da casa inexistente; `400` com vínculo desconhecido, dois vínculos do mesmo par origem → destino ou avatar inválido. |
+| GET | `/api/bots/summary` | A lista da tela: `[BotSummary]`, cada um `{bot, running, last_run, next_schedule, recent}` (execuções em andamento, quando a última começou, o próximo [agendamento](#agendamentos) ligado que pede ao bot e as 5 execuções mais novas, `[{id, title, status, created_at, cost_usd, api_equivalent_usd, cost_estimated}]`, da mais nova à mais antiga). As execuções de todos os bots saem de uma consulta só. |
+| GET, PUT, DELETE | `/api/bots/{id}` | Um bot; o PUT troca tudo pelo `BotInput`; o DELETE apaga o bot com histórico e o que os gatilhos viram (`204`); os vínculos ficam. |
+| POST | `/api/bots/{id}/run` | Pede ao bot (`BotRunInput`: `{prompt, project_id?, source?, schedule_id?, client_ref?, pull?, parent_id?, context?, continue_id?}`) e devolve a tarefa com `201`. Com `parent_id` (o `@bot` da conversa), a execução nasce como subtarefa dessa tarefa e, sem `project_id`, roda no projeto dela quando o bot o alcança; `context: true` junta ao pedido as últimas mensagens da tarefa (até 12 e 8.000 caracteres); `continue_id` manda o pedido a uma execução parada deste bot pedida pela mesma tarefa, na mesma sessão, em vez de abrir outra (`400` se ela roda, é de outro bot ou de outra tarefa). Na execução nova: autonomia nunca acima da dela (`ask` conta como `edit`), conta nos limites da árvore (`400` acima deles) e o resultado é entregue a ela ([decisão 0022](../contribuir/decisoes/0022-entrega-de-subtarefas.md)); `404` se a tarefa não existe e `400` se ela foi cancelada. Roda em `project_id`, senão no projeto da casa, senão na origem do primeiro vínculo; o preset é o do bot (sem ele, o agent padrão do projeto); a missão, os vínculos e o PR (se houver) vão nas instruções. Título `"{bot}: {primeira linha do pedido}"`, `meta` `bot.id`, `bot.name`, `bot.source` (e `schedule.id`, `schedule.name`, `bot.pull`). `source` (`manual`, `schedule`, `pull_opened`, `pull_updated`, `pull_merged`, `task_failed`, `work_item_added`) diferente de `manual` é recusado (`400`) com o bot pausado e roda com a menor autonomia entre a do preset (sem `ask`), o `ceiling` de cada vínculo do bot e o teto do projeto onde roda; por evento, nunca acima de `edit`. O disparo por PR leva no título o evento e o PR, e o título do PR vai no pedido só cercado como dado não confiável. O mesmo `client_ref` devolve a tarefa que já existe (`bot:` e `schedule:` são reservados). `400` sem pedido e sem missão, ou sem projeto. |
+| GET | `/api/bots/{id}/runs` | As tarefas do bot (`meta` `bot.id`), mais recentes primeiro. `limit`: padrão 50, até 200. |
+| GET, POST | `/api/links` | Lista os vínculos com quem os usa (`[LinkSummary]`: `{link, bots: [{id, name}]}`) ou cria um com `BotLinkInput` (`201`): `{name, from_project, to_project, role, read, edit, ceiling, instructions}`. `404` com projeto inexistente; `400` com padrão inválido ou `ceiling: full`. |
 | GET, PUT, DELETE | `/api/links/{id}` | Um vínculo; o PUT troca tudo (vale para todos os bots que o usam; `400` se deixaria um bot com dois vínculos do mesmo par). Apagar um vínculo que algum bot usa responde `409` com `code: "link_in_use"` e os nomes dos bots; sem uso, `204`. |
-| GET, POST | `/api/bots/{id}/requests` | Os pedidos do bot, mais recentes primeiro. O POST recebe `{url, force?}` (`https://github.com/<dono>/<repo>/pull/<n>` ou `dono/repo#n`), lê o PR pelo `gh`, abre o pedido (ou reencontra o do mesmo PR) e inicia a análise num [job](#jobs) `docbot_analysis`: `202` com `{request, job}`. `job` é `null` se o PR foi fechado sem merge e não veio `force`. `400` com endereço inválido, bot pausado ou sem projeto cadastrado com aquele remote (ou sem vínculo a partir dele); `502` se o `gh` não leu o PR. |
-| GET | `/api/bots/{id}/pending` | Pedidos com lacunas pendentes, `[{request, gaps}]`: em produção primeiro, depois mesclados e abertos, cada grupo do mais antigo para o mais novo. |
-| GET | `/api/bots/{id}/events` | Histórico do bot, mais novo primeiro. Filtros: `request` (id do pedido) e `limit` (padrão 100, até 500). |
-| GET | `/api/bot-requests/{id}` | O pedido com as análises (da mais nova para a mais antiga) e as lacunas: `{request, analyses, gaps}`. |
-| POST | `/api/bot-requests/{id}/analyze` | Analisa o head atual do PR num job `docbot_analysis` (`202` com `{job}`). Sem `force`, um commit que já tem análise não abre outra (o `result` do job diz `existing: true`); `{force: true}` abre outra geração. |
-| POST | `/api/bot-requests/{id}/refresh` | Relê agora o PR, a release, as tarefas de edição e os PRs publicados, como a vigia (`AV_DOCBOT_WATCH_SECS`), e devolve o `RequestDetail`. Se o head atual não tem análise rodando nem concluída, inicia a análise (não depois de uma cancelada ou interrompida nesse commit, nem de duas falhas: aí só `analyze`). Com o job `docbot_analysis` do pedido rodando, não relê nada e só devolve o `RequestDetail`. |
-| POST | `/api/bot-requests/{id}/released` | Marca o pedido como em produção à mão (`release_tag: "manual"`). |
-| POST | `/api/bot-gaps/{id}/prepare` | Prepara a edição de uma lacuna `open` ou `stale`: cria um item planejado no projeto de destino e o executa numa worktree de lá (com a edição anterior do mesmo arquivo ainda pendente, só cria o item, dependente dela). `400` se o vínculo não permite editar ou o teto de autonomia é só leitura; `409` se a lacuna não está `open` nem `stale`. |
-| POST | `/api/bot-gaps/{id}/ignore` | Ignora a lacuna pendente com `{reason}`, também a `published` (o PR do destino fica como está). |
-| POST | `/api/bot-gaps/{id}/feedback` | Avalia a lacuna com `{useful}` (`true`: útil; `false`: falsa). |
-| POST | `/api/bot-gaps/{id}/publish` | Publica a edição pronta (`ready`) como PR no destino, criando a branch e o commit pela API do GitHub (sem `git push`). Fora da política `publish` do vínculo (PR de origem ainda não mesclado ou fora de uma release) e sem `{confirm: true}`, responde `409` com `{code: "publish_warn", error}`, o motivo para pedir a confirmação. |
-
-O job `docbot_analysis` tem como `target` o id do pedido e `progress` em três passos (`prepare`: ler o PR e
-montar o pacote; `model`: o analista; `verify`: conferir o parecer). O `result` é `{analysis, verdict}`;
-cancelar encerra a CLI e deixa a análise `cancelled`.
+| GET | `/api/bots/{id}/events` | Histórico dos gatilhos do bot, mais recente primeiro. `limit` de 1 a 500, padrão 100. |
 
 ## Agendamentos
 
@@ -742,7 +695,7 @@ Agendamento que não existe responde `404` com `code: "schedule_not_found"`; ent
 | POST | `/api/schedules/preview` | `{recurrence}` → as próximas 5 datas (ISO 8601, UTC) a partir de agora, sem gravar nada. `400` com a recorrência inválida. |
 | GET | `/api/schedules/agenda` | `?days=N` (1 a 31, padrão 7) → `[{schedule_id, at}]`: as execuções dos agendamentos ligados nos próximos N dias, em ordem de data (a linha do tempo da Agenda). `400` fora do intervalo. |
 | GET, PUT, DELETE | `/api/schedules/{id}` | Um agendamento (com `next_run`, `last_run`, `last_task` e `last_error`); o PUT troca pelo `ScheduleInput` (o que faltar de `enabled`, `catch_up` e `skip_if_running` fica como estava; `next_run` é recalculado quando a recorrência muda ou o agendamento é ligado); o DELETE apaga só o agendamento (`204`), não as tarefas que ele abriu. |
-| POST | `/api/schedules/{id}/run` | **Rodar agora**: abre a execução já (ligado ou não, sem mexer em `next_run`) e devolve a tarefa (`201`). O erro do alvo (bot pausado, alvo apagado, teto de gasto) volta como erro e fica em `last_error`. |
+| POST | `/api/schedules/{id}/run` | **Rodar agora**: abre a execução já (ligado ou não, sem mexer em `next_run`) e devolve a tarefa (`201`). O erro do alvo (bot pausado, alvo apagado) volta como erro e fica em `last_error`. |
 | GET | `/api/schedules/{id}/runs` | As tarefas que o agendamento abriu (`meta` `schedule.id`), mais recentes primeiro. `limit` (padrão 50, até 200). |
 
 Na hora marcada, o alvo `bot` abre uma execução do bot (`Manager::bot_run` com origem `schedule`: o bot pausado
@@ -764,31 +717,26 @@ na lista por 24 horas, até 50.
 
 | Método | Rota | O que faz |
 | ------ | ---- | --------- |
-| GET | `/api/jobs` | Os jobs em andamento e os terminados recentes, mais novos primeiro. Um token com escopo vê só os jobs do escopo que tem; os de hoje (diário, benchmarks, sessões, uso) são todos só do token mestre. |
+| GET | `/api/jobs` | Os jobs em andamento e os terminados recentes, mais novos primeiro. Um token com escopo vê só os jobs do escopo que tem; os de hoje (benchmarks, sessões, uso) são todos só do token mestre. |
 | GET | `/api/jobs/{id}` | Um job. `404` (`job_not_found`) se não existe ou o token não o alcança. |
 | POST | `/api/jobs/{id}/cancel` | Pede o cancelamento: o job para no próximo ponto seguro e termina `cancelled`. `400` se o job não aceita cancelar, `409` se já terminou. Só o token mestre. |
 
 Um job é `{id, kind, target, subject?, status, started_at, finished_at?, progress?, cost_usd?, error?,
 result?, cancellable, cancel_requested}`:
 
-- `kind`: `journal.summary`, `journal.overview`, `benchmarks.refresh`, `sessions.scan`,
-  `usage.recalculate` ou `docbot_analysis`. `target` é o alvo em texto (vazio quando a operação é única); pedir de novo o
+- `kind`: `benchmarks.refresh`, `sessions.scan`,
+  `usage.recalculate` ou `service_assist`. `target` é o alvo em texto (vazio quando a operação é única); pedir de novo o
   mesmo `kind` e `target` com um job rodando devolve esse job.
 - `status`: `running`, `done`, `failed` (motivo em `error`) ou `cancelled`.
 - `progress`: `{step, total, label?}`, quando a operação sabe quantos passos tem. `cost_usd` é o custo até
   agora.
-- `result`: o que a operação produziu, ou uma referência a isso (a entrada do diário, por exemplo).
+- `result`: o que a operação produziu, ou uma referência a isso.
 
 ## WebSocket e MCP
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
-| GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
-| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?, effort?}` (`effort` vai em `reasoning_effort`; sem ele, o llama-swap responde sem raciocinar); `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
-| PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |
-| POST | `/api/live/narration/models` | Lista os modelos de chat da API de `{settings}` (sem salvar), em `{models: [{id, name?, structured_output?}]}`. Só o token mestre. |
-| POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |
 
 ## Extensões de plugins

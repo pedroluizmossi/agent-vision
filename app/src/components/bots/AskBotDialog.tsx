@@ -11,7 +11,7 @@ import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { runAction } from "@/lib/actions";
 import { useBots, usePresets, useProjects, useRunBot } from "@/lib/daemon";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 
 /** O projeto em que o bot roda sem escolha: o da casa, senão a origem do primeiro vínculo. */
 export const homeOf = (bot: Pick<Bot, "home_project" | "links">) => bot.home_project ?? bot.links[0]?.from_project ?? null;
@@ -141,7 +141,7 @@ export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, p
             </Field>
             <Field>
               <FieldLabel>{t("bots.ask.project")}</FieldLabel>
-              <Select value={project} items={projectItems} placeholder={t("docbot.link.chooseProject")}
+              <Select value={project} items={projectItems} placeholder={t("botLinks.link.chooseProject")}
                 onValueChange={(v) => typeof v === "string" && setProjectId(v)}>
                 <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -158,7 +158,7 @@ export function AskBotDialog({ open, botId: initialBot, prompt: initialPrompt, p
             {droppedAttachments && <p className="text-cancelled text-sm">{t("bots.ask.droppedAttachments", { count: droppedAttachments })}</p>}
             {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
             <div className="flex justify-end gap-2">
-              <DialogClose>{t("docbot.cancel")}</DialogClose>
+              <DialogClose>{t("botLinks.cancel")}</DialogClose>
               <Button type="submit" disabled={!canSend || runBot.isPending} className={PRIMARY}>
                 {runBot.isPending ? t("bots.ask.sending") : t("bots.ask.submit")}
               </Button>

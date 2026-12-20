@@ -16,7 +16,7 @@ export function planSummary(plan: PlanState) {
   const accepted = tasks.filter(item => item.status === "accepted").length;
   const running = plan.tasks.filter(row => row.status === "running");
   const closed = ["done", "cancelled"].includes(plan.next);
-  const attention = ["blocked", "decision", "authorize", "isolation", "repair", "budget", "accept"].includes(plan.next);
+  const attention = ["blocked", "decision", "authorize", "isolation", "repair", "accept"].includes(plan.next);
   const decisions = plan.decisions?.length ? plan.decisions : [plan.next];
   const recovered = new Set(plan.steps?.filter(step =>
     (step.action === "retry" || step.action === "fallback") && tasks.some(item =>
@@ -43,9 +43,9 @@ type Item = PlanState["items"][number];
 export type PlanDecision =
   | { kind: "answer"; key: string; task: string; lead: boolean; question: string | null }
   | { kind: "review"; key: string; item: Item; unlocks: string[] }
-  | { kind: "accept" | "authorize" | "budget" | "repair" | "blocked" | "isolation"; key: string };
+  | { kind: "accept" | "authorize" | "repair" | "blocked" | "isolation"; key: string };
 
-const NEEDS = ["budget", "authorize", "isolation", "repair", "blocked", "accept"] as const;
+const NEEDS = ["authorize", "isolation", "repair", "blocked", "accept"] as const;
 
 /**
  * As decisões pendentes, na ordem em que destravam o plano: respostas e entregas a revisar primeiro, depois o

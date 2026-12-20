@@ -66,7 +66,7 @@ do usuário]".
 - Cada resultado vem assim que fica pronto, sem esperar os das irmãs. Com o pai rodando, vem no fim do turno.
 - O que o pai já leu com `wait` ou `result` não volta.
 - Uma subtarefa que delegou e espera as dela ainda não terminou.
-- O turno aberto pela entrega é um turno comum: conta no custo e respeita o teto de custo da tarefa. O que não
+- O turno aberto pela entrega é um turno comum: conta no custo. O que não
   dá para entregar fica retido, com o motivo, e o pai passa a `blocked`.
 
 Os estados, as retidas e o que acontece num cancelamento ou reinício estão em
@@ -155,7 +155,6 @@ tudo de uma vez. Nos outros, o `delegate` é recusado com uma mensagem para o ag
 | níveis de subtarefas           | 2        | `AV_MAX_DEPTH`     |
 | subtarefas rodando ao mesmo tempo | 4 | `AV_MAX_SUBTASKS` |
 | subtarefas criadas no total    | 50       | `AV_MAX_TREE_TASKS` |
-| custo somado da árvore (US$)   | sem teto | `AV_MAX_TREE_COST` |
 
 Ver [Ambiente](../referencia/ambiente.md) e [Custos e limites](../conceitos/custos-e-limites.md).
 

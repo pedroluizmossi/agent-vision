@@ -68,7 +68,7 @@ const decision = (seq: number, data: Record<string, unknown>) =>
 
 
 const system = (limits: Partial<SystemInfo["limits"]>) =>
-  ({ limits: { max_depth: 2, max_active: 3, max_tree_tasks: 10, max_cost: null, max_running: null, ...limits } }) as SystemInfo;
+  ({ limits: { max_depth: 2, max_active: 3, max_tree_tasks: 10, max_running: null, ...limits } }) as SystemInfo;
 
 function setup(task: Task, events: TaskEvent[]) {
   vi.spyOn(api, "tasks").mockResolvedValue([task]);

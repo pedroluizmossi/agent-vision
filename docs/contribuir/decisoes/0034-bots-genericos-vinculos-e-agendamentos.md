@@ -1,5 +1,7 @@
 # 0034. Bots genéricos, vínculos reutilizáveis e agendamentos
 
+> Registro histórico. As referências ao diário e à revisão automática de documentação foram superadas.
+
 - **Data:** 2026-12-06
 - **Estado:** aceita (amplia a [0033](0033-bot-de-documentacao.md))
 
@@ -31,13 +33,7 @@ Três coisas estavam presas dentro do bot de documentação e servem a mais gent
   - **Eventos de PR** nos projetos de origem dos vínculos: aberto, commit novo, mesclado.
   - **Agendamentos.**
 
-**Cada gatilho de evento escolhe uma ação**, e a revisão de documentação da 0033 vira uma delas:
-
-- **Rodar**: abre uma tarefa do bot com o pedido do gatilho, que aceita variáveis do PR.
-- **Revisão de documentação**: abre ou atualiza o pedido do PR e faz o parecer conferido.
-
-Todas as regras da 0033 continuam: quem diz onde procurar é o vínculo, o parecer é conferido e publicar é
-clique do usuário.
+**Cada gatilho abre uma tarefa comum** com o pedido configurado e as variáveis do evento.
 
 **A execução de um bot é uma tarefa comum.**
 

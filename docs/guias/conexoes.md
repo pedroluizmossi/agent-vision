@@ -234,7 +234,7 @@ vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mu
   modelos e esforços dele.
 - `list_bots` e `ask_bot` pedem a um [bot](app/bots.md#pela-cli-e-pelos-agents); a execução entra nas tarefas
   da sessão, para `wait` e `result`.
-- As tarefas aparecem no app como tarefas comuns, com **Delegada no terminal por**, e seguem os tetos diários, a
+- As tarefas aparecem no app como tarefas comuns, com **Delegada no terminal por**, e seguem a
   fila e a pausa do projeto. A sessão só alcança as que ela criou; reconectar o MCP na mesma CLI mantém isso,
   e abrir a CLI de novo começa outra sessão.
 - `full` só vale se a chamada pedir **e** a permissão máxima for Total; sem pedir, vale no máximo Pode editar. Nesse caso, um texto malicioso lido pelo agent pode

@@ -13,13 +13,11 @@ import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
-import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
-import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
-import { BotsPanel } from "@/components/docbot/BotsPanel";
+import { BotsPanel } from "@/components/bots/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
 import { WandSparklesIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
@@ -90,8 +88,6 @@ function IntegrationsPanel() {
 
 export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   webhook: () => <WebhookSettings />,
-  liveNarration: () => <LiveNarrationPanel />,
-  journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
   blockedModels: () => <BlockedModelsSettings />,
   assistantLevel: () => <AssistantSettings />,

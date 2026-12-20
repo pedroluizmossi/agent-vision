@@ -53,7 +53,6 @@ pub(crate) mod tests {
             preset_id: None,
             instructions: None,
             delegates_to: None,
-            max_cost_usd: None,
             after: None,
             start_at: None,
             repeat_daily: false,
@@ -318,7 +317,6 @@ pub(crate) mod tests {
             prompt: "e agora?".into(),
             resume: Some("sess-9".into()),
             orchestration: None,
-            budget_usd: None,
             attachments: vec![],
             deliveries: Vec::new(),
             code_mode: false,
@@ -576,7 +574,6 @@ mod token_tests {
             prompt: "o que tem na tela?".into(),
             resume: Some("sess-9".into()),
             orchestration: None,
-            budget_usd: None,
             attachments: vec![
                 Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() },
                 Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
@@ -711,17 +708,13 @@ mod captured {
 
     #[test]
     fn claude_diz_por_que_parou_e_o_modelo_que_respondeu() {
-        for (jsonl, stop, why) in [
-            (include_str!("fixtures/claude_budget.jsonl"), StopReason::Budget, "Reached maximum budget ($0.0001)"),
-            (include_str!("fixtures/claude_turns.jsonl"), StopReason::MaxTurns, "Reached maximum number of turns (1)"),
-        ] {
-            let events = events(AgentKind::ClaudeCode, jsonl);
-            // O `init` disse Haiku.
-            assert!(events.iter().any(|e| matches!(e, EventKind::SessionStarted { model: Some(m), .. } if m == "claude-haiku-5-5")));
-            let EventKind::Result { text, is_error: true, stop: got, model, tokens, .. } = result(&events) else { panic!() };
-            assert_eq!((text.as_deref(), *got, model.as_deref()), (Some(why), Some(stop), Some("claude-sonnet-5-5")));
-            assert!(tokens.unwrap().output > 0, "o `usage` do teto vem zerado");
-        }
+        let jsonl = include_str!("fixtures/claude_turns.jsonl");
+        let events = events(AgentKind::ClaudeCode, jsonl);
+        // O `init` disse Haiku.
+        assert!(events.iter().any(|e| matches!(e, EventKind::SessionStarted { model: Some(m), .. } if m == "claude-haiku-5-5")));
+        let EventKind::Result { text, is_error: true, stop: got, model, tokens, .. } = result(&events) else { panic!() };
+        assert_eq!((text.as_deref(), *got, model.as_deref()), (Some("Reached maximum number of turns (1)"), Some(StopReason::MaxTurns), Some("claude-sonnet-5-5")));
+        assert!(tokens.unwrap().output > 0, "o `usage` do teto vem zerado");
     }
 
     #[test]

@@ -15,7 +15,6 @@ import { AGENT_LABEL, type AgentKind } from "@/api";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
 import { KeymapSettings } from "@/components/KeymapSettings";
-import { TerminalEffectsField } from "@/components/TerminalEffectsField";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
@@ -353,17 +352,6 @@ function CodeFont(props: CustomProps) {
   return <FontChoice {...props} setting="codeFont" />;
 }
 
-function TerminalEffects({ settings, update }: CustomProps) {
-  return (
-    <TerminalEffectsField
-      effects={settings.terminalEffects}
-      code={settings.terminalShaderCode}
-      onEffectsChange={(terminalEffects) => update({ terminalEffects })}
-      onCodeChange={(terminalShaderCode) => update({ terminalShaderCode })}
-    />
-  );
-}
-
 function DefaultModels({ settings, update, label, description }: CustomProps) {
   return (
     <FieldSet className="flex flex-col gap-2">
@@ -466,16 +454,6 @@ function CostAlert({ settings, update, disabled, label, description }: CustomPro
     <InlineField label={label} description={description} disabled={disabled}>
       <UsdInput value={settings.costAlertUsd} step="0.5" placeholder={t("settings.costAlertOff")}
         onChange={(costAlertUsd) => update({ costAlertUsd })} />
-    </InlineField>
-  );
-}
-
-function ForecastBudget({ settings, update, disabled, label, description }: CustomProps) {
-  const { t } = useTranslation();
-  return (
-    <InlineField label={label} description={description} disabled={disabled}>
-      <UsdInput value={settings.forecastBudgetUsd} step="10" placeholder={t("settings.forecastBudgetOff")}
-        onChange={(forecastBudgetUsd) => update({ forecastBudgetUsd })} />
     </InlineField>
   );
 }
@@ -592,12 +570,10 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   uiFont: UiFont,
   textFont: TextFont,
   codeFont: CodeFont,
-  terminalEffects: TerminalEffects,
   defaultModels: DefaultModels,
   coordinatorPreset: CoordinatorPreset,
   notifyEvents: NotifyEvents,
   costAlert: CostAlert,
-  forecastBudget: ForecastBudget,
   workItemBlockedTags: WorkItemBlockedTags,
   notifyTest: NotifyTest,
   notifyPermission: NotifyPermission,

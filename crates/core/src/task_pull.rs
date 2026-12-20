@@ -1,5 +1,5 @@
 //! O pull request de uma tarefa isolada (ADR 0038): as partes puras. Quem fala com o `gh` e grava a tarefa é
-//! `manager/pulls.rs`; quem monta o commit é o publicador do bot de documentação (`docbot::publish`).
+//! `manager/pulls.rs`; quem monta o commit é o publicador de tarefas (`bots::publish`).
 //!
 //! # Regras
 //!
@@ -7,7 +7,7 @@
 //!   que cabe num caminho da API. Publicar de novo usa o branch gravado na tarefa, nunca um nome novo.
 //! - **O corpo do PR é texto da tarefa** ([`body`]): o pedido do usuário e a resposta final do agent, com teto. As
 //!   menções (`@nome`) são desarmadas: quem escreveu o texto foi um modelo, e o GitHub avisaria gente de verdade.
-//! - **Tudo o que vai ao GitHub passa pelo filtro de segredos** (`journal::redact`): título, mensagem do commit e
+//! - **Tudo o que vai ao GitHub passa pelo filtro de segredos** (`redaction::redact`): título, mensagem do commit e
 //!   corpo. O repositório pode ser público, e o pedido pode citar uma chave.
 //! - **Os checks vêm de `gh pr view --json statusCheckRollup`** ([`parse_checks`]): cada item conta como passou,
 //!   falhou ou pendente, e os que falharam vão com nome e endereço, até [`MAX_FAILING`]. Formato desconhecido
@@ -17,7 +17,7 @@
 
 use serde_json::Value;
 
-use crate::docbot::PublishedState;
+use crate::bots::PublishedState;
 use crate::model::{PullCheck, PullChecks, Task, TaskPull};
 
 /// Quantos checks com falha a tarefa guarda.
@@ -71,10 +71,10 @@ fn clip(text: &str, max: usize) -> String {
     format!("{}…", text.chars().take(max).collect::<String>().trim_end())
 }
 
-/// O texto como pode ir ao GitHub: sem segredos (`journal::redact`) e com as menções desarmadas, um espaço de
+/// O texto como pode ir ao GitHub: sem segredos (`redaction::redact`) e com as menções desarmadas, um espaço de
 /// largura zero depois de cada `@`.
 fn no_mentions(text: &str) -> String {
-    crate::journal::redact(text).replace('@', "@\u{200b}")
+    crate::redaction::redact(text).replace('@', "@\u{200b}")
 }
 
 /// O corpo do PR: o pedido, a resposta final do agent e de onde veio.
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(branch_name(&task(None, "\n# Objetivo\n\nMelhorar")), "av/objetivo-6f9619ff");
         assert_eq!(branch_name(&task(None, "日本語")), "av/6f9619ff");
         let long = branch_name(&task(Some(&"palavra ".repeat(30)), "x"));
-        assert!(long.len() <= "av/".len() + MAX_SLUG_CHARS + 9 && !long.contains("--") && crate::docbot::pr::valid_ref_name(&long), "{long}");
+        assert!(long.len() <= "av/".len() + MAX_SLUG_CHARS + 9 && !long.contains("--") && crate::bots::pr::valid_ref_name(&long), "{long}");
     }
 
     #[test]

@@ -63,7 +63,6 @@ const FILL_CODES: &str = "UPDATE task_deliveries SET reason_code = CASE
         WHEN reason = 'quem delegou terminou com falha; o próximo turno dele que acabar bem entrega' THEN 'parent_failed'
         WHEN reason = 'quem delegou foi cancelado' THEN 'parent_cancelled'
         WHEN reason = 'a tarefa não registrou sessão; não há como continuar' THEN 'no_session'
-        WHEN reason LIKE 'a tarefa já atingiu o teto de custo de US$ %' THEN 'cost_limit'
         WHEN reason = 'a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova' THEN 'worktree_closed'
         WHEN reason LIKE '`%` não foi encontrado no PATH do daemon (%' THEN 'cli_missing'
         WHEN reason = 'apagada' THEN 'child_deleted'
@@ -561,7 +560,6 @@ mod tests {
             ("quem delegou terminou com falha; o próximo turno dele que acabar bem entrega", Some(ParentFailed)),
             ("quem delegou foi cancelado", Some(ParentCancelled)),
             ("a tarefa não registrou sessão; não há como continuar", Some(NoSession)),
-            ("a tarefa já atingiu o teto de custo de US$ 0.50", Some(CostLimit)),
             ("a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova", Some(WorktreeClosed)),
             ("`codex` não foi encontrado no PATH do daemon (ou defina AV_CODEX_BIN)", Some(CliMissing)),
             ("apagada", Some(ChildDeleted)),
@@ -600,7 +598,7 @@ mod tests {
     fn codigo_na_coluna_e_o_mesmo_do_json() {
         use DeliveryReason::*;
         for code in [
-            ParentFailed, ParentCancelled, NoSession, CostLimit, WorktreeClosed, CliMissing, ChildDeleted, Superseded,
+            ParentFailed, ParentCancelled, NoSession, WorktreeClosed, CliMissing, ChildDeleted, Superseded,
             StoppedTogether, CancelledByParent, Other,
         ] {
             assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
@@ -623,7 +621,7 @@ mod tests {
         store.save_task_state(&mut child).unwrap();
         // O texto de um com o código do outro.
         let text = "quem delegou terminou com falha; o próximo turno dele que acabar bem entrega";
-        store.hold_ready(parent.id, DeliveryReason::CostLimit, text).unwrap();
+        store.hold_ready(parent.id, DeliveryReason::NoSession, text).unwrap();
         assert_eq!(store.turn_state(&parent, TaskStatus::Completed).unwrap(), TaskStatus::Blocked);
         store.close_turn(&mut parent, TaskStatus::Completed, None).unwrap();
         assert_eq!(store.deliveries(parent.id).unwrap()[0].state, DeliveryState::Held);

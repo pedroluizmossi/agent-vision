@@ -10,10 +10,7 @@ cliente.
   seção para ver tudo ou escolha uma subseção, como **Aparência → Tipografia** ou **Geral → Quadro**.
   Clique de novo na seção aberta para recolher a lista. Arraste o canto inferior direito para
   redimensionar a janela. A prévia em **Aparência** acompanha o tema, as fontes e o rosto do agent padrão.
-- Os quatro ícones no rodapé da lateral abrem, em ordem, **Favoritos**, **Modificadas**,
-  **Perfis e transferência** e **Histórico de alterações**. Passe o ponteiro para ver o nome.
-- A estrela guarda a opção ou o painel em **Favoritos** neste dispositivo (`av.settings.favorites`).
-  **Modificadas** reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa.
+- **Modificadas** reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa.
 - Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
   **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
   de fora, e nenhum dos dois mexe nas opções do daemon.
@@ -26,22 +23,6 @@ cliente.
   (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
   `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema**.
-
-## Perfis, transferência e histórico
-
-Em **Perfis e transferência**, dê um nome ao conjunto atual e clique em **Salvar perfil atual**.
-Os perfis locais (`av.settings.profiles`) são cópias. Alterações posteriores não modificam a cópia.
-Use **Revisar alterações** para conferir as diferenças e **Aplicar alterações** para trocar de perfil.
-
-**Exportar JSON** baixa as preferências atuais do app, sem a conta Claude nem o código personalizado
-de shader. **Importar JSON** aceita o arquivo de até 1 MB e mostra as opções que mudariam antes de
-aplicar. Revise principalmente a autonomia. O arquivo não transfere os perfis salvos, os favoritos,
-as credenciais, as configurações do daemon ou os arquivos de imagem dos avatares.
-
-**Histórico de alterações** guarda em memória as últimas 50 mudanças feitas nas preferências por
-esta janela. **Desfazer** volta uma mudança por vez, da mais recente à mais antiga. Aplicar um perfil,
-importar ou restaurar uma seção conta como uma mudança. Fechar o app limpa esse histórico.
-Ações dos painéis do daemon e a administração dos perfis não entram nele.
 
 As opções que dependem de outra preferência somem da seção enquanto ela está desligada. A busca
 continua encontrando essas opções. Ao reativar a preferência, o app recupera as escolhas anteriores.
@@ -68,8 +49,6 @@ projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
-| **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
-| **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
 
 ## Aparência
 
@@ -100,8 +79,8 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
 | **Tamanho da letra no código e no terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
-| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, os efeitos do terminal que usam `iTime`, a entrada do texto e o cursor |
-| **Entrada do texto** | Suave, Desfoque, Subindo, Desligada | Suave | como o texto novo entra na conversa ao vivo, no mural e nas falas do narrador ([conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação)) |
+| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, a entrada do texto e o cursor |
+| **Entrada do texto** | Suave, Desfoque, Subindo, Desligada | Suave | como o texto novo entra na conversa ao vivo e no mural ([conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação)) |
 | **Cursor ao escrever** | Ligado, Desligado | Ligado | cursor no fim da resposta enquanto o agent escreve |
 | **Mostrar os rostos dos agents** | Ligado, Desligado | Ligado | o rosto de quem trabalha na tarefa ao lado do nome: o do bot que a abriu, senão o do preset, senão o da CLI. Aparece no cabeçalho da tarefa e do chat, acima de cada resposta da conversa, na linha de entrega (quem entregou), na árvore de delegação, na aba Comunicação (as tarefas que falam; as sessões continuam com as iniciais), no mural ao vivo (também nos ajudantes), na lateral, na tabela de tarefas, no quadro, na janela Atividade, na paleta de comandos e no Início e no Uso. O rosto da CLI aparece também na linha do campo da conversa, no seletor de agent do chat novo e do **Delegar tarefa** e no assistente de configuração. Desligado, fica o selo do bot e a bolinha da marca como antes |
 | **Identificação da CLI** | Ao lado do nome, Sobreposto ao avatar, Oculto | Ao lado do nome | para bots e presets, mostra a CLI depois do nome no chat, na segunda linha da lateral, nos metadados do quadro e em um selo no mural. A sobreposição usa o ícone oficial no canto inferior direito. Ocultar mantém o avatar principal. |
@@ -149,7 +128,6 @@ no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes ma
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
-| **Efeitos do terminal** | CRT, Brilho, Fósforo, Chuva, Estado, Personalizado | nenhum | shaders em cadeia sobre o terminal, com o **Código do shader (GLSL)** do efeito personalizado (até 20.000 caracteres); ver [Terminais](../guias/app/terminais.md#efeitos-do-terminal) |
 
 ## Serviços
 
@@ -241,16 +219,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
 | **Atividade por cartão no Ao vivo** | 12, 24, 40 linhas | 24 | quantas linhas recentes cada cartão do [mural](../guias/app/ao-vivo.md#cartões) mostra; em foco, mais |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo e as que encerraram por hook na mesma janela. Sessões em execução ou aguardando prompt seguem a validade do [hook de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) |
-| **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
-| **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
-| **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, esforço, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
-
-### Diário e resumos
-
-| Opção | Valores | Padrão | O que faz |
-| --- | --- | --- | --- |
-| **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 12 000 tokens, 900 s, 72 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
 
 ### Conversa
 
@@ -378,11 +347,11 @@ subiu (ver [Ambiente](ambiente.md)).
   CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco, das worktrees e
   dos plugins, o sandbox dos plugins (ferramenta e versão, ou o motivo de estar indisponível) e o
   bubblewrap pedido em `AV_BWRAP_BIN`.
-- **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas, teto de
-  custo por árvore, teto de gasto diário (com o gasto das últimas 24 h), editor do **Abrir no editor**,
+- **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas,
+  total de subtarefas por árvore, editor do **Abrir no editor**,
   limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo
   por projeto (`AV_MAX_RUNNING`), retomar interrompidas (`AV_RESUME_INTERRUPTED`), indexação e
-  atualização ao vivo das sessões, modelo e endereço da narração, parada e saúde dos serviços, pastas extras de JDKs, cache do estado
+  atualização ao vivo das sessões, parada e saúde dos serviços, pastas extras de JDKs, cache do estado
   do GitHub, contas do Claude Code e pasta dos limites do statusline.
 - **CLIs de agents** (`GET /api/agents`): o caminho de cada CLI e a versão que ela informa em
   `--version` (ou o erro, quando ela não responde: ajuda a entender por que um agent falha logo ao
@@ -404,7 +373,7 @@ perderam (ver [`resync`](websocket.md#resync)).
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
-`av.projectHealth.period`, `av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
+`av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

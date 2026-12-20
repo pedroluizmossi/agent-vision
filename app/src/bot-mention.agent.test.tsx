@@ -363,7 +363,7 @@ test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trec
     { ...project, id: "other", name: "Sem vínculo", path: "/other" }]);
   vi.spyOn(api, "workspaces").mockResolvedValue([{
     id: "loja", name: "Loja", instructions: "", defaults: {}, connections: [], skills: [], paused: false,
-    local_summaries: false, projects: [project.id, "api"], primary_for: [], revision: 1,
+    projects: [project.id, "api"], primary_for: [], revision: 1,
   }]);
   const resolve = vi.spyOn(api, "resolveContext")
     .mockResolvedValueOnce({ items: [{ text: changed ? "versão original" : "contrato novo" }] })

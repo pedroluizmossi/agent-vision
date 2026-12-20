@@ -22,8 +22,8 @@
 //!   apagado desliga na hora os agendamentos que apontam para ele, com [`TARGET_DELETED`] em `last_error`; preset
 //!   apagado vira "sem preset" (padrões do projeto) e o agendamento segue ligado. Nunca apaga sozinho. Desligar e
 //!   apagar sempre funcionam; ligar ou editar mantendo o alvo apagado é recusado com o motivo. Se o alvo sumir entre
-//!   uma coisa e outra, o disparo também desliga (o preset que sumiu, o disparo ignora). Outro erro (bot pausado, teto
-//!   de gasto) só fica em `last_error`. O `once` se desliga depois de rodar.
+//!   uma coisa e outra, o disparo também desliga (o preset que sumiu, o disparo ignora). Outro erro (bot pausado, por
+//!   exemplo) só fica em `last_error`. O `once` se desliga depois de rodar.
 //! - **Atrasado** (mais que [`STARTUP_GRACE`] depois da hora marcada: o daemon estava desligado ou o computador
 //!   suspenso): com `catch_up`, roda uma vez; sem ele, não roda, só ganha a próxima data (o `once` se desliga) e grava
 //!   [`MISSED`]. A regra é uma só ([`is_late`]), no disparo e na subida ([`Manager::resume_schedules`]).
@@ -35,7 +35,7 @@ use chrono::{DateTime, Local, Utc};
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result, SubmitOptions};
-use crate::docbot::{BotRunInput, RunSource};
+use crate::bots::{BotRunInput, RunSource};
 use crate::model::{AgentKind, Task, TaskFilter, TaskSpec};
 use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 
@@ -58,7 +58,7 @@ fn invalid(message: impl Into<String>) -> ManagerError {
 /// projeto que falte (o de reserva de um bot, por um vínculo antigo) não é o alvo e não desliga o agendamento.
 fn target_gone(target: &ScheduleTarget, error: &ManagerError) -> bool {
     match (target, error) {
-        (ScheduleTarget::Bot { bot_id, .. }, ManagerError::DocbotNotFound(id)) => id == bot_id,
+        (ScheduleTarget::Bot { bot_id, .. }, ManagerError::BotNotFound(id)) => id == bot_id,
         (ScheduleTarget::Task { project_id, .. }, ManagerError::ProjectNotFound(id)) => id == project_id,
         _ => false,
     }
@@ -345,7 +345,7 @@ impl Manager {
         };
         match target {
             ScheduleTarget::Bot { bot_id, .. } => match self.bot(*bot_id) {
-                Err(ManagerError::DocbotNotFound(_)) => Err(gone("o bot", ManagerError::DocbotNotFound(*bot_id))),
+                Err(ManagerError::BotNotFound(_)) => Err(gone("o bot", ManagerError::BotNotFound(*bot_id))),
                 other => other.map(|_| ()),
             },
             ScheduleTarget::Task { project_id, preset_id, .. } => {
@@ -443,7 +443,6 @@ impl Manager {
                     preset_id: preset.map(|p| p.id),
                     instructions: None,
                     delegates_to: None,
-                    max_cost_usd: None,
                     after: None,
                     start_at: None,
                     repeat_daily: false,

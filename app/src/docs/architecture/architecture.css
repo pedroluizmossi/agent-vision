@@ -32,14 +32,13 @@
 .av-architecture [data-layer=execution] { --tone: var(--color-blocked); }
 .av-architecture [data-layer=data] { --tone: var(--color-completed); }
 .av-architecture button { cursor: pointer; }
-.av-architecture button:disabled { cursor: default; opacity: .4; }
 .av-architecture button:focus-visible { outline: 2px solid var(--color-running); outline-offset: -2px; }
 .av-architecture select {
   color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius); padding: .375rem .625rem; max-width: min(100%, 16rem);
 }
-.arch-bar, .arch-nav, .arch-row, .arch-modes, .arch-key, .arch-tools, .arch-nav nav,
-.arch-nav button, .arch-tools button, .arch-row button, .arch-modes button, .arch-link, .arch-code {
+.arch-bar, .arch-nav, .arch-modes, .arch-key, .arch-tools, .arch-nav nav,
+.arch-nav button, .arch-tools button, .arch-modes button, .arch-link, .arch-code {
   display: flex; align-items: center; gap: .5rem;
 }
 .arch-bar, .arch-nav { justify-content: space-between; flex-wrap: wrap; padding: .75rem 1rem; }
@@ -51,14 +50,14 @@
 .arch-key span { font-size: .75rem; color: var(--color-muted-fg); display: flex; gap: .375rem; align-items: center; }
 .arch-key span::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--tone); }
 .arch-modes, .arch-tools { padding: 3px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); gap: 2px; background: var(--color-muted); }
-.arch-modes button, .arch-tools button, .arch-row button {
+.arch-modes button, .arch-tools button {
   padding: .4rem .75rem; justify-content: center; border-radius: var(--ui-radius); color: var(--color-muted-fg);
   font-weight: 500;
 }
 .arch-modes button[aria-pressed=true] { background: var(--color-bg); color: var(--color-fg); box-shadow: 0 1px 3px #0002; }
 .arch-modes button[aria-pressed=true] svg { color: var(--color-running); }
 .arch-modes button:last-child[aria-pressed=true] svg { color: var(--color-completed); }
-.arch-modes button:hover, .arch-tools button:hover, .arch-row button:hover { color: var(--color-fg); background: var(--arch-surface); }
+.arch-modes button:hover, .arch-tools button:hover { color: var(--color-fg); background: var(--arch-surface); }
 .arch-canvas {
   position: relative; width: 100%; height: clamp(20rem, 46cqw, 30rem);
   border-block: 1px solid var(--ui-border); background: var(--color-bg);
@@ -68,7 +67,7 @@
 .arch-canvas .react-flow__handle { opacity: 0; }
 .arch-canvas .react-flow__attribution { font-size: 9px; background: var(--arch-surface); color: var(--color-muted-fg); }
 .arch-tools { position: absolute; z-index: 6; bottom: 10px; left: 10px; background: var(--arch-surface); }
-.arch-tools button, .arch-row button { padding: 6px; }
+.arch-tools button { padding: 6px; }
 .arch-card { width: 158px; height: 72px; }
 .arch-card button {
   position: relative; width: 100%; height: 100%; display: flex; align-items: center; gap: 10px;
@@ -90,9 +89,9 @@
 .arch-wire[data-hot=true] .react-flow__edge-path { stroke: var(--color-running); stroke-width: 2.3; }
 .arch-wire[data-hot=true] text { fill: var(--color-running); }
 .arch-info { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.25rem; }
-.arch-info, .arch-player, .arch-live { padding: 1rem 1.25rem; }
-.arch-info h4, .arch-player h4, .arch-live h4 { font-size: .9375rem; font-weight: 600; }
-.arch-info p, .arch-player p, .arch-note, .arch-live p { color: var(--color-muted-fg); line-height: 1.6; margin: .375rem 0; }
+.arch-info, .arch-live { padding: 1rem 1.25rem; }
+.arch-info h4, .arch-live h4 { font-size: .9375rem; font-weight: 600; }
+.arch-info p, .arch-note, .arch-live p { color: var(--color-muted-fg); line-height: 1.6; margin: .375rem 0; }
 .arch-note { margin: .5rem 1rem; font-size: .75rem; }
 .arch-related { display: flex; flex-direction: column; align-items: start; gap: .5rem; }
 .arch-related > div { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; font-size: .75rem; }
@@ -105,54 +104,21 @@
 .arch-payload { margin-top: .5rem; font-size: .75rem; }
 .arch-payload summary { cursor: pointer; color: var(--color-running); margin-bottom: .5rem; }
 .arch-payload pre { padding: .75rem; background: var(--color-bg); white-space: pre-wrap; overflow-wrap: anywhere; }
-.arch-row { font-size: .75rem; margin-bottom: .625rem; }
-.arch-row button.arch-play { background: var(--color-primary); color: var(--color-primary-fg); }
-.arch-steps { display: flex; flex: 1; gap: .25rem; margin-inline: .375rem; }
-.arch-steps button { padding: 0; flex: 1; height: 2rem; }
-.arch-steps button::after { content: ""; height: .3rem; border-radius: var(--ui-radius); background: var(--ui-border); width: 100%; }
-.arch-steps button[data-done=true]::after { background: var(--color-running); }
-.arch-steps button[aria-current]::after { height: .65rem; }
 .arch-live { border-bottom: 1px solid var(--ui-border); }
 .arch-live footer { margin-top: 0; }
 .arch-stats { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-bottom: 1rem; }
 .arch-stats div { font-size: .75rem; color: var(--color-muted-fg); }
 .arch-stats strong { display: block; color: var(--color-fg); font-size: .9375rem; }
 .arch-receipt { display: flex; gap: 1rem; font-size: .75rem; padding-block: .1875rem; }
-@media (prefers-reduced-motion: reduce) { .arch-pulse { display: none; } }
 @container (max-width: 40rem) {
   .arch-info { grid-template-columns: minmax(0, 1fr); }
   .arch-key { display: none; }
   .av-architecture[data-expanded=true] .arch-canvas { height: clamp(18rem, 45dvh, 28rem); }
   .arch-modes button { padding-inline: .4rem; font-size: .75rem; }
-  .arch-bar, .arch-player, .arch-info { padding: .625rem; }
-  .arch-row { flex-wrap: wrap; }
-  .arch-steps { flex-basis: 100%; order: 5; }
+  .arch-bar, .arch-info { padding: .625rem; }
 }
 
-/* As raias e as setas compartilham a mesma escala, inclusive ao redimensionar a central. */
-.arch-sequence { margin-block: 1rem; }
-.arch-sequence .arch-bar span { font-size: .75rem; color: var(--color-muted-fg); }
-.arch-lanes { --caption: 34%; background: var(--color-bg); padding: .75rem .625rem; border-bottom: 1px solid var(--ui-border); }
-.arch-actors { display: flex; margin-left: var(--caption); padding-bottom: .5rem; }
-.arch-actors span { flex: 1 1 0; min-width: 0; text-align: center; font-size: .7rem; font-weight: 600; }
-.arch-lanes button { display: flex; align-items: stretch; width: 100%; text-align: left; color: var(--color-muted-fg); border-radius: var(--ui-radius); }
-.arch-lanes button:hover { background: var(--color-muted); color: var(--color-fg); }
-.arch-lanes button[aria-current] { color: var(--color-running); background: color-mix(in oklch, currentColor 11%, transparent); font-weight: 600; }
-.arch-caption { width: var(--caption); padding: .42rem .25rem; font-size: .78rem; display: flex; align-items: center; gap: .5rem; }
-.arch-caption b { width: 1.5rem; text-align: center; font: .7rem var(--font-mono); }
-.arch-rails { position: relative; flex: 1; }
-.arch-rails i { position: absolute; height: 100%; border-left: 1px dashed var(--ui-border); }
-.arch-arrow { position: absolute; top: 50%; height: 2px; background: currentColor; opacity: .62; }
-.arch-arrow svg { position: absolute; top: -7px; }
-.arch-lanes button[aria-current] .arch-arrow { opacity: 1; }
-.arch-lanes code { display: none; }
-@container (max-width: 46rem) {
-  .arch-actors, .arch-rails { display: none; }
-  .arch-caption { width: auto; flex: 1; }
-  .arch-lanes code { display: block; font-size: .68rem; align-self: center; }
-}
-
-.arch-recovery, .arch-compare { margin-block: 1rem 1.25rem; }
+.arch-compare { margin-block: 1rem 1.25rem; }
 .arch-compare .arch-bar span { color: var(--color-muted-fg); font-size: .75rem; }
 .arch-lab-body { padding: 1rem; }
 .arch-lab-body p, .arch-lesson { line-height: 1.65; margin-block: .75rem; }
@@ -170,34 +136,13 @@
 .arch-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.75rem; margin-top: 1rem; }
 .arch-cells > div { position: relative; padding: .875rem; border-radius: var(--ui-radius); background: var(--color-bg); }
 .arch-cells > div > svg { position: absolute; top: calc(50% - 8px); right: calc(-.875rem - 8px); color: var(--color-muted-fg); }
-.arch-cells span, .arch-strip strong, .arch-packet { display: flex; align-items: center; gap: .45rem; }
+.arch-cells span { display: flex; align-items: center; gap: .45rem; }
 .arch-cells span { color: var(--color-muted-fg); font-size: .75rem; margin-bottom: .4rem; }
 .arch-cells span svg { color: var(--color-running); }
 .arch-cells > div:nth-child(2) span svg { color: var(--color-preparing); }
 .arch-cells > div:last-child span svg { color: var(--color-completed); }
-.arch-cells code, .arch-packet { font-size: .775rem; overflow-wrap: anywhere; white-space: pre-wrap; }
-.arch-recovery label { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.arch-recovery input { accent-color: var(--color-running); flex: 1; min-width: 7rem; }
-.arch-strip { display: grid; grid-template-columns: 6rem repeat(8,minmax(0,1fr)); gap: .4rem; margin-bottom: .4rem; }
-.arch-strip span { text-align: center; padding-block: .6rem; background: var(--color-bg); font: .8rem var(--font-mono); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); }
-.arch-strip [data-state=missing] { border: 1px dashed var(--color-muted-fg); background: transparent; }
-.arch-strip [data-state=added] { color: var(--color-completed); background: color-mix(in oklch, currentColor 12%, transparent); border-color: currentColor; }
-.arch-packet { flex-wrap: wrap; margin-block: 1rem; color: var(--color-running); }
+.arch-cells code { font-size: .775rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 @container (max-width: 38rem) {
   .arch-cells { grid-template-columns: minmax(0,1fr); }
   .arch-cells > div > svg { top: auto; right: calc(50% - 8px); bottom: calc(-.875rem - 8px); transform: rotate(90deg); }
-  .arch-strip { grid-template-columns: repeat(8,minmax(0,1fr)); gap: .2rem; }
-  .arch-strip strong { grid-column: 1 / -1; margin-block: .35rem; }
-}
-.arch-git { margin-block: 1rem; }
-.arch-branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.arch-branches > div { border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--color-bg); padding: .875rem; }
-.arch-branches strong, .arch-git label, .arch-git .arch-options button { display: flex; gap: .5rem; align-items: center; }
-.arch-branches strong { color: var(--color-running); margin-bottom: .5rem; }
-.arch-branches > div:last-child strong { color: var(--color-preparing); }
-.arch-branches pre { margin: .25rem 0 0; font-size: .8rem; }
-.arch-git label { margin-block: 1rem; }
-.arch-git input { accent-color: var(--color-running); }
-@container (max-width: 28rem) {
-  .arch-branches { grid-template-columns: 1fr; }
 }

@@ -19,7 +19,7 @@ import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
 import { useBots, usePresets, useProjects, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { dateTime, fromNow, relative, shortTime, weekdayDay, count } from "@/lib/format";
 import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
 import { useNow } from "@/hooks/use-now";
@@ -50,7 +50,7 @@ export function SchedulesScreen() {
       {schedules.isError ? (
         <p role="alert" className="text-failed text-sm">{schedules.error.message}</p>
       ) : schedules.isPending ? (
-        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("schedules.screen.empty")}</p>
       ) : (
@@ -222,7 +222,7 @@ function ScheduleHistory({ schedule }: { schedule: Schedule }) {
   const runs = useScheduleRuns(schedule.id, true, HISTORY_LIMIT);
   const list = runs.data ?? [];
   if (runs.isError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
-  if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-xs">{t("docbot.loading")}</p>;
+  if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-xs">{t("botLinks.loading")}</p>;
   if (list.length === 0) return <p className="text-muted-fg text-xs">{t("schedules.history.empty")}</p>;
   return (
     <ul aria-label={t("schedules.history.list", { name: schedule.name })} className="bg-muted/40 divide-line flex flex-col divide-y rounded-lg">

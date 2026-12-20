@@ -25,7 +25,7 @@ A unidade de acompanhamento é um **objetivo** vinculado a um projeto, com uma c
 | [Chat](../guias/app/chat.md), referências e [Delegar](../guias/app/delegar.md) | Entrada única, preset Tech lead e prévia | Ligar conversa, objetivo e execução sem reenviar manualmente o contexto |
 | [Planejamento](../guias/app/backlog.md), work.rs e manager/work.rs | Itens, dependências, evidências e aceite | Criar um plano validado a partir do pedido e retomar após desbloqueio |
 | [MCP](../guias/orquestracao.md), manager/delegation.rs e manager/deliveries.rs | Delegar, receber resultados, pedir ajustes, revisar e integrar | Evitar efeitos duplicados e supervisionar tentativas |
-| [Limites](../conceitos/custos-e-limites.md), fila e estatísticas | Vagas, consumo e escolha de agentes | Orçamento agregado entre tentativas e reserva para revisão |
+| [Limites](../conceitos/custos-e-limites.md), fila e estatísticas | Vagas, consumo e escolha de agentes | Consumo agregado entre tentativas e revisões |
 | Bots, agendamentos, vínculos e vigia de itens | Iniciar trabalho recorrente por política | Deduplicar a mesma demanda vinda de fontes distintas |
 | Quadro, conversa, notificações e histórico de comunicação | Inspeção e intervenção | Mostrar a decisão atual, o motivo e a próxima ação |
 
@@ -64,7 +64,6 @@ Reaproveitar o rascunho de planejamento do app e definir a validação autoritat
 Classificar falhas por código. Distinguir fila, espera de filhos, pergunta, aprovação, limite, indisponibilidade da CLI e interrupção. Silêncio isolado não comprova travamento. Usar sinais de processo, eventos e prazo configurável. Encaminhar perguntas ao coordenador quando a resposta já estiver no plano. Agrupar as restantes para o usuário.
 
 - A [supervisão](../guias/app/backlog.md#supervisão-de-execuções) usa uma repetição por falha transitória e duas rodadas de correção por item, configuráveis. Parar antes se o mesmo erro persistir sem mudança de evidência. Só trocar de preset entre opções autorizadas, após encerrar a tentativa anterior e preservar seu trabalho.
-- Verificar orçamento antes de iniciar ou retomar qualquer turno, incluindo revisão e recuperação. Somar tentativas anteriores e reservar capacidade para trabalhos simultâneos. Mostrar consumo sem medição como desconhecido. Avisar que turnos em andamento podem exceder uma estimativa quando a CLI não oferece limite rígido.
 
 **Teste de saída.** Simular CLI indisponível, custo desconhecido, entrega retida, falta de vaga e espera por permissão. Nenhum cenário cria uma segunda execução concorrente do item ou uma sequência ilimitada de tentativas.
 
@@ -78,7 +77,7 @@ Integrar por `merge` na worktree da coordenação. Executar verificações autor
 
 ### 5. Dar controle e visibilidade ao usuário
 
-Disponibilizar pausa, retomada, cancelamento e motivo do bloqueio desde a etapa 1. Nesta etapa, consolidar no chat e no quadro a árvore de responsáveis, progresso por critério, custo, histórico de decisões e próxima ação. Permitir redirecionar trabalho e reduzir limites sem perder histórico. Usar o cache TanStack Query atualizado pelo WebSocket. Notificar por decisão necessária, risco de orçamento ou conclusão.
+Disponibilizar pausa, retomada, cancelamento e motivo do bloqueio desde a etapa 1. Nesta etapa, consolidar no chat e no quadro a árvore de responsáveis, progresso por critério, custo, histórico de decisões e próxima ação. Permitir redirecionar trabalho sem perder histórico. Usar o cache TanStack Query atualizado pelo WebSocket. Notificar por decisão necessária, bloqueio ou conclusão.
 
 **Teste de saída.** Com duas janelas abertas, pausar em uma e editar o plano na outra. Ambas convergem para o estado do daemon, sem executar uma decisão obsoleta.
 
@@ -98,7 +97,7 @@ Reutilizar bots, agenda e vigias. Começar em simulação, mostrando o que seria
 
 ### 7. Melhorar escolha de agentes e memória
 
-Começar com regras explicáveis por papel, disponibilidade, permissões, custo e preferência do projeto. Depois medir aceite na primeira revisão, retrabalho, duração e consumo por tipo de tarefa. Comparar perfis equivalentes e manter o preset escolhido pelo usuário quando a amostra for insuficiente. Guardar decisões reutilizáveis com origem, escopo e validade. Resumos do diário e ai-memory continuam sujeitos às configurações e autorizações existentes.
+Começar com regras explicáveis por papel, disponibilidade, permissões, custo e preferência do projeto. Depois medir aceite na primeira revisão, retrabalho, duração e consumo por tipo de tarefa. Comparar perfis equivalentes e manter o preset escolhido pelo usuário quando a amostra for insuficiente. Guardar decisões reutilizáveis com origem, escopo e validade. O uso do ai-memory continua sujeito às configurações e autorizações existentes.
 
 **Teste de saída.** O usuário consegue entender e substituir a escolha. Dados de outro projeto não entram no contexto sem autorização. Uma troca de modelo não altera silenciosamente o preset cadastrado.
 

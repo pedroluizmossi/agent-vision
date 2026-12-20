@@ -35,7 +35,7 @@ pub const PROMPT_TOOL_FLAG: &str = "--permission-prompt-tool";
 
 // ------------------------------------------------------------------------------------------------- abertura
 
-/// O processo da sessão viva: os argumentos do modo por turno (mesma autonomia, MCP, modelo, persona, teto e
+/// O processo da sessão viva: os argumentos do modo por turno (mesma autonomia, MCP, modelo, persona e
 /// anexos), mais `--input-format stream-json --replay-user-messages`, com o stdin vazio e aberto. O prompt do
 /// turno vai depois, por [`turn_message`].
 pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -70,9 +70,6 @@ pub enum Reconcile {
 
 /// Argumentos que mudam por controle, sem reabrir.
 const BY_CONTROL: [&str; 2] = ["--permission-mode", "--model"];
-/// Argumentos que valem como estavam na abertura: a sessão retomada e o saldo da tarefa (a CLI soma o gasto do
-/// processo, então o teto continua certo).
-const AT_OPEN: [&str; 2] = ["--resume", "--max-budget-usd"];
 
 /// Compara a invocação que abriu o processo com a que o próximo turno pediria ([`invocation`] montada de novo).
 /// Modo de permissão e modelo mudam por controle; o resto (autonomia que troca flags, MCP, esforço, persona,
@@ -134,7 +131,7 @@ impl<'a> Args<'a> {
         let mut out = Args { rest: Vec::new(), values: Vec::new(), dirs: Vec::new() };
         let mut it = args.iter().map(String::as_str);
         while let Some(arg) = it.next() {
-            let valued = BY_CONTROL.contains(&arg) || AT_OPEN.contains(&arg) || arg == "--add-dir";
+            let valued = BY_CONTROL.contains(&arg) || arg == "--resume" || arg == "--add-dir";
             match valued.then(|| it.next()).flatten() {
                 Some(dir) if arg == "--add-dir" => out.dirs.push(dir),
                 Some(value) => out.values.push((arg, value)),
@@ -1020,8 +1017,8 @@ mod tests {
         let first = Turn::first(&s);
         let open = invocation(&s, "claude".into(), &first);
         let next = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn);
-        // A sessão retomada e o saldo ficam como na abertura.
-        let later = Turn { resume: Some("sess-1".into()), budget_usd: Some(1.5), ..first.clone() };
+        // A sessão retomada é definida na abertura.
+        let later = Turn { resume: Some("sess-1".into()), ..first.clone() };
         assert_eq!(reconcile(&open, &next(&s, &later)), Reconcile::Keep(Vec::new()));
 
         let plan = TaskSpec { autonomy: Autonomy::ReadOnly, model: Some("haiku".into()), ..s.clone() };

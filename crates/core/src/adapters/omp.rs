@@ -66,9 +66,6 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     if let Some(persona) = persona(spec, turn) {
         args.push(format!("--append-system-prompt={persona}"));
     }
-    if let Some(budget) = turn.budget_usd {
-        args.push(format!("--max-cost={budget:.4}"));
-    }
     let approval = match spec.autonomy {
         Autonomy::ReadOnly => {
             args.push("--no-extensions".into());

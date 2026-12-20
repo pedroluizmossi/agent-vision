@@ -202,28 +202,6 @@ async fn entrega_nao_disputa_a_vaga_das_subtarefas() {
     assert_eq!(status(&s.mgr, other), TaskStatus::Running);
 }
 
-#[tokio::test]
-async fn custo_estourado_na_fila_cancela_e_retem_a_entrega_com_o_motivo() {
-    let s = Scene::with(Limits { max_cost: Some(0.5), ..limit(1) });
-    let parent = s.submit("pai").await;
-    let a = s.delegate(parent.id, "a");
-    running(&s, a).await;
-    let b = s.delegate(parent.id, "b");
-    in_queue(&s, b).await;
-    s.go("a");
-    let b = s.until(b, |t| t.status == TaskStatus::Cancelled).await;
-    assert!(b.summary.as_deref().is_some_and(|m| m.contains("limite US$ 0.50")), "{:?}", b.summary);
-    assert!(b.started_at.is_none());
-    s.go("pai");
-    let end = s.until(parent.id, |t| t.status == TaskStatus::Blocked).await;
-    assert_eq!(end.turns, 1, "entregar abriria outro turno acima do teto");
-    let delivery = s.mgr.deliveries(parent.id).unwrap().into_iter().find(|d| d.child == b.id).unwrap();
-    assert_eq!(delivery.state, DeliveryState::Held);
-    assert_eq!(delivery.reason_code, Some(av_core::model::DeliveryReason::CostLimit));
-    assert!(!delivery.cancelled_by_user);
-    assert!(delivery.reason.unwrap().contains("limite US$ 0.50"));
-}
-
 fn commit(s: &Scene, file: &str) -> String {
     let repo = git2::Repository::open(s.dir.path().join("cwd")).unwrap();
     std::fs::write(s.dir.path().join("cwd").join(file), file).unwrap();

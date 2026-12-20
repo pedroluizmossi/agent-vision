@@ -36,7 +36,7 @@ decidir.
 
 **Desfecho das entregas.** `work_outcomes` registra, por tarefa planejada, a execução que assume o item,
 entrega, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e
-veredito de revisão, copiando a CLI e o modelo na hora. A saúde do projeto e `av deliveries` mostram os
+veredito de revisão, copiando a CLI e o modelo na hora. A tabela de entregas e `av deliveries` mostram os
 números por CLI e modelo. **Nada escolhe agent por eles.**
 
 ## Consequências

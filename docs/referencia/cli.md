@@ -23,7 +23,7 @@ Valem em qualquer posição da linha de comando.
 - [`av agents`](#av-agents): Lista as CLIs de agents suportadas e se estão instaladas.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
-- [`av projects`](#av-projects): Lista os projetos cadastrados, com pausa e teto diário.
+- [`av projects`](#av-projects): Lista os projetos cadastrados, com estado de pausa.
 - [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
@@ -148,7 +148,7 @@ av presets
 
 ### `av projects`
 
-Lista os projetos cadastrados, com pausa e teto diário.
+Lista os projetos cadastrados, com estado de pausa.
 
 ```sh
 av projects
@@ -239,7 +239,7 @@ av usage [opções]
 | `--by <BY>` | `project` | Como agrupar as linhas. Valores: `project`, `agent`, `model`. |
 | `--csv` | - | Exporta observações e tentativas do histórico em CSV, para planilhas. |
 | `--sep <SEP>` | `,` | Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR). |
-| `--source <SOURCE>` | `tasks` | Origem do uso (o CSV cobre o histórico de tarefas e sessões, não o diário). Valores: `tasks`, `sessions`, `all`. |
+| `--source <SOURCE>` | `tasks` | Origem do uso. Valores: `tasks`, `sessions`, `all`. |
 
 ### `av templates`
 
@@ -282,7 +282,7 @@ Subcomandos: `av bot ls`, `av bot run`, `av bot runs`.
 
 ### `av bot ls`
 
-Lista os bots: estado, execuções rodando, pendências, a última execução e o próximo agendamento.
+Lista os bots: estado, execuções rodando, a última execução e o próximo agendamento.
 
 ```sh
 av bot ls

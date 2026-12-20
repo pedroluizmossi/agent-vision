@@ -1,8 +1,7 @@
 # Custos e limites
 
 Como o agent-vision calcula o custo de cada tarefa e de cada sessão local, de onde vêm os preços, como
-funciona a estimativa antes de delegar, e os limites que seguram o gasto e a quantidade de agents
-rodando: teto da tarefa, teto diário, teto da árvore, vagas por projeto e os limites dos planos por
+funciona a estimativa antes de delegar, as vagas de execução por projeto e os limites dos planos por
 assinatura. As variáveis citadas estão em [Ambiente](../referencia/ambiente.md).
 
 ## De onde vem o custo
@@ -87,7 +86,7 @@ tarefa:
 
 O modelo do turno é o que a CLI disse ter usado; no Codex, o escolhido no envio ou, no padrão, o da
 sessão. Como o valor fica gravado, mudar o preço de um modelo depois não muda o custo de tarefas
-antigas, e os tetos, a tela **Uso** e as tarefas mais caras somam o valor gravado.
+antigas, e a tela **Uso** e as tarefas mais caras somam o valor gravado.
 
 O histórico de uso guarda o custo das **sessões locais** e a base de preço quando é medido;
 atualizar o catálogo não recalcula o histórico ([ADR 0015](../contribuir/decisoes/0015-historico-duravel-de-uso.md)).
@@ -98,8 +97,7 @@ outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fo
 
 ### Consumo
 
-Para os tetos, o que conta é o **consumo**: gasto mais equivalente em API (`Task::consumed_usd`). Assim
-um teto continua limitando quem usa plano por assinatura.
+O **consumo** soma gasto e equivalente em API (`Task::consumed_usd`).
 
 ## Estimativa antes de delegar
 
@@ -112,51 +110,6 @@ O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típic
   mesmo agent; fica com o primeiro que tiver pelo menos 3 tarefas;
 - mostra a mediana (p50) e o p90 do custo gravado (`cost_usd`) e da duração, e a taxa de sucesso;
 - com menos de 3 tarefas, o app não mostra nada.
-
-## Projeção do uso
-
-A tela **Uso** mostra quanto o período deve fechar (`GET /api/stats/usage/forecast`,
-`crates/core/src/forecast.rs`), a partir do [histórico de uso](armazenamento.md) das tarefas e das sessões:
-
-- o período é o **mês corrente** ou os **próximos 30 dias** (**Configurações → Uso e custos → Projeção do uso**);
-- a métrica segue o [custo mostrado](#custo-mostrado-no-app): gasto, ou gasto mais equivalente em API;
-- a série vai do primeiro dia com uso nos últimos 90 dias até ontem: hoje, incompleto, fica fora do ajuste
-  e conta no mínimo o que já foi gasto;
-- com menos de 7 dias de histórico não há projeção; até 33 dias, vale a média do mesmo dia da semana nas
-  últimas semanas; a partir de 34 (21 de treino mais 7 janelas de avaliação de uma semana), o Holt-Winters amortecido
-  (sobre `ln(1 + valor)`, com ciclo semanal) substitui a média só se errar pelo menos 10% menos que ela;
-- a comparação é fora da amostra e no horizonte da projeção: de cada dia dos últimos 28, os dois métodos
-  usam só o passado (o Holt-Winters escolhe os parâmetros de novo) e preveem os próximos dias, até 7; conta
-  o erro da soma desses dias, que é o que a tela mostra. O erro médio por dia mostrado no detalhe é esse;
-- a faixa provável (p10–p90) sai de 1000 cenários simulados com erros fora da amostra (os de um passo da
-  comparação, no Holt-Winters), com semente fixa; com **Orçamento do período**, a tela mostra a fração dos
-  cenários que passam dele;
-- tokens sem preço deixam o valor subestimado, e a tela avisa.
-
-É uma projeção do ritmo passado, não um teto: nada é recusado por ela.
-
-## Tetos de gasto
-
-| Teto | Onde se define | Vale para | O que faz |
-| ---- | -------------- | --------- | --------- |
-| Da tarefa | **Teto de custo (US$)** do preset | cada tarefa do preset, somando os turnos | O Claude Code (`--max-budget-usd`) e o Oh My Pi (`--max-cost`) recebem o que ainda resta; o Codex não tem opção equivalente. Atingido o teto, a tarefa não aceita mensagens novas. |
-| Diário global | `AV_MAX_DAILY_COST` | envios do usuário | Recusa novos envios quando as tarefas criadas nas últimas 24 h, mais o [diário](../guias/app/diario.md#gasto-do-diário), já consumiram o valor. |
-| Diário do projeto | **Teto de gasto diário (US$)** do projeto | envios do usuário dentro da pasta do projeto | O mesmo, contando só as tarefas do projeto (o mais específico que contém a pasta) e o diário dele. |
-| Da árvore | `AV_MAX_TREE_COST` | turnos da árvore | O daemon soma o consumo conhecido da raiz e das subtarefas, inclusive tentativas anteriores, antes de abrir a CLI. Retém entregas quando o teto se esgota. |
-
-### Teto da árvore
-
-Com teto da árvore, a abertura de cada turno reserva uma parcela estimada do teto dividindo-o pelo número de vagas de subtarefas mais duas (raiz e coordenação). A reserva nunca ultrapassa o saldo nem o limite da tarefa. O daemon libera a reserva ao gravar o fim do turno. Um custo sem medição é desconhecido e não entra na soma. Turnos simultâneos podem ultrapassar a estimativa e CLIs sem limite rígido podem exceder o saldo durante a execução.
-
-### Teto diário
-
-O teto diário olha uma janela móvel de 24 horas (não o dia do calendário), pela data de criação das
-tarefas, e soma o consumo delas mais o gasto do diário no mesmo período (falas, resumos e panoramas,
-sem contar os trechos, que já estão no resumo). O diário não é recusado pelo teto: o resumo só roda por
-pedido, depois da estimativa. É conferido no envio, só para tarefas do usuário (sem pai): subtarefas
-seguem o teto da árvore. A mensagem de recusa diz o teto e quanto já foi consumido. O valor global
-aparece em **Sistema** e numa barra na tela **Uso**; o do projeto vai junto na exportação de
-configuração.
 
 ## Limites de execução
 
@@ -199,17 +152,16 @@ principal do agent.
 ### Custo mostrado no app
 
 Em **Configurações → Uso e custos → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
-custo que mostra: tarefas, sessões, quadro, árvore, mural ao vivo, comparação, uso, saúde do projeto,
-visão geral, gasto de hoje, resumos, estimativa, presets e o aviso de custo das notificações.
+custo que mostra: tarefas, sessões, quadro, árvore, mural ao vivo, comparação, uso,
+visão geral, gasto de hoje, estimativa, presets e o aviso de custo das notificações.
 
-- **Gasto + equivalente em API** (padrão): soma o gasto e o equivalente em API das assinaturas, o mesmo
-  consumo que conta nos tetos. O valor vem com `~` quando tem equivalente em API ou parte estimada, e as
+- **Gasto + equivalente em API** (padrão): soma o gasto e o equivalente em API das assinaturas. O valor vem com `~` quando tem equivalente em API ou parte estimada, e as
   telas de detalhe mostram as duas partes.
 - **Só o gasto real**: só `cost_usd`; o equivalente em API aparece à parte.
 
 A regra fica em `app/src/lib/cost.ts`. O daemon devolve as duas partes separadas (`cost_usd` e
 `api_equivalent_usd` nas tarefas, sessões, linhas de uso e presets; `cost_p50/p90` e `consumed_p50/p90` na
-estimativa), e os tetos do daemon sempre usam o consumo, qualquer que seja a escolha.
+estimativa).
 - Tela da tarefa e `av tree`: custo da tarefa e da árvore.
 - **Configurações → Notificações**: aviso quando o custo de uma tarefa passa de um valor
   ([Configurações do app](../referencia/configuracoes-do-app.md)).

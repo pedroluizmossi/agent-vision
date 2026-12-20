@@ -164,7 +164,7 @@ test("a conversa que chamou o assistente mostra os pedidos dele e responde na co
 
 test("a prévia do plano mostra critérios e dependências antes de decidir", async () => {
   const proposal = { ...action, tool: "task_delegate", summary: "Criar e coordenar Login", arguments: {
-    agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4, max_cost: 5, preset_cost: null,
+    agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4,
     supervision: { retries: 1, corrections: 2, timeout: 45, fallback: { name: "Revisor" } },
     new_plan: true, prompt: "Implemente o login", referenced: [], plan: [
       { id: "a", kind: "feature", title: "Login", criteria: ["Sessão válida"], dependencies: [] },
@@ -196,8 +196,8 @@ test("o painel da coordenadora mostra evidências e envia a versão exibida ao p
   const result = JSON.stringify({ id: chat.id, work_id: "feature" });
   vi.spyOn(api, "assistantActions").mockResolvedValue([{ ...action, tool: "task_delegate", state: "done", result }]);
   const state: import("@/api").PlanState = {
-    version: "v1", policy: { paused: false, check: null, budget: null }, next: "work", verified: false, proof: null,
-    required: false, history: [], spent: 1, cap: 4, unknown: false, items: [],
+    version: "v1", policy: { paused: false, check: null }, next: "work", verified: false, proof: null,
+    required: false, history: [], spent: 1, unknown: false, items: [],
     lead: { id: "feature", project_id: "p", title: "Validar entrega", kind: "feature", criteria: ["Funciona"],
       evidence: ["Teste de integração"], status: "in_progress", description: "", dependencies: [], revision: 1,
       integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null },
@@ -274,8 +274,8 @@ test("a central mostra progresso, redistribuição, filtros e criação de plano
   vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead, child], executions: [], links: [] });
   const row = { id: chat.id, agent: "codex" as const, status: "running" as const, turns: 1, parent: null, role: null, review: null, cost: 1, previous: null, branch: null, commit: null };
   vi.spyOn(api, "planState").mockResolvedValue({
-    version: "v1", policy: { paused: false, check: null, budget: null }, next: "authorize", verified: false, proof: null,
-    required: true, history: [], spent: 1, cap: 4, unknown: false, items: [child], lead,
+    version: "v1", policy: { paused: false, check: null }, next: "authorize", verified: false, proof: null,
+    required: true, history: [], spent: 1, unknown: false, items: [child], lead,
     tasks: [row, { ...row, id: "agent", parent: chat.id }],
     steps: [{ at: chat.created_at, action: "fallback", item: child.id, agent: "agent" }],
   });
@@ -302,8 +302,8 @@ test("o conjunto pronto mostra o resumo da entrega e a linha do tempo só com o 
   const row = { id: chat.id, agent: "claude_code" as const, status: "review" as const, turns: 4, parent: null, role: null, review: null, cost: 1, previous: null, branch: null, commit: null };
   const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 14, minute)).toISOString();
   vi.spyOn(api, "planState").mockResolvedValue({
-    version: "v1", policy: { paused: false, check: "cargo", budget: null }, next: "accept", decisions: ["accept"], verified: true,
-    proof: { ok: true, command: "cargo test --locked" }, required: true, spent: 3.5, cap: null, unknown: false, items: [api1], lead,
+    version: "v1", policy: { paused: false, check: "cargo" }, next: "accept", decisions: ["accept"], verified: true,
+    proof: { ok: true, command: "cargo test --locked" }, required: true, spent: 3.5, unknown: false, items: [api1], lead,
     tasks: [row, { ...row, id: "agent", agent: "codex", parent: chat.id }, { ...row, id: "rev", parent: chat.id, review: "agent" }],
     history: [{ at: at(5), detail: { action: "verify", ok: true, command: "cargo test --locked" } }],
     steps: [{ at: at(0), action: "initial", item: "api", agent: "agent" }, { at: at(2), action: "correction", item: "api", agent: "agent" }],

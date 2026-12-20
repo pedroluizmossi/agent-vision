@@ -1013,7 +1013,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   scroll-behavior: auto !important;
 }
 
-/* Texto novo no mural e nas falas do narrador (`lib/text-motion.ts`); a conversa usa a animação do Streamdown. */
+/* Texto novo no mural (`lib/text-motion.ts`); a conversa usa a animação do Streamdown. */
 @keyframes av-text-fade {
   from { opacity: 0; }
 }
@@ -1234,17 +1234,6 @@ pre code {
 /* Fundo escuro nos dois modos, para o modal que pede foco total (o assistente de configuração). O padrão
    dos diálogos (--ui-overlay) clareia no modo claro. Um tema pode trocar por --av-scrim. */
 @utility scrim-dark { background-color: var(--av-scrim, oklch(0.14 0.02 278 / 0.62)); }
-
-/* Terminal com efeito (lib/terminal-shader.ts): a caixa e as camadas do xterm ficam sem fundo, porque
-   quem pinta é o shader; o que ele deixar transparente (os cantos curvos do CRT) mostra o painel, e não
-   um retângulo na cor do terminal. O !important vence o fundo que o app e o xterm põem no atributo style. */
-[data-av-shading],
-[data-av-shading] .xterm,
-[data-av-shading] .xterm .xterm-viewport,
-[data-av-shading] .xterm .xterm-scrollable-element,
-[data-av-shading] .xterm .xterm-screen {
-  background-color: transparent !important;
-}
 
 .av-details[data-density="compact"] {
   --spacing: 0.2rem;

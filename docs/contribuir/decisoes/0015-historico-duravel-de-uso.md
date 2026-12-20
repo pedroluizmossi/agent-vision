@@ -120,7 +120,6 @@ filtros e a mesma autorização da consulta; não expõe checkpoints nem metadad
    subtarefas no custo de uma entrega, somá-las uma única vez na raiz, sem contá-las no denominador.
 
 A mudança não redefine tetos de consumo, preços do catálogo nem o [Diário](0014-diario-falas-gravadas-e-resumos-sob-demanda.md).
-A origem `journal` permanece na fonte atual e conserva seu significado. Não há data warehouse, telemetria de
 produto nem mudança nas credenciais das CLIs.
 
 Ver também [0016 — Itens de trabalho, execuções e conclusão explícita](0016-planejamento-e-execucao-de-tarefas.md)

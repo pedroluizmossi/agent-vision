@@ -18,15 +18,12 @@ const projects: Project[] = [
 const revisor: Bot = {
   id: "b1",
   name: "Revisor",
-  kind: "general",
   description: "Revisa todo PR novo.",
   avatar: { kind: "art", id: "owl" },
   preset_id: null,
   instructions: "Você revisa PRs.",
   home_project: "p-api",
   triggers: [],
-  analyst_preset_id: null,
-  editor_preset_id: null,
   paused: false,
   link_ids: [],
   links: [],
@@ -248,8 +245,7 @@ test("com ?bot=any e nenhuma tarefa de bot carregada, o filtro Aberta por contin
 
 test("bot apagado: o selo leva às tarefas dele, e a tela do bot diz que ele foi apagado sem ficar consultando", async () => {
   setupDaemon({ bots: [relatorio] });
-  vi.spyOn(api, "bot").mockRejectedValue(new ApiError("bot não encontrado", 404, "docbot_not_found"));
-  vi.spyOn(api, "botRequests").mockResolvedValue([]);
+  vi.spyOn(api, "bot").mockRejectedValue(new ApiError("bot não encontrado", 404, "bot_not_found"));
   const router = renderApp("/tasks/t-pull");
   const badge = await screen.findByRole("link", { name: "Aberta pelo bot Revisor: PR #42 aberto" });
   await waitFor(() => expect(badge.getAttribute("href")).toBe("/tasks?bot=b1"));
@@ -261,6 +257,5 @@ test("bot apagado: o selo leva às tarefas dele, e a tela do bot diz que ele foi
   expect(await screen.findByRole("heading", { name: "Este bot foi apagado" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Todos os bots" }).getAttribute("href")).toBe("/bots");
   expect(screen.getByRole("link", { name: "Ver as tarefas dele" }).getAttribute("href")).toBe("/tasks?bot=b1");
-  expect(api.botRequests).not.toHaveBeenCalled();
   expect(api.botRuns).not.toHaveBeenCalledWith("b1");
 });

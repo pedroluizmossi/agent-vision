@@ -71,7 +71,7 @@ Regras:
   vence a liberação (conferido com a CLI real). A regra vai em toda sessão viva que manda os pedidos ao host, não só
   na `ask`: o modo muda por controle sem reabrir o processo, e fora do `ask` o `live::Actor` aprova esses pedidos na
   hora, sem nada no log.
-- **O log passa pelo filtro de segredos** (`av_core::journal::redact`) antes de ir para a CLI: ele entra no contexto
+- **O log passa pelo filtro de segredos** (`av_core::redaction::redact`) antes de ir para a CLI: ele entra no contexto
   do modelo e no log da tarefa.
 - **As mesmas ferramentas entram no MCP do terminal** (`/api/hub/mcp`, pelo `av mcp`), para o projeto da pasta da
   sessão, sem filtro: como nas outras ferramentas do terminal ([0020](0020-delegacao-pelas-sessoes-do-terminal.md)),

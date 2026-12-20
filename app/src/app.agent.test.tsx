@@ -41,7 +41,7 @@ const reviewer: Preset = {
   isolated: false,
   instructions: "Comece com APROVADO ou MUDANÇAS NECESSÁRIAS.",
   delegates_to: [],
-  max_cost_usd: null, code_index: false,
+  code_index: false,
   created_at: "2026-11-24T00:00:00Z",
   updated_at: "2026-11-24T00:00:00Z",
 };
@@ -369,12 +369,11 @@ test("presets são criados e editados na tela Agents", async () => {
   fireEvent.click(within(dialog).getByRole("button", { name: "Mostrar modelos" }));
   expect(await screen.findByRole("option", { name: "GPT-6.2-Sol (gpt-6.2-sol)" })).toBeTruthy();
   fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Modelo" }), { key: "Escape" });
-  fireEvent.input(within(dialog).getByRole("textbox", { name: "Teto de custo (US$)" }), { target: { value: "2,5" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Salvar preset" }));
   await waitFor(() =>
     expect(updated).toHaveBeenCalledWith(
       "preset-revisor",
-      expect.objectContaining({ name: "Revisor", model: "gpt-6.2-sol", effort: "high", max_cost_usd: 2.5 }),
+      expect.objectContaining({ name: "Revisor", model: "gpt-6.2-sol", effort: "high" }),
     ),
   );
 
@@ -390,7 +389,6 @@ test("presets são criados e editados na tela Agents", async () => {
       name: "Chefe",
       instructions: "Divida o trabalho.",
       delegates_to: ["preset-revisor"],
-      max_cost_usd: null,
     })),
   );
 });

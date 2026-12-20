@@ -38,6 +38,7 @@ cron = "0.15"
 libc = "0.2"
 
 [dev-dependencies]
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 av-fake-cli = { workspace = true }
 # O plugin de exemplo (`examples/plugin_exemplo.rs`) é escrito sobre o SDK.
 av-plugin-sdk = { workspace = true }

@@ -11,7 +11,7 @@ import { LinkDialog } from "@/components/bots/LinkDialog";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { linkSentences, linkTitle } from "@/lib/bots";
 import { useLinks, useProjects } from "@/lib/daemon";
-import { linkInputOf, projectName } from "@/lib/docbot";
+import { linkInputOf, projectName } from "@/lib/bot-links";
 
 /** `#/links`: os vínculos entre projetos, cada um com o que permite em frases e os bots que o usam. */
 export function LinksScreen() {
@@ -33,7 +33,7 @@ export function LinksScreen() {
       {links.isError ? (
         <p role="alert" className="text-failed text-sm">{links.error.message}</p>
       ) : links.isPending ? (
-        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("links.screen.empty")}</p>
       ) : (

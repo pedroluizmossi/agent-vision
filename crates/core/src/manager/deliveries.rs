@@ -61,9 +61,7 @@ impl Manager {
     pub(super) fn close_turn(&self, task: &mut Task, status: TaskStatus, seq: Option<u64>) -> bool {
         let _claim = self.inner.claims.lock(task.id);
         self.inner.running.lock().unwrap().remove(&task.id);
-        let done = self.close_locked(task, status, seq);
-        self.inner.reservations.lock().unwrap().remove(&task.id);
-        done
+        self.close_locked(task, status, seq)
     }
 
     /// [`Manager::close_turn`] já com `claims` seguro.
@@ -425,7 +423,7 @@ fn delivery_text(ready: &[(Delivery, Option<Task>)], notes: &[crate::model::Task
         };
         let who = task.spec.role.clone().unwrap_or_else(|| task.spec.agent.as_str().to_owned());
         out.push_str(&format!("\n- {} (entrega {}, {who}): {}", short(task.id), short(delivery.id), task.status.as_str()));
-        // Um teto ou uma dependência também cancelam: aí o motivo está no resumo.
+        // Uma dependência também cancela: aí o motivo está no resumo.
         if task.status == TaskStatus::Cancelled && delivery.cancelled_by_user {
             out.push_str("; cancelada pelo usuário, não recrie sem ele pedir");
         }
@@ -510,20 +508,6 @@ mod tests {
         report.clear();
         mgr.supervision_report(&mut report, &[(delivery, Some(child))]);
         assert!(report.contains("US$ 0.0000"));
-    }
-
-    #[test]
-    fn reservas_da_arvore_descontam_saldo_ate_o_fim_do_turno() {
-        let limits = crate::Limits { max_active: 2, max_cost: Some(4.0), ..Default::default() };
-        let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::new(), limits).unwrap();
-        let (parent, mut child) = family(&mgr);
-        let other = task(TaskStatus::Running, Some(parent.id));
-        assert_eq!(mgr.reserve_turn(&child, None).unwrap(), Some(4.0));
-        assert_eq!(mgr.reserve_turn(&other, None).unwrap(), Some(3.0));
-        child.cost_usd = Some(0.5);
-        mgr.close_turn(&mut child, TaskStatus::Completed, None);
-        assert_eq!(mgr.reserve_turn(&other, None).unwrap(), Some(3.5));
-        assert_eq!(mgr.reserve_turn(&other, Some(0.2)).unwrap(), Some(0.2));
     }
 
     #[test]
@@ -723,7 +707,7 @@ mod tests {
     #[tokio::test]
     async fn retencao_guarda_o_codigo_do_que_impediu_o_turno() {
         use DeliveryReason::*;
-        for expected in [NoSession, WorktreeClosed, CostLimit, CliMissing] {
+        for expected in [NoSession, WorktreeClosed, CliMissing] {
             let mgr = if expected == CliMissing {
                 let bins = HashMap::from([(AgentKind::Codex, PathBuf::from("/nao/existe/codex"))]);
                 Manager::with_limits(Store::in_memory().unwrap(), bins, Default::default()).unwrap()
@@ -739,7 +723,6 @@ mod tests {
                     }))
                     .unwrap()
                 }
-                CostLimit => parent.spec.max_cost_usd = Some(0.0),
                 _ => {}
             }
             mgr.inner.store.save_task_state(&mut parent).unwrap();

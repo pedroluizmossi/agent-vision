@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { AssistantAction, PlannedWorkItem } from "@/api";
-import { count, money } from "@/lib/format";
+import { count } from "@/lib/format";
 
 type Plan = {
   plan: PlannedWorkItem[];
@@ -11,8 +11,6 @@ type Plan = {
   agent_label: string;
   autonomy: string;
   max_active: number;
-  max_cost: number | null;
-  preset_cost: number | null;
   supervision?: { retries: number; corrections: number; fallback: { name: string } | null; timeout: number | null };
 };
 
@@ -24,7 +22,6 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
   const policy = proposal.supervision;
   const names = new Map([...proposal.referenced, ...proposal.plan].map((item) => [item.id, item.title]));
   const name = (id: string) => names.get(id) ?? id;
-  const limit = (value: number | null) => value === null ? t("assistant.plan.unlimited") : money(value);
   return (
     <section className="ms-6 flex max-h-72 flex-col gap-2 overflow-y-auto break-words rounded-md border border-line bg-surface p-2 text-xs"
       aria-label={t("assistant.plan.title")} tabIndex={0}>
@@ -34,7 +31,7 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
         {proposal.agent_label} · {t(`task.autonomy.${proposal.autonomy}`)} · {t(proposal.isolated ? "assistant.plan.isolated" : "assistant.plan.direct")}
       </p>
       <p className="text-muted-fg">{t("assistant.plan.limits", {
-        active: count(proposal.max_active), tree: limit(proposal.max_cost), task: limit(proposal.preset_cost),
+        active: count(proposal.max_active),
       })}</p>
       {policy && (
         <p className="text-muted-fg">

@@ -166,6 +166,35 @@ async fn reinicio_com_entrega_pronta_abre_o_turno() {
 }
 
 #[tokio::test]
+async fn entrega_retida_em_banco_antigo_aguarda_pedido_e_retomada_ignora_tetos() {
+    let s = Scene::new();
+    let parent = s.submit("pai").await;
+    let child = s.delegate(parent.id, "a");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.opened(child).await;
+    std::fs::rename(s.cli(), s.dir.path().join("fora")).unwrap();
+    s.go("a");
+    s.at(parent.id, 1, TaskStatus::Blocked).await;
+    let Scene { dir, mgr } = s;
+    drop(mgr);
+    let db = rusqlite::Connection::open(dir.path().join("av.db")).unwrap();
+    db.execute_batch(
+        "UPDATE task_deliveries SET reason_code='cost_limit', reason='limite antigo';
+         UPDATE tasks SET data=json_set(data, '$.max_cost_usd', 0.01);",
+    ).unwrap();
+    drop(db);
+    let s = Scene { mgr: Scene::open(&dir, Limits::default()), dir };
+    s.mgr.resume_deliveries();
+    assert_eq!(s.states(parent.id), [(child, Held)]);
+    let task = s.mgr.get_task(parent.id).unwrap();
+    assert!(serde_json::to_value(task).unwrap().get("max_cost_usd").is_none());
+    s.mgr.retry_deliveries(parent.id).unwrap();
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    assert_eq!(s.delivered(parent.id), [vec![child]]);
+}
+
+#[tokio::test]
 async fn entrega_retida_bloqueia_o_pai_e_sai_quando_o_usuario_pede() {
     let s = Scene::new();
     let parent = s.submit("pai").await;
@@ -193,20 +222,6 @@ async fn entrega_retida_bloqueia_o_pai_e_sai_quando_o_usuario_pede() {
     s.go("b");
     s.at(parent.id, 3, TaskStatus::Completed).await;
     assert_eq!(s.states(parent.id), [(a, Delivered), (b, Delivered)]);
-}
-
-#[tokio::test]
-async fn teto_de_custo_do_pai_retem_a_entrega() {
-    let s = Scene::new();
-    let parent = s.submit_spec(TaskSpec { max_cost_usd: Some(0.5), ..s.spec("pai") }).await;
-    s.delegate(parent.id, "a");
-    s.go("pai");
-    s.at(parent.id, 1, TaskStatus::Waiting).await;
-    s.go("a");
-    s.at(parent.id, 1, TaskStatus::Blocked).await;
-    let held = &s.mgr.deliveries(parent.id).unwrap()[0];
-    assert!(held.state == Held && held.reason.as_deref().unwrap().contains("teto de custo"), "{held:?}");
-    assert_eq!(held.reason_code, Some(DeliveryReason::CostLimit));
 }
 
 #[tokio::test]

@@ -54,7 +54,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0011](0011-plugins-fora-do-processo-e-identidades.md) | Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon | 2026-11-28 |
 | [0012](0012-linux-e-windows-pelo-wsl2.md) | Linux e Windows pelo WSL2; sem macOS (substituída por [0027](0027-linux-e-windows-nativos.md)) | 2026-11-28 |
 | [0013](0013-conexoes-e-skills-no-daemon.md) | Conexões e skills no daemon, para as tarefas e para o terminal | 2026-11-28 |
-| [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
+| [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Revogada. Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
 | [0015](0015-historico-duravel-de-uso.md) | Histórico durável de uso de tarefas e sessões | 2026-11-29 |
 | [0016](0016-planejamento-e-execucao-de-tarefas.md) | Itens de trabalho, execuções e conclusão explícita | 2026-11-29 |
 | [0017](0017-operacoes-longas-como-jobs-e-tela-de-atividade.md) | Operações longas como jobs do daemon, e uma tela de Atividade | 2026-11-29 |
@@ -73,7 +73,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0030](0030-perguntas-plano-e-fila-na-conversa.md) | Perguntas, plano, "enviar agora" e imagens na conversa | 2026-12-05 |
 | [0031](0031-chat-como-porta-de-entrada.md) | O chat é uma porta de entrada do app | 2026-12-05 |
 | [0032](0032-servicos-e-segundo-plano-na-conversa.md) | Os serviços do projeto entram na conversa e nas ferramentas do agent | 2026-12-05 |
-| [0033](0033-bot-de-documentacao.md) | Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino | 2026-12-06 |
+| [0033](0033-bot-de-documentacao.md) | Revogada. Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino | 2026-12-06 |
 | [0034](0034-bots-genericos-vinculos-e-agendamentos.md) | Bots genéricos, vínculos reutilizáveis e agendamentos | 2026-12-06 |
 | [0035](0035-seletor-de-contexto.md) | Fontes do seletor de contexto da conversa | 2026-12-12 |
 | [0036](0036-projetos-em-varios-workspaces.md) | Um projeto pode participar de vários espaços de trabalho | 2026-12-14 |

@@ -2,18 +2,12 @@ import daemon from "../../../../docs/diagramas/fontes/arquitetura-do-daemon.json
 import app from "../../../../docs/diagramas/fontes/arquitetura-do-app.json";
 import map from "../../../../docs/diagramas/arquitetura/mapa.json";
 import links from "../../../../docs/diagramas/arquitetura/conexoes.json";
-import message from "../../../../docs/diagramas/arquitetura/mensagem.json";
-import task from "../../../../docs/diagramas/arquitetura/tarefa.json";
-import delegation from "../../../../docs/diagramas/arquitetura/delegacao.json";
 
 export type Language = "pt" | "en";
 type Text = Record<Language, string>;
 type Examples = { request?: object; response?: object };
 export type Vertex = Text & { label: string; layer: string; icon: string; view?: string; source: string; doc?: string };
 export type Link = Text & Examples & { id: string; from: string; to: string; label: string; doc?: string; source?: string };
-export type Step = Text & Examples & { edge: string; title: string; title_en: string; source?: string; contract?: string };
-export const scenarios: Record<"message" | "task" | "delegation", Text & { steps: Step[] }> = { message, task, delegation };
-export const flows = Object.values(scenarios);
 export const views: Record<string, Text & { rows: string[][] }> = map.views;
 
 // Referências e extremidades vêm dos diagramas do archify. Uma substituição explícita

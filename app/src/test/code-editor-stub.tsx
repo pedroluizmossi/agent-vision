@@ -6,14 +6,11 @@ import type { CodeEditorHandle } from "@/components/CodeEditor";
 interface Common {
   uri: string;
   label: string;
-  readOnly: boolean;
-  onChange: (text: string) => void;
-  onSave: () => void;
   ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
 }
 
-function Field({ label, value, readOnly, onChange, onSave, ask, ref }: Omit<Common, "uri"> & { value: string }) {
+function Field({ label, value, ask, ref }: Omit<Common, "uri"> & { value: string }) {
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     selectedLines() {
@@ -36,13 +33,8 @@ function Field({ label, value, readOnly, onChange, onSave, ask, ref }: Omit<Comm
       ref={area}
       aria-label={label}
       value={value}
-      readOnly={readOnly}
-      onChange={(event) => onChange(event.target.value)}
+      readOnly
       onKeyDown={(event) => {
-        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
-          event.preventDefault();
-          onSave();
-        }
         // Mesmo atalho da ação do Monaco.
         if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" && ask) {
           event.preventDefault();

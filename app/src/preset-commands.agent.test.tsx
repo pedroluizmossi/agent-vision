@@ -8,7 +8,7 @@ import { taskCountsDefaults } from "@/test/fixtures";
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "revisa diffs", agent: "claude_code", model: null, effort: null, autonomy: "read_only",
-  isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false,
+  isolated: false, instructions: "", delegates_to: [], code_index: false,
   created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 

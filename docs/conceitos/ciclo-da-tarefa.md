@@ -9,7 +9,7 @@ icon: Workflow
 # Ciclo da tarefa
 
 O que acontece com uma tarefa do envio ao fim: os estados, as esperas antes de abrir a CLI (horário,
-dependência, pausa, vaga), o teto diário, a revisão e a tentativa automáticas, o que o daemon faz com
+dependência, pausa, vaga), a revisão e a tentativa automáticas, o que o daemon faz com
 as tarefas que rodavam quando ele parou e como continuar uma conversa. As regras estão no `//!` de
 `crates/core/src/manager/mod.rs` e no `Runner` (`manager/runner.rs`).
 
@@ -89,17 +89,16 @@ Ao receber uma tarefa (`POST /api/tasks`, `av run`, o **Delegar tarefa** do app 
 MCP), o daemon prepara o pedido (`prepare_spec`, o mesmo que gera a prévia do envio) e depois o valida:
 
 - **Copia o preset**, se houver: o nome vira a função (`role`), e vêm junto as instruções, para quais
-  presets ela pode delegar, o teto de custo da tarefa e o acesso ao code-index.
+  presets ela pode delegar e o acesso ao code-index.
 - **Acrescenta as instruções do projeto** mais específico que contém a pasta, depois das do preset.
 - **Critérios de aceite** (até 20) entram nas instruções, normalizados, sem repetir num reenvio, e vão
   também para o prompt da revisão automática.
 - **Conta do Claude Code** (`account`): só vale para o Claude Code e precisa ser uma conta conhecida.
   É herdada pelas subtarefas e pela revisão.
 - A pasta precisa existir; `~` é expandido e o caminho vira absoluto.
-- Tempo máximo entre 1 segundo e 24 horas; teto de custo maior que zero; esforço com uma palavra curta.
+- Tempo máximo entre 1 segundo e 24 horas; esforço com uma palavra curta.
 - Horário (`start_at`) nos próximos 31 dias; **Repetir todo dia** precisa de horário; no máximo 3
   tentativas automáticas; a tarefa de que ela depende não pode já ter falhado ou sido cancelada.
-- O [teto diário](#teto-diário) é conferido para as tarefas do usuário.
 
 Como preset e instruções são **copiados** no envio, editar um preset ou as instruções do projeto nunca
 muda tarefas existentes ([ADR 0006](../contribuir/decisoes/0006-tarefa-copia-preset-no-envio.md)).
@@ -163,8 +162,7 @@ contadas por projeto ([ADR 0023](../contribuir/decisoes/0023-fila-de-subtarefas.
   filhas que esperam netas travariam a árvore. Ao voltar do `wait` a tarefa segue rodando, mesmo que por um
   instante passe do limite.
 - **Não disputam vaga** os turnos de entrega, a mensagem do usuário e a revisão automática.
-- **Ao abrir**, o daemon confere de novo o custo da árvore e o teto da tarefa (estourado: `cancelled`) e, numa
-  revisão, se a worktree revisada segue aberta e parada (senão, `failed`). A worktree da subtarefa nasce aqui, do
+- **Ao abrir**, o daemon confere de novo nas revisões se a worktree revisada segue aberta e parada (senão, `failed`). A worktree da subtarefa nasce aqui, do
   commit daquele momento; se não der para criá-la, `failed`. O motivo é entregue a quem a invocou.
 - Cancelar e **Começar agora** valem na fila (o segundo a fura, sem ocupar vaga). Para apagar, cancele antes.
 
@@ -244,20 +242,13 @@ Um reenvio (automático ou não) limpa o horário, a repetição e a dependênci
 original; um reenvio de subtarefa continua no mesmo lugar da árvore; se o preset da original foi
 apagado, ele usa o que a tarefa tinha copiado.
 
-## Teto diário
-
-`AV_MAX_DAILY_COST` (global) e o **Teto de gasto diário (US$)** de cada projeto recusam **novos envios
-do usuário** quando as tarefas criadas nas últimas 24 horas (no projeto, para o teto do projeto) já
-consumiram esse valor. Subtarefas não são barradas por ele: seguem o teto da árvore. Detalhes de como o
-consumo é somado em [Custos e limites](custos-e-limites.md#teto-diário).
-
 ## Continuar a conversa
 
 Uma tarefa parada pode receber outra instrução (`POST /api/tasks/{id}/messages`, `av send`, o campo de
 mensagem no chat da tarefa). O daemon:
 
 1. recusa se a tarefa ainda está rodando ou na fila, se a worktree dela já foi mesclada ou descartada
-   (reenvie como tarefa nova), se ela não registrou sessão ou se já atingiu o teto de custo dela;
+   (reenvie como tarefa nova), se ela não registrou sessão;
 2. volta a tarefa para `queued`, limpa resultado, código de saída e a marca de interrompida, e soma um
    em `turns`;
 3. abre a CLI de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex),
@@ -388,11 +379,11 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 - O turno de entrega leva até 10 de uma vez, sem esperar as irmãs e antes da fila do usuário. Não disputa vaga
   nem refaz a espera por outra tarefa, mas respeita o projeto pausado. No log ele é um evento `delivery`, e não
   uma mensagem do usuário.
-- **Retida** (`held`): sem sessão, teto de custo atingido, worktree encerrada ou CLI ausente. A tarefa fica
+- **Retida** (`held`): sem sessão, worktree encerrada ou CLI ausente. A tarefa fica
   `blocked`, e `POST /api/tasks/{id}/deliveries/retry` tenta de novo. Se quem invocou falhou, a entrega sai
   sozinha no fim do próximo turno dele que acabar bem.
-- **Subtarefa cancelada pelo usuário** é entregue com o aviso de não a recriar; cancelada por um
-  teto ou uma dependência, com o motivo; apagada, com o motivo.
+- **Subtarefa cancelada pelo usuário** é entregue com o aviso de não a recriar; cancelada por uma
+  dependência, com o motivo; apagada, com o motivo.
 - **Ao menos uma vez:** se o daemon cai antes de a CLI confirmar, a entrega volta a `ready`, e o texto leva o
   id para o agent reconhecer a repetição.
 - Quem está em `waiting` ou `blocked` só **assenta** quando a última entrega fecha. A revisão automática, o

@@ -13,7 +13,7 @@
 //!   inclusive no SSE. Redirecionamento só para o mesmo esquema, host e porta (até 3). Servidor em
 //!   loopback não passa pelo proxy do ambiente; os outros seguem a regra do `reqwest` (`HTTPS_PROXY`...),
 //!   como o resto do daemon.
-//! - [`read_body`] é a leitura de corpo HTTP com teto do daemon inteiro (journal, narrador, benchmarks,
+//! - [`read_body`] é a leitura de corpo HTTP com teto do daemon inteiro (benchmarks,
 //!   imagens remotas, code-index): o tamanho declarado é conferido antes, e a leitura para no primeiro
 //!   pedaço que passaria do teto, sem juntar o resto na memória.
 

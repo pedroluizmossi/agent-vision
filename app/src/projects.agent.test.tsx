@@ -380,7 +380,7 @@ test("a lateral lembra projetos, seções e a última tarefa ao reabrir o app", 
   expect(JSON.parse(localStorage.getItem("av.sidebar")!).collapsed).toEqual({ "p1:tasks": true });
 });
 
-test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD e edição", async () => {
+test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD em modo de leitura", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([
     { ...project, id: "p0", name: "raiz", path: "/home/dev" },
@@ -399,9 +399,8 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
     }],
     omitted: 0, additions: 1, deletions: 1, target_branch: "main",
   });
-  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n", revision: "r1" });
+  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n" });
   const base = vi.spyOn(api, "projectFileBase").mockResolvedValue("antes\n");
-  const save = vi.spyOn(api, "saveProjectFile").mockResolvedValue({ text: "editado\n", revision: "r2" });
   renderApp("/sessions/claude_code/s1");
 
   fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
@@ -415,12 +414,10 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
   // Sessão local não tem composer: não há onde referenciar o arquivo.
   expect(within(panel).queryByRole("button", { name: "Referenciar no chat" })).toBeNull();
 
-  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
-  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/main.ts" });
-  fireEvent.input(editor, { target: { value: "editado\n" } });
-  fireEvent.click(within(panel).getByRole("button", { name: "Salvar arquivo" }));
-  await within(panel).findByText("Arquivo salvo");
-  expect(save).toHaveBeenCalledWith("p1", "src/main.ts", { text: "editado\n", revision: "r1" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Ver arquivo" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/main.ts" });
+  expect(editor.readOnly).toBe(true);
+  expect(within(panel).queryByText("Salvar arquivo")).toBeNull();
 });
 
 test("sem repositório git, a sessão mostra o aviso e deixa navegar por Todos", async () => {

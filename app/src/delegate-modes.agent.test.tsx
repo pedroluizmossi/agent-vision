@@ -14,7 +14,7 @@ const task: Task = { ...taskDefaults,
 };
 const preset = (extra: Partial<Preset>): Preset => ({
   id: "x", name: "X", description: "", agent: "claude_code", model: null, effort: null, autonomy: "edit", isolated: false,
-  instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, created_at: "", updated_at: "", ...extra,
+  instructions: "", delegates_to: [], code_index: false, created_at: "", updated_at: "", ...extra,
 });
 const reviewer = preset({ id: "r", name: "Revisor", builtin: "reviewer", autonomy: "read_only" });
 const lead = preset({ id: "l", name: "Líder", builtin: "tech_lead", agent: "codex", autonomy: "full" });

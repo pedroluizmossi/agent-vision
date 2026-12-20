@@ -1,16 +1,13 @@
-//! Uma pergunta só a uma CLI de agent, fora das tarefas: o resumo do diário (`journal.rs`) e o rascunho de
-//! serviço (`service_assist.rs`).
+//! Rascunho de serviço com uma pergunta à CLI do agent na pasta do projeto.
 //!
 //! - **Só leitura e sem orquestração:** a CLI abre pelo adapter dela com `autonomy: read_only`, sem as
 //!   ferramentas do agent-vision, e leva [`av_core::adapters::TASK_ENV`] (senão alcança o MCP do terminal pelo
 //!   MCP do usuário).
-//! - A pasta é de quem chama: o diário usa uma pasta de dados vazia; o rascunho de serviço, a do projeto, que o
-//!   modelo precisa ler.
 //! - Teto de tempo, e `cancelled` é conferido enquanto a CLI roda: passou do prazo ou pediram para cancelar,
 //!   o grupo de processos é encerrado. A escrita do prompt na entrada padrão também conta no prazo.
 //! - A saída é lida com teto por linha ([`MAX_LINE_BYTES`]); linha maior é descartada.
 //! - O custo devolvido já vem resolvido: o que a CLI informou ou, sem ele, o preço do modelo aplicado aos
-//!   tokens ([`CliReply::cost_estimated`] diz qual).
+//!   tokens.
 
 use std::path::Path;
 use std::time::Duration;
@@ -36,9 +33,6 @@ pub(crate) struct CliReply {
     pub text: String,
     /// O custo que a CLI informou; sem ele, o preço do modelo escolhido aplicado aos tokens, se conhecido.
     pub cost_usd: Option<f64>,
-    /// `cost_usd` veio do preço do modelo, e não da CLI.
-    pub cost_estimated: bool,
-    pub tokens: Option<av_core::TokenUsage>,
 }
 
 /// De quanto em quanto tempo o pedido de cancelamento é conferido.
@@ -136,17 +130,16 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
     let (text, cost_usd, tokens, error) = outcome?;
     let _ = child.wait().await;
     if let Some(error) = error {
-        anyhow::bail!("{what} falhou: {}", av_core::journal::clip(&error, 300));
+        anyhow::bail!("{what} falhou: {}", av_core::redaction::clip(&error, 300));
     }
     let text = text.filter(|t| !t.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("{what} não respondeu"))?;
     // Custo que a CLI informou; sem ele, o do preço do modelo escolhido, se conhecido.
-    let (cost_usd, cost_estimated) = match (cost_usd, model, tokens) {
-        (Some(cost), _, _) => (Some(cost), false),
+    let cost_usd = match (cost_usd, model, tokens) {
+        (Some(cost), _, _) => Some(cost),
         (None, Some(model), Some(tokens)) => {
-            let cost = manager.model_price(agent, model).await.map(|price| price.cost(&tokens));
-            (cost, cost.is_some())
+            manager.model_price(agent, model).await.map(|price| price.cost(&tokens))
         }
-        _ => (None, false),
+        _ => None,
     };
-    Ok(CliReply { text, cost_usd, cost_estimated, tokens })
+    Ok(CliReply { text, cost_usd })
 }

@@ -23,7 +23,7 @@ export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) 
   const navigate = useNavigate();
   return (
     <AlertDialog open={dismiss ? true : undefined} onOpenChange={(next) => { if (!next) dismiss?.(); }}>
-      {!dismiss && <AlertDialogTrigger aria-label={t("docbot.settings.delete", { name: bot.name })} title={t("docbot.settings.delete", { name: bot.name })}>
+      {!dismiss && <AlertDialogTrigger aria-label={t("botLinks.settings.delete", { name: bot.name })} title={t("botLinks.settings.delete", { name: bot.name })}>
         <Trash2Icon aria-hidden className="size-4" />
       </AlertDialogTrigger>}
       <AlertDialogBackdrop />
@@ -32,7 +32,7 @@ export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) 
         <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.delete.hint")}</AlertDialogDescription>
         {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
+          <AlertDialogClose>{t("botLinks.cancel")}</AlertDialogClose>
           <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("bots.delete.title", { name: bot.name })}
             onClick={() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/bots" }), () => undefined)}>
             {t("bots.delete.confirm")}

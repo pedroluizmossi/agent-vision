@@ -3,7 +3,7 @@ import type { Bot, BotLink, Schedule } from "@/api";
 import { originLabel, projectBots, projectSchedules, pullNumber, taskOrigin } from "@/lib/bot-origin";
 import i18n from "@/lib/i18n";
 
-test("a origem sai só da meta: pedido, agenda, PR e a correção do bot de documentação", () => {
+test("a origem sai só da meta: pedido, agenda, e PR", () => {
   expect(taskOrigin({ meta: {} })).toBeNull();
   expect(taskOrigin({ meta: { "bot.id": "b1", "bot.name": "Revisor", "bot.source": "manual" } })).toMatchObject({ kind: "manual", botName: "Revisor" });
   expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "schedule", "schedule.id": "s1", "schedule.name": "Diário" } }))
@@ -12,8 +12,6 @@ test("a origem sai só da meta: pedido, agenda, PR e a correção do bot de docu
   expect(taskOrigin({ meta: { "schedule.id": "s2" } })).toMatchObject({ kind: "schedule", botId: undefined });
   expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "pull_merged", "bot.pull": "https://github.com/o/r/pull/7" } }))
     .toMatchObject({ kind: "pull_merged", pullNumber: 7 });
-  expect(taskOrigin({ meta: { "bot.id": "b1", "bot.gap": "g1", "bot.pull": "https://github.com/o/r/pull/3" } }))
-    .toMatchObject({ kind: "fix", pullNumber: 3 });
   // Origem desconhecida (daemon mais novo): vale como pedido.
   expect(taskOrigin({ meta: { "bot.id": "b1", "bot.source": "webhook" } })).toMatchObject({ kind: "manual" });
 });
@@ -42,8 +40,8 @@ test("o número do PR vem do fim do endereço", () => {
 });
 
 const link = (from: string, to: string): BotLink => ({
-  id: `${from}-${to}`, name: "", from_project: from, to_project: to, role: "", read: [], surface: [],
-  edit: "off", ceiling: "edit", publish: "on_source_release", instructions: "",
+  id: `${from}-${to}`, name: "", from_project: from, to_project: to, role: "", read: [],
+  edit: "off", ceiling: "edit", instructions: "",
 });
 
 const bot = (id: string, name: string, home: string | null, links: BotLink[]) =>

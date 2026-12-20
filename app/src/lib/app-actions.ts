@@ -8,7 +8,6 @@ import {
   SquareIcon,
   RotateCwIcon,
   PencilIcon,
-  BookCheckIcon,
   BookOpenIcon,
   BotIcon,
   BotMessageSquareIcon,
@@ -59,7 +58,6 @@ import { PLUGIN_ACTIONS } from "@/lib/actions/plugins";
 import { API_TOKEN_ACTIONS } from "@/lib/actions/api-tokens";
 import { SERVICE_ACTIONS } from "@/lib/actions/services";
 import { PRESET_ACTIONS } from "@/lib/actions/presets";
-import { DOCBOT_ACTIONS } from "@/lib/actions/docbot";
 import { CLI_LINK_ACTIONS } from "@/lib/actions/cli-links";
 import { JOB_ACTIONS } from "@/lib/actions/jobs";
 
@@ -228,16 +226,6 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: CalendarPlusIcon,
     category: "tasks",
     keywords: ["schedule", "agendar", "agenda", "cron", "recorrência", "todo dia", "daily"],
-    input: botPayload,
-  },
-  {
-    // Na tela de um bot, o diálogo já começa nele.
-    id: "docbot.analyze",
-    visible: acceptsBot,
-    title: "docbot.analyze.action",
-    icon: BookCheckIcon,
-    category: "tasks",
-    keywords: ["docs", "documentação", "documentation", "pr", "pull request", "bot", "lacuna", "gap"],
     input: botPayload,
   },
   {
@@ -442,4 +430,4 @@ export const APP_ACTIONS: ActionDef[] = [
 ];
 
 defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS,
-  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...DOCBOT_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);
+  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);

@@ -585,7 +585,7 @@ impl Manager {
         if child.parent_id != Some(caller) || !child.status.is_settled() || self.engaged(child.id) {
             return Err(ManagerError::Busy(child.id));
         }
-        self.check_turn_cost(&child)?;
+        self.check_plan_running(&child)?;
         if !child.queue.is_empty() || child.closed_at.is_some() {
             return Err(conflict("a tarefa foi fechada ou tem mensagens pendentes"));
         }

@@ -1,5 +1,7 @@
 # 0038. A tarefa isolada vira pull request
 
+> Registro histórico. As referências ao diário e à revisão automática de documentação foram superadas.
+
 - **Data:** 2026-12-14
 - **Estado:** aceita
 
@@ -19,7 +21,7 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
 1. **O pull request é uma terceira saída da revisão**, ao lado de mesclar e descartar
    (`Manager::publish_task`). Publicar é sempre um pedido do usuário: não há ferramenta do agent para isso, e
    as rotas ficam fora da tabela de escopos.
-2. **O publicador é o do bot de documentação** (`docbot::publish`), com um modo a mais: o commit parte do
+2. **O publicador é o do bot de documentação** (`bots::publish`), com um modo a mais: o commit parte do
    commit de onde a worktree partiu, e não do branch padrão. Esse commit precisa estar no GitHub; senão a
    publicação é recusada com o motivo. Sem a conferência arquivo por arquivo do bot: o repositório é do próprio
    usuário, e conflito com o branch padrão aparece no PR.
@@ -38,7 +40,7 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
 6. **O daemon não mescla o PR nem apaga a worktree por conta dele.** Com o PR mesclado no GitHub, a tarefa
    mostra o estado e o usuário descarta a worktree.
 7. **O texto que vai ao GitHub tem as menções desarmadas e passa pelo filtro de segredos** (título, commit e
-   corpo, `journal::redact`): o resumo é texto de modelo, um `@nome` avisaria uma pessoa de verdade, e o pedido
+   corpo, `redaction::redact`): o resumo é texto de modelo, um `@nome` avisaria uma pessoa de verdade, e o pedido
    pode citar uma chave num repositório público.
 8. **Publicar não fecha a sessão viva nem segura mensagens.** A worktree fica ocupada durante a publicação
    (`Manager::hold_worktree`, sem o fechamento do processo vivo que o merge faz), e o que chegou nesse tempo é

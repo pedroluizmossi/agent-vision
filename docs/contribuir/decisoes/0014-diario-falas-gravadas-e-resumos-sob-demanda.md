@@ -1,7 +1,6 @@
 # 0014. Diário: falas gravadas e resumos sob demanda
 
-- **Estado:** aceita e implementada (branch `diario`: `crates/core/src/journal.rs`, `crates/daemon/src/journal.rs`;
-  uso em [Diário](../../guias/app/diario.md))
+- **Estado:** revogada. Registro histórico de uma funcionalidade removida.
 - **Data:** 2026-11-28 (branch `conexoes`, antes da implementação); revista no mesmo dia, antes da
   implementação, com o suporte do narrador ao OpenCode Go
 
@@ -12,7 +11,7 @@ Essas falas eram descartáveis: só existem com o mural aberto e ficam na memór
 perde tudo ao recarregar. E não serviam para nada depois.
 
 O modelo do narrador fica numa API compatível com OpenAI (`/chat/completions` com saída JSON por esquema),
-de dois tipos ([Ao vivo](../../guias/app/ao-vivo.md#provedor-do-modelo)):
+de dois tipos:
 
 - **Local**: por padrão o Spark (`spark-x2.6-4b`), um modelo pequeno no llama-swap, em `http://` só em
   loopback.

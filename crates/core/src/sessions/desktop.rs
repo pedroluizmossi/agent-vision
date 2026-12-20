@@ -279,7 +279,7 @@ mod tests {
         let projects = vec![cwd.clone()];
         let list = reader.list(projects.clone());
         assert_eq!(list.sessions.len(), 1);
-        assert_eq!(list.sessions[0].title(), Some("Correção do índice"));
+        assert_eq!(list.sessions[0].title.as_deref(), Some("Correção do índice"));
         assert!(list.sessions[0].archived);
         assert!(!serde_json::to_string(&list).unwrap().contains("privado"));
         assert_eq!(reader.search(projects.clone(), "correcao", 5).len(), 1);
@@ -297,7 +297,7 @@ mod tests {
         metadata["title"] = json!("Novo título");
         fs::write(&path, metadata.to_string()).unwrap();
         assert_eq!(
-            reader.list(projects.clone()).sessions[0].title(),
+            reader.list(projects.clone()).sessions[0].title.as_deref(),
             Some("Novo título")
         );
         metadata["cwd"] = json!(root.join("outro"));
@@ -309,7 +309,7 @@ mod tests {
         );
         fs::write(&path, "{").unwrap();
         assert_eq!(
-            reader.list(projects).sessions[0].title(),
+            reader.list(projects).sessions[0].title.as_deref(),
             Some("pedido original")
         );
         assert_eq!(fs::read_to_string(transcript).unwrap(), line);

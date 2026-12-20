@@ -64,23 +64,6 @@ O terminal fica numa caixa com os cantos do tema. **Configurações → Terminal
 inteira** tira a margem e os cantos. O tamanho da fonte é **Tamanho da letra no código e no terminal** (11 a 16 px;
 padrão 13).
 
-### Efeitos do terminal
-
-Em **Configurações → Terminal → Efeitos do terminal** dá para pôr shaders por cima do terminal:
-**CRT**, **Brilho**, **Fósforo**, **Chuva**, **Estado** e um shader seu (**Personalizado**).
-
-- O shader próprio usa o formato do Shadertoy, o mesmo dos shaders do Ghostty:
-  `mainImage(out vec4 fragColor, in vec2 fragCoord)`, com a imagem em `iChannel0` e `iResolution`,
-  `iTime`, `iTimeDelta`, `iFrame` e `iDate` disponíveis. **Começar pelo exemplo CRT** preenche um
-  exemplo. O código tem até 20.000 caracteres.
-- Vários efeitos ao mesmo tempo formam uma cadeia, na ordem da lista: cada um recebe a imagem do
-  anterior.
-- **Estado** acende a borda: azul pulsando enquanto chega saída, âmbar quando ela para (a vez de quem
-  usa), verde ou vermelha quando o processo termina. O eco do que se digita e o scrollback reenviado ao
-  reconectar não contam.
-- Precisa de WebGL2. Efeitos com `iTime` ficam parados quando as animações estão reduzidas
-  (**Reduzir animações**).
-
 ## Shell solto
 
 O **Terminal** do [painel inferior](painel-inferior.md) abre o shell do daemon num PTY do

@@ -653,7 +653,6 @@ mod tests {
                 isolated: false,
                 instructions: String::new(),
                 delegates_to: Vec::new(),
-                max_cost_usd: None,
                 code_index: false,
                 ai_memory: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],

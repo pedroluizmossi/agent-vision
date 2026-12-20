@@ -13,14 +13,14 @@ import { graph, vertices, type Vertex } from "./model";
 import "@xyflow/react/dist/base.css";
 import "./architecture.css";
 
-export const symbols: Record<string, LucideIcon> = {
+const symbols: Record<string, LucideIcon> = {
   Monitor, Server, Workflow, Cable, Radio, Waves, Play, Terminal, Webhook, Database, FolderGit2,
   PanelsTopLeft, MessagesSquare, SlidersHorizontal, Keyboard, Layers, AppWindow, RefreshCw,
   Plug, Boxes, Globe, GitBranch: Workflow,
 };
 const size = { width: 158, height: 72 };
 type Station = Node<{ item: Vertex; active: boolean; dim: boolean; metric?: string; pick: () => void }, "station">;
-type Wire = Edge<{ hot: boolean; dim: boolean; label: string; running: boolean }, "wire">;
+type Wire = Edge<{ hot: boolean; dim: boolean; label: string }, "wire">;
 function Card({ data }: NodeProps<Station>) {
   const { t } = useTranslation();
   const { item, active, dim, metric } = data;
@@ -63,9 +63,6 @@ function WirePath(props: EdgeProps<Wire>) {
     <g className="arch-wire" data-hot={data?.hot} data-dim={data?.dim}>
       <BaseEdge id={id} path={path} markerEnd={props.markerEnd} interactionWidth={21} />
       <text x={cx} y={cy - 7} textAnchor="middle">{data?.label}</text>
-      {data?.running && <circle r="4" fill="var(--color-running)" className="arch-pulse">
-        <animateMotion dur="1.35s" repeatCount="indefinite" path={path} />
-      </circle>}
     </g>
   );
 }
@@ -87,14 +84,14 @@ function Tools({ expanded, toggle }: { expanded: boolean; toggle: () => void }) 
   );
 }
 
-export function FlowCanvas({ view, selection, pick, sim, playing, expanded, toggle, metrics }: {
-  view: string; selection: string; sim: boolean; pick: (id: string) => void; playing: boolean;
+export function FlowCanvas({ view, selection, pick, expanded, toggle, metrics }: {
+  view: string; selection: string; pick: (id: string) => void;
   expanded: boolean; toggle: () => void; metrics: Record<string, string>;
 }) {
   const { t } = useTranslation();
   const [hover, setHover] = useState("");
   const { positions, edges } = graph(view);
-  const focus = sim ? selection : hover || selection;
+  const focus = hover || selection;
   const connection = edges.find((e) => e.id === focus);
   const related = new Set([focus]);
   for (const e of edges) {
@@ -122,7 +119,7 @@ export function FlowCanvas({ view, selection, pick, sim, playing, expanded, togg
       id, source: from, target: to, sourceHandle: "source" + src, targetHandle: "target" + dst,
       type: "wire", ariaLabel: `${vertices[from].label} → ${vertices[to].label} · ${label}`,
       markerEnd: { type: MarkerType.ArrowClosed, color: hot ? "var(--color-running)" : "var(--color-muted-fg)" },
-      data: { hot, dim: !!focus && !hot, label, running: playing && id === selection },
+      data: { hot, dim: !!focus && !hot, label },
     };
   });
   const host = useRef<HTMLDivElement>(null);
@@ -150,7 +147,7 @@ export function FlowCanvas({ view, selection, pick, sim, playing, expanded, togg
       <ReactFlow<Station, Wire> nodes={nodes} edges={wires} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onInit={setInstance} fitView fitViewOptions={fit} minZoom={0.27} maxZoom={2.5}
         nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null} zoomOnScroll={false}
-        preventScrolling={false} panOnDrag onPaneClick={() => !sim && pick("")}
+        preventScrolling={false} panOnDrag onPaneClick={() => pick("")}
         onNodeMouseEnter={(_, node) => setHover(node.id)} onNodeMouseLeave={() => setHover("")}
         onEdgeClick={(_, edge) => pick(edge.id)} onEdgeMouseEnter={(_, edge) => setHover(edge.id)}
         onEdgeMouseLeave={() => setHover("")}>

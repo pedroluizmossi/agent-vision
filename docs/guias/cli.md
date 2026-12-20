@@ -47,7 +47,7 @@ av models claude         # modelos aceitos em --model e níveis de --effort
 av models codex -r       # consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon
 av presets               # presets de agent que dá para usar em `av run`
 av templates             # modelos de tarefa salvos no app
-av projects              # projetos cadastrados, com pausa e teto diário
+av projects              # projetos cadastrados, com estado de pausa
 ```
 
 Em `av models`, o nível de esforço padrão do modelo aparece com `*`. Presets e modelos de tarefa são
@@ -254,7 +254,7 @@ Como as worktrees funcionam: [Worktrees](../conceitos/worktrees.md).
 ## Pausar e retomar projetos
 
 ```sh
-av projects              # projetos, com pausa e teto diário
+av projects              # projetos, com estado de pausa
 av pause .               # pausa o projeto da pasta atual
 av resume meu-app        # retoma
 ```

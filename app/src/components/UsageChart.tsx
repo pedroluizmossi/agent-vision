@@ -4,8 +4,8 @@ import { axisTicks, seriesStyle, type UsageDay, type UsageMetric, type UsageSumm
 import { formatMetric } from "@/lib/usage-format";
 import { cx } from "@/lib/cx";
 
-/** Gráfico de barras empilhadas por dia, com eixo, média, teto diário, dica por dia e legenda que liga e desliga séries. */
-export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, label, dayLabel, cap, title, controls }: {
+/** Gráfico de barras empilhadas por dia, com eixo, média, dica por dia e legenda que liga e desliga séries. */
+export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, label, dayLabel, title, controls }: {
   summary: UsageSummary;
   metric: UsageMetric;
   /** Séries escondidas pela legenda. */
@@ -16,8 +16,6 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
   onToggle: (series: number) => void;
   label: (key: string, text: string) => string;
   dayLabel: (day: string) => string;
-  /** Teto de gasto diário, desenhado como linha quando cabe na escala. */
-  cap: number | null;
   title: string;
   controls: ReactNode;
 }) {
@@ -29,7 +27,6 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
   const average = totals.reduce((a, b) => a + b, 0) / Math.max(1, totals.length);
   const text = (value: number) => formatMetric(value, metric, t);
   const ticks = new Set(axisTicks(summary.days.map((d) => d.day)));
-  const showCap = metric === "cost" && cap != null && cap > 0 && cap <= max;
   // A legenda vem na ordem das séries: a série `n` é `legend[n - 1]`.
   const nameOf = (series: number) => {
     const entry = summary.legend[series - 1];
@@ -60,11 +57,6 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
             {max > 0 && average > 0 && (
               <div aria-hidden className="border-primary/60 pointer-events-none absolute inset-x-0 z-10 border-t border-dashed" style={{ bottom: `${(average / max) * 100}%` }}>
                 <span className="text-primary bg-bg absolute -top-2 right-0 pl-1 text-[10px] tabular-nums">{t("usage.average", { value: text(average) })}</span>
-              </div>
-            )}
-            {showCap && (
-              <div aria-hidden className="border-failed/70 pointer-events-none absolute inset-x-0 z-10 border-t" style={{ bottom: `${(cap / max) * 100}%` }}>
-                <span className="text-failed bg-bg absolute -top-2 right-24 pl-1 text-[10px] tabular-nums">{t("usage.capLine", { value: text(cap) })}</span>
               </div>
             )}
             <ol aria-label={t("usage.chart.days")} className="flex h-full items-end gap-px" onMouseLeave={() => setHover(null)}>

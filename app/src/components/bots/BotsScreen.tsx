@@ -3,7 +3,7 @@ import { MenuItem } from "@ui-sdk/react/menu";
 import { ActionMenu } from "../menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BugIcon, CalendarClockIcon, FileTextIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { BugIcon, CalendarClockIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { BotSummary, Preset, Schedule } from "@/api";
 import { RecentRuns } from "@/components/bots/BotRuns";
@@ -20,7 +20,6 @@ import { dateTime, fromNow, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
-  docs_review: FileTextIcon,
   pr_review: GitPullRequestIcon,
   failure_investigator: BugIcon,
   item_triage: InboxIcon,
@@ -57,7 +56,7 @@ export function BotsScreen() {
       {summaries.isError ? (
         <p role="alert" className="text-failed text-sm">{summaries.error.message}</p>
       ) : summaries.isPending ? (
-        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
       ) : list.length === 0 ? (
         <EmptyBots />
       ) : (
@@ -75,7 +74,6 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   // Campos novos do resumo podem faltar num daemon mais antigo.
   const { bot, last_run = null, next_schedule = null } = summary;
   const running = summary.running ?? 0;
-  const pending = summary.pending ?? 0;
   const recent = summary.recent ?? [];
   const chips = triggerChips(t, bot, schedules);
   const agent = presets.find((p) => p.id === bot.preset_id);
@@ -92,7 +90,7 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
             <Link to="/bots/$botId" params={{ botId: bot.id }} className="hover:text-primary truncate text-base font-semibold no-underline hover:underline">
               {bot.name}
             </Link>
-            <BotState paused={bot.paused} running={running} pending={pending} />
+            <BotState paused={bot.paused} running={running} />
             {/* O agent com que o bot roda, com o caminho até ele em Agents. */}
             <span className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
               <span>{t("bots.overview.agent")}:</span>
@@ -142,19 +140,18 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
 }
 
 /** Pausado, rodando N e pendências, como pílulas pequenas; nada quando está tudo parado. */
-export function BotState({ paused, running, pending }: { paused: boolean; running: number; pending: number }) {
+export function BotState({ paused, running }: { paused: boolean; running: number }) {
   const { t } = useTranslation();
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-      {paused && <span className="bg-muted rounded-pill px-2 py-0.5">{t("docbot.paused")}</span>}
+      {paused && <span className="bg-muted rounded-pill px-2 py-0.5">{t("botLinks.paused")}</span>}
       {running > 0 && (
         <span className="text-running inline-flex items-center gap-1.5 font-medium">
           <span aria-hidden className="size-2 animate-pulse rounded-pill bg-current motion-reduce:animate-none" />
           {t("bots.state.running", { count: running })}
         </span>
       )}
-      {pending > 0 && <span className="text-cancelled font-medium">{t("bots.state.pending", { count: pending })}</span>}
-      {!paused && running === 0 && pending === 0 && <span className="text-muted-fg">{t("bots.state.idle")}</span>}
+      {!paused && running === 0 && <span className="text-muted-fg">{t("bots.state.idle")}</span>}
     </span>
   );
 }

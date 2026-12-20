@@ -99,12 +99,6 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
   em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
-- `health.rs`: saúde do projeto, pura, com o período inteiro.
-- `docbot/` + `manager/docbot.rs` + `store/docbot.rs` (ADR 0033): o bot de documentação. **Quem diz onde
-  procurar é o vínculo, nunca o modelo**; o PR é lido pelo `gh` (`docbot/pr.rs`) e os arquivos com `git2` de um
-  commit fixado (`evidence.rs`), e o parecer só vale conferido (`report::verify`: citação que não está no blob
-  cai). Transições de pedido e lacuna são funções puras em `state.rs`; pedido e lacuna gravam com `version`. A
-  edição no destino é um item planejado de lá, nunca `delegate`, e publicar é sempre clique do usuário.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, por
   `submit`, com `meta` `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. Vínculos são
   cadastro próprio (tabela `links`), o bot guarda só os ids, e vínculo em uso não se apaga (`link_in_use`).
@@ -125,10 +119,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
   marca não sobe para uma tarefa.
 - `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
-  usuário**, pelo publicador do docbot (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
+  usuário**, pelo publicador de tarefas (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
   e a consulta do CI só grava com a tarefa parada. A publicação ocupa a worktree por `hold_worktree` (sem fechar a
   sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
-  `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
+  `PublishWarn`. O texto que vai ao GitHub passa por `redaction::redact` e sai com as menções desarmadas.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
   **O poder é da conversa**: só a tarefa com a meta `assistant.role` chama as ferramentas (`reach_of`: a do chat,
   sem mãe, alcança tudo; a do `@assistente`, subtarefa de quem chamou, só o projeto em `assistant.scope`), e o
@@ -158,9 +152,6 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
 - `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
   cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
-- `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com
-  o filtro de segredos (`redact`), e confere o resumo do modelo (`Summary::sanitize`); **não chama modelo**.
-  Mudou o formato de log de uma CLI? Ajuste o `Builder` com teste.
 - `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
   (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
   trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.
@@ -243,19 +234,15 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.
-- `journal.rs` (ADR 0014): modelo de resumo e rotas `/api/journal*`, só do token mestre. **Resumo e panorama
-  só rodam por pedido, depois da estimativa**; a chave salva fica em arquivo próprio, e projeto com
-  `local_summaries` recusa API fora do loopback. As falas são gravadas pelo `live_narration.rs`.
 - `work_watch.rs` (+ `av_core::work_watch`, que compara): a vigia dos work items. Relê cada board das fontes
   embutidas de tempos em tempos (`AV_WORK_WATCH_SECS`) e avisa pelo barramento; **tudo só em memória**.
-- `docbot.rs` + `routes/docbot.rs` (ADR 0033): o job `docbot_analysis` (o analista só leitura pelo `agent_cli`,
-  na pasta do pacote; toda análise aberta termina gravada) e a vigia `AV_DOCBOT_WATCH_SECS`. Rotas só do token
-  mestre; publicar fora da política do vínculo sem `confirm` é `409` `publish_warn`.
+- `bots.rs` e `routes/bots.rs` (ADR 0034) recebem os gatilhos e expõem o cadastro de bots e vínculos.
+  A vigia de PRs usa `AV_BOT_PR_WATCH_SECS`. As rotas dos bots exigem o token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): o relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`);
   as regras ficam no core. `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
 - `service_assist.rs` (+ `av_core::service_assist`, pedido e conferência): o "Configurar com IA" do diálogo de
   serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**.
-  `agent_cli.rs` roda essa pergunta única (também a do diário).
+  `agent_cli.rs` roda essa pergunta única.
 - `webhook.rs`, `code_index.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
   O core continua sem rede: HTTP de saída fica no daemon.
 

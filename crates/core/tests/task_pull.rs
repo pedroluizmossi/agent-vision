@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use av_core::docbot::PublishedState;
+use av_core::bots::PublishedState;
 use av_core::{AgentKind, Manager, ManagerError, Store, Task, TaskSpec, TaskStatus};
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ fn repo() -> (PathBuf, String) {
     (dir, base.to_string())
 }
 
-/// `gh` falso, como o dos testes do bot de documentação: responde pelo arquivo `r/<chave dos argumentos>` (ou
+/// `gh` falso: responde pelo arquivo `r/<chave dos argumentos>` (ou
 /// `.err`, falhando) e grava as chamadas e o stdin.
 struct FakeGh {
     dir: PathBuf,
@@ -91,7 +91,7 @@ echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
 echo '{"type":"result","subtype":"success","result":"Feito, cc @maria."}'"#,
     );
     let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)])).unwrap();
-    mgr.set_docbot_gh(Some(gh.program.clone()));
+    mgr.set_bot_gh(Some(gh.program.clone()));
     mgr
 }
 

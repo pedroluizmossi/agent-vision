@@ -192,7 +192,7 @@ fn main() {
             if !CLOSE_GUARD.lock().unwrap_or_else(|e| e.into_inner()).should_intercept(Instant::now()) {
                 return;
             }
-            // A UI decide: rascunhos fora do armazenamento e tarefas do daemon embutido pedem confirmação.
+            // A UI decide: tarefas e serviços do daemon embutido pedem confirmação.
             api.prevent_close();
             let embedded = EMBEDDED.load(Ordering::Relaxed);
             if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded })) {

@@ -14,7 +14,7 @@ test("o trabalho do subagente fica no bloco que o abriu, e a saída cortada e a 
     { seq: 3, ts, type: "tool_call", id: "b", name: "Read", input: { file_path: "a.txt" }, parent: "a" },
     { seq: 4, ts, type: "tool_result", id: "b", output: "x", is_error: false, parent: "a", full_chars: 20_000 },
     { seq: 5, ts, type: "tool_result", id: "a", output: "ok", is_error: false },
-    { seq: 6, ts, type: "result", text: null, is_error: true, cost_usd: null, duration_ms: null, stop: "budget" },
+    { seq: 6, ts, type: "result", text: null, is_error: true, cost_usd: null, duration_ms: null, stop: "max_turns" },
   ] as never);
   render(<Transcript messages={messages} running={false} />);
   const block = screen.getByText(/Ler a\.txt/).closest("div")!;
@@ -22,5 +22,5 @@ test("o trabalho do subagente fica no bloco que o abriu, e a saída cortada e a 
   expect(screen.getAllByRole("button", { name: /Read/ })).toHaveLength(1);
   fireEvent.click(read);
   expect(await within(block).findByText("Saída cortada: tinha 20.000 caracteres.")).toBeTruthy();
-  expect(screen.getByText("Teto de custo atingido.")).toBeTruthy();
+  expect(screen.getByText("Limite de passos atingido.")).toBeTruthy();
 });

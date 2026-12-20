@@ -1,6 +1,5 @@
 import { createContext, lazy, Suspense, type ReactNode } from "react";
 import type { MDXContent } from "mdx/types";
-import { MessageFlow, Step } from "./MessageFlow";
 
 export type SampleProps = { label: string; source: string; values: [string, string, string]; children: ReactNode };
 
@@ -9,14 +8,11 @@ export function Sample({ children }: SampleProps) {
 }
 
 export const DocNavigate = createContext<(path: string) => void>(() => {});
-const Worktree = lazy(() => import("./architecture/Worktree"));
 const Compare = lazy(() => import("./architecture/Compare"));
-const Recovery = lazy(() => import("./architecture/Recovery"));
-const Sequence = lazy(() => import("./architecture/Sequence"));
 const Architecture = lazy(() => import("./architecture/Architecture"));
 
 // O MDX recebe apenas os componentes que a central oferece aos autores.
-export const components = { Architecture, Sequence, Compare, Sample, Worktree, Recovery, MessageFlow, Step };
+export const components = { Architecture, Compare, Sample };
 
 const files = import.meta.glob<MDXContent>("../../../docs/interativos/*.mdx", { import: "default" });
 const blocks = new Map(Object.entries(files).map(([file, load]) => [

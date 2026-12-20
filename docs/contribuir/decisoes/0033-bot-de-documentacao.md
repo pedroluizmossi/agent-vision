@@ -1,7 +1,6 @@
 # 0033. Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino
 
-- **Estado:** aceita e implementada (`crates/core/src/docbot/`, `store/docbot.rs`, `manager/docbot.rs`;
-  `crates/daemon/src/docbot.rs`, `routes/docbot.rs`; no app, Configurações → Bots e a tela do bot)
+- **Estado:** revogada. Registro histórico de uma funcionalidade removida.
 - **Data:** 2026-12-06
 
 ## Contexto

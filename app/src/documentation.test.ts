@@ -1,4 +1,4 @@
-import { connections, flows, graph, vertices, views } from "@/docs/architecture/model";
+import { connections, graph, vertices, views } from "@/docs/architecture/model";
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { readCatalog } from "../build/doc-index";
@@ -15,7 +15,6 @@ import { TOOL_WINDOWS } from "@/lib/tool-windows";
 import { docForRoute } from "@/lib/documentation";
 import { docParts, withoutMetadata } from "@/lib/doc-content";
 import { components } from "@/docs/blocks";
-import { stations } from "@/docs/MessageFlow";
 
 const root = resolve("../docs");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -63,7 +62,7 @@ test("os links locais da documentação apontam para arquivos e seções existen
   expect(errors).toEqual([]);
 });
 
-test("cada interação tem MDX, componentes conhecidos e etapas equivalentes nos dois idiomas", () => {
+test("cada interação tem MDX, componentes conhecidos e estruturas equivalentes nos dois idiomas", () => {
   const files = new Set(globSync("*.mdx", { cwd: join(root, "interativos") }));
   const used = new Set<string>();
   const processor = createProcessor();
@@ -90,13 +89,6 @@ test("cada interação tem MDX, componentes conhecidos e etapas equivalentes nos
             expect(existsSync(resolve("..", source.value)), source.value).toBe(true);
             structure.push(source.value);
           }
-          if (node.name === "MessageFlow") {
-            const steps = node.children.flatMap((child) => {
-              if (child.type !== "mdxJsxFlowElement" || child.name !== "Step") return [];
-              return child.attributes.flatMap((a) => a.type === "mdxJsxAttribute" && a.name === "name" ? [a.value] : []);
-            });
-            expect(steps, name).toEqual(Object.keys(stations));
-          }
         });
         return structure;
       });
@@ -104,14 +96,6 @@ test("cada interação tem MDX, componentes conhecidos e etapas equivalentes nos
     }
   }
   expect(used).toEqual(files);
-});
-
-test("os caminhos e endpoints do fluxo existem no projeto", () => {
-  const api = read("referencia/api-rest.md");
-  for (const { source } of Object.values(stations)) {
-    if (source.includes(" /api/")) expect(api).toContain("`" + source + "`");
-    else expect(existsSync(resolve("..", source)), source).toBe(true);
-  }
 });
 
 test("um guia novo só precisa do Markdown e o índice recusa IDs repetidos ou categorias inválidas", () => {
@@ -134,13 +118,12 @@ test("um guia novo só precisa do Markdown e o índice recusa IDs repetidos ou c
 });
 
 test("marcadores em exemplos de código não ativam blocos e uma página pode combinar interações", () => {
-  const example = "```md\n<!-- av:interactive chat -->\n```";
-  const content = example + "\n<!-- av:interactive chat -->\ntexto\n<!-- av:interactive metrics -->";
-  expect(docParts(content).flatMap((part) => "block" in part ? [part.block] : [])).toEqual(["chat", "metrics"]);
+  const example = "```md\n<!-- av:interactive arquitetura -->\n```";
+  const content = example + "\n<!-- av:interactive arquitetura -->\ntexto\n<!-- av:interactive canais -->";
+  expect(docParts(content).flatMap((part) => "block" in part ? [part.block] : [])).toEqual(["arquitetura", "canais"]);
 });
 
-test("os mapas e roteiros referenciam componentes, conexões, guias e arquivos existentes", () => {
-  const system = graph("system");
+test("os mapas referenciam componentes, conexões, guias e arquivos existentes", () => {
   for (const view of Object.keys(views)) {
     for (const id of graph(view).positions.keys()) expect(vertices[id], id).toBeDefined();
   }
@@ -150,13 +133,6 @@ test("os mapas e roteiros referenciam componentes, conexões, guias e arquivos e
     if ("from" in item) {
       expect(vertices[item.from], item.id).toBeDefined();
       expect(vertices[item.to], item.id).toBeDefined();
-    }
-  }
-  for (const { steps } of flows) {
-    expect(steps.length).toBeGreaterThan(0);
-    for (const step of steps) {
-      expect(system.edges.some(({ id }) => id === step.edge), step.edge).toBe(true);
-      if (step.source) expect(existsSync(resolve("..", step.source)), step.source).toBe(true);
     }
   }
 });

@@ -259,7 +259,7 @@ test("bibliotecas internas desatualizadas viram um pedido de atualização", asy
 
 const assistant: Preset = {
   id: "assistente", name: "Assistente code-index", description: "", agent: "claude_code", model: "sonnet", effort: null,
-  autonomy: "read_only", isolated: false, instructions: "Use o code-index.", delegates_to: [], max_cost_usd: 1, code_index: true,
+  autonomy: "read_only", isolated: false, instructions: "Use o code-index.", delegates_to: [], code_index: true,
   created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 

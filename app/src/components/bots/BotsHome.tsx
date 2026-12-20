@@ -15,7 +15,7 @@ import { botRuns, upcomingSchedules } from "@/lib/bots-home";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useBotSummaries, usePresets, useProjects, useSchedules } from "@/lib/daemon";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { recurrenceText } from "@/lib/schedules";
 import { taskName } from "@/lib/task-name";

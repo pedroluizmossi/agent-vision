@@ -17,15 +17,12 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 const bot: Bot = {
   id: "b1",
   name: "Relatório",
-  kind: "general",
   description: "",
   avatar: null,
   preset_id: null,
   instructions: "Resuma o dia.",
   home_project: "p-api",
   triggers: [],
-  analyst_preset_id: null,
-  editor_preset_id: null,
   paused: false,
   link_ids: [],
   links: [],
@@ -178,7 +175,6 @@ test("na tela do bot, Novo agendamento já vem com o bot como alvo; mensal mostr
   setupDaemon([]);
   vi.spyOn(api, "bot").mockResolvedValue(bot);
   vi.spyOn(api, "botRuns").mockResolvedValue([]);
-  vi.spyOn(api, "botRequests").mockResolvedValue([]);
   vi.spyOn(api, "botEvents").mockResolvedValue([]);
   const create = vi.spyOn(api, "createSchedule").mockImplementation(async (input) => ({ ...schedule, ...input, id: "s3" }) as Schedule);
   renderApp("/bots/b1");

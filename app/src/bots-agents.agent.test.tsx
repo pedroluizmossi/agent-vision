@@ -11,17 +11,17 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 
 const investigator: Preset = {
   id: "inv", name: "Investigador", description: "Explora o código.", agent: "claude_code", model: null, effort: null,
-  autonomy: "edit", isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, plugin_tools: ["code-index", "ai-memory"],
+  autonomy: "edit", isolated: false, instructions: "", delegates_to: [], code_index: false, plugin_tools: ["code-index", "ai-memory"],
   commands: ["*"], created_at: now, updated_at: now,
 };
 const reviewer: Preset = { ...investigator, id: "rev", name: "Revisor", code_index: false, ai_memory: false, commands: ["gh"] };
 
 const bot: Bot = {
-  id: "b1", name: "Relatório diário", kind: "general", description: "Resume o dia.", avatar: null, preset_id: "inv",
-  instructions: "Resuma.", home_project: "p-api", triggers: [], analyst_preset_id: null, editor_preset_id: null, paused: false,
+  id: "b1", name: "Relatório diário", description: "Resume o dia.", avatar: null, preset_id: "inv",
+  instructions: "Resuma.", home_project: "p-api", triggers: [], paused: false,
   link_ids: [], links: [], created_at: now, updated_at: now,
 };
-const docs: Bot = { ...bot, id: "b2", name: "Docs", preset_id: null, analyst_preset_id: "inv" };
+const docs: Bot = { ...bot, id: "b2", name: "Docs", preset_id: null };
 
 /** Hoje às `h` horas, na hora local (a agenda agrupa por dia local). */
 const today = (h: number) => {
@@ -65,7 +65,7 @@ function setup() {
   vi.spyOn(api, "bot").mockImplementation(async (id) => (id === "b1" ? bot : docs));
   vi.spyOn(api, "botRuns").mockResolvedValue([]);
   vi.spyOn(api, "botSummaries").mockResolvedValue([bot, docs].map((b): BotSummary => ({
-    bot: b, running: 0, pending: 0, last_run: null, next_schedule: null, recent: [],
+    bot: b, running: 0, last_run: null, next_schedule: null, recent: [],
   })));
   vi.spyOn(api, "links").mockResolvedValue([]);
   vi.spyOn(api, "schedules").mockResolvedValue([schedule, poll]);
@@ -105,10 +105,10 @@ test("a tela Agents abre o agent da URL e mostra os bots que o usam, com o atalh
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   expect(await screen.findByRole("form", { name: "Preset Investigador" })).toBeTruthy();
   const bots = within(await screen.findByRole("list", { name: "Bots com este agent" }));
-  // Na ordem do nome, com o papel de cada um.
+  // Só os bots que executam com o preset.
   const links = bots.getAllByRole("link");
-  expect(links.map((link) => link.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Docsanalista", "Relatório diárioexecuções"]);
-  expect(links[1]!.getAttribute("href")).toBe("/bots/b1");
+  expect(links.map((link) => link.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Relatório diário"]);
+  expect(links[0]!.getAttribute("href")).toBe("/bots/b1");
 
   fireEvent.click(screen.getByRole("button", { name: "Criar bot com este agent" }));
   const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));

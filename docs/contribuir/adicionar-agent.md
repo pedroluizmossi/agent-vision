@@ -45,7 +45,6 @@ uma `Invocation` (programa, argumentos, stdin e variáveis de ambiente). Ela pre
 - **Modelo e esforço** (`spec.model`, `effort(spec)`, que já descarta valor inválido).
 - **Função e instruções** (`persona(spec)`): como texto de sistema, se a CLI aceitar; senão, no começo
   do primeiro prompt (é o que o Codex faz).
-- **Teto de custo** (`turn.budget_usd`): passe se a CLI tiver opção equivalente.
 - **Ferramentas de orquestração** (`turn.orchestration`): o endpoint MCP do daemon com o id da tarefa
   (`o.url`). Entregue de um jeito que a CLI aceite **sem pedir aprovação**, porque não há terminal para
   aprovar: `--mcp-config` + `--allowedTools` no Claude Code, `-c mcp_servers.agent_vision.*` com

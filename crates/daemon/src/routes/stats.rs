@@ -15,11 +15,10 @@ use crate::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/projects/{id}/deliveries", get(project_deliveries))
         .route("/api/stats/usage", get(usage_stats))
-        .route("/api/projects/{id}/health", get(project_health))
         .route("/api/stats/usage/history", get(usage_history))
         .route("/api/stats/usage/export", get(usage_export))
-        .route("/api/stats/usage/forecast", get(usage_forecast))
         // Sem entrada em scopes::ROUTES: exportar, recalcular ou apagar histórico requer o token mestre.
         .route("/api/stats/usage/purge", post(usage_purge))
         .route("/api/stats/usage/recalculate", post(usage_recalculate))
@@ -38,8 +37,7 @@ struct UsageQuery {
     /// Minutos do fuso do cliente em relação ao UTC (UTC-3 = -180).
     #[serde(default)]
     tz_offset: i32,
-    /// `tasks` (padrão), `sessions`, `journal` ou `all`; `GET /api/stats/usage`, `/hours` e `/tools` usam
-    /// (o diário só aparece no uso: ele não tem horas nem ferramentas).
+    /// `tasks` (padrão), `sessions` ou `all`; `GET /api/stats/usage`, `/hours` e `/tools` aceitam as mesmas origens.
     #[serde(default)]
     source: Option<String>,
     /// Quantas linhas (`GET /api/stats/top-tasks`; padrão 5, máximo 50).
@@ -53,37 +51,25 @@ struct UsageQuery {
     result: Option<av_core::TaskStatus>,
 }
 
-/// Quais origens a query pede: (tarefas, sessões, diário); `None` numa origem desconhecida.
-fn usage_sources(source: Option<&str>) -> Option<(bool, bool, bool)> {
+async fn project_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<UsageQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.project_deliveries(id, q.days.unwrap_or(30), q.tz_offset)).await)
+}
+
+fn usage_sources(source: Option<&str>) -> Option<(bool, bool)> {
     match source.unwrap_or("tasks") {
-        "tasks" => Some((true, false, false)),
-        "sessions" => Some((false, true, false)),
-        "journal" => Some((false, false, true)),
-        "all" => Some((true, true, true)),
+        "tasks" => Some((true, false)),
+        "sessions" => Some((false, true)),
+        "all" => Some((true, true)),
         _ => None,
     }
 }
 
-#[derive(Deserialize)]
-struct HealthQuery {
-    /// Tamanho do período (padrão 30, máximo 183); o anterior tem o mesmo.
-    days: Option<u32>,
-    #[serde(default)]
-    tz_offset: i32,
-    #[serde(default)]
-    cost: av_core::health::HealthCost,
-}
-
-async fn project_health(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<HealthQuery>) -> Response {
-    respond(blocking(&s.manager, move |m| m.project_health(id, q.days.unwrap_or(30), q.tz_offset, q.cost)).await)
-}
-
 fn unknown_source(source: Option<&str>) -> Response {
-    error(StatusCode::BAD_REQUEST, &format!("origem desconhecida: {} (use tasks, sessions, journal ou all)", source.unwrap_or_default()))
+    error(StatusCode::BAD_REQUEST, &format!("origem desconhecida: {} (use tasks, sessions, ou all)", source.unwrap_or_default()))
 }
 
 async fn hour_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
-    let Some((tasks, sessions, _)) = usage_sources(q.source.as_deref()) else {
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
         return unknown_source(q.source.as_deref());
     };
     respond(blocking(&s.manager, move |m| m.hour_activity(q.days.unwrap_or(30), q.tz_offset, tasks, sessions)).await)
@@ -94,7 +80,7 @@ async fn top_task_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) 
 }
 
 async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
-    let Some((tasks, sessions, _)) = usage_sources(q.source.as_deref()) else {
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
         return unknown_source(q.source.as_deref());
     };
     respond(blocking(&s.manager, move |m| m.tool_usage(q.days.unwrap_or(30), tasks, sessions)).await)
@@ -106,7 +92,7 @@ async fn preset_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) ->
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
     let days = q.days.unwrap_or(30);
-    let Some((tasks, sessions, journal)) = usage_sources(q.source.as_deref()) else {
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
         return unknown_source(q.source.as_deref());
     };
     if q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
@@ -118,21 +104,7 @@ async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> 
         to: q.to, project: q.project, agent: q.agent, model: q.model, preset: q.preset, result: q.result,
         tz_offset: Some(q.tz_offset), ..Default::default()
     };
-    respond(blocking(&s.manager, move |m| {
-        let mut rows = if tasks || sessions { m.durable_usage(&history)? } else { Vec::new() };
-        if journal && q.from.is_none() && q.to.is_none() && history.project.is_none() && history.agent.is_none()
-            && history.model.is_none() && history.preset.is_none() && history.result.is_none() {
-            rows.extend(m.journal_usage(days, q.tz_offset)?);
-        }
-        Ok(rows)
-    }).await)
-}
-
-async fn usage_forecast(State(s): State<AppState>, Query(q): Query<av_core::forecast::ForecastQuery>) -> Response {
-    if q.budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
-        return error(StatusCode::BAD_REQUEST, "orçamento inválido");
-    }
-    respond(blocking(&s.manager, move |m| m.usage_forecast(&q)).await)
+    respond(blocking(&s.manager, move |m| m.durable_usage(&history)).await)
 }
 
 fn usage_since(days: u32, tz_offset: i32) -> chrono::DateTime<chrono::Utc> {

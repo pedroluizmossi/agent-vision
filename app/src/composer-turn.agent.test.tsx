@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
-  vi.spyOn(api, "system").mockResolvedValue({ limits: { max_depth: 2, max_active: 3, max_tree_tasks: 10, max_cost: null, max_running: null, live_sessions: 4, permission_timeout_secs: 1800 } } as SystemInfo);
+  vi.spyOn(api, "system").mockResolvedValue({ limits: { max_depth: 2, max_active: 3, max_tree_tasks: 10, max_running: null, live_sessions: 4, permission_timeout_secs: 1800 } } as SystemInfo);
 });
 
 afterEach(() => vi.unstubAllGlobals());

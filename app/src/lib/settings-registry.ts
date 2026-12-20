@@ -11,7 +11,6 @@ import {
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
   COST_DISPLAYS,
-  FORECAST_PERIODS,
   DEFAULT_SETTINGS,
   DELEGATE_MODE_DEFAULTS,
   DENSITIES,
@@ -21,8 +20,6 @@ import {
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
   MOTIONS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
-  NARRATION_INTERVALS,
-  NARRATION_MODES,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -43,7 +40,7 @@ import {
 export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
   { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections"] },
-  { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "journal", "comms"] },
+  { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "comms"] },
   { id: "external", sections: ["integrations", "codeIndex", "benchmarks", "webhook", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
 ] as const;
@@ -126,13 +123,6 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
     section: "cost", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
   }),
-  choice("forecastPeriod", FORECAST_PERIODS, (v, t) => t(`settings.forecastPeriod.${v}`), {
-    section: "cost", block: "cost", label: "settings.forecastPeriod", description: "settings.forecastPeriodDescription",
-  }),
-  {
-    id: "forecastBudget", kind: "custom", keys: ["forecastBudgetUsd"], layout: "inline",
-    section: "cost", block: "cost", label: "settings.forecastBudget", description: "settings.forecastBudgetDescription",
-  },
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
   onOff("boardSprint", { section: "general", block: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
@@ -230,10 +220,6 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("detailMotion", { section: "details", block: "details", label: "details.detailMotion" }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
-  {
-    id: "terminalEffects", kind: "custom", keys: ["terminalEffects", "terminalShaderCode"], layout: "stacked",
-    section: "terminal", block: "terminal", label: "settings.terminalEffects",
-  },
   onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
   onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
   onOff("serviceUsage", { section: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
@@ -346,13 +332,6 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "monitoring", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),
-  choice("liveNarrationMode", NARRATION_MODES, (v, t) => t(`live.narrator.${v}`), {
-    section: "monitoring", block: "monitoring", label: "live.narrator.title", description: "live.narrator.description",
-  }),
-  choice("liveNarrationInterval", NARRATION_INTERVALS, (v, t) => t("live.narrator.seconds", { count: Number(v) }), {
-    section: "monitoring", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
-  }),
-  { id: "liveNarration", kind: "panel", manualSave: true, section: "monitoring", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
   choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
     section: "planning", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
   }),
@@ -363,7 +342,6 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("workOnCards", { section: "planning", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
   onOff("workInPalette", { section: "planning", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
   onOff("workInUsage", { section: "planning", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
-  { id: "journalSummary", kind: "panel", manualSave: true, section: "journal", block: "journal", label: "journal.config.title", description: "journal.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
@@ -411,7 +389,7 @@ export const SETTINGS: readonly SettingDef[] = [
       return value === undefined ? null : { repoStatusRefreshMinutes: value };
     },
   },
-  { id: "bots", kind: "panel", section: "bots", label: "docbot.settings.title", description: "docbot.settings.description" },
+  { id: "bots", kind: "panel", section: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
   { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },

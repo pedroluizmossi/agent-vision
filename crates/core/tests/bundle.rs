@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use av_core::bundle::{self, Bundle};
-use av_core::docbot::{BotInput, BotKind, BotLinkInput, BotTriggerInput, LinkEdit, PublishWhen, TriggerAction, TriggerEvent};
+use av_core::bots::{BotInput, BotLinkInput, BotTriggerInput, LinkEdit, TriggerAction, TriggerEvent};
 use av_core::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
 use av_core::{AgentKind, Autonomy, Avatar, Manager, PresetInput, Project, Store};
 use uuid::Uuid;
@@ -39,7 +39,6 @@ fn preset_input(name: &str) -> PresetInput {
         isolated: true,
         instructions: String::new(),
         delegates_to: Vec::new(),
-        max_cost_usd: None,
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),
@@ -72,17 +71,14 @@ fn source() -> Source {
             to_project: d.id,
             role: "portal".into(),
             read: vec!["content/**/*.md".into()],
-            surface: vec!["src/**".into()],
             edit: LinkEdit::Propose,
             ceiling: Autonomy::Edit,
-            publish: PublishWhen::OnSourceMerge,
             instructions: "Só o guia.".into(),
         })
         .unwrap();
     let bot = mgr
         .save_bot(None, BotInput {
             name: "Revisor de PR".into(),
-            kind: Some(BotKind::General),
             description: "Revisa cada PR.".into(),
             avatar: Some(Avatar::Art { id: "coruja".into() }),
             preset_id: Some(revisor.id),
@@ -148,11 +144,11 @@ fn bundle_leva_vinculos_bots_e_agendamentos_e_o_importado_chega_desligado() {
     assert_eq!((report.links_created, report.bots_created, report.schedules_created), (1, 1, 2), "{:?}", report.warnings);
     let link = &target.links().unwrap()[0].link;
     assert_eq!((link.from_project, link.to_project, link.name.as_str()), (a.id, d.id, "API para o portal"));
-    assert_eq!((link.publish, link.read.clone()), (PublishWhen::OnSourceMerge, vec!["content/**/*.md".to_owned()]));
+    assert_eq!((link.read.clone()), (vec!["content/**/*.md".to_owned()]));
     let bot = &target.bots().unwrap()[0];
     let revisor = target.presets().unwrap().into_iter().find(|p| p.name == "Guardião").unwrap();
     assert_eq!((bot.preset_id, bot.home_project, bot.link_ids.clone()), (Some(revisor.id), Some(a.id), vec![link.id]));
-    assert_eq!((bot.kind, bot.avatar.clone()), (BotKind::General, Some(Avatar::Art { id: "coruja".into() })));
+    assert_eq!((bot.avatar.clone()), (Some(Avatar::Art { id: "coruja".into() })));
     // O gatilho e os agendamentos chegam desligados, com aviso.
     assert_eq!(bot.triggers.len(), 1);
     assert!(!bot.triggers[0].enabled);
@@ -246,7 +242,7 @@ fn bundle_leva_vinculos_bots_e_agendamentos_e_o_importado_chega_desligado() {
 }
 
 /// Um vínculo `api → docs` daqui, mais restrito que o do arquivo.
-fn strict_link(mgr: &Manager, from: Uuid, to: Uuid, name: &str, edit: LinkEdit) -> av_core::docbot::BotLink {
+fn strict_link(mgr: &Manager, from: Uuid, to: Uuid, name: &str, edit: LinkEdit) -> av_core::bots::BotLink {
     mgr.save_link(None, BotLinkInput {
         id: None,
         name: name.into(),
@@ -254,10 +250,8 @@ fn strict_link(mgr: &Manager, from: Uuid, to: Uuid, name: &str, edit: LinkEdit) 
         to_project: to,
         role: String::new(),
         read: Vec::new(),
-        surface: Vec::new(),
         edit,
         ceiling: Autonomy::ReadOnly,
-        publish: PublishWhen::OnSourceRelease,
         instructions: String::new(),
     })
     .unwrap()
@@ -267,21 +261,20 @@ fn strict_link(mgr: &Manager, from: Uuid, to: Uuid, name: &str, edit: LinkEdit) 
 fn bundle_nao_amplia_vinculo_daqui_e_sem_nome_so_casa_se_for_igual() {
     let Source { mgr: origin, api, docs } = source();
     let mut bundle = bundle::export(&origin).unwrap();
-    // No arquivo: edição permitida, teto edit e publicação na hora.
+    // No arquivo: edição permitida, teto edit.
     bundle.links[0].edit = LinkEdit::Allowed;
-    bundle.links[0].publish = PublishWhen::Immediately;
     let target = manager();
     let (a, d) = (project(&target, &api, "api"), project(&target, &docs, "docs"));
     let named = strict_link(&target, a.id, d.id, "API para o portal", LinkEdit::Off);
     let unnamed = strict_link(&target, a.id, d.id, "", LinkEdit::Off);
 
-    // Com o mesmo nome, atualiza sem subir edição, teto nem publicação, e avisa.
+    // Com o mesmo nome, atualiza sem subir edição nem teto, e avisa.
     let report = bundle::import(&target, bundle.clone()).unwrap();
     assert_eq!((report.links_updated, report.links_created), (1, 0), "{:?}", report.warnings);
     let has = |text: &str| report.warnings.iter().any(|w| w.contains(text));
-    assert!(has("a edição ficou a daqui") && has("o teto de autonomia ficou o daqui") && has("a publicação ficou a daqui"));
+    assert!(has("a edição ficou a daqui") && has("o teto de autonomia ficou o daqui"));
     let link = target.link(named.id).unwrap();
-    assert_eq!((link.edit, link.ceiling, link.publish), (LinkEdit::Off, Autonomy::ReadOnly, PublishWhen::OnSourceRelease));
+    assert_eq!((link.edit, link.ceiling), (LinkEdit::Off, Autonomy::ReadOnly));
     assert_eq!(link.instructions, "Só o guia.", "o resto vem do arquivo");
 
     // Descer pode: o daqui `allowed` vira o `propose` do arquivo, sem aviso de edição.
@@ -295,10 +288,8 @@ fn bundle_nao_amplia_vinculo_daqui_e_sem_nome_so_casa_se_for_igual() {
             to_project: d.id,
             role: String::new(),
             read: Vec::new(),
-            surface: Vec::new(),
             edit: LinkEdit::Allowed,
             ceiling: Autonomy::Edit,
-            publish: PublishWhen::Immediately,
             instructions: String::new(),
         })
         .unwrap();

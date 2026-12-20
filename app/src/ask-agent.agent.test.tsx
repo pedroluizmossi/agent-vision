@@ -90,7 +90,7 @@ beforeEach(() => {
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo\n");
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\nsegunda\nterceira\n", revision: "rev1" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\nsegunda\nterceira\n" });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -115,8 +115,8 @@ async function openEditor() {
   const files = screen.getByRole("complementary", { name: "Arquivos" });
   fireEvent.click(await within(files).findByRole("button", { name: /src\/titulo.ts/ }));
   const panel = screen.getByRole("region", { name: "Arquivos abertos" });
-  fireEvent.click(await within(panel).findByRole("button", { name: "Editar" }));
-  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Ver arquivo" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });
   await waitFor(() => expect(editor.value).toBe("primeira\nsegunda\nterceira\n"));
   return { panel, editor };
 }

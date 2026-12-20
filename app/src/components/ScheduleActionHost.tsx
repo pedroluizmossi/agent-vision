@@ -54,7 +54,7 @@ function DeleteSchedule({ schedule, close }: { schedule: Schedule; close: () => 
         <AlertDialogDescription className="text-muted-fg text-sm">{t("schedules.delete.hint")}</AlertDialogDescription>
         {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
+          <AlertDialogClose>{t("botLinks.cancel")}</AlertDialogClose>
           <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("schedules.delete.title", { name: schedule.name })}
             onClick={() => void remove.mutateAsync(schedule.id).then(close, () => undefined)}>
             {t("schedules.delete.confirm")}

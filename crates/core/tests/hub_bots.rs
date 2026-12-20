@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use av_core::docbot::{BotInput, BotLinkInput, LinkEdit, PublishWhen};
+use av_core::bots::{BotInput, BotLinkInput, LinkEdit};
 use av_core::orchestration::{BOT_TOOLS, TOOLS, call, call_from_terminal, terminal_tools};
 use av_core::{AgentKind, Autonomy, Limits, Manager, PresetInput, Store};
 use serde_json::{Value, json};
@@ -32,7 +32,6 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         isolated: false,
         instructions: String::new(),
         delegates_to: Vec::new(),
-        max_cost_usd: None,
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),
@@ -46,7 +45,7 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
 }
 
 /// O bot `name`, com missão, na casa `home`.
-fn new_bot(mgr: &Manager, name: &str, home: Uuid, preset_id: Option<Uuid>) -> av_core::docbot::Bot {
+fn new_bot(mgr: &Manager, name: &str, home: Uuid, preset_id: Option<Uuid>) -> av_core::bots::Bot {
     let input = BotInput { name: name.into(), instructions: "Faça.".into(), preset_id, home_project: Some(home), ..BotInput::default() };
     mgr.save_bot(None, input).unwrap()
 }
@@ -143,10 +142,8 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
                 to_project: docs.id,
                 role: "portal".into(),
                 read: Vec::new(),
-                surface: Vec::new(),
                 edit: LinkEdit::Off,
                 ceiling: Autonomy::Edit,
-                publish: PublishWhen::OnSourceRelease,
                 instructions: String::new(),
             },
         )

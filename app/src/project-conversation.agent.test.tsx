@@ -11,7 +11,7 @@ const project: Project = { id: "p1", name: "loja", path: "/home/dev/loja", creat
 
 const lead: Preset = {
   id: "lead", name: "Tech lead", description: "", agent: "claude_code", model: "opus", effort: "high", autonomy: "full",
-  isolated: true, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, created_at: "", updated_at: "",
+  isolated: true, instructions: "", delegates_to: [], code_index: false, created_at: "", updated_at: "",
   builtin: "tech_lead",
 };
 

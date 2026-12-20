@@ -178,7 +178,6 @@ const DELIVERY_REASON_KEY: Record<DeliveryReason, string | null> = {
   parent_failed: "task.held.parent_failed",
   parent_cancelled: "task.held.parent_cancelled",
   no_session: "task.held.no_session",
-  cost_limit: "task.held.cost_limit",
   worktree_closed: "task.held.worktree_closed",
   cli_missing: "task.held.cli_missing",
   child_deleted: "task.held.child_deleted",

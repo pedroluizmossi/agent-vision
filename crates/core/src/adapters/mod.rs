@@ -118,8 +118,6 @@ pub struct Turn {
     pub resume: Option<String>,
     /// `None`: a tarefa roda sem as ferramentas de orquestração.
     pub orchestration: Option<Orchestration>,
-    /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
-    pub budget_usd: Option<f64>,
     /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens PNG, JPEG, GIF e WebP
     /// ([`crate::model::MODEL_IMAGE_TYPES`]) vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
     /// `image` da mensagem (ADR 0030); o resto (SVG e AVIF também) vai pelo caminho no fim do prompt (lido pela
@@ -139,7 +137,6 @@ impl Turn {
             prompt: spec.prompt.clone(),
             resume: None,
             orchestration: None,
-            budget_usd: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
             code_mode: false,

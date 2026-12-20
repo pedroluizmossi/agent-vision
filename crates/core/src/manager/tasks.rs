@@ -234,7 +234,6 @@ impl Manager {
             preset_id: Some(preset.id),
             instructions: None,
             delegates_to: None,
-            max_cost_usd: None,
             after: None,
             start_at: None,
             repeat_daily: false,
@@ -463,7 +462,7 @@ impl Manager {
             spec.role = Some(preset.name);
             // A missão e os vínculos de um bot (`Manager::bot_run`) ficam depois das instruções do preset, também
             // no reenvio, que recompõe as instruções a partir do preset.
-            let bot = spec.instructions.as_deref().and_then(crate::docbot::bot_block).map(str::to_owned);
+            let bot = spec.instructions.as_deref().and_then(crate::bots::bot_block).map(str::to_owned);
             // Outro preset citado por id (`{{preset:<id>}}`) vai com o nome que tem agora.
             spec.instructions = Some(crate::presets::expand_refs(&preset.instructions, &presets)).filter(|text| !text.is_empty());
             if let Some(bot) = bot {
@@ -473,7 +472,6 @@ impl Manager {
                 });
             }
             spec.delegates_to = Some(preset.delegates_to);
-            spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
             spec.ai_memory = preset.ai_memory;
             spec.mcp_servers = preset.mcp_servers;
@@ -506,9 +504,6 @@ impl Manager {
         }
         if spec.timeout_secs.is_some_and(|s| s == 0 || s > 86_400) {
             return Err(ManagerError::Invalid("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into()));
-        }
-        if spec.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
-            return Err(ManagerError::Invalid("o teto de custo precisa ser maior que zero".into()));
         }
         spec.effort = spec.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
         if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
@@ -677,35 +672,6 @@ impl Manager {
         }
         let spec = self.check_ask(spec, parent.is_some() || options.terminal.is_some())?;
         self.check_gate(&spec, parent.map(|p| p.id), None)?;
-        // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
-        if parent.is_none()
-            && let Some(max) = self.inner.limits.max_daily_cost
-        {
-            let spent = self.spent_last_day()?;
-            if spent >= max {
-                return Err(ManagerError::Invalid(format!(
-                    "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
-                )));
-            }
-        }
-        if parent.is_none()
-            && let Some(project) = self.project_for(&spec.cwd)?
-        {
-            self.check_workspace_cost(project.id)?;
-        }
-        // Teto diário do projeto (o mais específico que contém a pasta), também só para o usuário.
-        if parent.is_none()
-            && let Some(project) = self.project_for(&spec.cwd)?
-            && let Some(max) = project.defaults.max_daily_cost
-        {
-            let spent = self.project_spent_last_day(&project)?;
-            if spent >= max {
-                return Err(ManagerError::Invalid(format!(
-                    "o teto diário do projeto {} (US$ {max:.2}) foi atingido (US$ {spent:.2} nas últimas 24 h)",
-                    project.name
-                )));
-            }
-        }
         if let Some(id) = spec.review_with
             && !self.presets()?.iter().any(|p| p.id == id)
         {

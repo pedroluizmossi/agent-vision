@@ -81,7 +81,7 @@ function Needs({ plan, needs, onChoose }: { plan: PlanState; needs: PlanDecision
             {need.kind === "answer" ? <Link className={action} to="/tasks/$taskId" params={{ taskId: need.task }} search={s => s}>{t("orch.needs.do.answer")}</Link>
               : need.kind === "review" ? <WorkLink className={action} item={need.item}>{t("orch.needs.do.review")}</WorkLink>
               : need.kind === "accept" ? <WorkLink className={action} item={plan.lead}>{t("orch.needs.do.accept")}</WorkLink>
-              : need.kind === "authorize" || need.kind === "budget" ? <Button type="button" onClick={onChoose}>{t(`orch.needs.do.${need.kind}`)}</Button>
+              : need.kind === "authorize" ? <Button type="button" onClick={onChoose}>{t(`orch.needs.do.${need.kind}`)}</Button>
               : lead && <Link className={action} to="/tasks/$taskId" params={{ taskId: lead }} search={s => s}>{t("orch.run")}</Link>}
           </li>
         ))}
@@ -145,7 +145,6 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   const direction = useRef<HTMLInputElement>(null);
   const plan = query.data;
   const [message, setMessage] = useState("");
-  const [amount, setAmount] = useState("");
   const [suite, setSuite] = useState<string | null>(null);
   const suites = useCheckSuites();
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -153,7 +152,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
     mutationFn: (body: Parameters<typeof api.planCommand>[1]) => api.planCommand(id, body),
     onSuccess: (state) => {
       client.setQueryData(queryKey, state);
-      setMessage(""); setAmount(""); setSuite(null); setConfirm(null);
+      setMessage(""); setSuite(null); setConfirm(null);
       void client.invalidateQueries({ queryKey: ["planned-work"] });
     },
     onError: (error) => {
@@ -162,8 +161,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
     },
   });
   const last = useRef<string | null>(null);
-  const risk = !!plan?.cap && plan.spent >= plan.cap * 0.8;
-  const notice = plan && (["decision", "done", "accept", "blocked", "budget", "repair"].includes(plan.next) ? plan.next : risk ? "risk" : null);
+  const notice = plan && (["decision", "done", "accept", "blocked", "repair"].includes(plan.next) ? plan.next : null);
   useEffect(() => {
     if (!central && notice && last.current !== notice && plan) toast.info(plan.lead.title, { description: t(`plan.next.${notice}`) });
     last.current = notice ?? null;
@@ -204,7 +202,6 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   const delivered = plan.next === "accept" || plan.next === "done";
   const busy = command.isPending || query.isError;
   const paused = plan.policy.paused;
-  const amountValue = Number(amount.replace(",", "."));
   return (
     <Collapsible open={expanded} onOpenChange={setExpanded} className="rounded-lg border border-line bg-surface text-xs">
       <div className="space-y-2.5 p-3">
@@ -213,8 +210,8 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
             <ChevronRightIcon aria-hidden className="size-4 shrink-0 group-data-open:rotate-90" />
             <strong className="break-words text-sm">{plan.lead.title}</strong>
           </CollapsibleTrigger>
-          <span className={risk ? "text-failed" : "text-muted-fg"}>
-            {money(plan.spent)}{plan.cap != null && ` / ${money(plan.cap)}`}{plan.unknown && ` · ${t("plan.partial")}`}
+          <span className="text-muted-fg">
+            {money(plan.spent)}{plan.unknown && ` · ${t("plan.partial")}`}
           </span>
         </div>
         {needs.length > 0 && <Needs plan={plan} needs={needs} onChoose={() => setExpanded(true)} />}
@@ -286,13 +283,6 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
               <div className="flex gap-1">
                 <Input className="min-w-0 flex-1" ref={direction} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} value={message} onValueChange={setMessage} />
                 <Button disabled={busy || paused || !message.trim()} onClick={() => run("redirect", message)}>{t("plan.redirect")}</Button>
-              </div>
-            </Field>
-            <Field>
-              <FieldLabel>{t("plan.limit")}</FieldLabel>
-              <div className="flex gap-1">
-                <Input className="min-w-0 flex-1" inputMode="decimal" onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} value={amount} onValueChange={setAmount} />
-                <Button disabled={busy || !(amountValue > 0 && amountValue < (plan.cap ?? Infinity))} onClick={() => run("budget", amountValue)}>{t("plan.reduce")}</Button>
               </div>
             </Field>
             <div className="flex flex-wrap gap-1.5">

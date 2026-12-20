@@ -1,5 +1,7 @@
 # 0017. Operações longas como jobs do daemon, e uma tela de Atividade
 
+> Registro histórico. As referências ao diário e à revisão automática de documentação foram superadas.
+
 - **Estado:** aceita e implementada (branch `feat/jobs-e-atividade`: `crates/core/src/jobs.rs`,
   `crates/daemon/src/routes/jobs.rs`, `app/src/lib/jobs.ts`; uso em [Atividade](../../guias/app/atividade.md))
 - **Data:** 2026-11-29 (antes da implementação); revista no mesmo dia, na implementação: as travas que

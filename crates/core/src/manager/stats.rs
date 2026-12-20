@@ -6,7 +6,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::estimate::{self, EstimateBasis, TaskEstimate};
-use crate::model::{AgentKind, Project, ProjectScope, SearchResult, Task, TaskCounts, TaskFilter, UsageRow};
+use crate::model::{AgentKind, ProjectScope, SearchResult, Task, TaskCounts, TaskFilter, UsageRow};
 use crate::store::StoreFilter;
 
 use super::{Health, Manager, ManagerError, Result, usage_since};
@@ -56,16 +56,6 @@ impl Manager {
         Ok(self.inner.store.preset_usage(since)?)
     }
 
-    /// Consumo (gasto mais equivalente em API) das últimas 24 h dentro da pasta do projeto.
-    pub fn project_spent_last_day(&self, project: &Project) -> Result<f64> {
-        Ok(self.inner.store.cost_since_in(Utc::now() - chrono::Duration::hours(24), &project.path)?)
-    }
-
-    /// Consumo (gasto mais equivalente em API) das tarefas criadas nas últimas 24 horas.
-    pub fn spent_last_day(&self) -> Result<f64> {
-        Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)
-    }
-
     /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
@@ -74,28 +64,12 @@ impl Manager {
         })
     }
 
-    /// Saúde do projeto nos últimos `days` dias (contando hoje) e nos `days` anteriores, no fuso do cliente.
-    /// Uma pasta é do projeto mais específico que a contém.
-    pub fn project_health(&self, id: Uuid, days: u32, tz_offset_minutes: i32, cost: crate::health::HealthCost) -> Result<crate::health::ProjectHealth> {
-        let projects = self.projects()?;
-        if !projects.iter().any(|p| p.id == id) {
-            return Err(ManagerError::ProjectNotFound(id));
-        }
-        let own = |cwd: &str| super::projects::project_of(&projects, cwd).is_some_and(|p| p.id == id);
-        let days = days.clamp(1, 183);
-        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
-        let mut rows = self.usage(days * 2, tz)?;
-        rows.retain(|row| own(&row.cwd));
-        let mut tasks = self.inner.store.tasks_created_since(usage_since(days * 2, tz))?;
-        tasks.retain(|task| own(task.origin()));
-        let today = (Utc::now() + chrono::Duration::minutes(tz.into())).date_naive();
-        let mut health = crate::health::summarize(&rows, tasks, days, today, tz, cost);
-        // O mesmo período dos números acima: do primeiro dia, na hora local, até agora.
-        let first = today - chrono::Days::new(u64::from(days) - 1);
-        let from = first.and_time(chrono::NaiveTime::MIN).and_utc() - chrono::Duration::minutes(tz.into());
+    /// Entregas planejadas no período local, agrupadas por agent e modelo.
+    pub fn project_deliveries(&self, id: Uuid, days: u32, tz_offset_minutes: i32) -> Result<Vec<crate::model::DeliveryGroup>> {
+        self.project(id)?;
+        let from = usage_since(days.clamp(1, 183), tz_offset_minutes.clamp(-840, 840));
         let outcomes = self.inner.store.read_work(|conn| super::work::outcomes::rows(conn, id))?;
-        health.deliveries = super::work::outcomes::summarize(&outcomes, from, Utc::now() + chrono::Duration::days(1));
-        Ok(health)
+        Ok(super::work::outcomes::summarize(&outcomes, from, Utc::now() + chrono::Duration::days(1)))
     }
 
     pub fn durable_usage(&self, filter: &crate::store::HistoryFilter) -> Result<Vec<UsageRow>> {
@@ -122,12 +96,6 @@ impl Manager {
         pricing.catalog = self.cached_models(AgentKind::Omp);
         pricing.claude_subscription = self.subscription(AgentKind::ClaudeCode, None);
         Ok(self.inner.store.recalculate_usage(&pricing)?)
-    }
-
-    /// Gasto do diário (resumos, panoramas e falas) dos últimos `days` dias no fuso do cliente.
-    pub fn journal_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
-        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
-        Ok(self.inner.store.journal_usage(usage_since(days, tz), tz)?)
     }
 
     /// Atividade por dia da semana e hora local nos últimos `days` dias, das tarefas e/ou das sessões.

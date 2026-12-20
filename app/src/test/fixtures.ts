@@ -14,7 +14,6 @@ export const taskDefaults = {
   preset_id: null,
   instructions: null,
   delegates_to: null,
-  max_cost_usd: null,
   worktree: null,
   parent_id: null,
   root_id: null,

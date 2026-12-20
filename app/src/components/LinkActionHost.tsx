@@ -54,7 +54,7 @@ function DeleteLink({ summary: { link, bots }, close }: { summary: LinkSummary; 
         <AlertDialogDescription className="text-muted-fg text-sm">{usedBy ?? t("links.delete.hint")}</AlertDialogDescription>
         {error && <p role="alert" className="text-failed text-sm">{error}</p>}
         <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
+          <AlertDialogClose>{t("botLinks.cancel")}</AlertDialogClose>
           {/* Em uso, o agent-vision recusa: o botão fica desligado e a dica diz de quais bots tirar. */}
           <Button className="text-failed" title={usedBy} disabled={remove.isPending || !!usedBy}
             data-agent-confirm={t("links.delete.title", { name: title })} onClick={() => void confirm()}>

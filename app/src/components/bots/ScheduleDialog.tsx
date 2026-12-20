@@ -155,7 +155,7 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
 
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex justify-end gap-2">
-          <DialogClose>{t("docbot.cancel")}</DialogClose>
+          <DialogClose>{t("botLinks.cancel")}</DialogClose>
           <Button onClick={() => void submit()} disabled={save.isPending} className={PRIMARY}>
             {onSubmit ? t("schedules.dialog.add") : t("schedules.dialog.save")}
           </Button>
@@ -349,7 +349,7 @@ function Preview({ recurrence }: { recurrence: Recurrence | null }) {
       ) : preview.isError ? (
         <p className="text-muted-fg text-xs">{t("schedules.preview.error")}</p>
       ) : !preview.data ? (
-        <p role="status" className="av-shimmer text-muted-fg text-xs">{t("docbot.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-xs">{t("botLinks.loading")}</p>
       ) : preview.data.length === 0 ? (
         <p className="text-muted-fg text-xs">{t("schedules.preview.none")}</p>
       ) : (
@@ -380,7 +380,7 @@ function TargetEditor({ value, lockBot, problems, onChange }: {
   const has = (kind: ScheduleProblem["kind"]) => problems.find((p) => p.kind === kind);
   const botItems = (bots.data ?? []).map((b) => ({ value: b.id, label: b.name }));
   const projectItems = (projects.data ?? []).map((p) => ({ value: p.id, label: p.name }));
-  const presetItems = [{ value: NONE, label: t("docbot.bot.noPreset") }, ...(presets.data ?? []).map((p) => ({ value: p.id, label: p.name }))];
+  const presetItems = [{ value: NONE, label: t("botLinks.bot.noPreset") }, ...(presets.data ?? []).map((p) => ({ value: p.id, label: p.name }))];
   const bot = has("bot");
   const project = has("project");
   const prompt = has("prompt");
@@ -434,7 +434,7 @@ function TargetEditor({ value, lockBot, problems, onChange }: {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field invalid={project ? true : undefined}>
               <FieldLabel>{t("schedules.what.project")}</FieldLabel>
-              <Select value={value.project_id || null} items={projectItems} placeholder={t("docbot.link.chooseProject")}
+              <Select value={value.project_id || null} items={projectItems} placeholder={t("botLinks.link.chooseProject")}
                 onValueChange={(v) => typeof v === "string" && onChange({ ...value, project_id: v })}>
                 <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -449,7 +449,7 @@ function TargetEditor({ value, lockBot, problems, onChange }: {
                 onValueChange={(v) => typeof v === "string" && onChange({ ...value, preset_id: v === NONE ? null : v })}>
                 <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>{t("docbot.bot.noPreset")}</SelectItem>
+                  <SelectItem value={NONE}>{t("botLinks.bot.noPreset")}</SelectItem>
                   {(presets.data ?? []).map((p) => (
                     <SelectItem key={p.id} value={p.id}>
                       <span className="flex items-center gap-2"><EntityAvatar avatar={p.avatar} name={p.name} size="xs" /> {p.name}</span>

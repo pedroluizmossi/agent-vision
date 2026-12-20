@@ -61,14 +61,6 @@ test("detalhado traz as linhas cruas com o projeto ao lado da pasta", () => {
   ]);
 });
 
-test("detalhado traz a linha do diário com o provedor no lugar do agent", () => {
-  const journal = row("2026-11-24", "/p/app", 0.02, { agent: null, model: "beam-free", source: "journal", provider: "opencode.ai" });
-  expect(detailedCsv([journal], projects, "comma").split("\r\n")).toEqual([
-    `${CSV_BOM}day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out,source,provider`,
-    "2026-11-24,,beam-free,app,/p/app,1,0,0.02,1800,0,0,journal,opencode.ai",
-    "",
-  ]);
-});
 
 test("nome do arquivo leva a data local", () => {
   expect(csvFileName(new Date(2026, 0, 5))).toBe("agent-vision-uso-2026-01-05.csv");

@@ -273,7 +273,7 @@ async fn run_once(s: &AppState) {
     for (key, items) in reads {
         let projects = board_projects.get(&key).cloned().unwrap_or_default();
         match blocking(&manager, move |m| m.bot_work_board(&key, &projects, &items)).await {
-            Ok(fires) => crate::docbot::log_fires(&fires),
+            Ok(fires) => crate::bots::log_fires(&fires),
             Err(e) => tracing::warn!("vigia dos work items: gatilhos dos bots: {e}"),
         }
     }

@@ -38,13 +38,11 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
 | `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
 | `AV_MAX_TREE_TASKS` | `50` | Total de subtarefas criadas por árvore (nas tarefas dos terminais, por sessão). Acima, o `delegate` é recusado. | sim |
-| `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares da árvore, conferido a cada turno, inclusive entrega e revisão. | sim |
 | `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
 | `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
 | `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |
 | `AV_WORK_FALLBACK_PRESET` | vazio | UUID do preset alternativo para uma [redistribuição](../guias/app/backlog.md#supervisão-de-execuções). Precisa estar liberado para a coordenadora. | sim |
 | `AV_MAX_RUNNING` | vazio (sem limite) | Tarefas do usuário rodando ao mesmo tempo por projeto; as demais esperam na fila em ordem de envio. `0` vale como sem limite. | sim |
-| `AV_MAX_DAILY_COST` | vazio (sem teto) | Em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h, mais o diário, já custaram isso. Aparece também numa barra na tela **Uso**. | sim |
 | `AV_RETRY_DELAY` | `10` | Segundos de espera antes de uma tentativa automática; a espera é esse valor × o número da tentativa (1×, 2× e 3×) (ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#tentativa-automática)). | sim |
 | `AV_PRUNE_DAYS` | vazio (desligado) | Apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam. | sim |
 | `AV_RESUME_INTERRUPTED` | vazio (desligado) | `1`, `true`, `yes` ou `on` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI. | sim |
@@ -75,9 +73,6 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_SESSION_SCAN_SECS` | `60` | Intervalo da indexação das sessões locais, em segundos; `0` desliga. | sim |
 | `AV_WORK_WATCH_SECS` | `300` | Intervalo da [vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board), em segundos: relê o board de cada fonte embutida e avisa o que mudou (o item novo dispara os gatilhos `work_item_added` dos [bots](../guias/app/bots.md#eventos)). Mínimo `60`; `0` desliga. | sim |
 | `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
-| `AV_LIVE_NARRATION_URL` | `http://127.0.0.1:8090/v1` | Endereço padrão da API compatível com OpenAI para a narração. O daemon aceita `http://` em loopback ou `https://`. A configuração salva no app tem precedência. | sim |
-| `AV_LIVE_NARRATION_MODEL` | `spark-x2.6-4b` | ID padrão do modelo de narração. A configuração salva no app tem precedência. | sim |
-| `AV_JOURNAL_SPEECH_DAYS` | `30` | Dias que as falas do narrador ficam no [diário](../guias/app/diario.md#falas-gravadas); `0` guarda para sempre. Resumos e panoramas ficam até o usuário apagar (`journal.speech_days` de `GET /api/system`). | sim |
 
 ### Conexões
 
@@ -109,7 +104,7 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_GH_BIN` | `gh` no PATH | Integração com o GitHub. | sim (Ferramentas das integrações) |
 | `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
 | `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
-| `AV_DOCBOT_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista pelo `gh` os PRs dos projetos de origem e dispara os gatilhos de PR, e relê os PRs que a [revisão de documentação](../guias/app/bot-de-documentacao.md#a-vigia) acompanha (commit novo, merge, release, edições publicadas), reanalisa o que ganhou commit e prepara as lacunas novas dos vínculos com edição permitida. Mínimo `60`; `0` desliga (`docbot_watch_secs` de `GET /api/system`). | sim |
+| `AV_BOT_PR_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista pelo `gh` os PRs dos projetos de origem e dispara os gatilhos de PR. Mínimo `60`; `0` desliga (`bot_pr_watch_secs` de `GET /api/system`). | sim |
 | `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta pelo `gh` o estado e os checks de cada tarefa com PR aberto. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |
 | `AV_SCHEDULES` | ligado | Relógio dos [agendamentos](../guias/app/agendamentos.md): a cada 15 s o daemon abre as execuções com a hora marcada vencida, e na subida roda uma vez as que passaram da hora com ele desligado (só as com **Recuperar**). `0` (ou `false`, `off`, `no`) desliga: os agendamentos continuam cadastrados e o **Rodar agora** continua valendo (`schedules_enabled` de `GET /api/system`). | sim |
 | `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), usada pelo plugin oficial e pela integração nativa no Windows. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |

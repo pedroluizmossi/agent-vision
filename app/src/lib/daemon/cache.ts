@@ -1,6 +1,6 @@
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { type IntegrationProvider, type Task, type UsageSource } from "@/api";
-import { BOTS_KEY } from "@/lib/docbot";
+import { BOTS_KEY } from "@/lib/bot-links";
 import { type BoardFilter, type Column } from "@/lib/board";
 import type { Recurrence } from "@/api";
 import { LINKS_KEY } from "@/lib/bots";
@@ -69,13 +69,10 @@ export const keys = {
   conversations: (projectId: string) => ["project-conversations", projectId] as const,
   /** Chats do usuário abertos na pasta de um projeto (`lib/chats.ts`). */
   projectChats: (projectId: string) => ["project-chats", projectId] as const,
-  /** Bot de documentação: tudo debaixo de `BOTS_KEY`, para uma mutação reler o bot inteiro. */
+  /** Bots: tudo debaixo de `BOTS_KEY`, para uma mutação reler o bot inteiro. */
   bots: BOTS_KEY,
   bot: (id: string) => [...BOTS_KEY, id] as const,
-  botRequests: (id: string) => [...BOTS_KEY, id, "requests"] as const,
-  botPending: (id: string) => [...BOTS_KEY, id, "pending"] as const,
-  botEvents: (id: string, request: string | null) => [...BOTS_KEY, id, "events", request] as const,
-  botRequest: (id: string) => [...BOTS_KEY, "request", id] as const,
+  botEvents: (id: string) => [...BOTS_KEY, id, "events"] as const,
   botSummaries: [...BOTS_KEY, "summary"] as const,
   botRuns: (id: string) => [...BOTS_KEY, id, "runs"] as const,
   links: LINKS_KEY,

@@ -193,7 +193,7 @@ export function useAddProject() {
 export function useUpdateProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean }) =>
+    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[] }) =>
       api.updateProject(id, body),
     onSuccess: () => invalidateProjects(qc),
   });

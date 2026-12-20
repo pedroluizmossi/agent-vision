@@ -6,10 +6,9 @@
 //!
 //! - Banco novo: todos são criados, menos o Assistente code-index, que o daemon cria quando a ajuda é usada
 //!   com o code-index configurado (`Manager::ensure_code_index_assistant`).
-//! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree,
-//!   teto e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
+//! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree
+//!   e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
 //!   Os comandos liberados só entram onde a lista está vazia. Acessos antigos às integrações são preservados.
-//! - Os padrões vêm sem teto de custo (versão 2): o limite fica nos tetos gerais (`Limits`) e em quem escolher um.
 //! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
 //!   comando e, no Windows, as integrações nativas. No Linux o usuário escolhe os plugins.
 //!   Um preset padrão apagado não volta.
@@ -67,7 +66,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         isolated,
         instructions,
         delegates_to: Vec::new(),
-        max_cost_usd: None,
         code_index: false,
         ai_memory: false,
         mcp_servers: Vec::new(),
@@ -243,7 +241,6 @@ pub fn apply(existing: &Preset, definition: &Definition, delegates: Vec<Uuid>, a
         isolated: input.isolated,
         instructions: input.instructions.clone(),
         delegates_to,
-        max_cost_usd: input.max_cost_usd,
         code_index: existing.code_index || input.code_index,
         commands: if existing.commands.is_empty() { input.commands.clone() } else { existing.commands.clone() },
         ai_memory: existing.ai_memory || input.ai_memory,
@@ -318,7 +315,6 @@ mod tests {
             isolated: input.isolated,
             instructions: input.instructions,
             delegates_to: Vec::new(),
-            max_cost_usd: None,
             code_index: false,
             ai_memory: false,
             mcp_servers: Vec::new(),
@@ -334,11 +330,10 @@ mod tests {
     }
 
     #[test]
-    fn todas_as_chaves_tem_definicao_sem_teto_de_custo() {
+    fn todas_as_chaves_tem_definicao() {
         for key in BUILTIN {
             let def = definition(key, |_| None).unwrap();
             assert_eq!(def.key, key);
-            assert_eq!(def.input.max_cost_usd, None, "{key} com teto");
             // Comando liberado pede pelo menos `edit` (o mesmo que o salvar do preset garante).
             assert!(def.input.commands.is_empty() || def.input.autonomy >= Autonomy::Edit, "{key}");
             assert!(def.delegates.iter().all(|d| BUILTIN.iter().position(|k| k == d) < BUILTIN.iter().position(|k| *k == key)));
@@ -413,7 +408,6 @@ mod tests {
         assert_eq!(updated.skills, vec!["x".to_owned()]);
         assert_eq!(updated.delegates_to, vec![extra]);
         assert_eq!(updated.instructions, def.input.instructions);
-        assert_eq!(updated.max_cost_usd, None);
         // Comandos: a lista do usuário fica; vazia, recebe a da definição.
         let implementer = definition(IMPLEMENTER, |_| None).unwrap();
         let mine_gh = Preset { commands: vec!["gh".into()], ..mine.clone() };

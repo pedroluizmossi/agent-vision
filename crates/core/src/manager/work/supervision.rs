@@ -6,9 +6,9 @@ use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{Manager, ManagerError, Result, WorkItem, WorkStatus, conflict};
+use super::{Manager, Result, WorkItem, WorkStatus, conflict};
 use crate::manager::{Delegation, MessageOptions, chat::TurnOrigin};
-use crate::model::{AgentKind, Delivery, DeliveryReason, FailureKind, Preset, Task, TaskStatus};
+use crate::model::{AgentKind, Delivery, FailureKind, Preset, Task, TaskStatus};
 
 impl Manager {
     pub(in crate::manager) fn fallback(&self, parent: &Task, failed: AgentKind) -> Result<Option<Preset>> {
@@ -111,8 +111,8 @@ impl Manager {
         {
             return Ok(false);
         }
-        self.check_turn_cost(parent)?;
-        self.check_turn_cost(&child)?;
+        self.check_plan_running(parent)?;
+        self.check_plan_running(&child)?;
         let missing = self.resolve_binary(child.spec.agent).is_none();
         let transient = child.interrupted
             || matches!(
@@ -225,52 +225,8 @@ impl Manager {
         }
     }
 
-    pub(in crate::manager) fn check_turn_cost(&self, task: &Task) -> Result<()> {
+    pub(in crate::manager) fn check_plan_running(&self, task: &Task) -> Result<()> {
         if self.plan_paused(task) { return Err(conflict("plano pausado ou cancelado")); }
-        if let Some(reason) = self.tree_over_budget(task, None)? {
-            return Err(ManagerError::Refused(DeliveryReason::CostLimit, reason));
-        }
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
-            return Err(ManagerError::Refused(
-                DeliveryReason::CostLimit,
-                format!("a tarefa já atingiu o teto de custo de US$ {max:.2}"),
-            ));
-        }
         Ok(())
-    }
-
-    /// Refaz a conta depois da fila, sob a mesma trava que publica a reserva. A árvore inclui
-    /// as tentativas substituídas. A CLI pode não aplicar o teto, por isso a reserva é estimada.
-    pub(in crate::manager) fn reserve_turn(&self, task: &Task, budget: Option<f64>) -> Result<Option<f64>> {
-        let plan=self.plan_policy(task)?.and_then(|(id,c)|c["budget"].as_f64().map(|cap|(id,cap)));
-        let tree_cap=self.inner.limits.max_cost;
-        if plan.is_none() && tree_cap.is_none(){return Ok(budget)}
-        let mut reservations = self.inner.reservations.lock().unwrap();
-        let tree=self.inner.store.tree(task.root())?;
-        let spent: f64 = tree.iter().map(Task::consumed_usd).sum();
-        let reserved: f64 = reservations
-            .iter()
-            .filter(|(id, (root, _))| **id != task.id && *root == task.root())
-            .map(|(_, (_, v))| v)
-            .sum();
-        let mut max=tree_cap.unwrap_or(f64::INFINITY);
-        let mut available = max - spent - reserved;
-        if let Some((id,cap))=plan{
-            let mut members=crate::manager::delegation::descendants_in(&tree,id);
-            members.push(self.get_task(id)?);
-            let used=members.iter().map(|t|t.consumed_usd()+reservations.get(&t.id).filter(|_|t.id!=task.id).map_or(0.0,|(_,v)|*v)).sum::<f64>();
-            available=available.min(cap-used);
-            max=max.min(cap);
-        }
-        if available <= f64::EPSILON {
-            return Err(ManagerError::Refused(
-                DeliveryReason::CostLimit,
-                "orçamento da árvore consumido ou reservado".into(),
-            ));
-        }
-        let share = max / (self.inner.limits.max_active as f64 + 2.0);
-        let cap = budget.unwrap_or(available).min(available);
-        reservations.insert(task.id, (task.root(), share.min(cap)));
-        Ok(Some(cap))
     }
 }

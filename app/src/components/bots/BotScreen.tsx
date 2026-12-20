@@ -11,34 +11,28 @@ import {
   PauseIcon,
   PencilIcon,
   PlayIcon,
-  ScanSearchIcon,
 } from "lucide-react";
 import { DeleteBot } from "./BotActions";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ApiError, isSettled, type Bot, type DocRequest } from "@/api";
+import { ApiError, isSettled, type Bot } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { RunRow } from "@/components/bots/BotRuns";
 import { BotState } from "@/components/bots/BotsScreen";
 import { LinkEnds } from "@/components/bots/LinksScreen";
-import { RequestStateBadge, VerdictBadge } from "@/components/docbot/DocbotBadges";
-import { PendingList } from "@/components/docbot/PendingList";
-import { RequestReport } from "@/components/docbot/RequestReport";
-import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, reviewsDocs, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
+import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import {
   useBot,
   useBotEvents,
-  useBotPending,
-  useBotRequests,
   useBotRuns,
   usePresets,
   useProjects,
   useSchedules,
 } from "@/lib/daemon";
-import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@/lib/docbot";
+import { linkInputOf, projectName, showsEventText } from "@/lib/bot-links";
 import { dateTime, money, percent, relative, count } from "@/lib/format";
 import { RUN_ORIGINS, botStats } from "@/lib/bot-stats";
 import { targetsBot } from "@/lib/schedules";
@@ -49,20 +43,15 @@ import { useCostDisplay } from "@/lib/cost";
  * A tela de um bot (`#/bots/<id>`): o cabeçalho com "Pedir ao bot" e as abas. Pedidos de PR e Pendências só
  * aparecem quando o bot revisa documentação ou já tem pedidos. A aba e o pedido abertos ficam na URL.
  */
-export function BotScreen({ botId, tab, requestId, onNavigate }: {
+export function BotScreen({ botId, tab, onNavigate }: {
   botId: string;
   tab: BotTab;
-  requestId: string | undefined;
-  onNavigate: (next: { tab?: BotTab; request?: string }) => void;
+  onNavigate: (next: { tab?: BotTab }) => void;
 }) {
   const { t } = useTranslation();
   const bot = useBot(botId);
   // As consultas do bot esperam ele existir: um bot apagado não fica respondendo 404 a cada volta do intervalo.
-  const requests = useBotRequests(botId, bot.isSuccess);
   const runs = useBotRuns(botId, bot.isSuccess);
-  const docs = !!bot.data && (reviewsDocs(bot.data) || (requests.data?.length ?? 0) > 0);
-  const pending = useBotPending(botId, docs);
-  const pendingCount = (pending.data ?? []).reduce((n, group) => n + group.gaps.length, 0);
   const running = (runs.data ?? []).filter((task) => !isSettled(task.status)).length;
 
   if (bot.isError) {
@@ -70,49 +59,32 @@ export function BotScreen({ botId, tab, requestId, onNavigate }: {
       ? <DeletedBot botId={botId} />
       : <p role="alert" className="text-failed p-8 text-sm">{bot.error.message}</p>;
   }
-  if (!bot.data) return <p role="status" className="av-shimmer text-muted-fg p-8 text-sm">{t("docbot.loading")}</p>;
-  const current = !docs && (tab === "requests" || tab === "pending") ? "overview" : tab;
+  if (!bot.data) return <p role="status" className="av-shimmer text-muted-fg p-8 text-sm">{t("botLinks.loading")}</p>;
+  const current = tab;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">
       <Link to="/bots" className="text-muted-fg hover:text-fg inline-flex w-fit items-center gap-1 text-xs no-underline">
         <ChevronLeftIcon aria-hidden className="size-3.5" /> {t("bots.screen.back")}
       </Link>
-      <BotHeader bot={bot.data} running={running} pending={pendingCount} docs={docs} />
+      <BotHeader bot={bot.data} running={running} />
 
       <Tabs value={current} onValueChange={(value) => {
         const next = BOT_TABS.find((v) => v === value);
-        if (next) onNavigate({ tab: next, request: next === "requests" ? requestId : undefined });
+        if (next) onNavigate({ tab: next });
       }} className="flex min-h-0 flex-1 flex-col">
-        <TabsList aria-label={t("docbot.screen.tabs")} className="mb-3 shrink-0">
+        <TabsList aria-label={t("botLinks.screen.tabs")} className="mb-3 shrink-0">
           <TabsTab value="overview">{t("bots.tab.overview")}</TabsTab>
           <TabsTab value="runs">
             {t("bots.tab.runs")}
             {running > 0 && <span className="text-running ms-1.5 tabular-nums">{running}</span>}
           </TabsTab>
-          {docs && <TabsTab value="requests">{t("bots.tab.requests")}</TabsTab>}
-          {docs && (
-            <TabsTab value="pending">
-              {t("docbot.screen.pending")}
-              {pendingCount > 0 && <span className="text-muted-fg ms-1.5 tabular-nums">{pendingCount}</span>}
-            </TabsTab>
-          )}
           <TabsTab value="history">{t("bots.tab.history")}</TabsTab>
         </TabsList>
         <TabsPanel value="overview" className="min-h-0 flex-1"><Overview bot={bot.data} /></TabsPanel>
         <TabsPanel value="runs" className="min-h-0 flex-1">
-          <Runs botId={botId} onRequests={docs ? () => onNavigate({ tab: "requests" }) : undefined} />
+          <Runs botId={botId} />
         </TabsPanel>
-        {docs && (
-          <TabsPanel value="requests" className="min-h-0 flex-1">
-            <RequestsTab botId={botId} requestId={requestId} onOpen={(id) => onNavigate({ tab: "requests", request: id })} />
-          </TabsPanel>
-        )}
-        {docs && (
-          <TabsPanel value="pending" className="min-h-0 flex-1">
-            <PendingList botId={botId} onOpen={(id) => onNavigate({ tab: "requests", request: id })} />
-          </TabsPanel>
-        )}
         <TabsPanel value="history" className="min-h-0 flex-1"><History botId={botId} /></TabsPanel>
       </Tabs>
     </section>
@@ -138,7 +110,7 @@ function DeletedBot({ botId }: { botId: string }) {
   );
 }
 
-function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number; pending: number; docs: boolean }) {
+function BotHeader({ bot, running }: { bot: Bot; running: number }) {
   const { t } = useTranslation();
   const known = { presets: usePresets().data, projects: useProjects().data };
   const missing = missingRefs(botInputOf(bot), known);
@@ -150,16 +122,11 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-xl font-semibold">{bot.name}</h1>
           {bot.description && <p className="text-muted-fg max-w-3xl text-sm">{bot.description}</p>}
-          <BotState paused={bot.paused} running={running} pending={pending} />
+          <BotState paused={bot.paused} running={running} />
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
         <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} icon={MessageSquarePlusIcon} className={PRIMARY} />
-        {docs && (
-          <Button onClick={() => runAction("docbot.analyze", { botId: bot.id })}>
-            <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
-          </Button>
-        )}
         <ActionButton id="bot.togglePause" target={target}>
           {bot.paused ? <PlayIcon aria-hidden className="size-4" /> : <PauseIcon aria-hidden className="size-4" />}
           <span>{bot.paused ? t("bots.action.resume") : t("bots.action.pause")}</span>
@@ -308,20 +275,12 @@ function Block({ title, action, children }: { title: string; action?: ReactNode;
 }
 
 /** `onRequests`: o bot revisa documentação, e as análises de PR ficam em Pedidos de PR, não aqui. */
-function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void }) {
+function Runs({ botId }: { botId: string; onRequests?: () => void }) {
   const { t } = useTranslation();
   const runs = useBotRuns(botId);
   const list = runs.data ?? [];
   if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
-  if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>;
-  if (list.length === 0 && onRequests) {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <p className="text-muted-fg text-sm">{t("bots.runs.docsEmpty")}</p>
-        <Button onClick={onRequests}>{t("bots.runs.openRequests")}</Button>
-      </div>
-    );
-  }
+  if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
   if (list.length === 0) return <p className="text-muted-fg text-sm">{t("bots.runs.empty")}</p>;
   return (
     <ul aria-label={t("bots.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
@@ -332,80 +291,21 @@ function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void })
 
 function History({ botId }: { botId: string }) {
   const { t, i18n } = useTranslation();
-  const events = useBotEvents(botId, null);
+  const events = useBotEvents(botId);
   const detailed = showsEventText(i18n.language);
   const list = events.data ?? [];
   if (events.isError) return <p role="alert" className="text-failed text-sm">{events.error.message}</p>;
-  if (events.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>;
-  if (list.length === 0) return <p className="text-muted-fg text-sm">{t("docbot.report.noHistory")}</p>;
+  if (events.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
+  if (list.length === 0) return <p className="text-muted-fg text-sm">{t("botLinks.report.noHistory")}</p>;
   return (
     <ol aria-label={t("bots.tab.history")} className="flex flex-col gap-1 text-sm">
       {list.map((event) => (
         <li key={event.id} className="flex flex-wrap gap-x-3">
           <span className="text-muted-fg text-xs tabular-nums" title={dateTime(event.at)}>{relative(event.at, Date.now())}</span>
-          <span className={detailed ? "text-muted-fg" : undefined}>{t(`docbot.event.${event.kind}`)}</span>
+          <span className={detailed ? "text-muted-fg" : undefined}>{t(`botLinks.event.${event.kind}`)}</span>
           {detailed && <span className="break-words">{event.text}</span>}
         </li>
       ))}
     </ol>
-  );
-}
-
-function RequestsTab({ botId, requestId, onOpen }: { botId: string; requestId: string | undefined; onOpen: (id: string) => void }) {
-  const { t } = useTranslation();
-  const requests = useBotRequests(botId);
-  const list = requests.data ?? [];
-  return (
-    <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-col gap-2">
-        {requests.isError ? (
-          <p role="alert" className="text-failed text-sm">{requests.error.message}</p>
-        ) : requests.isPending ? (
-          <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
-        ) : list.length === 0 ? (
-          <p className="text-muted-fg text-sm">{t("bots.requests.empty")}</p>
-        ) : (
-          <ul aria-label={t("bots.tab.requests")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
-            {list.map((request) => (
-              <RequestRow key={request.id} request={request} selected={request.id === requestId} onOpen={() => onOpen(request.id)} />
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="min-w-0">
-        {requestId ? <RequestReport key={requestId} requestId={requestId} /> : (
-          list.length > 0 && <p className="text-muted-fg text-sm">{t("docbot.screen.pickRequest")}</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function RequestRow({ request, selected, onOpen }: { request: DocRequest; selected: boolean; onOpen: () => void }) {
-  const label = pullLabel(request.pull);
-  return (
-    <li>
-      <button
-        type="button"
-        aria-current={selected ? "true" : undefined}
-        aria-label={label}
-        onClick={onOpen}
-        className={cx(
-          "flex w-full flex-col gap-1 px-3 py-2 text-left outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary",
-          selected && "bg-primary/5",
-        )}
-      >
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="font-mono text-sm font-medium">{label}</span>
-          <RequestStateBadge state={request.state} />
-        </span>
-        {request.title && <span className="truncate text-xs" title={request.title}>{request.title}</span>}
-        <span className="text-muted-fg flex flex-wrap items-center gap-x-2 text-xs tabular-nums">
-          <VerdictBadge verdict={request.verdict} />
-          {request.head_sha && <code className="font-mono">@{shortSha(request.head_sha)}</code>}
-          <span title={dateTime(request.updated_at)}>{relative(request.updated_at, Date.now())}</span>
-        </span>
-      </button>
-    </li>
   );
 }

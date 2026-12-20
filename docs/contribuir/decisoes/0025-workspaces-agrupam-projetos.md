@@ -66,7 +66,6 @@ herdado. Guardar apenas as escolhas locais. Para projetos em vários espaços, s
 | Conexões e skills | Incluir a camada do espaço na união existente, sem duplicatas. Preservar a seleção explícita da tarefa, inclusive uma lista vazia. |
 | Pausa | Basta o projeto ou qualquer espaço vinculado estar pausado. Retomar um espaço preserva as outras pausas. Subtarefas seguem a regra atual. |
 | Gasto | Aplicar os tetos do projeto e de cada espaço vinculado nas últimas 24 horas. Contar cada lançamento uma vez no grupo, mesmo com pastas aninhadas. |
-| Resumos locais | Se o projeto ou qualquer espaço vinculado exigir processamento local, o diário recusa provedores externos. |
 
 A escolha de projeto no app não muda o que a CLI ou o terminal recebem. O daemon resolve
 os vínculos. Editar o espaço não reescreve instruções de tarefas existentes. Serviços, Git,

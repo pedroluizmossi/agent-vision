@@ -9,11 +9,9 @@ enum Fault {
     Network,
     Missing,
     Restricted,
-    Budget,
 }
 async fn scenario(real: Option<AgentKind>, fault: Fault) {
     let missing = matches!(fault, Fault::Missing | Fault::Restricted);
-    let budget = matches!(fault, Fault::Budget);
     use AgentKind::*;
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
@@ -88,7 +86,6 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"AV_OK"}}'"
             retry_delay_secs: 0,
             work_timeout_secs: Some(150),
             work_fallback_preset: Some(preset.id),
-            max_cost: budget.then_some(0.5),
             ..Default::default()
         },
     )
@@ -193,12 +190,6 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"AV_OK"}}'"
         done.status,
         end.status
     );
-    if budget {
-        assert_eq!(children.len(), 1);
-        assert_eq!(end.status, TaskStatus::Blocked);
-        assert_eq!(done.turns, 1);
-        return;
-    }
     if missing {
         assert_eq!(children.len(), 1);
         assert_eq!(child.id, current);
@@ -229,10 +220,6 @@ async fn cli_ausente_usa_alternativa_antes_de_criar_a_tarefa() {
 #[tokio::test]
 async fn cli_ausente_nao_fura_lista_de_presets_da_coordenadora() {
     scenario(None, Fault::Restricted).await
-}
-#[tokio::test]
-async fn teto_retem_a_entrega_sem_repetir() {
-    scenario(None, Fault::Budget).await
 }
 
 #[tokio::test]
@@ -414,7 +401,7 @@ async fn duas_perguntas_chegam_juntas_sem_repetir_as_filhas() {
 }
 
 #[tokio::test]
-async fn painel_rejeita_outra_janela_apos_edicao_e_preserva_teto_e_pausa(){
+async fn painel_rejeita_outra_janela_apos_edicao_e_preserva_pausa(){
     use serde_json::json;
     let s=Scene::new();
     let (project,parent,item)=plan(&s).await;
@@ -432,21 +419,16 @@ async fn painel_rejeita_outra_janela_apos_edicao_e_preserva_teto_e_pausa(){
     assert_eq!(updated["items"][0]["title"],"Nova entrega");
     assert_eq!(updated["next"],"paused");
     let resumed=m.plan_command(parent,&version(&updated),"resume",json!(null)).unwrap();
-    let limited=m.plan_command(parent,&version(&resumed),"budget",json!(0.5)).unwrap();
-    assert!(m.plan_command(parent,&version(&limited),"budget",json!(1)).is_err());
-    assert!(m.plan_command(parent,&version(&limited),"check",json!("sh")).is_err());
+    assert!(m.plan_command(parent,&version(&resumed),"budget",json!(1)).is_err());
+    assert!(m.plan_command(parent,&version(&resumed),"check",json!("sh")).is_err());
     s.go("filha");
     let child=m.delegate(parent,req).unwrap();
     s.at(child.id,1,TaskStatus::Completed).await;
-    assert_eq!(m.plan_state(parent).unwrap()["next"],"budget");
-    assert!(m.delegate(parent,delegation("outra")).is_err());
-    s.go("pai");
-    s.at(parent,1,TaskStatus::Blocked).await;
     let view=m.plan_state(parent).unwrap();
     let cancelled=m.plan_command(parent,&version(&view),"cancel",json!(null)).unwrap();
     assert_eq!(cancelled["next"],"cancelled");
     assert!(m.plan_command(parent,&version(&cancelled),"resume",json!(null)).is_err());
-    assert_eq!(cancelled["history"].as_array().unwrap().len(),4);
+    assert_eq!(cancelled["history"].as_array().unwrap().len(),3);
 }
 
 #[tokio::test]

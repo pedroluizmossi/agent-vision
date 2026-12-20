@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, ApiError, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
+import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -244,15 +244,11 @@ test("isolamento fica indisponível fora de um repositório git", async () => {
   expect(within(dialog).getByRole<HTMLButtonElement>("switch", { name: "Isolar numa worktree" }).disabled).toBe(true);
 });
 
-test("abre o diff no editor ao lado da conversa, referencia linhas e resolve conflito antes de salvar", async () => {
+test("abre o diff no editor ao lado da conversa, referencia linhas sem permitir edição", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   const base = vi.spyOn(api, "taskFileBase").mockResolvedValue("export const titulo = \"antigo\";\n");
-  const read = vi.spyOn(api, "taskFile")
-    .mockResolvedValueOnce({ text: "primeira\nsegunda\n", revision: "rev1" })
-    .mockResolvedValue({ text: "mudança do agent\nsegunda\n", revision: "rev2" });
-  const save = vi.spyOn(api, "saveTaskFile")
-    .mockRejectedValueOnce(new ApiError("mudou", 409))
-    .mockResolvedValue({ text: "minha edição\nsegunda\n", revision: "rev3" });
+  vi.spyOn(api, "taskFile")
+    .mockResolvedValue({ text: "primeira\nsegunda\n" });
   const agent = createAgent();
   renderApp();
 
@@ -269,25 +265,15 @@ test("abre o diff no editor ao lado da conversa, referencia linhas e resolve con
   expect(await within(panel).findByText('export const titulo = "antigo";')).toBeTruthy();
   expect(base).toHaveBeenCalledWith(task.id, "src/titulo.ts");
   expect(screen.getByRole("heading", { name: "Conversa" })).toBeTruthy();
-  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
-  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Ver arquivo" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });
   await waitFor(() => expect(editor.value).toBe("primeira\nsegunda\n"));
+  expect(editor.readOnly).toBe(true);
+  expect(within(panel).queryByText("Salvar arquivo")).toBeNull();
   editor.setSelectionRange(9, 16);
   fireEvent.click(within(panel).getByRole("button", { name: "Referenciar no chat" }));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" }).value).toContain("src/titulo.ts:2");
 
-  fireEvent.input(editor, { target: { value: "minha edição\nsegunda\n" } });
-  fireEvent.keyDown(editor, { key: "s", ctrlKey: true });
-  expect(await within(panel).findByText("mudança do agent", { exact: false })).toBeTruthy();
-  expect(read).toHaveBeenCalledTimes(2);
-  expect(editor.value).toBe("minha edição\nsegunda\n");
-  fireEvent.click(within(panel).getByRole("button", { name: "Manter minha edição" }));
-  fireEvent.click(within(panel).getByRole("button", { name: "Salvar arquivo" }));
-  await within(panel).findByText("Arquivo salvo");
-  expect(save.mock.calls).toEqual([
-    [task.id, "src/titulo.ts", { text: "minha edição\nsegunda\n", revision: "rev1" }],
-    [task.id, "src/titulo.ts", { text: "minha edição\nsegunda\n", revision: "rev2" }],
-  ]);
 });
 
 test("o painel de arquivos vem fechado, abre pelo botão e a lista ocupa o painel até escolher um arquivo", async () => {
@@ -320,7 +306,7 @@ test("carrega uma pasta da árvore ao expandir e abre o arquivo escolhido", asyn
     entries: path ? [{ name: "titulo.ts", directory: false }] : [{ name: "src", directory: true }],
     truncated: false,
   }));
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "texto do arquivo", revision: "rev1" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "texto do arquivo" });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
   const panel = screen.getByRole("complementary", { name: "Arquivos" });
@@ -332,7 +318,7 @@ test("carrega uma pasta da árvore ao expandir e abre o arquivo escolhido", asyn
   expect(list).toHaveBeenCalledWith(task.id, "src/");
   fireEvent.click(within(file).getByText("titulo.ts"));
   const opened = screen.getByRole("region", { name: "Arquivos abertos" });
-  const editor = await within(opened).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  const editor = await within(opened).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });
   expect(editor.value).toBe("texto do arquivo");
 
   // Fechar a aba descarta o editor e devolve a tela toda à conversa.
@@ -340,9 +326,9 @@ test("carrega uma pasta da árvore ao expandir e abre o arquivo escolhido", asyn
   expect(screen.queryByRole("region", { name: "Arquivos abertos" })).toBeNull();
 });
 
-test("mantém o painel, o arquivo em edição e a referência ao estreitar a janela", async () => {
+test("mantém o painel, o arquivo aberto e a referência ao estreitar a janela", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "original", revision: "rev1" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "original" });
   const media = Object.assign(new EventTarget(), { matches: true });
   vi.stubGlobal("matchMedia", () => media);
   renderApp();
@@ -351,9 +337,8 @@ test("mantém o painel, o arquivo em edição e a referência ao estreitar a jan
   const panel = screen.getByRole("complementary", { name: "Arquivos" });
   fireEvent.click(await within(panel).findByRole("button", { name: /src\/titulo.ts/ }));
   const opened = screen.getByRole("region", { name: "Arquivos abertos" });
-  fireEvent.click(within(opened).getByRole("button", { name: "Editar" }));
-  const editor = await within(opened).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
-  fireEvent.input(editor, { target: { value: "edição pendente" } });
+  fireEvent.click(within(opened).getByRole("button", { name: "Ver arquivo" }));
+  const editor = await within(opened).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });
   fireEvent.click(within(opened).getByRole("button", { name: "Referenciar no chat" }));
 
   act(() => {
@@ -362,8 +347,8 @@ test("mantém o painel, o arquivo em edição e a referência ao estreitar a jan
   });
   const narrowPanel = await screen.findByRole("complementary", { name: "Arquivos" });
   expect(narrowPanel).not.toBe(panel);
-  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" }).value)
-    .toBe("edição pendente");
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" }).value)
+    .toBe(editor.value);
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" }).value).toContain("src/titulo.ts");
 });
 
@@ -375,7 +360,7 @@ test.each([
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, openFiles: true, editorSplit }));
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo");
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "novo", revision: "rev1" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "novo" });
   renderApp();
   const files = await screen.findByRole("complementary", { name: "Arquivos" });
   fireEvent.click(await within(files).findByRole("button", { name: /src\/titulo.ts/ }));
@@ -386,54 +371,25 @@ test.each([
   expect(editor.compareDocumentPosition(conversation) & conversationPosition).toBeTruthy();
 });
 
-test("abas e rascunhos voltam depois de reabrir o app, e o disco mudado aparece antes de salvar", async () => {
+test("abas voltam depois de reabrir o app com o conteúdo atual do disco", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("export const titulo = \"antigo\";\n");
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n", revision: "rev1" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n" });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
   fireEvent.click(await within(screen.getByRole("complementary", { name: "Arquivos" })).findByRole("button", { name: /src\/titulo.ts/ }));
   const panel = screen.getByRole("region", { name: "Arquivos abertos" });
-  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
-  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Ver arquivo" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });
   await waitFor(() => expect(editor.value).toBe("primeira\n"));
-  fireEvent.input(editor, { target: { value: "minha edição\n" } });
 
   // Fechar o app grava o workspace; um agent mudou o arquivo enquanto isso.
   cleanup();
-  read.mockResolvedValue({ text: "mudança do agent\n", revision: "rev2" });
+  read.mockResolvedValue({ text: "mudança do agent\n" });
   renderApp();
   const reopened = await screen.findByRole("region", { name: "Arquivos abertos" });
-  const restored = await within(reopened).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
-  expect(restored.value).toBe("minha edição\n");
-  expect(await within(reopened).findByRole("region", { name: "Versão no disco" })).toBeTruthy();
-  expect(within(reopened).getByRole<HTMLButtonElement>("button", { name: "Salvar arquivo" }).disabled).toBe(true);
-});
-
-test("fechar a aba com alterações por salvar pergunta antes de descartar", async () => {
-  vi.spyOn(api, "taskReview").mockResolvedValue(review);
-  vi.spyOn(api, "taskFileBase").mockResolvedValue("");
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n", revision: "rev1" });
-  const save = vi.spyOn(api, "saveTaskFile").mockResolvedValue({ text: "editado\n", revision: "rev2" });
-  renderApp();
-  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
-  fireEvent.click(await within(screen.getByRole("complementary", { name: "Arquivos" })).findByRole("button", { name: /src\/titulo.ts/ }));
-  const panel = screen.getByRole("region", { name: "Arquivos abertos" });
-  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
-  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
-  await waitFor(() => expect(editor.value).toBe("primeira\n"));
-  fireEvent.input(editor, { target: { value: "editado\n" } });
-
-  fireEvent.click(within(panel).getByRole("button", { name: "Fechar titulo.ts" }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Fechar com alterações por salvar?" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(within(panel).getByRole("tab", { name: /titulo.ts/ })).toBeTruthy();
-
-  fireEvent.click(within(panel).getByRole("button", { name: "Fechar titulo.ts" }));
-  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Salvar arquivo" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith(task.id, "src/titulo.ts", { text: "editado\n", revision: "rev1" }));
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Arquivos abertos" })).toBeNull());
+  const restored = await within(reopened).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });
+  expect(restored.value).toBe("mudança do agent\n");
 });
 
 test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
@@ -447,7 +403,7 @@ test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
   const panel = within(screen.getByRole("complementary", { name: "Arquivos" }));
   fireEvent.click(panel.getByRole("tab", { name: "Todos" }));
   fireEvent.contextMenu(await panel.findByText("código.ts"));
-  expect(await screen.findByRole("menuitem", { name: "Editar" })).toBeTruthy();
+  expect(await screen.findByRole("menuitem", { name: "Ver arquivo" })).toBeTruthy();
   expect(screen.queryByRole("menuitem", { name: "Ver diff" })).toBeNull();
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar caminho" }));
   expect(writeText).toHaveBeenCalledWith("código.ts");

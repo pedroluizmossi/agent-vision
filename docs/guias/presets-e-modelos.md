@@ -16,8 +16,7 @@ Um preset é um agent já configurado para um papel:
 - para quais presets pode delegar (**Pode delegar para**);
 - ferramentas dos [plugins habilitados](plugins.md#ferramentas-externas);
 - **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills));
-- **Comandos liberados** (ver [abaixo](#comandos-liberados));
-- teto de custo.
+- **Comandos liberados** (ver [abaixo](#comandos-liberados)).
 
 Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
 onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
@@ -32,16 +31,13 @@ Os presets que vêm com o agent-vision aparecem com o selo **Padrão**. A marca 
 fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar** não a leva.
 
 - **Atualização**: quando uma versão do agent-vision muda um preset padrão, a subida do daemon troca a
-  descrição, as instruções, a autonomia, a worktree e o teto de custo, **inclusive se
+  descrição, as instruções, a autonomia e a worktree, **inclusive se
   você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acessos anteriores às integrações e
   os presets que você acrescentou em **Pode delegar para**. Os comandos liberados do padrão só entram num preset
   que não libera nenhum. Para uma versão só sua, duplique. Um padrão
   apagado não volta.
 - **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
   outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
-- **Teto de custo**: os padrões vêm sem teto (desde a versão 2 das definições, que também tira o teto dos que
-  já existiam). O gasto fica limitado pelos tetos gerais de [Custos e limites](../conceitos/custos-e-limites.md)
-  e pelo teto que você puser no preset.
 - **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com **Pode editar**, **Qualquer
   comando** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
   Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
@@ -64,7 +60,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 ### Como funciona
 
 - **A tarefa copia o preset no envio.** Ela leva do preset o nome (como função), as instruções, a lista
-  de para quem pode delegar, as conexões, as skills, os comandos liberados e o teto de custo. Editar ou apagar o preset depois não muda as tarefas já
+  de para quem pode delegar, as conexões, as skills e os comandos liberados. Editar ou apagar o preset depois não muda as tarefas já
   criadas.
 - **Instruções do projeto** (na visão do projeto) entram junto com as do preset e também são copiadas no
   envio: editá-las não muda as tarefas que já existem.
@@ -74,8 +70,6 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
   delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre para
   delegar a qualquer preset ou agent.
 - Os plugins [Code Index](integracoes/code-index.md) e [ai-memory](integracoes/ai-memory.md) oferecem ferramentas pelo MCP do daemon. No Windows os controles correspondentes continuam no preset. A memória só aceita gravação quando a tarefa permite escrita.
-- **Teto de custo**: vale por tarefa, somando os turnos; atingido, a tarefa não aceita novas mensagens.
-  Como cada CLI recebe o teto está em [Custos e limites](../conceitos/custos-e-limites.md#tetos-de-gasto).
 
 ### Conexões e skills
 
@@ -168,8 +162,8 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 - As **conexões** e as **skills** vão junto, com a credencial só como referência (nunca o valor). Na
   outra máquina, as que não existem são criadas desligadas, para você revisar (ver
   [Kits](conexoes.md#kits)).
-- O arquivo também leva as instruções e os padrões de delegação de cada projeto (inclusive o teto de
-  gasto diário), pela pasta: ao importar, valem para os projetos com a mesma pasta já cadastrados.
+- O arquivo também leva as instruções e os padrões de delegação de cada projeto,
+  pela pasta. Ao importar, valem para os projetos com a mesma pasta já cadastrados.
 - Vão junto as regras de etiqueta automática e os prompts favoritos: ao importar, juntam-se aos que já
   existem sem repetir, e a regra de um projeto que não está cadastrado vira aviso. Ficam no máximo 50
   regras e 50 favoritos (cada favorito com até 20.000 caracteres); o que passar vira aviso.
@@ -180,9 +174,8 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
   dentro do arquivo (o nome dele, ou "origem → destino").
   - Vínculo cuja origem ou destino não está cadastrado lá fica de fora, com aviso, e sai dos bots que o usam. O
     mesmo par origem → destino com o mesmo nome é atualizado; um vínculo sem nome só é atualizado se for igual em
-    tudo, senão o arquivo cria outro. Atualizar nunca amplia o vínculo de lá: a edição, o teto de autonomia e a
-    publicação podem ficar mais restritos, nunca mais abertos (o que ficou como estava vira aviso).
-  - Bot de mesmo nome é atualizado e mantém pedidos e lacunas, menos se estiver ativo lá (não pausado e com um
+    tudo, senão o arquivo cria outro. Atualizar nunca amplia o vínculo de lá: a edição e o teto de autonomia podem ficar mais restritos, nunca mais abertos (o que ficou como estava vira aviso).
+  - Bot de mesmo nome é atualizado, menos se estiver ativo lá (não pausado e com um
     gatilho ligado): aí fica como está, com aviso, até você pausar ou desligar os gatilhos. Preset ou projeto da
     casa que não existe lá vira aviso e fica vazio. O avatar segue a regra do preset.
   - **Nada importado começa a agir sozinho:** gatilhos de PR novos e agendamentos novos chegam desligados, com

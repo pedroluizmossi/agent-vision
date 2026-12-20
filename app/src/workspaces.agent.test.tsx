@@ -10,7 +10,7 @@ import { effectiveProject, inScope, setProjectScope, useProjectScope } from "@/l
 const project: Project = { id: "front", name: "Front", path: "/front", created_at: "2026-12-14T00:00:00Z" };
 const space: Workspace = {
   id: "loja", name: "Loja", projects: [project.id], primary_for: [project.id], revision: 1,
-  instructions: "", connections: [], skills: [], local_summaries: false, paused: false, defaults: { isolated: true },
+  instructions: "", connections: [], skills: [], paused: false, defaults: { isolated: true },
 };
 
 afterEach(() => {

@@ -133,12 +133,6 @@ A função (`--role`) e as instruções (do preset e do projeto) viram um texto 
 A função entra como "Você foi delegado pelo orquestrador agent-vision para atuar com a função: …",
 seguida das instruções.
 
-## Teto de custo por tarefa
-
-O que ainda resta do teto de custo da tarefa (ver [Custos e limites](../conceitos/custos-e-limites.md#tetos-de-gasto))
-vai como `--max-budget-usd` no Claude Code e `--max-cost` no Oh My Pi. O Codex e o Antigravity não têm opção
-equivalente.
-
 ## Retomar a sessão
 
 `av send` retoma a sessão da CLI pelo ID:

@@ -4,7 +4,7 @@
 
 mod scene;
 
-use av_core::docbot::{BotInput, BotRunInput};
+use av_core::bots::{BotInput, BotRunInput};
 use av_core::manager::Limits;
 use av_core::orchestration::{TOOLS, call};
 use av_core::{AgentKind, Autonomy, DeliveryState, PresetInput, TaskStatus};
@@ -31,7 +31,6 @@ fn bot(s: &Scene, name: &str, autonomy: Option<Autonomy>) -> Uuid {
                 isolated: false,
                 instructions: String::new(),
                 delegates_to: Vec::new(),
-                max_cost_usd: None,
                 code_index: false,
                 ai_memory: false,
                 mcp_servers: Vec::new(),
@@ -161,7 +160,7 @@ async fn tarefa_pede_ao_bot_pelo_mcp_e_acompanha_a_execucao() {
 
 #[tokio::test]
 async fn roda_no_projeto_da_conversa_quando_o_bot_o_alcanca() {
-    use av_core::docbot::{BotLinkInput, LinkEdit, PublishWhen};
+    use av_core::bots::{BotLinkInput, LinkEdit};
     let s = Scene::new();
     let conversa = s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), Some("conversa".into())).unwrap();
     let casa_dir = tempfile::tempdir().unwrap();
@@ -186,10 +185,8 @@ async fn roda_no_projeto_da_conversa_quando_o_bot_o_alcanca() {
                 to_project: casa.id,
                 role: String::new(),
                 read: Vec::new(),
-                surface: Vec::new(),
                 edit: LinkEdit::Off,
                 ceiling: Autonomy::Edit,
-                publish: PublishWhen::OnSourceRelease,
                 instructions: String::new(),
             },
         )

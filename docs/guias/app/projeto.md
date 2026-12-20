@@ -24,9 +24,7 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 - O resumo do GitHub (CI, PRs e issues), quando o projeto tem remote GitHub (ver
   [GitHub](../integracoes/github.md)), e a seção do code-index, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
-- O editor de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
-- **Panorama**: o trabalho do projeto num período, em standup, changelog ou relatório, e a chave que
-  recusa provedor externo nos resumos (ver [Diário](diario.md#panorama-do-projeto)).
+- O visualizador de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
 
 ## Conversa do projeto
 
@@ -55,27 +53,14 @@ delega a outros agents, como num projeto do Claude Projects.
   Cada linha abre a tela da subtarefa, que tem a própria caixa de mensagem. O resultado de cada uma chega ao
   coordenador sozinho (ver [Orquestração](../orquestracao.md#o-resultado-chega-sozinho)).
 
-## Saúde do projeto
+## Entregas planejadas
 
-O bloco **Saúde do projeto** responde como os agents estão indo ali, em 7, 30 ou 90 dias (a escolha fica
-em `av.projectHealth.period`):
+A tabela mostra os últimos 30 dias por agent e modelo. Ela reúne as tarefas entregues, aceitas,
+aceitas na primeira tentativa e devolvidas, além dos resultados da suíte e da revisão e do custo por
+entrega aceita. A CLI consulta os mesmos dados com `av deliveries`.
 
-- tarefas, taxa de sucesso (concluídas ÷ terminadas), custo total, custo médio por tarefa concluída e
-  duração mediana, cada um com uma seta que compara com o período anterior de mesmo tamanho (verde
-  quando melhorou, vermelha quando piorou);
-- o custo por dia num minigráfico;
-- uma tabela por agent e modelo (tarefas, sucesso, custo e duração mediana), ordenável por coluna;
-- as **Falhas recentes**, até cinco, com a causa provável quando o daemon a reconheceu.
-- as **Entregas planejadas**, por agent e modelo: quantas tarefas do [backlog](backlog.md) foram entregues e
-  aceitas, quantas foram aceitas **de primeira** (uma execução só, sem devolução), quantas voltaram (pedido de
-  ajuste, devolução da coordenadora ou reabertura), em quantas execuções a suíte passou na primeira rodada,
-  quantas revisões aprovaram sem ressalvas e o custo por entrega aceita (somando as tentativas descartadas). É
-  registro, não recomendação: nada no agent-vision escolhe agent por esses números, e com poucas entregas a
-  diferença entre duas linhas não quer dizer nada. Ali também se escolhe a
-  [suíte que confere cada entrega](backlog.md#verificação-da-entrega). Na CLI, `av deliveries` mostra a mesma tabela.
-
-Os números vêm de `GET /api/projects/{id}/health` e cobrem o período inteiro. **Copiar em Markdown** leva os números e a tabela por agent e
-modelo para colar num status ou numa issue.
+Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção. O painel
+**Trabalho contínuo** permite simular ou ativar a execução automática do backlog.
 
 ## Pergunta rápida sobre o projeto
 
@@ -87,18 +72,6 @@ projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
 **Padrões ao delegar** guarda o preset, o agent, a autonomia e se isola em worktree para aquele
 projeto. O [Delegar tarefa](delegar.md) preenche isso ao escolher o projeto (por cima das preferências
 do app), e ainda dá para mudar antes de enviar.
-
-### Teto de gasto diário
-
-O mesmo formulário tem o **Teto de gasto diário (US$)** do projeto: quando as tarefas dentro da pasta
-dele, mais o [diário](diario.md#gasto-do-diário) do projeto (falas, resumos e panoramas), gastarem isso
-nas últimas 24 h, os envios novos do usuário para o projeto são recusados.
-
-- Vale junto com o teto global `AV_MAX_DAILY_COST` (ver [Ambiente](../../referencia/ambiente.md)).
-- Subtarefas seguem o teto da árvore (ver [Orquestração](../orquestracao.md)).
-- Vai junto na exportação de configuração (ver [Presets e modelos](../presets-e-modelos.md#exportar-e-importar)).
-
-Mais sobre tetos e custo em [Custos e limites](../../conceitos/custos-e-limites.md).
 
 ## Instruções do projeto
 

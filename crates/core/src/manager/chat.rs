@@ -395,7 +395,7 @@ impl Manager {
                 },
             ));
         }
-        self.check_turn_cost(&task)?;
+        self.check_plan_running(&task)?;
         let session = task.session_id.clone();
         if session.is_none() && !matches!(origin, TurnOrigin::Coordination(_) | TurnOrigin::Recovery(..)) {
             return Err(ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into()));
@@ -452,7 +452,6 @@ impl Manager {
             prompt: text,
             resume: session,
             orchestration: None,
-            budget_usd: None,
             attachments: options.attachments,
             deliveries: match &origin {
                 TurnOrigin::Deliveries(items, _) => items.clone(),
@@ -502,7 +501,6 @@ impl Manager {
             prompt: String::new(),
             resume: Some(session),
             orchestration: None,
-            budget_usd: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
             code_mode: false,

@@ -6,11 +6,11 @@
 //! - O custo informado pela CLI vale quando existe. Sem ele, o custo é estimado pelos tokens com o
 //!   preço do modelo (`estimated`).
 //! - Num plano por assinatura não há gasto por token: o valor vira equivalente em API
-//!   (`api_equivalent`), que não é gasto mas conta nos tetos. O custo que o Oh My Pi informa é sempre o
+//!   (`api_equivalent`), que não é gasto. O custo que o Oh My Pi informa é sempre o
 //!   preço de lista (ele calcula mesmo com login por assinatura), então também vira equivalente em API.
 //!
 //! Nas tarefas o custo fica **gravado** (`cost_usd`, `api_equivalent_usd`, `Task.usage_by_model`) pelo
-//! `Runner::finish_turn`, porque os tetos e as estatísticas somam em SQL e o plano de cada turno não volta
+//! `Runner::finish_turn`, porque as estatísticas somam em SQL e o plano de cada turno não volta
 //! depois; nas sessões locais ele é calculado na consulta. No Codex, `finish_turn` lê plano e modelo da
 //! sessão (`sessions::codex_turn`) e estima com `ModelPrice::cost` pelos tokens do turno
 //! (`TokenUsage.cached` separa o cache); o preço vem de `Manager::model_price`.
@@ -44,12 +44,6 @@ pub struct UsageCost {
     pub api_equivalent: Option<f64>,
 }
 
-impl UsageCost {
-    /// Soma no total que conta nos tetos (gasto + equivalente em API).
-    pub fn consumed(&self) -> f64 {
-        self.spent.unwrap_or(0.0) + self.api_equivalent.unwrap_or(0.0)
-    }
-}
 
 /// Custo de um uso. Sem custo informado e sem preço (ou sem modelo), devolve tudo vazio.
 pub fn usage_cost(input: &UsageInput) -> UsageCost {
@@ -89,7 +83,6 @@ mod tests {
     fn plano_por_assinatura_vira_equivalente_em_api() {
         let cost = usage_cost(&UsageInput { subscription: true, ..input(AgentKind::Codex) });
         assert_eq!(cost, UsageCost { spent: None, estimated: false, api_equivalent: Some(2.0) });
-        assert_eq!(cost.consumed(), 2.0);
     }
 
     #[test]

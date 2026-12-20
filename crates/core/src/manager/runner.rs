@@ -252,7 +252,6 @@ impl Manager {
     pub(super) fn start_runner(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart, cli_turn: bool) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.subtask = Self::reports_to_parent(&task);
-        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -355,12 +354,6 @@ impl Runner {
         if self.recovering && !matches!(off_runtime(|| self.mgr.worker_context(&self.task)), Ok(Some(_))) {
             return self.end_waiting(TaskStatus::Cancelled, Some("o plano foi pausado ou a atribuição mudou durante a espera".into()));
         }
-        if !self.cli_turn {
-            match off_runtime(|| self.mgr.reserve_turn(&self.task, self.turn.budget_usd)) {
-                Ok(cap) => self.turn.budget_usd = cap,
-                Err(e) => return self.end_waiting(TaskStatus::Cancelled, Some(e.to_string())),
-            }
-        }
         // Só o turno que responde ao usuário libera o conserto depois do diagnóstico.
         let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty();
         if let Err(error) = self.mgr.begin_work(id, by_user) {
@@ -395,10 +388,8 @@ impl Runner {
             self.task.context = None;
             self.emit(EventKind::Notice { text: "Sessão indisponível. Retomando o plano em uma sessão nova.".into() });
             self.save();
-            let budget = self.task.spec.max_cost_usd.map(|max| max - self.task.consumed_usd());
-            match off_runtime(|| self.mgr.check_turn_cost(&self.task).and_then(|()| self.mgr.reserve_turn(&self.task, budget))) {
-                Ok(cap) => {
-                    self.turn.budget_usd = cap;
+            match off_runtime(|| self.mgr.check_plan_running(&self.task)) {
+                Ok(()) => {
                     outcome = self.execute(program, &mut cancel).await;
                 }
                 Err(e) => outcome = Ok((TaskStatus::Cancelled, None, Some(e.to_string()))),
@@ -1629,7 +1620,7 @@ impl Runner {
         }
     }
 
-    /// O que mudou enquanto a subtarefa esperava a vez: os tetos, a revisada e a worktree, criada agora. `Err`
+    /// O que mudou enquanto a subtarefa esperava a vez: a revisada e a worktree, criada agora. `Err`
     /// com o estado em que ela termina sem abrir a CLI.
     async fn open_subtask(&mut self) -> std::result::Result<(), (TaskStatus, String)> {
         if !self.gated {
@@ -1642,7 +1633,6 @@ impl Runner {
             self.task.worktree = worktree;
             self.save();
         }
-        self.turn.budget_usd = self.task.spec.max_cost_usd.map(|max| (max - self.task.consumed_usd()).max(0.0));
         Ok(())
     }
 

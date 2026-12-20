@@ -171,29 +171,6 @@ handback: boolean,
 tag?: MessageTag, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
- * Um parecer para um head SHA.
- */
-export type Analysis = { id: string, request_id: string, bot_id: string, head_sha: string, base_sha: string | null, 
-/**
- * Reanalisar o mesmo SHA cria outra geração.
- */
-generation: number, status: AnalysisStatus, 
-/**
- * O que foi (ou não) consultado em cada destino.
- */
-targets: Array<TargetCoverage>, 
-/**
- * O parecer já conferido.
- */
-report: Report | null, 
-/**
- * Citações do modelo que não conferiram com o blob.
- */
-rejected: Array<RejectedCitation>, error: string | null, agent: AgentKind | null, model: string | null, cost_usd: number | null, cost_estimated: boolean, started_at: string, finished_at: string | null, superseded_by: string | null, };
-
-export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "cancelled";
-
-/**
  * Uma mudança que o assistente pediu: o registro do que ele fez, ou quis fazer, na conversa.
  */
 export type AssistantAction = { id: string, 
@@ -340,14 +317,9 @@ export type Bot = { id: string,
 /**
  * Único, sem diferenciar maiúsculas.
  */
-name: string, 
+name: string, description: string, avatar: Avatar | null, 
 /**
- * Só o modelo inicial na tela; o que o bot faz vem dos gatilhos.
- */
-kind: BotKind, description: string, avatar: Avatar | null, 
-/**
- * O agent das execuções (`Manager::bot_run`) e o analista, se `analyst_preset_id` estiver vazio. Sem preset:
- * o agent padrão do projeto.
+ * Sem preset, usa o agent padrão do projeto.
  */
 preset_id: string | null, 
 /**
@@ -357,16 +329,7 @@ instructions: string,
 /**
  * Onde as execuções rodam; vazio: a origem do primeiro vínculo.
  */
-home_project: string | null, triggers: Array<BotTrigger>, 
-/**
- * Preset do analista (roda sempre só leitura). Sem preset: `preset_id`, senão o agent padrão do app, sem
- * instruções.
- */
-analyst_preset_id: string | null, 
-/**
- * Preset das tarefas de edição no destino.
- */
-editor_preset_id: string | null, paused: boolean, 
+home_project: string | null, triggers: Array<BotTrigger>, paused: boolean, 
 /**
  * Os vínculos que o bot usa (tabela `links`, ver [`BotLink`]).
  */
@@ -379,32 +342,26 @@ links: Array<BotLink>, created_at: string, updated_at: string, };
 /**
  * Uma linha do histórico do bot (só acréscimo).
  */
-export type BotEvent = { id: number, bot_id: string, request_id: string | null, gap_id: string | null, at: string, kind: BotEventKind, 
+export type BotEvent = { id: number, bot_id: string, at: string, kind: BotEventKind, 
 /**
  * Texto curto para a tela (pt), já sem segredos.
  */
 text: string, };
 
-export type BotEventKind = "request_opened" | "analysis_started" | "analysis_done" | "analysis_failed" | "superseded" | "gap_opened" | "gap_changed" | "pull_merged" | "pull_closed" | "released" | "edit_prepared" | "published" | "trigger_fired" | "trigger_failed";
+export type BotEventKind = "trigger_fired" | "trigger_failed";
 
 /**
  * O que o usuário edita num bot; o daemon cuida de id e datas.
  */
-export type BotInput = { name: string, 
-/**
- * Sem ele: o do bot, ou `docs` no bot novo.
- */
-kind?: BotKind, description: string, avatar?: Avatar, preset_id?: string, instructions: string, home_project?: string, 
+export type BotInput = { name: string, description: string, avatar?: Avatar, preset_id?: string, instructions: string, home_project?: string, 
 /**
  * Gatilho sem `id` é novo.
  */
-triggers: Array<BotTriggerInput>, analyst_preset_id?: string, editor_preset_id?: string, paused?: boolean, 
+triggers: Array<BotTriggerInput>, paused?: boolean, 
 /**
  * Vínculos cadastrados (`/api/links`).
  */
 link_ids: Array<string>, };
-
-export type BotKind = "docs" | "general";
 
 /**
  * "Mudanças públicas em `from` podem afetar `to`."
@@ -427,20 +384,15 @@ to_project: string,
  */
 role: string, 
 /**
- * Padrões (`**`, `*`, `?`) dos arquivos do destino que o analista pode ler. Vazio: os `.md` e `.mdx` de
- * qualquer pasta (`evidence::DEFAULT_READ`).
+ * Padrões de leitura enviados nas instruções do bot.
  */
-read: Array<string>, 
-/**
- * Padrões dos arquivos da origem que são superfície pública. Vazio: todo arquivo alterado conta.
- */
-surface: Array<string>, edit: LinkEdit, 
+read: Array<string>, edit: LinkEdit, 
 /**
  * Teto de autonomia da tarefa de edição (nunca `full`).
  */
-ceiling: Autonomy, publish: PublishWhen, 
+ceiling: Autonomy, 
 /**
- * Instruções extras deste vínculo para o analista e o editor.
+ * Instruções extras deste vínculo para o bot.
  */
 instructions: string, };
 
@@ -448,12 +400,7 @@ export type BotLinkInput = {
 /**
  * Ignorado pelas rotas de vínculo (o id vem do caminho).
  */
-id?: string, name: string, from_project: string, to_project: string, role: string, read: Array<string>, surface: Array<string>, edit: LinkEdit, ceiling: Autonomy, publish: PublishWhen, instructions: string, };
-
-/**
- * Um pedido com lacunas pendentes, para a aba Pendências.
- */
-export type BotPending = { request: DocRequest, gaps: Array<Gap>, };
+id?: string, name: string, from_project: string, to_project: string, role: string, read: Array<string>, edit: LinkEdit, ceiling: Autonomy, instructions: string, };
 
 /**
  * Quem usa um vínculo.
@@ -509,10 +456,6 @@ running: number,
  */
 last_run: string | null, 
 /**
- * Lacunas de documentação pendentes.
- */
-pending: number, 
-/**
  * O próximo agendamento ligado que pede ao bot.
  */
 next_schedule: string | null, 
@@ -546,7 +489,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -570,11 +513,6 @@ export type ChatKind = "panel" | "help" | "planning";
  * Estado do CI no último commit da branch padrão.
  */
 export type CiState = "success" | "failure" | "pending" | "none";
-
-/**
- * Um trecho de arquivo num commit, com a citação literal.
- */
-export type Citation = { project_id: string, sha: string, path: string, start_line: number, end_line: number, quote: string, };
 
 export type ClaudeAccount = { name: string, path: string, label?: string, 
 /**
@@ -880,13 +818,6 @@ export type ConversationEvent = { ts: string | null, } & ({ "type": "user_messag
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
 
-export type CoverageState = "needs_update" | "covered" | "consulted_silent" | "no_impact" | "undetermined" | "unreachable";
-
-/**
- * Uma passagem que já diz o fato novo.
- */
-export type CoveredFinding = { subject: string, citation: Citation, };
-
 export type Credential = { source: CredentialSource, target: CredentialTarget, };
 
 /**
@@ -898,20 +829,6 @@ export type CredentialSource = { "from": "env", var: string, } | { "from": "comm
  * Para onde vai o segredo.
  */
 export type CredentialTarget = { "to": "bearer" } | { "to": "header", name: string, } | { "to": "env", var: string, };
-
-/**
- * Um dia previsto: o valor do dia e o acumulado do período até ele.
- */
-export type DayForecast = { day: string, value: Quantiles, cumulative: Quantiles, };
-
-/**
- * Um dia já medido (o de hoje, parcial).
- */
-export type DayValue = { 
-/**
- * `AAAA-MM-DD` no fuso pedido.
- */
-day: string, value: number, };
 
 /**
  * Quem decidiu uma mudança.
@@ -935,7 +852,7 @@ reason: string | null, reason_code: DeliveryReason | null,
  */
 sent_turn: number | null, 
 /**
- * O usuário cancelou a subtarefa (e não um teto ou uma dependência).
+ * O usuário cancelou a subtarefa (e não uma dependência).
  */
 cancelled_by_user: boolean, created_at: string, updated_at: string, };
 
@@ -982,29 +899,12 @@ status: TaskStatus | null, summary: string | null, };
  * Por que uma entrega foi retida ou descartada, ou a subtarefa dela não tem resultado. O que o código decide
  * sai daqui, nunca do texto em `reason`.
  */
-export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session" | "cost_limit" | "worktree_closed" | "cli_missing" | "child_deleted" | "superseded" | "stopped_together" | "cancelled_by_parent" | "other";
+export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session" | "worktree_closed" | "cli_missing" | "child_deleted" | "superseded" | "stopped_together" | "cancelled_by_parent" | "other";
 
 /**
  * Onde está a entrega do resultado de uma subtarefa a quem a invocou.
  */
 export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
-
-/**
- * O PR acompanhado por um bot: a identidade que atravessa os commits.
- */
-export type DocRequest = { id: string, bot_id: string, pull: PullRef, title: string, source_project: string, state: RequestState, 
-/**
- * Último head SHA visto no PR.
- */
-head_sha: string | null, merge_sha: string | null, 
-/**
- * Release (tag) que contém o merge, quando conhecida, ou `manual` se o usuário marcou.
- */
-release_tag: string | null, 
-/**
- * Veredito da última análise válida (para a lista).
- */
-verdict: Verdict | null, created_at: string, updated_at: string, version: number, };
 
 /**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
@@ -1096,11 +996,6 @@ stop?: StopReason,
 by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, };
 
 /**
- * O que mudou, dito pelo modelo e provado na origem.
- */
-export type Fact = { subject: string, before: string | null, after: string | null, evidence: Array<Citation>, };
-
-/**
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
  */
 export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeout";
@@ -1120,21 +1015,6 @@ truncated: boolean,
  * Diff unificado do arquivo; vazio para binários.
  */
 patch: string, };
-
-/**
- * Como a projeção saiu.
- */
-export type ForecastMethod = "holt_winters" | "weekly_mean" | "insufficient";
-
-/**
- * O que se projeta.
- */
-export type ForecastMetric = "spent" | "equivalent" | "tokens";
-
-/**
- * Até quando se projeta.
- */
-export type ForecastPeriod = "month" | "next30";
 
 /**
  * De onde veio a linha.
@@ -1157,59 +1037,6 @@ unknown_lines: number,
  * Os tipos desconhecidos mais frequentes, do maior para o menor.
  */
 unknown_types: Array<UnknownType>, last_unknown_at: string | null, };
-
-/**
- * Uma pendência de documentação que sobrevive às análises.
- */
-export type Gap = { id: string, request_id: string, bot_id: string, 
-/**
- * Cópia do vínculo no nascimento da lacuna: mudar o vínculo depois não a altera.
- */
-link: BotLink, target_project: string, path: string, start_line: number, end_line: number, quote: string, subject: string, 
-/**
- * `destino + arquivo + assunto` normalizados: casa a lacuna entre análises.
- */
-fingerprint: string, why: string, proposal: string, derived: boolean, state: GapState, first_analysis: string, last_analysis: string, 
-/**
- * Head SHA da origem em que a lacuna foi vista por último.
- */
-last_sha: string, 
-/**
- * Commit do destino em que a citação foi conferida.
- */
-target_sha: string, work_item_id: string | null, task_id: string | null, 
-/**
- * Outra lacuna no mesmo arquivo que precisa terminar antes desta (uma edição por arquivo por vez).
- */
-after_gap: string | null, published: PublishedPull | null, 
-/**
- * Arquivos que a edição mudou no destino (preenchido quando fica pronta); é o que a publicação envia.
- */
-files: Array<string>, 
-/**
- * Quantas vezes a edição foi preparada: a geração do preparo, que entra no `client_ref` da tarefa a partir da
- * segunda (`bot-gap:{lacuna}`, `bot-gap:{lacuna}:2`...).
- */
-prepared?: number, 
-/**
- * Motivo de ignorar, de conflito ou de desatualização.
- */
-note: string | null, 
-/**
- * Avaliação do usuário: a lacuna era útil (`true`) ou falsa (`false`).
- */
-feedback: boolean | null, created_at: string, updated_at: string, version: number, };
-
-/**
- * Uma passagem que ficou falsa ou enganosa.
- */
-export type GapFinding = { subject: string, citation: Citation, why: string, proposal: string, 
-/**
- * A passagem não cita o valor antigo, mas depende dele (ex.: "renovar a cada 12 h").
- */
-derived: boolean, };
-
-export type GapState = "open" | "preparing" | "ready" | "published" | "done" | "obsolete" | "stale" | "conflict" | "orphaned" | "ignored";
 
 export type GitCommit = { id: string, short_id: string, summary: string, author: string, time: string, };
 
@@ -1240,31 +1067,6 @@ enabled: boolean,
  * Só as issues atribuídas a quem está logado no `gh`.
  */
 assigned_to_me: boolean, };
-
-export type HealthDay = { 
-/**
- * Dia no fuso pedido, `AAAA-MM-DD`.
- */
-day: string, cost: number, };
-
-export type HealthGroup = { agent: AgentKind, model: string | null, tasks: number, success: number | null, cost: number, median_duration: number | null, };
-
-/**
- * Números de um período. `null` quando não há base para calcular (sem tarefas terminadas, por exemplo).
- */
-export type HealthNumbers = { tasks: number, 
-/**
- * Concluídas ÷ terminadas (0 a 1).
- */
-success: number | null, cost: number, 
-/**
- * Custo das concluídas ÷ quantidade de concluídas.
- */
-avg_cost: number | null, 
-/**
- * Duração mediana, em segundos, das tarefas terminadas.
- */
-median_duration: number | null, };
 
 /**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
@@ -1339,11 +1141,11 @@ export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureS
  */
 export type Job = { id: string, 
 /**
- * O que é, com o assunto antes do ponto: `journal.summary`, `benchmarks.refresh`...
+ * O que é, com o assunto antes do ponto: `test.run`, `benchmarks.refresh`...
  */
 kind: string, 
 /**
- * Sobre o que é, em texto (a chave da origem do diário, por exemplo). Vazio quando a operação é única.
+ * Sobre o que é, em texto (a chave da origem do por exemplo). Vazio quando a operação é única.
  */
 target: string, 
 /**
@@ -1355,7 +1157,7 @@ subject?: string, status: JobStatus, started_at: string, finished_at?: string, p
  */
 cost_usd?: number, error?: string, 
 /**
- * Referência ao efeito (id da entrada do diário) ou um resumo pequeno dele.
+ * Referência ao efeito ou um resumo pequeno dele.
  */
 result?: unknown, cancellable: boolean, 
 /**
@@ -1369,63 +1171,6 @@ cancel_requested: boolean, };
 export type JobProgress = { step: number, total: number, label?: string, };
 
 export type JobStatus = "running" | "done" | "failed" | "cancelled";
-
-/**
- * Uma entrada do diário.
- */
-export type JournalEntry = { id: string, level: JournalLevel, target: JournalTarget, 
-/**
- * Caminho do projeto cadastrado da origem, quando há.
- */
-project: string | null, 
-/**
- * O texto (a fala, o panorama em Markdown, ou o resumo em texto corrido para a busca).
- */
-text: string, 
-/**
- * O resumo estruturado ([`Summary`]) ou os dados do panorama ([`OverviewData`]).
- */
-data: unknown, 
-/**
- * Até onde a evidência foi lida (o maior `at`): **Atualizar** lê só o que veio depois.
- */
-until: number | null, 
-/**
- * Versão do resumo ou panorama da mesma origem (1, 2...); 0 nas falas e trechos.
- */
-version: number, model: string | null, 
-/**
- * Quem gerou: o host da API ou `cli:<agent>`.
- */
-provider: string | null, 
-/**
- * O conteúdo saiu da máquina (API fora do loopback).
- */
-external: boolean, 
-/**
- * O que a entrada custou. No resumo, soma os trechos dele (que por isso ficam fora da tela de Uso e do
- * teto diário); no panorama, só a chamada dele (os resumos que ele gerou antes são entradas próprias).
- * Numa fala, inclui as chamadas sem fala desde a anterior.
- */
-cost_usd: number | null, 
-/**
- * `cost_usd` foi calculado pelo preço do modelo, e não informado pela API ou pela CLI.
- */
-cost_estimated: boolean, 
-/**
- * Tokens de entrada e de saída, quando a API ou a CLI informa.
- */
-tokens_in: number | null, tokens_out: number | null, created_at: string, };
-
-/**
- * Nível de uma entrada do diário.
- */
-export type JournalLevel = "speech" | "chunk" | "summary" | "overview";
-
-/**
- * De que trata uma entrada.
- */
-export type JournalTarget = { "kind": "task", task_id: string, } | { "kind": "session", agent: AgentKind, session_id: string, } | { "kind": "project", project_id: string, from: string, to: string, };
 
 /**
  * Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
@@ -1671,34 +1416,6 @@ size_bytes: number | null,
 size_partial: boolean, };
 
 /**
- * O que o panorama guarda em `data`: o formato e as origens que entraram.
- */
-export type OverviewData = { format: OverviewFormat, 
-/**
- * As origens com resumo usadas.
- */
-summarized: Array<JournalTarget>, 
-/**
- * As origens sem resumo que entraram pela evidência encurtada.
- */
-from_evidence: Array<JournalTarget>, 
-/**
- * As origens cujo resumo falhou ao rodar o panorama (`missing: summarize`): entram pela evidência
- * encurtada, e o panorama segue.
- */
-failed?: Array<OverviewFailure>, };
-
-/**
- * Uma origem que o panorama tentou resumir e não conseguiu.
- */
-export type OverviewFailure = { target: JournalTarget, title: string, error: string, };
-
-/**
- * Formato do panorama de um projeto.
- */
-export type OverviewFormat = "standup" | "changelog" | "report";
-
-/**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
 export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
@@ -1836,7 +1553,7 @@ isolated: boolean, instructions: string,
 /**
  * Presets que este pode chamar. Vazio: não delega.
  */
-delegates_to: Array<string>, max_cost_usd: number | null, 
+delegates_to: Array<string>, 
 /**
  * As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
  */
@@ -1879,7 +1596,7 @@ avatar?: Avatar | null, created_at: string, updated_at: string, };
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -1930,11 +1647,6 @@ connections?: Array<string>,
  */
 skills?: Array<string>, 
 /**
- * Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
- * sessões do projeto e geram o panorama dele.
- */
-local_summaries?: boolean, 
-/**
  * Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
  * (`cargo`, `python`, `go`, `node` ou `custom`, com `check_command`). Só o token mestre escolhe: a suíte
  * executa código do projeto. Tarefa comum que termina bem também passa por ela, como aviso.
@@ -1953,25 +1665,7 @@ export type ProjectCommit = { task: Task | null, id: string, short_id: string, s
 /**
  * Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
  */
-export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, 
-/**
- * Teto de gasto das tarefas do projeto nas últimas 24 h, em dólares; passou, novas são recusadas.
- */
-max_daily_cost?: number | null, };
-
-export type ProjectHealth = { current: HealthNumbers, previous: HealthNumbers, groups: Array<HealthGroup>, 
-/**
- * Custo por dia do período atual, do mais antigo para hoje.
- */
-days: Array<HealthDay>, 
-/**
- * As falhas mais recentes do período atual, da mais nova para a mais antiga.
- */
-failures: Array<Task>, 
-/**
- * O desfecho das entregas de tarefas planejadas no período atual, por CLI e modelo.
- */
-deliveries: Array<DeliveryGroup>, };
+export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
@@ -1994,11 +1688,6 @@ subtasks: number,
  * Pularam por ainda ter subtarefa rodando.
  */
 skipped: number, dry_run: boolean, };
-
-/**
- * Quando a correção no destino pode ser publicada sem aviso.
- */
-export type PublishWhen = "immediately" | "on_source_merge" | "on_source_release";
 
 /**
  * O PR aberto no destino pela publicação.
@@ -2027,8 +1716,6 @@ failing: Array<PullCheck>, };
  */
 export type PullRef = { owner: string, repo: string, number: number, };
 
-export type Quantiles = { p10: number, p50: number, p90: number, };
-
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
@@ -2052,8 +1739,6 @@ cost_usd: number | null, api_equivalent_usd: number | null, cost_estimated: bool
  */
 export type Recurrence = { "every": "once", at: string, } | { "every": "interval", minutes: number, } | { "every": "daily", time: string, weekdays: Array<number>, } | { "every": "monthly", day: number, time: string, };
 
-export type RejectedCitation = { citation: Citation, reason: string, };
-
 /**
  * Resumo de um repositório GitHub associado a um projeto do av.
  */
@@ -2062,30 +1747,6 @@ export type RepoStatus = { project_id: string, repo: string, url: string, defaul
  * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
  */
 ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
-
-/**
- * O parecer conferido.
- */
-export type Report = { verdict: Verdict, summary: string, facts: Array<Fact>, gaps: Array<GapFinding>, covered: Array<CoveredFinding>, 
-/**
- * Por que a mudança não tem impacto documental, quando for o caso.
- */
-no_impact_reason: string | null, 
-/**
- * O que falta para decidir.
- */
-missing: Array<string>, };
-
-/**
- * O pedido com as análises e as lacunas.
- */
-export type RequestDetail = { request: DocRequest, 
-/**
- * Da mais nova para a mais antiga.
- */
-analyses: Array<Analysis>, gaps: Array<Gap>, };
-
-export type RequestState = "open" | "merged" | "released" | "closed_unmerged";
 
 export type RuleBehavior = "allow" | "deny" | "ask";
 
@@ -2465,7 +2126,7 @@ export type StatuslineState = "none" | "other" | "installed";
 /**
  * Por que um turno parou antes de acabar.
  */
-export type StopReason = "budget" | "max_turns" | "aborted" | "error";
+export type StopReason = "max_turns" | "aborted" | "error";
 
 /**
  * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
@@ -2476,41 +2137,6 @@ export type SuggestedMode = "default" | "accept_edits";
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
-
-/**
- * O resumo de uma tarefa ou sessão (o `data` da entrada do diário).
- */
-export type Summary = { requested: Array<SummaryItem>, done: Array<SummaryItem>, decisions: Array<SummaryItem>, pending: Array<SummaryItem>, files: Array<SummaryItem>, tests: Array<SummaryItem>, risks: Array<SummaryItem>, };
-
-/**
- * Um item do resumo, com as posições da evidência de onde saiu.
- */
-export type SummaryItem = { text: string, sources: Array<number>, };
-
-/**
- * A consulta de um destino.
- */
-export type TargetCoverage = { project_id: string, 
-/**
- * Nome do projeto no momento da análise.
- */
-name: string, role: string, 
-/**
- * Commit lido. `None`: não foi possível ler.
- */
-sha: string | null, 
-/**
- * Arquivos lidos.
- */
-files: number, 
-/**
- * O pacote passou do teto e parte ficou de fora.
- */
-truncated: boolean, 
-/**
- * Commit do branch padrão no GitHub, quando difere do lido (checkout local defasado).
- */
-remote_sha: string | null, state: CoverageState, error: string | null, };
 
 export type Task = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, exit_code: number | null, 
 /**
@@ -2523,7 +2149,7 @@ session_id: string | null, cost_usd: number | null,
 cost_estimated?: boolean, 
 /**
  * Quanto os turnos feitos num plano por assinatura custariam pela API. Não entra em `cost_usd`,
- * mas conta nos tetos de gasto (ver [`Task::consumed_usd`]).
+ * mas entra no consumo total (ver [`Task::consumed_usd`]).
  */
 api_equivalent_usd?: number | null, 
 /**
@@ -2656,7 +2282,7 @@ source: WorkItemRef | null,
 related?: Array<WorkItemRef>, 
 /**
  * Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
- * `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
+ * `instructions` e `delegates_to`: a tarefa não muda se o preset for editado.
  */
 preset_id: string | null, 
 /**
@@ -2668,10 +2294,6 @@ instructions: string | null,
  * lista vazia: não delega.
  */
 delegates_to: Array<string> | null, 
-/**
- * Teto de gasto da tarefa, em dólares, somando os turnos.
- */
-max_cost_usd: number | null, 
 /**
  * Só começa quando esta outra tarefa terminar com sucesso; se ela falhar ou for cancelada,
  * esta é cancelada sem rodar.
@@ -2991,7 +2613,7 @@ source: WorkItemRef | null,
 related?: Array<WorkItemRef>, 
 /**
  * Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
- * `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
+ * `instructions` e `delegates_to`: a tarefa não muda se o preset for editado.
  */
 preset_id: string | null, 
 /**
@@ -3003,10 +2625,6 @@ instructions: string | null,
  * lista vazia: não delega.
  */
 delegates_to: Array<string> | null, 
-/**
- * Teto de gasto da tarefa, em dólares, somando os turnos.
- */
-max_cost_usd: number | null, 
 /**
  * Só começa quando esta outra tarefa terminar com sucesso; se ela falhar ou for cancelada,
  * esta é cancelada sem rodar.
@@ -3223,7 +2841,7 @@ tasks: number, };
 /**
  * O que um gatilho faz.
  */
-export type TriggerAction = "run" | "docs_review";
+export type TriggerAction = "run";
 
 /**
  * Quando um gatilho dispara.
@@ -3255,49 +2873,6 @@ export type UsageDeliveries = {
  * Êxito da cadeia de execução; não equivale a aceite de item de trabalho.
  */
 completed_executions: number, spent_usd: number | null, api_equivalent_usd: number | null, unpriced_observations: number, attempts_without_usage: number, failed_spent_usd: number | null, cancelled_spent_usd: number | null, retry_spent_usd: number | null, accepted_work_items: number, accepted_spent_usd: number | null, accepted_api_equivalent_usd: number | null, accepted_unpriced_observations: number, accepted_without_usage: number, };
-
-export type UsageForecast = { metric: ForecastMetric, method: ForecastMethod, 
-/**
- * Primeiro dia do período, `AAAA-MM-DD`.
- */
-period_start: string, 
-/**
- * Dia seguinte ao último do período (fim exclusivo).
- */
-period_end: string, today: string, 
-/**
- * Dias completos usados no ajuste.
- */
-history_days: number, 
-/**
- * Já medido no período, hoje incluído.
- */
-realized: number, 
-/**
- * Total do período (realizado + previsto); `None` sem projeção.
- */
-total: Quantiles | null, 
-/**
- * Do começo do período (ou de [`RECENT_DAYS`] atrás, o que vier antes) até hoje.
- */
-history: Array<DayValue>, 
-/**
- * De hoje ao fim do período; vazio sem projeção.
- */
-daily: Array<DayForecast>, 
-/**
- * Erro absoluto médio de um passo (na unidade da métrica) do Holt-Winters e da média por dia da
- * semana; `None` quando o método não pôde ser avaliado.
- */
-model_mae: number | null, baseline_mae: number | null, 
-/**
- * Fração dos caminhos em que o total passa de `budget`; só com orçamento e projeção.
- */
-over_budget: number | null, 
-/**
- * Tokens sem preço na janela: o valor em dinheiro fica subestimado.
- */
-unpriced_tokens: number, };
 
 export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, 
 /**
@@ -3337,20 +2912,15 @@ export type UsageRecalculated = { updated: number, reclassified: number, reprice
 
 /**
  * Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
- * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local. As linhas do diário
- * (`source: journal`) somam as entradas com custo: falas, resumos e panoramas.
+ * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
  */
 export type UsageRow = { 
 /**
  * Dia no fuso pedido, `AAAA-MM-DD`.
  */
-day: string, 
+day: string, agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, 
 /**
- * `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
- */
-agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, 
-/**
- * Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais e diário ficam em 0.
+ * Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais ficam em 0.
  */
 cancelled: number, cost_usd: number, 
 /**
@@ -3379,7 +2949,7 @@ source: UsageRowSource,
  */
 unpriced_tokens: number, 
 /**
- * Linhas do diário: o host da API ou `cli:<agent>` que gerou as entradas.
+ * Provedor registrado na medição do consumo, quando informado.
  */
 provider?: string, 
 /**
@@ -3390,15 +2960,13 @@ project?: UsageProject, };
 /**
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).
  */
-export type UsageRowSource = "task" | "session" | "journal";
+export type UsageRowSource = "task" | "session";
 
 /**
  * Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a
  * feature e para o épico dela; os níveis não se somam entre si.
  */
 export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: number | null, api_equivalent_usd: number | null, observations: number, unpriced_observations: number, };
-
-export type Verdict = "needs_update" | "covered" | "no_impact" | "undetermined" | "incomplete";
 
 /**
  * Motivo da espera de uma tarefa na fila.
@@ -3602,7 +3170,7 @@ mentions: Array<WorkItemMention>, };
 /**
  * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
  */
-export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, local_summaries: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
+export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

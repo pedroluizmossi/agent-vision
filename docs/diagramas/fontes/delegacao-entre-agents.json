@@ -244,7 +244,7 @@
       "to": "manager",
       "label": "Manager::delegate",
       "variant": "security",
-      "note": "Recusa se o pai não roda, profundidade ≥ AV_MAX_DEPTH (2), criadas na árvore ≥ AV_MAX_TREE_TASKS (50), custo ≥ AV_MAX_TREE_COST ou preset fora de delegates_to. start_turn grava a filha e a entrega pending juntas.",
+      "note": "Recusa se o pai não roda, profundidade ≥ AV_MAX_DEPTH (2), criadas na árvore ≥ AV_MAX_TREE_TASKS (50) ou preset fora de delegates_to. start_turn grava a filha e a entrega pending juntas.",
       "y": 603
     },
     {
@@ -268,7 +268,7 @@
       "from": "manager",
       "to": "worktree",
       "label": "create_worktree",
-      "note": "Com vaga na árvore: AV_MAX_SUBTASKS (4) rodando, por ordem de chegada. Confere de novo custo, teto e revisada; a worktree nasce do commit atual.",
+      "note": "Com vaga na árvore: AV_MAX_SUBTASKS (4) rodando, por ordem de chegada. Confere de novo a tarefa revisada; a worktree nasce do commit atual.",
       "y": 818
     },
     {
@@ -555,7 +555,6 @@
         "AV_MAX_SUBTASKS (padrão 4): só as que rodam. Acima disso a subtarefa espera na fila; delegate não é recusado",
         "AV_MAX_TREE_TASKS (padrão 50): total criado na árvore",
         "AV_MAX_DEPTH (padrão 2): no último nível a tarefa nem recebe as ferramentas",
-        "AV_MAX_TREE_COST (sem teto): conferido no delegate e de novo quando a subtarefa abre",
         "Turno de entrega, mensagem do usuário e revisão automática não disputam vaga"
       ]
     },

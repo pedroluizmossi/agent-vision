@@ -135,7 +135,7 @@ continuam confiáveis dentro da autonomia escolhida.
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
 - O **terminal** com shell solto só abre em pastas de projetos cadastrados ou de worktrees de tarefas
   (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
-- Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só leem e gravam dentro da
+- Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só permitem leitura dentro da
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as
   mesmas regras.
@@ -195,18 +195,6 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
   credencial é a referência da conexão ([abaixo](#conexões-e-skills)), e só o token mestre cadastra uma
   conexão: quem pode criar tarefas escolhe conexões pelo nome, mas não qual credencial vai para qual URL.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
-- **Narrador do mural** (`crates/daemon/src/live_narration.rs`): só com o mural aberto, para a API
-  configurada: `http://` só em loopback (sem proxy) ou `https://`, sem redirecionamento. Só o token
-  mestre muda a configuração, porque os eventos do lote saem da máquina quando a API é externa. A chave
-  é uma referência, como nas conexões, ou a chave colada no app: esta é a exceção à regra de só guardar
-  referência, gravada como o arquivo `token` (0600, em `secrets/` 0700 ao lado do banco, fora do banco e
-  dos bundles), presa ao host em que foi salva e nunca devolvida pela API.
-- **Modelo de resumo do diário** (`crates/daemon/src/journal.rs`, decisão 0014): só por pedido do
-  usuário, depois da estimativa. Usa as mesmas regras de endereço do narrador; a chave salva fica num
-  arquivo próprio (`secrets/summary.key`) e, sem ela, vale a chave salva do narrador, só para o mesmo host. A evidência passa por um filtro de segredos antes de ir a
-  qualquer modelo, e um projeto pode recusar provedor externo (`local_summaries`), que só o token mestre
-  muda. O provedor CLI roda a CLI pelo adapter dela, só leitura e sem as ferramentas de orquestração, numa
-  pasta de dados fora dos projetos. Todas as rotas `/api/journal*` são só do token mestre.
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
 não guarda tokens. As CLIs dos agents falam com os provedores por conta própria.
