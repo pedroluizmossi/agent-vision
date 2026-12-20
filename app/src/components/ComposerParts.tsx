@@ -253,7 +253,7 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
           "av-message-box border-line flex flex-col border transition-colors",
           prominent
             ? "focus-within:border-primary/60 rounded-xl"
-            : "bg-bg focus-within:border-muted-fg rounded-lg",
+            : "bg-[var(--av-surface,var(--ui-background))] focus-within:border-muted-fg rounded-lg",
         )}
       >
         {draft.pending.length > 0 && (

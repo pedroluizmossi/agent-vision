@@ -33,7 +33,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   return (
     <aside id={id} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
       style={width ? undefined : { width: size }} aria-label={label} className={cx(
-      "av-details border-line bg-surface absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
+      "av-details border-line absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
       width ?? "max-w-full lg:max-w-[max(280px,60%)]",
     )}>
       {!width && <button type="button" aria-label={t("details.resize")} title={t("details.resize")}

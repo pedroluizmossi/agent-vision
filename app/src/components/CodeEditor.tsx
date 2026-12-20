@@ -34,10 +34,12 @@ const THEME = "av";
 function applyTheme() {
   const colors = colorResolver(document.body);
   const bg = colors.resolve("--ui-background");
+  const chrome = colors.resolve("--av-chrome");
   const fg = colors.resolve("--ui-foreground");
   const muted = colors.resolve("--ui-muted");
   const mutedFg = colors.resolve("--ui-muted-foreground");
   const line = colors.resolve("--ui-border");
+  const subtleLine = colors.resolve("--av-border-subtle");
   const primary = colors.resolve("--ui-primary");
   colors.done();
   monaco.editor.defineTheme(THEME, {
@@ -47,7 +49,8 @@ function applyTheme() {
     colors: {
       "editor.background": bg.hex,
       "editor.foreground": fg.hex,
-      "editorGutter.background": bg.hex,
+      "editorGutter.background": chrome.hex,
+      "minimap.background": bg.hex,
       "editorLineNumber.foreground": mutedFg.hex,
       "editorLineNumber.activeForeground": fg.hex,
       "editorCursor.foreground": primary.hex,
@@ -55,18 +58,18 @@ function applyTheme() {
       "editor.inactiveSelectionBackground": `${primary.hex}30`,
       "editor.lineHighlightBackground": `${muted.hex}99`,
       "editor.lineHighlightBorder": "#00000000",
-      "editorWidget.background": bg.hex,
+      "editorWidget.background": chrome.hex,
       "editorWidget.border": line.hex,
-      "editorSuggestWidget.background": bg.hex,
+      "editorSuggestWidget.background": chrome.hex,
       "editorSuggestWidget.border": line.hex,
-      "editorHoverWidget.background": bg.hex,
+      "editorHoverWidget.background": chrome.hex,
       "editorHoverWidget.border": line.hex,
-      "input.background": bg.hex,
+      "input.background": chrome.hex,
       "input.border": line.hex,
       "focusBorder": primary.hex,
       "scrollbarSlider.background": `${mutedFg.hex}33`,
       "scrollbarSlider.hoverBackground": `${mutedFg.hex}55`,
-      "editorIndentGuide.background1": `${line.hex}`,
+      "editorIndentGuide.background1": subtleLine.hex,
     },
   });
   monaco.editor.setTheme(THEME);

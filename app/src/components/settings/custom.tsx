@@ -81,14 +81,25 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   contrast: "settings.highContrast",
 };
 
+const PRESET_GROUPS: ReadonlyArray<{ id: string; presets: ReadonlyArray<(typeof PRESETS)[number]> }> = [
+  { id: "neutrals", presets: ["carbon", "graphite", "indigo", "slate", "sand", "paper"] },
+  { id: "glass", presets: ["glass", "glass3d", "glassobsidian", "glassaurora"] },
+  { id: "soft", presets: ["mist", "dusk", "olive", "orchid", "clay"] },
+  { id: "stylized", presets: ["anime", "pixel", "studio", "metro"] },
+  { id: "editors", presets: ["gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight"] },
+  { id: "accessibility", presets: ["contrast"] },
+];
+
 // Miniatura com as cores do tema: `data-av-preview` aplica os tokens do tema só neste elemento.
+// Mostra a faixa lateral (`--av-chrome`), o centro (`--ui-background`) e um cartão (`--av-surface`).
 function ThemePreview({ preset }: { preset: string }) {
   return (
     <span
       aria-hidden="true"
       data-av-preview={preset}
-      className="border-line bg-bg flex h-12 items-end gap-1.5 rounded-sm border p-1.5"
+      className="border-line bg-bg flex h-12 items-end gap-1.5 overflow-hidden rounded-sm border p-1.5"
     >
+      <span className="h-full w-2.5 shrink-0 rounded-xs bg-[var(--av-chrome,var(--ui-background))] ring-1 ring-[var(--av-border-subtle,var(--ui-border))]" />
       <span className="border-line flex h-full flex-1 flex-col justify-center gap-1 rounded-xs border bg-[var(--av-surface,var(--ui-background))] px-1.5">
         <span className="bg-fg h-1 w-3/4 rounded-pill" />
         <span className="bg-muted-fg h-1 w-1/2 rounded-pill" />
@@ -106,21 +117,28 @@ function Preset({ settings, update, label }: CustomProps) {
       <RadioGroup
         value={settings.preset}
         onValueChange={(v) => isOneOf(PRESETS, v) && update({ preset: v })}
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        className="flex flex-col gap-3"
       >
-        {PRESETS.map((preset) => (
-          <label
-            key={preset}
-            className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
-          >
-            <ThemePreview preset={preset} />
-            <span className="flex items-center gap-2">
-              <Radio value={preset}>
-                <RadioIndicator />
-              </Radio>
-              {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)}
-            </span>
-          </label>
+        {PRESET_GROUPS.map((group) => (
+          <div key={group.id} className="flex flex-col gap-1.5">
+            <span className="text-muted-fg text-xs font-medium">{t(`settings.presetGroup.${group.id}`)}</span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {group.presets.map((preset) => (
+                <label
+                  key={preset}
+                  className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+                >
+                  <ThemePreview preset={preset} />
+                  <span className="flex items-center gap-2">
+                    <Radio value={preset}>
+                      <RadioIndicator />
+                    </Radio>
+                    {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
         ))}
       </RadioGroup>
     </Field>

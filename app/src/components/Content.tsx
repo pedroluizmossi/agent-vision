@@ -77,8 +77,8 @@ export function CodeBlock({
     <ActionMenu target={{ kind: "code", text: value, copy: copyText }}>
       <figure
         className={cx(
-          "group relative overflow-hidden rounded-lg border text-xs",
-          error ? "border-danger/50 text-danger" : "border-input",
+          "group relative overflow-hidden rounded-lg border bg-[var(--av-chrome,var(--ui-background))] text-xs",
+          error ? "border-danger/50 text-danger" : "border-line",
         )}
       >
         <figcaption className="sr-only">{label}</figcaption>

@@ -106,6 +106,19 @@
   --av-on-accent: light-dark(oklch(0.99 0 0), oklch(0.18 0.01 265));
   /* Texto sobre a cor cheia de um participante (`participantColor`), que é clara nos dois modos. */
   --av-on-chat: oklch(0.2 0.02 265);
+
+  /* Hierarquia de planos e bordas do sistema de temas:
+     - `--av-chrome`: laterais, cabeçalho e blocos de código, um degrau abaixo do centro (`--ui-background`),
+       criando profundidade como no VS Code / ChatGPT / Claude sem depender de linhas pesadas.
+     - `--av-border-subtle`: divisórias estruturais translúcidas (se adaptam sobre qualquer camada).
+     - `--av-hover-surface` e `--av-code-inline-bg`: realces translúcidos suaves. */
+  --av-chrome: light-dark(
+    oklch(from var(--ui-background) max(0, calc(l - 0.024)) c h),
+    oklch(from var(--ui-background) max(0, calc(l - 0.032)) c h)
+  );
+  --av-border-subtle: light-dark(oklch(0 0 0 / 0.085), oklch(1 0 0 / 0.08));
+  --av-hover-surface: light-dark(oklch(0 0 0 / 0.045), oklch(1 0 0 / 0.055));
+  --av-code-inline-bg: light-dark(oklch(0 0 0 / 0.055), oklch(1 0 0 / 0.065));
 }
 
 /* Carbono é o tema padrão (vale também sem atributo, antes do primeiro render): cinza-carvão neutro
@@ -118,7 +131,7 @@
   --ui-foreground: light-dark(oklch(0.19 0.004 260), oklch(0.955 0.002 260));
   --ui-muted: light-dark(oklch(0.935 0.003 260), oklch(0.305 0.003 260));
   --ui-muted-foreground: light-dark(oklch(0.45 0.006 260), oklch(0.77 0.004 260));
-  --ui-border: light-dark(oklch(0.865 0.003 260), oklch(0.355 0.003 260));
+  --ui-border: light-dark(oklch(0.875 0.003 260), oklch(0.325 0.003 260));
   --ui-input: light-dark(oklch(0.6 0.005 260), oklch(0.55 0.004 260));
   --av-surface: light-dark(oklch(1 0 0), oklch(0.272 0.002 260));
   --av-preset-primary: var(--ui-foreground);
@@ -157,6 +170,8 @@
 :root[data-av-preset="contrast"],
 [data-av-preview="contrast"] {
   --av-surface: initial;
+  --av-chrome: var(--ui-background);
+  --av-border-subtle: var(--ui-border);
   --ui-background: light-dark(oklch(1 0 0), oklch(0 0 0));
   --ui-foreground: light-dark(oklch(0 0 0), oklch(1 0 0));
   --ui-muted: light-dark(oklch(0.95 0 0), oklch(0.2 0 0));
@@ -1240,12 +1255,45 @@ pre {
   font-size: var(--av-code-font-size);
 }
 
-/* O web.css estiliza todo <code> como código inline; dentro de <pre> isso vira faixas soltas. */
+/* O web.css estiliza todo <code> como código inline; dentro de <pre> isso vira faixas soltas.
+   Fora de <pre>, usa um fundo translúcido mais leve que se adapta a qualquer camada. */
+:not(pre) > code {
+  background-color: var(--av-code-inline-bg);
+}
+
 pre code {
   padding: 0;
   border-radius: 0;
   background: none;
   font-size: inherit;
+}
+
+/* Hierarquia espacial do workbench nos temas opacos: cabeçalho, faixas e painéis laterais usam
+   `--av-chrome` e divisórias `--av-border-subtle`, deixando o centro (`--ui-background`) em destaque.
+   Na camada components, os temas de vidro, `accent.css`, Estúdio, Pixel e Metrô vencem quando ativos. */
+@layer components {
+  :root:not([data-av-preset^="glass"]) :is(
+    .app-header,
+    .av-workbench > [role="group"],
+    [data-tool-window]:not(.contents),
+    .av-details
+  ) {
+    background-color: var(--av-chrome);
+    border-color: var(--av-border-subtle);
+  }
+
+  :root:not([data-av-preset^="glass"]) .av-workbench [data-slot="resizable-handle"]:not(:hover):not(:focus-visible) {
+    background-color: var(--av-border-subtle);
+  }
+
+  :root:not([data-av-preset^="glass"]) [data-streamdown="code-block"] {
+    background-color: var(--av-chrome);
+    border-color: var(--av-border-subtle);
+  }
+
+  :root:not([data-av-preset^="glass"]) [data-streamdown="code-block"] pre {
+    background-color: transparent;
+  }
 }
 
 /* A cópia que segue o ponteiro enquanto um cartão do quadro é arrastado. */
