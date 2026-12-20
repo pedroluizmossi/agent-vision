@@ -11,6 +11,7 @@ import { api, type IntegrationProvider } from "@/api";
 import { useObjectUrl } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Markdown } from "./Content";
 
 /** O item de onde o texto veio: com ele, o daemon busca as imagens. */
@@ -90,24 +91,30 @@ function AttachedImage({ source, url, alt }: { source: WorkItemImageSource; url:
   return <LoadedImage src={src} url={url} alt={alt} />;
 }
 
-export function LoadedImage({ src, url, alt }: { src: string; url?: string; alt: string }) {
+export function LoadedImage({ src, url, path, alt }: { src: string; url?: string; path?: string; alt: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   if (failed) return <ImageCard url={url} alt={alt} note={t("workItems.image.error")} failed />;
   const label = t("workItems.image.enlarge", { alt: alt || t("workItems.image.alt") });
+  const filename = (path?.split(/[\\/]/).pop() || url?.split("/").pop()?.split(/[?#]/)[0] || alt || "imagem.png").trim();
+  const target = { kind: "image" as const, src, filename, path, url, open: () => setOpen(true), copy: copyText };
   return (
     <>
-      <button type="button" aria-label={label} title={label} onClick={() => setOpen(true)}
-        className="border-line my-1 block max-w-full cursor-zoom-in overflow-hidden rounded-md border">
-        <img src={src} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setFailed(true)}
-          className="block h-auto max-w-full" />
-      </button>
+      <ActionMenu target={target} inline>
+        <button type="button" aria-label={label} title={label} onClick={() => setOpen(true)}
+          className="border-line my-1 block max-w-full cursor-zoom-in overflow-hidden rounded-md border">
+          <img src={src} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setFailed(true)}
+            className="block h-auto max-w-full" />
+        </button>
+      </ActionMenu>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogBackdrop />
         <DialogContent className="modal-xl">
           <DialogTitle className="text-sm font-medium wrap-anywhere">{alt || t("workItems.image.alt")}</DialogTitle>
-          <img src={src} alt={alt} referrerPolicy="no-referrer" className="mx-auto block h-auto max-w-full" />
+          <ActionMenu target={target}>
+            <img src={src} alt={alt} referrerPolicy="no-referrer" className="mx-auto block h-auto max-w-full" />
+          </ActionMenu>
           <div className="flex justify-end gap-2">
             {url && <OpenInBrowser url={url} />}
             <DialogClose>{t("workItems.image.close")}</DialogClose>

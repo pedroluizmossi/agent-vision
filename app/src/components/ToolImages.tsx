@@ -6,8 +6,9 @@ import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import type { ToolImage } from "@/api";
-import { useAttachment } from "@/lib/attachments";
+import { attachmentLabel, useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 
 /**
  * As imagens de uma chamada de ferramenta, em miniatura. Cada uma abre o visualizador, que passa pelas outras e
@@ -70,10 +71,12 @@ function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: To
     return <span role="status" aria-label={t("transcript.toolImages.loading")} className="av-shimmer bg-muted block h-20 w-32 rounded-md" />;
   }
   return (
-    <button type="button" aria-label={label} title={label} onClick={onOpen}
-      className="border-line hover:border-fg/30 block cursor-zoom-in overflow-hidden rounded-md border transition-colors">
-      <img src={url} alt="" decoding="async" onError={() => setBroken(true)} className="block h-auto max-h-72 w-auto max-w-full object-contain" />
-    </button>
+    <ActionMenu target={{ kind: "image", src: url, filename: attachmentLabel(image.name), open: onOpen, copy: copyText }}>
+      <button type="button" aria-label={label} title={label} onClick={onOpen}
+        className="border-line hover:border-fg/30 block cursor-zoom-in overflow-hidden rounded-md border transition-colors">
+        <img src={url} alt="" decoding="async" onError={() => setBroken(true)} className="block h-auto max-h-72 w-auto max-w-full object-contain" />
+      </button>
+    </ActionMenu>
   );
 }
 

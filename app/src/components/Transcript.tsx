@@ -41,6 +41,7 @@ import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/att
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { MessageButtons, MessageMenu } from "./PluginSurfaces";
 import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
@@ -408,10 +409,12 @@ function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attac
   return (
     <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
       {url && (
-        <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
-          aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
-          <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
-        </button>
+        <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>
+          <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+            aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
+            <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
+          </button>
+        </ActionMenu>
       )}
     </li>
   );

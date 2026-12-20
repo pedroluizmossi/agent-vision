@@ -58,10 +58,10 @@ export function MenuItems({ target, extra }: { target: MenuTarget; extra?: React
 }
 
 /** Mantém o conteúdo fora do link ou botão. Só monta as opções ao abrir o menu. */
-export function ActionMenu({ target, children, className = "contents", extra }: {
-  target: MenuTarget; children: ReactNode; className?: string; extra?: ReactNode;
+export function ActionMenu({ target, children, className = "contents", extra, inline }: {
+  target: MenuTarget; children: ReactNode; className?: string; extra?: ReactNode; inline?: boolean;
 }) {
-  return <ContextRoot message={target.kind === "message"} className={className}
+  return <ContextRoot message={target.kind === "message"} className={className} inline={inline}
     content={(open, code) => <ActionContent target={target} open={open} code={code} extra={extra} />}>
     {children}
   </ContextRoot>;
@@ -86,11 +86,12 @@ export function RowMenu({ children, items, disabled }: { children: ReactNode; it
 }
 
 // Mantém os diálogos montados ao fechar, sem criar consultas em cada linha da lista.
-export function ContextRoot({ children, content, className = "contents", message }: {
+export function ContextRoot({ children, content, className = "contents", message, inline }: {
   children: ReactNode;
   className?: string;
   content: (open: boolean, code?: string) => ReactNode;
   message?: boolean;
+  inline?: boolean;
 }) {
   const { t } = useTranslation();
   const [controller] = useState(() => createMenuController());
@@ -102,7 +103,7 @@ export function ContextRoot({ children, content, className = "contents", message
       setState(next ? "open" : "closed");
       if (!next) setCode(undefined);
     }}>
-      <MenuContextTrigger data-context-root="" className={className} aria-label={t("contextMenu.actions")}
+      <MenuContextTrigger render={inline ? <span /> : undefined} data-context-root="" className={className} aria-label={t("contextMenu.actions")}
         onKeyDownCapture={(event) => {
           if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
           if (!(event.target instanceof HTMLElement) || event.defaultPrevented || event.target.closest("[data-context-root]") !== event.currentTarget) return;

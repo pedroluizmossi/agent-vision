@@ -53,7 +53,14 @@ export type ActionTarget =
       copyPath?: () => void;
       maximize: () => void;
       maximized: boolean;
-    };
+    }
+  | ({
+      kind: "image";
+      src: string;
+      filename: string;
+      path?: string;
+      url?: string;
+    } & Open & Copy);
 
 export function isTarget<K extends "bot" | "service">(value: unknown, kind: K): value is Extract<ActionTarget, { kind: K }> {
   return !!value && typeof value === "object" && "kind" in value && value.kind === kind

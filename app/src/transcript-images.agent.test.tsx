@@ -236,4 +236,11 @@ test("imagens citadas com file:// (imagem ou link) dentro da pasta da tarefa car
   expect(load).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/\[blocked\]/)).toBeNull();
   expect(screen.getByText("fora.png")).toBeTruthy();
+
+  // Botão direito na imagem abre o menu próprio da imagem (Ampliar, Copiar imagem, Salvar imagem…, Copiar caminho).
+  const thumb = screen.getByRole("button", { name: "Ampliar cute_agents.jpg" });
+  fireEvent.contextMenu(thumb);
+  expect(await screen.findByRole("menuitem", { name: "Copiar imagem" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Salvar imagem…" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Copiar caminho" })).toBeTruthy();
 });

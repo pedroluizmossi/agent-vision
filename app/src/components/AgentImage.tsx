@@ -71,7 +71,8 @@ function TaskImage({ taskId, source, alt, local = false }: { taskId: string; sou
   });
   const src = useObjectUrl(image.data);
   const url = local ? undefined : source;
+  const path = local ? source : undefined;
   if (image.isError) return <ImageCard url={url} alt={alt} note={image.error.message} failed />;
   if (!src) return <span role="status" className="av-shimmer text-muted-fg block text-xs">{t("workItems.image.loading")}</span>;
-  return <LoadedImage src={src} url={url} alt={alt} />;
+  return <LoadedImage src={src} url={url} path={path} alt={alt} />;
 }
