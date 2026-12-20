@@ -267,12 +267,11 @@ responde) e os valores em uso das variáveis do daemon. Detalhes em
 
 ## Wayland e NVIDIA
 
-O WebKitGTK pode derrubar a janela com
-`Error 71 (Protocol error) dispatching to Wayland display`. A causa é o renderizador DMA-BUF com a
-sincronização explícita do driver NVIDIA.
+O app desktop usa **Tauri 3** com o runtime **CEF** (Chromium embutido), no lugar do WebKitGTK. Com isso,
+não há mais necessidade de `__NV_DISABLE_EXPLICIT_SYNC=1` nem `WEBKIT_DISABLE_DMABUF_RENDERER=1` para evitar
+o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monitores de alta frequência.
 
-- Com o driver NVIDIA (`/proc/driver/nvidia`), o app define `__NV_DISABLE_EXPLICIT_SYNC=1` e mantém o
-  DMA-BUF, o caminho rápido de renderização.
-- Com outros drivers, define `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
-- Valores que você já tenha no ambiente têm a vez. `WEBKIT_DISABLE_DMABUF_RENDERER=1` resolve o erro em
-  qualquer driver, mas em monitores de alta frequência a janela fica visivelmente mais lenta.
+- No Linux, o `tauri-runtime-cef` roda o host GTK4 em X11/Xwayland (`--ozone-platform=x11` e
+  `GDK_BACKEND=x11`) e o diálogo de pasta usa o `xdg-portal` (sem misturar GTK3 no processo).
+- O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
+  o `WM_CLASS` da janela com o arquivo `.desktop`.

@@ -10,9 +10,9 @@ Você precisa de:
 
 - Rust stable (edition 2024) com `clippy`;
 - Node 24 e pnpm 11 (as versões do CI);
-- para o app desktop no Linux, `webkit2gtk-4.1` e as bibliotecas do Tauri (ver
-  [Instalação](../comecar/instalacao.md)); no Windows, o Rust com o alvo MSVC e o Visual Studio Build
-  Tools com o C++ (o que muda no Windows está em [Windows](../comecar/windows.md));
+- para o app desktop no Linux, `gtk4` (>= 4.14) e `libx11-dev` para o Tauri 3 + CEF (ver
+  [Instalação](../comecar/instalacao.md)); no Windows, o Rust com o alvo MSVC, Visual Studio Build
+  Tools com o C++, CMake e Ninja (o que muda no Windows está em [Windows](../comecar/windows.md));
 - pelo menos uma das CLIs `claude`, `codex` ou `omp` para rodar tarefas de verdade. Os testes não
   precisam delas: usam uma CLI falsa, um script sh (no Windows, rodado pelo `sh` do Git: instale o Git);
 - o repositório é LF em todas as plataformas (`.gitattributes`); num clone do Windows feito antes disso,
@@ -29,8 +29,9 @@ cargo build                 # av-core, av-daemon e av
 cd app && pnpm install
 ```
 
-`cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que no Linux precisa de
-webkit2gtk. Para o app, use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
+`cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que no Linux usa
+GTK4 + CEF. Para o app, use `cargo build -p agent-vision-app` (ou com `--features tauri/custom-protocol`
+para embutir `app/dist`) ou `pnpm tauri build`.
 
 Sem o sandbox, os testes dele e os do hospedeiro de plugins (que rodam o plugin de exemplo,
 `crates/daemon/examples/plugin_exemplo.rs`, compilado pelo próprio `cargo test`) pulam com um aviso no

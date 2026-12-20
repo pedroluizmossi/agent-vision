@@ -8,11 +8,11 @@ desktop. Esta página lista o que precisa estar instalado e como compilar e inst
 
 | O quê | Para quê |
 | ----- | -------- |
-| Rust (stable) | compilar o daemon, a CLI e o shell do app |
+| Rust (stable, >= 1.95) | compilar o daemon, a CLI e o shell do app (Tauri 3) |
 | Node + pnpm | compilar o frontend do app |
 | `claude`, `codex`, `omp` e/ou `agy` no `PATH`, com login feito | os agents que recebem as tarefas; basta uma delas |
-| `webkit2gtk-4.1` (só Linux) | o app desktop (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`) |
-| Visual Studio Build Tools com C++ (só Windows) | compilar no Windows (o libgit2 e o SQLite são compilados junto); o app usa o WebView2, que já vem no Windows 10 e 11 |
+| `gtk4` >= 4.14 (só Linux) | o app desktop (Tauri 3 + CEF; Arch/Manjaro: `sudo pacman -S gtk4`, Ubuntu 24.04+: `sudo apt install libgtk-4-dev libx11-dev`) |
+| Visual Studio Build Tools com C++ + CMake e Ninja (só Windows) | compilar no Windows (o libgit2, o SQLite e o wrapper do CEF são compilados junto) |
 | `gh` logado (opcional) | integração com o GitHub |
 | `az` com a extensão `azure-devops`, logado (opcional) | integração com o Azure DevOps |
 
@@ -60,7 +60,7 @@ cargo build --release -p av         # gera target/release/av
 ```
 
 `cargo build` na raiz compila só `av-core`, `av-daemon` e `av` (`default-members` do `Cargo.toml`) e
-ignora o crate do app, que no Linux precisa do webkit2gtk.
+ignora o crate do app, que no Linux usa GTK4 + CEF (e no primeiro build baixa os binários do CEF).
 
 Próximo passo: [a primeira tarefa](primeira-tarefa.md). A lista de comandos está no
 [guia da CLI](../guias/cli.md).

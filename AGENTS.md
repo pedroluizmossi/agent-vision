@@ -33,7 +33,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não
   encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
-- `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux precisa de webkit2gtk.
+- `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux usa GTK4 + CEF (Tauri 3).
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
 - **Plugins oficiais** (`plugins/`): o build do daemon confere o SHA-256 de cada arquivo em `plugins/catalog.json`,
   e cada plugin leva uma cópia do SDK. Mudou um arquivo de plugin oficial ou um SDK de `crates/plugin-sdk`? Rode

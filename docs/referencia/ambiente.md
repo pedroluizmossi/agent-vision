@@ -149,10 +149,6 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
 | `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |
 
-No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NVIDIA) ou
-`WEBKIT_DISABLE_DMABUF_RENDERER=1` (outros drivers) antes de abrir o WebKit; ver
-[Wayland e NVIDIA](../guias/app/README.md#wayland-e-nvidia).
-
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
