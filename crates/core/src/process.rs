@@ -41,7 +41,13 @@
 //!   [`spawn_error`] explica a recusa; **essa recusa não é afrouxada**. O PTY (`portable-pty`) não tem essa
 //!   proteção: [`check_pty_args`] só deixa argumentos simples chegarem a um `.cmd`/`.bat` ali. Quem abre fora
 //!   do [`spawn`] usa [`no_window`] para não abrir janela de console.
+//! - **Ambiente que o processo mudou só para si** ([`restore_for_children`]): o app desktop no Linux define
+//!   `GDK_BACKEND=x11` (o runtime CEF) e `RESOURCE_NAME` (o `WM_CLASS` da janela) no próprio processo, onde o
+//!   daemon embutido roda. Os programas que o daemon abre recebem o valor de antes ([`restore_env`] no
+//!   [`spawn`] e no editor; o PTY usa [`restored_env`]); o que quem chama define por conta própria vale.
 
+use std::ffi::OsString;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
@@ -272,6 +278,7 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<Spawned> {
 
 #[cfg(unix)]
 fn spawn_in(cmd: &mut Command, _agent: bool) -> std::io::Result<Spawned> {
+    restore_env(cmd);
     cmd.process_group(0);
     let child = spawn_when_not_busy(cmd)?;
     // Com `process_group(0)`, o id do grupo é o pid do filho.
@@ -301,6 +308,7 @@ fn spawn_when_not_busy(cmd: &mut Command) -> std::io::Result<Child> {
 #[cfg(windows)]
 fn spawn_in(cmd: &mut Command, agent: bool) -> std::io::Result<Spawned> {
     use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+    restore_env(cmd);
     cmd.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
     let mut child = cmd.spawn()?;
     match win::contain(&child, agent) {
@@ -358,6 +366,38 @@ pub fn resolve_program(program: &std::path::Path, cwd: &std::path::Path) -> std:
 pub fn no_window(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
+    cmd
+}
+
+/// Variáveis que o processo mudou só para si, com o valor de antes (`None`: não existia). Fixadas uma vez.
+static RESTORED: OnceLock<Vec<(OsString, Option<OsString>)>> = OnceLock::new();
+
+/// Guarda, antes de o processo mudar o próprio ambiente, o valor que os filhos devem receber (regras no
+/// topo do módulo). Vale a primeira chamada; chame antes de abrir qualquer processo.
+pub fn restore_for_children(vars: Vec<(OsString, Option<OsString>)>) {
+    let _ = RESTORED.set(vars);
+}
+
+/// O que [`restore_for_children`] guardou, para quem monta o ambiente por conta própria (o PTY).
+pub fn restored_env() -> &'static [(OsString, Option<OsString>)] {
+    RESTORED.get().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// Devolve a `cmd` o ambiente de antes ([`restore_for_children`]), menos o que `cmd` já define.
+pub fn restore_env(cmd: &mut Command) -> &mut Command {
+    apply_restored(cmd, restored_env())
+}
+
+fn apply_restored<'a>(cmd: &'a mut Command, vars: &[(OsString, Option<OsString>)]) -> &'a mut Command {
+    for (key, value) in vars {
+        if cmd.as_std().get_envs().any(|(k, _)| k == key.as_os_str()) {
+            continue;
+        }
+        match value {
+            Some(value) => cmd.env(key, value),
+            None => cmd.env_remove(key),
+        };
+    }
     cmd
 }
 
@@ -659,6 +699,22 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn o_filho_recebe_o_ambiente_de_antes_menos_o_que_quem_chama_define() {
+        let vars = vec![
+            (OsString::from("AV_TESTE_SUMIU"), None),
+            (OsString::from("AV_TESTE_VOLTA"), Some(OsString::from("wayland"))),
+            (OsString::from("AV_TESTE_PROPRIO"), None),
+        ];
+        let mut cmd = Command::new("true");
+        cmd.env("AV_TESTE_PROPRIO", "do chamador");
+        apply_restored(&mut cmd, &vars);
+        let envs: Vec<_> = cmd.as_std().get_envs().map(|(k, v)| (k.to_owned(), v.map(ToOwned::to_owned))).collect();
+        assert!(envs.contains(&(OsString::from("AV_TESTE_SUMIU"), None)));
+        assert!(envs.contains(&(OsString::from("AV_TESTE_VOLTA"), Some(OsString::from("wayland")))));
+        assert!(envs.contains(&(OsString::from("AV_TESTE_PROPRIO"), Some(OsString::from("do chamador")))));
+    }
 
     async fn all_lines(input: &[u8], max: usize) -> Vec<Line> {
         // Leitor de 7 em 7 bytes: as linhas atravessam as leituras.

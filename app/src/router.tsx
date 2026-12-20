@@ -1,4 +1,5 @@
 import { DocsDialog } from "@/components/DocsDialog";
+import { runAction } from "@/lib/actions";
 import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -17,7 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { NetworkIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -76,7 +77,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
-import { toolWindows, useLayout } from "@/lib/tool-windows";
+import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { PlanPulse } from "@/components/PlanPulse";
 
@@ -152,6 +153,7 @@ function AppShell() {
   const connection = useDaemonSync();
   const layout = useLayout();
   const pluginWindows = usePluginWindows();
+  const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
   useActionRouting();
@@ -182,6 +184,18 @@ function AppShell() {
     <TitleTooltip />
     <div className="relative flex h-dvh flex-col overflow-clip">
       <header className="app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 lg:flex-nowrap 2xl:gap-4">
+        {/* Com as faixas, o botão "Projetos" da faixa alterna a lateral; sem elas, este é o único controle visível. */}
+        {!settings.toolWindowStripes && (
+          <Button
+            aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+            title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+            aria-pressed={!sidebarCollapsed}
+            onClick={() => runAction("view.toggleSidebar", undefined, "button")}
+            className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
+          >
+            {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
+          </Button>
+        )}
         <div className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap">
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
             <BotIcon aria-hidden className="size-4" />

@@ -154,8 +154,15 @@ fn confirm_close(window: tauri::Window) -> Result<(), String> {
 /// Define `prgname` e `RESOURCE_NAME` antes do GTK4/X11 abrir a janela. O `tauri-runtime-cef` cria
 /// o `GtkEventLoop` sem `application_id`, deixando `WM_CLASS` vazio e quebrando o vínculo com o
 /// `.desktop` (`StartupWMClass=agent-vision-app`) em barras e docks no Hyprland/Wayland.
+///
+/// Antes, guarda o `RESOURCE_NAME` e o `GDK_BACKEND` (que o `tauri-runtime-cef` troca por `x11` ao subir) como
+/// vieram: os terminais, serviços, agents e o editor que o daemon embutido abre recebem esses valores, e não o
+/// `WM_CLASS` do app nem o X11 forçado (`av_core::process::restore_for_children`).
 #[cfg(target_os = "linux")]
 fn set_linux_app_id() {
+    av_core::process::restore_for_children(
+        ["RESOURCE_NAME", "GDK_BACKEND"].map(|key| (key.into(), std::env::var_os(key))).into(),
+    );
     unsafe extern "C" {
         fn g_set_prgname(prgname: *const std::ffi::c_char);
         fn g_set_application_name(application_name: *const std::ffi::c_char);

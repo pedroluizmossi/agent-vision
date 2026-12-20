@@ -804,6 +804,7 @@ impl Services {
             (_, prepare_step) => windows_runner(shell, prepare_step.map(|(p, dir)| (p.command.as_str(), dir)), main, &cwd, &mark)?,
         };
         cmd.cwd(&cwd);
+        crate::terminal::pty_restored_env(&mut cmd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         for (key, value) in env {

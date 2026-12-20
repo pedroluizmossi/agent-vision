@@ -39,7 +39,6 @@ function applyTheme() {
   const muted = colors.resolve("--ui-muted");
   const mutedFg = colors.resolve("--ui-muted-foreground");
   const line = colors.resolve("--ui-border");
-  const subtleLine = colors.resolve("--av-border-subtle");
   const primary = colors.resolve("--ui-primary");
   colors.done();
   monaco.editor.defineTheme(THEME, {
@@ -69,7 +68,8 @@ function applyTheme() {
       "focusBorder": primary.hex,
       "scrollbarSlider.background": `${mutedFg.hex}33`,
       "scrollbarSlider.hoverBackground": `${mutedFg.hex}55`,
-      "editorIndentGuide.background1": subtleLine.hex,
+      // `--av-border-subtle` é translúcido e o `colorResolver` só devolve a cor opaca: aqui vale a borda do tema.
+      "editorIndentGuide.background1": line.hex,
     },
   });
   monaco.editor.setTheme(THEME);

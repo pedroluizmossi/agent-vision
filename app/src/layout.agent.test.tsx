@@ -110,6 +110,18 @@ test("a lateral recolhe e volta pelo botão da faixa, e tem alça para redimensi
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
 });
 
+test("sem as faixas, o cabeçalho tem o botão que esconde e mostra a lateral", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes: false }));
+  measureLayout();
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  expect(screen.queryByRole("button", { name: "Projetos" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Esconder lateral" }));
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projetos" })).toBeNull());
+  fireEvent.click(await screen.findByRole("button", { name: "Mostrar lateral" }));
+  expect(await screen.findByRole("complementary", { name: "Projetos" })).toBeTruthy();
+});
+
 test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em telas menores", async () => {
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });

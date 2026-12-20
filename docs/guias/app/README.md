@@ -275,3 +275,6 @@ o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monit
   `GDK_BACKEND=x11`) e o diálogo de pasta usa o `xdg-portal` (sem misturar GTK3 no processo).
 - O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
   o `WM_CLASS` da janela com o arquivo `.desktop`.
+- As duas mudanças valem só para o app: terminais, serviços, agents e o editor abertos pelo daemon
+  embutido recebem `GDK_BACKEND` e `RESOURCE_NAME` como estavam quando o app abriu. Um programa gráfico
+  rodado num terminal do app continua no Wayland e com o próprio ícone na barra.

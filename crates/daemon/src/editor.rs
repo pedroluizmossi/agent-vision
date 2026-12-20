@@ -49,6 +49,7 @@ fn open(command: &[String], dir: PathBuf) -> Response {
     let mut child = tokio::process::Command::new(&program);
     // No Windows o `code` é `code.cmd` (achado pelo `which`): o `cmd.exe` dele roda sem janela de console.
     av_core::process::no_window(&mut child);
+    av_core::process::restore_env(&mut child);
     let child = child
         .args(&command[1..])
         .arg(&dir)

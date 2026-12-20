@@ -13,6 +13,7 @@ name = "agent-vision-app"
 version = "0.21.0"
 dependencies = [
  "anyhow",
+ "av-core",
  "av-daemon",
  "serde",
  "serde_json",
