@@ -195,7 +195,10 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
             </li>
           )}
           {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
-            <li className="text-running text-sm">{t("transcript.starting")}</li>
+            <li role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+              <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+              <span className="av-shimmer">{t("transcript.starting")}</span>
+            </li>
           )}
         </ol>
       </MarkdownComponents>
@@ -720,10 +723,19 @@ const AssistantMessage = memo(function AssistantMessage({
     };
   };
   const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "")).map(draw);
+  const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id));
+  const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
 
   return (
     <div className="group flex flex-col gap-2.5">
       {[...groupWork(items, running && !liveText), liveText]}
+
+      {showWorking && (
+        <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+          <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+          <span className="av-shimmer">{t("task.turn.working")}</span>
+        </p>
+      )}
 
       {level === "detailed" &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}

@@ -32,6 +32,8 @@ export const agentMarkdownComponents: Components = {
 function imagePath(src: string, root: string | null | undefined): string | null {
   let path: string;
   try { path = decodeURIComponent(src); } catch { return null; }
+  // `file:///C:/...` normalizado como `/C:/...` para passar pelo sanitizador do Markdown.
+  if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
   if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)) return null;
   if (!path.startsWith("/") && !isWindowsPath(path)) return null;
   const relative = relativeTo(path, root);

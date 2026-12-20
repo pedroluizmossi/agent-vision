@@ -216,3 +216,24 @@ test("SVG e AVIF da pasta da tarefa citados pelo agent também viram miniatura",
   expect(load).toHaveBeenCalledWith("t1", "docs/fluxo.svg");
   expect(load).toHaveBeenCalledWith("t1", "foto.avif");
 });
+
+test("imagens citadas com file:// (imagem ou link) dentro da pasta da tarefa carregam sem [blocked]", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const load = vi.spyOn(api, "taskFileImage").mockResolvedValue(new Blob(["jpg"], { type: "image/jpeg" }));
+  const events = [{
+    seq: 1,
+    ts,
+    type: "message",
+    text: "Gerada em:\n\n- [cute_agents.jpg](file:///home/pedro/.gemini/cute_agents.jpg)\n- ![Preview](file:///home/pedro/preview.png)\n- [fora.png](file:///outro/fora.png)",
+  }] as const;
+  render(<QueryClientProvider client={new QueryClient()}>
+    <Transcript messages={createTranscript().update(events)} running={false} taskId="t1" roots={["/home/pedro"]} />
+  </QueryClientProvider>);
+  expect(await screen.findByRole("button", { name: "Ampliar cute_agents.jpg" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Ampliar Preview" })).toBeTruthy();
+  expect(load).toHaveBeenCalledWith("t1", ".gemini/cute_agents.jpg");
+  expect(load).toHaveBeenCalledWith("t1", "preview.png");
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/\[blocked\]/)).toBeNull();
+  expect(screen.getByText("fora.png")).toBeTruthy();
+});
