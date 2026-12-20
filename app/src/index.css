@@ -1202,6 +1202,15 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   outline: none;
 }
 
+/* Mensagens antigas da conversa (`Transcript.tsx`): pulam layout e pintura fora da tela.
+   A folga do recorte preserva sombras e anéis de foco sem mexer no layout (nem na borda de
+   mensagens do terminal). A última mensagem e a resposta ativa ficam sem a classe. */
+.av-transcript-item {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+  overflow-clip-margin: 8px;
+}
+
 pre {
   font-size: var(--av-code-font-size);
 }

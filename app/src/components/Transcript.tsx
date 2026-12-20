@@ -145,7 +145,14 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           {extrasAt(-1)}
           {messages.map((m, index) => (
             <Fragment key={m.id}>
-              <li className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
+              <li
+                className={cx(
+                  metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3",
+                  // A última mensagem e a resposta mais recente ficam fora do `content-visibility: auto`
+                  // para não atrasar o streaming, pedidos de permissão nem o `scrollIntoView` do resultado.
+                  index < messages.length - 1 && m.id !== last?.id && "av-transcript-item",
+                )}
+              >
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
                 {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
                 {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
