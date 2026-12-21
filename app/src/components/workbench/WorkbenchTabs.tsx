@@ -424,7 +424,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
     plugins: new Map(pluginNavigation.map((entry) => [`${entry.plugin}/${entry.id}`, entry])),
   }), [tasks, projects, bots, pluginNavigation]);
 
-  const soleHome = tabs.length === 1 && tabs[0]?.key === "/";
+  const soleHome = false;
 
   const onDragStart = (key: string, event: DragEvent) => {
     setDragKey(key);

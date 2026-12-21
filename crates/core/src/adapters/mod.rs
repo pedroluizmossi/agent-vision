@@ -18,7 +18,7 @@ pub mod claude;
 pub(crate) mod live;
 pub(crate) mod agy;
 pub(crate) mod codex;
-mod omp;
+pub(crate) mod omp;
 
 pub(crate) use claude::claude_limits;
 pub(crate) use codex::codex_tokens;

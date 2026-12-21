@@ -26,6 +26,24 @@ const MAX_CLOSED = 10;
 
 const EMPTY: WorkbenchTabsState = { tabs: [], activeKey: null, closed: [] };
 
+/** Telas principais que já têm botão fixo no cabeçalho e não viram abas. */
+const PRIMARY_NAV_KEYS = new Set([
+  "/",
+  "/chat",
+  "/orchestration",
+  "/board",
+  "/live",
+  "/bots",
+  "/agents",
+  "/links",
+  "/schedules",
+  "/usage",
+]);
+
+export function isPrimaryNavKey(key: string): boolean {
+  return PRIMARY_NAV_KEYS.has(key) || key.startsWith("/plugins/");
+}
+
 /** Chave estável de uma rota para deduplicação de abas (caminho normalizado, sem query/hash). */
 export function tabKeyOf(href: string): string {
   const path = (href.split(/[?#]/)[0] || "/").replace(/\/+$/, "");
@@ -58,7 +76,7 @@ function readTabs(raw: unknown): WorkbenchTab[] {
     const href = typeof (item as { href?: unknown }).href === "string" ? normalizeHref((item as { href: string }).href) : null;
     if (!href) continue;
     const key = tabKeyOf(href);
-    if (seen.has(key) || isEphemeral(key)) continue;
+    if (seen.has(key) || isEphemeral(key) || isPrimaryNavKey(key)) continue;
     seen.add(key);
     const pinned = (item as { pinned?: unknown }).pinned === true;
     out.push(pinned ? { key, href, pinned: true } : { key, href });
@@ -133,11 +151,16 @@ export const workbenchTabs = {
     return current();
   },
 
-  /** Sincroniza a barra com a rota atual do router: ativa a aba existente ou abre uma nova. */
+  /** Sincroniza a barra com a rota atual do router: ativa a aba existente ou abre uma nova (só para itens). */
   syncRoute(rawHref: string) {
     const href = normalizeHref(rawHref);
     const key = tabKeyOf(href);
     const s = current();
+    if (isPrimaryNavKey(key)) {
+      if (s.activeKey === null) return;
+      commit({ ...s, activeKey: null });
+      return;
+    }
     const index = s.tabs.findIndex((t) => t.key === key);
     if (index !== -1) {
       const existing = s.tabs[index]!;
@@ -167,14 +190,11 @@ export const workbenchTabs = {
     if (index === -1) return null;
     const target = s.tabs[index]!;
     if (target.pinned && !options?.force) return null;
-    // Se for a única aba e já estiver na tela inicial, mantém aberta.
-    if (s.tabs.length === 1 && target.key === "/") return null;
     const remaining = s.tabs.filter((t) => t.key !== key);
     const closed = pushClosed(s.closed, [target]);
     if (remaining.length === 0) {
-      const home: WorkbenchTab = { key: "/", href: "/" };
-      commit({ tabs: [home], activeKey: "/", closed });
-      return "/";
+      commit({ tabs: [], activeKey: null, closed });
+      return s.activeKey === key ? "/" : null;
     }
     if (s.activeKey !== key) {
       commit({ ...s, tabs: remaining, closed });
@@ -227,7 +247,6 @@ export const workbenchTabs = {
     const s = current();
     const removed = s.tabs.filter((t) => !t.pinned);
     if (removed.length === 0) return null;
-    if (s.tabs.length === 1 && s.tabs[0]!.key === "/" && !s.tabs[0]!.pinned) return null;
     const pinned = s.tabs.filter((t) => t.pinned);
     const closed = pushClosed(s.closed, removed);
     if (pinned.length > 0) {
@@ -236,9 +255,9 @@ export const workbenchTabs = {
       commit({ tabs: pinned, activeKey: nextActive, closed });
       return activeStillOpen ? null : pinned[0]!.href;
     }
-    const home: WorkbenchTab = { key: "/", href: "/" };
-    commit({ tabs: [home], activeKey: "/", closed });
-    return s.activeKey === "/" ? null : "/";
+    const wasActive = s.activeKey !== null;
+    commit({ tabs: [], activeKey: null, closed });
+    return wasActive ? "/" : null;
   },
 
   /** Fixa ou desafixa uma aba, mantendo as fixadas agrupadas no início da barra. */

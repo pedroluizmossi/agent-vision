@@ -198,7 +198,9 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
             <li role="status" className="text-muted-fg flex items-center gap-2 text-sm">
               <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
-              <span className="av-shimmer">{t("transcript.starting")}</span>
+              <span className="av-shimmer">
+                {t(messages.some((m) => m.role === "assistant") ? "transcript.replying" : "transcript.starting")}
+              </span>
             </li>
           )}
         </ol>

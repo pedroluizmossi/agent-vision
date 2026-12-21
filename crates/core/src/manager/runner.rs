@@ -628,7 +628,11 @@ impl Runner {
         let mut plan = None;
         let mut session_model = None;
         if !self.mgr.stopping() && adapters::of(agent).usage_limits_args().is_some() {
-            self.mgr.refresh_cli_limits(agent).await;
+            // Não trava o fim do turno (e a próxima mensagem da fila) esperando `agy usage --json`.
+            let mgr = self.mgr.clone();
+            tokio::spawn(async move {
+                mgr.refresh_cli_limits(agent).await;
+            });
         }
         if !self.mgr.stopping() && let Some(probe) = self.mgr.session_probe(&self.task) {
             let extras = tokio::task::spawn_blocking(move || adapters::of(agent).after_turn(&probe)).await.ok().flatten().unwrap_or_default();

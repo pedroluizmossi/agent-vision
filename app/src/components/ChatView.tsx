@@ -1,10 +1,11 @@
 import { TaskMenu } from "@/components/menus/TaskMenu";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowDownIcon, ArrowUpRightIcon, PanelRightIcon, SquareIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowDownIcon, ArrowUpRightIcon, EllipsisIcon, PanelRightIcon, SquareIcon } from "lucide-react";
 import type { UIMessage } from "@tanstack/ai";
 import { Button } from "@ui-sdk/react/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -16,7 +17,7 @@ import {
 import { isIdle, type Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { useTaskEvents, useTaskTree } from "@/lib/daemon";
+import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
 import { ActionButton } from "./ActionButton";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -37,6 +38,19 @@ import { useBotRequests } from "./BotRequestCards";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
+// Preserva a posição de scroll em memória por conversa para trocar de aba sem perder o ponto de leitura.
+const scrollMemory = new Map<string, { top: number; atBottom: boolean }>();
+const MAX_SCROLL_MEMORY = 50;
+
+function rememberScroll(taskId: string, el: HTMLElement) {
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  if (scrollMemory.size >= MAX_SCROLL_MEMORY && !scrollMemory.has(taskId)) {
+    const oldest = scrollMemory.keys().next().value;
+    if (oldest) scrollMemory.delete(oldest);
+  }
+  scrollMemory.set(taskId, { top: el.scrollTop, atBottom });
+}
+
 /**
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o bot de ajuda) tira
  * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
@@ -54,6 +68,20 @@ export function ChatView({ task, compact = false, details }: {
   const chat = useTaskChat(task, events);
   const { workspace: { message }, update } = useTaskWorkspace(task);
   const running = !isIdle(task.status);
+  const liveRunning = running || chat.optimisticRunning;
+  const promote = usePromoteChat();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const restoredFor = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (!eventsQuery.isSuccess || restoredFor.current === task.id) return;
+    restoredFor.current = task.id;
+    const saved = scrollMemory.get(task.id);
+    const el = viewportRef.current;
+    if (saved && !saved.atBottom && el) {
+      el.scrollTop = saved.top;
+    }
+  }, [eventsQuery.isSuccess, task.id]);
   const spent = costText(taskParts(task), useCostDisplay());
   const closed = task.worktree != null && task.worktree.state !== "active";
   // Rostos de quem entregou resultado (as subtarefas, como os pedidos a bots).
@@ -90,13 +118,33 @@ export function ChatView({ task, compact = false, details }: {
               <SquareIcon aria-hidden className="size-3.5" /> {t("task.cancelAll")}
             </ActionButton>
           )}
-          {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
-          <Button
-            className={cx(ghost, "text-xs")}
-            onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
-          >
-            <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
-          </Button>
+          {details ? (
+            <Menu>
+              <MenuTrigger aria-label={t("task.moreActions")} title={t("task.moreActions")} className={ghost}>
+                <EllipsisIcon aria-hidden className="size-4" />
+              </MenuTrigger>
+              <MenuContent className="min-w-44">
+                {task.chat && (
+                  <MenuItem disabled={promote.isPending} onSelect={() => promote.mutate(task.id)}>
+                    {t("panel.promote")}
+                  </MenuItem>
+                )}
+                <MenuItem onSelect={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}>
+                  {t("panel.openFull")}
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : (
+            <>
+              {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
+              <Button
+                className={cx(ghost, "text-xs")}
+                onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
+              >
+                <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
+              </Button>
+            </>
+          )}
         </>}
         view={details && (
             <Button
@@ -113,6 +161,8 @@ export function ChatView({ task, compact = false, details }: {
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
+          ref={viewportRef}
+          onScroll={(e) => rememberScroll(task.id, e.currentTarget)}
           className="h-full overscroll-y-contain"
           {...pointerFocusProps}
         >
@@ -120,7 +170,7 @@ export function ChatView({ task, compact = false, details }: {
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
-                <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                <Transcript key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
                   face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
               </MessageActions>
             </MessageDraft>

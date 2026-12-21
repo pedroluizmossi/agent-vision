@@ -114,6 +114,11 @@ pub(crate) fn live_turn_message(turn: &Turn, id: &str) -> String {
     serde_json::json!({ "id": id, "type": "prompt", "message": format_prompt(turn) }).to_string()
 }
 
+/// Comando `get_state` no stdin do `--mode rpc` do Oh My Pi (traz `sessionId` e `model`).
+pub(crate) fn live_get_state(id: &str) -> String {
+    serde_json::json!({ "id": id, "type": "get_state" }).to_string()
+}
+
 /// Comando `abort` no stdin do `--mode rpc` do Oh My Pi.
 pub(crate) fn live_abort(id: &str) -> String {
     serde_json::json!({ "id": id, "type": "abort" }).to_string()
@@ -153,6 +158,17 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
             claude::session::Line { events: Vec::new(), frame: None }
         }
         Some("response") => {
+            if v["command"].as_str() == Some("get_state") && v["success"] == true {
+                let mut events = Vec::new();
+                if let Some(id) = str_field(&v["data"]["sessionId"]) {
+                    let model = str_field(&v["data"]["model"]["id"]);
+                    if model.is_some() {
+                        state.model = model.clone();
+                    }
+                    events.push(EventKind::SessionStarted { session_id: id, model, commands: Vec::new() });
+                }
+                return claude::session::Line { events, frame: None };
+            }
             if v["command"].as_str() == Some("prompt") && v["success"] == false {
                 let message = str_field(&v["error"]).unwrap_or_else(|| "o Oh My Pi recusou o prompt".into());
                 return claude::session::Line {

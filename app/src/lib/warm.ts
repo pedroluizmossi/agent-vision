@@ -2,11 +2,11 @@ import { useCallback, useRef } from "react";
 import { api, type Task } from "@/api";
 
 /**
- * A chave de um aquecimento (ADR 0028, fase 3): a tarefa e o fim do último turno. Uma por turno; `null` onde não se
- * aquece: outro agent, tarefa rodando ou na fila, sem sessão para retomar.
+ * A chave de um aquecimento (ADR 0028): a tarefa e o fim do último turno. Uma por turno; `null` onde não se
+ * aquece: tarefa rodando ou na fila, ou sem sessão para retomar. Vale para os 4 agents (Claude, Agy, OMP e Codex).
  */
 export function warmKey(task: Pick<Task, "id" | "agent" | "status" | "session_id" | "finished_at">): string | null {
-  if (task.agent !== "claude_code" || !task.session_id) return null;
+  if (!task.session_id) return null;
   if (task.status === "running" || task.status === "queued") return null;
   return `${task.id}:${task.finished_at ?? ""}`;
 }

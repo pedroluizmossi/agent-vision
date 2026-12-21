@@ -80,7 +80,8 @@ test("abre abas ao navegar, alterna entre elas, fecha e reabre", async () => {
   const { router } = renderApp(["/"]);
 
   const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
-  expect(within(bar).getByRole("tab", { name: "Início" }).getAttribute("aria-selected")).toBe("true");
+  // Telas principais (como Início) ficam só nos ícones fixos do cabeçalho, não viram abas.
+  expect(within(bar).queryByRole("tab", { name: "Início" })).toBeNull();
 
   await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskA.id } });
   await waitFor(() =>

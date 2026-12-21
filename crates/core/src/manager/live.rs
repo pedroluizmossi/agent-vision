@@ -686,7 +686,9 @@ impl Manager {
         let handshake = match agent {
             AgentKind::ClaudeCode => handle.control(Control::Initialize, INIT_TIMEOUT).await.map_err(|r| format!("o initialize falhou: {r}")),
             AgentKind::Agy => Ok(()),
-            AgentKind::Omp => handle.await_ready(INIT_TIMEOUT).await.map_err(|r| format!("o handshake RPC falhou: {r}")),
+            AgentKind::Omp => handle.await_ready(INIT_TIMEOUT).await.map(|()| {
+                let _ = handle.write(adapters::omp::live_get_state("av-state"));
+            }).map_err(|r| format!("o handshake RPC falhou: {r}")),
             AgentKind::Codex => {
                 let init = adapters::codex::live_initialize_line("av-init");
                 match handle.raw_request("av-init", init, INIT_TIMEOUT).await {

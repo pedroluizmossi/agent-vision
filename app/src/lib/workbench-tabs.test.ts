@@ -14,50 +14,53 @@ describe("workbenchTabs", () => {
     expect(tabKeyOf("chat/xyz#top")).toBe("/chat/xyz");
   });
 
-  it("opens tabs on navigation and deduplicates by path while updating search params", () => {
+  it("ignores primary nav routes and deduplicates item tabs while updating search params", () => {
     workbenchTabs.syncRoute("/");
+    workbenchTabs.syncRoute("/usage");
     workbenchTabs.syncRoute("/tasks/t1");
-    workbenchTabs.syncRoute("/board?view=work");
-    workbenchTabs.syncRoute("/board?view=plan");
+    workbenchTabs.syncRoute("/board/p1?view=work");
+    workbenchTabs.syncRoute("/board/p1?view=plan");
 
     const state = workbenchTabs.get();
-    expect(state.tabs.map((t) => t.href)).toEqual(["/", "/tasks/t1", "/board?view=plan"]);
-    expect(state.activeKey).toBe("/board");
+    expect(state.tabs.map((t) => t.href)).toEqual(["/tasks/t1", "/board/p1?view=plan"]);
+    expect(state.activeKey).toBe("/board/p1");
+
+    // Voltar para uma tela principal mantém as abas de itens abertas, sem nenhuma ativa
+    workbenchTabs.syncRoute("/orchestration");
+    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t1", "/board/p1"]);
+    expect(workbenchTabs.get().activeKey).toBeNull();
   });
 
   it("closes active tab and falls back to neighbor or home", () => {
-    workbenchTabs.syncRoute("/");
     workbenchTabs.syncRoute("/tasks/t1");
     workbenchTabs.syncRoute("/tasks/t2");
+    workbenchTabs.syncRoute("/chat/c1");
 
-    // Fecha a última (ativa): volta para t1
-    expect(workbenchTabs.close("/tasks/t2")).toBe("/tasks/t1");
-    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/", "/tasks/t1"]);
+    // Fecha a última (ativa): volta para t2
+    expect(workbenchTabs.close("/chat/c1")).toBe("/tasks/t2");
+    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t1", "/tasks/t2"]);
 
     // Fecha aba inativa: ativa continua a mesma
-    expect(workbenchTabs.close("/")).toBeNull();
-    expect(workbenchTabs.get().activeKey).toBe("/tasks/t1");
+    expect(workbenchTabs.close("/tasks/t1")).toBeNull();
+    expect(workbenchTabs.get().activeKey).toBe("/tasks/t2");
 
-    // Fecha a única aba restante: abre a tela inicial
-    expect(workbenchTabs.close("/tasks/t1")).toBe("/");
-    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/"]);
-
-    // Tela inicial sozinha não fecha
-    expect(workbenchTabs.close("/")).toBeNull();
+    // Fecha a única aba restante: volta para a tela inicial sem deixar aba vazia
+    expect(workbenchTabs.close("/tasks/t2")).toBe("/");
+    expect(workbenchTabs.get().tabs).toEqual([]);
+    expect(workbenchTabs.get().activeKey).toBeNull();
   });
 
   it("keeps pinned tabs first and protects them from close and bulk close", () => {
-    workbenchTabs.syncRoute("/");
     workbenchTabs.syncRoute("/tasks/t1");
     workbenchTabs.syncRoute("/tasks/t2");
-    workbenchTabs.syncRoute("/board");
+    workbenchTabs.syncRoute("/chat/c1");
 
     workbenchTabs.togglePin("/tasks/t2");
-    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t2", "/", "/tasks/t1", "/board"]);
+    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t2", "/tasks/t1", "/chat/c1"]);
 
     // Fixada não fecha sem force
     expect(workbenchTabs.close("/tasks/t2")).toBeNull();
-    expect(workbenchTabs.get().tabs).toHaveLength(4);
+    expect(workbenchTabs.get().tabs).toHaveLength(3);
 
     // Fechar outras mantém a escolhida e a fixada
     expect(workbenchTabs.closeOthers("/tasks/t1")).toBe("/tasks/t1");
@@ -69,40 +72,40 @@ describe("workbenchTabs", () => {
   });
 
   it("reopens recently closed tabs and supports cycling", () => {
-    workbenchTabs.syncRoute("/");
     workbenchTabs.syncRoute("/tasks/t1");
-    workbenchTabs.syncRoute("/board?view=plan");
+    workbenchTabs.syncRoute("/tasks/t2");
+    workbenchTabs.syncRoute("/board/p1?view=plan");
 
-    expect(workbenchTabs.step(1)?.key).toBe("/");
-    expect(workbenchTabs.step(-1)?.key).toBe("/tasks/t1");
+    expect(workbenchTabs.step(1)?.key).toBe("/tasks/t1");
+    expect(workbenchTabs.step(-1)?.key).toBe("/tasks/t2");
 
-    workbenchTabs.close("/board");
+    workbenchTabs.close("/board/p1");
     const reopened = workbenchTabs.reopenClosed();
-    expect(reopened?.href).toBe("/board?view=plan");
-    expect(workbenchTabs.get().activeKey).toBe("/board");
+    expect(reopened?.href).toBe("/board/p1?view=plan");
+    expect(workbenchTabs.get().activeKey).toBe("/board/p1");
   });
 
   it("reorders tabs within the same pin group only", () => {
-    workbenchTabs.syncRoute("/");
     workbenchTabs.syncRoute("/tasks/t1");
     workbenchTabs.syncRoute("/tasks/t2");
-    workbenchTabs.togglePin("/");
+    workbenchTabs.syncRoute("/tasks/t3");
+    workbenchTabs.togglePin("/tasks/t1");
 
     // Não move aba normal para o grupo fixado
-    workbenchTabs.move("/tasks/t2", "/");
-    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/", "/tasks/t1", "/tasks/t2"]);
+    workbenchTabs.move("/tasks/t3", "/tasks/t1");
+    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t1", "/tasks/t2", "/tasks/t3"]);
 
     // Move dentro do mesmo grupo
-    workbenchTabs.move("/tasks/t2", "/tasks/t1");
-    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/", "/tasks/t2", "/tasks/t1"]);
+    workbenchTabs.move("/tasks/t3", "/tasks/t2");
+    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t1", "/tasks/t3", "/tasks/t2"]);
   });
 
-  it("persists open tabs excluding ephemeral terminal routes", () => {
+  it("persists open tabs excluding ephemeral terminal routes and primary nav routes", () => {
     workbenchTabs.syncRoute("/");
     workbenchTabs.syncRoute("/tasks/t1");
     workbenchTabs.syncRoute("/terminals/term-1");
 
     workbenchTabs.reset();
-    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/", "/tasks/t1"]);
+    expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t1"]);
   });
 });

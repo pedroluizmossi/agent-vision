@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
 import { useSendMessage, useTaskPartial } from "@/lib/daemon";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
@@ -83,20 +83,64 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
   const history = useMemo(() => userHistory(base), [base]);
   const lastRequest = useMemo(() => lastUserRequest(base), [base]);
   const send = useSendMessage();
+  // Envio otimista: exibe a bolha do usuário e o estado rodando na hora, até o `user_message` real chegar do daemon.
+  const [optimistic, setOptimistic] = useState<{
+    taskId: string;
+    eventsAtSend: number;
+    message: TranscriptMessage;
+  } | null>(null);
+
+  useEffect(() => {
+    if (optimistic && (optimistic.taskId !== task.id || events.length > optimistic.eventsAtSend)) {
+      setOptimistic(null);
+    }
+  }, [optimistic, task.id, events.length]);
+
+  const activeOptimistic = optimistic && optimistic.taskId === task.id && events.length <= optimistic.eventsAtSend
+    ? optimistic.message
+    : null;
+
+  const visibleMessages = useMemo(
+    () => (activeOptimistic ? [...messages, activeOptimistic] : messages),
+    [messages, activeOptimistic],
+  );
 
   return {
-    messages,
+    messages: visibleMessages,
+    /** Verdadeiro enquanto o envio otimista ainda aguarda o evento `user_message` voltar pelo WebSocket. */
+    optimisticRunning: activeOptimistic !== null,
     /** Pedidos do usuário, do mais novo ao mais velho (o ↑ do campo). */
     history,
     lastRequest,
     sending: send.isPending,
-    send: (text: string, attachments: Attachment[] = [], options: TurnOptions = {}) =>
-      send.mutateAsync({
-        id: task.id,
-        text,
-        ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
-        ...(running ? { queue: true } : options),
-      }),
+    send: async (text: string, attachments: Attachment[] = [], options: TurnOptions = {}) => {
+      if (!running) {
+        setOptimistic({
+          taskId: task.id,
+          eventsAtSend: events.length,
+          message: {
+            id: `optimistic-${Date.now()}`,
+            role: "user",
+            parts: [{ type: "text", content: text }],
+            metadata: {
+              at: new Date().toISOString(),
+              ...(attachments.length ? { attachments } : {}),
+            },
+          } as TranscriptMessage,
+        });
+      }
+      try {
+        return await send.mutateAsync({
+          id: task.id,
+          text,
+          ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
+          ...(running ? { queue: true } : options),
+        });
+      } catch (err) {
+        setOptimistic(null);
+        throw err;
+      }
+    },
   };
 }
 
