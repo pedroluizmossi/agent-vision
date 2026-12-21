@@ -793,7 +793,7 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
   const helpersLabel = t("live.subagents", { count: children.length });
   return (
     <li data-compact={compact || undefined} aria-label={title} data-flip-id={`session:${session.agent}:${session.id}`} className={cx(CARD, cardSize(focused, roomy, compact))}>
-      <div className={cx("border-line flex items-center gap-1 pe-1.5", !compact && "border-b")}>
+      <div className={cx("border-line flex items-center gap-1 pe-1.5", (!compact || lines.length > 0) && "border-b")}>
         <SessionMenu session={session}><Link
           to="/sessions/$agent/$sessionId"
           params={{ agent: session.agent, sessionId: session.id }}
@@ -846,7 +846,7 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
           ))}
         </HelperStrip>
       )}
-      {!compact && <div className={focusBody(focused && children.length > 0)}>
+      {(!compact || lines.length > 0) && <div className={focusBody(focused && children.length > 0)}>
         <ol
           ref={list.ref}
           onScroll={list.onScroll}
@@ -854,7 +854,7 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
           className="min-h-0 space-y-2 overflow-y-auto px-3 py-2 text-xs [&>li:last-child]:font-medium"
         >
           {lines.length === 0 && <li className="text-muted-fg">{t("live.noLines")}</li>}
-          <ActivityList lines={lines} />
+          <ActivityList lines={compact ? lines.slice(-1) : lines} compact={compact} />
         </ol>
         {focused && children.length > 0 && (
           <HelperColumn label={helpersLabel}>
