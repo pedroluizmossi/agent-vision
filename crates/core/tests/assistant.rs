@@ -762,7 +762,15 @@ async fn editar_um_item_da_proposta_nao_mexe_nos_outros_e_vale_na_aprovacao() {
     assert_eq!(saved(id(2)).fields.criteria, ["Bloqueia robôs"]);
     let lead = mgr.get_task(saved(id(0)).execution_id.unwrap()).unwrap();
     assert!(lead.spec.prompt.contains("Itens alterados ou novos: Login seguro; Tela com captcha."), "{}", lead.spec.prompt);
-    let events = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
+    // A mensagem entra na conversa depois da resposta: com a máquina cheia, um instante mais tarde.
+    let mut events = String::new();
+    for _ in 0..200 {
+        events = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
+        if events.contains("Vale o texto dele") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
     assert!(events.contains("Vale o texto dele") && events.contains("Com captcha"), "o assistente fica sabendo: {events}");
     // Respondida, a proposta não muda mais.
     assert!(mgr.assistant_edit_plan(chat.id, first.id, id(1), edit(4, "API", vec![])).is_err());
