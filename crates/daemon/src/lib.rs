@@ -71,6 +71,8 @@ pub struct Config {
     pub addr: SocketAddr,
     pub db_path: PathBuf,
     pub allowed_origins: Vec<String>,
+    /// Servidores de onde tokens com escopo e plugins podem clonar (`AV_CLONE_HOSTS`); o mestre clona de qualquer um.
+    pub clone_hosts: Vec<String>,
     /// Editor de "Abrir no editor" (`AV_EDITOR`, padrão `code`): programa e argumentos.
     pub editor: Vec<String>,
     /// Intervalo da indexação das sessões locais (`AV_SESSION_SCAN_SECS`, padrão 60; 0 desliga).
@@ -143,6 +145,12 @@ impl Config {
             addr,
             db_path,
             allowed_origins,
+            clone_hosts: std::env::var("AV_CLONE_HOSTS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|host| host.trim().to_ascii_lowercase())
+                .filter(|host| !host.is_empty())
+                .collect(),
             editor: editor::editor_command(std::env::var("AV_EDITOR").ok()),
             session_scan_secs: std::env::var("AV_SESSION_SCAN_SECS")
                 .ok()
@@ -199,6 +207,7 @@ impl Config {
             addr: DEFAULT_ADDR.parse().expect("endereço padrão"),
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
+            clone_hosts: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
@@ -475,6 +484,7 @@ struct AppState {
 }
 
 struct SystemStatic {
+    clone_hosts: Vec<String>,
     editor: Vec<String>,
     session_scan_secs: u64,
     session_watch_secs: u64,
@@ -562,6 +572,7 @@ pub(crate) fn router_parts(
         },
         api_token_uses: std::sync::Arc::default(),
         system: std::sync::Arc::new(SystemStatic {
+            clone_hosts: config.clone_hosts.clone(),
             editor: config.editor.clone(),
             session_scan_secs: config.session_scan_secs,
             session_watch_secs: config.session_watch_secs,
@@ -2925,6 +2936,61 @@ JSON
         assert_eq!(finished["status"], "cancelled");
         assert_eq!(call(&app, Method::POST, &cancel, None).await.0, StatusCode::CONFLICT);
         assert_eq!(call(&app, Method::GET, &format!("/api/jobs/{}", uuid::Uuid::new_v4()), None).await.1["code"], "job_not_found");
+    }
+
+    #[tokio::test]
+    async fn clonar_por_token_so_dos_servidores_liberados() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_clone_dirs(dir.path().join("projetos"), dir.path().join("git"));
+        // A porta 1 recusa a conexão na hora: o job falha sem sair da máquina.
+        let config = Config { clone_hosts: vec!["127.0.0.1".into()], ..Config::for_tests() };
+        let app = router(manager, &config);
+        let (_, token) = scoped_token(&app, &["projects:clone", "events:read"]).await;
+        let (_, writer) = scoped_token(&app, &["projects:write"]).await;
+        let url = "http://127.0.0.1:1/dono/app.git";
+        let clone = |body: serde_json::Value, token: Option<&str>| {
+            let (app, token) = (app.clone(), token.map(str::to_owned));
+            async move { call_with(&app, Method::POST, "/api/projects/clone", Some(body), token.as_deref()).await }
+        };
+        for (body, token) in [
+            (json!({ "url": "https://github.com/a/b" }), &token),
+            (json!({ "url": url, "into": dir.path() }), &token),
+            (json!({ "url": url }), &writer),
+        ] {
+            let (status, answer) = clone(body, Some(token)).await;
+            assert_eq!((status, &answer["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{answer}");
+        }
+        for bad in ["file:///etc", "ext::id", "https://eu:senha@127.0.0.1/a"] {
+            assert_eq!(clone(json!({ "url": bad }), Some(TEST_TOKEN)).await.0, StatusCode::BAD_REQUEST, "{bad}");
+        }
+
+        let (status, job) = clone(json!({ "url": url, "recent": true }), Some(&token)).await;
+        assert_eq!((status, &job["kind"], &job["subject"]), (StatusCode::ACCEPTED, &json!("projects.clone"), &json!("app")), "{job}");
+        let detail = format!("/api/jobs/{}", job["id"].as_str().unwrap());
+        let finished = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let (status, job) = call_with(&app, Method::GET, &detail, None, Some(&token)).await;
+                assert_eq!(status, StatusCode::OK, "quem clona acompanha o job");
+                if job["status"] != "running" {
+                    return job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!((&finished["status"], &finished["error"]), (&json!("failed"), &json!("não deu para falar com o servidor do repositório")));
+
+        // Apagar a pasta é só do mestre, e só do que foi clonado.
+        let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": dir.path() }))).await;
+        let uri = format!("/api/projects/{}", project["id"].as_str().unwrap());
+        let files = format!("{uri}?files=true");
+        assert_eq!(call_with(&app, Method::DELETE, &files, None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, Method::DELETE, &files, None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::POST, &format!("{uri}/fetch"), None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call_with(&app, Method::DELETE, &uri, None, Some(&writer)).await.0, StatusCode::NO_CONTENT);
+        assert!(dir.path().is_dir());
     }
 
     #[tokio::test]

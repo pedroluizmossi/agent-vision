@@ -420,14 +420,25 @@ impl Manager {
         if path.is_empty() || !dir.is_dir() {
             return Err(ManagerError::Invalid(format!("diretório não existe: {}", dir.display())));
         }
-        let dir = crate::paths::canonicalize(&dir).map_err(anyhow::Error::from)?;
+        self.insert_project(Uuid::new_v4(), &dir, name, None)
+    }
+
+    /// Grava o projeto de uma pasta que existe, com o id já escolhido.
+    pub(super) fn insert_project(
+        &self,
+        id: Uuid,
+        dir: &Path,
+        name: Option<String>,
+        origin: Option<crate::model::ProjectOrigin>,
+    ) -> Result<Project> {
+        let dir = crate::paths::canonicalize(dir).map_err(anyhow::Error::from)?;
         let name = name
             .map(|n| n.trim().to_owned())
             .filter(|n| !n.is_empty())
             .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| dir.display().to_string());
         let project = Project {
-            id: Uuid::new_v4(),
+            id,
             name,
             path: dir.display().to_string(),
             created_at: Utc::now(),
@@ -438,6 +449,7 @@ impl Manager {
             skills: Vec::new(),
             check: None,
             check_command: None,
+            origin,
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(
@@ -457,6 +469,7 @@ impl Manager {
         if !self.inner.store.delete_project(id)? {
             return Err(ManagerError::ProjectNotFound(id));
         }
+        self.drop_mirror(id);
         self.inner.github.clear();
         self.drop_from_bots(None, Some(id));
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));

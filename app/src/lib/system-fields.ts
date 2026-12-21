@@ -69,6 +69,8 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("daemon", "database", "database", "AV_DB", { keywords: "sqlite banco" }),
   f("daemon", "dbSize", "dbSize"),
   f("daemon", "worktrees", "worktrees", "AV_WORKTREES"),
+  f("daemon", "projectsDir", "projectsDir", "AV_PROJECTS", { keywords: "clonar clone git" }),
+  f("daemon", "cloneHosts", "cloneHosts", "AV_CLONE_HOSTS", { keywords: "clonar clone git token servidor server" }),
   f("daemon", "skillsDir", "skillsDir", "AV_SKILLS_DIR"),
   f("daemon", "subscribers", "subscribers", undefined, { keywords: "websocket" }),
   f("daemon", "busLagged", "busLagged", undefined, { keywords: "resync websocket" }),

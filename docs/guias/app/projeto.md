@@ -5,6 +5,7 @@ title_en: Projects
 category: start
 order: 40
 icon: FolderTree
+keywords: ["clonar", "clone", "git", "repositório", "repository", "fetch"]
 routes: ["/projects/$projectId"]
 panels: ["projects"]
 ---
@@ -25,6 +26,34 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
   [GitHub](../integracoes/github.md)), e a seção do code-index, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
 - O visualizador de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
+
+## Clonar do Git
+
+Em **Adicionar projeto**, escolha **Git**, cole o endereço e use **Clonar**. O projeto aparece na lista quando o
+clone termina. O andamento fica no diálogo e na [Atividade](atividade.md), então você pode fechar a janela.
+
+| Campo | Como preencher |
+| --- | --- |
+| **Endereço do repositório** | `https://` ou SSH (`git@servidor:dono/repo.git`), sem senha dentro. |
+| **Nome** | Opcional. Nome da pasta e do projeto. |
+| **Branch** | Opcional. A branch em que a pasta começa. |
+| **Criar em** | Opcional. Uma pasta que já existe. Sem ela, vale a de [`AV_PROJECTS`](../../referencia/ambiente.md). |
+| **Só o histórico recente** | Baixa os últimos 50 commits de cada branch. Ajuda em repositórios grandes. |
+
+O clone usa o login do Git da máquina onde o daemon roda: `gh auth login` no GitHub, o credential helper ou a chave
+SSH. Se o servidor SSH ainda não for conhecido, conecte a ele uma vez pelo terminal. Submódulos e arquivos do Git LFS
+não são baixados. Rode `git submodule update --init` ou `git lfs pull` na pasta se precisar deles.
+
+**Buscar do remoto**, no menu do projeto, traz as novidades. A branch atual só avança se não houver mudanças locais,
+commits por enviar ou uma tarefa trabalhando na pasta. Nos outros casos, o aviso diz o motivo e as novidades ficam em
+`origin/<branch>`. A opção só aparece em projetos clonados pelo agent-vision.
+
+Ao **remover** um projeto clonado, dá para apagar também a pasta. A pasta fica se tiver mudanças, stash ou commits que o
+remoto não tem, ou worktrees de tarefas abertas. Apagar não tem volta, e arquivos ignorados pelo Git, como o `.env`,
+vão junto.
+
+Pelo terminal, use `av clone <endereço>` e `av fetch <projeto>` ([CLI](../../referencia/cli.md)). A decisão está na
+[ADR 0047](../../contribuir/decisoes/0047-clonar-projetos-do-git.md).
 
 ## Conversa do projeto
 

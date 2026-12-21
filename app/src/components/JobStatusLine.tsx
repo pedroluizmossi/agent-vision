@@ -3,7 +3,7 @@ import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progre
 import { SquareIcon } from "lucide-react";
 import type { Job } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
-import { money } from "@/lib/format";
+import { money, percent } from "@/lib/format";
 import { isRunning, jobLabel } from "@/lib/jobs";
 
 /**
@@ -18,7 +18,12 @@ export function JobStatusLine({ job, text }: { job: Job | undefined; text: strin
     <div role="status" className="flex flex-col gap-1.5 text-sm">
       <span className="text-muted-fg flex flex-wrap items-center gap-x-2">
         <span>{job?.cancel_requested ? t("activity.cancelling") : text}</span>
-        {progress && <span className="tabular-nums">{t("activity.step", { step: progress.step, total: progress.total })}</span>}
+        {progress && (
+          <span className="tabular-nums">
+            {/* De 100 em 100 é porcentagem (o clone), não contagem de passos. */}
+            {progress.total === 100 ? percent(progress.step) : t("activity.step", { step: progress.step, total: progress.total })}
+          </span>
+        )}
         {job?.cost_usd != null && <span className="tabular-nums">{money(job.cost_usd)}</span>}
         {job && (
           <ActionButton id="job.cancel" target={{ kind: "job", job }} aria-label={t("activity.cancelJob", { job: label })}

@@ -1696,7 +1696,11 @@ check?: string | null,
 /**
  * O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
  */
-check_command?: string | null, };
+check_command?: string | null, 
+/**
+ * De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
+ */
+origin?: ProjectOrigin | null, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -1707,6 +1711,23 @@ export type ProjectCommit = { task: Task | null, id: string, short_id: string, s
  * Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
  */
 export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, };
+
+/**
+ * O clone que criou a pasta de um projeto.
+ */
+export type ProjectOrigin = { 
+/**
+ * Endereço do repositório, sem credencial.
+ */
+url: string, 
+/**
+ * Só o histórico recente foi baixado.
+ */
+recent: boolean, 
+/**
+ * Última busca no remoto que deu certo.
+ */
+fetched_at: string, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
@@ -1752,10 +1773,33 @@ export type PullChecks = { passed: number, failed: number, pending: number,
  */
 failing: Array<PullCheck>, };
 
+export type PullKept = "local_changes" | "diverged" | "no_upstream" | "busy";
+
 /**
  * Um PR do GitHub, pelo endereço.
  */
 export type PullRef = { owner: string, repo: string, number: number, };
+
+/**
+ * O que a atualização de um projeto clonado pelo agent-vision fez ([`pull_from_mirror`]).
+ */
+export type PullReport = { 
+/**
+ * Branch atual do projeto; `None` com HEAD destacado.
+ */
+branch: string | null, 
+/**
+ * A branch atual andou até a do remoto.
+ */
+updated: boolean, 
+/**
+ * Por que a branch atual ficou onde estava, com novidades à espera.
+ */
+kept: PullKept | null, 
+/**
+ * Commits locais que o remoto não tem e do remoto que faltam aqui, depois da atualização.
+ */
+ahead: number, behind: number, };
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).

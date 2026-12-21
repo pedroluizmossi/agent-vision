@@ -158,6 +158,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `comms/`: quem criou quem e quem falou com quem. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
 - `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório e os agents editam essas pastas.
+- `git_remote.rs` + `manager/project_clone.rs` (ADR 0047): clonar um projeto e buscar do remoto. **É o único lugar que
+  chama o binário `git`, e só no espelho** (`<dados>/git`) e na pasta nova que sai dele; a pasta do projeto cadastrado
+  só a libgit2 atualiza (`git::pull_from_mirror`), sem perder trabalho local. Credencial nunca passa pelo daemon, e o
+  endereço só entra por `Source::parse`.
 - `nofollow.rs`: pastas abertas sem seguir links, no Unix (`openat`) e no Windows (handles presos). Toda
   leitura de conteúdo de projeto que um agent mexe (perfis de serviço, editor do daemon) passa por ele.
 - `paths.rs`: pasta do usuário e caminhos do sistema numa regra só. **Não leia `HOME` direto**: use

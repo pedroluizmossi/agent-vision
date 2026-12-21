@@ -10,6 +10,7 @@ import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
 import { elapsed, money, relative } from "@/lib/format";
 import { isRunning, jobLabel } from "@/lib/jobs";
+import { pullDetail } from "@/lib/project-clone";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -22,6 +23,7 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
   const target = { kind: "job" as const, job };
   const label = jobLabel(job);
   const subject = job.subject;
+  const detail = pullDetail(job);
   const progress = job.progress;
   const time = isRunning(job)
     ? elapsed(now - Date.parse(job.started_at))
@@ -40,6 +42,7 @@ export function JobItem({ job, className }: { job: Job; className?: string }) {
       </span>
       {details && <p className="text-muted-fg break-all text-xs">{job.target} · {job.id}</p>}
       {subject && <span className="text-muted-fg truncate text-xs">{subject}</span>}
+      {detail && <span className="text-muted-fg text-xs">{detail}</span>}
       {isRunning(job) && (
         <Progress
           value={progress && progress.total > 0 ? progress.step : null}

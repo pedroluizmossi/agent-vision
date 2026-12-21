@@ -146,9 +146,14 @@ continuam confiáveis dentro da autonomia escolhida.
 - **Projetos**: o conteúdo de um projeto não é confiável. As sugestões de serviço leem arquivos com
   leitura limitada (`ProjectFiles`) e o comando é sempre montado pelo perfil de linguagem, nunca
   copiado do projeto (ver [Adicionar perfil de serviço](../contribuir/adicionar-perfil-de-servico.md)).
-- **Git com `git2`**: o daemon usa a libgit2 (vendorizada), nunca o binário `git`. O `git status`
-  do binário executa comandos da configuração do repositório (`core.fsmonitor`, filtros), e os agents
-  editam essas pastas.
+- **Git com `git2`**: nas pastas dos projetos o daemon usa a libgit2 (vendorizada), nunca o binário `git`. O
+  `git status` do binário executa comandos da configuração do repositório (`core.fsmonitor`, filtros), e os
+  agents editam essas pastas.
+- **Clone de projetos** ([ADR 0047](../contribuir/decisoes/0047-clonar-projetos-do-git.md)): o binário `git` só roda no
+  espelho, que os agents não recebem, com o login que a máquina já tem. O endereço passa por uma conferência: só
+  `https`, SSH e `http` local, sem senha e sem transportes que executam comandos. Um token com `projects:clone` só
+  alcança os servidores de `AV_CLONE_HOSTS` e **lê, com o seu login, qualquer repositório desses servidores** a que você
+  tem acesso. Dê esse escopo só a quem pode ver tudo isso.
 - **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
   tamanho limitado.
 - **Ferramentas MCP de fora** (code-index, ai-memory, conexões e plugins, `crates/daemon/src/tool_sources.rs`):

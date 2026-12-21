@@ -27,6 +27,12 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
       <SystemRow id="database" mono copy={info.db_path}>{info.db_path}</SystemRow>
       {health?.db_bytes != null && <SystemRow id="dbSize">{bytes(health.db_bytes)}</SystemRow>}
       <SystemRow id="worktrees" mono copy={info.worktrees}>{info.worktrees}</SystemRow>
+      {info.projects_dir && <SystemRow id="projectsDir" mono copy={info.projects_dir}>{info.projects_dir}</SystemRow>}
+      {info.clone_hosts && (
+        <SystemRow id="cloneHosts" mono={info.clone_hosts.length > 0}>
+          {info.clone_hosts.join(", ") || t("settings.system.cloneHostsNone")}
+        </SystemRow>
+      )}
       {info.skills_dir && <SystemRow id="skillsDir" mono copy={info.skills_dir}>{info.skills_dir}</SystemRow>}
       {health?.subscribers != null && <SystemRow id="subscribers">{count(health.subscribers)}</SystemRow>}
       {health?.bus_lagged != null && (

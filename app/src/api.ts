@@ -170,6 +170,8 @@ import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/c
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
+import type { ProjectOrigin, PullReport } from "@/bindings/core";
+export type { ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -597,6 +599,10 @@ export interface SystemInfo {
   claude_homes?: string[];
   /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
   limits_dir?: string | null;
+  /** Pasta onde nascem os projetos clonados (`AV_PROJECTS`). */
+  projects_dir?: string;
+  /** Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`). */
+  clone_hosts?: string[];
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
   plugins_dir?: string | null;
   /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
@@ -1603,7 +1609,13 @@ export const api = {
   continuousWork: (id: string) => request<ContinuousState>(`/projects/${id}/work/continuous`),
   setContinuousWork: (id: string, policy: ContinuousPolicy) =>
     request<ContinuousState>(`/projects/${id}/work/continuous`, { method: "PUT", body: JSON.stringify(policy) }),
-  removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
+  /** `files` apaga também a pasta que o agent-vision clonou; o daemon recusa se algo nela falta no remoto. */
+  removeProject: (id: string, files = false) => request<void>(`/projects/${id}${files ? "?files=true" : ""}`, { method: "DELETE" }),
+  /** Clona um repositório e o cadastra: o job (`projects.clone`) termina com `project_id` em `result`. */
+  cloneProject: (body: { url: string; name?: string; branch?: string; into?: string; recent?: boolean }) =>
+    request<Job>("/projects/clone", { method: "POST", body: JSON.stringify(body) }),
+  /** Busca do remoto as novidades de um projeto clonado (`projects.fetch`, com um `PullReport` em `result`). */
+  fetchProject: (id: string) => request<Job>(`/projects/${id}/fetch`, { method: "POST" }),
   projectDeliveries: (id: string) =>
     request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),

@@ -1,6 +1,6 @@
 # 0004. libgit2 vendorizada em vez do binário `git`
 
-- **Estado:** aceita
+- **Estado:** aceita, com uma exceção: o espelho dos projetos clonados ([0047](0047-clonar-projetos-do-git.md))
 - **Data:** 2026-11-24 (commit `8e754a4`)
 
 ## Contexto

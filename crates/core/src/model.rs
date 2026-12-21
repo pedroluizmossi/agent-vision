@@ -1747,6 +1747,22 @@ pub struct Project {
     /// O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_command: Option<String>,
+    /// De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ProjectOrigin>,
+}
+
+/// O clone que criou a pasta de um projeto.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProjectOrigin {
+    /// Endereço do repositório, sem credencial.
+    pub url: String,
+    /// Só o histórico recente foi baixado.
+    #[serde(default)]
+    pub recent: bool,
+    /// Última busca no remoto que deu certo.
+    pub fetched_at: DateTime<Utc>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.

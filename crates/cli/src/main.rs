@@ -28,7 +28,7 @@ struct Cli {
     addr: String,
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
-    /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
+    /// templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
     /// import, favorites, bot, schedule, plugin).
     #[arg(long, global = true)]
     json: bool,
@@ -111,6 +111,29 @@ enum Command {
     Presets,
     /// Lista os projetos cadastrados, com estado de pausa.
     Projects,
+    /// Clona um repositório e cadastra a pasta como projeto. Usa o login do git (ou do `gh`) desta máquina.
+    Clone {
+        /// Endereço https ou ssh (ex.: https://github.com/dono/repo.git, git@github.com:dono/repo.git).
+        url: String,
+        /// Nome da pasta e do projeto. Padrão: o do repositório.
+        #[arg(long)]
+        name: Option<String>,
+        /// Branch em que a pasta começa. Padrão: a do repositório.
+        #[arg(short, long)]
+        branch: Option<String>,
+        /// Baixa só os commits recentes (repositório grande).
+        #[arg(long)]
+        recent: bool,
+        /// Pasta onde criar a do projeto. Padrão: a de `AV_PROJECTS`.
+        #[arg(long, value_name = "PASTA")]
+        into: Option<std::path::PathBuf>,
+    },
+    /// Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
+    Fetch {
+        /// Projeto (nome, id ou pasta). Padrão: o da pasta atual.
+        #[arg(default_value = ".")]
+        project: String,
+    },
     /// Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas,
     /// de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
     Deliveries {
@@ -547,7 +570,7 @@ enum TokenAction {
     Rotate,
     /// Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda
     /// só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read,
-    /// projects:write, presets:read, presets:write, events:read, work_items:read, work_items:write,
+    /// projects:write, projects:clone, presets:read, presets:write, events:read, work_items:read, work_items:write,
     /// stats:read.
     Create {
         /// Nome do token (de 1 a 64 caracteres), para reconhecer quem usa.
@@ -1030,6 +1053,31 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 for project in &projects {
                     println!("{}", render::project_line(project, color()));
                 }
+            }
+        }
+        Command::Clone { url, name, branch, recent, into } => {
+            let into = into.map(std::path::absolute).transpose()?;
+            let body = serde_json::json!({ "url": url, "name": name, "branch": branch, "recent": recent, "into": into });
+            let job = follow_job(&client, client.clone_project(&body).await?).await?;
+            let id = job.result.as_ref().and_then(|r| r["project_id"].as_str()).unwrap_or_default().to_owned();
+            let projects = client.projects().await?;
+            let project = projects.iter().find(|p| p.id.to_string() == id).context("o projeto clonado sumiu da lista")?;
+            if cli.json {
+                print_json(project)?;
+            } else {
+                println!("{}", render::project_line(project, color()));
+            }
+        }
+        Command::Fetch { project } => {
+            let projects = client.projects().await?;
+            let cwd = std::env::current_dir()?.display().to_string();
+            let target = args::find_project(&projects, &project, &cwd)?;
+            let job = follow_job(&client, client.fetch_project(target.id).await?).await?;
+            let report: av_core::git::PullReport = serde_json::from_value(job.result.unwrap_or_default())?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                println!("{}: {}", target.name, render::pull_text(&report));
             }
         }
         Command::Deliveries { project, days } => {
@@ -1618,6 +1666,37 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 }
 
 /// Fixa ou desafixa a tarefa.
+/// Espera o job terminar, com o andamento no terminal. Ctrl+C o cancela.
+async fn follow_job(client: &Client, mut job: av_core::jobs::Job) -> anyhow::Result<av_core::jobs::Job> {
+    use av_core::jobs::JobStatus;
+    use std::io::{IsTerminal, Write};
+    let live = std::io::stderr().is_terminal();
+    let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
+    let mut cancelled = false;
+    while job.status == JobStatus::Running {
+        tokio::select! {
+            _ = &mut interrupt, if !cancelled => {
+                cancelled = true;
+                client.cancel_job(job.id).await?;
+            }
+            () = tokio::time::sleep(std::time::Duration::from_millis(300)) => {}
+        }
+        job = client.job(job.id).await?;
+        if let Some(progress) = job.progress.as_ref().filter(|_| live) {
+            eprint!("\r{}%  ", progress.step * 100 / progress.total.max(1));
+            std::io::stderr().flush().ok();
+        }
+    }
+    if live && job.progress.is_some() {
+        eprint!("\r      \r");
+    }
+    match job.status {
+        JobStatus::Done => Ok(job),
+        JobStatus::Cancelled => bail!("cancelado"),
+        _ => bail!("{}", job.error.unwrap_or_else(|| "a operação falhou".into())),
+    }
+}
+
 async fn pin(client: &Client, id: &str, pinned: bool, json: bool) -> anyhow::Result<()> {
     let id = client.resolve(id).await?;
     let task = client.annotate(id, Some(pinned), None, None).await?;
@@ -1969,6 +2048,7 @@ mod tests {
             connections: Vec::new(),
             skills: Vec::new(),
             check: None, check_command: None,
+            origin: None,
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

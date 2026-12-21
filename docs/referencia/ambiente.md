@@ -26,6 +26,8 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` (`dirs::data_dir()/agent-vision/agent-vision.db`) | Caminho do banco SQLite. | sim |
 | `AV_TOKEN` | vazio (lê o arquivo `token` ao lado do banco) | Token mestre que a CLI `av` manda ao daemon. Sem a variável, a CLI lê o arquivo `token` da pasta de `AV_DB` (ou da padrão), que o daemon cria na primeira subida com modo `0600`. O daemon não lê a variável: o token dele é sempre o do arquivo (ver [Segurança](../conceitos/seguranca.md#token-da-api)). | não (o token nunca aparece) |
 | `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
+| `AV_PROJECTS` | pasta `projects` ao lado do banco | Onde nascem os [projetos clonados](../guias/app/projeto.md#clonar-do-git) (`projects_dir` de `GET /api/system`). | sim |
+| `AV_CLONE_HOSTS` | vazio | Servidores de onde tokens com escopo e plugins podem clonar, separados por vírgula (ex.: `github.com,git.empresa.com`). O nome tem de ser igual, sem a porta. Vazio: só o app e a `av` clonam (`clone_hosts` de `GET /api/system`). | sim |
 | `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
 | `AV_PLUGINS_DIR` | `plugins` ao lado do banco | Pasta dos plugins, uma subpasta por plugin (ver [Plugins](../guias/plugins.md)). | sim |
 | `AV_SKILLS_DIR` | `skills` ao lado do banco | Biblioteca de [skills](../guias/conexoes.md#skills), uma subpasta por skill com o `SKILL.md` (`skills_dir` de `GET /api/system`). | sim |

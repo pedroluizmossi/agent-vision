@@ -232,13 +232,13 @@ export function planJobNotification(job: Pick<Job, "status">, settings: UserSett
   };
 }
 
-/** Avisa que um job terminou; `label` é o tipo dele já traduzido. */
-export function notifyJobFinished(job: Job, label: string) {
+/** Avisa que um job terminou; `label` é o tipo dele já traduzido e `detail`, o que ele fez. */
+export function notifyJobFinished(job: Job, label: string, detail?: string) {
   if (dndUntil()) return;
   const delivery = planJobNotification(job, loadUserSettings(), document.hasFocus());
   if (!delivery) return;
   const title = i18next.t(job.status === "done" ? "notify.jobDone" : "notify.jobFailed", { job: label });
-  const body = [job.subject, job.status === "failed" ? job.error : undefined].filter(Boolean).join(" · ");
+  const body = [job.subject, job.status === "failed" ? job.error : detail].filter(Boolean).join(" · ");
   deliver(delivery, title, body);
 }
 

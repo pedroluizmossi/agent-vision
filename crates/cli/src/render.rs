@@ -485,6 +485,22 @@ pub fn deliveries(project: &av_core::Project, groups: &[av_core::model::Delivery
     out
 }
 
+/// O que a busca no remoto fez no projeto (`av fetch`).
+pub fn pull_text(report: &av_core::git::PullReport) -> String {
+    use av_core::git::PullKept;
+    let branch = report.branch.as_deref().unwrap_or("HEAD");
+    let news = if report.behind == 1 { "1 commit novo".into() } else { format!("{} commits novos", report.behind) };
+    match report.kept {
+        None if report.updated => format!("{branch} atualizada"),
+        None if report.ahead > 0 => format!("nada novo em {branch} ({} por enviar)", report.ahead),
+        None => format!("{branch} já estava em dia"),
+        Some(PullKept::LocalChanges) => format!("{news} em origin/{branch}; {branch} não mudou porque há mudanças locais"),
+        Some(PullKept::Diverged) => format!("{news} em origin/{branch}; {branch} não mudou porque tem commits por enviar"),
+        Some(PullKept::Busy) => format!("{news} em origin/{branch}; {branch} não mudou porque uma tarefa trabalha na pasta"),
+        Some(PullKept::NoUpstream) => format!("branches do remoto atualizadas; {branch} não tem par nele"),
+    }
+}
+
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
 /// Uma linha por projeto: nome, pasta e o que muda o envio (pausa).
 pub fn project_line(p: &av_core::Project, color: bool) -> String {
@@ -2151,6 +2167,7 @@ mod bot_tests {
             connections: Vec::new(),
             skills: Vec::new(),
             check: None, check_command: None,
+            origin: None,
         }];
         let mut report = schedule(
             1,
@@ -2207,7 +2224,7 @@ mod cli_tests {
     }
 
     fn project(n: u128, name: &str, path: &str) -> Project {
-        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), check: None, check_command: None }
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), check: None, check_command: None, origin: None }
     }
 
     fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {

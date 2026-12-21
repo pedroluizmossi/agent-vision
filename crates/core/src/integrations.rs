@@ -1072,6 +1072,11 @@ impl Integrations {
         integration_program(provider, self.binaries.get(&provider).map(PathBuf::as_path))
     }
 
+    /// A CLI do GitHub instalada, que o clone usa como fonte de login ([`crate::git_remote`]).
+    pub(crate) fn github_cli(&self) -> Option<PathBuf> {
+        self.program(Provider::Github)
+    }
+
     fn require(&self, provider: Provider) -> Result<PathBuf> {
         self.program(provider)
             .ok_or(IntegrationError::Missing(provider.binary(), provider.env_var()))

@@ -1,5 +1,5 @@
 import {
-  CodeIcon, CopyIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, OctagonXIcon, PauseIcon,
+  CodeIcon, CopyIcon, DownloadIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, OctagonXIcon, PauseIcon,
   PlusIcon, SettingsIcon, SheetIcon, SquareKanbanIcon, SquareTerminalIcon,
 } from "lucide-react";
 import type { Project } from "@/api";
@@ -41,6 +41,8 @@ export const PROJECT_ACTIONS: ActionDef[] = [
   project("project.openEditor", "editor.open", CodeIcon, [1, 1]),
   project("project.openTerminal", "terminal.open", SquareTerminalIcon, [1, 2]),
   project("project.copyPath", "sidebar.copyPath", CopyIcon, [1, 3], () => true),
+  // Só para o que o agent-vision clonou: as outras pastas não têm espelho para falar com o remoto.
+  project("project.fetch", "projects.fetch.action", DownloadIcon, [1, 4], (x) => !!x.project?.origin),
   project("project.settings", "contextMenu.projectSettings", SettingsIcon, [2, 0]),
   project("project.exportTasks", "exportTasks.button", SheetIcon, [2, 1]),
   // Pausar: tarefas novas esperam na fila até retomar.

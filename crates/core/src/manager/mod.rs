@@ -99,6 +99,7 @@ mod live;
 mod login;
 mod orchestration_profiles;
 mod presets;
+mod project_clone;
 mod projects;
 mod workspaces;
 mod runner;
@@ -122,6 +123,7 @@ pub use services::TaskServices;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
+pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
@@ -283,6 +285,8 @@ struct Inner {
     worktrees: PathBuf,
     /// Biblioteca de skills (decisão 0013).
     skills_dir: std::sync::RwLock<PathBuf>,
+    /// Onde nascem os projetos clonados e onde ficam os espelhos deles (ADR 0047).
+    clone_dirs: std::sync::RwLock<project_clone::CloneDirs>,
     /// Pasta dos anexos das mensagens (uma subpasta por tarefa).
     attachments_dir: std::sync::RwLock<PathBuf>,
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
@@ -706,6 +710,7 @@ impl Manager {
                 force_wake: tokio::sync::Notify::new(),
                 urgent_notes: tokio::sync::Notify::new(),
                 binaries,
+                clone_dirs: Default::default(),
                 skills_dir: std::sync::RwLock::new(
                     std::env::var_os("AV_SKILLS_DIR")
                         .filter(|d| !d.is_empty())
@@ -772,6 +777,9 @@ impl Manager {
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
+        let data = db_path.parent().unwrap_or(Path::new("."));
+        let projects = std::env::var("AV_PROJECTS").ok().filter(|d| !d.trim().is_empty());
+        manager.set_clone_dirs(projects.map_or_else(|| data.join("projects"), |d| crate::paths::expand_home(d.trim())), data.join("git"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
         }

@@ -4,6 +4,7 @@ import i18next from "i18next";
 import { api, type Job } from "@/api";
 import { BENCHMARKS_KEY } from "@/lib/benchmarks";
 import { notifyJobFinished } from "@/lib/notify";
+import { pullDetail } from "@/lib/project-clone";
 
 // Jobs (decisão 0017): operações longas que o daemon roda em segundo plano. O cache do Query é a única
 // fonte: o WebSocket (`job_changed`) e a leitura de `/api/jobs` só o atualizam, e o aviso de fim sai da
@@ -18,6 +19,8 @@ export const isRunning = (job: Pick<Job, "status">) => job.status === "running";
 
 /** O que cada `kind` muda ao terminar. Um `kind` que o app não conhece não relê nada. */
 const AFTER: Record<string, (qc: QueryClient) => void> = {
+  "projects.clone": (qc) => void qc.invalidateQueries({ queryKey: ["projects"] }),
+  "projects.fetch": (qc) => void qc.invalidateQueries({ queryKey: ["projects"] }),
   "benchmarks.refresh": (qc) => void qc.invalidateQueries({ queryKey: BENCHMARKS_KEY }),
   "sessions.scan": (qc) => {
     for (const key of SESSION_DATA_KEYS) void qc.invalidateQueries({ queryKey: [key] });
@@ -113,7 +116,7 @@ export function useJobTransitions() {
         if (isRunning(job) || (before !== undefined && before !== "running")) continue;
         if (before === undefined && !startedHere.has(job.id) && Date.parse(job.finished_at ?? job.started_at) < openedAt) continue;
         AFTER[job.kind]?.(qc);
-        if (before === "running") notifyJobFinished(job, jobLabel(job));
+        if (before === "running") notifyJobFinished(job, jobLabel(job), pullDetail(job));
       }
     };
     update();

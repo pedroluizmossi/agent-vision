@@ -9,9 +9,11 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::jobs::accepted;
 use super::services::{lifecycle, service_error};
 use super::{ApiResult, BaseQuery, blocking, respond};
 use crate::AppState;
+use av_core::git_remote::Source;
 use crate::project_context::ContextRequest;
 use crate::scopes::Caller;
 
@@ -22,6 +24,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/workspace-source", put(workspace_source))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/browse", get(browse_dirs))
+        .route("/api/projects/clone", post(clone_project))
+        .route("/api/projects/{id}/fetch", post(fetch_project))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/context", post(project_context))
         .route("/api/projects/{id}/git", get(project_git))
@@ -119,6 +123,40 @@ async fn update_project(
     }
 }
 
+#[derive(Deserialize)]
+struct CloneBody {
+    url: String,
+    #[serde(flatten)]
+    options: av_core::manager::CloneOptions,
+}
+
+/// Quem não é o mestre só fala com os servidores que o usuário liberou: o clone usa o login do git dele.
+fn host_denied(s: &AppState, caller: &Caller, source: &Source) -> Option<Response> {
+    (!caller.is_master() && !source.allowed_by(&s.system.clone_hosts)).then(|| {
+        crate::scopes::forbidden(&format!("o servidor {} não está em AV_CLONE_HOSTS", source.host))
+    })
+}
+
+async fn clone_project(State(s): State<AppState>, caller: Caller, Json(body): Json<CloneBody>) -> ApiResult {
+    let source = Source::parse(&body.url)?;
+    if let Some(denied) = host_denied(&s, &caller, &source) {
+        return Ok(denied);
+    }
+    if body.options.into.as_deref().is_some_and(|into| !into.trim().is_empty()) && !caller.is_master() {
+        return Ok(crate::scopes::forbidden("só o token mestre escolhe a pasta de destino"));
+    }
+    Ok(accepted(s.manager.clone_project(source, body.options)?))
+}
+
+async fn fetch_project(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
+    if let Some(origin) = s.manager.project(id)?.origin
+        && let Some(denied) = host_denied(&s, &caller, &Source::parse(&origin.url)?)
+    {
+        return Ok(denied);
+    }
+    Ok(accepted(s.manager.fetch_project(id)?))
+}
+
 async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> ApiResult {
     let project = s.manager.add_project(&body.path, body.name)?;
     Ok((StatusCode::CREATED, Json(project)).into_response())
@@ -135,7 +173,22 @@ async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) ->
     respond(blocking(&s.manager, move |m| m.browse_dirs(q.path.as_deref())).await)
 }
 
-async fn delete_project(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> Response {
+#[derive(Deserialize)]
+struct DeleteQuery {
+    /// Apaga também a pasta, se foi o agent-vision que a clonou e nada nela falta no remoto.
+    #[serde(default)]
+    files: bool,
+}
+
+async fn delete_project(
+    State(s): State<AppState>,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Query(DeleteQuery { files }): Query<DeleteQuery>,
+) -> Response {
+    if files && !caller.is_master() {
+        return crate::scopes::forbidden("só o token mestre apaga a pasta de um projeto");
+    }
     lifecycle(s, true, move |s| async move {
         if !caller.is_master() {
             match blocking(&s.manager, move |m| m.workspaces()).await {
@@ -146,6 +199,10 @@ async fn delete_project(State(s): State<AppState>, caller: Caller, Path(id): Pat
             }
         }
         let deleted: ApiResult = async {
+            // Antes de parar os serviços: uma recusa deixa tudo como estava.
+            if files {
+                blocking(&s.manager, move |m| m.check_project_files(id)).await?;
+            }
             let configs = blocking(&s.manager, move |m| m.services(Some(id))).await?;
             let stopped = futures_util::future::join_all(
                 configs.iter().map(|config| s.services.stop_for_delete(config.id)),
@@ -154,7 +211,7 @@ async fn delete_project(State(s): State<AppState>, caller: Caller, Path(id): Pat
             if let Some(e) = stopped.into_iter().find_map(Result::err) {
                 return Err(service_error(e).into());
             }
-            blocking(&s.manager, move |m| m.remove_project(id)).await?;
+            blocking(&s.manager, move |m| if files { m.remove_project_files(id) } else { m.remove_project(id) }).await?;
             for config in configs {
                 s.services.forget(config.id);
             }

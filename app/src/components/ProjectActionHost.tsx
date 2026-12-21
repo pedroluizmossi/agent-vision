@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { CheckIcon } from "lucide-react";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { toast } from "@ui-sdk/react/toast";
 import { api, isSettled, type Project } from "@/api";
 import { invalidateActions, useActionHandler, type ActionContext } from "@/lib/actions";
 import { projectOfTarget, projectTargetOf, type ProjectTarget } from "@/lib/actions/projects";
 import { useAddProject, useProjects, useRemoveProject, useTasks } from "@/lib/daemon";
+import { isRunning, useJobs, useStartJob } from "@/lib/jobs";
 import { projectOf } from "@/lib/projects";
 import { useOpenTerminal } from "@/lib/terminals";
 import { downloadTasksCsv } from "./ExportTasksButton";
@@ -25,9 +28,11 @@ export function ProjectActionHost() {
   const tasks = useTasks().data;
   const add = useAddProject();
   const terminal = useOpenTerminal();
+  const fetchProject = useStartJob(api.fetchProject);
+  const jobs = useJobs().data;
   const [modal, setModal] = useState<Modal>();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => { invalidateActions(); }, [busy, tasks]);
+  useEffect(() => { invalidateActions(); }, [busy, jobs, tasks]);
 
   const track = <T,>(key: string, work: () => Promise<T>) => {
     setBusy((prev) => new Set(prev).add(key));
@@ -63,6 +68,12 @@ export function ProjectActionHost() {
     void qc.invalidateQueries({ queryKey: ["projects"] });
     toast.success(t(project.paused ? "pause.resumed" : "pause.paused", { name: project.name }));
   }, error("pause.error")), (ctx) => { const p = projectOfTarget(ctx); return !p || !busy.has(`pause:${p.path}`); });
+  // O fim avisa com o que a busca fez (`pullDetail`), como o de qualquer job.
+  handle("project.fetch", (project) => track(`fetch:${project.path}`, () => fetchProject.mutateAsync(project.id))
+    .catch(error("projects.fetch.error")), (ctx) => {
+    const p = projectOfTarget(ctx);
+    return !p || !(busy.has(`fetch:${p.path}`) || jobs?.some((job) => job.kind === "projects.fetch" && job.target === p.id && isRunning(job)));
+  });
   handle("project.stopAll", (project) => setModal({ kind: "stop", project }),
     (ctx) => { const p = projectOfTarget(ctx); return !!p && active(p) > 0; });
   handle("project.remove", (project) => setModal({ kind: "remove", project }));
@@ -87,12 +98,13 @@ export function ProjectActionHost() {
 function RemoveProjectDialog({ project, close }: { project: Project; close: () => void }) {
   const { t } = useTranslation();
   const removeProject = useRemoveProject();
+  const [files, setFiles] = useState(false);
   return (
     <AlertDialog open onOpenChange={(next, details) => {
       if (next) return;
       close();
       if (details.returnValue === "confirm") {
-        removeProject.mutateAsync(project.id).catch((e: Error) =>
+        removeProject.mutateAsync({ id: project.id, files }).catch((e: Error) =>
           toast.error(t("sidebar.removeError"), { description: e.message }),
         );
       }
@@ -101,8 +113,20 @@ function RemoveProjectDialog({ project, close }: { project: Project; close: () =
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{t("sidebar.removeConfirmTitle", { name: project.name })}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
-          <Trans t={t} i18nKey="sidebar.removeConfirmDescription" components={{ path: <code className="font-mono">{project.path}</code> }} />
+          <Trans t={t} i18nKey={files ? "projects.clone.removeWithFiles" : "sidebar.removeConfirmDescription"}
+            components={{ path: <code className="font-mono break-all">{project.path}</code> }} />
         </AlertDialogDescription>
+        {project.origin && (
+          <label data-slot="label" className="flex items-start gap-2 text-sm">
+            <Checkbox className="mt-0.5" checked={files} onCheckedChange={(value) => setFiles(value === true)}>
+              <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
+            </Checkbox>
+            <span className="flex min-w-0 flex-col">
+              <span>{t("projects.clone.removeFiles")}</span>
+              <span className="text-muted-fg text-xs">{t("projects.clone.removeFilesHint")}</span>
+            </span>
+          </label>
+        )}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
           <AlertDialogClose value="confirm" className="text-failed">{t("sidebar.removeProject")}</AlertDialogClose>

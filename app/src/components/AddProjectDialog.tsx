@@ -13,10 +13,12 @@ import {
 } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import type { Project } from "@/api";
 import { useAddProject } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
+import { CloneProjectForm } from "@/components/CloneProjectForm";
 import { FolderBrowser } from "@/components/FolderBrowser";
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
@@ -60,17 +62,51 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   );
 }
 
+type Source = "folder" | "git";
+
 /**
- * O cadastro de uma pasta: caminho digitado, o seletor do sistema (no app) ou o navegador de pastas do
- * daemon (no navegador). Serve ao diálogo **Adicionar projeto** e ao assistente de configuração.
+ * De onde vem o projeto: uma pasta que já existe ou um repositório a clonar. Serve ao diálogo **Adicionar
+ * projeto** e ao assistente de configuração.
  */
-export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: {
+export function AddProjectForm(props: FormProps) {
+  const { t } = useTranslation();
+  const [source, setSource] = useState<Source>("folder");
+  return (
+    <div className="flex flex-col gap-5">
+      <SegmentedControl
+        aria-label={t("projects.source")}
+        value={source}
+        onValueChange={(value) => {
+          if (!value) return;
+          props.onBrowsingChange?.(false);
+          setSource(value as Source);
+        }}
+        className="self-start text-sm"
+      >
+        <SegmentedControlIndicator />
+        <SegmentedControlItem value="folder" className="px-3">{t("projects.source.folder")}</SegmentedControlItem>
+        <SegmentedControlItem value="git" className="px-3">{t("projects.source.git")}</SegmentedControlItem>
+      </SegmentedControl>
+      {source === "folder"
+        ? <FolderProjectForm {...props} />
+        : <CloneProjectForm onAdded={props.onAdded} actions={props.actions} autoFocus />}
+    </div>
+  );
+}
+
+type FormProps = {
   onAdded?: (project: Project) => void;
   /** Botões antes do Salvar (o Cancelar do diálogo). */
   actions?: ReactNode;
   onBrowsingChange?: (browsing: boolean) => void;
   autoFocus?: boolean;
-}) {
+};
+
+/**
+ * O cadastro de uma pasta: caminho digitado, o seletor do sistema (no app) ou o navegador de pastas do
+ * daemon (no navegador).
+ */
+function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: FormProps) {
   const { t } = useTranslation();
   const addProject = useAddProject();
   const [path, setPath] = useState("");

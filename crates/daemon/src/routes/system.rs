@@ -134,7 +134,7 @@ fn editor_source() -> BinarySource {
 /// guardam segredo (`AV_TOKEN`, a chave dos benchmarks, que tem `benchmarks.key_source`) e as que não
 /// configuram o daemon.
 const PANEL_ENV: &[&str] = &[
-    "AV_ADDR", "AV_DB", "AV_WORKTREES", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",
+    "AV_ADDR", "AV_DB", "AV_WORKTREES", "AV_PROJECTS", "AV_CLONE_HOSTS", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",
     "AV_CLAUDE_BIN", "AV_CODEX_BIN", "AV_OMP_BIN", "AV_AGY_BIN", "AV_GH_BIN", "AV_AZ_BIN",
     "AV_AI_MEMORY_BIN", "AV_BWRAP_BIN", "AV_EDITOR", "AV_SHELL",
     "AV_MAX_DEPTH", "AV_MAX_SUBTASKS", "AV_MAX_TREE_TASKS", "AV_TREE_TASKS_WINDOW_HOURS",
@@ -171,6 +171,10 @@ struct SystemInfo {
     started_at: String,
     db_path: String,
     worktrees: String,
+    /// Pasta dos projetos clonados (`AV_PROJECTS`).
+    projects_dir: String,
+    /// Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`).
+    clone_hosts: Vec<String>,
     mcp_url: Option<String>,
     limits: av_core::Limits,
     /// As suítes fixas que conferem as entregas (`check` do projeto e do plano), com o comando por extenso.
@@ -243,6 +247,8 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         started_at: s.system.started_at.to_rfc3339(),
         db_path: s.system.db_path.display().to_string(),
         worktrees: s.manager.worktrees_dir().display().to_string(),
+        projects_dir: s.manager.clones_dir().display().to_string(),
+        clone_hosts: s.system.clone_hosts.clone(),
         mcp_url: s.manager.orchestration_url().map(str::to_owned),
         limits: s.manager.limits(),
         check_suites: s.manager.check_suites().into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect(),

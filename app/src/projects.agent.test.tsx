@@ -306,7 +306,28 @@ test("o menu de opções do projeto remove após confirmação", async () => {
   const dialog = await screen.findByRole("alertdialog", { name: "Remover app?" });
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "Remover projeto" }));
-  await waitFor(() => expect(remove).toHaveBeenCalledWith(project.id));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(project.id, false));
+});
+
+test("o projeto clonado pode ser removido com a pasta, só se o usuário marcar", async () => {
+  const cloned = { ...project, origin: { url: "https://github.com/acme/app", recent: false, fetched_at: project.created_at } };
+  vi.spyOn(api, "projects").mockResolvedValue([cloned]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  const remove = vi.spyOn(api, "removeProject").mockResolvedValue(undefined);
+  renderApp();
+  await screen.findByRole("button", { name: "Opções de app" });
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Projeto app" }));
+  expect(await screen.findByRole("menuitem", { name: "Buscar do remoto" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remover projeto" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Remover app?" });
+  const box = within(dialog).getByRole("checkbox", { name: /Apagar também a pasta/ });
+  expect(box.getAttribute("aria-checked")).toBe("false");
+  expect(dialog.textContent).toContain("arquivos do diretório não são apagados");
+  fireEvent.click(box);
+  expect(dialog.textContent).toContain("apaga essa pasta com tudo");
+  expect(dialog.textContent).not.toContain("não são apagados");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remover projeto" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(project.id, true));
 });
 
 test("o projeto mostra só a quantidade de tarefas ativas, como número ou indicador", async () => {

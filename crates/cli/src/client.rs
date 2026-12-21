@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
+use av_core::jobs::Job;
 use av_core::{
     AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
     TaskStatus, TaskTemplate, UsageRow,
@@ -422,6 +423,23 @@ impl Client {
     /// Mescla o trabalho da worktree na branch atual do projeto e remove a worktree.
     pub async fn set_project_paused(&self, id: Uuid, paused: bool) -> anyhow::Result<Project> {
         self.post(&format!("/projects/{id}/pause"), Some(&serde_json::json!({ "paused": paused }))).await
+    }
+
+    /// Pede o clone; o job que volta termina com `project_id` em `result`.
+    pub async fn clone_project(&self, body: &serde_json::Value) -> anyhow::Result<Job> {
+        self.post("/projects/clone", Some(body)).await
+    }
+
+    pub async fn fetch_project(&self, id: Uuid) -> anyhow::Result<Job> {
+        self.post(&format!("/projects/{id}/fetch"), None::<&()>).await
+    }
+
+    pub async fn job(&self, id: Uuid) -> anyhow::Result<Job> {
+        self.get(&format!("/jobs/{id}")).await
+    }
+
+    pub async fn cancel_job(&self, id: Uuid) -> anyhow::Result<Job> {
+        self.post(&format!("/jobs/{id}/cancel"), None::<&()>).await
     }
 
     pub async fn merge_worktree(&self, id: Uuid) -> anyhow::Result<Task> {

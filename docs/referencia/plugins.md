@@ -88,6 +88,7 @@ Os mesmos dos tokens com escopo; a tabela de rotas de cada um está na
 | `worktrees:write` | Fazer merge e descartar as worktrees das tarefas. |
 | `projects:read` | Ler os projetos cadastrados. |
 | `projects:write` | Cadastrar, editar e remover projetos. |
+| `projects:clone` | Clonar projetos dos servidores de `AV_CLONE_HOSTS`, com o login do Git do usuário, e buscar as novidades deles. |
 | `presets:read` | Ler presets e modelos de tarefa. |
 | `presets:write` | Criar, editar e apagar presets e modelos. |
 | `events:read` | Seguir o feed de mudanças das tarefas (`GET /api/changes`). O pedido `changes` não depende dele. |
