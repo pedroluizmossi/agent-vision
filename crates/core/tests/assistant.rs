@@ -776,6 +776,52 @@ async fn editar_um_item_da_proposta_nao_mexe_nos_outros_e_vale_na_aprovacao() {
     assert!(mgr.assistant_edit_plan(chat.id, first.id, id(1), edit(4, "API", vec![])).is_err());
 }
 
+/// O fim de um pedido chega mesmo com a conversa no meio de um turno: espera na fila e sai quando o turno acaba.
+/// Sem isso, a entrega de uma tarefa delegada que chega antes ocupa a conversa e o aviso se perde.
+#[tokio::test]
+async fn o_fim_do_pedido_espera_na_fila_quando_a_conversa_esta_ocupada() {
+    let dir = folder();
+    let slow = dir.join("lento");
+    // Com o arquivo `lento` na pasta, a CLI falsa segura o turno aberto.
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+while [ -f '{}' ]; do sleep 0.1; done
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&slow)
+        ),
+    );
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), Limits::default()).unwrap();
+    mgr.set_assistant_level(AssistantLevel::Ask).unwrap();
+    let chat = conversation(&mgr, None).await;
+    mgr.assistant_call(chat.id, "project_add", &json!({ "path": folder() })).await.unwrap();
+    let action = mgr.assistant_actions(chat.id).unwrap()[0].id;
+
+    std::fs::write(&slow, "").unwrap();
+    mgr.send_message_with(chat.id, "espere um pouco".into(), av_core::MessageOptions::default()).unwrap();
+    assert!(!mgr.get_task(chat.id).unwrap().status.is_idle(), "o turno está aberto");
+    let denied = mgr.assistant_decide(chat.id, action, false).await.unwrap();
+    assert_eq!(denied.state, ActionState::Denied);
+    let waiting = mgr.get_task(chat.id).unwrap();
+    assert_eq!(waiting.queue.len(), 1, "o aviso espera a vez: {:?}", waiting.queue);
+    assert!(waiting.queue[0].text.contains("O usuário recusou"), "{}", waiting.queue[0].text);
+
+    std::fs::remove_file(&slow).unwrap();
+    let mut events = String::new();
+    for _ in 0..400 {
+        events = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
+        if events.contains("O usuário recusou") && mgr.get_task(chat.id).unwrap().status.is_settled() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(events.contains("O usuário recusou"), "o assistente fica sabendo: {events}");
+    let told = mgr.get_task(chat.id).unwrap();
+    assert!(told.queue.is_empty(), "a fila esvazia: {:?}", told.queue);
+    assert_eq!(told.turns, 3, "o aviso abre um turno próprio, depois do que estava aberto");
+}
+
 #[tokio::test]
 async fn o_assistente_revisa_so_o_que_o_usuario_nao_aceitou() {
     use av_core::assistant::PlanEdit;
