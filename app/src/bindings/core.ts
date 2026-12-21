@@ -2882,7 +2882,11 @@ base: string,
 /**
  * Commit com o trabalho da tarefa, gravado ao mesclar.
  */
-commit: string | null, state: WorktreeState, };
+commit: string | null, 
+/**
+ * Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
+ */
+turn_base_tree?: string | null, state: WorktreeState, };
 
 /**
  * O que o usuário edita num modelo de tarefa.

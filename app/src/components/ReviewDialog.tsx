@@ -44,9 +44,12 @@ export function ReviewDialog({
 }) {
   const { t } = useTranslation();
   const [uncontrolled, setUncontrolled] = useState(false);
+  const [scope, setScope] = useState<"all" | "last_turn">("all");
   const open = controlled ?? uncontrolled;
   const setOpen = onOpenChange ?? setUncontrolled;
-  const review = useTaskReview(task.id, open && worktree.state !== "discarded");
+  const hasTurnDiff = worktree.state === "active" && !!worktree.turn_base_tree;
+  const effectiveScope = hasTurnDiff ? scope : "all";
+  const review = useTaskReview(task.id, open && worktree.state !== "discarded", 0, undefined, effectiveScope);
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
   const data = review.data;
@@ -114,6 +117,30 @@ export function ReviewDialog({
                 <span className="text-completed tabular-nums">+{data.additions}</span>{" "}
                 <span className="text-failed tabular-nums">−{data.deletions}</span>
               </p>
+              {hasTurnDiff && (
+                <div role="group" aria-label={t("review.scope.all")} className="border-line bg-muted/40 inline-flex rounded-md border p-0.5 text-xs">
+                  <button
+                    type="button"
+                    aria-pressed={effectiveScope === "all"}
+                    onClick={() => setScope("all")}
+                    className={effectiveScope === "all"
+                      ? "bg-bg text-fg rounded-xs px-2 py-0.5 font-medium shadow-2xs"
+                      : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
+                  >
+                    {t("review.scope.all")}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveScope === "last_turn"}
+                    onClick={() => setScope("last_turn")}
+                    className={effectiveScope === "last_turn"
+                      ? "bg-bg text-fg rounded-xs px-2 py-0.5 font-medium shadow-2xs"
+                      : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
+                  >
+                    {t("review.scope.lastTurn")}
+                  </button>
+                </div>
+              )}
               {data.files.length > 0 && (
                 <Button onClick={() => void downloadPatch()}>
                   <DownloadIcon aria-hidden /> {t("review.downloadPatch")}

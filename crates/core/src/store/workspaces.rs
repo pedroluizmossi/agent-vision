@@ -343,6 +343,7 @@ mod tests {
             branch: "av/teste".into(),
             base: "abc".into(),
             commit: None,
+            turn_base_tree: None,
             state: WorktreeState::Discarded,
         });
         let second = tmp.path().join("av-bbbbbbbb");

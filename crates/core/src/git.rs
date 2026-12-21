@@ -347,6 +347,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         branch: branch_name,
         base: head.id().to_string(),
         commit: None,
+        turn_base_tree: None,
         state: WorktreeState::Active,
     })
 }
@@ -413,6 +414,45 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     let source = Repository::open(&wt.repo)?;
     let target_branch = branch_name(&source);
     task_diff(wt, Some(&source), |diff| summarize(diff, target_branch))
+}
+
+/// Fotografa o estado atual da worktree (incluindo edições sem commit e arquivos novos) numa árvore anônima no
+/// ODB do git, sem mexer no índice nem no HEAD. Serve como base para o diff do próximo turno.
+pub fn snapshot_tree(wt: &TaskWorktree) -> Result<String, GitError> {
+    let repo = Repository::open(&wt.path)?;
+    let base_tree = repo.find_commit(Oid::from_str(&wt.base)?)?.tree()?;
+    let mut options = untracked_options();
+    let diff = repo.diff_tree_to_workdir_with_index(Some(&base_tree), Some(&mut options))?;
+    let mut builder = git2::build::TreeUpdateBuilder::new();
+    let root = Path::new(&wt.path);
+    for delta in diff.deltas() {
+        let Some(rel) = delta.new_file().path().or_else(|| delta.old_file().path()) else { continue };
+        match delta.status() {
+            Delta::Deleted => {
+                builder.remove(rel);
+            }
+            _ => {
+                let full = root.join(rel);
+                if full.is_file() {
+                    let oid = repo.blob_path(&full)?;
+                    builder.upsert(rel, oid, git2::FileMode::Blob);
+                }
+            }
+        }
+    }
+    let oid = builder.create_updated(&repo, &base_tree)?;
+    Ok(oid.to_string())
+}
+
+/// Diff entre a árvore fotografada no início do último turno e o estado atual da worktree.
+pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, GitError> {
+    let source = Repository::open(&wt.repo)?;
+    let target_branch = branch_name(&source);
+    let repo = Repository::open(&wt.path)?;
+    let tree = repo.find_tree(Oid::from_str(tree_oid)?)?;
+    let mut options = untracked_options();
+    let diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?;
+    summarize(diff, target_branch)
 }
 
 /// O diff inteiro da tarefa em formato unificado (`git apply`), sem cortes: para baixar ou aplicar

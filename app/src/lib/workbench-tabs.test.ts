@@ -108,4 +108,27 @@ describe("workbenchTabs", () => {
     workbenchTabs.reset();
     expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t1"]);
   });
+
+  it("opens and closes split view on a secondary tab and clears it when closed or activated", () => {
+    workbenchTabs.syncRoute("/tasks/t1");
+    workbenchTabs.syncRoute("/tasks/t2");
+
+    // Não abre split na própria aba ativa
+    workbenchTabs.openSplit("/tasks/t2");
+    expect(workbenchTabs.get().splitKey).toBeNull();
+
+    // Abre t1 ao lado de t2
+    workbenchTabs.openSplit("/tasks/t1");
+    expect(workbenchTabs.get().splitKey).toBe("/tasks/t1");
+
+    // Ativar t1 fecha a divisão (evita duplicar a mesma aba nos dois lados)
+    workbenchTabs.syncRoute("/tasks/t1");
+    expect(workbenchTabs.get().splitKey).toBeNull();
+
+    // Reabre split em t2 e fecha t2: limpa splitKey
+    workbenchTabs.openSplit("/tasks/t2");
+    expect(workbenchTabs.get().splitKey).toBe("/tasks/t2");
+    workbenchTabs.close("/tasks/t2");
+    expect(workbenchTabs.get().splitKey).toBeNull();
+  });
 });

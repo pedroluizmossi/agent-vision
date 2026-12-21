@@ -175,8 +175,21 @@ pub(super) enum Close {
     Session,
     /// A abertura falhou ou o turno não acabou no prazo: a árvore, sem `end_session`.
     Killed,
+    /// Encerrada manualmente pelo usuário (aba Sistema).
+    User,
     /// O `Manager` foi largado.
     Dropped,
+}
+
+/// Resumo de um processo vivo aberto no daemon, para visibilidade e controle na aba Sistema.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LiveSessionInfo {
+    pub task_id: Uuid,
+    pub agent: AgentKind,
+    pub title: String,
+    pub busy: bool,
+    pub idle_secs: u64,
+    pub serial: u64,
 }
 
 impl Close {
@@ -191,6 +204,7 @@ impl Close {
             Close::Reopen => "o turno pediu outra invocação",
             Close::Session => "a sessão foi continuada numa tarefa nova",
             Close::Killed => "o processo foi encerrado à força",
+            Close::User => "encerrada pelo usuário",
             Close::Dropped => "o daemon largou a sessão",
         }
     }
@@ -394,6 +408,84 @@ impl Manager {
     /// Quantos processos vivos há agora.
     pub fn live_sessions(&self) -> usize {
         self.live_map().entries.len()
+    }
+
+    /// Lista os processos vivos abertos agora (ocupados primeiro, depois os ociosos há mais tempo).
+    pub fn list_live_sessions(&self) -> Vec<LiveSessionInfo> {
+        let now = Instant::now();
+        let snapshot: Vec<(Uuid, AgentKind, bool, u64, u64)> = self
+            .live_map()
+            .entries
+            .iter()
+            .map(|(id, e)| {
+                let idle_secs = if e.busy { 0 } else { now.saturating_duration_since(e.idle_since).as_secs() };
+                (*id, e.handle.agent, e.busy, idle_secs, e.handle.serial)
+            })
+            .collect();
+        let mut out: Vec<LiveSessionInfo> = snapshot
+            .into_iter()
+            .map(|(task_id, agent, busy, idle_secs, serial)| {
+                let title = self
+                    .inner
+                    .store
+                    .get_task(task_id)
+                    .ok()
+                    .flatten()
+                    .map(|t| {
+                        t.title
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| t.spec.prompt.lines().next().unwrap_or(""))
+                            .chars()
+                            .take(80)
+                            .collect::<String>()
+                    })
+                    .unwrap_or_default();
+                LiveSessionInfo { task_id, agent, title, busy, idle_secs, serial }
+            })
+            .collect();
+        out.sort_by(|a, b| b.busy.cmp(&a.busy).then_with(|| b.idle_secs.cmp(&a.idle_secs)));
+        out
+    }
+
+    /// Encerra um processo vivo ocioso a pedido do usuário. Recusa se houver um turno em andamento.
+    pub fn close_idle_live_session(&self, id: Uuid) -> super::Result<bool> {
+        let handle = {
+            let mut map = self.live_map();
+            match map.entries.get(&id) {
+                Some(e) if e.busy => {
+                    return Err(ManagerError::Busy(id));
+                }
+                Some(_) => map.take(id),
+                None => return Ok(false),
+            }
+        };
+        if let Some(handle) = handle {
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(Close::User);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Encerra todos os processos vivos ociosos e devolve quantos foram fechados.
+    pub fn close_idle_live_sessions(&self) -> usize {
+        let handles: Vec<(Uuid, LiveHandle)> = {
+            let mut map = self.live_map();
+            let idle: Vec<Uuid> = map.entries.iter().filter(|(_, e)| !e.busy).map(|(id, _)| *id).collect();
+            idle.into_iter().filter_map(|id| map.take(id).map(|h| (id, h))).collect()
+        };
+        let count = handles.len();
+        for (id, handle) in handles {
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(Close::User);
+        }
+        count
     }
 
     /// O processo vivo da tarefa, marcado como ocupado: não fecha por ociosidade nem por excesso até

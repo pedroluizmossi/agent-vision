@@ -1352,6 +1352,21 @@ export type PlanProposalFields = Pick<PlannedWorkItem,
   "title" | "description" | "criteria" | "dependencies" | "review_required" | "integration_required">;
 export type PlanProposalEdit = PlanProposalFields & { version: number };
 
+export interface LiveSessionInfo {
+  task_id: string;
+  agent: AgentKind;
+  title: string;
+  busy: boolean;
+  idle_secs: number;
+  serial: number;
+}
+
+export interface LiveSessionsResponse {
+  sessions: LiveSessionInfo[];
+  limit: number;
+  idle_secs: number;
+}
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1362,6 +1377,9 @@ export const api = {
   health: () => request<DaemonHealth>("/health"),
   systemTools: () => request<SystemTools>("/system/tools"),
   system: () => request<SystemInfo>("/system"),
+  liveSessions: () => request<LiveSessionsResponse>("/system/live-sessions"),
+  closeLiveSession: (id: string) => request<{ closed: boolean }>(`/system/live-sessions/${id}/close`, { method: "POST" }),
+  closeIdleLiveSessions: () => request<{ closed: number }>("/system/live-sessions/close-idle", { method: "POST" }),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),
   limits: () => request<AgentLimits[]>("/limits"),
@@ -1753,7 +1771,8 @@ export const api = {
   deliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries`),
   /** Solta as entregas retidas e tenta entregar de novo. */
   retryDeliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries/retry`, { method: "POST" }),
-  taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
+  taskReview: (id: string, scope?: "all" | "last_turn") =>
+    request<TaskReview>(`/tasks/${id}/review${scope === "last_turn" ? "?scope=last_turn" : ""}`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFile: (id: string, path: string) =>

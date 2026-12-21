@@ -1,7 +1,11 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { SystemInfo } from "@/api";
+import { RefreshCwIcon, XIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { AGENT_LABEL, api, type SystemInfo } from "@/api";
+import { AgentFace } from "@/components/TaskFace";
 import { SystemRow, SystemRows } from "@/components/settings/system/SystemRow";
-import { count } from "@/lib/format";
+import { count, shortId } from "@/lib/format";
 import { cacheFor, duration, every } from "@/lib/system-diagnostics";
 
 /** Orquestração e fila: MCP, níveis e tetos das subtarefas e a fila por projeto. */
@@ -67,6 +71,7 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {liveOff ? t("settings.system.liveSessionsOff") : t("settings.system.liveSessionsValue", { count: limits.live_sessions })}
         </SystemRow>
       )}
+      {!liveOff && <LiveSessionsControl />}
       {/* Com a sessão viva desligada, os prazos dela não valem: não aparecem. */}
       {!liveOff && limits.live_idle_secs != null && <SystemRow id="liveIdle">{duration(limits.live_idle_secs)}</SystemRow>}
       {!liveOff && limits.live_background_secs != null && <SystemRow id="liveBackground">{duration(limits.live_background_secs)}</SystemRow>}
@@ -88,6 +93,92 @@ export function SessionRows({ info }: { info: SystemInfo }) {
       )}
       {info.limits_dir && <SystemRow id="limitsDir" mono copy={info.limits_dir}>{info.limits_dir}</SystemRow>}
     </SystemRows>
+  );
+}
+
+/** Lista e controle dos processos vivos abertos agora no daemon (todos os agents). */
+function LiveSessionsControl() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const query = useQuery({
+    queryKey: ["system", "live-sessions"],
+    queryFn: () => api.liveSessions(),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["system", "live-sessions"] });
+  const closeOne = useMutation({
+    mutationFn: (id: string) => api.closeLiveSession(id),
+    onSuccess: refresh,
+  });
+  const closeIdle = useMutation({
+    mutationFn: () => api.closeIdleLiveSessions(),
+    onSuccess: refresh,
+  });
+  const sessions = query.data?.sessions ?? [];
+  const limit = query.data?.limit ?? 0;
+  const idleCount = sessions.filter((s) => !s.busy).length;
+
+  return (
+    <div className="border-line/70 flex flex-col gap-2 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-muted-fg font-medium">
+          {t("settings.system.liveSessionsOpen", { open: sessions.length, limit })}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {idleCount > 0 && (
+            <Button
+              type="button"
+              disabled={closeIdle.isPending}
+              onClick={() => closeIdle.mutate()}
+              className="h-6 px-2 text-xs"
+            >
+              {t("settings.system.liveSessionsCloseIdle", { count: idleCount })}
+            </Button>
+          )}
+          <Button
+            type="button"
+            aria-label={t("settings.system.refresh")}
+            title={t("settings.system.refresh")}
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+            className="text-muted-fg h-6 border-transparent bg-transparent px-1.5 shadow-none"
+          >
+            <RefreshCwIcon aria-hidden className={query.isFetching ? "size-3 animate-spin" : "size-3"} />
+          </Button>
+        </div>
+      </div>
+      {sessions.length === 0 ? (
+        <p className="text-muted-fg text-xs">{t("settings.system.liveSessionsEmpty")}</p>
+      ) : (
+        <ul className="divide-line/60 border-line/60 divide-y rounded-md border">
+          {sessions.map((s) => (
+            <li key={`${s.task_id}:${s.serial}`} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
+              <AgentFace agent={s.agent} size="xs" />
+              <span className="text-muted-fg shrink-0 font-medium">{AGENT_LABEL[s.agent]}</span>
+              <span className="min-w-0 flex-1 truncate" title={s.title || s.task_id}>
+                {s.title || shortId(s.task_id)}
+              </span>
+              <span className={s.busy ? "text-running shrink-0" : "text-muted-fg shrink-0 tabular-nums"}>
+                {s.busy
+                  ? t("settings.system.liveSessionBusy")
+                  : t("settings.system.liveSessionIdle", { span: duration(s.idle_secs) })}
+              </span>
+              <Button
+                type="button"
+                aria-label={t("settings.system.liveSessionClose")}
+                title={t("settings.system.liveSessionClose")}
+                disabled={s.busy || closeOne.isPending}
+                onClick={() => closeOne.mutate(s.task_id)}
+                className="text-muted-fg hover:text-fg h-6 border-transparent bg-transparent px-1 shadow-none"
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

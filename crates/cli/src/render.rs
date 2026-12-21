@@ -1257,6 +1257,7 @@ mod tests {
             branch: "av/00000000".into(),
             base: "abc".into(),
             commit: Some("0123456789abcdef".into()),
+            turn_base_tree: None,
             state: WorktreeState::Merged,
         });
         let m = strip(&merged(&t));
@@ -1315,6 +1316,7 @@ mod tests {
             branch: "av/00000005".into(),
             base: "abc".into(),
             commit: None,
+            turn_base_tree: None,
             state: WorktreeState::Active,
         });
         assert!(default_comment(&t).ends_with("(o agent não deixou mensagem final)\n\nBranch: av/00000005"));

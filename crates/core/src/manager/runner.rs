@@ -748,6 +748,13 @@ impl Runner {
         cancel: &mut oneshot::Receiver<()>,
     ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
+        if let Some(wt) = self.task.worktree.clone().filter(|w| w.state == crate::model::WorktreeState::Active)
+            && let Some(tree) = off_runtime(|| crate::git::snapshot_tree(&wt).ok())
+            && let Some(slot) = self.task.worktree.as_mut()
+        {
+            slot.turn_base_tree = Some(tree);
+            self.save();
+        }
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
         self.cache_ttl = off_runtime(|| self.mgr.cache_ttl_for(&spec));

@@ -696,6 +696,9 @@ pub struct TaskWorktree {
     /// Commit com o trabalho da tarefa, gravado ao mesclar.
     #[serde(default)]
     pub commit: Option<String>,
+    /// Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_base_tree: Option<String>,
     pub state: WorktreeState,
 }
 

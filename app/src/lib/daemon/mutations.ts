@@ -186,10 +186,16 @@ export function useCancelTask() {
 }
 
 // A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre.
-export function useTaskReview(id: string, enabled: boolean, staleTime = 0, refetchInterval?: number | false) {
+export function useTaskReview(
+  id: string,
+  enabled: boolean,
+  staleTime = 0,
+  refetchInterval?: number | false,
+  scope: "all" | "last_turn" = "all",
+) {
   return useQuery({
-    queryKey: keys.review(id),
-    queryFn: () => api.taskReview(id),
+    queryKey: scope === "last_turn" ? [...keys.review(id), "last_turn"] : keys.review(id),
+    queryFn: () => api.taskReview(id, scope),
     enabled,
     staleTime,
     refetchInterval,

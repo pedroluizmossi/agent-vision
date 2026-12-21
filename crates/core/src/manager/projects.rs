@@ -145,10 +145,20 @@ impl Manager {
         .await
     }
 
-    /// O que a tarefa mudou na worktree dela.
+    /// O que a tarefa mudou na worktree dela (tudo desde a base, ou só o último turno com `last_turn`).
     pub async fn task_review(&self, id: Uuid) -> Result<TaskReview> {
+        self.task_review_scope(id, false).await
+    }
+
+    pub async fn task_review_scope(&self, id: Uuid, last_turn: bool) -> Result<TaskReview> {
         let wt = self.worktree_of(&self.get_task(id)?)?;
-        blocking(move || git::review(&wt)).await
+        blocking(move || {
+            if last_turn && wt.state == WorktreeState::Active && let Some(tree) = wt.turn_base_tree.as_deref() {
+                return git::review_since(&wt, tree);
+            }
+            git::review(&wt)
+        })
+        .await
     }
 
     /// O diff inteiro da worktree da tarefa, pronto para `git apply`.

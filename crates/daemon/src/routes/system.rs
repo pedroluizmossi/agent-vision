@@ -28,6 +28,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
+        .route("/api/system/live-sessions", get(live_sessions))
+        .route("/api/system/live-sessions/close-idle", post(close_idle_live_sessions))
+        .route("/api/system/live-sessions/{id}/close", post(close_live_session))
         .route("/api/usage", get(usage))
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
@@ -74,6 +77,29 @@ async fn shutdown(State(s): State<AppState>) -> Response {
         }
         None => error(StatusCode::CONFLICT, "este daemon é do app e termina quando o app fecha"),
     }
+}
+
+async fn live_sessions(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let manager = s.manager.clone();
+    let limits = manager.limits();
+    let sessions = off_runtime(move || manager.list_live_sessions()).await.unwrap_or_default();
+    Json(json!({
+        "sessions": sessions,
+        "limit": limits.live_sessions,
+        "idle_secs": limits.live_idle_secs,
+    }))
+}
+
+async fn close_live_session(State(s): State<AppState>, Path(id): Path<uuid::Uuid>) -> ApiResult {
+    let manager = s.manager.clone();
+    let closed = off_runtime(move || manager.close_idle_live_session(id)).await??;
+    Ok(Json(json!({ "closed": closed })).into_response())
+}
+
+async fn close_idle_live_sessions(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let manager = s.manager.clone();
+    let closed = off_runtime(move || manager.close_idle_live_sessions()).await.unwrap_or(0);
+    Json(json!({ "closed": closed }))
 }
 
 /// Memória e CPU do daemon e dos serviços com processo. Mede na hora (com cache curto), fora das

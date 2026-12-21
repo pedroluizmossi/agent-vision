@@ -46,6 +46,7 @@ import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
+import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
@@ -79,6 +80,7 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
+import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
 import { PlanPulse } from "@/components/PlanPulse";
 
@@ -241,6 +243,7 @@ function AppShell() {
         <div className={cx("flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2", !settings.workbenchTabs && "ml-auto")}>
           <CommandPalette />
           <ConnectionIndicator connection={connection} />
+          <AttentionButton />
           <ActivityButton />
           <Button
             aria-label={t("panel.fullscreen")}
@@ -281,6 +284,7 @@ function AppShell() {
           <Workbench
             available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
             stripes={settings.toolWindowStripes}
+            split={settings.workbenchTabs ? <WorkbenchSplitPane /> : null}
             contents={{
               projects: (
                 <ProjectSidebar

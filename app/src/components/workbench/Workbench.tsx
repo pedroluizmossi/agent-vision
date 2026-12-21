@@ -242,10 +242,11 @@ function Stripe({ side, available, layout }: { side: "left" | "right"; available
  * faixas de botões nas bordas. A tela atual fica sempre no mesmo lugar da árvore: abrir, fechar,
  * mover ou ocupar a tela com uma janela nunca a remonta.
  */
-export function Workbench({ contents, available, stripes, children }: {
+export function Workbench({ contents, available, stripes, split, children }: {
   contents: Record<string, ReactNode>;
   available: readonly string[];
   stripes: boolean;
+  split?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -317,13 +318,18 @@ export function Workbench({ contents, available, stripes, children }: {
           >
             <ResizablePanel key="main" id="main" minSize={20} className={PANEL}>
               <div
-                data-workbench-main=""
-                tabIndex={-1}
                 hidden={!!maximized}
                 inert={!!maximized}
-                className={cx(PANEL, "h-full outline-none", maximized && "hidden")}
+                className={cx("flex h-full min-h-0 min-w-0", maximized && "hidden")}
               >
-                {children}
+                <div
+                  data-workbench-main=""
+                  tabIndex={-1}
+                  className={cx(PANEL, "h-full min-w-0 flex-1 outline-none")}
+                >
+                  {children}
+                </div>
+                {wide && split}
               </div>
               {maximized && frame(maximized)}
             </ResizablePanel>

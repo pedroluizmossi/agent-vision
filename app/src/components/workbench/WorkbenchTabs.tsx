@@ -197,6 +197,7 @@ interface TabItemProps {
   index: number;
   tabs: readonly WorkbenchTab[];
   selected: boolean;
+  inSplit: boolean;
   soleHome: boolean;
   hasClosed: boolean;
   maps: TabMaps;
@@ -224,6 +225,7 @@ function TabItemView({
   index,
   tabs,
   selected,
+  inSplit,
   soleHome,
   hasClosed,
   maps,
@@ -286,6 +288,7 @@ function TabItemView({
               <meta.Icon aria-hidden className="size-4 shrink-0 opacity-80" />
             )}
             <span className="truncate">{meta.label}</span>
+            {inSplit && <Columns2Icon aria-hidden className="text-primary size-3 shrink-0" />}
           </button>
           {tab.pinned ? (
             <button
@@ -320,6 +323,11 @@ function TabItemView({
         </div>
       </MenuContextTrigger>
       <MenuContent className="min-w-48">
+        {!selected && (
+          <MenuItem onSelect={() => workbenchTabs.openSplit(tab.key)}>
+            {t(inSplit ? "tabs.closeSplit" : "tabs.openSplit")}
+          </MenuItem>
+        )}
         <MenuItem onSelect={() => workbenchTabs.togglePin(tab.key)}>
           {t(tab.pinned ? "tabs.unpin" : "tabs.pin")}
         </MenuItem>
@@ -360,7 +368,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const { t } = useTranslation();
   const navigate = useNavigate();
   const href = useRouterState({ select: (s) => s.location.href });
-  const { tabs, activeKey, closed } = useWorkbenchTabs();
+  const { tabs, activeKey, splitKey, closed } = useWorkbenchTabs();
   const { data: tasks = [] } = useTasks();
   const { data: projects = [] } = useProjects();
   const { data: bots = [] } = useBots();
@@ -473,6 +481,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
             index={index}
             tabs={tabs}
             selected={tab.key === activeKey}
+            inSplit={tab.key === splitKey}
             soleHome={soleHome}
             hasClosed={closed.length > 0}
             maps={maps}

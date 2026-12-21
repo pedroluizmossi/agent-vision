@@ -919,8 +919,14 @@ async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid,
         .into_response())
 }
 
-async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.task_review(id).await)
+#[derive(Deserialize)]
+struct ReviewQuery {
+    scope: Option<String>,
+}
+
+async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ReviewQuery>) -> Response {
+    let last_turn = q.scope.as_deref() == Some("last_turn");
+    respond(s.manager.task_review_scope(id, last_turn).await)
 }
 
 /// O diff da worktree como anexo `tarefa-<id curto>.patch`, para `git apply`.

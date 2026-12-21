@@ -16,6 +16,8 @@ export interface WorkbenchTab {
 export interface WorkbenchTabsState {
   tabs: readonly WorkbenchTab[];
   activeKey: string | null;
+  /** Aba aberta lado a lado no painel dividido do workbench (`null` quando sem divisão). */
+  splitKey: string | null;
   /** Pilha em memória das últimas abas fechadas, para "Reabrir aba fechada". */
   closed: readonly WorkbenchTab[];
 }
@@ -24,7 +26,7 @@ const KEY = "av.workbenchTabs";
 const MAX_TABS = 30;
 const MAX_CLOSED = 10;
 
-const EMPTY: WorkbenchTabsState = { tabs: [], activeKey: null, closed: [] };
+const EMPTY: WorkbenchTabsState = { tabs: [], activeKey: null, splitKey: null, closed: [] };
 
 /** Telas principais que já têm botão fixo no cabeçalho e não viram abas. */
 const PRIMARY_NAV_KEYS = new Set([
@@ -96,7 +98,13 @@ function load(): WorkbenchTabsState {
     const activeKey = savedActive && tabs.some((t) => t.key === savedActive)
       ? savedActive
       : (tabs[0]?.key ?? null);
-    return { tabs, activeKey, closed: [] };
+    const savedSplit = typeof (saved as { splitKey?: unknown }).splitKey === "string"
+      ? (saved as { splitKey: string }).splitKey
+      : null;
+    const splitKey = savedSplit && savedSplit !== activeKey && tabs.some((t) => t.key === savedSplit)
+      ? savedSplit
+      : null;
+    return { tabs, activeKey, splitKey, closed: [] };
   } catch {
     return EMPTY;
   }
@@ -108,7 +116,10 @@ function persist(next: WorkbenchTabsState) {
     const activeKey = next.activeKey && tabs.some((t) => t.key === next.activeKey)
       ? next.activeKey
       : (tabs[0]?.key ?? null);
-    localStorage.setItem(KEY, JSON.stringify({ tabs, activeKey }));
+    const splitKey = next.splitKey && next.splitKey !== activeKey && tabs.some((t) => t.key === next.splitKey)
+      ? next.splitKey
+      : null;
+    localStorage.setItem(KEY, JSON.stringify({ tabs, activeKey, splitKey }));
   } catch {
     // Armazenamento indisponível (janela privada): segue só em memória.
   }
@@ -164,11 +175,12 @@ export const workbenchTabs = {
     const index = s.tabs.findIndex((t) => t.key === key);
     if (index !== -1) {
       const existing = s.tabs[index]!;
-      if (s.activeKey === key && existing.href === href) return;
+      const nextSplit = s.splitKey === key ? null : s.splitKey;
+      if (s.activeKey === key && existing.href === href && s.splitKey === nextSplit) return;
       const tabs = existing.href === href
         ? s.tabs
         : s.tabs.map((t, i) => (i === index ? { ...t, href } : t));
-      commit({ ...s, tabs, activeKey: key });
+      commit({ ...s, tabs, activeKey: key, splitKey: nextSplit });
       return;
     }
     let tabs: WorkbenchTab[] = [...s.tabs, { key, href }];
@@ -193,15 +205,17 @@ export const workbenchTabs = {
     const remaining = s.tabs.filter((t) => t.key !== key);
     const closed = pushClosed(s.closed, [target]);
     if (remaining.length === 0) {
-      commit({ tabs: [], activeKey: null, closed });
+      commit({ tabs: [], activeKey: null, splitKey: null, closed });
       return s.activeKey === key ? "/" : null;
     }
+    const splitKey = s.splitKey && s.splitKey !== key && remaining.some((t) => t.key === s.splitKey) ? s.splitKey : null;
     if (s.activeKey !== key) {
-      commit({ ...s, tabs: remaining, closed });
+      commit({ ...s, tabs: remaining, splitKey, closed });
       return null;
     }
     const nextHref = neighborHref(remaining, index);
-    commit({ tabs: remaining, activeKey: tabKeyOf(nextHref), closed });
+    const nextActive = tabKeyOf(nextHref);
+    commit({ tabs: remaining, activeKey: nextActive, splitKey: splitKey === nextActive ? null : splitKey, closed });
     return nextHref;
   },
 
@@ -214,12 +228,14 @@ export const workbenchTabs = {
     const remaining = s.tabs.filter((t) => t.key === key || t.pinned);
     const closed = pushClosed(s.closed, removed);
     const activeStillOpen = s.activeKey != null && remaining.some((t) => t.key === s.activeKey);
+    const nextActive = activeStillOpen ? s.activeKey! : (remaining.find((t) => t.key === key) ?? remaining[0]!).key;
+    const splitKey = s.splitKey && s.splitKey !== nextActive && remaining.some((t) => t.key === s.splitKey) ? s.splitKey : null;
     if (activeStillOpen) {
-      commit({ ...s, tabs: remaining, closed });
+      commit({ ...s, tabs: remaining, splitKey, closed });
       return null;
     }
     const target = remaining.find((t) => t.key === key) ?? remaining[0]!;
-    commit({ tabs: remaining, activeKey: target.key, closed });
+    commit({ tabs: remaining, activeKey: target.key, splitKey, closed });
     return target.href;
   },
 
@@ -233,12 +249,14 @@ export const workbenchTabs = {
     const remaining = s.tabs.filter((t, i) => i <= index || t.pinned);
     const closed = pushClosed(s.closed, removed);
     const activeStillOpen = s.activeKey != null && remaining.some((t) => t.key === s.activeKey);
+    const target = remaining[index] ?? remaining[remaining.length - 1]!;
+    const nextActive = activeStillOpen ? s.activeKey! : target.key;
+    const splitKey = s.splitKey && s.splitKey !== nextActive && remaining.some((t) => t.key === s.splitKey) ? s.splitKey : null;
     if (activeStillOpen) {
-      commit({ ...s, tabs: remaining, closed });
+      commit({ ...s, tabs: remaining, splitKey, closed });
       return null;
     }
-    const target = remaining[index] ?? remaining[remaining.length - 1]!;
-    commit({ tabs: remaining, activeKey: target.key, closed });
+    commit({ tabs: remaining, activeKey: target.key, splitKey, closed });
     return target.href;
   },
 
@@ -252,11 +270,12 @@ export const workbenchTabs = {
     if (pinned.length > 0) {
       const activeStillOpen = s.activeKey != null && pinned.some((t) => t.key === s.activeKey);
       const nextActive = activeStillOpen ? s.activeKey! : pinned[0]!.key;
-      commit({ tabs: pinned, activeKey: nextActive, closed });
+      const splitKey = s.splitKey && s.splitKey !== nextActive && pinned.some((t) => t.key === s.splitKey) ? s.splitKey : null;
+      commit({ tabs: pinned, activeKey: nextActive, splitKey, closed });
       return activeStillOpen ? null : pinned[0]!.href;
     }
     const wasActive = s.activeKey !== null;
-    commit({ tabs: [], activeKey: null, closed });
+    commit({ tabs: [], activeKey: null, splitKey: null, closed });
     return wasActive ? "/" : null;
   },
 
@@ -310,8 +329,22 @@ export const workbenchTabs = {
     }
     const restored: WorkbenchTab = { key: last.key, href: last.href };
     const tabs = [...s.tabs, restored];
-    commit({ tabs, activeKey: restored.key, closed });
+    commit({ tabs, activeKey: restored.key, splitKey: s.splitKey, closed });
     return restored;
+  },
+
+  /** Abre a aba `key` no painel dividido ao lado (ou fecha se já estiver ali). */
+  openSplit(key: string) {
+    const s = current();
+    if (!s.tabs.some((t) => t.key === key) || s.activeKey === key) return;
+    commit({ ...s, splitKey: s.splitKey === key ? null : key });
+  },
+
+  /** Fecha o painel dividido, voltando a exibir só a aba principal. */
+  closeSplit() {
+    const s = current();
+    if (s.splitKey === null) return;
+    commit({ ...s, splitKey: null });
   },
 
   /** Relê do armazenamento; usado nos testes. */
