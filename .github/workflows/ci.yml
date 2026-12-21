@@ -121,19 +121,20 @@ jobs:
           path: app/dist
           retention-days: 1
 
-  app:
-    name: App (typecheck, testes, build)
-    needs: frontend
-    # Não deixe o check obrigatório aparecer como pulado quando o build falhar.
-    if: ${{ !cancelled() }}
+  # Os testes de tela, em fatias paralelas (`vitest --shard`). Não usam o `dist`, então começam junto com o build em
+  # vez de esperar por ele. Mudou o número de fatias? Troque a lista e o `/3` do comando.
+  app-tests:
+    name: Testes do app (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      # Uma fatia que falha não cancela as outras: o PR mostra todos os testes quebrados de uma vez.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: app
     steps:
-      - name: Exigir o build concluído
-        run: test "${{ needs.frontend.result }}" = success
-        working-directory: .
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -144,7 +145,21 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: pnpm test --shard=${{ matrix.shard }}/3
+
+  # O check obrigatório do app: só passa com o build e todas as fatias de teste verdes. O nome é o que a proteção
+  # da branch espera; não mude.
+  app:
+    name: App (typecheck, testes, build)
+    needs: [frontend, app-tests]
+    # Não deixe o check obrigatório aparecer como pulado quando o build ou uma fatia falhar.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exigir o build e os testes concluídos
+        run: |
+          test "${{ needs.frontend.result }}" = success
+          test "${{ needs.app-tests.result }}" = success
 
   tauri:
     name: Tauri (shell do app)

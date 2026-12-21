@@ -340,7 +340,7 @@ Não crie configuração para o que só tem uma resposta certa.
   campo em `UserSettings` e `DEFAULT_SETTINGS` (`app/src/lib/user-settings.ts`, com validação
   na leitura), uma entrada em `SETTINGS` (`app/src/lib/settings-registry.ts`: seção, bloco, rótulo e
   controle; a linha, a busca, a paleta e o restaurar saem dela), textos em `en` e `pt` e teste em
-  `app/src/settings.agent.test.tsx`. Controle que não cabe numa linha vai em `components/settings/custom.tsx`;
+  `app/src/settings*.agent.test.tsx` (um arquivo por assunto). Controle que não cabe numa linha vai em `components/settings/custom.tsx`;
   bloco com estado no daemon, em `components/settings/panels.tsx`. Se nenhuma seção servir, crie uma.
 - **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida,
   com um padrão que funcione sem configurar nada, documentada em `docs/referencia/ambiente.md` (o teste

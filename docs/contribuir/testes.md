@@ -52,7 +52,10 @@ visível, atualize ou crie o teste correspondente.
   nas consultas.
 - Usam `createAgent` do ui-sdk (`agent.act`) e Testing Library, com `api.*` mockado via `vi.spyOn`.
 - Popovers como `Menu` funcionam melhor com `fireEvent` + `findByRole("menuitem")`.
-- Uma preferência nova do app ganha teste em `app/src/settings.agent.test.tsx`.
+- Uma preferência nova do app ganha teste num dos `app/src/settings*.agent.test.tsx`, que são um arquivo por assunto
+  (geral, `-appearance`, `-tabs` e `-system`) para rodarem em paralelo. Os ajudantes comuns (`openSettings`, `option`,
+  `check`...) ficam em `app/src/test/settings-app.tsx`.
+- Um arquivo de teste de tela que passa de uns 15 s vira o piso da fatia do CI em que cair: divida por assunto.
 
 ### Fixtures
 
@@ -102,7 +105,8 @@ mesma branch cancela a execução anterior.
 | --- | --------- |
 | **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). O teste `core_ts_em_dia` falha se alguém alterou um tipo Rust sem commitar o `core.ts` regerado; depois, um passo confere que os testes não mexeram em `app/src/bindings`. |
 | **Compilar frontend** | Confere o My TODO e roda `pnpm build` (`tsc -b` + `vite build`) com Node 24 e pnpm 11. Guarda o `dist` para os dois jobs Tauri. |
-| **App (typecheck, testes, build)** | Exige sucesso do frontend e roda `pnpm test` em paralelo com os jobs Tauri. |
+| **Testes do app (1/3 a 3/3)** | Roda `pnpm test --shard=N/3`: os testes de tela em três fatias paralelas, que começam junto com o build. Uma fatia que falha não cancela as outras. |
+| **App (typecheck, testes, build)** | O check obrigatório do app: não roda nada, só exige o sucesso do frontend e das três fatias. |
 | **Rust (core, daemon, cli, Windows)** | O mesmo `cargo clippy --locked --all-targets` e `cargo test --locked` no `windows-latest`, com a CLI falsa pelo `sh` do Git; sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
