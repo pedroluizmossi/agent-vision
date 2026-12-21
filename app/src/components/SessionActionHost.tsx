@@ -5,6 +5,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { invalidateActions, useActionHandler, type ActionContext } from "@/lib/actions";
 import { fullSession, sessionOf } from "@/lib/actions/sessions";
 import type { LocalSession } from "@/lib/sessions";
+import { closeHandoff, openHandoff, useHandoffRequest } from "@/lib/handoff";
 import { useOpenTerminal } from "@/lib/terminals";
 import { ContinueSessionDialog } from "./ContinueSessionDialog";
 import { copyText } from "./menus/ActionMenu";
@@ -39,6 +40,8 @@ export function SessionActionHost() {
     void copyText(session.id);
   });
   handle("session.resume", setResuming);
+  handle("session.handoff", (session) => session.cwd && openHandoff({ agent: session.agent, sessionId: session.id, cwd: session.cwd }));
+  const handoff = useHandoffRequest();
   handle("session.copyMarkdown", (session) => exportSession(session, "copy"));
   handle("session.export", (session) => exportSession(session, "download"));
   handle("session.openTerminal", (session) => {
@@ -49,6 +52,8 @@ export function SessionActionHost() {
       .finally(() => setOpening(undefined));
   }, (ctx) => sessionOf(ctx)?.session.id !== opening);
 
+  if (handoff) return <ContinueSessionDialog key={`handoff:${handoff.sessionId}`} handoff agent={handoff.agent}
+    sessionId={handoff.sessionId} cwd={handoff.cwd} onDismiss={closeHandoff} />;
   return resuming?.cwd && <ContinueSessionDialog key={resuming.id} agent={resuming.agent} sessionId={resuming.id}
     cwd={resuming.cwd} onDismiss={() => setResuming(undefined)} />;
 }

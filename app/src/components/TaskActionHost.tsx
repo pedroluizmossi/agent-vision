@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { openHandoff } from "@/lib/handoff";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { createDialogController } from "@ui-sdk/react/dialog";
@@ -126,6 +127,7 @@ export function TaskActionHost() {
   handle("task.openTerminal", (task) => track(`terminal:${task.id}`, () => terminal.mutateAsync({
     agent: task.agent, cwd: task.worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id,
   })).catch(error("terminal.openError")), "terminal");
+  handle("task.handoff", (task) => task.session_id && openHandoff({ agent: task.agent, sessionId: task.session_id, cwd: task.cwd }));
   handle("task.promote", (task) => track(`promote:${task.id}`, () => promote.mutateAsync(task.id))
     .then(() => void toast.success(t("panel.promoted")), error("panel.promoteError")), "promote");
   handleData("task.startNow", (task) => track(`start:${task.id}`, () => api.startNow(task.id))

@@ -89,3 +89,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0046](0046-perfis-e-etapas-de-orquestracao.md) | Perfis e etapas extensíveis de orquestração | 2026-12-20 |
 | [0047](0047-clonar-projetos-do-git.md) | Clonar projetos do Git | 2026-12-21 |
 | [0048](0048-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |
+| [0049](0049-continuar-com-outro-agent.md) | Continuar uma conversa com outro agent | 2026-12-18 |

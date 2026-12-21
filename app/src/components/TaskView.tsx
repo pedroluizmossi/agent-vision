@@ -62,6 +62,7 @@ import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
+import { HandoffNote } from "./HandoffNote";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
@@ -265,6 +266,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         {task.status === "blocked" && <HeldDelivery task={task} />}
         <SubtaskTalk task={task} />
         <ResumeInterrupted task={task} />
+        <HandoffNote task={task} />
         <FailureHint task={task} />
       </ConversationHeader>
 

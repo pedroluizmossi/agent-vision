@@ -890,6 +890,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sessao_continua_em_outra_cli_com_o_historico_nas_instrucoes() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        std::fs::create_dir(&project).unwrap();
+        let cwd = project.to_str().unwrap();
+        // O Claude Code guarda a sessão numa pasta com o nome da `cwd`, trocando o que não é letra ou dígito por `-`.
+        let encoded: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let folder = dir.path().join("claude").join("projects").join(encoded);
+        std::fs::create_dir_all(&folder).unwrap();
+        let lines = [
+            json!({"type": "user", "sessionId": "s1", "cwd": cwd, "timestamp": "2026-12-18T10:00:00Z",
+                "message": {"role": "user", "content": "crie o arquivo anotacoes.md"}}),
+            json!({"type": "assistant", "sessionId": "s1", "cwd": cwd, "timestamp": "2026-12-18T10:00:01Z",
+                "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "anotacoes.md", "content": "x"}},
+                    {"type": "text", "text": "Criei o arquivo."}]}}),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(folder.join("s1.jsonl"), text).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_session_homes(av_core::sessions::Homes {
+            claude: vec![dir.path().join("claude")],
+            codex: dir.path().join("codex"),
+            omp: dir.path().join("omp"), agy: dir.path().join("agy"),
+        });
+        manager.add_project(cwd, None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+
+        let body = json!({"prompt": "continue", "autonomy": "edit", "chat": true, "to": "omp"});
+        let (status, task) = call(&app, Method::POST, "/api/sessions/claude_code/s1/continue", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        assert_eq!(task["agent"], "omp");
+        assert_eq!(task["meta"]["handoff.agent"], "claude_code");
+        assert_eq!(task["meta"]["handoff.session"], "s1");
+        let full = manager.get_task(task["id"].as_str().unwrap().parse().unwrap()).unwrap();
+        let instructions = full.spec.instructions.unwrap();
+        assert!(instructions.contains("começou no Claude Code"), "{instructions}");
+        assert!(instructions.contains("crie o arquivo anotacoes.md"));
+        assert!(instructions.contains("- anotacoes.md"));
+        assert!(instructions.contains("Criei o arquivo."));
+        assert_eq!(full.spec.prompt, "continue");
+        // A mesma CLI retoma a sessão, como antes; sessão que não existe é 404.
+        let body = json!({"prompt": "x", "to": "omp"});
+        assert_eq!(call(&app, Method::POST, "/api/sessions/claude_code/nenhuma/continue", Some(body)).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn hooks_de_sessao_atualizam_o_mural_das_tres_clis() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("projeto");

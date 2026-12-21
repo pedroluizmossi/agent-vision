@@ -88,6 +88,15 @@ A escolha fica lembrada. Daí em diante é uma tarefa como as outras: ao vivo, c
 notificações (o chat pode ser promovido a tarefa depois). Continuar uma sessão do Claude Code usa a
 conta dela (ver [Contas do Claude Code](contas.md)).
 
+## Continuar com outro agent
+
+Quando a sessão parou (acabou a cota, o login venceu), **Continuar com outro agent** segue a conversa noutra CLI. Fica
+no menu `…` da sessão, no menu da tarefa ou do chat parado e no aviso de falha por limite de uso ou login. No diálogo,
+**Continuar com** escolhe a CLI: a mesma retoma a sessão; outra começa uma conversa nova que recebe, como contexto, o
+pedido original, os arquivos que a sessão tocou e as últimas mensagens (até 20 mil caracteres). A outra CLI não abre a
+sessão anterior: ela deve conferir os arquivos antes de supor o que foi feito. A conversa nova mostra no topo de qual
+sessão veio, com o link. O porquê está na [ADR 0049](../../contribuir/decisoes/0049-continuar-com-outro-agent.md).
+
 ## Abrir no terminal
 
 **Abrir no terminal** abre a TUI interativa do agent na pasta da sessão, retomando a conversa. Ver

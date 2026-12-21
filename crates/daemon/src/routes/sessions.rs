@@ -262,6 +262,10 @@ struct ContinueBody {
     /// Continua como chat do painel em vez de tarefa do quadro.
     #[serde(default)]
     chat: bool,
+    /// Outra CLI (ADR 0049): a conversa segue nela, com o histórico da sessão nas instruções, em vez de retomar a
+    /// sessão. A mesma CLI da sessão, ou nada, retoma como antes.
+    #[serde(default)]
+    to: Option<AgentKind>,
 }
 
 /// Continua uma sessão local da CLI como tarefa (ou chat do painel) do daemon, na pasta da sessão.
@@ -278,6 +282,9 @@ async fn continue_session(
     let Some((cwd, account)) = off_runtime(move || reader.session_place(projects, agent, &session)).await? else {
         return Err(error(StatusCode::NOT_FOUND, "sessão não encontrada nos projetos cadastrados").into());
     };
+    if let Some(to) = body.to.filter(|to| *to != agent) {
+        return hand_off(s, caller, agent, id, to, cwd, body).await;
+    }
     let spec = TaskSpec {
         agent,
         prompt: body.prompt,
@@ -316,6 +323,85 @@ async fn continue_session(
     }
     let options = av_core::SubmitOptions { meta: super::tasks::origin_meta(&caller).into_iter().collect(), ..Default::default() };
     let task = s.manager.continue_session_with(spec, id, options)?;
+    Ok((StatusCode::CREATED, Json(task)).into_response())
+}
+
+/// Uma tarefa nova em `to`, na pasta da sessão, com o histórico dela nas instruções ([`av_core::handoff`]). A
+/// tarefa guarda de onde veio em `meta` (`handoff.agent`, `handoff.session`) e herda o nome da sessão.
+async fn hand_off(
+    s: AppState,
+    caller: crate::scopes::Caller,
+    from: AgentKind,
+    id: String,
+    to: AgentKind,
+    cwd: String,
+    body: ContinueBody,
+) -> ApiResult {
+    let projects = project_paths(&s)?;
+    let reader = s.sessions.clone();
+    let session = id.clone();
+    let read = move || -> std::io::Result<Option<(Option<String>, Vec<av_core::sessions::ConversationKind>)>> {
+        let title = reader.list(projects.clone()).sessions().iter()
+            .find(|x| x.agent() == from && x.id() == session)
+            .and_then(|x| x.title().map(str::to_owned));
+        Ok(reader.conversation(projects, from, &session)?
+            .map(|events| (title, events.iter().map(|e| e.kind().clone()).collect())))
+    };
+    let (title, events) = match off_runtime(read).await? {
+        Ok(Some(found)) => found,
+        Ok(None) => return Err(error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local").into()),
+        Err(err) => return Err(error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")).into()),
+    };
+    let instructions = av_core::handoff::handoff_instructions(from, title.as_deref(), &events);
+    let spec = TaskSpec {
+        agent: to,
+        prompt: body.prompt,
+        cwd,
+        role: body.role.filter(|r| !r.trim().is_empty()),
+        model: body.model.filter(|m| !m.trim().is_empty()),
+        effort: body.effort,
+        autonomy: body.autonomy,
+        isolated: false,
+        source: None,
+        related: Vec::new(),
+        preset_id: None,
+        instructions: Some(instructions),
+        delegates_to: None,
+        after: None,
+        start_at: None,
+        repeat_daily: false,
+        auto_retry: 0,
+        review_with: None,
+        review_of: None,
+        criteria: Vec::new(),
+        timeout_secs: None,
+        chat: body.chat,
+        chat_kind: Default::default(),
+        code_index: false,
+        ai_memory: false,
+        mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
+        commands: Vec::new(),
+        connections: None,
+        skills: None,
+        // A conta é do Claude Code da sessão de origem; a outra CLI usa a dela.
+        account: None,
+    };
+    if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+        return Err(denied.into());
+    }
+    let mut meta: std::collections::BTreeMap<String, String> = super::tasks::origin_meta(&caller).into_iter().collect();
+    meta.insert("handoff.agent".into(), from.as_str().into());
+    meta.insert("handoff.session".into(), id);
+    let manager = s.manager.clone();
+    let task = blocking(&manager, move |m| {
+        let (task, _) = m.submit_with(spec, av_core::SubmitOptions { meta, ..Default::default() })?;
+        match title.filter(|t| !t.trim().is_empty()) {
+            Some(title) => m.rename_task(task.id, Some(title)),
+            None => Ok(task),
+        }
+    })
+    .await?;
     Ok((StatusCode::CREATED, Json(task)).into_response())
 }
 

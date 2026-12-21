@@ -9,8 +9,8 @@ import { upsertTask, removeTask, addTask } from "./task-sync";
 export function useContinueSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, sessionId, prompt, autonomy, chat }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean }) =>
-      api.continueSession(agent, sessionId, { prompt, autonomy, chat }),
+    mutationFn: ({ agent, sessionId, prompt, autonomy, chat, to }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean; to?: AgentKind }) =>
+      api.continueSession(agent, sessionId, { prompt, autonomy, chat, ...(to && to !== agent ? { to } : {}) }),
     onSuccess: (task) => addTask(qc, task),
   });
 }

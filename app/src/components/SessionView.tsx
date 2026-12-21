@@ -3,7 +3,7 @@ import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowRightLeftIcon, FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -107,6 +107,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           <SessionExport session={session} />
           <ActionButton id="session.resume" target={{ kind: "session", session, projectId: project?.id }}>
             <PlayIcon aria-hidden /> {t("session.continue")}
+          </ActionButton>
+          <ActionButton id="session.handoff" target={{ kind: "session", session, projectId: project?.id }}>
+            <ArrowRightLeftIcon aria-hidden /> {t("session.handoff")}
           </ActionButton>
           <ActionButton id="session.openTerminal" target={{ kind: "session", session }}>
             <SquareTerminalIcon aria-hidden /> {t("terminal.open")}

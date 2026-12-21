@@ -13,18 +13,25 @@ import {
 } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PlayIcon, SendIcon } from "lucide-react";
-import type { AgentKind, Autonomy } from "@/api";
+import { AGENT_LABEL, type AgentKind, type Autonomy } from "@/api";
 import { panel } from "@/lib/bottom-panel";
-import { useContinueSession } from "@/lib/daemon";
+import { useAgents, useContinueSession } from "@/lib/daemon";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useUserSettings } from "@/lib/settings-context";
 
 type Target = "chat" | "task";
 
-/** Continua uma sessão local da CLI como chat do painel ou tarefa do daemon, com uma nova instrução. */
-export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss }: { onDismiss?: () => void; agent: AgentKind; sessionId: string; cwd: string }) {
+/**
+ * Continua uma sessão local da CLI como chat do painel ou tarefa do daemon, com uma nova instrução. Em "Continuar
+ * com", a mesma CLI retoma a sessão; outra recebe o histórico dela como contexto (ADR 0049). `handoff` abre já
+ * numa outra CLI instalada.
+ */
+export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handoff = false }: {
+  onDismiss?: () => void; agent: AgentKind; sessionId: string; cwd: string; handoff?: boolean;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const settings = useUserSettings();
@@ -33,19 +40,24 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss }: { on
     setVisible(next);
     if (!next) onDismiss?.();
   };
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(() => handoff ? t("session.handoffPrompt") : "");
   const [autonomy, setAutonomy] = useState<Autonomy>(settings.autonomy);
   const [error, setError] = useState<string | null>(null);
   // Onde continuar fica lembrado: é preferência de UI, não dado do daemon.
   const [target, setTarget] = usePersistentState<Target>("av.continueTarget", "chat");
   const start = useContinueSession();
+  const agents = useAgents().data ?? [];
+  const others = agents.filter((a) => a.available && a.kind !== agent);
+  const [picked, setPicked] = useState<AgentKind | null>(null);
+  const to: AgentKind = picked ?? (handoff ? others[0]?.kind ?? agent : agent);
+  const moving = to !== agent;
 
   const submit = async () => {
     if (!prompt.trim() || start.isPending) return;
     setError(null);
     try {
       const chat = target === "chat";
-      const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy, chat });
+      const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy, chat, to });
       setOpen(false);
       setPrompt("");
       if (chat) panel.openChat(task.id);
@@ -58,6 +70,7 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss }: { on
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (next) {
+        setPicked(null);
         setAutonomy(settings.autonomy);
         setError(null);
       }
@@ -73,11 +86,28 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss }: { on
           void submit();
         }}>
           <div className="space-y-1">
-            <DialogTitle className="text-lg font-semibold">{t("session.continueTitle")}</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">{t(moving ? "session.handoffTitle" : "session.continueTitle")}</DialogTitle>
             <DialogDescription className="text-muted-fg text-sm">
-              {t("session.continueDescription", { cwd })}
+              {t(moving ? "session.handoffDescription" : "session.continueDescription", { cwd })}
             </DialogDescription>
           </div>
+          <Field>
+            <FieldLabel>{t("session.continueWith")}</FieldLabel>
+            <Select
+              value={to}
+              onValueChange={(value) => typeof value === "string" && setPicked(value as AgentKind)}
+              items={[agent, ...others.map((a) => a.kind)].map((kind) => ({ value: kind, label: AGENT_LABEL[kind] }))}
+            >
+              <SelectTrigger aria-label={t("session.continueWith")} className="justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={agent}>{t("session.continueSame", { agent: AGENT_LABEL[agent] })}</SelectItem>
+                {others.map((a) => <SelectItem key={a.kind} value={a.kind}>{AGENT_LABEL[a.kind]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <FieldDescription>{t(moving ? "session.handoffHint" : "session.resumeHint", { agent: AGENT_LABEL[agent] })}</FieldDescription>
+          </Field>
           <Field>
             <FieldLabel>{t("session.continueTarget")}</FieldLabel>
             <SegmentedControl value={target} onValueChange={(v) => (v === "chat" || v === "task") && setTarget(v)}>

@@ -22,6 +22,7 @@ pub mod export;
 pub mod formats;
 pub mod git;
 pub mod git_remote;
+pub mod handoff;
 mod html_markdown;
 pub mod images;
 pub mod integrations;

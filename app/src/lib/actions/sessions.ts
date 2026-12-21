@@ -1,4 +1,4 @@
-import { ClipboardCopyIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowRightLeftIcon, ClipboardCopyIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
 import type { ActionContext, ActionDef } from "@/lib/actions";
 import type { LocalSession } from "@/lib/sessions";
 
@@ -36,6 +36,8 @@ export const SESSION_ACTIONS: ActionDef[] = [
   session("session.open", "board.open", ExternalLinkIcon, [0, 0]),
   // Continuar numa tarefa nova precisa da pasta e de um projeto cadastrado que a contenha.
   session("session.resume", "session.continue", PlayIcon, [0, 1], (x) => !!x.session.cwd && !!x.projectId),
+  // A sessão parou (cota, login): segue noutra CLI, com o histórico como contexto (ADR 0049).
+  session("session.handoff", "session.handoff", ArrowRightLeftIcon, [0, 2], (x) => !!x.session.cwd && !!x.projectId),
   session("session.copyMarkdown", "export.copy", ClipboardCopyIcon, [1, 0], () => true),
   session("session.export", "export.download", DownloadIcon, [1, 1], () => true),
   session("session.openTerminal", "terminal.open", SquareTerminalIcon, [1, 2], (x) => !!x.session.cwd),

@@ -68,6 +68,20 @@ pub struct Session {
     parent: Option<String>,
 }
 
+impl Session {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn agent(&self) -> Agent {
+        self.agent
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+}
+
 #[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SessionList {
@@ -76,6 +90,12 @@ pub struct SessionList {
     /// Subagentes do Codex (rollouts soltos): fora da lista, só para o indexador.
     #[serde(skip)]
     children: Vec<Session>,
+}
+
+impl SessionList {
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
 }
 
 type SessionPaths = HashMap<(Agent, String), PathBuf>;

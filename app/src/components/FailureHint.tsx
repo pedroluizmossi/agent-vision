@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { AlertTriangleIcon, CopyIcon, MessageSquarePlusIcon, RotateCwIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightLeftIcon, CopyIcon, MessageSquarePlusIcon, RotateCwIcon } from "lucide-react";
 import type { AgentKind, Task } from "@/api";
 import { runAction } from "@/lib/actions";
+import { openHandoff } from "@/lib/handoff";
 import { ActionButton } from "./ActionButton";
 
 const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
@@ -36,6 +37,12 @@ export function FailureHint({ task }: { task: Task }) {
             <CopyIcon aria-hidden className="size-3.5" />
           </Button>
         </span>
+      )}
+      {/* Cota ou login de uma CLI: a conversa pode seguir noutra, com o histórico (ADR 0049). */}
+      {(kind === "rate_limit" || kind === "auth") && task.session_id && !task.worktree && (
+        <Button onClick={() => openHandoff({ agent: task.agent, sessionId: task.session_id!, cwd: task.cwd })}>
+          <ArrowRightLeftIcon aria-hidden /> {t("session.handoff")}
+        </Button>
       )}
       {kind === "timeout" ? (
         <Button onClick={() => runAction("tasks.delegate", task)}>
