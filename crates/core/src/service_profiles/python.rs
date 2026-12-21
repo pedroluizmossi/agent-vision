@@ -12,6 +12,14 @@ use crate::shell::Syntax;
 pub struct PythonProfile;
 
 impl LanguageProfile for PythonProfile {
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some((if cfg!(windows) { "python" } else { "python3" }, &["-I", "-B", "-m", "unittest", "discover"]))
+    }
+
+    fn no_tests(&self, output: &str) -> bool {
+        output.contains("Ran 0 tests in ")
+    }
+
     fn id(&self) -> &'static str {
         "python"
     }

@@ -9,6 +9,15 @@ use super::{
 pub struct GoProfile;
 
 impl LanguageProfile for GoProfile {
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some(("go", &["test", "./..."]))
+    }
+
+    fn no_tests(&self, output: &str) -> bool {
+        // O `go test` escreve `ok  \t<pacote>` (com espaços antes do tab) para o pacote que rodou testes.
+        output.contains("[no test files]") && !output.lines().any(|l| l.split_once('\t').is_some_and(|(head, _)| head.trim_end() == "ok"))
+    }
+
     fn id(&self) -> &'static str {
         "go"
     }

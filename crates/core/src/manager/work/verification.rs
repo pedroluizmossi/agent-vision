@@ -359,21 +359,20 @@ impl Manager {
     }
 }
 
-/// As suítes fixas, na ordem em que as telas as oferecem. Cada nome tem o comando em [`suite`].
-const SUITES: [&str; 4] = ["python", "cargo", "go", "node"];
+/// O Rust não tem perfil de serviço; as outras suítes vêm dos perfis ([`crate::service_profiles::PROFILES`]), e o
+/// nome é o `id` do perfil.
+const CARGO: (&str, &str, &[&str]) = ("cargo", "cargo", &["test", "--locked"]);
+
+/// As suítes fixas, na ordem em que as telas as oferecem: a do Rust e as dos perfis de serviço.
+fn suites() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
+    std::iter::once(CARGO).chain(
+        crate::service_profiles::PROFILES.iter().filter_map(|p| p.test_suite().map(|(program, args)| (p.id(), program, args))),
+    )
+}
 
 // O nome é o identificador autorizado pelo usuário, nunca um comando vindo do modelo.
 pub(super) fn suite(name: &str) -> Option<(&'static str, &'static [&'static str])> {
-    match name {
-        "cargo" => Some(("cargo", &["test", "--locked"])),
-        "python" => Some((
-            if cfg!(windows) { "python" } else { "python3" },
-            &["-I", "-B", "-m", "unittest", "discover"],
-        )),
-        "go" => Some(("go", &["test", "./..."])),
-        "node" => Some(("node", &["--test"])),
-        _ => None,
-    }
+    suites().find(|(id, ..)| *id == name).map(|(_, program, args)| (program, args))
 }
 
 // Drena as duas saídas sem crescer com o log. Só o retorno da ferramenta leva o diagnóstico.
@@ -392,7 +391,7 @@ async fn tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> String {
 /// escreveu ([`crate::Project::check_command`]). Nunca vem do modelo.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ProjectCheck {
-    /// `cargo`, `python`, `go`, `node` ou `custom`.
+    /// `cargo`, o `id` de um perfil de serviço com suíte (`python`, `go`, `node`, `java`) ou `custom`.
     pub name: String,
     /// O comando por extenso: o que aparece nas telas e o que identifica a prova.
     pub command: String,
@@ -515,10 +514,7 @@ impl Manager {
     /// As suítes fixas que o daemon sabe rodar: o nome e o comando por extenso. O app mostra esta lista em vez
     /// de repeti-la.
     pub fn check_suites(&self) -> Vec<(String, String)> {
-        SUITES.iter().filter_map(|name| {
-            let (program, args) = suite(name)?;
-            Some(((*name).to_owned(), format!("{program} {}", args.join(" "))))
-        }).collect()
+        suites().map(|(name, program, args)| (name.to_owned(), format!("{program} {}", args.join(" ")))).collect()
     }
 
     /// Escolhe a suíte do projeto (`None` desliga). `custom` leva o comando do usuário, que roda pelo shell
@@ -699,17 +695,8 @@ impl Manager {
             ),
             None => (None, "verificação interrompida ou prazo esgotado".into()),
         };
-        let empty = match suite.name.as_str() {
-            "python" => diagnostics.contains("Ran 0 tests in "),
-            "node" => diagnostics
-                .lines()
-                .any(|l| matches!(l.trim(), "# tests 0" | "ℹ tests 0")),
-            "go" => {
-                diagnostics.contains("[no test files]")
-                    && !diagnostics.lines().any(|l| l.starts_with("ok\t"))
-            }
-            _ => false,
-        };
+        // Quem sabe ler "nenhum teste" é o perfil da suíte; `cargo` e `custom` não têm essa leitura.
+        let empty = crate::service_profiles::profile(&suite.name).is_some_and(|p| p.no_tests(&diagnostics));
         Ok(SuiteRun { passed: !empty && status.is_some_and(|s| s.success()), code: status.and_then(|s| s.code()), diagnostics })
     }
 
@@ -788,5 +775,44 @@ impl Manager {
             }
             Ok(response)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_suites_fixas_vem_dos_perfis_e_mantem_os_nomes_gravados() {
+        let names: Vec<&str> = suites().map(|(name, ..)| name).collect();
+        // Os nomes que os projetos já guardam continuam valendo, com os mesmos comandos.
+        for (name, command) in [
+            ("cargo", "cargo test --locked"),
+            ("go", "go test ./..."),
+            ("node", "node --test"),
+            ("java", "mvn -B test"),
+        ] {
+            let (program, args) = suite(name).unwrap_or_else(|| panic!("{name} sumiu: {names:?}"));
+            assert_eq!(format!("{program} {}", args.join(" ")), command);
+        }
+        assert!(suite("python").is_some_and(|(_, args)| args == ["-I", "-B", "-m", "unittest", "discover"]));
+        // Todo nome além do `cargo` é o `id` de um perfil, sem repetir; perfil sem suíte (Spring) fica de fora.
+        assert!(names.iter().filter(|n| **n != "cargo").all(|n| crate::service_profiles::profile(n).is_some()));
+        assert_eq!(names.len(), names.iter().collect::<std::collections::HashSet<_>>().len());
+        assert!(suite(CUSTOM).is_none() && suite("java-spring").is_none());
+    }
+
+    #[test]
+    fn nenhum_teste_rodado_nao_vale_como_prova() {
+        let empty = |name: &str, out: &str| crate::service_profiles::profile(name).is_some_and(|p| p.no_tests(out));
+        assert!(empty("python", "\n----\nRan 0 tests in 0.000s\n\nOK"));
+        assert!(!empty("python", "Ran 3 tests in 0.010s\n\nOK"));
+        assert!(empty("node", "# tests 0\n# pass 0"));
+        assert!(empty("go", "?   \texemplo\t[no test files]"));
+        assert!(!empty("go", "?   \ta\t[no test files]\nok  \tb\t0.01s"));
+        assert!(empty("java", "[INFO] No tests to run."));
+        assert!(empty("java", "[INFO] Tests run: 0, Failures: 0, Errors: 0, Skipped: 0"));
+        assert!(!empty("java", "[INFO] Tests run: 0, Failures: 0\n[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0"));
+        assert!(!empty("cargo", "running 0 tests"));
     }
 }

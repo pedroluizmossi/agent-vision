@@ -15,7 +15,9 @@ entrega depois.
 **Suíte do projeto.** O projeto guarda uma suíte: um dos comandos fixos da 0043 ou um comando que o usuário
 escreve (`custom`), que roda pelo shell do daemon como um serviço. Só o token mestre a escolhe
 (`PUT /api/projects/{id}/check`, sem linha em `scopes.rs`), e ela não viaja em bundle. O modelo nunca fornece
-comando nem argumento. O plano integrado continua restrito aos comandos fixos.
+comando nem argumento. O plano integrado continua restrito aos comandos fixos. Os comandos fixos, fora o `cargo`, vêm dos perfis
+de serviço (`LanguageProfile::test_suite`), que também dizem quando a saída mostra que nenhum teste rodou: uma
+linguagem nova ganha a suíte junto com o perfil, sem lista à parte.
 
 - **Tarefa planejada.** `finish_work_item` roda a suíte na pasta da execução antes de registrar a declaração.
   A prova fica presa ao commit e à árvore conferidos, ao turno e ao comando: mudou qualquer um, deixa de

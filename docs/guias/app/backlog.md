@@ -113,8 +113,8 @@ Para permitir redistribuição, configure `AV_WORK_FALLBACK_PRESET` com o UUID d
 
 Sem suíte, a evidência de cada critério é o que o próprio agent escreveu. Para ter uma conferência que não
 depende da palavra dele, escolha a **suíte que confere cada entrega** em
-[Entregas planejadas](projeto.md#entregas-planejadas): `cargo test --locked`, `python -I -B -m unittest discover`,
-`go test ./...`, `node --test` ou **Outro comando**, que você escreve (`pnpm test`, `pytest -q`) e que roda pelo
+[Entregas planejadas](projeto.md#entregas-planejadas): uma das suítes fixas da tabela de
+[verificação integrada](#verificação-integrada) ou **Outro comando**, que você escreve (`pnpm test`, `pytest -q`) e que roda pelo
 shell do daemon, como um [serviço](../servicos.md). Só você escolhe a suíte; o agent não passa comando nem
 argumento.
 
@@ -149,10 +149,14 @@ No painel do plano, autorize uma suíte apenas em projetos confiáveis. Ela exec
 
 | Opção | Comando |
 | --- | --- |
-| `python` | `python3 -I -B -m unittest discover` (no Windows, `python`) |
 | `cargo` | `cargo test --locked` |
+| `java` | `mvn -B test` (o Maven do `PATH`; o `mvnw` do projeto não roda) |
 | `node` | `node --test` |
+| `python` | `python3 -I -B -m unittest discover` (no Windows, `python`) |
 | `go` | `go test ./...` |
+
+Fora o `cargo`, cada suíte vem do [perfil de serviço](../servicos.md) da linguagem, que também diz quando a saída
+mostra que nenhum teste rodou: essa rodada não vale como prova, mesmo com código 0.
 
 Com uma suíte autorizada e as entregas aceitas e integradas, a coordenadora pode chamar `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O aceite do objetivo continua sendo seu.
 

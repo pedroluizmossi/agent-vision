@@ -35,6 +35,14 @@ const MANAGERS: &[(&str, &str)] = &[
 pub struct NodeProfile;
 
 impl LanguageProfile for NodeProfile {
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some(("node", &["--test"]))
+    }
+
+    fn no_tests(&self, output: &str) -> bool {
+        output.lines().any(|l| matches!(l.trim(), "# tests 0" | "ℹ tests 0"))
+    }
+
     fn id(&self) -> &'static str {
         "node"
     }

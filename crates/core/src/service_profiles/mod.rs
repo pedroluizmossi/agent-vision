@@ -211,6 +211,11 @@ pub trait LanguageProfile: Send + Sync {
     fn log_lines(&self) -> &'static [&'static str];
     /// Onde procurar o arquivo de um símbolo de stack trace; `None` se os dados não forem válidos.
     fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery>;
+    /// A suíte de testes da linguagem (programa do `PATH` e argumentos fixos), que o projeto pode escolher para
+    /// conferir as entregas (ADR 0044). O nome da suíte é o `id` do perfil; o perfil sem suíte fica de fora.
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> { None }
+    /// A saída da suíte diz que nenhum teste rodou: a rodada não vale como prova, mesmo com código 0.
+    fn no_tests(&self, _output: &str) -> bool { false }
 }
 
 /// Os perfis conhecidos, na ordem de prioridade das sugestões.

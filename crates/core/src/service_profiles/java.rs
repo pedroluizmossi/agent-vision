@@ -123,6 +123,17 @@ pub(super) const LOG_LINES: &[&str] = &[
 ];
 
 impl LanguageProfile for JavaProfile {
+    /// O Maven do `PATH`: o `mvnw` de dentro da pasta é conteúdo do projeto, e a suíte recusa executável dali.
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some(("mvn", &["-B", "test"]))
+    }
+
+    /// O Surefire diz `No tests to run.` quando não acha teste; o resumo sem nenhum teste também não vale.
+    fn no_tests(&self, output: &str) -> bool {
+        output.contains("No tests to run.") || output.lines().any(|l| l.trim_start_matches("[INFO] ").starts_with("Tests run: 0, "))
+            && !output.lines().any(|l| l.contains("Tests run: ") && !l.contains("Tests run: 0, "))
+    }
+
     fn id(&self) -> &'static str {
         ID
     }

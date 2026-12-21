@@ -39,6 +39,8 @@ pub trait LanguageProfile: Send + Sync {
     fn stack_frame(&self) -> Option<StackFramePattern>;
     fn log_lines(&self) -> &'static [&'static str];
     fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery>;
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> { None }
+    fn no_tests(&self, _output: &str) -> bool { false }
 }
 ```
 
@@ -52,6 +54,8 @@ pub trait LanguageProfile: Send + Sync {
 | `stack_frame` | Expressão regular de uma linha de stack trace, com os prefixos das bibliotecas conhecidas. | o app, que transforma o frame em link e apaga os de biblioteca |
 | `log_lines` | Expressões regulares dos formatos de linha de log. | o app, para colorir e compactar o log |
 | `source_path` | Onde procurar o arquivo de um símbolo de stack trace (fim do caminho e pastas preferidas). | `resolve_source`, `GET /api/projects/{id}/resolve-source` |
+| `test_suite` | A suíte de testes da linguagem: programa do `PATH` e argumentos fixos, nunca um executável da pasta do projeto. O nome da suíte é o `id` do perfil. | a verificação das entregas ([0044](decisoes/0044-verificacao-por-execucao-e-desfechos.md)), `check_suites` de `GET /api/system` |
+| `no_tests` | Se a saída da suíte mostra que nenhum teste rodou; essa rodada não vale como prova. | a verificação das entregas |
 
 ### `suggest`
 
