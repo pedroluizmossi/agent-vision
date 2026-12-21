@@ -81,6 +81,21 @@ Todas as páginas de `docs/guias/app/` entram no menu. Nas outras pastas, o Mark
 acessível por links relativos. Mantenha esses links válidos para quem lê pelo GitHub. O Vite gera o
 índice em memória a partir dos cabeçalhos. Evite manter listas de páginas, rotas ou ícones no frontend.
 
+### Site
+
+O [site do projeto](https://pedroluizmossi.github.io/agent-vision/docs/) publica todas as páginas de `docs/`.
+A pasta `site/` tem só a página inicial, os modelos e o gerador (`build.mjs`): o conteúdo é lido de `docs/` a
+cada build e nada gerado entra no git. Um push na `master` que mexa em `docs/` ou em `site/` publica de novo
+(`.github/workflows/pages.yml`).
+
+- O menu segue as seções e os links do [índice](../README.md). Uma página que o índice não cita entra no fim da
+  seção que tem mais páginas da mesma pasta. As decisões ficam só no [índice delas](decisoes/README.md).
+- Um bloco `Compare` vira uma tabela com todos os exemplos. O mapa de arquitetura só existe no app.
+- O build falha com um link ou uma âncora inexistente.
+
+Para ver o site no seu computador, em `site/`, rode `pnpm install`, `pnpm build` e `pnpm preview`, e abra
+`http://localhost:4173`.
+
 ### Adicionar um bloco interativo
 
 1. Insira o marcador em uma linha própria entre parágrafos completos. Cada trecho é renderizado

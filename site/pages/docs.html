@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>{{title}} · agent-vision</title>
+{{head}}
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="{{root}}icone.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="{{root}}docs.css">
+</head>
+<body data-root="{{root}}">
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+<header class="bar">
+<button id="menu" type="button" aria-expanded="false" aria-controls="lado">Menu</button>
+<a class="logo" href="{{root}}index.html"><img src="{{root}}icone.png" alt="" width="38" height="38"><span>agent-vision</span></a>
+<button id="find" type="button">Buscar na documentação <kbd>/</kbd></button>
+<nav aria-label="Principal"><a href="{{root}}novidades.html">Novidades</a><a href="{{root}}index.html#instalar">Instalar</a><a href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
+</header>
+<div class="wrap">
+<nav class="side" id="lado" aria-label="Documentação">{{sidebar}}</nav>
+<main id="conteudo"><p class="crumb">{{group}}</p>
+<article>{{content}}</article>
+<nav class="near" aria-label="Páginas vizinhas">{{near}}</nav>
+<p class="edit">Achou um erro? <a href="{{edit}}">Veja esta página no GitHub</a> e proponha a correção.</p></main>
+<aside class="toc">{{toc}}</aside>
+</div>
+<dialog id="search" aria-label="Buscar na documentação"><input id="q" type="search" placeholder="worktree, preset, webhook" aria-label="O que você procura?" autocomplete="off"><div id="hits" aria-live="polite"></div></dialog>
+{{mermaid}}
+<script src="{{root}}docs.js"></script>
+</body>
+</html>

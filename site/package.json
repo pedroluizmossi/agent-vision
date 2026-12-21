@@ -1,0 +1,17 @@
+{
+  "name": "agent-vision-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "preview": "python3 -m http.server 4173 --directory dist"
+  },
+  "devDependencies": {
+    "dompurify": "^3.5.2",
+    "github-slugger": "^2.0.0",
+    "marked": "^18.4.2",
+    "mermaid": "^13.0.0",
+    "shiki": "^4.7.0",
+    "yaml": "^2.9.1"
+  }
+}

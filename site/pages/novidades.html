@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Novidades do agent-vision</title>
+{{head}}
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icone.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#abdcff,#16294d);--sky2:light-dark(#d8efff,#24477a);--onsky:light-dark(#0f1830,#f7eedb);--h1:light-dark(#8cc6ee,#1e3a68);--cream:light-dark(#f7eedb,#131a2e);--paper:light-dark(#fffaf0,#1e2745);--ink:light-dark(#141c33,#f7eedb);--soft:light-dark(#4a5470,#b9c0d4);--line:light-dark(#dccfb3,#364264);--bark:light-dark(#7a4f36,#6b4836);--orange:#ff9f45;--night:#121829;--code:light-dark(#efe3c8,#131a2e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--cream);color:var(--ink);font:17px/1.6 Geist,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:Gabarito,"Trebuchet MS",sans-serif;line-height:1.15;margin:0;text-wrap:balance}p{margin:0}a{color:inherit;text-underline-offset:3px}img,svg{display:block;max-width:100%}ul{margin:0;padding:0;list-style:none}
+code,pre{font-family:"Geist Mono",ui-monospace,monospace}.in{max-width:1000px;margin:auto;position:relative}
+button,input{font:600 16px Geist,system-ui,sans-serif;min-height:46px;border-radius:12px;border:2px solid var(--line);background:var(--paper);color:var(--ink);padding:0 18px}button{cursor:pointer}input{font-weight:400;width:min(100%,360px)}
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.hero{background:linear-gradient(var(--sky),var(--sky2));color:var(--onsky);padding:0 max(5vw,18px);position:relative;overflow:clip}.hero .land{position:absolute;inset:auto 0 0;width:100%;height:55%;max-width:none}
+nav{display:flex;align-items:center;gap:4px 22px;padding:14px 0;font-weight:500;font-size:16px}nav a{text-decoration:none;min-height:44px;display:inline-flex;align-items:center}nav a:hover{text-decoration:underline}nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end}.top>div{padding:clamp(20px,4vw,48px) 0 clamp(36px,5vw,60px)}.top h1{font-size:clamp(38px,6vw,64px);font-weight:800;line-height:1.05;letter-spacing:-.015em}.top p{font-size:clamp(17px,1.7vw,20px);margin-top:14px;max-width:44ch}.top img{width:clamp(130px,23vw,250px);height:auto;margin-bottom:-14px}
+@media(max-width:480px){nav .hide{display:none}.top img{width:118px}}
+</style>
+<header class="hero"><svg class="land" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 170Q260 40 620 130T1180 100T1600 150V300H0z" fill="var(--h1)"/></svg>
+<div class="in"><nav aria-label="Principal"><a class="logo" href="index.html"><img src="icone.png" alt="" width="38" height="38">agent-vision</a><a class="hide" href="index.html">Início</a><a href="docs/index.html">Docs</a><a class="hide" href="index.html#instalar">Instalar</a><a href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
+<div class="top"><div><h1>Novidades</h1><p id="sum">O que mudou em cada versão do agent-vision.</p></div><img src="coruja.webp" alt="" width="250" height="250"></div></div></header>
+
+<style>
+main{padding:clamp(28px,4vw,48px) max(5vw,18px) 90px}.tools{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:36px}.tools label{font-weight:600}.tools span{color:var(--soft)}
+#list{position:relative;padding-left:110px}#list::before{content:"";position:absolute;left:38px;top:-14px;bottom:0;width:16px;background:linear-gradient(90deg,var(--bark) 60%,color-mix(in srgb,var(--bark),#000 25%) 60%);border-radius:0 0 8px 8px}
+.rel{position:relative;background:var(--paper);border-radius:20px;padding:clamp(18px,3vw,30px);margin-bottom:26px;box-shadow:8px 9px 0 light-dark(#0a102014,#00000045)}
+.rel::before{content:"";position:absolute;left:-64px;top:54px;width:70px;height:10px;background:var(--bark);border-radius:5px;z-index:-1}.rel>img{position:absolute;left:-108px;top:-14px;width:84px;height:84px}
+.rel header{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:baseline}.rel h2{font-size:clamp(28px,4vw,40px);font-weight:800}.rel h2 a{text-decoration:none}.rel h2 a:hover{text-decoration:underline}.rel time{color:var(--soft)}.new{background:var(--orange);color:#141c33;font-weight:600;font-size:15px;border-radius:99px;padding:2px 12px}
+.hi{display:grid;gap:10px;margin-top:16px}.hi li{padding-left:24px;position:relative}.hi li::before{content:"";position:absolute;left:2px;top:.55em;width:10px;height:10px;border-radius:50%;background:#58b6ff}.hi b{font-weight:600}.hi p{color:var(--soft);max-width:68ch}
+.rel>button{margin-top:18px}
+.md{margin-top:22px;padding-top:6px;border-top:2px solid var(--line);overflow-wrap:anywhere}.md>*{margin-top:14px}.md h2{font-size:28px;margin-top:32px}.md h3{font-size:22px;margin-top:26px}.md p,.md li{max-width:72ch}.md ul,.md ol{padding-left:22px;list-style:disc}.md ol{list-style:decimal}.md li{margin-top:7px}.md code{background:var(--code);border-radius:5px;padding:1px 5px;font-size:.88em}.md pre{overflow-x:auto;background:var(--code);border-radius:12px;padding:14px 16px;font-size:15px}.md pre code{background:none;padding:0}
+.md blockquote{margin-inline:0;background:light-dark(#ffe0b8,#4a3320);border-radius:14px;padding:4px 20px 18px}.md blockquote>*{margin-top:12px}.md .scroll{overflow-x:auto}.md table{border-collapse:collapse;font-size:15.5px;overflow-wrap:normal}.md th,.md td{text-align:left;padding:9px 14px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}.md img{height:auto;border-radius:12px}
+.msg{font-size:19px}
+@media(max-width:640px){#list{padding-left:0}#list::before{left:26px;z-index:-1}.rel{padding-top:20px;margin-bottom:58px}.rel::before{display:none}.rel>img{left:auto;right:12px;top:-46px;width:70px;height:70px}}
+</style>
+<main><div class="in"><div class="tools"><label for="q">Buscar nas notas</label><input id="q" type="search" placeholder="worktree, plugins, Windows"><span id="n" aria-live="polite"></span></div>
+<div id="list"><p class="msg">Carregando as notas das versões. Se demorar, <a href="https://github.com/pedroluizmossi/agent-vision/releases">leia no GitHub</a>.</p></div></div></main>
+<style>footer{background:var(--night);color:#b9c0d4;padding:26px max(5vw,18px) 36px}footer .in{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;font-size:16px}footer a{min-height:44px;display:inline-flex;align-items:center}footer span{margin-right:auto}</style>
+<footer><div class="in"><span>Lido direto das releases do projeto no GitHub</span><a href="https://github.com/pedroluizmossi/agent-vision/releases">Todas as releases</a><a href="index.html">Voltar ao início</a></div></footer>
+<script src="lib/marked.js"></script>
+<script src="lib/purify.js"></script>
+<script src="releases.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const CAST = 'owl robot octopus fox rocket bulb whale cat bee turtle comet shield book planet sprout crystal lens gear compass bolt'.split(' ');
+const slug = tag => tag.replace(/\./g, '-');
+
+const linkRefs = root => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('a,code,pre')) nodes.push(walker.currentNode);
+  nodes.forEach(node => {
+    const parts = node.data.split(/(#\d+\b)/);
+    if (parts.length > 1) node.replaceWith(...parts.map(p => /^#\d+$/.test(p) ? make('a', { href: `${AV.repo}/pull/${p.slice(1)}`, textContent: p }) : p));
+  });
+};
+const render = body => {
+  const box = make('div', { className: 'md' });
+  box.innerHTML = DOMPurify.sanitize(marked.parse(body, { gfm: true }), { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style', 'id', 'name'] });
+  box.querySelectorAll('table').forEach(t => { const w = make('div', { className: 'scroll' }); t.replaceWith(w); w.append(t); });
+  linkRefs(box);
+  return box;
+};
+
+const card = (r, i, total) => {
+  const el = make('article', { className: 'rel', id: slug(r.tag) });
+  const head = make('header', {}, make('h2', {}, make('a', { href: '#' + slug(r.tag), textContent: r.tag })), make('time', { dateTime: r.date, textContent: AV.day(r.date) }));
+  if (!i) head.append(make('span', { className: 'new', textContent: 'Mais recente' }));
+  const points = make('ul', { className: 'hi' }, ...AV.highlights(r.body).map(h => {
+    const li = make('li', {}, make('b', { textContent: h.title }));
+    if (!i && h.text) li.append(make('p', { textContent: h.text }));
+    return li;
+  }));
+  const button = make('button', { type: 'button', textContent: 'Ver notas completas', ariaExpanded: 'false' });
+  let notes;
+  el.toggle = open => {
+    if (open && !notes) { notes = render(r.body); el.append(notes); }
+    if (notes) notes.hidden = !open;
+    button.textContent = open ? 'Fechar notas' : 'Ver notas completas';
+    button.ariaExpanded = String(open);
+  };
+  button.onclick = () => el.toggle(button.ariaExpanded !== 'true');
+  // O personagem continua com a versão dele quando saem outras.
+  el.append(make('img', { src: `bots/${CAST[(total - 1 - i) % CAST.length]}.svg`, alt: '', width: 84, height: 84 }), head, points, button);
+  el.haystack = (r.tag + ' ' + r.body).toLowerCase();
+  return el;
+};
+
+AV.load().then(list => {
+  if (!list.length) throw new Error('empty');
+  const cards = list.map((r, i) => card(r, i, list.length));
+  $('list').replaceChildren(...cards);
+  $('sum').textContent = `${list.length} versões desde ${AV.day(list.at(-1).date)}. A mais recente é a ${list[0].tag}.`;
+  $('q').oninput = () => {
+    const q = $('q').value.trim().toLowerCase();
+    let hits = 0;
+    cards.forEach(c => { c.hidden = !!q && !c.haystack.includes(q); hits += !c.hidden; });
+    $('n').textContent = q ? (hits ? `${hits} ${hits === 1 ? 'versão' : 'versões'}` : 'Nenhuma versão menciona isso.') : '';
+  };
+  const go = () => { const c = cards.find(x => '#' + x.id === location.hash); if (c) { c.toggle(true); c.scrollIntoView(); } };
+  addEventListener('hashchange', go);
+  go();
+}).catch(() => {
+  document.querySelector('.tools').hidden = true;
+  $('list').replaceChildren(make('p', { className: 'msg' }, 'Não consegui ler as notas no GitHub agora. ', make('a', { href: AV.repo + '/releases', textContent: 'Veja todas as versões lá' }), '.'));
+});
+}
+</script>
+</body></html>

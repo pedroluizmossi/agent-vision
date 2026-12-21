@@ -30,6 +30,7 @@ crates/plugin-sdk (av-plugin-sdk) SDKs dos plugins (Rust, `ts/`, `python/`; um a
 crates/fake-cli (av-fake-cli) CLI falsa dos testes (só de teste)
 app/                        React + Vite (UI)
 app/src-tauri               shell Tauri; sobe um daemon embutido
+site/                       site do GitHub Pages; o build lê `docs/` e as artes do app, sem copiar para o git
 ```
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não

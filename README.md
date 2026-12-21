@@ -159,7 +159,8 @@ O que ele guarda e o que ele protege está em [Armazenamento](docs/conceitos/arm
 
 ## Documentação
 
-Tudo fica em [`docs/`](docs/README.md), e o app abre a mesma documentação pelo ícone de livro. Por onde
+Tudo fica em [`docs/`](docs/README.md). O [site](https://pedroluizmossi.github.io/agent-vision/docs/) publica as mesmas
+páginas, com busca, e o app as abre pelo ícone de livro. Por onde
 começar, conforme o que você quer:
 
 | Quero... | Leia |
