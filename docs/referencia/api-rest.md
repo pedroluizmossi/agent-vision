@@ -91,6 +91,9 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, requested, source, env_var, path, version, account, extension, error}], editor: {command, requested, source, env_var, path}, ai_memory: {requested, source, env_var, path}}`. `requested` é o que o daemon procura (o valor da variável `env_var`, quando definida, ou o nome padrão) e `source` diz de onde veio (`env` ou `path`); `path` nulo quer dizer não encontrado. `extension` é a versão da extensão `azure-devops` do `az`. O ai-memory só é procurado, não executado. |
 | GET | `/api/resource-limits` | O [limite de CPU e memória](configuracoes-do-app.md#sistema): `{settings: {enabled, cpu_percent, memory_percent}, supported, active}`. `supported` diz se o computador tem o que ele precisa, e `active`, se está valendo. Só o token mestre. |
 | PUT | `/api/resource-limits` | Salva `{enabled, cpu_percent, memory_percent}` (CPU de 10 a 100, memória de 10 a 90) e devolve o mesmo que o GET. `400` se o sistema recusar; nada é salvo. Só o token mestre. |
+| GET | `/api/system/live-sessions` | Processos de sessão viva abertos no daemon: `{sessions: [{task_id, agent, title, cwd, pid, turns, busy, opened_at, last_used_at, idle_secs}], limit, idle_secs}`. Só o token mestre. |
+| POST | `/api/system/live-sessions/{id}/close` | Encerra o processo de sessão viva ocioso da tarefa `{id}` e devolve `{closed: true|false}`. `409` se o processo estiver em uso num turno. Só o token mestre. |
+| POST | `/api/system/live-sessions/close-idle` | Encerra todos os processos de sessão viva ociosos e devolve `{closed}` com a quantidade encerrada. Só o token mestre. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas: `requested` (o valor de `env_var`, como `AV_CODEX_BIN`, ou o nome padrão), `source` (`env` ou `path`) e `path` (o caminho encontrado, ou `null`). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
 | GET | `/api/agents/{kind}/models?refresh=&cached=` | Modelos da CLI: `[{id, name, description, provider, default, efforts, default_effort, blocked?}]` (`blocked: true` nos [bloqueados](#modelos-bloqueados), que continuam na lista para o custo e o histórico). Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI (vazio se nada foi consultado ainda). |
@@ -243,7 +246,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/tasks/{id}/review` | Diff da worktree da tarefa: arquivos, patch e branch de destino. |
+| GET | `/api/tasks/{id}/review` | Diff da worktree da tarefa: arquivos, patch e branch de destino. Aceita `?scope=last_turn` para limitar ao último turno (quando há fotografia da árvore no início do turno). |
 | GET | `/api/tasks/{id}/patch` | O diff inteiro da worktree (ou do merge) em formato unificado, como anexo `.patch`. |
 | POST | `/api/tasks/{id}/worktree/merge` | Mescla na branch atual do projeto e remove a worktree (409 em conflito). |
 | POST | `/api/tasks/{id}/worktree/discard` | Apaga a worktree e a branch da tarefa. |
