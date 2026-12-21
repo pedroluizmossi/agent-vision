@@ -4,18 +4,43 @@ Orquestrador local de agents de IA. Delega tarefas para as CLIs de agents que vo
 (**Claude Code**, **Codex**, **Oh My Pi** e **Antigravity**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
 desktop.
 
+![Delegar uma tarefa pela tela inicial e acompanhar o agent ao vivo](docs/imagens/readme/delegar.gif)
+
+O daemon é o dono dos processos: fechar a CLI ou o app não interrompe os agents, a não ser que o daemon
+seja o que o próprio app subiu ([Daemon e app](docs/comecar/daemon-e-app.md#daemon-embutido-no-app)). Tudo fica na sua máquina,
+num banco SQLite, e o daemon só atende em `127.0.0.1`.
+
 ```
             ┌──────────── av (CLI) ────────────┐
             │                                   │
  app Tauri ─┼──► daemon (axum: REST + WebSocket) ┼──► claude -p --output-format stream-json
  (React)    │        │                          │──► codex exec --json
             │        │                          │──► omp --print --mode json
+            │        │                          │──► agy
             │        └─ SQLite (tarefas + eventos)
 ```
 
-O daemon é o dono dos processos: fechar a CLI ou o app não interrompe os agents, a não ser que o daemon
-seja o que o próprio app subiu ([Daemon e app](docs/comecar/daemon-e-app.md#daemon-embutido-no-app)). Tudo fica na sua máquina,
-num banco SQLite, e o daemon só atende em `127.0.0.1`.
+## Como é
+
+**Visão geral.** O que está rodando, o que espera você e quanto custou hoje, com o campo para perguntar,
+delegar ou orquestrar.
+
+![Visão geral: tarefas esperando revisão, concluídas e custo do dia](docs/imagens/readme/visao-geral.png)
+
+**Conversa da tarefa.** As ferramentas, as edições e o resultado do agent, ao vivo. A conversa continua
+depois do turno.
+
+![Conversa de uma tarefa, com o código editado e o resultado](docs/imagens/readme/tarefa.png)
+
+**Revisão.** A tarefa isolada roda numa worktree própria. Nada chega à pasta do projeto até você mesclar.
+
+![Diff de uma tarefa isolada, com os botões de descartar e mesclar](docs/imagens/readme/revisao.png)
+
+**Quadro.** Todas as execuções por estado, com agent, tempo e custo.
+
+![Quadro de execuções agrupado por estado](docs/imagens/readme/quadro.png)
+
+As imagens vêm de uma instância de demonstração, com projetos e respostas de exemplo.
 
 ## O que ele faz
 
@@ -36,8 +61,8 @@ num banco SQLite, e o daemon só atende em `127.0.0.1`.
 ## Começo rápido
 
 Roda no Linux e no Windows, nativo nos dois ([Windows](docs/comecar/windows.md)); o macOS não é suportado.
-Requisitos: Rust (stable), Node + pnpm e pelo menos uma das CLIs `claude`, `codex` ou `omp` no PATH. Para o
-app no Linux, `webkit2gtk-4.1`. Detalhes em [Instalação](docs/comecar/instalacao.md).
+Requisitos: Rust (stable), Node + pnpm e pelo menos uma das CLIs `claude`, `codex`, `omp` ou `agy` no PATH. Para o
+app no Linux, `gtk4`. Detalhes em [Instalação](docs/comecar/instalacao.md).
 
 ```sh
 cargo install --path crates/cli          # instala a `av`
