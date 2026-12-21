@@ -3,7 +3,7 @@ import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
 import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -40,7 +40,6 @@ import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { StatusBadge } from "./StatusBadge";
@@ -92,7 +91,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const [transcriptViewport, transcriptWidth] = useElementWidth<HTMLDivElement>(0);
+  const columnHost = useRef<HTMLDivElement>(null);
   const referenceFile = (reference: string) => {
     update((state) => ({
       ...state,
@@ -101,6 +100,28 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     composer.current?.focus();
   };
   const files = useTaskFiles(task, referenceFile);
+  // Só sincroniza a largura do Composer por CSS quando arquivos ou editor dividem a coluna; sem estado React,
+  // arrastar as laterais não redesenha a conversa nem os painéis a cada pixel.
+  const splitOpen = filesOpen || files.workspace.files.length > 0;
+  const transcriptViewport = useCallback((element: HTMLDivElement | null) => {
+    const host = columnHost.current;
+    if (!element || !splitOpen) {
+      host?.style.removeProperty("--av-transcript-w");
+      return;
+    }
+    const sync = (entries?: ResizeObserverEntry[]) => {
+      const observed = entries?.[0]?.borderBoxSize?.[0]?.inlineSize ?? entries?.[0]?.contentRect?.width;
+      const width = observed && observed > 0 ? observed : element.getBoundingClientRect().width;
+      if (width > 0) columnHost.current?.style.setProperty("--av-transcript-w", `${width}px`);
+    };
+    sync();
+    const observer = new ResizeObserver((entries) => sync(entries));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      columnHost.current?.style.removeProperty("--av-transcript-w");
+    };
+  }, [splitOpen]);
 
   // "conversation", de antes de a conversa ficar sempre no centro, vira "details".
   const [storedView, setView] = usePersistentState<TaskPanelView>("av.taskView", "details");
@@ -169,8 +190,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
   return (
     <section className="relative flex min-h-0 min-w-0">
-      {/* Coluna `minmax(0,1fr)`: o campo mede a largura do transcript, e com a coluna `auto` ela nunca encolheria. */}
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+      {/* Coluna `minmax(0,1fr)`: o campo segue a largura do transcript via `--av-transcript-w` sem redesenhar no arrasto. */}
+      <div ref={columnHost} className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
       {/*
         Uma linha só: título, estado e ações. Quem é o agent, o id e de onde veio a tarefa ficam no painel de
         detalhes; linha do tempo, comunicação e resumo, nas abas dele. A conversa ganha a altura.
@@ -316,7 +337,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       {archived ? <ClosedNotice /> : <Composer
         task={task}
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
-        columnWidth={transcriptWidth > 0 ? transcriptWidth : undefined}
+        columnWidth="var(--av-transcript-w, 100%)"
         text={message}
         setText={(text) => update((state) => ({ ...state, message: text }))}
         inputRef={composer}

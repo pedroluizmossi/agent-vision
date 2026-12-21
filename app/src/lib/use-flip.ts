@@ -95,7 +95,12 @@ export function useFlip<T extends HTMLElement>({ enter = true }: FlipOptions = {
 
     const play = () => {
       const list = items();
-      if (list.length > MAX_ITEMS || reducedMotion()) {
+      if (dirty || list.length > MAX_ITEMS || reducedMotion()) {
+        dirty = false;
+        if (remeasureTimer) {
+          clearTimeout(remeasureTimer);
+          remeasureTimer = 0;
+        }
         for (const animation of running.values()) animation.cancel();
         running.clear();
         snapshot();
@@ -136,14 +141,18 @@ export function useFlip<T extends HTMLElement>({ enter = true }: FlipOptions = {
     const mutations = new MutationObserver(play);
     mutations.observe(root, { childList: true, subtree: true, characterData: true });
 
-    // Rolagem e tamanho mudam a posição sem ser "mudança": só atualizam a referência, uma vez por quadro.
-    let frame = 0;
+    // Rolagem e tamanho mudam a posição sem ser "mudança": evita medir todos os itens a cada quadro do arrasto
+    // e só atualiza a referência depois que estabilizar. Se uma mutação chegar no meio, `dirty` evita animar.
+    let dirty = false;
+    let remeasureTimer = 0;
     const remeasure = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
+      dirty = true;
+      if (remeasureTimer) clearTimeout(remeasureTimer);
+      remeasureTimer = window.setTimeout(() => {
+        remeasureTimer = 0;
+        dirty = false;
         snapshot();
-      });
+      }, 120);
     };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
     resize?.observe(root);
@@ -159,7 +168,7 @@ export function useFlip<T extends HTMLElement>({ enter = true }: FlipOptions = {
       root.removeEventListener("scroll", remeasure, { capture: true });
       root.removeEventListener("transitionend", remeasure);
       window.removeEventListener("resize", remeasure);
-      if (frame) cancelAnimationFrame(frame);
+      if (remeasureTimer) clearTimeout(remeasureTimer);
       for (const animation of running.values()) animation.cancel();
       delete root.dataset.flipRoot;
     };

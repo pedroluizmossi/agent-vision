@@ -74,7 +74,7 @@ export function Composer({
   onContinuingChange,
 }: {
   task: Task;
-  columnWidth?: number;
+  columnWidth?: number | string;
   text: string;
   setText: (text: string) => void;
   inputRef?: React.Ref<HTMLTextAreaElement>;

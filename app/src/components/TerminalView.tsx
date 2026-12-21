@@ -198,7 +198,13 @@ export function TerminalScreen({
     let term: Terminal | undefined;
     let output: OutputTransform | undefined;
     const fit = new FitAddon();
-    const resize = new ResizeObserver(() => fit.fit());
+    let fitTimer: number | undefined;
+    const resize = new ResizeObserver(() => {
+      clearTimeout(fitTimer);
+      fitTimer = window.setTimeout(() => {
+        if (!disposed) fit.fit();
+      }, 80);
+    });
     const encoder = new TextEncoder();
     const send = (data: string | Uint8Array<ArrayBuffer>) => {
       if (socket?.readyState === WebSocket.OPEN) socket.send(data);
@@ -295,6 +301,7 @@ export function TerminalScreen({
     return () => {
       disposed = true;
       resize.disconnect();
+      clearTimeout(fitTimer);
       clearTimeout(retry);
       socket?.close();
       output?.dispose();

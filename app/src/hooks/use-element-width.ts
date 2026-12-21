@@ -2,12 +2,13 @@ import { useCallback, useState } from "react";
 
 /** Chama `onWidth` com a largura agora e a cada mudança; devolve quem para. Sem layout (jsdom, que mede 0), não chama. */
 function watchWidth(element: Element, onWidth: (width: number) => void) {
-  const measure = () => {
-    const width = element.getBoundingClientRect().width;
+  const measure = (entries?: ResizeObserverEntry[]) => {
+    const observed = entries?.[0]?.borderBoxSize?.[0]?.inlineSize ?? entries?.[0]?.contentRect?.width;
+    const width = observed && observed > 0 ? observed : element.getBoundingClientRect().width;
     if (width > 0) onWidth(width);
   };
   measure();
-  const observer = new ResizeObserver(measure);
+  const observer = new ResizeObserver((entries) => measure(entries));
   observer.observe(element);
   return () => observer.disconnect();
 }
