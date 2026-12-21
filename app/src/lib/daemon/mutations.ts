@@ -195,7 +195,7 @@ export function useTaskReview(
 ) {
   return useQuery({
     queryKey: scope === "last_turn" ? [...keys.review(id), "last_turn"] : keys.review(id),
-    queryFn: () => api.taskReview(id, scope),
+    queryFn: () => (scope === "last_turn" ? api.taskReview(id, scope) : api.taskReview(id)),
     enabled,
     staleTime,
     refetchInterval,

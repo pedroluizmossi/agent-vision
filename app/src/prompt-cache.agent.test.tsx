@@ -151,15 +151,15 @@ test("começar a digitar aquece a sessão uma vez por turno, em silêncio, mesmo
   expect((field as HTMLTextAreaElement).value).toBe("olá");
 });
 
-test("não aquece a tarefa de outro agent (rodando e sem sessão ficam no teste de warmKey)", async () => {
+test("também aquece a tarefa de outros agents com sessão viva (rodando e sem sessão ficam no teste de warmKey)", async () => {
   const warm = vi.spyOn(api, "warmTask").mockResolvedValue({ outcome: "opened" });
   const codex = { ...base, agent: "codex" as const };
   setup(codex);
   renderTask(codex);
   await screen.findByText("Há um arquivo.", { selector: "p" });
   fireEvent.input(screen.getByRole("textbox", { name: "Continuar a conversa" }), { target: { value: "oi" } });
-  await act(async () => {});
-  expect(warm).not.toHaveBeenCalled();
+  await waitFor(() => expect(warm).toHaveBeenCalledTimes(1));
+  expect(warm).toHaveBeenCalledWith(codex.id);
 });
 
 test("contas: o prazo do cache tem o padrão do Claude Code (com o que vale), 5 minutos e 1 hora", async () => {
