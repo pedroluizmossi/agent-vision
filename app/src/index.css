@@ -598,7 +598,7 @@
     border: 1px solid var(--av-edge);
   }
   & .av-chat-layout { gap: var(--av-gap); }
-  & .av-workbench > [data-slot="resizable"] > [data-slot="resizable-handle"]:not(:hover):not(:focus-visible) {
+  & .av-workbench > [data-slot="resizable"] > [data-slot="resizable-handle"]:not(:hover):not([data-hovering]):not([data-dragging]):not(:focus-visible) {
     background: transparent;
   }
   & :is(.app-header, .av-workbench > [role="group"], [data-tool-window]:not(.contents), .av-chat-reading, .av-details) {
@@ -1299,8 +1299,31 @@ pre code {
     border-color: var(--av-border-subtle);
   }
 
-  :root:not([data-av-preset^="glass"]) .av-workbench [data-slot="resizable-handle"]:not(:hover):not(:focus-visible) {
+  :root:not([data-av-preset^="glass"]) .av-workbench [data-slot="resizable-handle"]:not(:hover):not([data-hovering]):not([data-dragging]):not(:focus-visible) {
     background-color: var(--av-border-subtle);
+  }
+
+  /* Alça redimensionável: mantém a área de cursor (`::before`, 4px de cada lado) estritamente dentro do
+     `hitSize.fine` (4,5px de cada lado no ui-sdk), evitando pixels mortos onde o cursor muda mas não arrasta,
+     e aplica atraso no hover (180ms) para não piscar ao cruzar o mouse pela borda. */
+  [data-slot="resizable-handle"] {
+    transition: background-color 120ms ease 0ms;
+  }
+
+  [data-slot="resizable-handle"]::before {
+    inset: 0 -4px;
+  }
+
+  [data-slot="resizable-handle"][aria-orientation="horizontal"]::before {
+    inset: -4px 0;
+  }
+
+  [data-slot="resizable-handle"]:is(:hover, [data-hovering]):not([data-dragging]):not(:focus-visible) {
+    transition: background-color 140ms ease 180ms;
+  }
+
+  [data-slot="resizable-handle"]:is([data-dragging], :focus-visible) {
+    transition: background-color 80ms ease 0ms;
   }
 
   :root:not([data-av-preset^="glass"]) [data-streamdown="code-block"] {
