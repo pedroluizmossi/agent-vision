@@ -21,7 +21,8 @@
 //!   aceitou (`plan_revise`). Tudo sob `claims` da conversa, e cada mudança de texto sobe a versão, que aprovar confere.
 //! - **Todo pedido tem um fim só** ([`Manager::assistant_decide`]): aprovado, recusado ou vencido. Quem tira o
 //!   pedido de `pending` é uma gravação condicional do banco, então dois cliques não executam duas vezes. O
-//!   resultado volta ao assistente como uma mensagem na conversa (`assistant::outcome_message`).
+//!   resultado volta ao assistente como uma mensagem na conversa (`assistant::outcome_message`), pela fila dela
+//!   quando um turno está aberto.
 //! - **Chamado de dentro de outra conversa** ([`Manager::assistant_ask`], o `@assistente`): a conversa do
 //!   assistente nasce como subtarefa de quem chamou, com o resultado entregue a ela (ADR 0022), e alcança só o
 //!   projeto daquela conversa (`assistant::Reach::Project`). O que sai desse alcance (outro projeto, um projeto
@@ -1388,10 +1389,12 @@ impl Manager {
         .await
     }
 
-    /// Leva ao assistente o fim de um pedido que esperava o usuário. A conversa encerrada ou apagada fica sem a
-    /// mensagem: o registro já diz o que aconteceu.
+    /// Leva ao assistente o fim de um pedido que esperava o usuário. Com a conversa no meio de um turno (a entrega
+    /// de uma tarefa que ele delegou pode chegar antes), a mensagem espera na fila e sai no fim dele
+    /// ([`Manager::queue_message`]). A conversa encerrada ou apagada fica sem a mensagem: o registro já diz o que
+    /// aconteceu.
     fn assistant_report(&self, action: &AssistantAction) {
-        if let Err(e) = self.send_message_with(action.task_id, assistant::outcome_message(action), MessageOptions::default()) {
+        if let Err(e) = self.queue_message(action.task_id, assistant::outcome_message(action), Vec::new()) {
             tracing::debug!(task = %action.task_id, "fim do pedido do assistente fora da conversa: {e}");
         }
     }
