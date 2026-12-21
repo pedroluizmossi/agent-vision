@@ -1,4 +1,4 @@
-//! O limite de CPU e memória com o systemd de verdade. Pula sem o systemd do usuário (o CI). Fica num arquivo próprio
+//! O limite de CPU e memória com o systemd de verdade. Pula sem o systemd do usuário, ou com o processo de teste fora dele (o CI). Fica num arquivo próprio
 //! porque o grupo vale para o processo de teste inteiro.
 #![cfg(target_os = "linux")]
 
@@ -31,6 +31,15 @@ async fn processo_e_filhos_entram_no_grupo_e_desligar_solta_os_proximos() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     let unit = format!("agent-vision-work-{}.service", std::process::id());
     let inside = group_of(&child.id().unwrap().to_string());
+    // Mover um processo entre grupos pede escrita no ancestral comum dos dois. Fora do systemd do usuário (o CI roda
+    // num serviço do sistema), o kernel recusa e o limite falha aberto: não há o que conferir.
+    if !inside.ends_with(&unit) && !group_of("self").contains("/user@") {
+        eprintln!("pulado: o processo de teste está fora do systemd do usuário ({})", group_of("self"));
+        limits::apply(&ResourceLimits { enabled: false, ..on }).unwrap();
+        child.terminate(Duration::from_secs(1)).await;
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
     assert!(inside.ends_with(&unit), "{inside}");
     assert_eq!(group_of(&std::fs::read_to_string(&file).unwrap()), inside);
     let cgroup = |name: &str| std::fs::read_to_string(format!("/sys/fs/cgroup{}/{name}", inside.trim_start_matches("0::"))).unwrap();

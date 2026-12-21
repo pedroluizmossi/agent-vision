@@ -909,7 +909,9 @@ mod tests {
         ];
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         std::fs::write(folder.join("s1.jsonl"), text).unwrap();
-        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        // Uma CLI falsa: a máquina de teste não tem o `omp`, e o envio confere o binário.
+        let omp = av_fake_cli::sh(&dir.path().join("omp-falso"), "exit 0");
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::Omp, omp)].into()).unwrap();
         manager.set_session_homes(av_core::sessions::Homes {
             claude: vec![dir.path().join("claude")],
             codex: dir.path().join("codex"),
