@@ -144,6 +144,10 @@ enum Cmd {
     Detach(mpsc::UnboundedReceiver<Out>, u64),
     /// Uma linha para o stdin (a mensagem de um turno).
     Write(String),
+    /// Espera o sinal `ready` da CLI (Oh My Pi `--mode rpc`).
+    AwaitReady(oneshot::Sender<Result<(), String>>),
+    /// Escreve uma linha JSON-RPC e espera a resposta com `request_id` (Codex `app-server`).
+    RawRequest(String, String, oneshot::Sender<Result<(), String>>),
     /// Um controle, com quem espera a resposta (só sucesso ou erro, nunca o payload).
     Control(Control, Option<oneshot::Sender<Result<(), String>>>),
     /// A resposta do usuário a um pedido de permissão aberto, pelo `request_id`.
@@ -197,11 +201,14 @@ impl Close {
 pub(super) struct LiveHandle {
     /// Distingue este processo de outro, aberto depois, da mesma tarefa.
     serial: u64,
+    agent: AgentKind,
     cmd: mpsc::UnboundedSender<Cmd>,
     tree: Tree,
     /// A invocação que descreve o processo agora: a da abertura com os controles aceitos depois
-    /// ([`session::applied`]). A [`session::reconcile`] do turno seguinte compara com ela.
+    /// ([`session::applied`]). A [`adapters::live::reconcile`] do turno seguinte compara com ela.
     current: Arc<std::sync::Mutex<Invocation>>,
+    /// Identificador da thread aberta na sessão viva (Codex `app-server`).
+    thread_id: Arc<std::sync::Mutex<Option<String>>>,
     /// O token do MCP da tarefa: vive e morre com o processo.
     token: Option<String>,
 }
@@ -209,6 +216,14 @@ pub(super) struct LiveHandle {
 impl LiveHandle {
     pub(super) fn serial(&self) -> u64 {
         self.serial
+    }
+
+    pub(super) fn agent(&self) -> AgentKind {
+        self.agent
+    }
+
+    pub(super) fn thread_id(&self) -> Option<String> {
+        self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// O que o processo tem agora: modo de permissão e modelo depois dos controles aceitos.
@@ -252,6 +267,30 @@ impl LiveHandle {
     pub(super) async fn control(&self, control: Control, wait: Duration) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         self.cmd.send(Cmd::Control(control, Some(tx))).map_err(|_| "o processo já tinha fechado".to_owned())?;
+        match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
+            Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
+        }
+    }
+
+    /// Espera o quadro `ready` da CLI até `wait` (Oh My Pi `--mode rpc`).
+    async fn await_ready(&self, wait: Duration) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd.send(Cmd::AwaitReady(tx)).map_err(|_| "o processo já tinha fechado".to_owned())?;
+        match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err("o processo saiu antes de ficar pronto".into()),
+            Err(_) => Err(format!("sem sinal ready em {} s", wait.as_secs())),
+        }
+    }
+
+    /// Envia um pedido JSON-RPC e espera a resposta pelo `id` até `wait` (Codex `app-server`).
+    async fn raw_request(&self, id: &str, line: String, wait: Duration) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd
+            .send(Cmd::RawRequest(id.to_owned(), line, tx))
+            .map_err(|_| "o processo já tinha fechado".to_owned())?;
         match tokio::time::timeout(wait, rx).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
@@ -342,8 +381,8 @@ impl Manager {
     }
 
     /// O turno deste agent pode rodar num processo vivo.
-    pub(super) fn live_enabled(&self, agent: AgentKind) -> bool {
-        agent == AgentKind::ClaudeCode && self.inner.limits.live_sessions > 0
+    pub(super) fn live_enabled(&self, _agent: AgentKind) -> bool {
+        self.inner.limits.live_sessions > 0
     }
 
     /// O token do MCP do processo vivo da tarefa: o turno seguinte usa o mesmo, porque a `--mcp-config` foi fixada
@@ -491,9 +530,9 @@ impl Manager {
             subtask: Self::reports_to_parent(&task),
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
-        let inv = adapters::claude::with_cache_ttl(session::invocation(&spec, program, &turn), ttl);
+        let inv = adapters::live::invocation(&spec, program, &turn, ttl);
         let cmd = self.agent_command(&spec, &inv);
-        match self.live_open(id, cmd, inv).await {
+        match self.live_open(id, spec.agent, cmd, inv, &spec, &turn).await {
             Ok((handle, rx, claim)) => {
                 // Sem turno: o processo fica ocioso e o relógio da ociosidade começa.
                 handle.detach(rx, claim);
@@ -563,7 +602,15 @@ impl Manager {
     /// Abre o processo vivo da tarefa com `cmd` (montado de `inv`, com o lugar já reservado por
     /// [`Manager::live_reserve`]), já preso ao turno que abre, e confere o `initialize`. `Err` com o motivo, sem
     /// dado da conta: o processo já fechou e o turno roda no modo por turno.
-    pub(super) async fn live_open(&self, id: Uuid, mut cmd: Command, inv: Invocation) -> Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), String> {
+    pub(super) async fn live_open(
+        &self,
+        id: Uuid,
+        agent: AgentKind,
+        mut cmd: Command,
+        inv: Invocation,
+        spec: &crate::model::TaskSpec,
+        turn: &adapters::Turn,
+    ) -> Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), String> {
         let mut child = match crate::process::spawn_agent(&mut cmd) {
             Ok(child) => child,
             Err(e) => {
@@ -579,15 +626,24 @@ impl Manager {
         let token = inv.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone());
         // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa `ask` ou o de
         // uma com alguém para responder às perguntas (ADR 0030). Quem aprova o resto é a autonomia da tarefa.
-        let ask = inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
+        let ask = agent == AgentKind::ClaudeCode && inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let tree = child.tree().clone();
+        let thread_id = Arc::new(std::sync::Mutex::new(turn.resume.clone()));
         let (handle, replaced) = {
             let mut map = self.live_map();
             map.serial += 1;
             map.opening = map.opening.saturating_sub(1);
-            let handle = LiveHandle { serial: map.serial, cmd: cmd_tx, tree, current: Arc::new(std::sync::Mutex::new(inv)), token };
+            let handle = LiveHandle {
+                serial: map.serial,
+                agent,
+                cmd: cmd_tx,
+                tree,
+                current: Arc::new(std::sync::Mutex::new(inv)),
+                thread_id: thread_id.clone(),
+                token,
+            };
             // Ocupado pelo turno que abre, com o número [`OPEN_CLAIM`].
             let replaced = map.entries.insert(id, Entry { handle: handle.clone(), busy: true, claim: OPEN_CLAIM, idle_since: Instant::now() });
             (handle, replaced)
@@ -600,6 +656,7 @@ impl Manager {
         let actor = Actor {
             id,
             serial,
+            agent,
             mgr: Arc::downgrade(&self.inner),
             child,
             stdin: Some(stdin),
@@ -610,6 +667,8 @@ impl Manager {
             attach_by: None,
             hold: 0,
             pending: HashMap::new(),
+            ready: false,
+            ready_waiter: None,
             ask,
             asks: Vec::new(),
             permission_timeout: Duration::from_secs(self.inner.limits.permission_timeout_secs),
@@ -617,16 +676,37 @@ impl Manager {
             note: None,
             late_tx: late_writer(Arc::downgrade(&self.inner), id),
             state: ParseState::default(),
+            codex: adapters::codex::CodexLiveState::default(),
+            thread_id,
             next: 0,
             idle: Duration::from_secs(self.inner.limits.live_idle_secs),
             idle_since: Instant::now(),
         };
         tokio::spawn(actor.run(stdout, stderr));
-        if let Err(reason) = handle.control(Control::Initialize, INIT_TIMEOUT).await {
+        let handshake = match agent {
+            AgentKind::ClaudeCode => handle.control(Control::Initialize, INIT_TIMEOUT).await.map_err(|r| format!("o initialize falhou: {r}")),
+            AgentKind::Agy => Ok(()),
+            AgentKind::Omp => handle.await_ready(INIT_TIMEOUT).await.map_err(|r| format!("o handshake RPC falhou: {r}")),
+            AgentKind::Codex => {
+                let init = adapters::codex::live_initialize_line("av-init");
+                match handle.raw_request("av-init", init, INIT_TIMEOUT).await {
+                    Err(r) => Err(format!("o initialize do app-server falhou: {r}")),
+                    Ok(()) => {
+                        let _ = handle.write(adapters::codex::live_initialized_line());
+                        let thread = adapters::codex::live_thread_line("av-thread", spec, turn);
+                        handle
+                            .raw_request("av-thread", thread, INIT_TIMEOUT)
+                            .await
+                            .map_err(|r| format!("a abertura da thread no app-server falhou: {r}"))
+                    }
+                }
+            }
+        };
+        if let Err(reason) = handshake {
             self.live_retire(id, Some(serial));
             handle.kill();
             handle.closed().await;
-            return Err(format!("o initialize falhou: {reason}"));
+            return Err(reason);
         }
         Ok((handle, out_rx, OPEN_CLAIM))
     }
@@ -701,10 +781,7 @@ impl Manager {
     /// (`continue_session`), e duas CLIs na mesma sessão, nunca. Um processo no meio de um turno fica, como antes
     /// da sessão viva ficava o turno.
     pub(super) fn close_live_session(&self, agent: AgentKind, session: &str) {
-        if agent != AgentKind::ClaudeCode {
-            return;
-        }
-        let idle: Vec<Uuid> = self.live_map().entries.iter().filter(|(_, e)| !e.busy).map(|(id, _)| *id).collect();
+        let idle: Vec<Uuid> = self.live_map().entries.iter().filter(|(_, e)| !e.busy && e.handle.agent == agent).map(|(id, _)| *id).collect();
         for id in idle {
             if self.inner.store.get_task(id).ok().flatten().is_some_and(|t| t.session_id.as_deref() == Some(session)) {
                 self.close_live(id, Close::Session);
@@ -799,6 +876,7 @@ fn append_late(mgr: &Weak<Inner>, id: Uuid, events: Vec<EventKind>) {
 struct Actor {
     id: Uuid,
     serial: u64,
+    agent: AgentKind,
     mgr: Weak<Inner>,
     child: Spawned,
     stdin: Option<ChildStdin>,
@@ -817,6 +895,9 @@ struct Actor {
     hold: u64,
     /// Controles nossos esperando resposta, pelo `request_id`.
     pending: HashMap<String, Option<oneshot::Sender<Result<(), String>>>>,
+    /// A CLI já emitiu `ready` (Oh My Pi `--mode rpc`).
+    ready: bool,
+    ready_waiter: Option<oneshot::Sender<Result<(), String>>>,
     /// O processo foi aberto com `--permission-prompt-tool stdio` (tarefa `ask`): os pedidos esperam o usuário.
     ask: bool,
     /// Os pedidos de permissão abertos, na ordem em que chegaram. Só aqui: não sobrevivem ao processo.
@@ -830,6 +911,8 @@ struct Actor {
     /// A saída sem turno, na ordem, para quem a grava ([`late_writer`]).
     late_tx: mpsc::UnboundedSender<Vec<EventKind>>,
     state: ParseState,
+    codex: adapters::codex::CodexLiveState,
+    thread_id: Arc<std::sync::Mutex<Option<String>>>,
     next: u64,
     idle: Duration,
     idle_since: Instant,
@@ -844,7 +927,7 @@ fn refuse_closing(cmd: Cmd) {
                 "o processo da tarefa está fechando; o pedido de permissão {request_id} não está mais aberto"
             ))));
         }
-        Cmd::Control(_, Some(reply)) => {
+        Cmd::Control(_, Some(reply)) | Cmd::AwaitReady(reply) | Cmd::RawRequest(_, _, reply) => {
             let _ = reply.send(Err("o processo está fechando".into()));
         }
         Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
@@ -981,13 +1064,42 @@ impl Actor {
             Cmd::Write(line) => {
                 self.write(&line).await;
             }
+            Cmd::AwaitReady(reply) => {
+                if self.ready {
+                    let _ = reply.send(Ok(()));
+                } else {
+                    self.ready_waiter = Some(reply);
+                }
+            }
+            Cmd::RawRequest(id, line, reply) => {
+                if self.write(&line).await {
+                    self.pending.insert(id, Some(reply));
+                } else {
+                    let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                }
+            }
             Cmd::Control(control, reply) => {
                 self.next += 1;
                 let id = format!("av-{}", self.next);
-                if self.write(&session::control(&id, &control)).await {
-                    self.pending.insert(id, reply);
-                } else if let Some(reply) = reply {
-                    let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                let line = match &control {
+                    Control::Interrupt => adapters::live::interrupt_line(self.agent, &id, &self.codex),
+                    _ if self.agent == AgentKind::ClaudeCode => Some(session::control(&id, &control)),
+                    _ => None,
+                };
+                match line {
+                    Some(line) if self.write(&line).await => {
+                        self.pending.insert(id, reply);
+                    }
+                    Some(_) => {
+                        if let Some(reply) = reply {
+                            let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                        }
+                    }
+                    None => {
+                        if let Some(reply) = reply {
+                            let _ = reply.send(Err("controle não suportado por este agent".into()));
+                        }
+                    }
                 }
             }
             Cmd::Answer(request_id, answer, reply) => {
@@ -1111,14 +1223,25 @@ impl Actor {
     }
 
     async fn stdout(&mut self, text: &str) {
-        let mut line = session::read_line(text, &mut self.state);
+        let mut line = adapters::live::read_line(self.agent, text, &mut self.state, &mut self.codex);
+        if let Some(tid) = self.codex.thread_id.as_ref() {
+            let mut slot = self.thread_id.lock().unwrap_or_else(|p| p.into_inner());
+            if slot.as_deref() != Some(tid.as_str()) {
+                *slot = Some(tid.clone());
+            }
+        }
         if let Some(mgr) = self.manager() {
-            mgr.note_formats(AgentKind::ClaudeCode, crate::formats::FormatSource::Stream, std::mem::take(&mut self.state.tally));
+            mgr.note_formats(self.agent, crate::formats::FormatSource::Stream, std::mem::take(&mut self.state.tally));
         }
         match line.frame.take() {
             // O payload fica aqui: a resposta do `initialize` traz a conta.
             Some(Frame::Response { request_id, outcome }) => {
-                if let Some(reply) = self.pending.remove(&request_id).flatten() {
+                if self.agent == AgentKind::Omp && request_id == "ready" {
+                    self.ready = true;
+                    if let Some(waiter) = self.ready_waiter.take() {
+                        let _ = waiter.send(Ok(()));
+                    }
+                } else if let Some(reply) = self.pending.remove(&request_id).flatten() {
                     let _ = reply.send(outcome.map(|_| ()).map_err(|e| e.message));
                 }
             }
@@ -1221,7 +1344,7 @@ impl Actor {
             .flat_map(|out| match out {
                 Out::Line(line) => line.events,
                 Out::Event(event) => vec![event],
-                Out::Stderr(line) => vec![adapters::of(AgentKind::ClaudeCode).parse_stderr(line)],
+                Out::Stderr(line) => vec![adapters::of(self.agent).parse_stderr(line)],
                 Out::TooLong(bytes) => vec![EventKind::Raw { line: format!("linha de {bytes} bytes descartada (o limite é {MAX_LINE_BYTES})") }],
                 Out::Notice(text) => vec![EventKind::Notice { text }],
                 Out::Exited(_) => Vec::new(),
@@ -1281,7 +1404,9 @@ impl Actor {
         let graceful = !matches!(why, Close::Killed);
         let mut exited = false;
         if graceful {
-            self.write(&session::control("av-end", &Control::EndSession)).await;
+            if let Some(line) = adapters::live::end_session_line(self.agent, "av-end") {
+                self.write(&line).await;
+            }
             self.stdin = None;
             let child = &mut self.child;
             exited = tokio::time::timeout(TERMINATE_GRACE, async {
@@ -1358,7 +1483,11 @@ done"#;
         let inv = Invocation { program: cli.clone(), args: Vec::new(), stdin: String::new(), env: Vec::new() };
         let mut cmd = Command::new(&cli);
         cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        let (handle, rx, claim) = mgr.live_open(id, cmd, inv).await.unwrap();
+        let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
+            "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
+        })).unwrap();
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false };
+        let (handle, rx, claim) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
         handle.detach(rx, claim);
         // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
         handle.close(Close::Excess);
@@ -1388,7 +1517,11 @@ done"#;
         let inv = Invocation { program: cli.clone(), args: Vec::new(), stdin: String::new(), env: Vec::new() };
         let mut cmd = Command::new(&cli);
         cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        let (handle, rx, first) = mgr.live_open(id, cmd, inv).await.unwrap();
+        let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
+            "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
+        })).unwrap();
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false };
+        let (handle, rx, first) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
 
         // A ordem ruim, sem depender de carga: o turno seguinte ocupa o processo antes de o fim do primeiro chegar
         // ao dono do processo.

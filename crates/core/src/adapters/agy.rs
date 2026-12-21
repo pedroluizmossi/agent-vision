@@ -261,13 +261,63 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
             }
         }
     }
+    let stdin = format!("{}\n", live_turn_message(spec, turn));
+    Invocation { program, args, stdin, env }
+}
+
+/// Sessão viva do Antigravity: mesma invocação do modo por turno, com o stdin aberto (a CLI lê uma mensagem
+/// NDJSON por linha e executa um turno para cada).
+pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    let mut inv = agy_invocation(spec, program, turn);
+    inv.stdin.clear();
+    inv
+}
+
+/// A mensagem de um turno no stdin da sessão viva do Antigravity (uma linha NDJSON, sem `\n`).
+pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn) -> String {
     let prompt = turn.prompt_with_paths(false);
     let prompt = match (persona(spec, turn), &turn.resume) {
         (Some(persona), None) => format!("{persona}\n\n{prompt}"),
         _ => prompt,
     };
-    let stdin = format!("{}\n", json!({ "event": "user", "message": { "content": prompt } }));
-    Invocation { program, args, stdin, env }
+    json!({ "event": "user", "message": { "content": prompt } }).to_string()
+}
+
+/// O processo vivo serve para o próximo turno se a invocação não mudou (ignorando `--conversation`, que o processo
+/// já tem em memória depois do primeiro turno).
+pub(crate) fn live_reconcile(current: &Invocation, next: &Invocation) -> claude::session::Reconcile {
+    if strip_flag(&current.args, "--conversation") == strip_flag(&next.args, "--conversation")
+        && current.env == next.env
+        && current.program == next.program
+    {
+        claude::session::Reconcile::Keep(Vec::new())
+    } else {
+        claude::session::Reconcile::Reopen
+    }
+}
+
+fn strip_flag<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            i += 2;
+        } else {
+            out.push(args[i].as_str());
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Uma linha do stdout da sessão viva do Antigravity: reutiliza o parser normal e fecha o turno no `Result`.
+pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::session::Line {
+    let events = parse_line(AgentKind::Agy, text, state);
+    let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
+    claude::session::Line {
+        events,
+        frame: ended.then(|| claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+    }
 }
 
 /// Variáveis de ambiente a mais para a CLI.
@@ -402,7 +452,9 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 text: response.or_else(|| error.filter(|_| is_error)).or_else(|| state.last_message.take()),
                 is_error,
                 cost_usd: None,
-                duration_ms: result["duration_seconds"].as_f64().map(|s| (s * 1000.0).round() as u64),
+                // O `duration_seconds` do Antigravity é o tempo de relógio desde o 1º turno da conversa (inclui o
+                // tempo ocioso entre turnos), não a duração deste turno; o `Runner` mede o tempo real do turno.
+                duration_ms: None,
                 tokens: agy_tokens(&result["usage"]),
                 model: None,
                 stop: match status {

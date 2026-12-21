@@ -506,7 +506,7 @@ pub struct TaskNotification {
 }
 
 /// O fim de um turno, no que importa à sessão.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnEnd {
     pub reason: Option<TerminalReason>,
     /// Mensagens `human` ainda na fila da CLI: mais de 0, outro turno vem sem o host escrever.

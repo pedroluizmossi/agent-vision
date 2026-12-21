@@ -15,6 +15,7 @@
 //!   chama direto, e a leitura dos eventos continua sendo a deste trait.
 
 pub mod claude;
+pub(crate) mod live;
 pub(crate) mod agy;
 pub(crate) mod codex;
 mod omp;

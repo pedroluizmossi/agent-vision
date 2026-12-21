@@ -1016,7 +1016,8 @@ mod agy {
         let EventKind::Result { text, is_error, tokens, cumulative, duration_ms, stop, .. } = results[0] else { unreachable!() };
         assert_eq!(text.as_deref(), Some("Conteúdo de [nota.txt](file:///projeto/nota.txt): `linha um`\n\nSaída do `ls`: `nota.txt`"));
         assert!(!is_error && stop.is_none());
-        assert_eq!(*duration_ms, Some(44_220));
+        // `duration_seconds` do Antigravity é acumulado da sessão, não do turno.
+        assert_eq!(*duration_ms, None);
         // O `usage` do `result` é o total da conversa (`num_turns` 2): o `Runner` desconta pela `Task.meter`.
         assert_eq!(*tokens, Some(TokenUsage { input: 16_727 + 24_076, output: 344, cached: 24_076, cache_write: 0 }));
         assert_eq!(*cumulative, Cumulative { cost: false, tokens: true });

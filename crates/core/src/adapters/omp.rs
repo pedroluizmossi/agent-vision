@@ -51,9 +51,21 @@ const OMP_IGNORED: &[&str] = &[
 
 
 fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
-    let mut args: Vec<String> = ["--print", "--mode", "json", "--allow-home", "--no-title"]
-        .map(String::from)
-        .to_vec();
+    omp_invocation_for(spec, program, turn, false)
+}
+
+/// Sessão viva do Oh My Pi: `--mode rpc` sem `--print`, com o stdin aberto recebendo comandos NDJSON (`prompt`,
+/// `abort`).
+pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    omp_invocation_for(spec, program, turn, true)
+}
+
+fn omp_invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) -> Invocation {
+    let mut args: Vec<String> = if live {
+        ["--mode", "rpc", "--allow-home", "--no-title"].map(String::from).to_vec()
+    } else {
+        ["--print", "--mode", "json", "--allow-home", "--no-title"].map(String::from).to_vec()
+    };
     if let Some(id) = &turn.resume {
         args.push(format!("--resume={id}"));
     }
@@ -83,14 +95,119 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     args.push(format!("--approval-mode={approval}"));
     let (extension, env) = turn.orchestration.as_ref().map(mcp_args).unwrap_or_default();
     args.extend(extension);
-    // O modo print também despacha slash commands locais; a mensagem é para o modelo.
+    let stdin = if live { String::new() } else { format_prompt(turn) };
+    Invocation { program, args, stdin, env }
+}
+
+fn format_prompt(turn: &Turn) -> String {
+    // O modo print/rpc também despacha slash commands locais; a mensagem é para o modelo.
     let prompt = turn.prompt_with_paths(false);
-    let stdin = if prompt.trim_start().starts_with('/') {
+    if prompt.trim_start().starts_with('/') {
         format!("Instrução:\n{prompt}")
     } else {
         prompt
+    }
+}
+
+/// Comando `prompt` no stdin do `--mode rpc` do Oh My Pi (uma linha NDJSON, sem `\n`).
+pub(crate) fn live_turn_message(turn: &Turn, id: &str) -> String {
+    serde_json::json!({ "id": id, "type": "prompt", "message": format_prompt(turn) }).to_string()
+}
+
+/// Comando `abort` no stdin do `--mode rpc` do Oh My Pi.
+pub(crate) fn live_abort(id: &str) -> String {
+    serde_json::json!({ "id": id, "type": "abort" }).to_string()
+}
+
+/// O processo vivo serve para o próximo turno se a invocação não mudou (ignorando `--resume=...`, que o processo
+/// já tem em memória depois do primeiro turno).
+pub(crate) fn live_reconcile(current: &Invocation, next: &Invocation) -> claude::session::Reconcile {
+    fn strip(args: &[String]) -> Vec<&str> {
+        args.iter().filter(|a| !a.starts_with("--resume=")).map(String::as_str).collect()
+    }
+    if strip(&current.args) == strip(&next.args)
+        && current.env == next.env
+        && current.program == next.program
+    {
+        claude::session::Reconcile::Keep(Vec::new())
+    } else {
+        claude::session::Reconcile::Reopen
+    }
+}
+
+/// Uma linha do stdout do `--mode rpc` do Oh My Pi: trata `ready`, `response` e `prompt_result`, e repassa os
+/// eventos do turno ao mesmo parser do `--mode json`.
+pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::session::Line {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return claude::session::Line { events: vec![EventKind::Raw { line: text.to_owned() }], frame: None };
     };
-    Invocation { program, args, stdin, env }
+    match v["type"].as_str() {
+        Some("ready") => claude::session::Line {
+            events: Vec::new(),
+            frame: Some(claude::session::Frame::Response {
+                request_id: "ready".into(),
+                outcome: Ok(serde_json::Value::Null),
+            }),
+        },
+        Some("available_commands_update" | "thinking_level_changed") => {
+            claude::session::Line { events: Vec::new(), frame: None }
+        }
+        Some("response") => {
+            if v["command"].as_str() == Some("prompt") && v["success"] == false {
+                let message = str_field(&v["error"]).unwrap_or_else(|| "o Oh My Pi recusou o prompt".into());
+                return claude::session::Line {
+                    events: vec![
+                        EventKind::Error { message: message.clone() },
+                        EventKind::Result {
+                            text: Some(message),
+                            is_error: true,
+                            cost_usd: None,
+                            duration_ms: None,
+                            tokens: None,
+                            model: state.model.clone(),
+                            stop: Some(StopReason::Error),
+                            by_model: Vec::new(),
+                            cumulative: Default::default(),
+                        },
+                    ],
+                    frame: Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+                };
+            }
+            claude::session::Line { events: Vec::new(), frame: None }
+        }
+        Some("prompt_result") => {
+            // O `agent_end` costuma chegar antes do `prompt_result`; quando um turno é abortado antes de gerar
+            // `agent_end`, o `prompt_result` fecha o turno aqui.
+            let status = v["status"].as_str().unwrap_or("");
+            if matches!(status, "aborted" | "error") {
+                let stop = if status == "aborted" { Some(StopReason::Aborted) } else { Some(StopReason::Error) };
+                let error = str_field(&v["error"]);
+                return claude::session::Line {
+                    events: vec![EventKind::Result {
+                        text: error.or_else(|| state.last_message.take()),
+                        is_error: true,
+                        cost_usd: state.cost.take(),
+                        duration_ms: None,
+                        tokens: state.tokens.take(),
+                        model: state.model.clone(),
+                        stop,
+                        by_model: Vec::new(),
+                        cumulative: Default::default(),
+                    }],
+                    frame: Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+                };
+            }
+            claude::session::Line { events: Vec::new(), frame: None }
+        }
+        _ => {
+            let events = parse_value(AgentKind::Omp, &v, state);
+            let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
+            claude::session::Line {
+                events,
+                frame: ended.then(|| claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+            }
+        }
+    }
 }
 
 /// As ferramentas da tarefa no Oh My Pi, que não aceita MCP por execução: a extensão, com o endereço e o token

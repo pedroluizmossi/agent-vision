@@ -1485,3 +1485,181 @@ async fn fumaca_com_o_claude_code_real() {
     assert!(cost < 0.30, "custou US$ {cost}");
     mgr.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agy_reaproveita_processo_entre_turnos_e_mede_duracao_real() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctl = dir.path().join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let script = format!(
+        r#"ctl="{}"
+[ "$1" = "usage" ] && exit 1
+printf '%s\n' "$*" >> "$ctl/opens"
+n=0
+while IFS= read -r line; do
+  n=$((n + 1))
+  printf '%s\n' "$line" >> "$ctl/messages"
+  if [ "$n" -eq 1 ]; then
+    echo '{{"event":"init","conversation_id":"agy-live-1"}}'
+    echo '{{"event":"step_update","step_index":1,"step_update":{{"step_type":"planner_response","state":"DONE","planner_response":{{"response":"primeira resposta"}}}}}}'
+    echo '{{"event":"result","result":{{"status":"SUCCESS","response":"primeira resposta","duration_seconds":4.2,"usage":{{"input_tokens":100,"output_tokens":10}}}}}}'
+  else
+    echo '{{"event":"step_update","step_index":2,"step_update":{{"step_type":"planner_response","state":"DONE","planner_response":{{"response":"segunda resposta"}}}}}}'
+    echo '{{"event":"result","result":{{"status":"SUCCESS","response":"segunda resposta","duration_seconds":99.9,"usage":{{"input_tokens":150,"output_tokens":20,"cache_read_tokens":80}}}}}}'
+  fi
+done"#,
+        av_fake_cli::sh_path(&ctl)
+    );
+    let cli = av_fake_cli::sh(&dir.path().join("agy"), &script);
+    let mut bins = HashMap::new();
+    bins.insert(AgentKind::Agy, cli);
+    let limits = Limits { live_sessions: 2, live_idle_secs: 60, ..Default::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+
+    let spec: TaskSpec = serde_json::from_value(serde_json::json!({
+        "agent": "agy", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit",
+    })).unwrap();
+    let id = mgr.submit(spec).unwrap().id;
+    let first = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 1).await;
+    assert_eq!(first.session_id.as_deref(), Some("agy-live-1"));
+    assert_eq!(mgr.live_sessions(), 1);
+
+    mgr.send_message(id, "em nada".into()).unwrap();
+    let second = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 2).await;
+    assert_eq!(second.summary.as_deref(), Some("segunda resposta"));
+    assert_eq!(mgr.live_sessions(), 1);
+
+    let opens = std::fs::read_to_string(ctl.join("opens")).unwrap();
+    assert_eq!(opens.lines().count(), 1, "abriu mais de um processo agy: {opens}");
+
+    let durations: Vec<u64> = mgr
+        .events(id, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Result { duration_ms, .. } => duration_ms,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(durations.len(), 2);
+    // O `duration_seconds: 99.9` acumulado da CLI foi descartado em favor do tempo real do turno.
+    assert!(durations[1] < 5_000, "durou {:?} ms (não descartou duration_seconds acumulado)", durations[1]);
+
+    mgr.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn omp_reaproveita_processo_entre_turnos_no_modo_rpc() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctl = dir.path().join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let script = format!(
+        r#"ctl="{}"
+[ "$1" = "usage" ] && exit 1
+printf '%s\n' "$*" >> "$ctl/opens"
+echo '{{"type":"ready","protocolVersion":1}}'
+n=0
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$ctl/messages"
+  case "$line" in
+    *'"type":"prompt"'*)
+      n=$((n + 1))
+      echo '{{"type":"response","command":"prompt","success":true}}'
+      if [ "$n" -eq 1 ]; then
+        echo '{{"type":"session","id":"omp-live-1"}}'
+        echo '{{"type":"message_end","message":{{"role":"assistant","model":"fake","content":[{{"type":"text","text":"omp um"}}],"usage":{{"input":50,"output":5,"cacheRead":0,"cacheWrite":0,"cost":{{"total":0.01}}}}}}}}'
+        echo '{{"type":"agent_end","messages":[{{"role":"assistant","stopReason":"stop"}}]}}'
+        echo '{{"type":"prompt_result","status":"completed"}}'
+      else
+        echo '{{"type":"message_end","message":{{"role":"assistant","model":"fake","content":[{{"type":"text","text":"omp dois"}}],"usage":{{"input":60,"output":6,"cacheRead":40,"cacheWrite":0,"cost":{{"total":0.01}}}}}}}}'
+        echo '{{"type":"agent_end","messages":[{{"role":"assistant","stopReason":"stop"}}]}}'
+        echo '{{"type":"prompt_result","status":"completed"}}'
+      fi
+      ;;
+  esac
+done"#,
+        av_fake_cli::sh_path(&ctl)
+    );
+    let cli = av_fake_cli::sh(&dir.path().join("omp"), &script);
+    let mut bins = HashMap::new();
+    bins.insert(AgentKind::Omp, cli);
+    let limits = Limits { live_sessions: 2, live_idle_secs: 60, ..Default::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+
+    let spec: TaskSpec = serde_json::from_value(serde_json::json!({
+        "agent": "omp", "prompt": "um", "cwd": dir.path(), "autonomy": "edit",
+    })).unwrap();
+    let id = mgr.submit(spec).unwrap().id;
+    let first = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 1).await;
+    assert_eq!(first.session_id.as_deref(), Some("omp-live-1"));
+    assert_eq!(mgr.live_sessions(), 1);
+
+    mgr.send_message(id, "dois".into()).unwrap();
+    let second = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 2).await;
+    assert_eq!(second.summary.as_deref(), Some("omp dois"));
+    assert_eq!(mgr.live_sessions(), 1);
+
+    let opens = std::fs::read_to_string(ctl.join("opens")).unwrap();
+    assert_eq!(opens.lines().count(), 1, "abriu mais de um processo omp: {opens}");
+    assert!(opens.contains("--mode rpc"), "não abriu em --mode rpc: {opens}");
+
+    mgr.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_reaproveita_processo_entre_turnos_no_app_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctl = dir.path().join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let script = format!(
+        r#"ctl="{}"
+[ "$1" = "usage" ] && exit 1
+printf '%s\n' "$*" >> "$ctl/opens"
+n=0
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$ctl/messages"
+  case "$line" in
+    *'"method":"initialize"'*)
+      echo '{{"id":"av-init","result":{{"userAgent":"fake","codexHome":"/tmp"}}}}'
+      ;;
+    *'"method":"thread/start"'*)
+      echo '{{"id":"av-thread","result":{{"thread":{{"id":"codex-live-1"}},"model":"gpt-6.2-sol"}}}}'
+      echo '{{"method":"thread/started","params":{{"thread":{{"id":"codex-live-1"}}}}}}'
+      ;;
+    *'"method":"turn/start"'*)
+      n=$((n + 1))
+      echo '{{"method":"turn/started","params":{{"threadId":"codex-live-1","turn":{{"id":"turn-'"$n"'"}}}}}}'
+      echo '{{"method":"item/agentMessage/delta","params":{{"delta":"codex '"$n"'","itemId":"i1","threadId":"codex-live-1","turnId":"turn-'"$n"'"}}}}'
+      echo '{{"method":"item/completed","params":{{"threadId":"codex-live-1","turnId":"turn-'"$n"'","completedAtMs":1000,"item":{{"type":"agentMessage","id":"i1","text":"codex '"$n"'"}}}}}}'
+      echo '{{"method":"thread/tokenUsage/updated","params":{{"threadId":"codex-live-1","turnId":"turn-'"$n"'","tokenUsage":{{"modelContextWindow":200000,"last":{{"inputTokens":120,"outputTokens":15,"cachedInputTokens":90,"cacheWriteInputTokens":0,"reasoningOutputTokens":0,"totalTokens":135}}}}}}}}'
+      echo '{{"method":"turn/completed","params":{{"threadId":"codex-live-1","turn":{{"id":"turn-'"$n"'","status":"completed","durationMs":320}}}}}}'
+      ;;
+  esac
+done"#,
+        av_fake_cli::sh_path(&ctl)
+    );
+    let cli = av_fake_cli::sh(&dir.path().join("codex"), &script);
+    let mut bins = HashMap::new();
+    bins.insert(AgentKind::Codex, cli);
+    let limits = Limits { live_sessions: 2, live_idle_secs: 60, ..Default::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+
+    let spec: TaskSpec = serde_json::from_value(serde_json::json!({
+        "agent": "codex", "prompt": "um", "cwd": dir.path(), "autonomy": "edit",
+    })).unwrap();
+    let id = mgr.submit(spec).unwrap().id;
+    let first = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 1).await;
+    assert_eq!(first.session_id.as_deref(), Some("codex-live-1"));
+    assert_eq!(mgr.live_sessions(), 1);
+
+    mgr.send_message(id, "dois".into()).unwrap();
+    let second = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 2).await;
+    assert_eq!(second.summary.as_deref(), Some("codex 2"));
+    assert_eq!(mgr.live_sessions(), 1);
+
+    let opens = std::fs::read_to_string(ctl.join("opens")).unwrap();
+    assert_eq!(opens.lines().count(), 1, "abriu mais de um processo codex: {opens}");
+    assert!(opens.contains("app-server"), "não abriu em app-server: {opens}");
+
+    mgr.shutdown().await;
+}
