@@ -16,6 +16,9 @@
 //!   publicar são assíncronos e mandar mensagem ocupa a trava de outra tarefa.
 //! - **Os argumentos são conferidos antes de virar pedido**: o cartão mostra o que será executado (o projeto
 //!   achado pelo nome, a autonomia já com o teto), e é isso que roda depois do clique.
+//! - **A proposta de um plano novo muda enquanto espera**: o usuário edita e aceita itens
+//!   ([`Manager::assistant_edit_plan`], [`Manager::assistant_accept_item`]) e o assistente revisa os que ele não
+//!   aceitou (`plan_revise`). Tudo sob `claims` da conversa, e cada mudança de texto sobe a versão, que aprovar confere.
 //! - **Todo pedido tem um fim só** ([`Manager::assistant_decide`]): aprovado, recusado ou vencido. Quem tira o
 //!   pedido de `pending` é uma gravação condicional do banco, então dois cliques não executam duas vezes. O
 //!   resultado volta ao assistente como uma mensagem na conversa (`assistant::outcome_message`).
@@ -43,6 +46,7 @@ use uuid::Uuid;
 
 use crate::integrations::{ProjectRef, ProviderId};
 use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
+use crate::work::WorkItem;
 use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
 
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
@@ -64,6 +68,48 @@ fn invalid(message: impl Into<String>) -> ManagerError {
 
 fn text<'a>(arguments: &'a Value, field: &str) -> Option<&'a str> {
     arguments[field].as_str().map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn already_answered() -> ManagerError {
+    ManagerError::Conflict("este pedido já foi respondido".into())
+}
+
+/// O pedido é a proposta de um plano que ainda não está no backlog.
+fn is_new_plan(action: &AssistantAction) -> bool {
+    action.tool == "task_delegate" && action.arguments["new_plan"] == true
+}
+
+fn set_accepted(arguments: &mut Value, item: Uuid, accepted: bool) {
+    let mut list: Vec<Value> = arguments["accepted"].as_array().cloned().unwrap_or_default();
+    list.retain(|id| *id != json!(item));
+    if accepted {
+        list.push(json!(item));
+    }
+    arguments["accepted"] = json!(list);
+}
+
+/// A proposta como o assistente a lê: sem o que é só do cartão.
+fn proposal_view(action: &AssistantAction) -> Value {
+    let arguments = &action.arguments;
+    let edited: Vec<&Value> = assistant::edited_items(arguments).iter().map(|item| &item["id"]).collect();
+    let items: Vec<Value> = arguments["plan"].as_array().into_iter().flatten().map(|item| {
+        json!({
+            "id": item["id"], "kind": item["kind"], "parent": item["parent_id"], "title": item["title"],
+            "description": item["description"], "criteria": item["criteria"], "dependencies": item["dependencies"],
+            "review_required": item["review_required"], "integration_required": item["integration_required"],
+            "accepted": arguments["accepted"].as_array().is_some_and(|list| list.contains(&item["id"])),
+            "edited_by_user": edited.contains(&&item["id"]),
+        })
+    }).collect();
+    json!({ "id": action.id, "project": arguments["project_name"], "title": arguments["work_title"], "items": items })
+}
+
+/// Recusa quem edita, aceita ou aprova uma versão antiga da proposta.
+fn check_plan_version(arguments: &Value, seen: u64) -> Result<()> {
+    if assistant::plan_version(arguments) == seen {
+        return Ok(());
+    }
+    Err(ManagerError::Conflict("a proposta mudou depois de aberta na tela. Confira como ela ficou e tente de novo".into()))
 }
 
 fn required<'a>(arguments: &'a Value, field: &str) -> Result<&'a str> {
@@ -340,6 +386,14 @@ impl Manager {
         match assistant::class_of(tool).ok_or_else(|| invalid(format!("ferramenta desconhecida: {tool}")))? {
             ActionClass::Read if tool == "task_wait" => self.assistant_wait(task, arguments).await,
             ActionClass::Read if matches!(tool, "integrations" | "work_items" | "work_item") => self.assistant_integrations(task, tool, arguments).await,
+            ActionClass::Read if tool == "plan_proposal" => {
+                let mgr = self.clone();
+                super::blocking_op(move || mgr.assistant_plan_proposals(task)).await
+            }
+            ActionClass::Draft => {
+                let (mgr, arguments) = (self.clone(), arguments.clone());
+                super::blocking_op(move || mgr.assistant_revise_plan(task, &arguments)).await
+            }
             ActionClass::Read => {
                 let (mgr, tool, arguments) = (self.clone(), tool.to_owned(), arguments.clone());
                 super::blocking_op(move || {
@@ -905,7 +959,7 @@ impl Manager {
                 if self.inner.store.assistant_actions(conversation.id)?.iter().any(|a| {
                     a.state == ActionState::Pending && !a.overdue(Utc::now()) && a.arguments["project"] == project.id.to_string()
                         && a.arguments["work_title"] == *title
-                }) { return Err(invalid("esse plano já espera aprovação")); }
+                }) { return Err(invalid("esse plano já espera aprovação: para mudar itens dele, use plan_revise")); }
             } else {
                 let id = required(arguments, "work_id")?.parse::<Uuid>().map_err(|_| invalid("work_id inválido"))?;
                 let item = self.work_item(project.id, id)?;
@@ -1035,8 +1089,8 @@ impl Manager {
                             return Err(invalid("os filhos, as dependências ou a disponibilidade do plano mudaram. Peça uma nova prévia"));
                         }
                     }
-                    spec["prompt"] = json!(format!("{}\n\nCoordene o item {id}. Delegue as tarefas liberadas com work_item. Respeite revisões e aceite humano.\n{}",
-                        required(arguments, "prompt")?, self.work_prompt(project.id, id, Default::default())?));
+                    spec["prompt"] = json!(format!("{}{}\n\nCoordene o item {id}. Delegue as tarefas liberadas com work_item. Respeite revisões e aceite humano.\n{}",
+                        required(arguments, "prompt")?, assistant::plan_drift(arguments), self.work_prompt(project.id, id, Default::default())?));
                     Some(id)
                 } else { None };
                 let spec: TaskSpec = serde_json::from_value(spec).map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
@@ -1134,8 +1188,167 @@ impl Manager {
         }
     }
 
+    /// A proposta de um plano novo que ainda espera o usuário, com o projeto e os itens dela. Quem chama segura
+    /// `claims` da conversa.
+    fn open_proposal(&self, task: Uuid, action: Uuid) -> Result<(AssistantAction, Uuid, Vec<WorkItem>)> {
+        self.assistant_conversation(task)?;
+        let found = self.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
+        if found.state != ActionState::Pending || found.overdue(Utc::now()) {
+            return Err(already_answered());
+        }
+        if !is_new_plan(&found) {
+            return Err(invalid("só a proposta de um plano novo muda aqui; os itens que já existem mudam no backlog"));
+        }
+        let project = found.arguments["project"].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem projeto"))?;
+        let plan = serde_json::from_value(found.arguments["plan"].clone()).map_err(|_| invalid("plano inválido"))?;
+        Ok((found, project, plan))
+    }
+
+    /// Grava a proposta mudada e avisa quem acompanha a conversa.
+    fn save_proposal(&self, found: &mut AssistantAction) -> Result<()> {
+        found.summary = assistant::summarize(&found.tool, &found.arguments);
+        if !self.inner.store.edit_assistant_action(found.id, &found.summary, &found.arguments)? {
+            return Err(already_answered());
+        }
+        self.assistant_notify(found.task_id);
+        Ok(())
+    }
+
+    /// Põe o plano mudado na proposta: os itens, o título do objetivo, as dependências de fora e a versão nova.
+    fn replace_plan(&self, arguments: &mut Value, project: Uuid, plan: &[WorkItem]) -> Result<()> {
+        // A referência que já estava na proposta fica com a revisão que o usuário viu; só a nova é lida agora.
+        let mut refs: Vec<(Uuid, i64)> = serde_json::from_value(arguments["refs"].clone()).map_err(|_| invalid("referências inválidas"))?;
+        let mut referenced = arguments["referenced"].as_array().cloned().unwrap_or_default();
+        let used = |id: &Uuid| plan.iter().any(|i| i.fields.dependencies.contains(id));
+        refs.retain(|(id, _)| used(id));
+        referenced.retain(|r| r["id"].as_str().and_then(|id| id.parse().ok()).is_some_and(|id| used(&id)));
+        for other in self.work_items(project)? {
+            if used(&other.id) && !refs.iter().any(|(id, _)| *id == other.id) {
+                refs.push((other.id, other.revision));
+                referenced.push(json!({"id": other.id, "title": other.fields.title, "status": other.status}));
+            }
+        }
+        let version = assistant::plan_version(arguments) + 1;
+        arguments["plan"] = json!(plan);
+        arguments["work_title"] = json!(plan[0].fields.title);
+        arguments["refs"] = json!(refs);
+        arguments["referenced"] = json!(referenced);
+        arguments["version"] = json!(version);
+        Ok(())
+    }
+
+    /// O usuário edita um item da proposta, antes de responder a ela. Só aquele item muda, sem passar pelo
+    /// assistente. `edited` guarda os campos originais, para o cartão mostrar o antes, e perde o item que volta a
+    /// ser como era. O que ele escreveu conta como aceito; voltar ao original desfaz o aceite.
+    pub fn assistant_edit_plan(&self, task: Uuid, action: Uuid, item: Uuid, edit: assistant::PlanEdit) -> Result<AssistantAction> {
+        let _claim = self.inner.claims.lock(task);
+        let (mut found, project, mut plan) = self.open_proposal(task, action)?;
+        check_plan_version(&found.arguments, edit.version)?;
+        let position = plan.iter().position(|i| i.id == item).ok_or_else(|| invalid("item não encontrado na proposta"))?;
+        let before = json!(plan[position].fields);
+        self.edit_plan(project, &mut plan, item, edit)?;
+        let after = json!(plan[position].fields);
+        if before == after {
+            return Ok(found);
+        }
+        let mut edited = found.arguments["edited"].as_object().cloned().unwrap_or_default();
+        let restored = *edited.entry(item.to_string()).or_insert(before) == after;
+        if restored {
+            edited.remove(&item.to_string());
+        }
+        self.replace_plan(&mut found.arguments, project, &plan)?;
+        found.arguments["edited"] = json!(edited);
+        set_accepted(&mut found.arguments, item, !restored);
+        self.save_proposal(&mut found)?;
+        Ok(found)
+    }
+
+    /// O usuário aceita um item da proposta, ou desfaz o aceite. Nada executa: o aceite só trava o item contra a
+    /// revisão do assistente (`plan_revise`). A versão não muda, porque o texto não mudou.
+    pub fn assistant_accept_item(&self, task: Uuid, action: Uuid, item: Uuid, version: u64, accepted: bool) -> Result<AssistantAction> {
+        let _claim = self.inner.claims.lock(task);
+        let (mut found, _, plan) = self.open_proposal(task, action)?;
+        check_plan_version(&found.arguments, version)?;
+        if !plan.iter().any(|i| i.id == item) {
+            return Err(invalid("item não encontrado na proposta"));
+        }
+        set_accepted(&mut found.arguments, item, accepted);
+        self.save_proposal(&mut found)?;
+        Ok(found)
+    }
+
+    /// As propostas de plano da conversa que esperam o usuário, para o assistente saber o que ele já aceitou.
+    fn assistant_plan_proposals(&self, task: Uuid) -> Result<String> {
+        self.assistant_conversation(task)?;
+        let now = Utc::now();
+        let open = self.inner.store.assistant_actions(task)?;
+        let open = open.iter().filter(|a| a.state == ActionState::Pending && !a.overdue(now) && is_new_plan(a));
+        Ok(pretty(&Value::Array(open.map(proposal_view).collect())))
+    }
+
+    /// A revisão que o assistente faz numa proposta a pedido do usuário (`plan_revise`). `revised` guarda como cada
+    /// item estava antes da última revisão (nulo no item novo) e `removed`, os títulos que saíram.
+    fn assistant_revise_plan(&self, task: Uuid, arguments: &Value) -> Result<String> {
+        let changes = required(arguments, "changes")?;
+        let _claim = self.inner.claims.lock(task);
+        self.assistant_conversation(task)?;
+        let now = Utc::now();
+        let action = match text(arguments, "proposal") {
+            Some(id) => id.parse::<Uuid>().map_err(|_| invalid("`proposal` inválido: use o id de plan_proposal"))?,
+            None => {
+                let actions = self.inner.store.assistant_actions(task)?;
+                let mut open = actions.iter().filter(|a| a.state == ActionState::Pending && !a.overdue(now) && is_new_plan(a));
+                match (open.next(), open.next()) {
+                    (Some(only), None) => only.id,
+                    (None, _) => return Err(invalid("não há proposta de plano esperando o usuário nesta conversa")),
+                    _ => return Err(invalid("há mais de uma proposta esperando: diga qual em `proposal`")),
+                }
+            }
+        };
+        let (mut found, project, current) = self.open_proposal(task, action)?;
+        let accepted = current.iter().map(|i| i.id).filter(|id| assistant::item_accepted(&found.arguments, *id)).collect();
+        let plan = self.revise_plan(project, &current, &accepted, changes)?;
+        let object = |arguments: &Value, field: &str| arguments[field].as_object().cloned().unwrap_or_default();
+        let (mut edited, mut revised) = (object(&found.arguments, "edited"), object(&found.arguments, "revised"));
+        let mut removed = found.arguments["removed"].as_array().cloned().unwrap_or_default();
+        let mut changed = Vec::new();
+        for item in &plan {
+            let before = current.iter().find(|i| i.id == item.id).map_or(Value::Null, |i| json!(i.fields));
+            if before != json!(item.fields) {
+                edited.remove(&item.id.to_string());
+                revised.insert(item.id.to_string(), before);
+                changed.push(item.fields.title.as_str());
+            }
+        }
+        let gone: Vec<&WorkItem> = current.iter().filter(|i| !plan.iter().any(|kept| kept.id == i.id)).collect();
+        if changed.is_empty() && gone.is_empty() {
+            return Err(invalid("a revisão não muda nada na proposta"));
+        }
+        for item in &gone {
+            edited.remove(&item.id.to_string());
+            revised.remove(&item.id.to_string());
+            removed.push(json!(item.fields.title));
+        }
+        let gone: Vec<&str> = gone.iter().map(|i| i.fields.title.as_str()).collect();
+        self.replace_plan(&mut found.arguments, project, &plan)?;
+        found.arguments["edited"] = json!(edited);
+        found.arguments["revised"] = json!(revised);
+        found.arguments["removed"] = json!(removed);
+        self.save_proposal(&mut found)?;
+        Ok(pretty(&json!({
+            "changed": changed, "removed": gone, "proposal": proposal_view(&found),
+            "next": "a proposta segue esperando o usuário: diga o que mudou e encerre o turno",
+        })))
+    }
+
     /// A resposta do usuário a um pedido pendente: aprova (e executa) ou recusa. Devolve o pedido como ficou.
     pub async fn assistant_decide(&self, task: Uuid, action: Uuid, approve: bool) -> Result<AssistantAction> {
+        self.assistant_decide_version(task, action, approve, None).await
+    }
+
+    /// Como [`Self::assistant_decide`], com a versão da proposta que estava na tela: aprovar uma que mudou no meio
+    /// (outra janela, ou a revisão do assistente) é recusado, e o pedido segue pendente.
+    pub async fn assistant_decide_version(&self, task: Uuid, action: Uuid, approve: bool, version: Option<u64>) -> Result<AssistantAction> {
         let mgr = self.clone();
         let (conversation, found, run) = super::blocking_op(move || {
             let _claim = mgr.inner.claims.lock(task);
@@ -1143,6 +1356,10 @@ impl Manager {
             let found = mgr.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
             if found.state != ActionState::Pending {
                 return Err(ManagerError::Conflict("este pedido já foi respondido".into()));
+            }
+            // Sem versão, vale a primeira: quem não a conhece não aprova uma proposta que mudou depois de aberta.
+            if approve {
+                check_plan_version(&found.arguments, version.unwrap_or(0))?;
             }
             let now = Utc::now();
             let (state, by) = match (found.overdue(now), approve) {

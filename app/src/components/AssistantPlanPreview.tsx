@@ -7,16 +7,25 @@ import {
   GitBranchIcon,
   LayersIcon,
   NetworkIcon,
+  PencilIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import type { AssistantAction, PlannedWorkItem } from "@/api";
+import type { AssistantAction, PlannedWorkItem, PlanProposalFields } from "@/api";
+import { isOpenProposal, isPlanProposal, proposalItems } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
+import { PlanItemAccept, PlanItemBefore, PlanItemEditor } from "./PlanItemEditor";
 
 type Plan = {
   plan: PlannedWorkItem[];
   referenced: Pick<PlannedWorkItem, "id" | "title">[];
   new_plan: boolean;
+  /** Os campos originais de cada item que o usuário editou, pelo id. */
+  edited?: Record<string, PlanProposalFields>;
+  /** Como cada item estava antes da última revisão do assistente; nulo no item que ele acrescentou. */
+  revised?: Record<string, PlanProposalFields | null>;
+  /** Os títulos que saíram na revisão. */
+  removed?: string[];
   isolated: boolean;
   prompt: string;
   agent_label: string;
@@ -25,24 +34,46 @@ type Plan = {
   supervision?: { retries: number; corrections: number; fallback: { name: string } | null; timeout: number | null };
 };
 
-export function isPlanProposal(action: AssistantAction): boolean {
-  const proposal = action.arguments as Plan | null;
-  return action.tool === "task_delegate" && Boolean(proposal?.plan?.length);
-}
-
 /** Prévia visual da proposta do plano no chat, alinhada à identidade da Central de Orquestração. */
 export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
   const { t } = useTranslation();
   const [showPrompt, setShowPrompt] = useState(false);
-  const proposal = action.arguments as Plan | null;
-  if (action.tool !== "task_delegate" || !proposal?.plan?.length) return null;
+  if (!isPlanProposal(action)) return null;
+  const proposal = action.arguments as Plan;
 
   const policy = proposal.supervision;
   const names = new Map([...proposal.referenced, ...proposal.plan].map((item) => [item.id, item.title]));
   const name = (id: string) => names.get(id) ?? id;
   const lead = proposal.plan.find((item) => item.kind !== "task");
   const tasks = proposal.plan.filter((item) => item.kind === "task");
-  const itemsToRender = tasks.length > 0 ? tasks : proposal.plan;
+  // Num épico as features também aparecem: cada item da proposta é lido e editado aqui.
+  const itemsToRender = lead && proposal.plan.length > 1 ? proposal.plan.filter((item) => item !== lead) : proposal.plan;
+  // O plano que já existe se edita no backlog; aqui, só a proposta de um novo que ainda espera resposta.
+  const editable = isOpenProposal(action);
+  const { accepted } = proposalItems(action);
+  const controls = (item: PlannedWorkItem) => editable && (
+    <>
+      <PlanItemEditor action={action} item={item}
+        options={[...tasks, ...proposal.referenced].filter((option) => option.id !== item.id)} />
+      <PlanItemAccept action={action} item={item} accepted={accepted.has(item.id)} />
+    </>
+  );
+  const changeBadge = (item: PlannedWorkItem) => {
+    const revised = proposal.revised?.[item.id];
+    const label = proposal.edited?.[item.id] ? "assistant.plan.edited"
+      : revised ? "assistant.plan.revised" : revised === null ? "assistant.plan.added" : null;
+    return label && (
+      <span className="bg-running/12 text-running border-running/30 inline-flex items-center gap-1 rounded-pill border px-1.5 py-0.5 text-[10px] font-medium">
+        <PencilIcon aria-hidden className="size-3" />
+        {t(label)}
+      </span>
+    );
+  };
+  const before = (item: PlannedWorkItem) => {
+    const edited = proposal.edited?.[item.id];
+    const original = edited ?? proposal.revised?.[item.id];
+    return original && <PlanItemBefore action={action} item={item} original={original} edited={!!edited} name={name} />;
+  };
   const longPrompt = proposal.prompt.trim().length > 180;
 
   return (
@@ -65,11 +96,15 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
               {lead && <h4 className="text-fg text-sm leading-snug font-semibold">{lead.title}</h4>}
             </div>
           </div>
-          {tasks.length > 0 && (
-            <span data-av-figure className="bg-muted text-fg border-line shrink-0 rounded-pill border px-2 py-0.5 text-[11px] font-semibold tabular-nums">
-              {count(tasks.length)} {t("orch.view.list").toLowerCase()}
-            </span>
-          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {lead && changeBadge(lead)}
+            {tasks.length > 0 && (
+              <span data-av-figure className="bg-muted text-fg border-line rounded-pill border px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                {count(tasks.length)} {t("orch.view.list").toLowerCase()}
+              </span>
+            )}
+            {lead && controls(lead)}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -100,6 +135,7 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
             ))}
           </ul>
         )}
+        {lead && before(lead)}
       </div>
 
       {/* Entregas em cartões com barra de acento (mesma linguagem dos nós do Mapa Vivo) */}
@@ -124,6 +160,7 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
                 <span>{t(`plannedWork.kind.${item.kind}`)}</span>
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
+                {changeBadge(item)}
                 {item.review_required && (
                   <span className="bg-waiting/15 text-waiting border-waiting/30 inline-flex items-center gap-1 rounded-pill border px-1.5 py-0.5 text-[10px] font-medium">
                     <EyeIcon aria-hidden className="size-3" />
@@ -136,6 +173,7 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
                     {t("assistant.plan.integration")}
                   </span>
                 )}
+                {controls(item)}
               </div>
             </div>
 
@@ -164,9 +202,14 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
                 {t("assistant.plan.dependencies", { names: item.dependencies.map(name).join(", ") })}
               </p>
             )}
+            {before(item)}
           </li>
         ))}
       </ol>
+
+      {!!proposal.removed?.length && (
+        <p className="text-muted-fg px-0.5 text-[11px]">{t("assistant.plan.removed", { names: proposal.removed.join(", ") })}</p>
+      )}
 
       {/* Instruções do coordenador: recolhível quando grande para não esconder as entregas */}
       {proposal.prompt.trim() && (

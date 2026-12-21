@@ -184,6 +184,11 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
    serviços, os bots, os agendamentos, as integrações e os itens de trabalho (`services`, `bots`, `schedules`,
    `integrations`, `work_items`, `work_item`). O texto de um item de trabalho sai marcado como de terceiros.
 
+5. **Feita em 2026-12-21.** A proposta de um plano novo muda enquanto espera o clique. O usuário edita e aceita
+   itens, e o assistente revisa os demais pelo chat (`plan_proposal`, `plan_revise`), sem recusar e propor de novo.
+   A revisão executa em qualquer nível, porque nada roda sem a aprovação da proposta. Duas travas ficam no daemon,
+   e não nas instruções: o item aceito não muda por ferramenta, e aprovar confere a versão que estava na tela.
+
 Ficaram para depois: criar bot e agendamento (ficam na classe que sempre pede o clique, mas os
 dois pedem argumentos estruturados que as ferramentas ainda não levam), editar o que já existe, marcar como não
 confiável (`untrusted`) o que as leituras devolvem, hoje só avisado nas instruções (item 9), e o resumo das

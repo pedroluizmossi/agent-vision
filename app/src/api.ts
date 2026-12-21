@@ -1337,6 +1337,11 @@ export interface PlanState {
   finish_runs?: PlanStageRun[];
 }
 
+/** A edição de um item da proposta do assistente. O pai e o tipo do item não mudam. */
+export type PlanProposalFields = Pick<PlannedWorkItem,
+  "title" | "description" | "criteria" | "dependencies" | "review_required" | "integration_required">;
+export type PlanProposalEdit = PlanProposalFields & { version: number };
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1865,8 +1870,13 @@ export const api = {
     request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
   /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
-  decideAssistantAction: (taskId: string, actionId: string, approve: boolean) =>
-    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve }) }),
+  /** `version`: a da proposta que está na tela; se ela mudou em outra janela, aprovar é recusado. */
+  decideAssistantAction: (taskId: string, actionId: string, approve: boolean, version?: number) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve, version }) }),
+  acceptPlanItem: (taskId: string, actionId: string, itemId: string, version: number, accepted: boolean) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}/plan/${itemId}/accepted`, { method: "PUT", body: JSON.stringify({ version, accepted }) }),
+  editPlanProposal: (taskId: string, actionId: string, itemId: string, edit: PlanProposalEdit) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}/plan/${itemId}`, { method: "PUT", body: JSON.stringify(edit) }),
   /** Chama o assistente de dentro da conversa (`@assistente`): ele nasce como subtarefa dela e age só no projeto dela. */
   askAssistant: (taskId: string, prompt: string) =>
     request<Task>(`/tasks/${taskId}/assistant/ask`, { method: "POST", body: JSON.stringify({ prompt }) }),

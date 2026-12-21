@@ -113,6 +113,15 @@ impl Store {
         Ok(changed == 1)
     }
 
+    /// Troca os argumentos de um pedido que ainda espera o usuário. `false`: ele já não estava pendente.
+    pub(crate) fn edit_assistant_action(&self, id: Uuid, summary: &str, arguments: &serde_json::Value) -> anyhow::Result<bool> {
+        let changed = self.conn().execute(
+            "UPDATE assistant_actions SET summary = ?2, arguments = ?3 WHERE id = ?1 AND state = 'pending'",
+            params![id.to_string(), summary, arguments.to_string()],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// O resultado de um pedido aprovado, depois de executar. Só mexe no que já saiu de `pending`.
     pub(crate) fn finish_assistant_action(&self, id: Uuid, state: ActionState, result: &str) -> anyhow::Result<()> {
         self.conn().execute(

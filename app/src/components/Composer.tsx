@@ -289,8 +289,7 @@ export function Composer({
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {showPlan && <PlanBox plan={plan} running={running} />}
-        {showsAssistantActions(task) && <AssistantActions task={task} prepare={() => {
-          const draft = t("orch.recover");
+        {showsAssistantActions(task) && <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
           if (!textRef.current.includes(draft)) appendText(draft);
           requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
         }} />}

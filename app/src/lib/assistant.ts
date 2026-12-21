@@ -1,7 +1,7 @@
 // O assistente que controla o agent-vision (ADR 0039) no app: quem é a conversa dele, o nível e as mudanças que ele
 // pediu. As regras são do daemon; aqui só se lê e se manda a resposta do usuário.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, type AssistantAction, type AssistantLevel, type AssistantSettings, type Task } from "@/api";
+import { api, type AssistantAction, type AssistantLevel, type AssistantSettings, type PlannedWorkItem, type PlanProposalEdit, type Task } from "@/api";
 import { invalidatePlannedWork } from "@/lib/planned-work";
 import { upsertTask } from "@/lib/daemon/task-sync";
 
@@ -91,7 +91,9 @@ export function useDecideAssistantAction(taskId: string) {
   return useMutation({
     mutationKey: ["assistant-decide", taskId],
     mutationFn: ({ action, approve }: { action: AssistantAction; approve: boolean }) =>
-      api.decideAssistantAction(action.task_id, action.id, approve),
+      approve && isPlanProposal(action)
+        ? api.decideAssistantAction(action.task_id, action.id, approve, planVersion(action))
+        : api.decideAssistantAction(action.task_id, action.id, approve),
     onSuccess: (action: AssistantAction) => {
       qc.setQueryData<AssistantAction[]>(assistantActionsKey(taskId), (list) => list?.map((a) => (a.id === action.id ? action : a)));
       if (action.tool === "task_delegate") void invalidatePlannedWork(qc);
@@ -100,6 +102,46 @@ export function useDecideAssistantAction(taskId: string) {
     onSettled: () => invalidateAssistantActions(qc, taskId),
   });
 }
+
+/** O pedido é a proposta de um plano: há itens para mostrar. */
+export function isPlanProposal(action: AssistantAction): boolean {
+  const proposal = action.arguments as { plan?: unknown[] } | null;
+  return action.tool === "task_delegate" && !!proposal?.plan?.length;
+}
+
+/** Quantas vezes o usuário editou a proposta: o daemon recusa quem responde a uma versão antiga. */
+export const planVersion = (action: AssistantAction) => (action.arguments as { version?: number } | null)?.version ?? 0;
+
+/** A proposta de um plano novo que ainda espera resposta: só ela se edita e se aceita por item. */
+export const isOpenProposal = (action: AssistantAction) =>
+  isPlanProposal(action) && action.state === "pending" && (action.arguments as { new_plan?: boolean }).new_plan === true;
+
+/** Os itens da proposta, separados pelo aceite do usuário. O assistente só muda os que faltam. */
+export function proposalItems(action: AssistantAction) {
+  const { plan = [], accepted = [] } = action.arguments as { plan?: Pick<PlannedWorkItem, "id" | "title">[]; accepted?: string[] };
+  return { total: plan.length, accepted: new Set(accepted), missing: plan.filter((item) => !accepted.includes(item.id)) };
+}
+
+/** Uma mudança na proposta. A lista é relida até na falha: ela pode ter mudado em outra janela ou pelo assistente. */
+function useProposalChange<T>(mutationFn: (input: T) => Promise<AssistantAction>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn,
+    // O pedido pode estar na lista da conversa dele e na de quem chamou o assistente.
+    onSuccess: (saved: AssistantAction) => qc.setQueriesData<AssistantAction[]>({ queryKey: ["assistant-actions"] },
+      (list) => list?.map((a) => (a.id === saved.id ? saved : a))),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["assistant-actions"] }),
+  });
+}
+
+/** Edita um item da proposta. O que o usuário escreve conta como aceito. */
+export const useEditPlanItem = (action: AssistantAction) =>
+  useProposalChange(({ item, edit }: { item: string; edit: PlanProposalEdit }) => api.editPlanProposal(action.task_id, action.id, item, edit));
+
+/** Aceita um item da proposta, ou desfaz o aceite. */
+export const useAcceptPlanItem = (action: AssistantAction) =>
+  useProposalChange(({ item, accepted }: { item: string; accepted: boolean }) =>
+    api.acceptPlanItem(action.task_id, action.id, item, planVersion(action), accepted));
 
 /** Põe a conversa num nível só dela, ou a devolve ao padrão. */
 export function useSetConversationLevel(taskId: string) {

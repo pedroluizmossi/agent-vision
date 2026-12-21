@@ -62,7 +62,29 @@ do item. O plano só começa com a sua aprovação, inclusive no nível total.
 
 A prévia mostra o pedido, quem coordena, a autonomia, a pasta ou worktree, os limites de paralelismo e
 custo, os critérios de cada item e as dependências. Confira também quais tarefas exigem revisão e integração.
-Se quiser ajustes, recuse a proposta e peça as mudanças no chat. Recusar mantém o backlog intacto.
+
+Para mudar parte de um plano novo, use **Editar** no item: título, descrição, critérios, dependências e as exigências
+de revisão e integração. Só aquele item muda. Os outros, o pedido ao coordenador e os limites ficam idênticos, porque
+a edição não passa pelo assistente. O item ganha a marca **Editado**, mostra o que o assistente tinha proposto e pode
+voltar ao original em **Restaurar**. O que você escreve conta como aceito. Um plano que já existe se edita no backlog. Se o pedido ao coordenador divergir
+do item editado, vale o item. Se a proposta mudar em outra janela, a edição ou a aprovação feita sobre a versão
+antiga é recusada.
+
+Para o assistente rever só uma parte:
+
+1. Clique em **Aceitar** nos itens que estão bons. O aceite trava o texto do item, mas não executa nada.
+2. Clique em **Pedir ajustes nos demais**. O botão escreve o pedido no campo da mensagem, com os itens que faltam.
+   Diga o que mudar e envie. Escrever o pedido direto no chat também vale.
+3. O assistente muda a mesma proposta: altera, acrescenta ou tira itens. Os alterados ganham a marca **Revisado**, com
+   o texto de antes, e os acrescentados, **Novo**.
+
+O daemon recusa qualquer mudança do assistente num item aceito, também a retirada de algo de que ele depende. Para
+liberar o item, clique de novo em **Aceito**. O que você não citar deve ficar igual, e só muda com a marca à vista.
+O plano só começa quando você aprova a proposta, e aprovar leva todos os itens, aceitos ou não: com parte aceita, o
+botão vira **Aprovar todos**. Se o assistente revisar a proposta enquanto você aprova, confira o que mudou e aprove de novo.
+
+Para trocar o objetivo do plano, recuse a proposta e peça outra. O assistente recebe o que você editou. Recusar
+mantém o backlog intacto.
 
 Ao aprovar, o daemon confere o plano novamente, grava os novos itens juntos e inicia a
 [coordenação](backlog.md#executar-uma-feature). Os resultados voltam à conversa. Se uma dependência
@@ -100,6 +122,8 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
 | `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |
 | `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
+| `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
+| `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
 | `preset_create` | Cria um agent (preset), com `read_only`, `edit` ou `full` | conforme o nível |

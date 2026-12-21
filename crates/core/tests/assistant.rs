@@ -702,3 +702,152 @@ async fn plano_do_chat_recusa_ciclos_duplicatas_hierarquia_invalida_e_outro_proj
     assert!(mgr.assistant_actions(chat.id).unwrap().is_empty());
     assert!(mgr.work_items(p).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn editar_um_item_da_proposta_nao_mexe_nos_outros_e_vale_na_aprovacao() {
+    use av_core::assistant::PlanEdit;
+    use av_core::work::{WorkFields, WorkKind};
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let p = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let outside = mgr.create_work_item(p, WorkKind::Task, WorkFields { title: "Banco".into(), ..Default::default() }).unwrap();
+    mgr.assistant_call(chat.id, "task_delegate", &pedido_de_plano(p)).await.unwrap();
+    let first = mgr.assistant_actions(chat.id).unwrap().remove(0);
+    let id = |n: usize| -> Uuid { first.arguments["plan"][n]["id"].as_str().unwrap().parse().unwrap() };
+    let edit = |version, title: &str, dependencies: Vec<Uuid>| PlanEdit {
+        version, title: title.into(), description: "Com captcha".into(), criteria: vec!["Bloqueia robôs".into()],
+        dependencies, review_required: true, integration_required: false,
+    };
+
+    // O que não passa na conferência não muda nada: título repetido, sem critério, ciclo e item de fora.
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(0, " api ", vec![])).is_err());
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(2), PlanEdit { criteria: vec![], ..edit(0, "Tela", vec![]) }).is_err());
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(0, "Tela", vec![id(3)])).is_err());
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, Uuid::new_v4(), edit(0, "Outra", vec![])).is_err());
+    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0], first);
+
+    let changed = mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(0, "Tela com captcha", vec![outside.id])).unwrap();
+    for n in [0, 1, 3] {
+        assert_eq!(changed.arguments["plan"][n], first.arguments["plan"][n], "o item {n} fica idêntico");
+    }
+    let item = &changed.arguments["plan"][2];
+    assert_eq!((item["title"].as_str(), &item["parent_id"]), (Some("Tela com captcha"), &json!(id(0))));
+    assert_eq!(changed.arguments["edited"][id(2).to_string()]["title"], "Tela", "o antes fica guardado");
+    assert_eq!(changed.arguments["refs"], json!([[outside.id, outside.revision]]));
+    for field in ["prompt", "agent", "autonomy", "isolated", "supervision"] {
+        assert_eq!(changed.arguments[field], first.arguments[field], "{field}");
+    }
+
+    // Quem ficou com a versão antiga na tela não edita nem aprova, e o pedido segue pendente.
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(1), edit(0, "API", vec![])).is_err());
+    assert!(mgr.assistant_decide_version(chat.id, first.id, true, Some(0)).await.is_err());
+    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0].state, ActionState::Pending);
+
+    // Voltar ao original tira a marca, sem deixar referência sobrando.
+    let restored = PlanEdit { version: 1, title: "Tela".into(), description: String::new(), criteria: vec!["Mostra erros".into()],
+        dependencies: vec![], review_required: false, integration_required: false };
+    let restored = mgr.assistant_edit_plan(chat.id, first.id, id(2), restored).unwrap();
+    assert_eq!((&restored.arguments["plan"], &restored.arguments["edited"], &restored.arguments["refs"]),
+        (&first.arguments["plan"], &json!({}), &json!([])));
+
+    // O título do objetivo muda também no resumo, e é o plano editado que vai para o backlog.
+    let root = mgr.assistant_edit_plan(chat.id, first.id, id(0), edit(2, "Login seguro", vec![])).unwrap();
+    assert!(root.summary.contains("Login seguro"), "{}", root.summary);
+    mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(3, "Tela com captcha", vec![])).unwrap();
+    let done = mgr.assistant_decide_version(chat.id, first.id, true, Some(4)).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    let items = mgr.work_items(p).unwrap();
+    let saved = |id: Uuid| items.iter().find(|i| i.id == id).unwrap();
+    assert_eq!((saved(id(0)).fields.title.as_str(), saved(id(2)).fields.title.as_str()), ("Login seguro", "Tela com captcha"));
+    assert_eq!(saved(id(2)).fields.criteria, ["Bloqueia robôs"]);
+    let lead = mgr.get_task(saved(id(0)).execution_id.unwrap()).unwrap();
+    assert!(lead.spec.prompt.contains("Itens alterados ou novos: Login seguro; Tela com captcha."), "{}", lead.spec.prompt);
+    let events = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
+    assert!(events.contains("Vale o texto dele") && events.contains("Com captcha"), "o assistente fica sabendo: {events}");
+    // Respondida, a proposta não muda mais.
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(1), edit(4, "API", vec![])).is_err());
+}
+
+#[tokio::test]
+async fn o_assistente_revisa_so_o_que_o_usuario_nao_aceitou() {
+    use av_core::assistant::PlanEdit;
+    let mgr = manager(Limits::default());
+    // Rever a proposta vale também no nível perguntar: o pedido segue esperando o clique.
+    let chat = conversation(&mgr, Some("ask")).await;
+    let p = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let revise = |changes: Value| {
+        let (mgr, chat) = (mgr.clone(), chat.id);
+        async move { mgr.assistant_call(chat, "plan_revise", &json!({ "changes": changes.to_string() })).await }
+    };
+    assert!(revise(json!({ "remove": ["API"] })).await.is_err(), "sem proposta não há o que rever");
+    mgr.assistant_call(chat.id, "task_delegate", &pedido_de_plano(p)).await.unwrap();
+    let proposal = || mgr.assistant_actions(chat.id).unwrap().remove(0);
+    let first = proposal();
+    let id = |n: usize| -> Uuid { first.arguments["plan"][n]["id"].as_str().unwrap().parse().unwrap() };
+    let (api, tela, integrar) = (id(1), id(2), id(3));
+
+    // Aceitar não executa nem sobe a versão; a versão que não é a da tela é recusada.
+    assert!(mgr.assistant_accept_item(chat.id, first.id, api, 9, true).is_err());
+    assert!(mgr.assistant_accept_item(chat.id, first.id, Uuid::new_v4(), 0, true).is_err());
+    let accepted = mgr.assistant_accept_item(chat.id, first.id, api, 0, true).unwrap();
+    assert_eq!((&accepted.arguments["accepted"], &accepted.arguments["plan"]), (&json!([api]), &first.arguments["plan"]));
+    assert_eq!(accepted.state, ActionState::Pending);
+    let seen = parsed(&mgr.assistant_call(chat.id, "plan_proposal", &json!({})).await.unwrap());
+    let flags: Vec<bool> = seen[0]["items"].as_array().unwrap().iter().map(|i| i["accepted"].as_bool().unwrap()).collect();
+    assert_eq!(flags, [false, true, false, false]);
+
+    // O aceito não muda, não sai e não perde aquilo de que depende; nada fica pela metade.
+    let before = proposal();
+    for wrong in [
+        json!({ "update": [{ "item": "API", "title": "Outra" }] }),
+        json!({ "update": [{ "item": "Tela", "title": "Tela nova" }, { "item": api, "criteria": ["Outro"] }] }),
+        json!({ "remove": ["api"] }),
+        json!({ "remove": ["Login"] }),
+        json!({ "remove": ["Tela"] }),
+        json!({ "update": [{ "item": "Tela", "dependencies": ["Integrar"] }] }),
+        json!({ "update": [{ "item": "Tela", "criteria": [] }] }),
+        json!({ "update": [{ "item": "Tela", "status": "accepted" }] }),
+        json!({ "update": [{ "item": "Tela", "title": "Tela" }] }),
+    ] {
+        assert!(revise(wrong.clone()).await.is_err(), "{wrong}");
+        assert_eq!(proposal(), before, "{wrong}");
+    }
+
+    // Muda o que não foi aceito, tira um item e acrescenta outro; o aceito fica idêntico.
+    let result = parsed(&revise(json!({
+        "update": [{ "item": "Integrar", "title": "Integrar tudo", "dependencies": ["API", "Captcha"] }],
+        "remove": ["Tela"],
+        "add": [{ "item": { "kind": "task", "title": "Captcha", "criteria": ["Bloqueia robôs"], "dependencies": ["API"] } }],
+    })).await.unwrap());
+    assert_eq!((&result["changed"], &result["removed"]), (&json!(["Integrar tudo", "Captcha"]), &json!(["Tela"])));
+    let revised = proposal();
+    let plan = revised.arguments["plan"].as_array().unwrap();
+    assert_eq!((&plan[0], &plan[1]), (&first.arguments["plan"][0], &first.arguments["plan"][1]));
+    let captcha = &plan[3]["id"];
+    assert_eq!((plan.len(), &plan[2]["dependencies"], &plan[3]["parent_id"]), (4, &json!([api, captcha]), &json!(id(0))));
+    assert_eq!(revised.arguments["revised"][integrar.to_string()]["title"], "Integrar", "o antes fica guardado");
+    assert!(revised.arguments["revised"][captcha.as_str().unwrap()].is_null() && revised.arguments["revised"].get(tela.to_string()).is_none());
+    assert_eq!((revised.id, revised.state, &revised.arguments["version"]), (first.id, ActionState::Pending, &json!(1)));
+
+    // O que o usuário escreve conta como aceito, e desfazer o aceite devolve o item ao assistente.
+    let edit = PlanEdit { version: 1, title: "Integrar com cuidado".into(), description: String::new(), criteria: vec!["Login completo".into()],
+        dependencies: vec![api], review_required: false, integration_required: false };
+    mgr.assistant_edit_plan(chat.id, first.id, integrar, edit).unwrap();
+    assert!(revise(json!({ "update": [{ "item": integrar, "title": "Integrar" }] })).await.is_err());
+    mgr.assistant_accept_item(chat.id, first.id, integrar, 2, false).unwrap();
+    revise(json!({ "update": [{ "item": integrar, "title": "Integrar" }] })).await.unwrap();
+    assert_eq!(proposal().arguments["edited"], json!({}), "o texto já não é do usuário");
+
+    // Quem viu a proposta antes da revisão não a aprova, nem quem não diz o que viu.
+    assert!(mgr.assistant_decide(chat.id, first.id, true).await.is_err());
+    assert!(mgr.assistant_decide_version(chat.id, first.id, true, Some(1)).await.is_err());
+    let done = mgr.assistant_decide_version(chat.id, first.id, true, Some(3)).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    let items = mgr.work_items(p).unwrap();
+    let mut titles: Vec<&str> = items.iter().map(|i| i.fields.title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["API", "Captcha", "Integrar", "Login"]);
+    let lead = mgr.get_task(items.iter().find(|i| i.id == id(0)).unwrap().execution_id.unwrap()).unwrap();
+    assert!(lead.spec.prompt.contains("Itens alterados ou novos: Integrar; Captcha. Itens retirados: Tela."), "{}", lead.spec.prompt);
+    assert!(revise(json!({ "remove": ["Captcha"] })).await.is_err(), "respondida, a proposta não muda");
+}

@@ -11,6 +11,10 @@
 //! - `GET /api/tasks/{id}/assistant/actions` lista as mudanças que a conversa pediu.
 //! - `POST /api/tasks/{id}/assistant/actions/{action}` responde a um pedido pendente (`{approve}`). O pedido
 //!   termina mesmo se o cliente fechar a conexão no meio.
+//! - `PUT /api/tasks/{id}/assistant/actions/{action}/plan/{item}` edita um item da proposta de um plano novo que
+//!   ainda espera o usuário; os outros itens ficam idênticos.
+//! - `PUT /api/tasks/{id}/assistant/actions/{action}/plan/{item}/accepted` aceita um item dessa proposta, ou desfaz o
+//!   aceite (`{version, accepted}`): o assistente não muda o que foi aceito. Nada executa.
 //! - `PUT /api/tasks/{id}/assistant/level` põe a conversa num nível só dela, ou devolve ao padrão (`null`).
 //! - `POST /api/tasks/{id}/assistant/ask` chama o assistente de dentro da conversa `{id}` (o `@assistente`): ele
 //!   nasce como subtarefa dela, com o alcance do projeto dela, e o resultado volta como entrega. É a única porta:
@@ -19,7 +23,7 @@
 use std::path::{Path as FsPath, PathBuf};
 
 use av_core::AgentKind;
-use av_core::assistant::AssistantLevel;
+use av_core::assistant::{AssistantLevel, PlanEdit};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -38,6 +42,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/assistant/open", post(open))
         .route("/api/tasks/{id}/assistant/actions", get(actions))
         .route("/api/tasks/{id}/assistant/actions/{action}", post(decide))
+        .route("/api/tasks/{id}/assistant/actions/{action}/plan/{item}", put(edit_plan))
+        .route("/api/tasks/{id}/assistant/actions/{action}/plan/{item}/accepted", put(accept_item))
         .route("/api/tasks/{id}/assistant/level", put(set_conversation_level))
         .route("/api/tasks/{id}/assistant/ask", post(ask))
 }
@@ -105,14 +111,31 @@ async fn actions(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
 #[derive(Deserialize)]
 struct DecideBody {
     approve: bool,
+    /// A versão da proposta que estava na tela (`arguments.version`); sem ela, 0, a primeira.
+    #[serde(default)]
+    version: Option<u64>,
 }
 
 async fn decide(State(s): State<AppState>, Path((id, action)): Path<(Uuid, Uuid)>, Json(body): Json<DecideBody>) -> Response {
     let manager = s.manager.clone();
-    match tokio::spawn(async move { manager.assistant_decide(id, action, body.approve).await }).await {
+    match tokio::spawn(async move { manager.assistant_decide_version(id, action, body.approve, body.version).await }).await {
         Ok(result) => respond(result),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a resposta ao pedido falhou: {e}")),
     }
+}
+
+async fn edit_plan(State(s): State<AppState>, Path((id, action, item)): Path<(Uuid, Uuid, Uuid)>, Json(body): Json<PlanEdit>) -> Response {
+    respond(blocking(&s.manager, move |m| m.assistant_edit_plan(id, action, item, body)).await)
+}
+
+#[derive(Deserialize)]
+struct AcceptBody {
+    version: u64,
+    accepted: bool,
+}
+
+async fn accept_item(State(s): State<AppState>, Path((id, action, item)): Path<(Uuid, Uuid, Uuid)>, Json(body): Json<AcceptBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.assistant_accept_item(id, action, item, body.version, body.accepted)).await)
 }
 
 #[derive(Deserialize)]
@@ -181,6 +204,8 @@ mod tests {
             ("POST", "/api/assistant/open".to_owned()),
             ("GET", format!("/api/tasks/{id}/assistant/actions")),
             ("POST", format!("/api/tasks/{id}/assistant/actions/{id}")),
+            ("PUT", format!("/api/tasks/{id}/assistant/actions/{id}/plan/{id}")),
+            ("PUT", format!("/api/tasks/{id}/assistant/actions/{id}/plan/{id}/accepted")),
             ("PUT", format!("/api/tasks/{id}/assistant/level")),
             ("POST", format!("/api/tasks/{id}/assistant/ask")),
         ] {
