@@ -27,6 +27,7 @@ crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 crates/plugin-sdk (av-plugin-sdk) SDKs dos plugins (Rust, `ts/`, `python/`; um arquivo cada, que o `av plugin new` copia)
+crates/fake-cli (av-fake-cli) CLI falsa dos testes (só de teste)
 app/                        React + Vite (UI)
 app/src-tauri               shell Tauri; sobe um daemon embutido
 ```
@@ -81,30 +82,24 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
     entre as duas coisas.
 - `manager/live.rs` (ADR 0028): a sessão viva do Claude Code, um processo por tarefa mantido entre os turnos, no
   mapa `live` (trava folha, como `running`). **Só o `Manager` escreve no stdin, e nunca duas mensagens sem um
-  `result` entre elas**, fora o "enviar agora" da fila, que vai com `Control::SendNow` (ADR 0030); todo turno, também o que a CLI abre sozinha, passa por `start_turn` e por `close_turn`, que
-  acontece uma vez, com a CLI quieta. O terminal da tarefa fecha o processo vivo antes do PTY; o token do MCP vive
-  com o processo; a resposta do `initialize` (com a conta) nunca vai para log, evento ou banco. Ocupar e soltar o
-  processo é por número (`live_claim`/`live_release`); aquecer (`warm_session`) só usa vaga livre e não mexe na
-  tarefa; o prazo do cache da conta (`CacheTtl`) vai no ambiente da invocação, que a `reconcile` compara.
+  `result` entre elas**, fora o "enviar agora" da fila (`Control::SendNow`, ADR 0030). Todo turno, também o que a
+  CLI abre sozinha, passa por `start_turn` e por `close_turn`. A resposta do `initialize` (com a conta) nunca vai
+  para log, evento ou banco. Ocupar, soltar, aquecer e fechar o processo: regras no `//!`.
   - **Aprovação (`Autonomy::Ask`):** só tarefa do usuário sem pai, do Claude Code, com a sessão viva; o envio recusa
-    o resto com o motivo (`check_ask`) e o que é herdado vira `edit` (`Autonomy::unattended`, também na comparação
-    com o pai; no teto dos terminais vale `Autonomy::reach`, como `full`). Os pedidos abertos ficam só no
-    `live::Actor`, que é quem escreve a resposta (`Manager::answer_permission`, rota só do token mestre). **Todo
-    pedido tem fim** (usuário, prazo, `control_cancel_request`, queda), sempre com um `PermissionDecision` gravado
-    pelo turno, e **nenhuma resposta grava configuração na pasta da tarefa** (sugestões só com destino `session`).
-    Esperando, a tarefa fica `running` com `WaitReason::Permission`, e o `timeout_secs` não corre.
+    o resto com o motivo (`check_ask`) e o que é herdado vira `edit` (`Autonomy::unattended`). Só o token mestre
+    responde (`Manager::answer_permission`). **Todo pedido tem fim**, sempre com um `PermissionDecision`, e
+    **nenhuma resposta grava configuração na pasta da tarefa**.
 - `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
   `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`** e abre por `process::spawn_agent` (no Windows,
   o job das tarefas, que o `av mcp` consulta), senão
   a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
   em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
-- `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, por
-  `submit`, com `meta` `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. Vínculos são
-  cadastro próprio (tabela `links`), o bot guarda só os ids, e vínculo em uso não se apaga (`link_in_use`).
-  Nenhum evento dispara pelo passado (PR já aberto, item antigo: a primeira volta só registra), execução de bot
-  nunca dispara `task_failed`, e há teto por hora por bot (`AV_BOT_RUNS_PER_HOUR`). Meta `bot.*`/`schedule.*` e
-  `client_ref` `bot:`/`schedule:` são só do daemon.
+- `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
+  `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. **Nenhum evento dispara pelo passado**
+  (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot
+  (`AV_BOT_RUNS_PER_HOUR`). Vínculo em uso não se apaga (`link_in_use`). Meta `bot.*`/`schedule.*` e `client_ref`
+  `bot:`/`schedule:` são só do daemon.
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
   O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
   `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
@@ -119,21 +114,16 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
   marca não sobe para uma tarefa.
 - `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
-  usuário**, pelo publicador de tarefas (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
-  e a consulta do CI só grava com a tarefa parada. A publicação ocupa a worktree por `hold_worktree` (sem fechar a
-  sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
-  `PublishWarn`. O texto que vai ao GitHub passa por `redaction::redact` e sai com as menções desarmadas.
+  usuário**, pelo publicador de tarefas (`gh api`, sem `git push`), e a tarefa segue em revisão com a worktree de
+  pé. **O texto que vai ao GitHub passa por `redaction::redact`** e sai com as menções desarmadas. Refazer o
+  branch só com `rebuild`, depois do `PublishWarn`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
-  **O poder é da conversa**: só a tarefa com a meta `assistant.role` chama as ferramentas (`reach_of`: a do chat,
-  sem mãe, alcança tudo; a do `@assistente`, subtarefa de quem chamou, só o projeto em `assistant.scope`), e o
-  namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas e só ele chama o assistente. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa, mudar
-  passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
-  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**; a execução roda fora
-  da trava da conversa. Mudança pendente devolve na
-  hora e fica em `assistant_actions`; **todo pedido tem um fim só**, e nada ali muda o nível. **A autonomia da conversa é a do
-  nível** (`full` no total, só leitura em perguntar), imposta no envio e a cada turno. **O que ele delega é
-  subtarefa da conversa** (o resultado volta por entrega, ADR 0022) e nasce `full` até o teto do projeto; o que
-  uma leitura traz de fora (itens de trabalho) sai marcado como texto de terceiros.
+  **O poder é da conversa**, não do preset: só a tarefa com a meta `assistant.role` chama as ferramentas
+  (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o
+  assistente ou muda o nível. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa,
+  mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
+  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**, e **todo pedido tem
+  um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
@@ -176,15 +166,24 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   comando por `Shell`/`Syntax`; **dado do usuário nunca entra entre aspas montadas à mão** (base64 no
   PowerShell, linha crua no cmd).
 - `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
-  tokens. O HTML dos itens vira Markdown em `html_markdown.rs` (texto escapado, tempo linear, sem recursão), e imagem
-  só sai se estiver no texto do item: anexo por `Integration::image`, de fora por `remote_image.rs` do daemon (nunca
-  afrouxe a checagem de endereço público: a URL é de quem escreveu o item). No app,
-  `WorkItemMarkdown` mostra esse texto. O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
+  tokens. O HTML dos itens vira Markdown em `html_markdown.rs`, e imagem só sai se estiver no texto do item (de
+  fora, por `remote_image.rs` do daemon: **nunca afrouxe a checagem de endereço público**, a URL é de quem escreveu
+  o item). O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
   `ExternalSources`, e o que devolvem passa por `untrusted`.
 - `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
   nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
   avatar usam `Svg::Refuse`. O app mostra SVG só em `<img>` com URL `blob:` e nunca o abre numa aba
   (`canOpenInTab`), e o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`).
+- `continuous.rs` + `manager/work/continuous.rs` (ADR 0045): o trabalho contínuo por projeto. A regra que decide
+  se o daemon inicia uma tarefa planejada sozinho é pura e fica no core. **Só o que a política autorizou, e nada
+  retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu
+  execução não abre outra. Em `simulate`, nada inicia.
+- `orchestration_profiles.rs` (ADR 0046): perfis e etapas da orquestração (`per_task` e `on_finish`).
+- `handoff.rs` (ADR 0049): continuar a conversa em outra CLI. O que passa de uma para a outra vai nas instruções
+  da tarefa nova, **como dado entre `<data>` e com teto de tamanho**.
+- `benchmarks.rs` (+ `benchmarks.rs` do daemon, que faz as chamadas): benchmarks e preços do Artificial Analysis,
+  com a chave do próprio usuário e só a pedido dele. **Nunca embuta um snapshot desses dados no código ou no
+  repositório**, e a chave nunca vai para log, banco, argv ou resposta.
 - Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`;
   `spawn`/`spawn_agent` e `Tree`: todo processo que o daemon abre, encerrado com a árvore, pelo grupo no Unix e
   por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
@@ -249,6 +248,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `service_assist.rs` (+ `av_core::service_assist`, pedido e conferência): o "Configurar com IA" do diálogo de
   serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**.
   `agent_cli.rs` roda essa pergunta única.
+- `project_context.rs` (ADR 0035): o `@tarefa` e o `@git` do seletor de contexto, só do token mestre; do git sai
+  branch, commit e caminhos, **sem o conteúdo**.
 - `webhook.rs`, `code_index.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
   O core continua sem rede: HTTP de saída fica no daemon.
 
@@ -256,7 +257,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 `main.rs` (clap), `client.rs` (HTTP + WebSocket, token de `AV_TOKEN` ou do arquivo `token`; sobe o daemon se
 preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av watch`) e filtros puros em
-`args.rs`. IDs aceitam prefixo. Comandos em `docs/referencia/cli.md`.
+`args.rs`. `mode.rs` são os modos do `av run --mode` (**nenhum dá autonomia total**), `session_hook.rs` recebe os
+hooks das CLIs sem alterar o turno do agent e `docs.rs` gera a referência. IDs aceitam prefixo. Comandos em
+`docs/referencia/cli.md`.
 
 ### `app/` (frontend)
 
@@ -309,7 +312,8 @@ Passa por todas as camadas; passo a passo em `docs/contribuir/adicionar-agent.md
 2. Um `Adapter` em `adapters/`, listado em `adapters::of`, com testes sobre um stream real em `fixtures/`. Entregue as ferramentas de
    orquestração (`Turn.orchestration`) sem pedir aprovação, com o token só por `AV_MCP_TOKEN`.
 3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`.
-4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.
+4. `cargo bindings` (o `AgentKind` do app é gerado), `AGENT_LABEL` e `AGENT_SHORT_LABEL` em `app/src/api.ts`,
+   `AGENT_BRAND` em `app/src/lib/brands.ts` e os filtros (`SESSION_FILTERS`) em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
 6. `docs/referencia/autonomia.md` e `docs/comecar/instalacao.md`.
 
@@ -325,9 +329,8 @@ As tabelas e o que cada uma guarda estão em `docs/conceitos/armazenamento.md`. 
 - Índices sobre expressões JSON: a consulta precisa usar a expressão idêntica à do índice para ele valer.
 - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. **Bancos existentes precisam continuar
   abrindo.**
-- **App:** `localStorage` só para preferências de UI (chaves `av.*`: `lib/user-settings.ts`, `lib/layout.ts`,
-  `lib/tool-windows.ts`, `lib/task-workspace.tsx`, `lib/sidebar-state.ts`, `lib/work-items.ts`, `lib/setup-wizard.ts`,
-  `hooks/use-persistent-state.ts`). **Nunca guarde tarefas, projetos ou histórico ali**; eles vêm da API.
+- **App:** `localStorage` só para preferências de UI (chaves `av.*`; a lista de quem
+  guarda o quê está em `docs/conceitos/armazenamento.md`, e chave nova entra lá). **Nunca guarde tarefas, projetos ou histórico ali**; eles vêm da API.
 
 ## Configurações
 
@@ -367,8 +370,8 @@ Não crie configuração para o que só tem uma resposta certa.
 
 ## i18n
 
-- i18next com `keySeparator: false`. Textos em `app/src/locales/{foundation,home,projects,task}.ts`,
-  cada arquivo com `en` e `pt`. **Toda chave nova vai nos dois idiomas**; plurais em pt precisam
+- i18next com `keySeparator: false`. Textos em `app/src/locales/*.ts`, um arquivo por área
+  (`foundation`, `home`, `projects`, `task`, `bots`, `bot-links`), cada arquivo com `en` e `pt`. **Toda chave nova vai nos dois idiomas**; plurais em pt precisam
   de `_one`, `_many` e `_other`.
 - Nada de texto visível fixo em componente. Datas, números e moeda passam por
   `app/src/lib/format.ts`, que segue o idioma ativo.
