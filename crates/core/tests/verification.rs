@@ -128,7 +128,9 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
     assert_eq!(m.plan_state(lead).unwrap()["stages"][first.to_string()], "delivered");
     assert!(m.transition_work_item(project, first, WorkAction::Accept, true).is_err());
     assert_eq!(m.work_item(project, first).unwrap().blocked, Some(av_core::work::WorkBlock::PendingMerge));
-    assert!(m.merge_worktree(a).await.is_err());
+    // A suíte do plano é opcional (ADR 0046); a revisão que a tarefa exige, não.
+    let unreviewed = m.merge_worktree(a).await.unwrap_err().to_string();
+    assert!(unreviewed.contains("delegate(review)"), "{unreviewed}");
     let review=m.delegate(lead,Delegation{agent:Some(reviewer),review:Some(a),effort:(reviewer==AgentKind::Omp).then_some("low".into()),..delegation("Revise sem usar ferramentas nem comandos. A única mudança esperada é criar o arquivo one com A. Se não houver evidência suficiente diga INCONCLUSIVO.")}).unwrap();
     if real.is_some() {
         let state = m.plan_state(lead).unwrap();
@@ -180,7 +182,7 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
     assert_eq!(m.plan_state(lead).unwrap()["stages"][first.to_string()], "integrating");
     m.merge_worktree(a).await.unwrap();
     if late {
-        assert_eq!(m.plan_state(lead).unwrap()["decisions"], json!(["decision","authorize"]));
+        assert_eq!(m.plan_state(lead).unwrap()["decisions"], json!(["decision"]));
     }
     m.transition_work_item(project, first, WorkAction::Accept, false).unwrap();
     let b = assign(second, "two");
@@ -191,18 +193,16 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
     if late {
         s.go("pai");
         let idle = s.until(lead, |t| t.status.is_settled()).await;
+        // Sem suíte autorizada (ADR 0046), o plano com tudo aceito e integrado vai para a revisão do usuário.
+        assert_eq!(m.work_item(project, feature).unwrap().status, WorkStatus::InReview);
+        assert_eq!(m.plan_state(lead).unwrap()["next"], "accept");
+        // Escolher a suíte com o plano pausado e retomar não abre mais um turno: não há o que destravar.
         change("pause", json!(null)).unwrap();
         change("check", json!("python")).unwrap();
-        assert_eq!(m.get_task(lead).unwrap().turns, idle.turns);
         change("resume", json!(null)).unwrap();
-        let done = s.until(lead, |t| t.turns > idle.turns && t.status.is_settled()).await;
         m.resume_deliveries();
-        assert_eq!(m.get_task(lead).unwrap().turns, done.turns);
-        assert!(
-            std::fs::read_to_string(s.dir.path().join("prompts"))
-                .unwrap()
-                .contains("Execute verify_plan")
-        );
+        assert_eq!(m.get_task(lead).unwrap().turns, idle.turns);
+        m.transition_work_item(project, feature, WorkAction::Accept, false).unwrap();
         m.discard_worktree(lead).await.unwrap();
         return;
     }
@@ -221,10 +221,11 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
         }).await.unwrap();
     });
     let failed = failed.unwrap();
-    assert_eq!(m.plan_state(lead).unwrap()["next"], "repair");
+    // A falha aparece no plano, mas não o prende: autorizar e passar a suíte é escolha do usuário (ADR 0046).
+    let after = m.plan_state(lead).unwrap();
+    assert_eq!((&after["verified"], &after["proof"]["ok"]), (&json!(false), &json!(false)));
     assert_eq!(failed["ok"], false);
     assert!(failed["diagnostics"].as_str().unwrap().contains("AssertionError"));
-    assert!(m.report_work(lead, &token, None, Some(vec!["não vale".into()])).is_err());
     assert!(m.transition_work_item(project, feature, WorkAction::Accept, false).is_err());
     s.unmark("go-two");
     let next = m
@@ -259,10 +260,6 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
     s.go("pai");
     s.until(lead, |t| t.status.is_settled()).await;
     assert_eq!(m.work_item(project, feature).unwrap().status, WorkStatus::InReview);
-    let path = Path::new(m.get_task(lead).unwrap().run_dir()).join("two");
-    std::fs::write(&path, "B").unwrap();
-    assert!(m.transition_work_item(project, feature, WorkAction::Accept, false).is_err());
-    std::fs::write(&path, "A").unwrap();
     m.transition_work_item(project, feature, WorkAction::Accept, false).unwrap();
     m.merge_worktree(lead).await.unwrap();
     assert_eq!(m.plan_state(lead).unwrap()["verified"], true);
@@ -295,7 +292,7 @@ async fn revisao_claude() {
 }
 
 #[tokio::test]
-async fn autorizacao_em_pausa_acorda_uma_vez_ao_retomar() {
+async fn plano_sem_suite_vai_para_revisao_sem_turno_extra() {
     scenario(None, true).await
 }
 

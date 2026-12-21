@@ -139,7 +139,7 @@ continua sendo o que pega isso. A decisão está na
 
 ## Verificação integrada
 
-Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. A verificação é obrigatória quando a coordenação é isolada ou o objetivo exige integração. Sem uma worktree ativa, o plano que exige integração fica bloqueado.
+Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. Num plano isolado, cada entrega precisa ser declarada, revisada (quando a tarefa exige) e integrada na worktree da coordenadora. A suíte do conjunto é opcional ([ADR 0046](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md)): sem ela, ou com ela falhando, o plano ainda pode ir para a sua revisão.
 
 Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios em modo somente leitura. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item dispensa aceite humano, o merge conclui a entrega automaticamente.
 
@@ -154,7 +154,7 @@ No painel do plano, autorize uma suíte apenas em projetos confiáveis. Ela exec
 | `node` | `node --test` |
 | `go` | `go test ./...` |
 
-Com as entregas aceitas e integradas, a coordenadora chama `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O resultado positivo ainda exige declaração por critério e aceite explícito do objetivo antes da integração no projeto.
+Com uma suíte autorizada e as entregas aceitas e integradas, a coordenadora pode chamar `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O aceite do objetivo continua sendo seu.
 
 ## Trabalho contínuo
 

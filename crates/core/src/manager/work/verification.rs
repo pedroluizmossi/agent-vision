@@ -317,7 +317,9 @@ impl Manager {
                 let Some(lead) = super::coordinated(c, parent)? else {
                     return Ok(None);
                 };
-                if !required(c, &lead)? {
+                // `isolated`, e não `required`: a suíte do plano deixou de ser obrigatória (ADR 0046), mas a declaração
+                // e a revisão de cada entrega continuam valendo na integração.
+                if !isolated(c, &lead)? {
                     return Ok(None);
                 }
                 if control(c, parent)?["paused"] == true || self.stopping() {
