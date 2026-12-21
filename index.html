@@ -50,14 +50,14 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 .tag header{display:flex;align-items:center;gap:10px;font:600 19px Gabarito,sans-serif;margin-top:6px}.tag img{width:30px;height:30px;object-fit:contain}.tag p{font-size:15.5px;line-height:1.35;margin:10px 0;min-height:2.7em}
 .st{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--c)}.st::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--c)}.st[data-s=r]{--c:#0063b8}.st[data-s=v]{--c:#8a4a00}.st[data-s=o]{--c:#00703b}.st[data-s=r]::before{animation:pulse 1s infinite alternate}@keyframes pulse{to{opacity:.25}}
 .note{font-size:15px;position:relative;z-index:2;margin-top:34px;color:#fff;max-width:none}
-@media(max-width:820px){.tags{grid-template-columns:1fr 1fr;gap:30px 16px}.tag:nth-child(n+3){margin-top:0}.tag:nth-child(n+3)::before{height:40px}}
-@media(max-width:600px){.top{grid-template-columns:1fr}.top>div{padding-top:14px}.owl{width:88%;justify-self:center}.orb{left:50%;top:380px;width:210px}nav .hide{display:none}nav{gap:18px}.tag{padding-inline:13px}.tag header{font-size:17px;gap:7px}.tag img{width:25px;height:25px}}
+@media(max-width:820px){nav .mid{display:none}.tags{grid-template-columns:1fr 1fr;gap:30px 16px}.tag:nth-child(n+3){margin-top:0}.tag:nth-child(n+3)::before{height:40px}}
+@media(max-width:600px){.top{grid-template-columns:1fr}.top>div{padding-top:14px}.owl{width:88%;justify-self:center}.orb{left:50%;top:380px;width:210px}nav .hide,nav .gh{display:none}nav{gap:16px}.tag{padding-inline:13px}.tag header{font-size:17px;gap:7px}.tag img{width:25px;height:25px}}
 </style>
 <header class="hero" id="topo">
 <div class="orb"></div>
 <svg class="land" viewBox="0 0 1600 620" preserveAspectRatio="none" aria-hidden="true"><path d="M0 250Q200 120 430 210T900 170T1320 130T1600 220V620H0z" fill="var(--h1)"/><path d="M0 400Q260 250 560 350T1120 300T1600 360V620H0z" fill="#0a102022"/><path d="M0 412Q260 262 560 362T1120 312T1600 372V620H0z" fill="var(--h2)"/><path d="M0 508Q330 400 720 474T1600 440V620H0z" fill="#0a102022"/><path d="M0 520Q330 412 720 486T1600 452V620H0z" fill="var(--h3)"/></svg>
 <div class="in">
-<nav aria-label="Principal"><a class="logo" href="#topo"><img src="icone.png" alt="" width="38" height="38">agent-vision</a><a class="hide" href="#revisar">Recursos</a><a class="hide" href="#bots">Bots</a><a class="hide" href="#como">Como funciona</a><a href="#instalar">Instalar</a><a href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
+<nav aria-label="Principal"><a class="logo" href="#topo"><img src="icone.png" alt="" width="38" height="38">agent-vision</a><a class="hide" href="#revisar">Recursos</a><a class="hide" href="#bots">Bots</a><a class="hide mid" href="#como">Como funciona</a><a href="novidades.html">Novidades</a><a href="#instalar">Instalar</a><a class="gh" href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
 <div class="top"><div>
 <h1>Seus agents de código, todos à vista</h1>
 <p>Mande o trabalho para vários agents por um lugar só. Veja ao vivo o que cada um faz, o que mudou no código e quanto custou.</p>
@@ -207,6 +207,16 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 </div></section>
 
 <style>
+.news{background:var(--sky);color:var(--onsky)}.news .cols{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:clamp(28px,5vw,64px)}.news .lead{color:inherit}.news .btn{margin-top:26px}
+.news ul{display:grid;grid-template-columns:1fr 1fr;gap:18px}.news li{background:light-dark(#fffaf0,#101a33);color:var(--ink);border-radius:18px;padding:20px 22px;box-shadow:6px 7px 0 #0a10201f}.news li p{color:var(--soft);font-size:16px;margin-top:8px}
+@media(max-width:900px){.news .cols{grid-template-columns:1fr}}@media(max-width:600px){.news ul{grid-template-columns:1fr}}
+</style>
+<section class="band news" id="novidades"><div class="in cols">
+<div><h2>Novidades</h2><p class="lead" id="newsum">Veja o que mudou em cada versão, com destaques, correções e avisos de atualização.</p><a class="btn" href="novidades.html">Ver todas as versões</a></div>
+<ul id="news" hidden></ul>
+</div></section>
+
+<style>
 .inst{background:var(--night);color:#f7eedb}.inst .lead{color:#b9c0d4}.inst .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,64px);align-items:start}
 .get{display:grid;gap:12px;margin-top:28px}.get a{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 16px;min-height:76px;padding:14px 22px;border-radius:16px;background:#26304c;text-decoration:none;font:600 24px Gabarito,sans-serif}.get a:hover{background:#33406a}.get a.you{background:var(--orange);color:#141c33}.get small{font:500 15px Geist,sans-serif}
 .tabs{display:flex;gap:8px;margin-bottom:12px}.tabs button{background:none;color:#f7eedb;border-color:#46527a}.tabs [aria-selected=true]{background:#f7eedb;color:#141c33;border-color:#f7eedb}
@@ -250,6 +260,7 @@ footer{background:var(--night);color:#b9c0d4;padding:0 max(5vw,18px) 40px}footer
 </style>
 <footer><div class="in"><span><img src="icone.png" alt="" width="48" height="48">agent-vision, código aberto sob licença MIT</span><a href="https://github.com/pedroluizmossi/agent-vision/blob/master/docs/README.md">Documentação</a><a href="https://github.com/pedroluizmossi/agent-vision/blob/master/docs/contribuir/desenvolvimento.md">Contribuir</a><a href="https://github.com/pedroluizmossi/agent-vision/blob/master/SECURITY.md">Segurança</a></div></footer>
 
+<script src="releases.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -393,6 +404,21 @@ const paint = () => {
 $('sw').onclick = e => { const b = e.target.closest('button'); if (b) { theme = b.dataset.k; paint(); } };
 all('button', $('mode')).forEach((b, i) => { b.onclick = () => { mode = i; paint(); }; });
 paint();
+
+// Latest release, read from GitHub
+AV.load().then(list => {
+  const latest = list[0], points = AV.highlights(latest.body).slice(0, 4);
+  if (!points.length) return;
+  $('newsum').textContent = `A ${latest.tag} saiu em ${AV.day(latest.date)}. Estes são os destaques:`;
+  $('news').replaceChildren(...points.map(h => {
+    const li = document.createElement('li'), title = document.createElement('h3'), text = document.createElement('p');
+    title.textContent = h.title;
+    text.textContent = h.text;
+    li.append(title, text);
+    return li;
+  }));
+  $('news').hidden = false;
+}).catch(() => { /* the section keeps its link to the full list */ });
 
 // Install
 const ua = navigator.userAgent;
