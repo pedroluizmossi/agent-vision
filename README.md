@@ -1,113 +1,185 @@
 # agent-vision
 
-Orquestrador local de agents de IA. Delega tarefas para as CLIs de agents que você já usa
-(**Claude Code**, **Codex**, **Oh My Pi** e **Antigravity**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
-desktop.
+Se você já usa o **Claude Code**, o **Codex**, o **Oh My Pi** ou o **Antigravity** no terminal, o agent-vision é
+o painel que faltava: você manda o trabalho para eles por um lugar só e vê, ao vivo, o que cada um está
+fazendo, o que mudou no seu código e quanto custou.
 
-![Delegar uma tarefa pela tela inicial e acompanhar o agent ao vivo](docs/imagens/readme/delegar.gif)
+Ele roda inteiro na sua máquina e usa as CLIs que você já tem instaladas, com o login que elas já têm. Não
+há conta nova para criar nem servidor para onde o seu código vai.
 
-O daemon é o dono dos processos: fechar a CLI ou o app não interrompe os agents, a não ser que o daemon
-seja o que o próprio app subiu ([Daemon e app](docs/comecar/daemon-e-app.md#daemon-embutido-no-app)). Tudo fica na sua máquina,
-num banco SQLite, e o daemon só atende em `127.0.0.1`.
+![Pedir uma tarefa pela tela inicial e acompanhar o agent trabalhando](docs/imagens/readme/delegar.gif)
 
-```
-            ┌──────────── av (CLI) ────────────┐
-            │                                   │
- app Tauri ─┼──► daemon (axum: REST + WebSocket) ┼──► claude -p --output-format stream-json
- (React)    │        │                          │──► codex exec --json
-            │        │                          │──► omp --print --mode json
-            │        │                          │──► agy
-            │        └─ SQLite (tarefas + eventos)
-```
+## O que dá para fazer
 
-## Como é
+**Tocar várias tarefas ao mesmo tempo.** Você pede uma coisa ao Claude Code, outra ao Codex, e continua
+trabalhando. Cada pedido vira uma tarefa com a conversa inteira guardada: o que o agent leu, os comandos que
+rodou, os arquivos que editou e a resposta final. Dá para voltar a qualquer uma e continuar a conversa de
+onde parou.
 
-**Visão geral.** O que está rodando, o que espera você e quanto custou hoje, com o campo para perguntar,
-delegar ou orquestrar.
+**Revisar antes de aceitar.** Uma tarefa pode rodar numa cópia separada do projeto (uma *worktree* do git, com
+branch própria). O agent edita à vontade ali, e a sua pasta fica intacta. No fim você vê o diff e decide:
+mescla, pede um ajuste ou descarta tudo.
 
-![Visão geral: tarefas esperando revisão, concluídas e custo do dia](docs/imagens/readme/visao-geral.png)
+**Escolher até onde o agent pode ir.** Cada tarefa tem um nível de autonomia:
 
-**Conversa da tarefa.** As ferramentas, as edições e o resultado do agent, ao vivo. A conversa continua
-depois do turno.
+| Nível | O que o agent pode fazer |
+| --- | --- |
+| Só leitura | Ler o projeto e responder. Não altera nada. |
+| Pode editar (padrão) | Ler e alterar arquivos do projeto. |
+| Perguntar | Pede a sua aprovação, no app, antes de cada ação que a CLI não libera sozinha. Só no Claude Code. |
+| Total | Faz tudo sem perguntar, inclusive rodar comandos. |
 
-![Conversa de uma tarefa, com o código editado e o resultado](docs/imagens/readme/tarefa.png)
+O que cada nível vira em cada CLI está em [Autonomia](docs/referencia/autonomia.md).
 
-**Revisão.** A tarefa isolada roda numa worktree própria. Nada chega à pasta do projeto até você mesclar.
+**Saber quanto custou.** Cada tarefa mostra o custo e os tokens gastos. A tela **Uso** soma por dia, por
+projeto, por agent e por modelo, e exporta em CSV.
 
-![Diff de uma tarefa isolada, com os botões de descartar e mesclar](docs/imagens/readme/revisao.png)
+**Deixar um agent chamar outro.** Uma tarefa pode dividir o trabalho e passar partes para outros agents, por
+exemplo um que implementa e outro que revisa. Você vê a árvore inteira e o resultado de cada parte. Há limite
+de quantas subtarefas e de quantos níveis, para nada sair do controle
+([Orquestração](docs/guias/orquestracao.md)).
 
-**Quadro.** Todas as execuções por estado, com agent, tempo e custo.
+**Automatizar o que se repete.** Um *bot* é um agent que você cadastra uma vez, com uma missão: revisar todo
+pull request que abre, ou escrever um relatório toda segunda às 9h. Ele roda quando algo acontece no projeto
+ou numa hora marcada ([Bots](docs/guias/app/bots.md), [Agendamentos](docs/guias/app/agendamentos.md)).
 
-![Quadro de execuções agrupado por estado](docs/imagens/readme/quadro.png)
+**Trazer o trabalho de onde ele já está.** Issues do GitHub e work items do Azure DevOps aparecem no quadro e
+viram tarefas. O agent-vision usa as CLIs `gh` e `az` que você já tem logadas
+([GitHub](docs/guias/integracoes/github.md), [Azure DevOps](docs/guias/integracoes/azure-devops.md)).
 
-As imagens vêm de uma instância de demonstração, com projetos e respostas de exemplo.
+## Como é o app
 
-## O que ele faz
+### Visão geral
 
-- **Delega e acompanha.** Manda um pedido para uma CLI, com modelo, esforço e autonomia, e mostra a
-  conversa, as ferramentas, o custo e o resultado ao vivo. A conversa continua depois do turno.
-- **Isola o trabalho.** A tarefa pode rodar numa worktree git própria, com diff, revisão e merge.
-- **Organiza.** Quadro por estado, fila, agenda, dependências, pausa por projeto,
-  revisão e tentativa automáticas, etiquetas, favoritos, presets e modelos de tarefa.
-- **Agents delegam para agents.** Cada tarefa recebe ferramentas MCP do próprio daemon para criar e
-  acompanhar subtarefas, com limites de profundidade e quantidade.
-- **Lê o que você já fez.** Indexa as sessões locais das CLIs nos projetos cadastrados (somente leitura)
-  para busca, uso e custo.
-- **Roda os serviços dos projetos.** A janela Serviços sobe, acompanha e para os serviços, com log colorido,
-  porta e saúde.
-- **Integra.** Issues do GitHub e work items do Azure DevOps (pelas CLIs `gh` e `az`), code-index e
-  webhook de fim de tarefa.
+A tela inicial. No alto, um campo para perguntar algo sobre o projeto, pedir uma tarefa ou montar um plano com
+vários agents. Embaixo, o que está rodando agora, o que espera uma decisão sua (em **Sua atenção**), o que
+terminou há pouco e quanto você gastou hoje.
 
-## Começo rápido
+![Tela inicial com três tarefas esperando revisão e o custo do dia](docs/imagens/readme/visao-geral.png)
 
-Roda no Linux e no Windows, nativo nos dois ([Windows](docs/comecar/windows.md)); o macOS não é suportado.
-Requisitos: Rust (stable), Node + pnpm e pelo menos uma das CLIs `claude`, `codex`, `omp` ou `agy` no PATH. Para o
-app no Linux, `gtk4`. Detalhes em [Instalação](docs/comecar/instalacao.md).
+### A conversa da tarefa
+
+Tudo o que o agent fez, na ordem: o que ele disse, cada arquivo lido, cada edição com as linhas que entraram
+e saíram, cada comando com a saída. O resultado fica destacado no fim, com o tempo e o custo. A caixa de
+mensagem embaixo continua a conversa.
+
+![Conversa de uma tarefa: o teste que o agent escreveu e o resumo do que ele fez](docs/imagens/readme/tarefa.png)
+
+### Revisar as mudanças
+
+Para a tarefa que rodou isolada, **Revisar mudanças** abre o diff de tudo o que o agent alterou. Nada disso
+chegou à sua pasta ainda. **Mesclar** traz as mudanças para a sua branch, **Descartar** joga fora, e dá para
+baixar o `.patch`.
+
+![Diff de dois arquivos, com os botões Descartar e Mesclar em main](docs/imagens/readme/revisao.png)
+
+### Quadro
+
+Todas as tarefas de todos os projetos, agrupadas por situação: rodando, esperando revisão, concluídas, com
+falha. Cada linha mostra o agent, o resumo do resultado, há quanto tempo foi e o custo. As outras abas mostram
+o plano do projeto (épicos, features e tarefas) e o trabalho em andamento.
+
+![Quadro com uma tarefa para revisar e três concluídas](docs/imagens/readme/quadro.png)
+
+As imagens são de uma instalação de demonstração, com projetos e respostas de exemplo.
+
+## Instalar
+
+Funciona no **Linux** e no **Windows**. Não há versão para macOS.
+
+Você precisa de pelo menos uma das CLIs instalada e com login feito: `claude`, `codex`, `omp` ou `agy`.
+
+**Jeito mais fácil: baixar pronto.** A [página de releases](https://github.com/pedroluizmossi/agent-vision/releases/latest)
+tem o app para Linux (`.deb`, `.rpm` e AppImage) e para Windows (`.msi` e `.exe`), e a CLI `av` em separado.
+O app já traz tudo o que precisa para funcionar.
+
+**Pelo código-fonte.** Com Rust e Node + pnpm instalados:
 
 ```sh
-cargo install --path crates/cli          # instala a `av`
-
-av run claude -C ~/projeto "explique a arquitetura deste repo" -a read-only -f
-av ps                                     # tarefas ativas
-av logs <id> -f                           # eventos ao vivo (o id aceita prefixo)
+git clone https://github.com/pedroluizmossi/agent-vision
+cd agent-vision
+cargo install --path crates/cli        # instala o comando `av`
+cd app && pnpm install && pnpm tauri dev   # abre o app
 ```
 
-O `av run` sobe o daemon sozinho se ele não estiver rodando. Para o app desktop:
+No Linux o app precisa do `gtk4`. A lista completa de requisitos, por sistema, está em
+[Instalação](docs/comecar/instalacao.md), e o que muda no Windows em [Windows](docs/comecar/windows.md).
+
+## Primeira tarefa
+
+### Pelo app
+
+Na primeira vez, o app abre um assistente de configuração. Ele mostra quais CLIs encontrou e se cada uma está
+logada, pede a pasta de um projeto e pergunta como você prefere trabalhar. Depois disso, escreva o pedido no
+campo da tela inicial e envie. A tarefa abre na hora e você acompanha o agent trabalhando.
+
+### Pelo terminal
 
 ```sh
-cd app
-pnpm install
-pnpm tauri dev
+cd ~/meu-projeto
+
+# Uma pergunta, sem deixar o agent alterar nada, acompanhando a resposta:
+av run claude "explique a arquitetura deste repo" -a read-only -f
+
+# Uma mudança numa cópia separada do projeto:
+av run claude -w "refatore o módulo de pagamentos" -f
+
+av ps                  # o que está rodando
+av diff 1f81           # o que a tarefa 1f81 mudou
+av merge 1f81          # aceita as mudanças
+av discard 1f81        # ou joga fora
+av send 1f81 "agora rode os testes"    # continua a conversa
 ```
 
-O passo a passo completo está em [Primeira tarefa](docs/comecar/primeira-tarefa.md).
+O id da tarefa pode ser abreviado: bastam os primeiros caracteres. O passo a passo completo está em
+[Primeira tarefa](docs/comecar/primeira-tarefa.md), e todos os comandos em [CLI](docs/referencia/cli.md).
+
+## Como funciona
+
+O agent-vision tem três partes:
+
+- O **daemon**, um programa que fica rodando em segundo plano. É ele quem abre as CLIs dos agents, lê o que
+  elas respondem e guarda tudo num banco SQLite na sua máquina.
+- O **app** e o comando **`av`**, que são duas formas de conversar com o daemon. Um não depende do outro.
+
+```
+ app ──┐                          ┌──► claude
+       ├──► daemon (127.0.0.1) ───┼──► codex
+ av  ──┘        │                 ├──► omp
+                └─ SQLite         └──► agy
+```
+
+Por isso fechar o app ou o terminal não interrompe uma tarefa: ela continua no daemon, e você a reencontra
+quando voltar. A exceção é quando o próprio app subiu o daemon, que então fecha junto com ele
+([Daemon e app](docs/comecar/daemon-e-app.md)).
+
+O daemon só aceita conexões da própria máquina e exige um token, gravado num arquivo que só o seu usuário lê.
+O que ele guarda e o que ele protege está em [Armazenamento](docs/conceitos/armazenamento.md) e
+[Segurança](docs/conceitos/seguranca.md).
 
 ## Documentação
 
-Toda a documentação está em [`docs/`](docs/README.md):
+Tudo fica em [`docs/`](docs/README.md), e o app abre a mesma documentação pelo ícone de livro. Por onde
+começar, conforme o que você quer:
 
-- **Começar:** [instalação](docs/comecar/instalacao.md), [primeira tarefa](docs/comecar/primeira-tarefa.md),
-  [daemon e app](docs/comecar/daemon-e-app.md), [Windows](docs/comecar/windows.md).
-- **Guias:** [app desktop](docs/guias/app/README.md), [CLI](docs/guias/cli.md),
-  [presets e modelos](docs/guias/presets-e-modelos.md), [orquestração](docs/guias/orquestracao.md),
-  [serviços](docs/guias/servicos.md), integrações com [GitHub](docs/guias/integracoes/github.md),
-  [Azure DevOps](docs/guias/integracoes/azure-devops.md), [code-index](docs/guias/integracoes/code-index.md)
-  e [webhook](docs/guias/integracoes/webhook.md).
-- **Referência:** [CLI](docs/referencia/cli.md), [API REST](docs/referencia/api-rest.md),
-  [WebSocket](docs/referencia/websocket.md), [ferramentas MCP](docs/referencia/mcp.md),
-  [variáveis de ambiente](docs/referencia/ambiente.md),
-  [configurações do app](docs/referencia/configuracoes-do-app.md), [atalhos](docs/referencia/atalhos.md),
-  [autonomia](docs/referencia/autonomia.md).
-- **Conceitos:** [arquitetura](docs/conceitos/arquitetura.md), [ciclo da tarefa](docs/conceitos/ciclo-da-tarefa.md),
-  [worktrees](docs/conceitos/worktrees.md), [custos e limites](docs/conceitos/custos-e-limites.md),
-  [armazenamento](docs/conceitos/armazenamento.md), [segurança](docs/conceitos/seguranca.md).
+| Quero... | Leia |
+| --- | --- |
+| Instalar e rodar a primeira tarefa | [Instalação](docs/comecar/instalacao.md), [Primeira tarefa](docs/comecar/primeira-tarefa.md) |
+| Conhecer as telas do app | [App desktop](docs/guias/app/README.md) |
+| Usar só o terminal | [Guia da CLI](docs/guias/cli.md), [referência da CLI](docs/referencia/cli.md) |
+| Guardar um agent já configurado para reusar | [Presets e modelos](docs/guias/presets-e-modelos.md) |
+| Fazer agents trabalharem juntos | [Orquestração](docs/guias/orquestracao.md) |
+| Subir os servidores do projeto pelo app | [Serviços](docs/guias/servicos.md) |
+| Entender custos e limites | [Custos e limites](docs/conceitos/custos-e-limites.md) |
+| Entender as cópias isoladas | [Worktrees](docs/conceitos/worktrees.md) |
+| Integrar com outra ferramenta | [API REST](docs/referencia/api-rest.md), [WebSocket](docs/referencia/websocket.md), [MCP](docs/referencia/mcp.md), [Webhook](docs/guias/integracoes/webhook.md) |
+| Ajustar o comportamento do daemon | [Variáveis de ambiente](docs/referencia/ambiente.md) |
 
 ## Contribuir
 
-Leia o [`AGENTS.md`](AGENTS.md) (mapa do código e convenções) e
-[Contribuir](docs/contribuir/desenvolvimento.md): ambiente de desenvolvimento, [testes](docs/contribuir/testes.md),
-[release](docs/contribuir/release.md), como [adicionar um agent](docs/contribuir/adicionar-agent.md) e as
-[decisões de arquitetura](docs/contribuir/decisoes/README.md).
+Comece pelo [guia de desenvolvimento](docs/contribuir/desenvolvimento.md), que explica como montar o ambiente
+e rodar os testes. O [`AGENTS.md`](AGENTS.md) tem o mapa do código e as regras do projeto, e as
+[decisões de arquitetura](docs/contribuir/decisoes/README.md) contam por que as coisas são como são.
 
 ```sh
 cargo test && cargo clippy --all-targets
