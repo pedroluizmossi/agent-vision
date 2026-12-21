@@ -230,6 +230,8 @@ export type UserSettings = {
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;
+  /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
+  workbenchTabs: boolean;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -401,6 +403,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   repoStatusRefreshMinutes: 5,
   helpBot: true,
   toolWindowStripes: true,
+  workbenchTabs: true,
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -574,6 +577,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
+    workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),

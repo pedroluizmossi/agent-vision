@@ -79,6 +79,7 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
+import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
 import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
@@ -203,25 +204,41 @@ function AppShell() {
           <span className="max-[1650px]:sr-only">agent-vision</span>
         </div>
         <WorkspacePicker disabled={connection !== "online"} />
-        <nav aria-label={t("nav.main")} className="order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto border-[var(--av-border-subtle)] [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
+        <nav
+          aria-label={t("nav.main")}
+          className={cx(
+            "flex items-center gap-0.5 border-[var(--av-border-subtle)] lg:border-l lg:pl-2",
+            settings.workbenchTabs
+              ? "shrink-0"
+              : "order-last w-full min-w-0 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto",
+          )}
+        >
           {DESTINATIONS.map(([to, key, Icon]) => (
             <Button key={to} title={t(key)}
               render={<Link to={to} search={s => validateRootSearch(s)}
                 activeOptions={to === "/" ? { exact: true, includeSearch: false } : undefined} />}
-              className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-[var(--av-surface,var(--ui-muted))] text-fg font-medium shadow-[inset_0_-2px_0_var(--ui-primary)]")}>
-              <Icon aria-hidden />
-              <span className={cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
-                (to === "/schedules" || to === "/usage" || to === "/bots") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
+              className={cx(
+                settings.workbenchTabs ? NAV_ICON_LINK : NAV_LINK,
+                to === "/bots" && botsArea && (settings.workbenchTabs
+                  ? "bg-[var(--av-surface,var(--ui-muted))] text-fg"
+                  : "bg-[var(--av-surface,var(--ui-muted))] text-fg font-medium shadow-[inset_0_-2px_0_var(--ui-primary)]"),
+              )}>
+              <Icon aria-hidden className="size-4" />
+              <span className={settings.workbenchTabs
+                ? "sr-only"
+                : cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
+                  (to === "/schedules" || to === "/usage" || to === "/bots") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
               {to === "/orchestration" && <PlanPulse />}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}
             render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} />}
-            title={a.title} className={cx(NAV_LINK, "min-w-0 max-w-full")}>
-            <a.Icon aria-hidden /> <span className="truncate">{a.label}</span>
+            title={a.title} className={cx(settings.workbenchTabs ? NAV_ICON_LINK : NAV_LINK, "min-w-0 max-w-full")}>
+            <a.Icon aria-hidden className="size-4" /> <span className={settings.workbenchTabs ? "sr-only" : "truncate"}>{a.label}</span>
           </Button>)}
         </nav>
-        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2">
+        {settings.workbenchTabs && <WorkbenchTabs pluginNavigation={pluginWindows.navigation} />}
+        <div className={cx("flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2", !settings.workbenchTabs && "ml-auto")}>
           <CommandPalette />
           <ConnectionIndicator connection={connection} />
           <ActivityButton />
@@ -324,6 +341,10 @@ const DESTINATIONS = [
 
 const NAV_LINK =
   "text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-[var(--av-surface,var(--ui-muted))] aria-[current=page]:text-fg aria-[current=page]:font-medium aria-[current=page]:shadow-[inset_0_-2px_0_var(--ui-primary)] border-transparent bg-transparent shadow-none";
+
+// Com a barra de abas ativa, a navegação do cabeçalho vira um lançador compacto de ícones na mesma altura dos demais botões.
+const NAV_ICON_LINK =
+  "text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] relative size-8 shrink-0 justify-center p-0 no-underline aria-[current=page]:bg-[var(--av-surface,var(--ui-muted))] aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();

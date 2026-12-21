@@ -1,6 +1,8 @@
 import { canRunService, type ServiceAction } from "./services";
 import { isTarget } from "./action-target";
 import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
   NetworkIcon,
   ActivityIcon,
   HammerIcon,
@@ -30,6 +32,7 @@ import {
   PanelBottomIcon,
   PanelLeftIcon,
   PanelsTopLeftIcon,
+  PinIcon,
   PlusIcon,
   PuzzleIcon,
   RadioIcon,
@@ -40,6 +43,7 @@ import {
   SquareKanbanIcon,
   TableIcon,
   WandSparklesIcon,
+  XIcon,
 } from "lucide-react";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
@@ -387,6 +391,63 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "window",
     keywords: ["layout", "janelas", "windows", "padrão", "default"],
     run: () => toolWindows.reset(),
+  },
+  {
+    id: "tabs.close",
+    title: "tabs.closeAction",
+    icon: XIcon,
+    category: "window",
+    keywords: ["aba", "tab", "fechar", "close"],
+    keys: ["alt+w"],
+    allowIn: ["input", "editor", "terminal"],
+  },
+  {
+    id: "tabs.next",
+    title: "tabs.nextAction",
+    icon: ArrowRightIcon,
+    category: "window",
+    keywords: ["aba", "tab", "próxima", "next"],
+    keys: ["mod+alt+arrowright"],
+    allowIn: ["input", "editor", "terminal"],
+  },
+  {
+    id: "tabs.prev",
+    title: "tabs.prevAction",
+    icon: ArrowLeftIcon,
+    category: "window",
+    keywords: ["aba", "tab", "anterior", "previous"],
+    keys: ["mod+alt+arrowleft"],
+    allowIn: ["input", "editor", "terminal"],
+  },
+  {
+    id: "tabs.reopen",
+    title: "tabs.reopenAction",
+    icon: RotateCcwIcon,
+    category: "window",
+    keywords: ["aba", "tab", "reabrir", "reopen", "fechada", "closed"],
+    keys: ["alt+shift+t"],
+    allowIn: ["input", "editor", "terminal"],
+  },
+  {
+    id: "tabs.togglePin",
+    title: "tabs.togglePinAction",
+    icon: PinIcon,
+    category: "window",
+    keywords: ["aba", "tab", "fixar", "pin", "desafixar", "unpin"],
+  },
+  {
+    id: "tabs.closeOthers",
+    title: "tabs.closeOthers",
+    icon: XIcon,
+    category: "window",
+    keywords: ["aba", "tab", "fechar", "outras", "close", "others"],
+  },
+  {
+    id: "tabs.closeAll",
+    title: "tabs.closeAll",
+    icon: XIcon,
+    category: "window",
+    keywords: ["aba", "tab", "fechar", "todas", "close", "all"],
   },
   // Tratadas pela janela Serviços (`ServicesPanel`), no serviço escolhido nela. Teclas de função
   // como no IntelliJ: valem também com o foco no log, onde as letras soltas vão para o processo.

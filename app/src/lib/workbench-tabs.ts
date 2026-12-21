@@ -1,0 +1,307 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * Abas da área central do workbench (`av.workbenchTabs` no localStorage).
+ * Guarda só as rotas abertas e quais estão fixadas — nunca dados de tarefas, projetos ou histórico.
+ */
+export interface WorkbenchTab {
+  /** Chave de deduplicação (caminho sem query/hash), para filtros na mesma tela não duplicarem abas. */
+  key: string;
+  /** Destino completo do router (caminho + busca), atualizado quando os parâmetros mudam. */
+  href: string;
+  /** Abas fixadas ficam agrupadas à esquerda e não fecham em "Fechar outras" / "Fechar todas". */
+  pinned?: boolean;
+}
+
+export interface WorkbenchTabsState {
+  tabs: readonly WorkbenchTab[];
+  activeKey: string | null;
+  /** Pilha em memória das últimas abas fechadas, para "Reabrir aba fechada". */
+  closed: readonly WorkbenchTab[];
+}
+
+const KEY = "av.workbenchTabs";
+const MAX_TABS = 30;
+const MAX_CLOSED = 10;
+
+const EMPTY: WorkbenchTabsState = { tabs: [], activeKey: null, closed: [] };
+
+/** Chave estável de uma rota para deduplicação de abas (caminho normalizado, sem query/hash). */
+export function tabKeyOf(href: string): string {
+  const path = (href.split(/[?#]/)[0] || "/").replace(/\/+$/, "");
+  return path.startsWith("/") ? (path || "/") : `/${path}`;
+}
+
+/** Terminais vivem na memória do daemon e podem não existir mais ao reabrir o app. */
+function isEphemeral(key: string): boolean {
+  return key.startsWith("/terminals/");
+}
+
+function normalizeHref(href: string): string {
+  const trimmed = href.trim();
+  if (!trimmed) return "/";
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
+function sortPinnedFirst(tabs: WorkbenchTab[]): WorkbenchTab[] {
+  const pinned = tabs.filter((t) => t.pinned);
+  const regular = tabs.filter((t) => !t.pinned);
+  return [...pinned, ...regular];
+}
+
+function readTabs(raw: unknown): WorkbenchTab[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: WorkbenchTab[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const href = typeof (item as { href?: unknown }).href === "string" ? normalizeHref((item as { href: string }).href) : null;
+    if (!href) continue;
+    const key = tabKeyOf(href);
+    if (seen.has(key) || isEphemeral(key)) continue;
+    seen.add(key);
+    const pinned = (item as { pinned?: unknown }).pinned === true;
+    out.push(pinned ? { key, href, pinned: true } : { key, href });
+    if (out.length >= MAX_TABS) break;
+  }
+  return sortPinnedFirst(out);
+}
+
+function load(): WorkbenchTabsState {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    if (!saved || typeof saved !== "object") return EMPTY;
+    const tabs = readTabs((saved as { tabs?: unknown }).tabs);
+    const savedActive = typeof (saved as { activeKey?: unknown }).activeKey === "string"
+      ? (saved as { activeKey: string }).activeKey
+      : null;
+    const activeKey = savedActive && tabs.some((t) => t.key === savedActive)
+      ? savedActive
+      : (tabs[0]?.key ?? null);
+    return { tabs, activeKey, closed: [] };
+  } catch {
+    return EMPTY;
+  }
+}
+
+function persist(next: WorkbenchTabsState) {
+  try {
+    const tabs = next.tabs.filter((t) => !isEphemeral(t.key)).slice(-MAX_TABS);
+    const activeKey = next.activeKey && tabs.some((t) => t.key === next.activeKey)
+      ? next.activeKey
+      : (tabs[0]?.key ?? null);
+    localStorage.setItem(KEY, JSON.stringify({ tabs, activeKey }));
+  } catch {
+    // Armazenamento indisponível (janela privada): segue só em memória.
+  }
+}
+
+let state: WorkbenchTabsState | undefined;
+const listeners = new Set<() => void>();
+
+function current(): WorkbenchTabsState {
+  return (state ??= load());
+}
+
+function commit(next: WorkbenchTabsState) {
+  if (next === state) return;
+  state = next;
+  persist(next);
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function pushClosed(closed: readonly WorkbenchTab[], removed: WorkbenchTab[]): WorkbenchTab[] {
+  const keep = removed.filter((t) => !isEphemeral(t.key));
+  if (keep.length === 0) return [...closed];
+  const keys = new Set(keep.map((t) => t.key));
+  return [...closed.filter((t) => !keys.has(t.key)), ...keep].slice(-MAX_CLOSED);
+}
+
+function neighborHref(tabs: readonly WorkbenchTab[], removedIndex: number): string {
+  if (tabs.length === 0) return "/";
+  const next = tabs[Math.min(removedIndex, tabs.length - 1)];
+  return next?.href ?? "/";
+}
+
+export const workbenchTabs = {
+  get(): WorkbenchTabsState {
+    return current();
+  },
+
+  /** Sincroniza a barra com a rota atual do router: ativa a aba existente ou abre uma nova. */
+  syncRoute(rawHref: string) {
+    const href = normalizeHref(rawHref);
+    const key = tabKeyOf(href);
+    const s = current();
+    const index = s.tabs.findIndex((t) => t.key === key);
+    if (index !== -1) {
+      const existing = s.tabs[index]!;
+      if (s.activeKey === key && existing.href === href) return;
+      const tabs = existing.href === href
+        ? s.tabs
+        : s.tabs.map((t, i) => (i === index ? { ...t, href } : t));
+      commit({ ...s, tabs, activeKey: key });
+      return;
+    }
+    let tabs: WorkbenchTab[] = [...s.tabs, { key, href }];
+    if (tabs.length > MAX_TABS) {
+      // Ao atingir o teto, descarta a aba não fixada mais antiga.
+      const dropIndex = tabs.findIndex((t) => !t.pinned && t.key !== key);
+      if (dropIndex !== -1) tabs.splice(dropIndex, 1);
+    }
+    commit({ ...s, tabs, activeKey: key });
+  },
+
+  /**
+   * Fecha uma aba. Devolve o `href` para onde navegar se a aba fechada era a ativa (ou `null`
+   * se a aba ativa não mudou). Abas fixadas ignoram fechamento acidental a menos que `force` seja `true`.
+   */
+  close(key: string, options?: { force?: boolean }): string | null {
+    const s = current();
+    const index = s.tabs.findIndex((t) => t.key === key);
+    if (index === -1) return null;
+    const target = s.tabs[index]!;
+    if (target.pinned && !options?.force) return null;
+    // Se for a única aba e já estiver na tela inicial, mantém aberta.
+    if (s.tabs.length === 1 && target.key === "/") return null;
+    const remaining = s.tabs.filter((t) => t.key !== key);
+    const closed = pushClosed(s.closed, [target]);
+    if (remaining.length === 0) {
+      const home: WorkbenchTab = { key: "/", href: "/" };
+      commit({ tabs: [home], activeKey: "/", closed });
+      return "/";
+    }
+    if (s.activeKey !== key) {
+      commit({ ...s, tabs: remaining, closed });
+      return null;
+    }
+    const nextHref = neighborHref(remaining, index);
+    commit({ tabs: remaining, activeKey: tabKeyOf(nextHref), closed });
+    return nextHref;
+  },
+
+  /** Fecha todas as abas não fixadas exceto `key`. Devolve o `href` de destino se a ativa fechou. */
+  closeOthers(key: string): string | null {
+    const s = current();
+    if (!s.tabs.some((t) => t.key === key)) return null;
+    const removed = s.tabs.filter((t) => t.key !== key && !t.pinned);
+    if (removed.length === 0) return null;
+    const remaining = s.tabs.filter((t) => t.key === key || t.pinned);
+    const closed = pushClosed(s.closed, removed);
+    const activeStillOpen = s.activeKey != null && remaining.some((t) => t.key === s.activeKey);
+    if (activeStillOpen) {
+      commit({ ...s, tabs: remaining, closed });
+      return null;
+    }
+    const target = remaining.find((t) => t.key === key) ?? remaining[0]!;
+    commit({ tabs: remaining, activeKey: target.key, closed });
+    return target.href;
+  },
+
+  /** Fecha todas as abas não fixadas à direita de `key`. */
+  closeRight(key: string): string | null {
+    const s = current();
+    const index = s.tabs.findIndex((t) => t.key === key);
+    if (index === -1) return null;
+    const removed = s.tabs.slice(index + 1).filter((t) => !t.pinned);
+    if (removed.length === 0) return null;
+    const remaining = s.tabs.filter((t, i) => i <= index || t.pinned);
+    const closed = pushClosed(s.closed, removed);
+    const activeStillOpen = s.activeKey != null && remaining.some((t) => t.key === s.activeKey);
+    if (activeStillOpen) {
+      commit({ ...s, tabs: remaining, closed });
+      return null;
+    }
+    const target = remaining[index] ?? remaining[remaining.length - 1]!;
+    commit({ tabs: remaining, activeKey: target.key, closed });
+    return target.href;
+  },
+
+  /** Fecha todas as abas não fixadas; se não sobrar nenhuma, volta para a tela inicial. */
+  closeAll(): string | null {
+    const s = current();
+    const removed = s.tabs.filter((t) => !t.pinned);
+    if (removed.length === 0) return null;
+    if (s.tabs.length === 1 && s.tabs[0]!.key === "/" && !s.tabs[0]!.pinned) return null;
+    const pinned = s.tabs.filter((t) => t.pinned);
+    const closed = pushClosed(s.closed, removed);
+    if (pinned.length > 0) {
+      const activeStillOpen = s.activeKey != null && pinned.some((t) => t.key === s.activeKey);
+      const nextActive = activeStillOpen ? s.activeKey! : pinned[0]!.key;
+      commit({ tabs: pinned, activeKey: nextActive, closed });
+      return activeStillOpen ? null : pinned[0]!.href;
+    }
+    const home: WorkbenchTab = { key: "/", href: "/" };
+    commit({ tabs: [home], activeKey: "/", closed });
+    return s.activeKey === "/" ? null : "/";
+  },
+
+  /** Fixa ou desafixa uma aba, mantendo as fixadas agrupadas no início da barra. */
+  togglePin(key: string) {
+    const s = current();
+    if (!s.tabs.some((t) => t.key === key)) return;
+    const updated = s.tabs.map((t) => {
+      if (t.key !== key) return t;
+      return t.pinned ? { key: t.key, href: t.href } : { ...t, pinned: true };
+    });
+    commit({ ...s, tabs: sortPinnedFirst(updated) });
+  },
+
+  /** Reordena arrastando `fromKey` para a posição de `toKey`, respeitando o grupo fixado/normal. */
+  move(fromKey: string, toKey: string) {
+    if (fromKey === toKey) return;
+    const s = current();
+    const fromIndex = s.tabs.findIndex((t) => t.key === fromKey);
+    const toIndex = s.tabs.findIndex((t) => t.key === toKey);
+    if (fromIndex === -1 || toIndex === -1) return;
+    const from = s.tabs[fromIndex]!;
+    const to = s.tabs[toIndex]!;
+    if (Boolean(from.pinned) !== Boolean(to.pinned)) return;
+    const tabs = [...s.tabs];
+    tabs.splice(fromIndex, 1);
+    tabs.splice(toIndex, 0, from);
+    commit({ ...s, tabs });
+  },
+
+  /** Devolve a aba seguinte ou anterior em relação à ativa (dando a volta). */
+  step(delta: 1 | -1): WorkbenchTab | null {
+    const s = current();
+    if (s.tabs.length <= 1) return null;
+    const index = s.tabs.findIndex((t) => t.key === s.activeKey);
+    const base = index === -1 ? 0 : index;
+    const nextIndex = (base + delta + s.tabs.length) % s.tabs.length;
+    return s.tabs[nextIndex] ?? null;
+  },
+
+  /** Reabre a última aba fechada (se houver) e devolve o destino. */
+  reopenClosed(): WorkbenchTab | null {
+    const s = current();
+    if (s.closed.length === 0) return null;
+    const closed = [...s.closed];
+    const last = closed.pop()!;
+    const existing = s.tabs.find((t) => t.key === last.key);
+    if (existing) {
+      commit({ ...s, activeKey: existing.key, closed });
+      return existing;
+    }
+    const restored: WorkbenchTab = { key: last.key, href: last.href };
+    const tabs = [...s.tabs, restored];
+    commit({ tabs, activeKey: restored.key, closed });
+    return restored;
+  },
+
+  /** Relê do armazenamento; usado nos testes. */
+  reset() {
+    state = undefined;
+    listeners.forEach((listener) => listener());
+  },
+};
+
+export function useWorkbenchTabs(): WorkbenchTabsState {
+  return useSyncExternalStore(subscribe, current);
+}

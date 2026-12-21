@@ -2,6 +2,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { api } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
+import { workbenchTabs } from "@/lib/workbench-tabs";
 import { panel } from "@/lib/bottom-panel";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
@@ -73,4 +74,6 @@ afterEach(async () => {
   await new Promise((resolve) => realSetTimeout(resolve, 0));
   localStorage.removeItem("av.sidebar");
   resetSidebarState();
+  localStorage.removeItem("av.workbenchTabs");
+  workbenchTabs.reset();
 });
