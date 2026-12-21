@@ -199,6 +199,10 @@ mod tests {
         assert_ne!(second, first);
         // Mesmo tamanho, outro byte (o cache não engana: a data de mudança também conta).
         std::fs::write(dir.join("bin/plugin"), "#!/bin/sh\necho outrO\n").unwrap();
+        // A data do sistema de arquivos anda em tiques de milissegundos: a regravação logo em seguida pode cair no
+        // mesmo, e o teste fixa uma data adiante, como teria uma edição de verdade.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(dir.join("bin/plugin")).unwrap().set_modified(later).unwrap();
         assert_ne!(content_digest(&dir).unwrap(), second);
 
         // Nome novo, mesmo conteúdo.
