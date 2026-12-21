@@ -11,7 +11,7 @@
     "github-slugger": "^2.0.0",
     "marked": "^18.4.2",
     "mermaid": "^13.0.0",
-    "shiki": "^4.7.0",
+    "shiki": "^4.6.1",
     "yaml": "^2.9.1"
   }
 }
