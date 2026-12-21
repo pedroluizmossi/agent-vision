@@ -7,6 +7,7 @@ import { dirname, join, posix, resolve } from "node:path";
 import GithubSlugger from "github-slugger";
 import { Marked } from "marked";
 import { createHighlighter } from "shiki";
+import { parse as parseYaml } from "yaml";
 
 const SITE = import.meta.dirname;
 const ROOT = resolve(SITE, "..");
@@ -39,8 +40,8 @@ const outputOf = (file) => {
 
 const pages = new Map();
 for (const file of glob("**/*.md", DOCS)) {
-  const body = read(DOCS, file).replace(/^---\n[\s\S]*?\n---\n/, "");
-  pages.set(file, { file, body, out: "docs/" + outputOf(file), ids: new Set(), links: [] });
+  const [, header, body] = /^(?:---\n([\s\S]*?)\n---\n)?([\s\S]*)$/.exec(read(DOCS, file));
+  pages.set(file, { file, body, meta: header ? parseYaml(header) : {}, out: "docs/" + outputOf(file), ids: new Set(), links: [] });
 }
 
 /** Endereço de um link relativo do Markdown: outra página, um arquivo publicado junto ou o repositório. */
@@ -149,6 +150,21 @@ for (const page of pages.values()) {
 
 // --- Menu: a ordem e os nomes vêm do índice `docs/README.md` -------------------------------------
 
+/** Os guias do app são muitos para uma lista só: seguem as categorias, a ordem e os nomes curtos da central do app. */
+function byCategory(section) {
+  const isAppGuide = (item) => item.file.startsWith("guias/app/");
+  if (!section.items.length || !section.items.every(isAppGuide)) return [section];
+  const categories = parseYaml(read(DOCS, "categorias.yaml"));
+  return Object.entries(categories).map(([id, labels]) => ({
+    title: labels.pt,
+    items: section.items
+      .map((item) => ({ ...item, page: pages.get(item.file) }))
+      .filter(({ page }) => page.meta.category === id)
+      .sort((a, b) => a.page.meta.order - b.page.meta.order)
+      .map(({ file, page }) => ({ file, label: page.meta.title ?? page.title })),
+  }));
+}
+
 function readMenu() {
   const menu = [];
   const seen = new Set(["README.md"]);
@@ -179,7 +195,7 @@ function readMenu() {
     if (parent) parent.items.push({ file: page.file, label: page.title });
     else errors.push(`docs/${page.file} não aparece no índice docs/README.md`);
   }
-  return menu.map((g) => ({ ...g, sections: g.sections.filter((s) => s.items.length) })).filter((g) => g.sections.length);
+  return menu.map((g) => ({ ...g, sections: g.sections.flatMap(byCategory).filter((s) => s.items.length) })).filter((g) => g.sections.length);
 }
 const menu = readMenu();
 const order = [{ file: "README.md", label: "Início" }, ...menu.flatMap((g) => g.sections.flatMap((s) => s.items))];
@@ -192,8 +208,15 @@ function sidebar(page) {
   const current = page.file.startsWith("contribuir/decisoes/") ? DECISIONS : page.file;
   const link = ({ file, label }) =>
     `<li><a href="${relative(page.out, pages.get(file).out)}"${file === page.file ? ' aria-current="page"' : file === current ? ' class="on"' : ""}>${escapeHtml(label)}</a></li>`;
-  return `<ul>${link(order[0])}</ul>` + menu.map((g) =>
-    `<details${g === groupOf(current) || current === "README.md" ? " open" : ""}><summary><img src="${relative(page.out, `bots/${FACES[g.title] ?? "owl"}.svg`)}" alt="" width="30" height="30">${escapeHtml(g.title)}</summary>${g.sections.map((s) => `${s.title ? `<p>${escapeHtml(s.title)}</p>` : ""}<ul>${s.items.map(link).join("")}</ul>`).join("")}</details>`).join("");
+  const has = (section) => section.items.some((i) => i.file === current);
+  const list = (section) => `<ul>${section.items.map(link).join("")}</ul>`;
+  // Só o caminho até a página atual vem aberto. O `name` fecha o grupo vizinho quando outro abre.
+  const section = (s) => (s.title ? `<details class="sub" name="secao"${has(s) ? " open" : ""}><summary>${escapeHtml(s.title)}</summary>${list(s)}</details>` : list(s));
+  const group = (g) => {
+    const face = relative(page.out, `bots/${FACES[g.title] ?? "owl"}.svg`);
+    return `<details class="group" name="grupo"${g.sections.some(has) ? " open" : ""}><summary><img src="${face}" alt="" width="28" height="28">${escapeHtml(g.title)}</summary><div>${g.sections.map(section).join("")}</div></details>`;
+  };
+  return `<ul class="home">${link(order[0])}</ul>${menu.map(group).join("")}`;
 }
 
 // --- Saída ---------------------------------------------------------------------------------------

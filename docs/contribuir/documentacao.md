@@ -88,7 +88,8 @@ A pasta `site/` tem só a página inicial, os modelos e o gerador (`build.mjs`):
 cada build e nada gerado entra no git. Um push na `master` que mexa em `docs/` ou em `site/` publica de novo
 (`.github/workflows/pages.yml`).
 
-- O menu segue as seções e os links do [índice](../README.md). Uma página que o índice não cita entra no fim da
+- O menu segue as seções e os links do [índice](../README.md). Os guias do app usam a categoria, a ordem e o nome
+  curto do cabeçalho, como na central. Uma página que o índice não cita entra no fim da
   seção que tem mais páginas da mesma pasta. As decisões ficam só no [índice delas](decisoes/README.md).
 - Um bloco `Compare` vira uma tabela com todos os exemplos. O mapa de arquitetura só existe no app.
 - O build falha com um link ou uma âncora inexistente.
