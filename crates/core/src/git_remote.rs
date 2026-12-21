@@ -103,7 +103,9 @@ impl Source {
     /// Um repositório em disco, para os testes: [`Source::parse`] recusa `file://`.
     #[cfg(test)]
     pub(crate) fn local(path: &Path) -> Source {
-        let url = format!("file://{}", path.display());
+        // No Windows, `C:\a` vira `file:///C:/a`.
+        let path = path.display().to_string().replace('\\', "/");
+        let url = format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" });
         Source { url, host: String::new(), name: "origem".into(), protocols: "file" }
     }
 

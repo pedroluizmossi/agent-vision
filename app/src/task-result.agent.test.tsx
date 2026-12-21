@@ -73,9 +73,10 @@ test("o resultado é a última resposta do agent em destaque, sem repetir o text
   expect(within(heading.closest("header")!).queryByText("Revisor")).toBeNull();
   expect(within(document.getElementById("task-details")!).getByText("Revisor")).toBeTruthy();
 
+  scroll.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Ver resultado" }));
-  await waitFor(() => expect(scroll).toHaveBeenCalled());
-  expect(scroll.mock.contexts[0]).toBe(document.getElementById("task-result"));
+  // A barra de abas do cabeçalho também rola até a aba ativa: o que importa é o resultado estar entre as chamadas.
+  await waitFor(() => expect(scroll.mock.contexts).toContain(document.getElementById("task-result")));
 });
 
 test("um motivo de falha diferente da última resposta vira um cartão próprio no fim", async () => {
