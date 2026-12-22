@@ -244,16 +244,22 @@ mod windows {
     }
 
     #[test]
-    fn statusline_e_hooks_do_codex_nao_instalam_no_windows() {
+    fn statusline_e_hooks_instalam_e_saem_no_windows() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("claude");
-        let err = av_core::statusline::install(&home, &dir.path().join("limits")).unwrap_err();
-        assert!(err.to_string().contains("Windows"), "{err}");
-        assert!(!home.join("settings.json").exists());
+        let claude = home.join(".claude");
+        let limits = dir.path().join("limits");
+        std::fs::create_dir_all(&claude).unwrap();
+        av_core::statusline::install(&claude, &limits).unwrap();
+        let settings: serde_json::Value = serde_json::from_slice(&std::fs::read(claude.join("settings.json")).unwrap()).unwrap();
+        assert!(settings["statusLine"]["command"].as_str().unwrap().contains("powershell.exe"));
         let places = av_core::cli_link::Places::new(&home, None, &dir.path().join("codex"), &dir.path().join("omp"));
         let target = Some((Path::new(r"C:\av.exe"), "127.0.0.1:7317", Path::new(r"C:\av.db")));
-        let err = av_core::cli_hooks::set(&places, av_core::AgentKind::Codex, target).unwrap_err();
-        assert!(err.to_string().contains("Windows"), "{err}");
+        av_core::cli_hooks::set(&places, av_core::AgentKind::Codex, target).unwrap();
+        assert!(av_core::cli_hooks::installed(&places, av_core::AgentKind::Codex));
+        av_core::cli_hooks::set(&places, av_core::AgentKind::Codex, None).unwrap();
+        assert!(!av_core::cli_hooks::installed(&places, av_core::AgentKind::Codex));
+        av_core::statusline::remove(&claude, &limits).unwrap();
         // O Oh My Pi (extensão) e o Claude Code (forma `args`) abrem o `av` sem shell: instalam.
         av_core::cli_hooks::set(&places, av_core::AgentKind::Omp, target).unwrap();
         assert!(av_core::cli_hooks::installed(&places, av_core::AgentKind::Omp));
@@ -261,6 +267,7 @@ mod windows {
         assert!(av_core::cli_hooks::installed(&places, av_core::AgentKind::ClaudeCode));
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(home.join(".claude").join("settings.json")).unwrap()).unwrap();
+        assert!(settings.get("statusLine").is_none());
         let hook = &settings["hooks"]["SessionStart"][0]["hooks"][0];
         assert_eq!(hook["command"], r"C:\av.exe");
         assert_eq!(hook["args"], serde_json::json!(["--addr", "127.0.0.1:7317", "session-hook", "claude_code", "start", r"C:\av.db"]));
