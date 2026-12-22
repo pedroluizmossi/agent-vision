@@ -238,7 +238,7 @@ fn output_when_not_busy(command: &mut std::process::Command) -> std::io::Result<
 
 /// Roda a CLI. No Claude Code, com a pasta da conta de `places`.
 fn run(agent: AgentKind, places: &Places, program: &Path, args: &[&str]) -> anyhow::Result<()> {
-    let mut command = std::process::Command::new(program);
+    let mut command = crate::process::agent_command(program);
     if agent == AgentKind::ClaudeCode {
         match &places.claude_config_dir {
             Some(dir) => command.env("CLAUDE_CONFIG_DIR", dir),

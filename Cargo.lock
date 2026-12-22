@@ -333,6 +333,7 @@ dependencies = [
  "dunce",
  "git2",
  "libc",
+ "percent-encoding",
  "rusqlite",
  "rustix",
  "serde",

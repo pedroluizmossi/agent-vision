@@ -10,7 +10,7 @@ use tokio::process::{ChildStdin, Command};
 use crate::{AgentKind, ModelInfo, ModelPrice};
 
 pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelInfo>> {
-    let mut command = Command::new(program);
+    let mut command: Command = crate::process::agent_command(program).into();
     // Como toda CLI de agent (AGENTS.md): com `TASK_ENV` (sem ele, ela alcança o MCP do terminal) e aberta por
     // `process::spawn_agent`, dentro da árvore (no Windows, o Job Object; `kill_on_drop` só alcança o filho direto).
     command.kill_on_drop(true).stderr(Stdio::null()).env(crate::adapters::TASK_ENV, "1");

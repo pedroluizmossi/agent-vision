@@ -79,7 +79,7 @@ pub(super) async fn run_status(
     env: &[(&'static str, Option<PathBuf>)],
 ) -> std::result::Result<(bool, String), String> {
     let command_text = || format!("{} {}", program.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), args.join(" "));
-    let mut cmd = Command::new(program);
+    let mut cmd = Command::from(crate::process::agent_command(program));
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

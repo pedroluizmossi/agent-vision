@@ -27,9 +27,9 @@ mesmo diretório, retomando a conversa:
 - O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 - Clicar de novo na mesma sessão reaproveita o terminal aberto.
 - **Fechar terminal** encerra o processo.
-- A CLI abre direto, sem shell, pelo caminho achado no PATH. No Windows, uma CLI instalada como script
-  `.cmd` (o que o `npm` instala) só abre com argumentos simples: o `cmd.exe` leria aspas, `&` e `%` como
-  comandos. O terminal de uma tarefa passa o MCP dela em JSON, então pede o executável (`.exe`) da CLI.
+- A CLI abre direto, sem shell, pelo caminho achado no PATH. No Windows, os [atalhos padrão do npm](../../comecar/windows.md)
+  aceitam o JSON do MCP da tarefa. Se o AV não reconhecer o atalho, use o executável da CLI. Outros scripts
+  em lote só aceitam argumentos simples para evitar que o interpretador execute partes do pedido como comandos.
 - Uma sessão do Claude Code abre com a conta dela (ver [Contas do Claude Code](contas.md)); a conta
   padrão (`~/.claude`) abre sem `CLAUDE_CONFIG_DIR`, para a CLI achar os servidores MCP do `~/.claude.json`.
 

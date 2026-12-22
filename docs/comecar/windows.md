@@ -44,13 +44,16 @@ projeto no disco do Windows (`C:\...`).
 - **Token.** O arquivo `token` não tem o modo `0600` do Linux: fica protegido pelas permissões da pasta do
   perfil (`%APPDATA%`), que só o seu usuário e os administradores leem
   ([Token da API](../conceitos/seguranca.md#token-da-api)).
-- **CLIs instaladas pelo `npm`** são scripts `.cmd`, que o Windows roda pelo `cmd.exe`. O daemon recusa
-  argumentos que o `cmd.exe` interpretaria, com a explicação; o terminal de uma tarefa, que passa o MCP dela
-  em JSON, pede o executável (`.exe`) da CLI ([Terminais](../guias/app/terminais.md)).
+- **CLIs instaladas pelo npm.** O AV reconhece os atalhos padrão do npm para scripts Node e executáveis,
+  tanto globais quanto em `node_modules/.bin`. Abre o destino diretamente, inclusive nos terminais com MCP.
+  Se o atalho tiver outro formato, use o executável da CLI para argumentos complexos.
 - **Pastas sem diferença de maiúsculas.** `C:\Users\Eu\proj` e `c:\users\eu\proj` são a mesma pasta, e `\`
   e `/` valem iguais, ao casar sessões e tarefas com os projetos.
 - **Plugins ficam bloqueados.** O sandbox obrigatório é o bubblewrap, só do Linux, e a seção **Plugins**
   mostra o motivo ([Sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins)).
+
+Ao ler o histórico das CLIs, o AV também reconhece pastas do Git Bash (`/c/Meu projeto`) e URIs
+locais (`file:///C:/Meu%20projeto`).
 
 ## Pendentes conhecidos
 
@@ -63,7 +66,6 @@ projeto no disco do Windows (`C:\...`).
   saem vazios.
 - No **terminal de uma tarefa** do Codex ou do Oh My Pi, uma sessão nova aberta dentro da CLI não é seguida:
   a tarefa fica na sessão com que o terminal abriu. O Claude Code segue.
-- Sessões locais em que a CLI gravou a pasta como `/c/...` ou `file:///C:/...` podem não casar com o projeto.
 - O **Antigravity** (`agy`) não foi conferido no Windows: invocação, ponte do MCP (`av mcp task`), sessões
   locais e login seguem o que vale no Linux, sem teste ali. O terminal de uma tarefa dele também não segue uma
   conversa nova aberta dentro da CLI.

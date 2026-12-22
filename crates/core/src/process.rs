@@ -407,6 +407,19 @@ fn apply_restored<'a>(cmd: &'a mut Command, vars: &[(OsString, Option<OsString>)
     cmd
 }
 
+/// Monta a chamada de uma CLI de agent. Compartilhada com o PTY, que precisa do mesmo
+/// executável e do mesmo prefixo de argumentos antes de acrescentar o JSON do MCP.
+pub fn agent_command(program: &std::path::Path) -> std::process::Command {
+    #[cfg(windows)]
+    if is_batch(program) && let Some(cmd) = npm::command(program) {
+        return cmd;
+    }
+    std::process::Command::new(program)
+}
+
+#[cfg(windows)]
+mod npm;
+
 /// O programa é um script `.cmd`/`.bat`, que o Windows só roda pelo `cmd.exe`.
 pub fn is_batch(program: &std::path::Path) -> bool {
     cfg!(windows)

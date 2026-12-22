@@ -220,7 +220,7 @@ impl Manager {
     /// marca [`adapters::TASK_ENV`], a pasta, as três saídas em pipe e a conta da tarefa. Abra com
     /// `process::spawn_agent`.
     pub(super) fn agent_command(&self, spec: &TaskSpec, inv: &Invocation) -> Command {
-        let mut cmd = Command::new(&inv.program);
+        let mut cmd = Command::from(crate::process::agent_command(&inv.program));
         cmd.args(&inv.args)
             .envs(inv.env.iter().map(|(k, v)| (k, v)))
             .env(adapters::TASK_ENV, "1")

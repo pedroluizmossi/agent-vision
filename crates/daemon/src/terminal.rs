@@ -10,7 +10,7 @@
 //! - O shell solto é o do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`,
 //!   `powershell` ou `cmd` no Windows), com os argumentos da sintaxe dele (`-l`, `-NoLogo`).
 //! - A TUI de um agent abre direto (sem shell), pelo caminho que o `Manager` achou no `PATH`. No Windows,
-//!   uma CLI instalada como `.cmd` só abre se os argumentos forem simples
+//!   o atalho padrão do npm abre pelo Node ou executável. Outros lotes só aceitam argumentos simples
 //!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
 //!   tem as proteções do `Command` do Rust.
 //! - **ConPTY (Windows):** o console novo pergunta a posição do cursor e não anda até ter resposta; o [`Pty`]
@@ -415,9 +415,14 @@ impl Terminals {
             // terminal comum (`av_core::shell`).
             None => Shell::current().interactive_args(),
         };
-        // No Windows a CLI pode ser um `.cmd` (o `npm` instala assim), e o `cmd.exe` leria os argumentos.
-        av_core::process::check_pty_args(&program, &args).map_err(TerminalError::Invalid)?;
-        let mut cmd = CommandBuilder::new(program);
+        let launch = if spec.agent.is_some() {
+            av_core::process::agent_command(&program)
+        } else {
+            std::process::Command::new(program)
+        };
+        av_core::process::check_pty_args(Path::new(launch.get_program()), &args).map_err(TerminalError::Invalid)?;
+        let mut cmd = CommandBuilder::new(launch.get_program());
+        cmd.args(launch.get_args());
         cmd.args(&args);
         pty_restored_env(&mut cmd);
         for (key, value) in &spec.extra_env {
@@ -532,6 +537,47 @@ mod tests {
         assert_eq!(resume_args(AgentKind::ClaudeCode, Some("s1")), ["--resume", "s1"]);
         assert_eq!(resume_args(AgentKind::Codex, Some("s1")), ["resume", "s1"]);
         assert!(resume_args(AgentKind::Codex, None).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminal_npm_preserva_json_do_mcp_e_entrada_interativa() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("Projeto com espaço");
+        std::fs::create_dir_all(dir.join("node_modules/cli")).unwrap();
+        let shim = dir.join("cli.cmd");
+        std::fs::write(&shim, r#"@ECHO off
+SET dp0=%~dp0
+  SET "_prog=node"
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\cli\main.js" %*
+"#).unwrap();
+        std::fs::write(dir.join("node_modules/cli/main.js"), "").unwrap();
+        av_fake_cli::sh(&dir.join("node"), r#"
+test "$#" = 3 && test "$2" = --mcp-config || exit 1
+printf '%s' "$3" > args.txt
+read -r line
+printf 'recebi:%s\n' "$line"
+"#);
+        let json = r#"{"mcpServers":{"av":{"command":"C:\\Meu app\\av.exe","args":["%PATH%","a & b","ação"]}}}"#;
+        let terms = Terminals::default();
+        let info = terms.spawn(shim, TerminalSpec {
+            agent: Some(AgentKind::ClaudeCode), cwd: dir.display().to_string(),
+            session_id: None, cols: 120, rows: 24, config_dir: None, task_id: Some(Uuid::new_v4()),
+            extra_args: vec!["--mcp-config".into(), json.into()], extra_env: vec![],
+        }).unwrap();
+        let term = terms.get(info.id).unwrap();
+        term.pty.write(b"teste\r").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Attach::Exited(output, code) = term.attach() {
+                assert_eq!(code, 0, "{}", String::from_utf8_lossy(&output));
+                assert_eq!(std::fs::read_to_string(dir.join("args.txt")).unwrap(), json);
+                assert!(String::from_utf8_lossy(&output).contains("recebi:teste"));
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "terminal não encerrou");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     #[test]

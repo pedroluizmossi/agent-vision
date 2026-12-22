@@ -907,7 +907,7 @@ impl Manager {
         self.inner
             .versions
             .get(kind, refresh, || async {
-                let mut cmd = Command::new(&program);
+                let mut cmd = Command::from(crate::process::agent_command(&program));
                 cmd.arg("--version")
                     .stdin(Stdio::null())
                     .kill_on_drop(true)

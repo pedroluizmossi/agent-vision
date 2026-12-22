@@ -52,7 +52,7 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         "effort": effort,
     }))?;
     let invocation = av_core::adapters::build_invocation(&spec, program, &av_core::adapters::Turn::first(&spec));
-    let mut command = tokio::process::Command::new(&invocation.program);
+    let mut command = tokio::process::Command::from(av_core::process::agent_command(&invocation.program));
     command
         .args(&invocation.args)
         .envs(invocation.env.iter().cloned())
