@@ -107,6 +107,8 @@ impl Manager {
         }
         let definition = crate::presets::definition(key, |_| None).expect("chave conhecida");
         let mut input = definition.input;
+        input.agent = crate::presets::pick_agent(definition.agents, |agent| self.resolve_binary(agent).is_some());
+        input.model = crate::presets::default_model(key, input.agent);
         // Um preset do usuário com o mesmo nome não impede a ajuda de existir.
         let taken: Vec<String> = self.presets()?.into_iter().map(|p| p.name).collect();
         if taken.iter().any(|name| name.eq_ignore_ascii_case(&input.name)) {
@@ -145,6 +147,27 @@ impl Manager {
         Ok(())
     }
 
+    /// A cada subida: o preset padrão que aponta para uma CLI que não está na máquina passa para uma que está.
+    fn rescue_builtin_presets(&self) -> Result<()> {
+        let mut changed = false;
+        for mut preset in self.presets()? {
+            let Some(key) = preset.builtin.clone() else { continue };
+            // O assistente não está em `BUILTIN`, e segue a ordem comum.
+            let order = crate::presets::definition(&key, |_| None).map_or(&crate::presets::CLAUDE_FIRST[..], |d| d.agents);
+            let Some(agent) = crate::presets::rescue(&preset, &key, order, |agent| self.resolve_binary(agent).is_some()) else { continue };
+            tracing::info!("preset {}: {} não está instalado; passa a usar {}", preset.name, preset.agent.label(), agent.label());
+            preset.agent = agent;
+            preset.model = crate::presets::default_model(&key, agent);
+            preset.updated_at = Utc::now();
+            self.inner.store.save_preset(&preset)?;
+            changed = true;
+        }
+        if changed {
+            self.publish(BusMessage::PresetsChanged);
+        }
+        Ok(())
+    }
+
     /// Cria ou atualiza os presets padrão ([`crate::presets`], regras no `//!` de lá). Roda na subida:
     /// cria tudo num banco novo (`fresh`) e atualiza os existentes quando [`crate::presets::VERSION`] sobe.
     /// Um banco de antes da marca `builtin` tem os presets adotados pelo nome com que eram criados.
@@ -153,6 +176,7 @@ impl Manager {
         let store = &self.inner.store;
         let stored = store.setting(VERSION_KEY)?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         if !fresh && stored >= crate::presets::VERSION {
+            self.rescue_builtin_presets()?;
             return self.give_builtin_presets_art();
         }
         let mut all = self.presets()?;
@@ -176,6 +200,11 @@ impl Manager {
                         crate::presets::pick_agent(definition.agents, installed)
                     };
                     let mut preset = crate::presets::apply(existing, &definition, delegates, agent);
+                    if agent != existing.agent {
+                        // O modelo e o esforço eram da CLI que saiu.
+                        preset.model = crate::presets::default_model(key, agent);
+                        preset.effort = None;
+                    }
                     preset.updated_at = Utc::now();
                     preset
                 }

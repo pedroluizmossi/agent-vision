@@ -3,7 +3,8 @@
 //!
 //! - **Por que existir:** escrever um texto não precisa do modelo que acha a causa de um erro. Sem o nível, o agent que
 //!   divide o trabalho não sabe qual é o modelo barato desta máquina, e delega tudo no padrão da CLI.
-//! - **O padrão funciona sem configurar nada**: as três famílias do Claude Code, por apelido, que a CLI resolve.
+//! - **O padrão funciona sem configurar nada**: as três famílias do Claude Code, por apelido, que a CLI resolve. Sem ele
+//!   na máquina, a CLI instalada com o modelo padrão dela.
 //! - **O explícito vence.** `model` e `effort` escritos na delegação ficam; a `agent` escrita junto com um nível de
 //!   outra CLI é erro, porque o modelo do nível não existe nela.
 //! - **Preset e nível não se misturam**: o preset já diz a CLI e o modelo, e o nível os trocaria sem ninguém ver. O
@@ -87,6 +88,15 @@ impl Default for ModelLevels {
 }
 
 impl ModelLevels {
+    /// O padrão numa máquina em que a CLI é `agent`: só o Claude Code tem apelidos que valem para qualquer conta.
+    pub fn for_agent(agent: AgentKind) -> Self {
+        if agent == AgentKind::ClaudeCode {
+            return Self::default();
+        }
+        let target = LevelTarget { agent, model: None, effort: None };
+        Self { light: target.clone(), standard: target.clone(), strong: target }
+    }
+
     pub fn get(&self, level: ModelLevel) -> &LevelTarget {
         match level {
             ModelLevel::Light => &self.light,

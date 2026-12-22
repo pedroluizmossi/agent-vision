@@ -180,8 +180,12 @@ impl Manager {
         if settings.enabled { limits::apply(&settings).map_err(ManagerError::Invalid) } else { Ok(()) }
     }
 
-    /// Em que CLI e modelo cada nível roda (ADR 0051).
+    /// Em que CLI e modelo cada nível roda (ADR 0051). Sem nada salvo e sem o Claude Code na máquina, os três rodam na
+    /// CLI que está instalada, com o modelo padrão dela.
     pub fn model_levels(&self) -> Result<crate::levels::ModelLevels> {
+        if self.inner.store.setting(crate::levels::SETTINGS_KEY)?.is_none() {
+            return Ok(crate::levels::ModelLevels::for_agent(self.default_agent()));
+        }
         self.load_setting(crate::levels::SETTINGS_KEY)
     }
 

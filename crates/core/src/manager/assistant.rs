@@ -215,8 +215,7 @@ impl Manager {
             name = Self::copy_name(&name, existing.iter().map(|p| p.name.as_str()), 40);
         }
         let agent = agent.unwrap_or_else(|| {
-            let order = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
-            crate::presets::pick_agent(&order, |kind| self.resolve_binary(kind).is_some())
+            self.default_agent()
         });
         let mut preset = self.create_preset(PresetInput {
             name,

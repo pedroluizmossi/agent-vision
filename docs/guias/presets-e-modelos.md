@@ -35,7 +35,9 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
   os presets que você acrescentou em **Pode delegar para**. Para uma versão só sua, duplique. Um padrão
   apagado não volta.
 - **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
-  outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
+  outros, o Claude Code). Se a CLI de um preset padrão não está
+  instalada quando o daemon sobe e outra está, ele passa para a outra, a menos que você tenha escolhido o modelo ou o
+  esforço dele. Ele não volta sozinho quando a primeira for instalada.
 - **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com autonomia
   **Total** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
   Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não

@@ -56,7 +56,7 @@ use crate::bots::{
     BotTrigger, LinkEdit, LinkSummary, MAX_RECENT_RUNS, PullRef, RecentRun, RunSource, TriggerEvent,
 };
 use crate::integrations::Provider;
-use crate::model::{AgentKind, Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
+use crate::model::{Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::bots::{self as db, SeenRow};
 use crate::store::off_runtime;
 use crate::integrations::WorkItem;
@@ -409,7 +409,7 @@ impl Manager {
             });
         }
         let spec = TaskSpec {
-            agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or(AgentKind::ClaudeCode),
+            agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or_else(|| self.default_agent()),
             prompt: {
                 let asked = if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() };
                 match &context {

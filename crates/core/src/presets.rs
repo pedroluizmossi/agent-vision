@@ -12,8 +12,9 @@
 //! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Total e,
 //!   no Windows, as integrações nativas. No Linux o usuário escolhe os plugins.
 //!   Um preset padrão apagado não volta.
-//! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`]), conferida na
-//!   criação e a cada atualização.
+//! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`], sempre com todas as de
+//!   [`AgentKind::ALL`]), escolhida na criação. A cada subida, o que aponta para uma CLI que não está na máquina passa
+//!   para a primeira que está ([`rescue`]); com um modelo ou esforço escolhido pelo usuário, fica como ele deixou.
 //!
 //! Um preset cita outro por id, com `{{preset:<id>}}` nas instruções; o envio troca pelo nome atual
 //! ([`expand_refs`]), então renomear não quebra as instruções.
@@ -34,6 +35,24 @@ pub const CODE_INDEX_ASSISTANT: &str = "code_index_assistant";
 
 /// As chaves, na ordem de criação: quem é citado vem antes de quem cita.
 pub const BUILTIN: [&str; 5] = [IMPLEMENTER, REVIEWER, RESEARCHER, CODE_INDEX_ASSISTANT, TECH_LEAD];
+
+/// A ordem de quem não tem um motivo para começar por outra CLI (também a do assistente).
+pub const CLAUDE_FIRST: [AgentKind; 4] = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp, AgentKind::Agy];
+
+/// O modelo com que o preset `key` nasce em `agent`: a ajuda responde rápido, e o apelido só existe no Claude Code.
+pub fn default_model(key: &str, agent: AgentKind) -> Option<String> {
+    (key == CODE_INDEX_ASSISTANT && agent == AgentKind::ClaudeCode).then(|| "sonnet".to_owned())
+}
+
+/// A CLI para onde vai um preset padrão cuja CLI não está instalada, se outra está e o usuário não escolheu modelo nem
+/// esforço para ela.
+pub fn rescue(preset: &Preset, key: &str, preference: &[AgentKind], installed: impl Fn(AgentKind) -> bool) -> Option<AgentKind> {
+    let tuned = preset.effort.is_some() || preset.model.is_some() && preset.model != default_model(key, preset.agent);
+    if tuned || installed(preset.agent) {
+        return None;
+    }
+    preference.iter().copied().find(|&agent| installed(agent))
+}
 
 /// Definição de um preset padrão.
 pub struct Definition {
@@ -74,8 +93,8 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         skills: Vec::new(),
         avatar: None,
     };
-    let codex_first: &[AgentKind] = &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp];
-    let claude_first: &[AgentKind] = &[AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
+    let codex_first: &[AgentKind] = &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Agy];
+    let claude_first: &[AgentKind] = &CLAUDE_FIRST;
     let mut definition = match key {
         IMPLEMENTER => Definition {
             key: IMPLEMENTER,
@@ -177,12 +196,11 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                  pergunta, direto e curto, com listas e blocos de código só quando ajudarem."
                     .into(),
             );
-            input.model = Some("sonnet".into());
             input.code_index = true;
             Definition {
                 key: CODE_INDEX_ASSISTANT,
                 legacy_name: "Assistente code-index",
-                agents: &[AgentKind::ClaudeCode],
+                agents: claude_first,
                 delegates: &[],
                 input,
             }
@@ -379,6 +397,32 @@ mod tests {
         assert_eq!(pick_agent(order, |_| true), AgentKind::Codex);
         assert_eq!(pick_agent(order, |a| a == AgentKind::ClaudeCode), AgentKind::ClaudeCode);
         assert_eq!(pick_agent(order, |_| false), AgentKind::Codex);
+    }
+
+    #[test]
+    fn toda_cli_esta_nas_ordens_e_sozinha_atende_todos_os_presets() {
+        for agent in AgentKind::ALL {
+            for key in BUILTIN {
+                let order = definition(key, |_| None).unwrap().agents;
+                assert_eq!(pick_agent(order, |a| a == agent), agent, "{key}: falta {agent:?} na ordem");
+            }
+            assert!(CLAUDE_FIRST.contains(&agent));
+        }
+    }
+
+    #[test]
+    fn preset_padrao_sem_a_cli_vai_para_uma_instalada_menos_com_escolha_do_usuario() {
+        let mine = preset("Implementador");
+        let only = |wanted: AgentKind| move |agent: AgentKind| agent == wanted;
+        let go = |preset: &Preset, wanted| rescue(preset, IMPLEMENTER, &CLAUDE_FIRST, only(wanted));
+        assert_eq!(go(&mine, AgentKind::Agy), Some(AgentKind::Agy));
+        assert_eq!(go(&mine, mine.agent), None);
+        assert_eq!(rescue(&mine, IMPLEMENTER, &CLAUDE_FIRST, |_| false), None);
+        assert_eq!(go(&Preset { model: Some("gpt-x".into()), ..mine.clone() }, AgentKind::Agy), None);
+        assert_eq!(go(&Preset { effort: Some("high".into()), ..mine.clone() }, AgentKind::Agy), None);
+        // O modelo com que a ajuda nasce não é escolha do usuário.
+        let help = Preset { agent: AgentKind::ClaudeCode, model: Some("sonnet".into()), ..mine };
+        assert_eq!(rescue(&help, CODE_INDEX_ASSISTANT, &CLAUDE_FIRST, only(AgentKind::Codex)), Some(AgentKind::Codex));
     }
 
     #[test]
