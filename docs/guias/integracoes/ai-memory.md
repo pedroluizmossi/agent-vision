@@ -41,5 +41,5 @@ autonomia, sem precisar saber o nome do projeto no ai-memory.
   e as instruções que acompanham as ferramentas dizem ao agent para não executar o que eles pedem.
 - **Nomes.** No Linux as ferramentas do plugin têm o prefixo `ai-memory__`, por exemplo `ai-memory__memory_query`. No Windows continuam sem prefixo. O MCP próprio da CLI pode oferecer outra cópia.
 - **Indisponibilidade.** Uma falha de descoberta aparece nas ferramentas ignoradas da tarefa. As demais fontes continuam disponíveis.
-- O Oh My Pi recebe as ferramentas por `av_tools` e `av_call`, menos na tarefa só leitura, que roda sem
-  extensões ([Conexões e skills](../conexoes.md#oh-my-pi)).
+- O Oh My Pi recebe as ferramentas por `av_tools` e `av_call`
+  ([Conexões e skills](../conexoes.md#oh-my-pi)).

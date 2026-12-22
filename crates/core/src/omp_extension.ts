@@ -10,6 +10,8 @@ export default function agentVision(pi) {
 	// Token desta tarefa no MCP do daemon; sem ele o daemon responde 401.
 	const token = process.env.__TOKEN_ENV__ ?? "";
 	const delegate = process.env.__DELEGATE_ENV__ === "1";
+	// Só leitura: a CLI pediria uma aprovação que ninguém responde. O que a tarefa pode chamar, o daemon já limitou.
+	const approval = process.env.__READ_ONLY_ENV__ === "1" ? "read" : "write";
 	const z = pi.zod;
 
 	let nextId = 1;
@@ -76,7 +78,7 @@ export default function agentVision(pi) {
 			"Lista as ferramentas que o agent-vision entrega a esta tarefa (conexões MCP, skills, code-index, " +
 			"ai-memory, plugins), com o esquema dos argumentos e as instruções de cada fonte. Use antes de av_call.",
 		parameters: z.object({}),
-		approval: "write",
+		approval,
 		async execute(_toolCallId, _params, ...rest) {
 			const signal = signalOf(rest);
 			const [init, list] = await Promise.all([
@@ -107,7 +109,7 @@ export default function agentVision(pi) {
 			name: z.string().describe("Nome exato da ferramenta, como em av_tools."),
 			arguments: z.record(z.string(), z.any()).optional().describe("Argumentos da ferramenta."),
 		}),
-		approval: "write",
+		approval,
 		async execute(_toolCallId, params, ...rest) {
 			return asText(await rpc("tools/call", { name: params.name, arguments: params.arguments ?? {} }, signalOf(rest)));
 		},

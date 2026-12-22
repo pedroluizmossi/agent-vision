@@ -1011,7 +1011,7 @@ stop?: StopReason,
 /**
  * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
  */
-by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, };
+by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "retry", attempt?: number, max?: number, delay_ms?: number, reason?: string, } | { "type": "partial", thinking: boolean, text: string, };
 
 /**
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
@@ -1759,6 +1759,23 @@ fetched_at: string, };
 export type ProjectRepoStatus = { project: Project, git: GitInfo | null, github: RepoStatus, };
 
 /**
+ * Uma nova tentativa da CLI depois de uma falha do provedor do modelo ([`Task::retry`]). Campo ausente: a CLI não disse.
+ */
+export type ProviderRetry = { attempt?: number, max?: number, 
+/**
+ * O erro, nas palavras da CLI.
+ */
+reason?: string, 
+/**
+ * Quando a falha chegou.
+ */
+at: string, 
+/**
+ * Quando a CLI tenta de novo.
+ */
+next_at?: string, };
+
+/**
  * Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
  */
 export type PruneReport = { 
@@ -1828,7 +1845,12 @@ ahead: number, behind: number, };
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
-export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, };
+export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, 
+/**
+ * O usuário mandou entregar já, mas este turno não recebe mensagem no meio (a CLI não aceita, ou ele roda sem a
+ * sessão viva): ela sai quando ele acabar.
+ */
+at_turn_end?: boolean, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.
@@ -2338,6 +2360,10 @@ tokens?: TokenUsage | null,
  */
 usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter, 
 /**
+ * O provedor do modelo falhou e a CLI está tentando de novo. Some quando o trabalho continua ou o turno acaba.
+ */
+retry?: ProviderRetry, 
+/**
  * Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
  */
 interrupted?: boolean, 
@@ -2651,7 +2677,7 @@ stop?: StopReason,
 /**
  * O mesmo uso separado por modelo, quando a CLI separa (inclui os subagentes).
  */
-by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "partial", thinking: boolean, text: string, });
+by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "retry", attempt?: number, max?: number, delay_ms?: number, reason?: string, } | { "type": "partial", thinking: boolean, text: string, });
 
 /**
  * Aviso de uma subtarefa para quem a delegou (`notify_parent`, ADR 0026).
@@ -2855,7 +2881,7 @@ export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review"
  * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
  * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
  */
-export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
 
 /**
  * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo

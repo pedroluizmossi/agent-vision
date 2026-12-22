@@ -59,8 +59,8 @@ As sondas com o Claude Code 2.1.337 (Haiku) mostraram:
   tarefa assenta uma vez; se a CLI fechou o turno antes de lê-la, ela abre o seguinte e o trabalho só assenta depois
   dele. Uma CLI que não conhece `send_now` só interrompe, e a mensagem abre o turno seguinte.
 - Com um pedido de aprovação aberto, a mensagem espera a decisão (a interrupção o cancelaria); a que pede outra
-  invocação sai no fim do turno. No modo por turno, no Codex e no Oh My Pi, "enviar agora" só põe a mensagem na
-  frente.
+  invocação sai no fim do turno. No modo por turno e no Antigravity, "enviar agora" só põe a mensagem na
+  frente, e a fila diz que ela sai no fim. O Codex e o Oh My Pi entraram na [0052](0052-paridade-entre-as-clis.md).
 
 ### Imagens
 

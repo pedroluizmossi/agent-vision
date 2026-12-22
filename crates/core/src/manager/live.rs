@@ -150,6 +150,8 @@ enum Cmd {
     RawRequest(String, String, oneshot::Sender<Result<(), String>>),
     /// Um controle, com quem espera a resposta (só sucesso ou erro, nunca o payload).
     Control(Control, Option<oneshot::Sender<Result<(), String>>>),
+    /// Encerra todos os comandos da sessão ([`adapters::live::leaves_commands`]), com quem espera a confirmação.
+    StopCommands(oneshot::Sender<Result<(), String>>),
     /// A resposta do usuário a um pedido de permissão aberto, pelo `request_id`.
     Answer(String, PermissionAnswer, oneshot::Sender<Result<(), ManagerError>>),
     Close(Close),
@@ -223,6 +225,8 @@ pub(super) struct LiveHandle {
     current: Arc<std::sync::Mutex<Invocation>>,
     /// Identificador da thread aberta na sessão viva (Codex `app-server`).
     thread_id: Arc<std::sync::Mutex<Option<String>>>,
+    /// O turno em andamento nela.
+    turn_id: Arc<std::sync::Mutex<Option<String>>>,
     /// O token do MCP da tarefa: vive e morre com o processo.
     token: Option<String>,
 }
@@ -238,6 +242,21 @@ impl LiveHandle {
 
     pub(super) fn thread_id(&self) -> Option<String> {
         self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub(super) fn turn_id(&self) -> Option<String> {
+        self.turn_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Encerra os comandos que o turno interrompido deixou rodando e espera a CLI confirmar até `wait`.
+    pub(super) async fn stop_commands(&self, wait: Duration) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd.send(Cmd::StopCommands(tx)).map_err(|_| "o processo já tinha fechado".to_owned())?;
+        match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
+            Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
+        }
     }
 
     /// O que o processo tem agora: modo de permissão e modelo depois dos controles aceitos.
@@ -403,6 +422,11 @@ impl Manager {
     /// na abertura.
     pub(super) fn live_token(&self, id: Uuid) -> Option<String> {
         self.live_map().entries.get(&id).and_then(|e| e.handle.token.clone())
+    }
+
+    /// A tarefa tem um processo vivo aberto.
+    pub(super) fn live_open_for(&self, id: Uuid) -> bool {
+        self.live_map().entries.contains_key(&id)
     }
 
     /// Quantos processos vivos há agora.
@@ -759,6 +783,7 @@ impl Manager {
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let tree = child.tree().clone();
         let thread_id = Arc::new(std::sync::Mutex::new(turn.resume.clone()));
+        let turn_id = Arc::new(std::sync::Mutex::new(None));
         let (handle, replaced) = {
             let mut map = self.live_map();
             map.serial += 1;
@@ -770,6 +795,7 @@ impl Manager {
                 tree,
                 current: Arc::new(std::sync::Mutex::new(inv)),
                 thread_id: thread_id.clone(),
+                turn_id: turn_id.clone(),
                 token,
             };
             // Ocupado pelo turno que abre, com o número [`OPEN_CLAIM`].
@@ -806,6 +832,7 @@ impl Manager {
             state: ParseState::default(),
             codex: adapters::codex::CodexLiveState::default(),
             thread_id,
+            turn_id,
             next: 0,
             idle: Duration::from_secs(self.inner.limits.live_idle_secs),
             idle_since: Instant::now(),
@@ -1048,6 +1075,7 @@ struct Actor {
     state: ParseState,
     codex: adapters::codex::CodexLiveState,
     thread_id: Arc<std::sync::Mutex<Option<String>>>,
+    turn_id: Arc<std::sync::Mutex<Option<String>>>,
     next: u64,
     idle: Duration,
     idle_since: Instant,
@@ -1062,7 +1090,7 @@ fn refuse_closing(cmd: Cmd) {
                 "o processo da tarefa está fechando; o pedido de permissão {request_id} não está mais aberto"
             ))));
         }
-        Cmd::Control(_, Some(reply)) | Cmd::AwaitReady(reply) | Cmd::RawRequest(_, _, reply) => {
+        Cmd::Control(_, Some(reply)) | Cmd::AwaitReady(reply) | Cmd::RawRequest(_, _, reply) | Cmd::StopCommands(reply) => {
             let _ = reply.send(Err("o processo está fechando".into()));
         }
         Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
@@ -1216,12 +1244,7 @@ impl Actor {
             Cmd::Control(control, reply) => {
                 self.next += 1;
                 let id = format!("av-{}", self.next);
-                let line = match &control {
-                    Control::Interrupt => adapters::live::interrupt_line(self.agent, &id, &self.codex),
-                    _ if self.agent == AgentKind::ClaudeCode => Some(session::control(&id, &control)),
-                    _ => None,
-                };
-                match line {
+                match adapters::live::control_line(self.agent, &id, &control, &self.codex) {
                     Some(line) if self.write(&line).await => {
                         self.pending.insert(id, reply);
                     }
@@ -1236,6 +1259,20 @@ impl Actor {
                         }
                     }
                 }
+            }
+            Cmd::StopCommands(reply) => {
+                self.next += 1;
+                let id = format!("av-{}", self.next);
+                use adapters::live::StopCommands;
+                let _ = match adapters::live::stop_commands(self.agent, &id, &self.state, &self.codex) {
+                    StopCommands::Line(line) if self.write(&line).await => {
+                        self.pending.insert(id, Some(reply));
+                        return;
+                    }
+                    StopCommands::Nothing => reply.send(Ok(())),
+                    StopCommands::Line(_) => reply.send(Err("a CLI não recebe mais pelo stdin".into())),
+                    StopCommands::Kill => reply.send(Err("ela não tem um pedido para isso".into())),
+                };
             }
             Cmd::Answer(request_id, answer, reply) => {
                 let outcome = self.answer(request_id, answer).await;
@@ -1352,6 +1389,7 @@ impl Actor {
                 *slot = Some(tid.clone());
             }
         }
+        self.turn_id.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&self.codex.turn_id);
         if let Some(mgr) = self.manager() {
             mgr.note_formats(self.agent, crate::formats::FormatSource::Stream, std::mem::take(&mut self.state.tally));
         }
@@ -1395,6 +1433,11 @@ impl Actor {
     fn observe(&mut self, frame: &Frame) {
         match frame {
             Frame::BackgroundTasks(list) => self.background = list.clone(),
+            Frame::TurnEnded(end) => {
+                if let Some(list) = &end.background {
+                    self.background = list.clone();
+                }
+            }
             Frame::TaskNotification(note) if self.turn.is_none() => self.note = Some(note.clone()),
             Frame::TurnStarted { .. } if self.turn.is_none() && self.held.is_none() => self.open_cli_turn(),
             _ => {}
@@ -1474,7 +1517,7 @@ impl Actor {
             .filter(|e| {
                 !matches!(
                     e,
-                    EventKind::Partial { .. } | EventKind::Context { .. } | EventKind::RateLimit { .. } | EventKind::SessionStarted { .. } | EventKind::Status { .. }
+                    EventKind::Partial { .. } | EventKind::Context { .. } | EventKind::Retry { .. } | EventKind::RateLimit { .. } | EventKind::SessionStarted { .. } | EventKind::Status { .. }
                 )
             })
             .collect();
@@ -1497,7 +1540,7 @@ impl Actor {
         }
         let list: Vec<String> =
             self.background.iter().map(|t| t.description.clone().unwrap_or_else(|| t.task_id.clone())).collect();
-        let text = format!("{why}: o processo do Claude Code fechou e encerrou o que rodava em segundo plano ({})", list.join("; "));
+        let text = format!("{why}: o processo do {} fechou e encerrou o que rodava em segundo plano ({})", self.agent.label(), list.join("; "));
         self.background.clear();
         self.deliver(Out::Notice(text));
     }

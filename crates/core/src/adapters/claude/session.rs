@@ -427,6 +427,13 @@ pub enum Frame {
     State(SessionState),
     /// `result`: o turno acabou. Os números e o texto saem no `EventKind::Result` da mesma linha.
     TurnEnded(TurnEnd),
+    /// Nas CLIs que recebem a mensagem do meio do turno por um pedido próprio (`adapters::live::SendNow::Steer`): a
+    /// resposta a ele. Recusada, o turno já tinha acabado (ou não aceita mensagem) e ela precisa abrir o seguinte.
+    Steer { uuid: String, accepted: bool },
+    /// A mensagem do meio do turno chegou ao modelo. Sem `uuid`, a CLI não diz qual: é a que esperava.
+    SteerRead { uuid: Option<String> },
+    /// A CLI não tem mais nada a fazer nem mensagem a ler (`session_settled` do Oh My Pi).
+    Settled,
 }
 
 /// Estado de uma mensagem do host na fila da CLI (`command_lifecycle`).
@@ -504,6 +511,9 @@ pub struct TurnEnd {
     pub messages: Vec<String>,
     /// Quem abriu o turno quando não foi uma mensagem: `task-notification` (um comando em segundo plano acabou).
     pub origin: Option<String>,
+    /// Os comandos que o turno deixou rodando, na CLI que só os conta no fim dele (Codex). `None`: a CLI avisa à parte
+    /// ([`Frame::BackgroundTasks`]).
+    pub background: Option<Vec<BackgroundTask>>,
 }
 
 impl TurnEnd {
@@ -626,6 +636,7 @@ pub fn frame(v: &Value) -> Option<Frame> {
             queued_turns: v["queued_turn_count"].as_u64(),
             messages: v["user_message_uuids"].as_array().into_iter().flatten().filter_map(text).collect(),
             origin: text(&v["origin"]["kind"]),
+            background: None,
         })),
         _ => None,
     }

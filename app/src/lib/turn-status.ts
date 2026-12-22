@@ -1,4 +1,5 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
+import type { ProviderRetry } from "@/bindings/core";
 import type { Task } from "@/api";
 import { toolSummary } from "@/lib/format";
 import { metadataOf } from "@/lib/transcript";
@@ -10,6 +11,7 @@ import { metadataOf } from "@/lib/transcript";
 export type TurnStatus =
   | { kind: "permission" }
   | { kind: "background" }
+  | { kind: "retry"; retry: ProviderRetry }
   | { kind: "thinking" }
   | { kind: "writing" }
   | { kind: "tool"; name: string; detail: string }
@@ -17,17 +19,18 @@ export type TurnStatus =
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 
-export function turnStatus(task: Pick<Task, "status" | "waiting">, messages: ReadonlyArray<UIMessage>): TurnStatus | null {
+export function turnStatus(task: Pick<Task, "status" | "waiting" | "retry">, messages: ReadonlyArray<UIMessage>): TurnStatus | null {
   if (task.status !== "running") return null;
   if (task.waiting === "permission") return { kind: "permission" };
   if (task.waiting === "background") return { kind: "background" };
+  if (task.retry) return { kind: "retry", retry: task.retry };
   const last = messages.at(-1);
   if (!last || last.role !== "assistant") return { kind: "working" };
   const streaming = metadataOf(last)?.streaming;
   if (streaming?.thinking) return { kind: "thinking" };
   if (streaming) return { kind: "writing" };
   const answered = new Set(last.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
-  // `file_change` e `web_search` do Codex chegam já concluídos e nunca recebem resultado.
+  // Nas conversas gravadas até a 0.24, `file_change` e `web_search` do Codex nunca recebem resultado.
   const pending = last.parts.findLast((p): p is ToolCall =>
     p.type === "tool-call" && !answered.has(p.id) && p.name !== "file_change" && p.name !== "web_search");
   if (pending) return { kind: "tool", name: pending.name, detail: toolSummary(pending.input) };

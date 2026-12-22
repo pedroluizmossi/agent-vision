@@ -2,6 +2,7 @@ import { AssistantActions } from "./AssistantActions";
 import { assistantMention, isAssistantConversation, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowUpIcon, BrainIcon, CheckIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
@@ -17,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
+import type { ProviderRetry } from "@/bindings/core";
 import { nextMode } from "@/lib/autonomy";
 import { useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
@@ -30,11 +32,12 @@ import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
 import { turnStatus, type TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
+import { retryText } from "./WaitReason";
 import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
-import { basename, count } from "@/lib/format";
+import { basename, count, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import { answeredAsChosen, changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
@@ -452,12 +455,20 @@ function useStop(task: Task, appendText: (text: string) => void) {
 }
 
 /** O que o turno faz agora, numa linha acima do campo; o agent esperando você vem em destaque. */
+/** A nova tentativa, com a hora dela quando falta o bastante para importar. */
+function retryLine(retry: ProviderRetry, t: TFunction) {
+  const text = retryText(retry, t);
+  const next = retry.next_at ? Date.parse(retry.next_at) : 0;
+  return next - Date.parse(retry.at) >= 5_000 ? `${text} · ${t("task.turn.retryAt", { when: timeOfDay(retry.next_at!) })}` : text;
+}
+
 function TurnStatusLine({ status, question = false }: { status: TurnStatus; question?: boolean }) {
   const { t } = useTranslation();
   const spin = "animate-spin motion-reduce:animate-none";
   const [icon, text, detail, tone] =
     status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t(question ? "task.turn.question" : "task.turn.permission"), null, "text-waiting font-medium"]
     : status.kind === "background" ? [<HourglassIcon key="i" />, t("task.turn.background"), null, "text-running"]
+    : status.kind === "retry" ? [<RotateCcwIcon key="i" className={spin} />, retryLine(status.retry, t), status.retry.reason ?? null, "text-waiting"]
     : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), null, "text-muted-fg"]
     : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), null, "text-muted-fg"]
     : status.kind === "tool" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.tool", { tool: status.name }), status.detail, "text-muted-fg"]
@@ -545,6 +556,11 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text}</span>
+            {item.at_turn_end && task.status === "running" && (
+              <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
+                {t("task.queue.atTurnEnd")}
+              </span>
+            )}
             {!!item.attachments?.length && (
               <span className="text-muted-fg shrink-0 text-xs">{t("task.queue.attachments", { count: item.attachments.length })}</span>
             )}

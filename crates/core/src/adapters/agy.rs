@@ -18,7 +18,7 @@
 //! foi conferido no Windows.
 
 use super::*;
-use crate::model::{Autonomy, Cumulative, LimitStatus, StopReason};
+use crate::model::{Autonomy, Cumulative, LimitStatus, PlanItem, PlanStatus, StopReason};
 
 pub(super) struct Agy;
 
@@ -320,6 +320,20 @@ pub(crate) fn agy_tokens(usage: &Value) -> Option<TokenUsage> {
     Some(TokenUsage { input: input + cached, output: usage["output_tokens"].as_u64().unwrap_or(0), cached, cache_write: 0 })
 }
 
+/// O plano que o agent mantém pelo `update_steps`, inteiro a cada chamada.
+fn plan(steps: &Value) -> EventKind {
+    let items = steps.as_array().into_iter().flatten().filter_map(|step| {
+        let text = step["title"].as_str().map(str::trim).filter(|t| !t.is_empty())?.to_owned();
+        let status = match step["status"].as_str() {
+            Some("done" | "completed") => PlanStatus::Completed,
+            Some("in_progress") => PlanStatus::InProgress,
+            _ => PlanStatus::Pending,
+        };
+        Some(PlanItem { text, status })
+    });
+    EventKind::Plan { items: items.collect() }
+}
+
 /// A chamada de uma ferramenta: a do MCP (`call_mcp_tool`) vira `<servidor>.<ferramenta>`, como no Codex.
 fn tool_call(info: &Value, name: &str, id: Option<String>) -> EventKind {
     let params = &info["parameters"];
@@ -407,6 +421,9 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     let id = index.map(|i| format!("step-{i}"));
                     if new_step {
                         out.push(tool_call(info, name, id.clone()));
+                        if name == "update_steps" {
+                            out.push(plan(&info["parameters"]["steps"]));
+                        }
                     }
                     if done {
                         let failed = step["state"] == "ERROR" || !info["error"].is_null();

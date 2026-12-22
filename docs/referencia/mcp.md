@@ -11,7 +11,7 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 - Cada turno recebe um token só daquela tarefa, na variável `AV_MCP_TOKEN` (nunca no argv), que a CLI manda em `Authorization: Bearer`. O servidor recusa com `401` outro token, inclusive o mestre, e o de um turno que já acabou; ver [Segurança](../conceitos/seguranca.md).
 - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja [code-index](../guias/integracoes/code-index.md).
 - E as das conexões e skills da tarefa (decisão 0013), com o nome `<conexão>__<ferramenta>` e `skill_get`/`skill_file`; veja [Conexões e skills](../guias/conexoes.md).
-- O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` (chama), menos na tarefa só leitura, que roda sem extensões.
+- O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` (chama).
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
@@ -104,7 +104,7 @@ Joga fora a worktree e a branch de uma subtarefa isolada e parada.
 
 ## Ferramenta da subtarefa
 
-Toda tarefa delegada por outra recebe também a `notify_parent`, mesmo sem poder delegar (menos a do Oh My Pi só leitura, que roda sem extensões; no Oh My Pi ela sai por `av_call`). O prompt de sistema da subtarefa ensina a perguntar: terminar o turno com a pergunta, que quem delegou responde com `send`.
+Toda tarefa delegada por outra recebe também a `notify_parent`, mesmo sem poder delegar (no Oh My Pi ela sai por `av_call`). O prompt de sistema da subtarefa ensina a perguntar: terminar o turno com a pergunta, que quem delegou responde com `send`.
 
 > Você é uma subtarefa: outra tarefa do agent-vision delegou este trabalho e recebe a sua resposta final. Use `notify_parent` para avisá-la de algo sem parar.
 

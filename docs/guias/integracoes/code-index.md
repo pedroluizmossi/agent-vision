@@ -72,8 +72,8 @@ tarefas dele receberem, pelo MCP do daemon (`/mcp/{tarefa}`), as ferramentas do 
 (`search_code`, `find_symbol`, `find_callers`, `impact`, `read_file_lines`...). O daemon repassa cada
 chamada HTTP com o token. O plugin prefixa os nomes com `code-index__`, por exemplo `code-index__search_code`.
 
-- Vale para Claude Code e Codex. O Oh My Pi recebe por `av_tools` e `av_call`, menos na tarefa só leitura,
-  que roda sem extensões ([Conexões e skills](../conexoes.md#oh-my-pi)).
+- Vale para as quatro CLIs. O Oh My Pi recebe por `av_tools` e `av_call`
+  ([Conexões e skills](../conexoes.md#oh-my-pi)).
 - Uma tarefa que só lê recebe as ferramentas de leitura, mas nunca as de delegação, nem chamando pelo
   nome. No Claude Code, ela roda num modo próprio (ver [Autonomia](../../referencia/autonomia.md#exceção-claude-code-só-leitura-com-ferramentas-do-daemon)).
 

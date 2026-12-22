@@ -387,7 +387,7 @@ deles leva a **Configurar**.
     e a janela em que elas contam (`AV_TREE_TASKS_WINDOW_HOURS`), tarefas ao mesmo tempo por projeto, espera
     antes de uma tentativa automática, limpeza, retomar interrompidas, execuções de bot e mudanças do
     assistente por hora.
-  - **Sessões e permissões**: sessão viva do Claude Code (com ela desligada, os prazos dela somem), prazo
+  - **Sessões e permissões**: sessões vivas das CLIs (com elas desligada, os prazos dela somem), prazo
     da permissão, plano do Claude Code, saída das ferramentas, indexação e atualização das sessões, contas
     do Claude Code e pasta dos limites.
   - **Conexões e MCP**: validade da credencial vinda de comando (`0` é *Consultar a cada uso*) e o fim

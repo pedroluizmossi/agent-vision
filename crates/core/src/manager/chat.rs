@@ -514,7 +514,7 @@ impl Manager {
         if !busy && task.queue.is_empty() {
             return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() }, TurnOrigin::User);
         }
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, created_at: Utc::now() };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, created_at: Utc::now(), at_turn_end: false };
         let (task, _) = self
             .inner
             .store
@@ -619,8 +619,8 @@ impl Manager {
 
     /// "Enviar agora" de uma mensagem da fila (ADR 0030). Com a tarefa parada ela vai na hora, mesmo depois de uma
     /// falha ou de um cancelamento (quem pediu foi o usuário). Com um turno em andamento ela passa para o começo da
-    /// fila: na sessão viva do Claude Code o `Runner` a entrega no meio do turno (`Control::SendNow`) assim que
-    /// puder; nos outros modos ela sai no fim do turno, a primeira.
+    /// fila: na sessão viva o `Runner` a entrega no meio do turno assim que puder, do jeito da CLI. Se este turno não
+    /// recebe mensagem no meio, ela sai no fim dele, a primeira, e a fila diz isso (`QueuedMessage::at_turn_end`).
     pub fn send_queued_now(&self, id: Uuid, item: Uuid) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
         let task = self.get_task(id)?;
@@ -630,7 +630,13 @@ impl Manager {
             self.remove_queued(id, item);
             return Ok(self.get_task(id).unwrap_or(sent));
         }
-        let (task, _) = self.move_queued_locked(id, item, 0)?;
+        self.move_queued_locked(id, item, 0)?;
+        let at_turn_end = !self.live_open_for(id) || crate::adapters::live::send_now(task.spec.agent) == crate::adapters::live::SendNow::AtTurnEnd;
+        let marked = self.inner.store.update_task(id, |task| {
+            let Some(queued) = task.queue.iter_mut().find(|q| q.id == item) else { return false };
+            std::mem::replace(&mut queued.at_turn_end, at_turn_end) != at_turn_end
+        })?;
+        let (task, _) = marked.ok_or(ManagerError::NotFound(id))?;
         self.inner.send_now.lock().unwrap().insert(id, item);
         // O `Runner` acorda com a tarefa mudando, também quando a fila já estava nessa ordem.
         self.publish(BusMessage::TaskUpdated(task.clone()));

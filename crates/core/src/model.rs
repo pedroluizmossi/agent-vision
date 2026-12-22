@@ -782,6 +782,9 @@ pub struct TaskSummary {
     pub asking: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub retry: Option<ProviderRetry>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub meta: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -860,6 +863,10 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub meter: Option<SessionMeter>,
+    /// O provedor do modelo falhou e a CLI está tentando de novo. Some quando o trabalho continua ou o turno acaba.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub retry: Option<ProviderRetry>,
     /// Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
@@ -1363,6 +1370,22 @@ pub enum EventKind {
         used: Option<u64>,
         window: Option<u64>,
     },
+    /// O provedor do modelo falhou e a CLI vai tentar de novo. Não vai para o log: o `Runner` guarda a última em
+    /// `Task.retry`, para várias seguidas serem um aviso só, e a tira quando o trabalho continua.
+    Retry {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        attempt: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        max: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        delay_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        reason: Option<String>,
+    },
     /// Pedaço da resposta enquanto ela é gerada: o texto acumulado do bloco atual. Não vai para o log
     /// da tarefa: o `Runner` publica no barramento ([`BusMessage::TaskPartial`]) e a resposta completa
     /// chega depois como `message` ou `thinking`.
@@ -1370,6 +1393,28 @@ pub enum EventKind {
         thinking: bool,
         text: String,
     },
+}
+
+/// Uma nova tentativa da CLI depois de uma falha do provedor do modelo ([`Task::retry`]). Campo ausente: a CLI não disse.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProviderRetry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub attempt: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max: Option<u32>,
+    /// O erro, nas palavras da CLI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
+    /// Quando a falha chegou.
+    pub at: DateTime<Utc>,
+    /// Quando a CLI tenta de novo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_at: Option<DateTime<Utc>>,
 }
 
 /// Um comando em segundo plano da CLI ([`EventKind::BackgroundTasks`]).
@@ -1586,6 +1631,11 @@ pub struct QueuedMessage {
     #[ts(optional, as = "Option<Vec<Attachment>>")]
     pub attachments: Vec<Attachment>,
     pub created_at: DateTime<Utc>,
+    /// O usuário mandou entregar já, mas este turno não recebe mensagem no meio (a CLI não aceita, ou ele roda sem a
+    /// sessão viva): ela sai quando ele acabar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub at_turn_end: bool,
 }
 
 /// Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).

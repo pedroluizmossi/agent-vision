@@ -1,7 +1,7 @@
 //! Oh My Pi.
 
 use super::*;
-use crate::model::{Autonomy, StopReason};
+use crate::model::{Autonomy, PlanItem, PlanStatus, StopReason};
 
 pub(super) struct Omp;
 
@@ -42,11 +42,14 @@ const OMP_IGNORED: &[&str] = &[
     "message_start",
     // Saída parcial de uma ferramenta; a final vem em `tool_execution_end`.
     "tool_execution_update",
-    // Compactação do contexto e nova tentativa automática: avisos da CLI, sem uso próprio.
+    // Compactação do contexto e fim das tentativas (`auto_retry_start` vira evento): avisos da CLI, sem uso próprio.
     "auto_compaction_start",
     "auto_compaction_end",
-    "auto_retry_start",
     "auto_retry_end",
+    // Avisos do `--mode rpc`: a fila dela, o custo do conselheiro e o lembrete do plano.
+    "queue_update",
+    "advisor_cost_changed",
+    "todo_reminder",
 ];
 
 
@@ -91,7 +94,10 @@ fn omp_invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool
         Autonomy::Full => "yolo",
     };
     args.push(format!("--approval-mode={approval}"));
-    let (extension, env) = turn.orchestration.as_ref().map(mcp_args).unwrap_or_default();
+    let (extension, mut env) = turn.orchestration.as_ref().map(mcp_args).unwrap_or_default();
+    if spec.autonomy == Autonomy::ReadOnly && !extension.is_empty() {
+        env.push((crate::orchestration::OMP_READ_ONLY_ENV.to_owned(), "1".to_owned()));
+    }
     args.extend(extension);
     let stdin = if live { String::new() } else { format_prompt(turn) };
     Invocation { program, args, stdin, env }
@@ -110,6 +116,12 @@ fn format_prompt(turn: &Turn) -> String {
 /// Comando `prompt` no stdin do `--mode rpc` do Oh My Pi (uma linha NDJSON, sem `\n`).
 pub(crate) fn live_turn_message(turn: &Turn, id: &str) -> String {
     serde_json::json!({ "id": id, "type": "prompt", "message": format_prompt(turn) }).to_string()
+}
+
+/// Comando `steer`: a mensagem entra no turno em andamento, e a ferramenta que roda passa para o segundo plano. Sem turno,
+/// a CLI abre um para ela (conferido com o 19.8.6). A confirmação de leitura não leva o id.
+pub(crate) fn live_steer(turn: &Turn, uuid: &str) -> String {
+    serde_json::json!({ "id": live::steer_id(uuid), "type": "steer", "message": format_prompt(turn) }).to_string()
 }
 
 /// Comando `get_state` no stdin do `--mode rpc` do Oh My Pi (traz `sessionId` e `model`).
@@ -144,7 +156,11 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
         return claude::session::Line { events: vec![EventKind::Raw { line: text.to_owned() }], frame: None };
     };
+    let frame = |frame| claude::session::Line { events: Vec::new(), frame: Some(frame) };
     match v["type"].as_str() {
+        // A mensagem do meio do turno chegou ao modelo; e a CLI ficou sem nada a fazer.
+        Some("message_start") if v["message"]["steering"] == true => frame(claude::session::Frame::SteerRead { uuid: None }),
+        Some("session_settled") => frame(claude::session::Frame::Settled),
         Some("ready") => claude::session::Line {
             events: Vec::new(),
             frame: Some(claude::session::Frame::Response {
@@ -163,9 +179,17 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
                     if model.is_some() {
                         state.model = model.clone();
                     }
+                    // Vai com o uso da próxima resposta: sozinho, o tamanho da janela não diz nada.
+                    state.window = v["data"]["contextUsage"]["contextWindow"].as_u64().or_else(|| v["data"]["model"]["contextWindow"].as_u64());
                     events.push(EventKind::SessionStarted { session_id: id, model, commands: Vec::new() });
                 }
                 return claude::session::Line { events, frame: None };
+            }
+            if let Some(uuid) = v["id"].as_str().and_then(live::steered) {
+                return frame(claude::session::Frame::Steer { uuid, accepted: v["success"] == true });
+            }
+            if v["command"].as_str() == Some("prompt") {
+                state.ended = false;
             }
             if v["command"].as_str() == Some("prompt") && v["success"] == false {
                 let message = str_field(&v["error"]).unwrap_or_else(|| "o Oh My Pi recusou o prompt".into());
@@ -193,7 +217,7 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
             // O `agent_end` costuma chegar antes do `prompt_result`; quando um turno é abortado antes de gerar
             // `agent_end`, o `prompt_result` fecha o turno aqui.
             let status = v["status"].as_str().unwrap_or("");
-            if matches!(status, "aborted" | "error") {
+            if matches!(status, "aborted" | "error") && !std::mem::replace(&mut state.ended, true) {
                 let stop = if status == "aborted" { Some(StopReason::Aborted) } else { Some(StopReason::Error) };
                 let error = str_field(&v["error"]);
                 return claude::session::Line {
@@ -216,6 +240,7 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
         _ => {
             let events = parse_value(AgentKind::Omp, &v, state);
             let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
+            state.ended = ended || (state.ended && v["type"] != "agent_start");
             claude::session::Line {
                 events,
                 frame: ended.then(|| claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
@@ -255,6 +280,12 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 _ => {}
             }
         }
+        // O resultado de um comando que tinha passado para o segundo plano.
+        Some("message_end") if v["message"]["customType"] == "async-result" => {
+            for job in v["message"]["details"]["jobs"].as_array().into_iter().flatten().filter_map(|j| j["jobId"].as_str()) {
+                state.jobs.remove(job);
+            }
+        }
         // Fim de mensagem do usuário ou de ferramenta: só a do assistente traz texto e uso.
         Some("message_end") if v["message"]["role"] != "assistant" => {}
         Some("message_end") => {
@@ -265,8 +296,9 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             if let Some(cost) = message["usage"]["cost"]["total"].as_f64() {
                 *state.cost.get_or_insert(0.0) += cost;
             }
-            if let Some(used) = message["usage"]["totalTokens"].as_u64() {
-                out.push(EventKind::Context { used: Some(used), window: None });
+            // A resposta que falhou vem com o uso zerado: não diz nada do contexto.
+            if let Some(used) = message["usage"]["totalTokens"].as_u64().filter(|used| *used > 0) {
+                out.push(EventKind::Context { used: Some(used), window: state.window });
             }
             if let Some(turn) = omp_tokens(&message["usage"]) {
                 let sum = state.tokens.get_or_insert_with(Default::default);
@@ -304,7 +336,26 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 });
             }
         }
-        Some("tool_execution_end") => out.push(tool_result_of(str_field(&v["toolCallId"]), &v["result"], v["isError"] == true, None)),
+        Some("tool_execution_end") => {
+            out.push(tool_result_of(str_field(&v["toolCallId"]), &v["result"], v["isError"] == true, None));
+            let job = &v["result"]["details"]["async"];
+            if job["state"] == "running" && let Some(id) = str_field(&job["jobId"]) {
+                state.jobs.insert(id);
+            }
+            if v["toolName"] == "todo" && v["isError"] != true {
+                out.extend(plan(&v["result"]["details"]["phases"]));
+            }
+        }
+        // O provedor falhou e a CLI vai tentar de novo.
+        Some("auto_retry_start") => {
+            let number = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+            out.push(EventKind::Retry {
+                attempt: number(&v["attempt"]),
+                max: number(&v["maxAttempts"]),
+                delay_ms: v["delayMs"].as_f64().map(|ms| ms.max(0.0) as u64),
+                reason: str_field(&v["errorMessage"]).filter(|r| !r.trim().is_empty()),
+            });
+        }
         // Fim de um laço intermediário (o agent continua): o resultado vem no último.
         Some("agent_end") if v["isTerminal"] == false => {}
         Some("agent_end") => {
@@ -336,6 +387,21 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     Some(out)
 }
 
+
+/// O plano da ferramenta `todo`: o resultado traz a lista inteira, em fases. O item abandonado sai.
+fn plan(phases: &Value) -> Option<EventKind> {
+    let items = phases.as_array()?.iter().flat_map(|phase| phase["tasks"].as_array().into_iter().flatten()).filter_map(|task| {
+        let text = task["content"].as_str().map(str::trim).filter(|t| !t.is_empty())?.to_owned();
+        let status = match task["status"].as_str() {
+            Some("completed") => PlanStatus::Completed,
+            Some("in_progress") => PlanStatus::InProgress,
+            Some("abandoned") => return None,
+            _ => PlanStatus::Pending,
+        };
+        Some(PlanItem { text, status })
+    });
+    Some(EventKind::Plan { items: items.collect() })
+}
 
 /// `usage` de uma mensagem do Oh My Pi. Como no Claude, a entrada inclui a lida e a gravada no cache.
 fn omp_tokens(usage: &serde_json::Value) -> Option<TokenUsage> {

@@ -18,7 +18,7 @@ valem `full`.
 | --- | --- | --- |
 | Claude Code | `--permission-mode plan` (ou `dontAsk`, ver [abaixo](#exceção-claude-code-só-leitura-com-ferramentas-do-daemon)) | `--dangerously-skip-permissions` |
 | Codex | `-s read-only` | `--dangerously-bypass-approvals-and-sandbox` |
-| Oh My Pi | `--tools=read,grep,glob --no-extensions --approval-mode=always-ask` | `--approval-mode=yolo` |
+| Oh My Pi | `--tools=read,grep,glob --no-extensions --approval-mode=always-ask` (com o MCP do daemon, mais `av_tools,av_call`) | `--approval-mode=yolo` |
 | Antigravity | `--settings '{"permissions":{"deny":["write_file(*)","command(*)"]}}'` | `--dangerously-skip-permissions` |
 
 - No **Antigravity**, o `read-only` vai pelas regras do `--settings` (só desta execução, nunca gravadas), porque o
@@ -34,9 +34,8 @@ valem `full`.
 - Uma tarefa `read-only` não recebe as ferramentas de delegação em nenhuma CLI (ver
   [Orquestração](../guias/orquestracao.md)).
 - As ferramentas de fora do daemon (code-index, ai-memory, [conexões e skills](../guias/conexoes.md),
-  plugins) chegam ao Claude Code e ao Codex pelo MCP do daemon nos dois níveis. O Oh My Pi as recebe pela
-  extensão (`av_tools` e `av_call`) em `full`; em `read-only` ele roda sem extensões e não recebe
-  nenhuma. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura
+  plugins) e a `changes` da revisão chegam às quatro CLIs nos dois níveis: ao Oh My Pi pela extensão
+  (`av_tools` e `av_call`), às outras pelo MCP do daemon. Em `read-only` o Oh My Pi carrega só essa extensão. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura
   ([Tarefas só leitura](../guias/conexoes.md#tarefas-só-leitura)).
 - Em `full`, o Claude Code ainda pede permissão para remover um caminho crítico, como a pasta do usuário: o daemon nega na
   hora, com o motivo. As [perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent) não dependem da autonomia.
@@ -87,9 +86,9 @@ seguida das instruções.
   (`{"event":"user","message":{"content":"..."}}`) e `--disable-slash-commands`. A CLI recusa imagem no stdin: os
   anexos vão pelo caminho no fim do prompt, com a pasta deles no `--add-dir`.
 
-No Codex, no Oh My Pi e no Antigravity, cada turno é um processo novo. No Claude Code, o processo fica aberto entre os turnos
-([sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code)): a autonomia vai nos argumentos da abertura;
-trocar de nível fecha o processo e abre outro com `--resume`. Numa
+Isso vale para um processo novo. Nas quatro CLIs o processo fica aberto entre os turnos
+([sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva)), e a mensagem seguinte vai para ele. A autonomia é fixada na
+abertura: trocar de nível fecha o processo e abre outro que retoma a sessão. No Claude Code, numa
 tarefa do usuário (sem pai, sem revisão, sem agenda ou repetição), a sessão viva abre também com
 `--permission-prompt-tool stdio`, para as [perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent). O custo exibido é a soma dos
 turnos.

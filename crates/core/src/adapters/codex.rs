@@ -1,7 +1,18 @@
 //! Codex.
+//!
+//! - **Dois modos, um leitor de itens.** O `codex exec --json` (modo por turno) e o `codex app-server` (sessão viva)
+//!   contam as mesmas ferramentas com nomes de campo diferentes: [`item_started`] e [`item_completed`] leem os dois, para
+//!   a conversa sair igual. A chamada aparece quando o item começa e o resultado a completa pelo mesmo id.
+//! - **Só a thread da tarefa.** Os subagents do Codex rodam em outras threads da mesma conexão: o aviso com outro
+//!   `threadId` não é deste turno.
+//! - **Os tokens são o total da sessão** nos dois modos (`Result.cumulative`); o `last` da sessão viva é o da última
+//!   chamada ao modelo e só serve ao tamanho do contexto.
+//! - **O `turn/interrupt` não encerra o comando**, e um turno pode acabar com um rodando. Os comandos abertos são contados
+//!   em [`CodexLiveState`]; quem os encerra são os pedidos `thread/backgroundTerminals/*`, da API experimental
+//!   (conferido com o 0.179.0). Quando um comando desses acaba, o Codex não abre turno.
 
 use super::*;
-use crate::model::{Autonomy, Cumulative, PlanItem, PlanStatus, StopReason};
+use crate::model::{Autonomy, BackgroundTask, Cumulative, PlanItem, PlanStatus, StopReason};
 
 pub(super) struct Codex;
 
@@ -221,25 +232,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 });
             }
         }
-        Some("item.started") => match item["type"].as_str() {
-            Some("command_execution") => out.push(EventKind::ToolCall {
-                id: str_field(&item["id"]),
-                name: "shell".into(),
-                input: json!({ "command": item["command"] }),
-                parent: None,
-            }),
-            Some("mcp_tool_call") => out.push(EventKind::ToolCall {
-                id: str_field(&item["id"]),
-                name: format!(
-                    "{}.{}",
-                    item["server"].as_str().unwrap_or("mcp"),
-                    item["tool"].as_str().unwrap_or("tool")
-                ),
-                input: item["arguments"].clone(),
-                parent: None,
-            }),
-            _ => return None,
-        },
+        Some("item.started") => return item_started(item, state),
         Some("item.completed") => match item["type"].as_str() {
             Some("agent_message") => {
                 if let Some(text) = item["text"].as_str() {
@@ -248,34 +241,10 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 push_text(&mut out, item["text"].as_str(), false);
             }
             Some("reasoning") => push_text(&mut out, item["text"].as_str(), true),
-            Some("command_execution") => out.push(tool_result(
-                str_field(&item["id"]),
-                item["aggregated_output"].as_str().unwrap_or_default(),
-                item["exit_code"].as_i64().is_some_and(|c| c != 0) || item["status"] == "failed",
-                None,
-                Vec::new(),
-            )),
-            Some("mcp_tool_call") => {
-                let failed = item["status"] == "failed" || !item["error"].is_null();
-                let payload = if failed { &item["error"] } else { &item["result"] };
-                out.push(tool_result_of(str_field(&item["id"]), payload, failed, None));
-            }
-            Some("file_change") => out.push(EventKind::ToolCall {
-                id: None,
-                name: "file_change".into(),
-                input: item["changes"].clone(),
-                parent: None,
-            }),
-            Some("web_search") => out.push(EventKind::ToolCall {
-                id: None,
-                name: "web_search".into(),
-                input: json!({ "query": item["query"] }),
-                parent: None,
-            }),
             Some("error") => out.push(EventKind::Error {
                 message: item["message"].as_str().unwrap_or("erro").to_string(),
             }),
-            _ => return None,
+            _ => return item_completed(item, state),
         },
         Some("turn.completed") => out.push(EventKind::Result {
             text: state.last_message.clone(),
@@ -300,11 +269,110 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             by_model: Vec::new(),
             cumulative: Cumulative::default(),
         }),
-        Some("error") => out.push(EventKind::Error {
-            message: v["message"].as_str().unwrap_or("erro").to_string(),
-        }),
+        Some("error") => {
+            let message = v["message"].as_str().unwrap_or("erro");
+            out.push(reconnecting(message, None).unwrap_or_else(|| EventKind::Error { message: message.to_owned() }));
+        }
         _ => return None,
     }
+    Some(out)
+}
+
+/// O aviso de nova tentativa do Codex (`Reconnecting... 2/5`): o número dela e o máximo só vêm no texto. `details` é o
+/// erro do provedor, que a sessão viva manda à parte e o modo por turno põe entre parênteses.
+fn reconnecting(message: &str, details: Option<&str>) -> Option<EventKind> {
+    let rest = message.strip_prefix("Reconnecting...")?.trim_start();
+    let (count, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+    let (attempt, max) = count.split_once('/').map_or((None, None), |(a, b)| (a.parse().ok(), b.parse().ok()));
+    let tail = tail.trim();
+    let tail = tail.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(tail);
+    let reason = details.unwrap_or(tail).trim();
+    Some(EventKind::Retry { attempt, max, delay_ms: None, reason: (!reason.is_empty()).then(|| reason.to_owned()) })
+}
+
+/// O campo de um item pelo nome do modo por turno (`exit_code`) ou pelo da sessão viva (`exitCode`).
+fn either<'a>(item: &'a Value, snake: &str, camel: &str) -> &'a Value {
+    if item[snake].is_null() { &item[camel] } else { &item[snake] }
+}
+
+/// A chamada de ferramenta de um item, igual nos dois modos. `None`: o item não é uma ferramenta.
+fn item_call(item: &Value) -> Option<(&'static str, String, Value)> {
+    Some(match item["type"].as_str()? {
+        "command_execution" | "commandExecution" => ("command", "shell".into(), json!({ "command": item["command"] })),
+        "mcp_tool_call" | "mcpToolCall" => {
+            let name = format!("{}.{}", item["server"].as_str().unwrap_or("mcp"), item["tool"].as_str().unwrap_or("tool"));
+            ("mcp", name, item["arguments"].clone())
+        }
+        "file_change" | "fileChange" => ("files", "file_change".into(), file_changes(&item["changes"])),
+        "web_search" | "webSearch" => ("search", "web_search".into(), json!({ "query": item["query"] })),
+        _ => return None,
+    })
+}
+
+/// Os arquivos de uma edição como `{path, kind, added?, removed?}`. A sessão viva manda o tipo dentro de um objeto e o
+/// diff junto: dele só saem as contagens.
+fn file_changes(changes: &Value) -> Value {
+    let Some(list) = changes.as_array() else { return changes.clone() };
+    list.iter()
+        .map(|change| {
+            let Some(kind) = change["kind"]["type"].as_str() else { return change.clone() };
+            let mut file = json!({ "path": change["path"], "kind": kind });
+            if let Some(to) = change["kind"]["move_path"].as_str() {
+                file["move_path"] = to.into();
+            }
+            if let Some(diff) = change["diff"].as_str() {
+                let count = |sign: char| {
+                    let header = if sign == '+' { "+++ " } else { "--- " };
+                    diff.lines().filter(|l| l.starts_with(sign) && !l.starts_with(header)).count()
+                };
+                // Arquivo criado ou apagado: o `diff` é o conteúdo inteiro, sem sinais.
+                let (added, removed) = match kind {
+                    "add" => (diff.lines().count(), 0),
+                    "delete" => (0, diff.lines().count()),
+                    _ => (count('+'), count('-')),
+                };
+                file["added"] = added.into();
+                file["removed"] = removed.into();
+            }
+            file
+        })
+        .collect()
+}
+
+/// Um item começou: a ferramenta aparece já. A busca que ainda não diz o que procura espera o fim dela.
+fn item_started(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
+    let (kind, name, input) = item_call(item)?;
+    let Some(id) = str_field(&item["id"]) else { return Some(Vec::new()) };
+    if kind == "search" && item["query"].as_str().is_none_or(|q| q.trim().is_empty()) {
+        return Some(Vec::new());
+    }
+    state.calls.insert(id.clone());
+    Some(vec![EventKind::ToolCall { id: Some(id), name, input, parent: None }])
+}
+
+/// Um item acabou: o resultado da ferramenta, com a chamada antes se o começo dela não apareceu.
+fn item_completed(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
+    let (kind, name, input) = item_call(item)?;
+    let id = str_field(&item["id"]);
+    let mut out = Vec::new();
+    if !id.as_ref().is_some_and(|id| state.calls.remove(id)) {
+        out.push(EventKind::ToolCall { id: id.clone(), name, input, parent: None });
+    }
+    let failed = matches!(item["status"].as_str(), Some("failed" | "declined"));
+    out.push(match kind {
+        "command" => {
+            let failed = failed || either(item, "exit_code", "exitCode").as_i64().is_some_and(|c| c != 0);
+            let output = either(item, "aggregated_output", "aggregatedOutput").as_str().unwrap_or_default();
+            tool_result(id, output, failed, None, Vec::new())
+        }
+        "mcp" => {
+            let failed = failed || !item["error"].is_null();
+            tool_result_of(id, if failed { &item["error"] } else { &item["result"] }, failed, None)
+        }
+        "search" => tool_result_of(id, &item["results"], failed, None),
+        // O que mudou já está na chamada.
+        _ => tool_result(id, "", failed, None, Vec::new()),
+    });
     Some(out)
 }
 
@@ -322,14 +390,40 @@ pub(crate) fn codex_tokens(usage: &serde_json::Value) -> Option<TokenUsage> {
 // ------------------------------------------------------------------------------------------------- sessão viva (app-server)
 
 /// Estado da sessão viva do `codex app-server`: guarda o `threadId` aberto na conexão, o `turnId` do turno
-/// em andamento (para `turn/interrupt`), o modelo e o uso acumulado de tokens informado pelo servidor.
+/// em andamento (para `turn/interrupt` e `turn/steer`), o modelo e o total de tokens da sessão informado pelo servidor.
 #[derive(Default, Debug)]
 pub(crate) struct CodexLiveState {
     pub(crate) thread_id: Option<String>,
     pub(crate) turn_id: Option<String>,
     pub(crate) model: Option<String>,
-    pub(crate) last_tokens: Option<TokenUsage>,
+    /// O total da sessão no último aviso deste turno.
+    pub(crate) total: Option<TokenUsage>,
     pub(crate) partial: String,
+    /// Os comandos que começaram e não acabaram.
+    commands: Vec<Command>,
+}
+
+/// Um comando do Codex em andamento.
+#[derive(Debug)]
+struct Command {
+    /// O id do item: o da chamada no log e o do comando em segundo plano no app.
+    item: String,
+    /// O id com que o `thread/backgroundTerminals/terminate` o encerra.
+    process: String,
+    text: String,
+    /// O turno acabou com ele rodando.
+    background: bool,
+}
+
+impl CodexLiveState {
+    /// Os comandos que ficaram rodando depois do turno.
+    fn background(&self) -> Vec<BackgroundTask> {
+        self.commands
+            .iter()
+            .filter(|c| c.background)
+            .map(|c| BackgroundTask { task_id: c.item.clone(), kind: Some("local_bash".into()), description: Some(c.text.clone()) })
+            .collect()
+    }
 }
 
 fn codex_sandbox_mode(spec: &TaskSpec) -> &'static str {
@@ -373,7 +467,9 @@ pub(crate) fn live_initialize_line(id: &str) -> String {
         "id": id,
         "method": "initialize",
         "params": {
-            "clientInfo": { "name": "agent-vision", "version": env!("CARGO_PKG_VERSION") }
+            "clientInfo": { "name": "agent-vision", "version": env!("CARGO_PKG_VERSION") },
+            // Os pedidos `thread/backgroundTerminals/*`.
+            "capabilities": { "experimentalApi": true }
         }
     })
     .to_string()
@@ -410,16 +506,43 @@ pub(crate) fn live_thread_line(id: &str, spec: &TaskSpec, turn: &Turn) -> String
     .to_string()
 }
 
+/// O `input` de uma mensagem: o texto, com os anexos que a CLI lê pelo caminho, e as imagens.
+fn live_input(turn: &Turn) -> Value {
+    let mut input = vec![json!({ "type": "text", "text": turn.prompt_with_paths(true) })];
+    input.extend(turn.attachments.iter().filter(|a| a.is_model_image()).map(|a| json!({ "type": "localImage", "path": a.path })));
+    Value::Array(input)
+}
+
+/// Põe a mensagem `uuid` no turno em andamento (`turn/steer`), sem parar o comando. A CLI recusa se `turn_id` já
+/// acabou; aceita, ela confirma a leitura com um item `userMessage` que leva o `uuid` em `clientId`.
+pub(crate) fn live_steer(turn: &Turn, uuid: &str, thread_id: &str, turn_id: &str) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": live::steer_id(uuid),
+        "method": "turn/steer",
+        "params": { "threadId": thread_id, "expectedTurnId": turn_id, "clientUserMessageId": uuid, "input": live_input(turn) }
+    })
+    .to_string()
+}
+
+/// Encerra um comando em segundo plano pelo id do item. `None`: ele já acabou.
+pub(crate) fn live_stop_command(id: &str, state: &CodexLiveState, item: &str) -> Option<String> {
+    let command = state.commands.iter().find(|c| c.item == item)?;
+    let params = json!({ "threadId": state.thread_id.as_deref()?, "processId": command.process });
+    Some(json!({ "jsonrpc": "2.0", "id": id, "method": "thread/backgroundTerminals/terminate", "params": params }).to_string())
+}
+
+/// Encerra todos os comandos da thread, também o que o turno interrompido deixou rodando.
+pub(crate) fn live_stop_commands(id: &str, state: &CodexLiveState) -> Option<String> {
+    let params = json!({ "threadId": state.thread_id.as_deref()? });
+    Some(json!({ "jsonrpc": "2.0", "id": id, "method": "thread/backgroundTerminals/clean", "params": params }).to_string())
+}
+
 /// Inicia um turno (`turn/start`) na thread aberta do `codex app-server`.
 pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, thread_id: &str, id: &str) -> String {
-    let prompt = turn.prompt_with_paths(true);
-    let mut input = vec![serde_json::json!({ "type": "text", "text": prompt })];
-    for a in turn.attachments.iter().filter(|a| a.is_model_image()) {
-        input.push(serde_json::json!({ "type": "localImage", "path": a.path }));
-    }
     let mut params = serde_json::Map::new();
     params.insert("threadId".into(), serde_json::json!(thread_id));
-    params.insert("input".into(), serde_json::Value::Array(input));
+    params.insert("input".into(), live_input(turn));
     if let Some(model) = non_empty(&spec.model) {
         params.insert("model".into(), serde_json::json!(model));
     }
@@ -466,6 +589,10 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
             .map(str::to_owned)
             .or_else(|| v["id"].as_u64().map(|n| n.to_string()))
             .unwrap_or_default();
+        if let Some(uuid) = live::steered(&request_id) {
+            let accepted = v.get("error").is_none_or(Value::is_null);
+            return claude::session::Line { events: Vec::new(), frame: Some(claude::session::Frame::Steer { uuid, accepted }) };
+        }
         if let Some(err) = v.get("error").filter(|e| !e.is_null()) {
             let message = err["message"].as_str().unwrap_or("erro no codex app-server").to_owned();
             // Falha no `turn/start` (ids de turno começam com `turn-`): encerra o turno como erro.
@@ -518,6 +645,11 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
     let params = &v["params"];
     let mut events = Vec::new();
     let mut frame = None;
+    // O aviso de outra thread (um subagent) não é deste turno: o fim dele não acaba o nosso, nem os tokens contam aqui.
+    let thread = params["threadId"].as_str().or_else(|| params["thread"]["id"].as_str());
+    if thread.zip(live.thread_id.as_deref()).is_some_and(|(theirs, ours)| theirs != ours) {
+        return claude::session::Line { events, frame };
+    }
     match method {
         "thread/started" => {
             if let Some(tid) = params["thread"]["id"].as_str() {
@@ -534,7 +666,7 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 live.turn_id = Some(turn_id.to_owned());
             }
             live.partial.clear();
-            live.last_tokens = None;
+            live.total = None;
             frame = Some(claude::session::Frame::TurnStarted { session_id: live.thread_id.clone() });
         }
         "item/agentMessage/delta" => {
@@ -548,12 +680,47 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
             if let Some(last) = app_server_tokens(&tu["last"]) {
                 let window = tu["modelContextWindow"].as_u64();
                 events.push(EventKind::Context { used: Some(last.input + last.output), window });
-                live.last_tokens = Some(last);
+            }
+            live.total = app_server_tokens(&tu["total"]).or(live.total);
+        }
+        "turn/plan/updated" => {
+            let items = params["plan"].as_array().into_iter().flatten().filter_map(|step| {
+                let text = step["step"].as_str().map(str::trim).filter(|t| !t.is_empty())?.to_owned();
+                let status = match step["status"].as_str() {
+                    Some("completed") => PlanStatus::Completed,
+                    Some("inProgress") => PlanStatus::InProgress,
+                    _ => PlanStatus::Pending,
+                };
+                Some(PlanItem { text, status })
+            });
+            events.push(EventKind::Plan { items: items.collect() });
+        }
+        // Com `willRetry` falso, o erro vem também no `turn/completed`.
+        "error" if params["willRetry"] == true => {
+            let message = params["error"]["message"].as_str().unwrap_or_default();
+            let details = params["error"]["additionalDetails"].as_str();
+            events.push(reconnecting(message, details).unwrap_or_else(|| EventKind::Retry {
+                attempt: None,
+                max: None,
+                delay_ms: None,
+                reason: Some(details.unwrap_or(message).to_owned()).filter(|r| !r.trim().is_empty()),
+            }));
+        }
+        "item/started" => {
+            let item = &params["item"];
+            if item["type"] == "userMessage" {
+                // A nossa mensagem do meio do turno chegou ao modelo.
+                frame = str_field(&item["clientId"]).map(|uuid| claude::session::Frame::SteerRead { uuid: Some(uuid) });
+            } else if let Some(started) = item_started(item, state) {
+                events = started;
+                if let (Some(id), Some(process)) = (str_field(&item["id"]), str_field(&item["processId"])) {
+                    let text = item["commandActions"][0]["command"].as_str().or(item["command"].as_str()).unwrap_or_default().to_owned();
+                    live.commands.push(Command { item: id, process, text, background: false });
+                }
             }
         }
         "item/completed" => {
             let item = &params["item"];
-            let id = item["id"].as_str().map(str::to_owned);
             match item["type"].as_str() {
                 Some("agentMessage") => {
                     live.partial.clear();
@@ -567,57 +734,17 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                         .as_array()
                         .map(|a| a.iter().filter_map(|s| s.as_str()).collect::<Vec<_>>().join("\n"))
                         .unwrap_or_default();
-                    if !summary.trim().is_empty() {
-                        events.push(EventKind::Thinking { text: summary });
+                    push_text(&mut events, Some(&summary), true);
+                }
+                _ => {
+                    events = item_completed(item, state).unwrap_or_default();
+                    if let Some(at) = live.commands.iter().position(|c| item["id"] == c.item.as_str()) {
+                        // Um comando que passou do turno acabou: a lista do segundo plano muda.
+                        if live.commands.remove(at).background {
+                            frame = Some(claude::session::Frame::BackgroundTasks(live.background()));
+                        }
                     }
                 }
-                Some("commandExecution") => {
-                    let cmd = item["command"].as_str().unwrap_or("");
-                    events.push(EventKind::ToolCall {
-                        id: id.clone(),
-                        name: "shell".into(),
-                        input: serde_json::json!({ "command": cmd }),
-                        parent: None,
-                    });
-                    let exit = item["exitCode"].as_i64();
-                    let failed = item["status"].as_str() == Some("failed") || exit.is_some_and(|c| c != 0);
-                    let output = item["aggregatedOutput"].as_str().unwrap_or("");
-                    events.push(tool_result_of(id, &serde_json::Value::String(output.to_owned()), failed, None));
-                }
-                Some("fileChange") => {
-                    let changes = &item["changes"];
-                    let failed = item["status"].as_str() == Some("failed");
-                    events.push(EventKind::ToolCall {
-                        id: id.clone(),
-                        name: "file_change".into(),
-                        input: changes.clone(),
-                        parent: None,
-                    });
-                    events.push(tool_result_of(id, changes, failed, None));
-                }
-                Some("mcpToolCall") => {
-                    let server = item["server"].as_str().unwrap_or("mcp");
-                    let tool = item["tool"].as_str().unwrap_or("call");
-                    events.push(EventKind::ToolCall {
-                        id: id.clone(),
-                        name: format!("{server}/{tool}"),
-                        input: item["arguments"].clone(),
-                        parent: None,
-                    });
-                    let failed = item["status"].as_str() == Some("failed") || !item["error"].is_null();
-                    let payload = if failed { &item["error"] } else { &item["result"] };
-                    events.push(tool_result_of(id, payload, failed, None));
-                }
-                Some("webSearch") => {
-                    events.push(EventKind::ToolCall {
-                        id: id.clone(),
-                        name: "web_search".into(),
-                        input: serde_json::json!({ "query": item["query"] }),
-                        parent: None,
-                    });
-                    events.push(tool_result_of(id, &item["results"], false, None));
-                }
-                _ => {}
             }
         }
         "turn/completed" => {
@@ -638,13 +765,19 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 is_error,
                 cost_usd: None,
                 duration_ms,
-                tokens: live.last_tokens.take(),
+                tokens: live.total,
                 model: live.model.clone(),
                 stop,
                 by_model: Vec::new(),
-                cumulative: Cumulative::default(),
+                // O total é o da sessão, como no modo por turno.
+                cumulative: Cumulative { cost: false, tokens: live.total.take().is_some() },
             });
-            frame = Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default()));
+            // O que ainda roda passou do turno.
+            live.commands.iter_mut().for_each(|c| c.background = true);
+            frame = Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd {
+                background: Some(live.background()),
+                ..Default::default()
+            }));
         }
         _ => {}
     }

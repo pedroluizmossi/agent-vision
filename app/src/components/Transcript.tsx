@@ -615,7 +615,7 @@ const AssistantMessage = memo(function AssistantMessage({
     const edit = preview && isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
     // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
     const done = results.get(id);
-    const proposal = call && (taskId || folder) && isServiceProposal(call.name) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
+    const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
     if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} />;
     return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
   };

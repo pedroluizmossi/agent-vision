@@ -95,6 +95,10 @@ do Codex (rollouts com `thread_source: "subagent"`) e os do Oh My Pi (ferramenta
 `vibe_spawn`, em `<sessão>/<nome>.jsonl`). O uso deles soma na sessão que os criou, sem contar como
 outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a tarefa.
 
+Até a versão 0.24, um turno do Codex na sessão viva contava só a última chamada ao modelo, e o custo estimado saía
+abaixo do real. O que já foi gravado não é recalculado: o log não guarda o total de cada turno. Da atualização em
+diante, os turnos contam tudo, e a sessão retomada não soma de novo o que passou.
+
 ### Consumo
 
 O **consumo** soma gasto e equivalente em API (`Task::consumed_usd`).

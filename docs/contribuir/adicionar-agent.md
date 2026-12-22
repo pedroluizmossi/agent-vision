@@ -74,6 +74,8 @@ Mapeie a saída da CLI para os eventos normalizados:
 | `ToolResult { id, output, is_error }` | resultado, com o mesmo `id` (use `truncate`) |
 | `Result { text, is_error, cost_usd, duration_ms, tokens, model }` | fim do turno: decide `completed` ou `failed` e traz tokens e custo |
 | `Error` | erro informado pela CLI |
+| `Retry { attempt, max, delay_ms, reason }` | o provedor do modelo falhou e a CLI vai tentar de novo |
+| `Plan { items }` | a lista de passos do agent, inteira a cada mudança |
 | `RateLimit { limits }` | limites do plano, se a CLI informar no stream |
 
 Linha que não é JSON vira `Raw` sozinha. Estado que atravessa linhas (última mensagem, custo somado por
@@ -125,6 +127,7 @@ cadastrados ([ADR 0008](decisoes/0008-sessoes-locais-somente-leitura.md)):
 ## 6. Documentação
 
 - [Autonomia](../referencia/autonomia.md): a tabela com as flags do novo agent.
+- [Paridade entre as CLIs](../referencia/paridade-entre-clis.md): uma coluna inteira para o novo agent.
 - [Instalação](../comecar/instalacao.md): o binário nos requisitos.
 - [Ambiente](../referencia/ambiente.md): `AV_<NOME>_BIN`.
 
@@ -136,7 +139,8 @@ CLI. Para cada agent, cubra pelo menos:
 - a invocação: prompt no stdin, flags de cada autonomia, retomada da sessão e a orquestração
   (`orquestracao_chega_a_cada_cli_do_jeito_dela`);
 - o parsing de um turno completo;
-- os tipos desconhecidos e os ignorados (`unknown_after`).
+- os tipos desconhecidos e os ignorados (`unknown_after`);
+- o mesmo turno das outras CLIs, no módulo `parity` (não compila sem o novo agent).
 
 Exemplo de teste de parsing, no formato de `parses_claude_stream`, para uma CLI hipotética `AgentKind::Novo`
 que grava `{"type":"start"}`, `{"type":"text"}` e `{"type":"done"}`:

@@ -266,8 +266,8 @@ A decisão e os limites de segurança estão na [0020](../contribuir/decisoes/00
 O Oh My Pi não aceita servidor MCP por execução: a extensão que o daemon carrega nele ganha duas
 ferramentas genéricas, `av_tools` (lista o catálogo da tarefa, com o esquema dos argumentos e as
 instruções) e `av_call` (chama uma ferramenta dele pelo nome). Assim ele alcança conexões, skills,
-code-index, ai-memory e plugins. A tarefa **só leitura** do Oh My Pi roda sem extensões e não recebe nada
-disso ([Autonomia](../referencia/autonomia.md)).
+code-index, ai-memory e plugins, também na tarefa **só leitura**, que carrega só essa extensão
+([Autonomia](../referencia/autonomia.md)).
 
 ## O que a tarefa recebeu
 

@@ -469,7 +469,7 @@ mod token_tests {
             ],
         );
         assert_eq!(lines, 8);
-        assert_eq!(unknown, [("queue_update".to_owned(), 1)]);
+        assert_eq!(unknown, []);
     }
 
     #[test]
@@ -695,7 +695,8 @@ mod login_tests {
     fn images_of(agent: AgentKind, line: &str) -> (String, Vec<ToolImage>) {
         let events = parse_line(agent, line, &mut ParseState::default());
         match events.as_slice() {
-            [EventKind::ToolResult { output, images, .. }] => (output.clone(), images.clone()),
+            // O item do Codex que só chega pronto traz a chamada junto.
+            [EventKind::ToolResult { output, images, .. }] | [EventKind::ToolCall { .. }, EventKind::ToolResult { output, images, .. }] => (output.clone(), images.clone()),
             other => panic!("esperava um tool_result: {other:?}"),
         }
     }
@@ -1015,5 +1016,142 @@ mod agy {
         assert_eq!(agy.parse_usage_limits(false, sample), None);
         assert_eq!(agy.parse_usage_limits(true, r#"{"status":"ERROR"}"#), None);
         assert_eq!(agy.parse_usage_limits(true, "nao e json"), None);
+    }
+}
+
+/// O mesmo turno nas quatro sessões vivas (issue 148): o provedor falha uma vez, um comando demora, o agent marca o plano,
+/// e a resposta fecha o turno depois de duas chamadas ao modelo. Uma CLI nova entra em [`parity::script`], e o que ela
+/// não informa fica escrito em [`parity::missing`] e na tabela de `docs/referencia/paridade-entre-clis.md`.
+mod parity {
+    use super::*;
+
+    /// As linhas do turno, no formato da sessão viva de cada CLI.
+    fn script(agent: AgentKind) -> Vec<&'static str> {
+        match agent {
+            AgentKind::ClaudeCode => vec![
+                r#"{"type":"system","subtype":"init","session_id":"s1","model":"m"}"#,
+                r#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":3,"retry_delay_ms":500,"error_status":529,"error":"overloaded"}"#,
+                r#"{"type":"assistant","message":{"id":"m1","model":"m","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":100,"output_tokens":1}}}"#,
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c1","content":"a.txt"}]}}"#,
+                r#"{"type":"assistant","message":{"id":"m2","model":"m","content":[{"type":"text","text":"pronto"}],"usage":{"input_tokens":200,"output_tokens":1}}}"#,
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"pronto","session_id":"s1","usage":{"input_tokens":300,"output_tokens":2}}"#,
+            ],
+            AgentKind::Codex => vec![
+                r#"{"method":"thread/started","params":{"thread":{"id":"s1"}}}"#,
+                r#"{"method":"turn/started","params":{"threadId":"s1","turn":{"id":"t1"}}}"#,
+                r#"{"method":"error","params":{"threadId":"s1","turnId":"t1","willRetry":true,"error":{"message":"Reconnecting... 1/3","additionalDetails":"overloaded"}}}"#,
+                r#"{"method":"item/started","params":{"threadId":"s1","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"ls","status":"inProgress"}}}"#,
+                r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"s1","turnId":"t1","tokenUsage":{"total":{"inputTokens":100,"outputTokens":1},"last":{"inputTokens":100,"outputTokens":1}}}}"#,
+                r#"{"method":"item/completed","params":{"threadId":"s1","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"ls","aggregatedOutput":"a.txt","exitCode":0,"status":"completed"}}}"#,
+                r#"{"method":"turn/plan/updated","params":{"threadId":"s1","turnId":"t1","plan":[{"step":"ler","status":"completed"},{"step":"mudar","status":"inProgress"}]}}"#,
+                r#"{"method":"item/completed","params":{"threadId":"s1","turnId":"t1","item":{"type":"agentMessage","id":"m1","text":"pronto"}}}"#,
+                r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"s1","turnId":"t1","tokenUsage":{"total":{"inputTokens":300,"outputTokens":2},"last":{"inputTokens":200,"outputTokens":1}}}}"#,
+                r#"{"method":"turn/completed","params":{"threadId":"s1","turn":{"id":"t1","status":"completed"}}}"#,
+            ],
+            AgentKind::Omp => vec![
+                r#"{"type":"session","id":"s1"}"#,
+                r#"{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":500,"errorMessage":"overloaded"}"#,
+                r#"{"type":"message_end","message":{"role":"assistant","model":"m","content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"ls"}}],"usage":{"input":100,"output":1,"totalTokens":101}}}"#,
+                r#"{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"ls"}}"#,
+                r#"{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"a.txt"}]},"isError":false}"#,
+                r#"{"type":"tool_execution_end","toolCallId":"c2","toolName":"todo","result":{"content":[],"details":{"phases":[{"name":"I","tasks":[{"content":"ler","status":"completed"},{"content":"mudar","status":"in_progress"},{"content":"desistiu","status":"abandoned"}]}]}},"isError":false}"#,
+                r#"{"type":"message_end","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"pronto"}],"usage":{"input":200,"output":1,"totalTokens":201}}}"#,
+                r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}],"isTerminal":true}"#,
+            ],
+            AgentKind::Agy => vec![
+                r#"{"event":"init","conversation_id":"s1","init":{"cwd":"/p"}}"#,
+                r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls"}}}}"#,
+                r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls"},"output":"a.txt"}}}"#,
+                r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"update_steps","tool_info":{"name":"update_steps","parameters":{"steps":[{"title":"ler","status":"done"},{"title":"mudar","status":"in_progress"}]}}}}"#,
+                r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"pronto","usage":{"input_tokens":200,"output_tokens":1,"total_tokens":201}}}"#,
+                r#"{"event":"result","result":{"conversation_id":"s1","status":"SUCCESS","response":"pronto","usage":{"input_tokens":300,"output_tokens":2,"total_tokens":302}}}"#,
+            ],
+        }
+    }
+
+    /// O que a CLI não conta neste turno, e por quê.
+    fn missing(agent: AgentKind) -> &'static [&'static str] {
+        match agent {
+            // O plano são chamadas (`TaskCreate`/`TaskUpdate`), que o app junta (`lib/plan.ts`).
+            AgentKind::ClaudeCode => &["plan ler=Completed mudar=InProgress"],
+            AgentKind::Codex | AgentKind::Omp => &[],
+            // Com a conexão recusada o 1.6.2 falha na hora, sem tentar de novo; um 5xx do servidor não foi testado.
+            AgentKind::Agy => &["retry 1/3"],
+        }
+    }
+
+    fn read(agent: AgentKind, lines: &[&str]) -> (Vec<EventKind>, usize) {
+        let (mut state, mut codex) = (ParseState::default(), codex::CodexLiveState::default());
+        let (mut events, mut ends) = (Vec::new(), 0);
+        for line in lines {
+            let line = live::read_line(agent, line, &mut state, &mut codex);
+            ends += usize::from(matches!(line.frame, Some(claude::session::Frame::TurnEnded(_))));
+            events.extend(line.events);
+        }
+        (events, ends)
+    }
+
+    /// O evento sem o que é de cada CLI (nome da ferramenta, ids). `None`: não faz parte da comparação.
+    fn common(event: &EventKind) -> Option<String> {
+        Some(match event {
+            EventKind::SessionStarted { session_id, .. } => format!("session {session_id}"),
+            EventKind::Retry { attempt, max, .. } => format!("retry {}/{}", attempt.unwrap_or(0), max.unwrap_or(0)),
+            EventKind::ToolCall { input, .. } if input.to_string().contains("ls") && !input.to_string().contains("ler") => "call".into(),
+            EventKind::ToolResult { output, is_error, .. } if !output.is_empty() => format!("output {output} {is_error}"),
+            EventKind::Plan { items } => items.iter().fold("plan".into(), |all, i| format!("{all} {}={:?}", i.text, i.status)),
+            EventKind::Message { text } => format!("message {text}"),
+            EventKind::Result { is_error, tokens, .. } => format!("result {is_error} {}", tokens.as_ref().map_or(0, |t| t.input)),
+            _ => return None,
+        })
+    }
+
+    #[test]
+    fn o_mesmo_turno_vira_os_mesmos_eventos_nas_quatro_clis() {
+        let wanted = [
+            "session s1",
+            "retry 1/3",
+            "call",
+            "output a.txt false",
+            "plan ler=Completed mudar=InProgress",
+            "message pronto",
+            // As duas chamadas ao modelo.
+            "result false 300",
+        ];
+        for agent in AgentKind::ALL {
+            let (events, ends) = read(agent, &script(agent));
+            let got: Vec<String> = events.iter().filter_map(common).collect();
+            let expected: Vec<&str> = wanted.into_iter().filter(|w| !missing(agent).contains(w)).collect();
+            assert_eq!(got, expected, "{agent:?}: {events:#?}");
+            assert_eq!(ends, 1, "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn codex_conta_o_mesmo_turno_igual_nos_dois_modos() {
+        let turn = [
+            r#"{"type":"thread.started","thread_id":"s1"}"#,
+            r#"{"type":"turn.started"}"#,
+            r#"{"type":"error","message":"Reconnecting... 1/3 (overloaded)"}"#,
+            r#"{"type":"item.started","item":{"id":"c1","type":"command_execution","command":"ls","aggregated_output":"","exit_code":null,"status":"in_progress"}}"#,
+            r#"{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"ls","aggregated_output":"a.txt","exit_code":0,"status":"completed"}}"#,
+            r#"{"type":"item.started","item":{"id":"c2","type":"mcp_tool_call","server":"agent_vision","tool":"service_propose","arguments":{"name":"web"},"status":"in_progress"}}"#,
+            r#"{"type":"item.completed","item":{"id":"c2","type":"mcp_tool_call","server":"agent_vision","tool":"service_propose","arguments":{"name":"web"},"result":{"content":[{"type":"text","text":"ok"}]},"status":"completed"}}"#,
+            r#"{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"pronto"}}"#,
+        ];
+        let live = [
+            r#"{"method":"thread/started","params":{"thread":{"id":"s1"}}}"#,
+            r#"{"method":"turn/started","params":{"threadId":"s1","turn":{"id":"t1"}}}"#,
+            r#"{"method":"error","params":{"threadId":"s1","willRetry":true,"error":{"message":"Reconnecting... 1/3","additionalDetails":"overloaded"}}}"#,
+            r#"{"method":"item/started","params":{"threadId":"s1","item":{"type":"commandExecution","id":"c1","command":"ls","status":"inProgress"}}}"#,
+            r#"{"method":"item/completed","params":{"threadId":"s1","item":{"type":"commandExecution","id":"c1","command":"ls","aggregatedOutput":"a.txt","exitCode":0,"status":"completed"}}}"#,
+            r#"{"method":"item/started","params":{"threadId":"s1","item":{"type":"mcpToolCall","id":"c2","server":"agent_vision","tool":"service_propose","arguments":{"name":"web"},"status":"inProgress"}}}"#,
+            r#"{"method":"item/completed","params":{"threadId":"s1","item":{"type":"mcpToolCall","id":"c2","server":"agent_vision","tool":"service_propose","arguments":{"name":"web"},"result":{"content":[{"type":"text","text":"ok"}]},"status":"completed"}}}"#,
+            r#"{"method":"item/completed","params":{"threadId":"s1","item":{"type":"agentMessage","id":"m1","text":"pronto"}}}"#,
+        ];
+        let mut state = ParseState::default();
+        let by_turn: Vec<EventKind> = turn.iter().flat_map(|l| parse_line(AgentKind::Codex, l, &mut state)).collect();
+        let (by_live, _) = read(AgentKind::Codex, &live);
+        assert_eq!(by_live, by_turn);
+        assert!(by_live.iter().any(|e| matches!(e, EventKind::ToolCall { name, .. } if name == "agent_vision.service_propose")));
     }
 }

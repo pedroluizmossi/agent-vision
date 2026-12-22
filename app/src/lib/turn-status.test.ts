@@ -17,6 +17,13 @@ test("esperar você e o segundo plano vêm antes do que a conversa mostra", () =
   expect(turnStatus({ status: "running", waiting: "background" }, busy)).toEqual({ kind: "background" });
 });
 
+test("a nova tentativa depois de uma falha do provedor vem antes do que a conversa mostra", () => {
+  const retry = { attempt: 2, max: 10, reason: "500", at: "2026-12-22T12:00:00Z" };
+  const busy = [assistant([], { streaming: { thinking: true, text: "" } })];
+  expect(turnStatus({ status: "running", waiting: null, retry }, busy)).toEqual({ kind: "retry", retry });
+  expect(turnStatus({ status: "failed", waiting: null, retry }, busy)).toBeNull();
+});
+
 test("pensando, escrevendo, a ferramenta que ainda não respondeu, ou só trabalhando", () => {
   const running = { status: "running", waiting: null } as const;
   expect(turnStatus(running, [user])).toEqual({ kind: "working" });

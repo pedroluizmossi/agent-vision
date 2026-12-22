@@ -101,7 +101,7 @@ do processo (stdio). O valor nunca vai para o banco, para o log, para o argv nem
 A extensão do Oh My Pi ganha duas ferramentas genéricas, `av_tools` (lista o catálogo da tarefa) e
 `av_call` (chama uma ferramenta dele), além das de orquestração. Assim o Oh My Pi alcança conexões,
 skills, code-index, ai-memory e plugins sem conhecer o catálogo ao carregar. A tarefa só leitura do
-Oh My Pi continua sem extensões.
+Oh My Pi continuava sem extensões até a [0052](0052-paridade-entre-as-clis.md).
 
 ### Legado
 

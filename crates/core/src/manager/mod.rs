@@ -676,7 +676,8 @@ impl Manager {
             }
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
-            task.summary = Some("interrompida: o daemon foi reiniciado".into());            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
+            task.summary = Some("interrompida: o daemon foi reiniciado".into());
+            task.retry = None;            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
             task.interrupted = task.session_id.is_some() || (task.parent_id.is_some()
                 && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
             task.closed_at = None;

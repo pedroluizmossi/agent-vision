@@ -11,8 +11,8 @@
 //! - O que a CLI só grava em arquivo sai de [`Adapter::after_turn`] e [`Adapter::session_tokens`].
 //! - O login sai do comando de status da própria CLI ([`Adapter::login_status_args`]), nunca de arquivo de
 //!   credencial; o parser guarda só o estado e o tipo.
-//! - A sessão viva (ADR 0028) só existe no Claude Code: o protocolo fica em [`claude::session`], que o `Manager`
-//!   chama direto, e a leitura dos eventos continua sendo a deste trait.
+//! - A sessão viva (ADR 0028) existe nas quatro CLIs, cada uma com o protocolo dela: [`live`] escolhe, e a leitura dos
+//!   eventos continua sendo a deste trait sempre que o formato é o mesmo.
 
 pub mod claude;
 pub(crate) mod live;
@@ -299,6 +299,14 @@ pub struct ParseState {
     partial: Option<(bool, String)>,
     /// Passo atual, nas CLIs que numeram os passos do turno (o `step_index` do Antigravity).
     step: Option<u64>,
+    /// Chamadas de ferramenta já mostradas e ainda sem resultado (Codex).
+    calls: std::collections::HashSet<String>,
+    /// Comandos que a CLI passou para o segundo plano e ainda não acabaram (Oh My Pi).
+    jobs: std::collections::HashSet<String>,
+    /// O tamanho da janela do modelo, na CLI que só o informa na abertura (Oh My Pi).
+    window: Option<u64>,
+    /// O `Result` deste turno já saiu, na CLI que conta o fim dele em duas linhas (Oh My Pi).
+    ended: bool,
 }
 
 impl ParseState {

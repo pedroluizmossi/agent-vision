@@ -5,6 +5,11 @@ test("reconhece a ferramenta no Claude Code e no Codex, e só ela", () => {
   expect(isServiceProposal("mcp__agent_vision__service_propose")).toBe(true);
   expect(isServiceProposal("agent_vision.service_propose")).toBe(true);
   expect(isServiceProposal("mcp__agent-vision__service_propose")).toBe(true);
+  // Conversas do Codex gravadas até a 0.24, e o Oh My Pi, que chama tudo por `av_call`.
+  expect(isServiceProposal("agent_vision/service_propose")).toBe(true);
+  expect(isServiceProposal("av_call", { name: "service_propose", arguments: {} })).toBe(true);
+  expect(isServiceProposal("av_call", { name: "service_start" })).toBe(false);
+  expect(isServiceProposal("av_call")).toBe(false);
   expect(isServiceProposal("mcp__agent_vision__service_start")).toBe(false);
   expect(isServiceProposal("mcp__outro__service_propose")).toBe(false);
 });

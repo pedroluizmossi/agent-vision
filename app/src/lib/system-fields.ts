@@ -34,7 +34,7 @@ export const GROUP_DOC: Record<SystemGroup, string> = {
   clis: "comecar/instalacao.md#clis-dos-agents",
   daemon: `${ENV}#endereço-armazenamento-e-segurança`,
   orchestration: `${ENV}#orquestração-fila-e-custos`,
-  sessions: `${ENV}#sessão-viva-do-claude-code`,
+  sessions: `${ENV}#sessão-viva`,
   connections: `${ENV}#conexões`,
   plugins: "conceitos/seguranca.md#sandbox-dos-plugins",
   services: `${ENV}#serviços`,

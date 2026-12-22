@@ -88,9 +88,9 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `status` | `status` | Mudança de status da tarefa. |
 | `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. |
 | `delivery` | `items` | O daemon abriu o turno para entregar o resultado de subtarefas: `[{delivery, child, status, summary}]` (`status` nulo: apagada). Não é mensagem do usuário. |
-| `cli_turn` | `summary?` | A CLI abriu um turno sozinha, sem mensagem: um comando que ela deixou em segundo plano acabou (`summary`: o aviso dele). Só na [sessão viva do Claude Code](../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code); vai no lugar do `user_message`. |
+| `cli_turn` | `summary?` | A CLI abriu um turno sozinha, sem mensagem: um comando que ela deixou em segundo plano acabou (`summary`: o aviso dele). Só na [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva); vai no lugar do `user_message`. |
 | `notice` | `text` | Aviso do daemon sobre o processo da sessão viva: o turno rodou no modo por turno (e por quê), ou um comando em segundo plano foi encerrado. |
-| `background_tasks` | `tasks` | Os comandos que o Claude Code deixou em segundo plano, a lista inteira a cada mudança: `[{task_id, kind?, description?}]` (`kind`: `local_bash`, `local_agent`...). Vazia: nenhum. Só vale com a tarefa `running`: o segundo plano segura o turno. `POST /api/tasks/{id}/background/{task_id}/stop` encerra um. Decisão 0032. |
+| `background_tasks` | `tasks` | Os comandos que a CLI (Claude Code ou Codex) deixou em segundo plano, a lista inteira a cada mudança: `[{task_id, kind?, description?}]` (`kind`: `local_bash`, `local_agent`...). Vazia: nenhum. Só vale com a tarefa `running`: o segundo plano segura o turno. `POST /api/tasks/{id}/background/{task_id}/stop` encerra um. Decisão 0032. |
 | `permission_request` | `request_id`, `tool`, `input`, `suggestions?`, `tool_use_id?`, `description?` | O agent fez uma pergunta (`tool` é `AskUserQuestion`); a tarefa fica `running` com `waiting: "permission"`. Tarefas de antes da [ADR 0050](../contribuir/decisoes/0050-dois-niveis-de-autonomia.md) podem ter no log o pedido de outra ferramenta, com `suggestions`, o que dava para liberar junto: `{type: "add_rules", rules: [{tool, content?}], behavior: "allow" \| "deny" \| "ask"}`, `{type: "set_mode", mode: "default" \| "accept_edits"}` ou `{type: "add_directories", directories}`. A resposta vai por `POST /api/tasks/{id}/permissions/{request_id}`. `tool_use_id` liga o pedido ao `tool_call`. |
 | `permission_decision` | `request_id`, `allow`, `by`, `message?`, `suggestion?` | O fim de um `permission_request`, que sempre vem. `by`: `user` (a resposta), `timeout` (sem resposta no prazo, negado), `cancelled` (a CLI desistiu: interrupção ou um hook respondeu antes; nada foi respondido) ou `shutdown` (o processo fechou). `message`: o motivo que você escreveu ao negar (só com `by: user`; o do prazo vai à CLI, não ao log); `suggestion`: o índice liberado junto. Ver [Esperando uma resposta](../conceitos/ciclo-da-tarefa.md#esperando-uma-resposta). |
 | `session_started` | `session_id`, `model?`, `commands?` | A CLI abriu (ou retomou) a sessão. `commands`: os comandos de barra que o Claude Code aceita nela, sem a barra (o campo da conversa os oferece). |
@@ -103,7 +103,9 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `raw` | `line` | Linha que o adapter não soube interpretar, preservada para debug. |
 | `error` | `message` | Erro. |
 
-Os limites do plano (`rate_limit`) não entram no log: chegam como `limits_updated`.
+Os limites do plano (`rate_limit`) não entram no log: chegam como `limits_updated`. As novas tentativas depois de uma
+falha do provedor (`retry`) também não: a última fica no campo `retry` da tarefa
+(`{attempt?, max?, reason?, at, next_at?}`), que chega por `task_updated` e some quando o modelo responde.
 
 O mesmo formato volta em `GET /api/tasks/{id}/events`.
 

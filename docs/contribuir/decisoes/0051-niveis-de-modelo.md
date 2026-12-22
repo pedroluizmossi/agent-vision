@@ -35,4 +35,5 @@ esforço atendem cada um. O `delegate` aceita `level`, e `list_agents` mostra os
 
 - A instrução das ferramentas de delegação passa a pedir o menor nível que dá conta quando não há preset para o papel.
   Quem delegava sem dizer o modelo pode passar a usar modelos mais baratos.
-- Quem não tem o Claude Code instalado precisa escolher as CLIs dos níveis. `list_agents` marca as que faltam.
+- Sem o Claude Code instalado e sem nada salvo, os três níveis usam a CLI instalada com o modelo padrão dela
+  ([0052](0052-paridade-entre-as-clis.md)): para gastar menos, é preciso escolher os modelos. `list_agents` marca as que faltam.

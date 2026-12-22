@@ -80,7 +80,7 @@ Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting
 `schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado), `subtask` (fila de subtarefas) ou
 `slot` (vaga). O campo
 é limpo quando a CLI abre. Em `running`, `background` diz que o turno da CLI acabou mas um comando que ela
-deixou em segundo plano continua vivo, e a tarefa só assenta quando ele acabar ([sessão viva](#sessão-viva-do-claude-code));
+deixou em segundo plano continua vivo, e a tarefa só assenta quando ele acabar ([sessão viva](#sessão-viva));
 `permission` diz que a CLI espera você responder uma pergunta ([resposta](#esperando-uma-resposta)).
 
 ## Envio
@@ -181,7 +181,7 @@ num Job Object). O fim do turno decide o estado:
 | Cancelada | `cancelled` |
 
 Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
-se ela não sair em 5 s, `SIGKILL`. Na [sessão viva do Claude Code](#sessão-viva-do-claude-code), ele primeiro
+se ela não sair em 5 s, `SIGKILL`. Na [sessão viva](#sessão-viva), ele primeiro
 pede para a CLI interromper o turno, e o processo continua aberto. No Windows, o Job Object é encerrado na hora (`TerminateJobObject`: o
 Windows não tem um aviso equivalente ao `SIGTERM`).
 
@@ -257,8 +257,8 @@ mensagem no chat da tarefa). O daemon:
    dependência é conferida de novo (se a tarefa anterior foi apagada, a continuação é cancelada), e
    pausa e vaga valem como no envio.
 
-No Codex e no Oh My Pi, cada turno é um processo novo; no Claude Code, o turno usa o processo que ficou
-aberto ([sessão viva](#sessão-viva-do-claude-code)). Custo e tokens são somados por turno.
+O turno usa o processo que ficou aberto ([sessão viva](#sessão-viva)); no modo por turno, cada um é um processo
+novo. Custo e tokens são somados por turno.
 
 A mensagem pode levar:
 
@@ -281,12 +281,13 @@ Duas variações:
 - **Continuar em tarefa nova** (no app) abre o Delegar com um prompt que resume a tarefa anterior; o
   envio é uma tarefa comum.
 
-## Sessão viva do Claude Code
+## Sessão viva
 
-No Claude Code, o processo da CLI fica aberto entre os turnos da tarefa
-([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md)). O daemon fala com ele pelo
-`stream-json` nos dois sentidos (`--input-format stream-json`): a mensagem de cada turno vai pelo stdin, e o
-começo e o fim do turno saem do que a CLI escreve. Para o usuário, nada muda na conversa: a segunda mensagem em
+O processo da CLI fica aberto entre os turnos da tarefa
+([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md)). O daemon fala com ele nos dois sentidos, no
+protocolo de cada CLI: `stream-json` no Claude Code e no Antigravity, `app-server` no Codex e `--mode rpc` no Oh My
+Pi. A mensagem de cada turno vai pelo stdin, e o começo e o fim do turno saem do que a CLI escreve. O que muda de uma
+CLI para outra está em [Paridade entre as CLIs](../referencia/paridade-entre-clis.md). Para o usuário, nada muda na conversa: a segunda mensagem em
 diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/core/src/manager/live.rs`.
 
 - **Abertura.** O primeiro turno abre o processo (com `--resume` se a tarefa já tem sessão) e confere a CLI
@@ -305,8 +306,12 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
   depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`); a que traz
   um anexo numa pasta que o processo não liberou espera o fim do turno.
+- **No Codex**, o comando que passa do fim do turno também segura a tarefa, com a mesma lista e o mesmo botão de parar.
+  A CLI não volta a falar quando ele acaba: acabado o último, o turno assenta.
 - **Cancelar interrompe:** o daemon pede à CLI para parar o turno (e os comandos em segundo plano), o turno
-  assenta como `cancelled` e o processo continua aberto para a próxima mensagem. Sem resposta em 5 s, a árvore
+  assenta como `cancelled` e o processo continua aberto para a próxima mensagem. No Codex, interromper o turno não
+  para o comando: o daemon pede o fim dele à parte. Quando a CLI não tem como encerrar só o comando (o Antigravity, ou
+  o Oh My Pi com um comando em segundo plano), o processo dela é encerrado e o turno seguinte retoma a sessão em outro. Sem resposta em 5 s, a árvore
   de processos é encerrada como no modo por turno. O tempo máximo da tarefa vale por turno, do mesmo jeito.
 - **O que muda sem reabrir:** modo de permissão e modelo vão por controle. Conta, esforço, persona, MCP, uma
   autonomia que troca as ferramentas e um anexo numa pasta nova fecham o processo, e o turno abre outro com
@@ -316,6 +321,9 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   ao abrir o terminal da tarefa (antes do PTY: nunca duas CLIs na mesma sessão); ao mesclar ou descartar a
   worktree; ao apagar a tarefa; e no desligamento do daemon. O fechamento pede `end_session`, fecha o stdin e
   encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.
+- **Falha do provedor:** quando o modelo não responde e a CLI tenta de novo, a tarefa segue `running` com `retry`
+  (tentativa, máximo, motivo e a hora da próxima, o que a CLI informar). Não vai ao log: várias tentativas são um aviso
+  só, que some quando o modelo volta a responder. No Antigravity não vimos esse aviso.
 - **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
   que ela mesma abriu.
 
@@ -349,11 +357,19 @@ tarefa com um pedido aberto funciona como sempre: o turno assenta `cancelled` e 
 
 "Enviar agora" de uma mensagem da fila (`POST /api/tasks/{id}/queue/{item}/send`) manda na hora com a tarefa
 parada, também depois de falha ou cancelamento. Com um turno em andamento, a mensagem vai para o começo da fila;
-na sessão viva do Claude Code, o `Runner` a escreve no processo e manda o `interrupt` com `send_now`, e a CLI a
-põe no turno em andamento sem abortá-lo (o comando em primeiro plano passa para o segundo plano). O turno acaba
-com um `result` que lista as duas mensagens, e a tarefa assenta uma vez. Com uma pergunta aberta, a
+na sessão viva, o `Runner` a põe no turno em andamento sem abortá-lo, e a tarefa assenta uma vez:
+
+| CLI | Como a mensagem entra | O comando em primeiro plano |
+| --- | --- | --- |
+| Claude Code | a mensagem e o `interrupt` com `send_now` | passa para o segundo plano |
+| Codex | `turn/steer`, lida depois da etapa atual | continua |
+| Oh My Pi | `steer` | passa para o segundo plano |
+| Antigravity | não recebe no meio do turno | continua |
+
+Se o turno acabar antes de o agent ler a mensagem, ela abre o seguinte, uma vez só. Com uma pergunta aberta, a
 mensagem espera a decisão; a que pede outra invocação (anexo de uma pasta que o processo não liberou) sai no fim do
-turno, a primeira da fila. Nos outros modos ela também sai no fim do turno.
+turno, a primeira da fila. No Antigravity e no modo por turno ela também sai no fim, e o item da fila diz isso
+(`at_turn_end`).
 
 ## Entregas de subtarefas
 

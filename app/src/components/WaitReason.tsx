@@ -2,12 +2,12 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { HourglassIcon, PlayIcon, ShieldQuestionIcon } from "lucide-react";
 import { type Task } from "@/api";
-import type { WaitReason as WaitReasonKind } from "@/bindings/core";
+import type { ProviderRetry, WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { ActionButton } from "./ActionButton";
 
-type WaitingTask = Pick<Task, "status" | "waiting" | "after" | "start_at">;
+type WaitingTask = Pick<Task, "status" | "waiting" | "after" | "start_at" | "retry">;
 
 /** Um texto por motivo: motivo novo no daemon é mais uma linha aqui (o tipo cobra). */
 const WAIT_TEXT: Record<WaitReasonKind, (task: WaitingTask, t: TFunction) => string | null> = {
@@ -23,11 +23,18 @@ const WAIT_TEXT: Record<WaitReasonKind, (task: WaitingTask, t: TFunction) => str
 /** Esperas de uma tarefa rodando: o segundo plano (a CLI trabalha) e a aprovação de uma ferramenta (o usuário). */
 const RUNNING_WAITS: ReadonlySet<WaitReasonKind> = new Set(["background", "permission"]);
 
+/** O provedor do modelo falhou e a CLI tenta de novo, com a tentativa quando ela a informa. */
+export const retryText = (retry: ProviderRetry, t: TFunction): string =>
+  retry.attempt == null ? t("wait.retry")
+  : retry.max == null ? t("wait.retryAttempt", { attempt: retry.attempt })
+  : t("wait.retryOf", { attempt: retry.attempt, max: retry.max });
+
 /** Por que a tarefa na fila ainda não começou (horário, tarefa anterior, vaga no projeto) ou, rodando, por que ainda
- * não terminou: um comando em segundo plano segue vivo, ou o agent espera a resposta do usuário. */
+ * não terminou: um comando em segundo plano segue vivo, o agent espera a resposta do usuário, ou o provedor do modelo
+ * falhou e a CLI tenta de novo. */
 export function waitText(task: WaitingTask, t: TFunction): string | null {
   const waits = task.status === "queued" || (task.status === "running" && task.waiting != null && RUNNING_WAITS.has(task.waiting));
-  if (!waits || !task.waiting) return null;
+  if (!waits || !task.waiting) return task.status === "running" && task.retry ? retryText(task.retry, t) : null;
   return WAIT_TEXT[task.waiting]?.(task, t) ?? null;
 }
 

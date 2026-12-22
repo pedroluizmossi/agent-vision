@@ -215,9 +215,8 @@ O Runner usa os eventos normalizados para guardar a sessão, somar o uso e fecha
 Linhas sem JSON ficam como `raw` para diagnóstico. Tipos de registro desconhecidos aparecem
 em **Sistema → Formato dos logs**.
 
-Em geral, continuar uma conversa retoma a sessão em outro processo. Com a
-[sessão viva do Claude Code](ciclo-da-tarefa.md#sessão-viva-do-claude-code), o mesmo processo
-pode receber mais de um turno. Para implementar outro protocolo, veja
+Com a [sessão viva](ciclo-da-tarefa.md#sessão-viva), o mesmo processo recebe os turnos
+seguintes da conversa. Sem ele, continuar retoma a sessão em outro processo. Para implementar outro protocolo, veja
 [Adicionar um agent](../contribuir/adicionar-agent.md).
 
 ## O que fica no banco

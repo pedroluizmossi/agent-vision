@@ -168,7 +168,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
 
   // Sessão viva desligada: os prazos dela somem; durações saem como duração.
   fireEvent.click(group("Sessões e permissões"));
-  expect(await value("Sessões vivas do Claude Code")).toBe("desligada: um processo por turno");
+  expect(await value("Sessões vivas das CLIs")).toBe("desligada: um processo por turno");
   expect(within(dialog).queryByText("Fechar a sessão viva ociosa depois de", { selector: "dt" })).toBeNull();
   expect(await value("Negar o pedido de permissão sem resposta depois de")).toBe("30 min");
   expect(await value("Indexação das sessões locais")).toBe("a cada 1 min");

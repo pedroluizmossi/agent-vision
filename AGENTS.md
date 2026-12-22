@@ -81,9 +81,10 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.
-- `manager/live.rs` (ADR 0028): a sessão viva do Claude Code, um processo por tarefa mantido entre os turnos, no
-  mapa `live` (trava folha, como `running`). **Só o `Manager` escreve no stdin, e nunca duas mensagens sem um
-  `result` entre elas**, fora o "enviar agora" da fila (`Control::SendNow`, ADR 0030). Todo turno, também o que a
+- `manager/live.rs` (ADR 0028): a sessão viva, um processo da CLI por tarefa mantido entre os turnos, no
+  mapa `live` (trava folha, como `running`). O que muda de uma CLI para outra no meio do turno (entregar mensagem,
+  encerrar comandos) sai de `adapters/live.rs` (ADR 0052), e o teste `parity` compara as quatro. **Só o `Manager`
+  escreve no stdin, e nunca duas mensagens sem um `result` entre elas**, fora o "enviar agora" da fila (ADR 0030). Todo turno, também o que a
   CLI abre sozinha, passa por `start_turn` e por `close_turn`. A resposta do `initialize` (com a conta) nunca vai
   para log, evento ou banco. Ocupar, soltar, aquecer e fechar o processo: regras no `//!`.
   - **Pedidos da CLI:** só a pergunta do agent (`AskUserQuestion`) espera o usuário, em tarefa sem pai; o resto é negado
@@ -195,8 +196,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
   `store.rs` (ver **Armazenamento**).
 - `tests/manager.rs`: integração com uma CLI falsa via `Manager::with_binaries` e `Store::in_memory()`. Esse
-  construtor e `Limits::default()` deixam a sessão viva desligada; a dela fica em `tests/live.rs`, com uma CLI falsa
-  que fala o `stream-json` nos dois sentidos.
+  construtor e `Limits::default()` deixam a sessão viva desligada; a dela fica em `tests/live.rs` (Claude Code) e
+  `tests/live_agents.rs` (Codex e Oh My Pi), com CLIs falsas que falam o protocolo de cada uma nos dois sentidos.
   A CLI falsa é um script sh gravado por `av_fake_cli::sh` (crate `crates/fake-cli`, só de teste): no
   Unix com `#!/bin/sh`, no Windows com um lançador `.exe` que o roda pelo `sh` do Git. Abra pelo
   `av_fake_cli::program` e use `av_fake_cli::sh_path` para pôr caminhos dentro do script.
@@ -323,7 +324,7 @@ Passa por todas as camadas; passo a passo em `docs/contribuir/adicionar-agent.md
 4. `cargo bindings` (o `AgentKind` do app é gerado), `AGENT_LABEL` e `AGENT_SHORT_LABEL` em `app/src/api.ts`,
    `AGENT_BRAND` em `app/src/lib/brands.ts` e os filtros (`SESSION_FILTERS`) em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
-6. `docs/referencia/autonomia.md` e `docs/comecar/instalacao.md`.
+6. `docs/referencia/autonomia.md`, `docs/referencia/paridade-entre-clis.md` (uma coluna) e `docs/comecar/instalacao.md`.
 
 ## Armazenamento
 

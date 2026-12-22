@@ -301,13 +301,6 @@ impl Manager {
         true
     }
 
-    /// Se a CLI da tarefa alcança as ferramentas de fora do daemon (code-index, ai-memory, conexões,
-    /// skills, plugins). Claude Code e Codex pelo MCP; o Oh My Pi pela extensão (`av_tools`/`av_call`),
-    /// menos na tarefa só leitura, que roda sem extensões.
-    fn reaches_tools(task: &Task) -> bool {
-        task.spec.agent != AgentKind::Omp || task.spec.autonomy != Autonomy::ReadOnly
-    }
-
     /// A tarefa responde a quem a delegou: tem pai e não é revisão. A revisão (a automática, que ninguém
     /// lê como entrega, ou a pedida por `review`) só devolve o parecer, sem perguntar nem avisar. Ganha a
     /// orientação de subtarefa no prompt de sistema (`adapters::SUBTASK_GUIDE`).
@@ -317,42 +310,42 @@ impl Manager {
 
     /// Quem responde a outra tarefa recebe `notify_parent` pelo MCP do daemon, quando a CLI tem o MCP.
     pub fn uses_parent_tools(task: &Task) -> bool {
-        Self::reports_to_parent(task) && Self::reaches_tools(task)
+        Self::reports_to_parent(task)
     }
 
     /// Quem revisa uma worktree (`TaskSpec::review_of`) recebe a ferramenta `changes` pelo MCP do daemon.
     pub fn uses_review(task: &Task) -> bool {
-        task.spec.review_of.is_some() && Self::reaches_tools(task)
+        task.spec.review_of.is_some()
     }
 
     /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê.
     pub fn uses_code_index(task: &Task) -> bool {
-        task.spec.code_index && Self::reaches_tools(task)
+        task.spec.code_index
     }
 
     /// As ferramentas do ai-memory chegam pelo mesmo MCP do daemon, como as do code-index.
     pub fn uses_ai_memory(task: &Task) -> bool {
-        task.spec.ai_memory && Self::reaches_tools(task)
+        task.spec.ai_memory
     }
 
     /// A tarefa recebe as ferramentas dos servidores MCP que ela guardou antes das conexões.
     pub fn uses_mcp_servers(task: &Task) -> bool {
-        !task.spec.mcp_servers.is_empty() && Self::reaches_tools(task)
+        !task.spec.mcp_servers.is_empty()
     }
 
     /// A tarefa recebe as ferramentas dos plugins listados no preset.
     pub fn uses_plugin_tools(task: &Task) -> bool {
-        !task.spec.plugin_tools.is_empty() && Self::reaches_tools(task)
+        !task.spec.plugin_tools.is_empty()
     }
 
     /// A tarefa recebe as ferramentas das conexões dela (decisão 0013).
     pub fn uses_connections(task: &Task) -> bool {
-        task.spec.connections.as_ref().is_some_and(|c| !c.is_empty()) && Self::reaches_tools(task)
+        task.spec.connections.as_ref().is_some_and(|c| !c.is_empty())
     }
 
     /// A tarefa recebe as skills dela pelo MCP do daemon.
     pub fn uses_skills(task: &Task) -> bool {
-        task.spec.skills.as_ref().is_some_and(|s| !s.is_empty()) && Self::reaches_tools(task)
+        task.spec.skills.as_ref().is_some_and(|s| !s.is_empty())
     }
 
     pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {

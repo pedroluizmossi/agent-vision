@@ -212,6 +212,16 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("system") if v["subtype"] == "compact_boundary" => {
             out.push(EventKind::Context { used: v["compact_metadata"]["post_tokens"].as_u64(), window: None });
         }
+        // O provedor falhou e a CLI vai tentar de novo.
+        Some("system") if v["subtype"] == "api_retry" => {
+            let status = v["error_status"].as_u64();
+            let reason = match (v["error"].as_str().filter(|e| !e.is_empty()), status) {
+                (Some(error), Some(status)) => Some(format!("{error} ({status})")),
+                (error, status) => error.map(str::to_owned).or_else(|| status.map(|s| s.to_string())),
+            };
+            let number = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+            out.push(EventKind::Retry { attempt: number(&v["attempt"]), max: number(&v["max_retries"]), delay_ms: v["retry_delay_ms"].as_u64(), reason });
+        }
         Some("system") if v["subtype"] == "init" => {
             if let Some(id) = v["session_id"].as_str() {
                 out.push(EventKind::SessionStarted {

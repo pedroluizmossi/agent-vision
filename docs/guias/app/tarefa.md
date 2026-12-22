@@ -78,8 +78,8 @@ Configurações → Conversa):
   linha própria, que abre com o resumo e o link dela.
   Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
   mostra o motivo e **Tentar de novo**; com subtarefas ativas, **Cancelar tudo** interrompe todas.
-  Quando o Claude Code volta a falar sem mensagem sua (um comando que ele deixou em
-  [segundo plano](../../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code) terminou), a resposta abre com a
+  Quando a CLI volta a falar sem mensagem sua (um comando que ele deixou em
+  [segundo plano](../../conceitos/ciclo-da-tarefa.md#sessão-viva) terminou), a resposta abre com a
   linha **O agent voltou a falar sozinho**, que mostra o aviso da CLI. Os avisos do agent-vision no meio de um
   turno (o turno rodou sem a sessão viva, um comando foi encerrado) aparecem como **Aviso do agent-vision**.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
@@ -94,14 +94,15 @@ Configurações → Conversa):
   (e **↓** volta).
 - Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
   turno acaba bem, uma por turno, na ordem. A fila aparece numa faixa acima do campo: **Enviar agora** manda a
-  mensagem sem esperar (com o agent parado, na hora; no meio de um turno do Claude Code com a sessão viva, ela entra
-  no turno em andamento, e um comando que roda em primeiro plano passa para o segundo plano; nos outros casos, ela
-  vai para o começo da fila e sai assim que o turno acabar), as setas mudam a ordem, **Editar** traz a mensagem de
+  mensagem sem esperar (com o agent parado, na hora; no meio de um turno, ela entra nele
+  sem cancelar o trabalho, e o agent a lê depois da etapa atual; no Antigravity, ou sem a
+  [sessão viva](../../conceitos/ciclo-da-tarefa.md#enviar-agora), ela vai para o começo da fila com o aviso **Sai no fim
+  deste turno**), as setas mudam a ordem, **Editar** traz a mensagem de
   volta para a caixa (e a tira da fila), o **X** só tira. Se o turno falhar ou for cancelado, a fila para até você
   mandar outra mensagem, usar **Enviar agora** ou tirar as da fila. A fila é do daemon: fechar o app não a perde.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando,
-  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, **Esperando você aprovar uma
-  ferramenta** ou **Esperando você responder às perguntas do agent**.
+  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
+  (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo.
@@ -125,7 +126,7 @@ Configurações → Conversa):
   cache do modelo atual, e a próxima resposta do outro relê tudo sem ele, mais lenta e mais cara. **Trocar de
   modelo** segue; **Manter o modelo** desiste. Passado o [prazo do cache](contas.md#prazo-do-cache-de-prompt) da conta
   (5 minutos ou 1 hora), troca sem perguntar. Trocar só o esforço nunca pergunta.
-- No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code)
+- No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva)
   dela, para a resposta não esperar a CLI subir. Não chama o modelo nem muda a tarefa, e uma falha não aparece.
 - Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
   a CLI informa o tamanho da janela. Com o agent parado, a autonomia (**Somente leitura** ou **Total**) é um menu
@@ -158,7 +159,7 @@ turno ([Comunicação entre agents](comunicacao.md)).
 ## Plano do agent
 
 Quando o agent monta uma lista de passos (o `TodoWrite` ou o `TaskCreate`/`TaskUpdate` do Claude Code, o plano do
-Codex), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
+Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
 lista inteira. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
 tarefa, então vale também para conversas antigas.
 

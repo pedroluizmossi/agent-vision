@@ -58,4 +58,4 @@ extensão, sem prazo próprio.
   lida do cache.
 - Avisos comuns não custam turno do pai; o urgente custa no máximo uma volta do `wait`.
 - Uma subtarefa só leitura recebe `notify_parent` só quando já tem o MCP do daemon por outro motivo (code-index,
-  conexões...); a do Oh My Pi nunca (roda sem extensões). A orientação de perguntar ela recebe sempre.
+  conexões...); a do Oh My Pi também, desde a [0052](0052-paridade-entre-as-clis.md). A orientação de perguntar ela recebe sempre.

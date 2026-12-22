@@ -712,6 +712,7 @@ impl Manager {
             tokens: None,
             usage_by_model: Vec::new(),
             context: None,
+            retry: None,
             meter: None,
             interrupted: false,
             failure: None,

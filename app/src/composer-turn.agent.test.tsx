@@ -140,6 +140,27 @@ test("a fila manda uma mensagem agora e muda a ordem", async () => {
   await waitFor(() => expect(now).toHaveBeenCalledWith(task.id, "q2"));
 });
 
+test("a falha do provedor aparece na conversa com a tentativa, o motivo e a hora da próxima", async () => {
+  const retry = { attempt: 2, max: 10, reason: "500 fora do ar", at: "2026-12-22T12:00:00Z", next_at: "2026-12-22T12:00:30Z" };
+  const task: Task = { ...base, retry };
+  setup(task, working);
+  renderTask(task);
+  const line = await screen.findByText(/O provedor do modelo falhou; tentativa 2 de 10 · a próxima às/);
+  expect(line.parentElement!.textContent).toContain("500 fora do ar");
+  expect(screen.queryByText("Rodando Bash")).toBeNull();
+});
+
+test("a mensagem que este turno não recebe no meio diz que sai no fim dele", async () => {
+  const task: Task = { ...base, agent: "agy", queue: [{ ...queue[0]!, at_turn_end: true }, queue[1]!] };
+  setup(task, working);
+  renderTask(task);
+  const strip = await screen.findByRole("region", { name: "2 mensagens esperando para sair" });
+  const [first, second] = within(strip).getAllByRole("listitem");
+  expect(first!.textContent).toContain("Sai no fim deste turno");
+  expect(within(first!).getByRole("status").title).toContain("Antigravity");
+  expect(second!.textContent).not.toContain("Sai no fim deste turno");
+});
+
 test("com subtarefas ativas, o campo não oferece Parar e o cabeçalho cancela tudo", async () => {
   const child: Task = { ...base, id: "33333333-3333-4444-5555-666666666666", parent_id: base.id, root_id: base.id, prompt: "filha" };
   setup(base, working, [base, child]);

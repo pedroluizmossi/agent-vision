@@ -800,7 +800,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
         // Não vai para o log da tarefa (o `Runner` entrega ao `Manager`).
-        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } => {}
+        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Retry { .. } | EventKind::Partial { .. } => {}
     }
 }
 
@@ -1106,6 +1106,7 @@ mod tests {
             tokens: None,
             usage_by_model: Vec::new(),
             context: None,
+            retry: None,
             meter: None,
             interrupted: false,
             failure: None,
