@@ -180,6 +180,18 @@ impl Manager {
         if settings.enabled { limits::apply(&settings).map_err(ManagerError::Invalid) } else { Ok(()) }
     }
 
+    /// Em que CLI e modelo cada nível roda (ADR 0051).
+    pub fn model_levels(&self) -> Result<crate::levels::ModelLevels> {
+        self.load_setting(crate::levels::SETTINGS_KEY)
+    }
+
+    pub fn save_model_levels(&self, levels: crate::levels::ModelLevels) -> Result<crate::levels::ModelLevels> {
+        let levels = levels.normalized().map_err(ManagerError::Invalid)?;
+        let data = serde_json::to_string(&levels).map_err(anyhow::Error::from)?;
+        self.inner.store.set_setting(crate::levels::SETTINGS_KEY, &data)?;
+        Ok(levels)
+    }
+
     /// Configuração das integrações; a padrão se nunca foi salva.
     pub fn integration_settings(&self) -> Result<crate::integrations::IntegrationSettings> {
         Ok(match self.inner.store.setting(INTEGRATIONS_KEY)? {

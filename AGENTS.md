@@ -129,6 +129,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `levels.rs` (ADR 0051): os níveis `light`, `standard` e `strong` do `delegate` e quem atende cada um. O nível vira CLI e
+  modelo só na abertura da tarefa, e não se mistura com preset.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
   systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente

@@ -315,6 +315,7 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
     section: "models", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
+  { id: "modelLevels", kind: "panel", manualSave: true, section: "models", label: "levels.title", description: "levels.description" },
   { id: "blockedModels", kind: "panel", section: "models", label: "blockedModels.title", description: "blockedModels.description" },
   {
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",

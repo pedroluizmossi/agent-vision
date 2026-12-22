@@ -91,6 +91,9 @@ import type {
   AssistantSettings,
   BlockedModels,
   LabelRule,
+  LevelTarget,
+  ModelLevel,
+  ModelLevels,
   LimitStatus,
   LinkKind,
   LocalSession,
@@ -326,6 +329,9 @@ export type {
   AssistantSettings,
   BlockedModels,
   LabelRule,
+  LevelTarget,
+  ModelLevel,
+  ModelLevels,
   LimitStatus,
   LinkKind,
   LocalSession,
@@ -1925,6 +1931,8 @@ export const api = {
   blockedModels: () => request<BlockedModels>("/blocked-models"),
   setBlockedModels: (blocked: BlockedModels) =>
     request<BlockedModels>("/blocked-models", { method: "PUT", body: JSON.stringify(blocked) }),
+  modelLevels: () => request<ModelLevels>("/model-levels"),
+  saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

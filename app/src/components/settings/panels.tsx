@@ -14,6 +14,7 @@ import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
+import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
@@ -91,6 +92,7 @@ function IntegrationsPanel() {
 export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => ReactNode> = {
   webhook: () => <WebhookSettings />,
   labelRules: () => <LabelRulesSettings />,
+  modelLevels: () => <ModelLevelsPanel />,
   blockedModels: () => <BlockedModelsSettings />,
   assistantLevel: () => <AssistantSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,

@@ -27,6 +27,7 @@ mod html_markdown;
 pub mod images;
 pub mod integrations;
 pub mod jobs;
+pub mod levels;
 pub mod limits;
 pub mod redaction;
 pub mod manager;

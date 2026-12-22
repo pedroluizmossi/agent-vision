@@ -16,6 +16,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/prompts/favorites", get(favorite_prompts).put(set_favorite_prompts))
         .route("/api/label-rules", get(label_rules).put(set_label_rules))
         .route("/api/blocked-models", get(blocked_models).put(set_blocked_models))
+        .route("/api/model-levels", get(model_levels).put(save_model_levels))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -54,6 +55,15 @@ async fn blocked_models(State(s): State<AppState>) -> Response {
 
 async fn set_blocked_models(State(s): State<AppState>, Json(blocked): Json<av_core::BlockedModels>) -> Response {
     respond(s.manager.set_blocked_models(blocked))
+}
+
+/// Quem atende cada nível de modelo (ADR 0051): configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
+async fn model_levels(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.model_levels()).await)
+}
+
+async fn save_model_levels(State(s): State<AppState>, Json(levels): Json<av_core::levels::ModelLevels>) -> Response {
+    respond(blocking(&s.manager, move |m| m.save_model_levels(levels)).await)
 }
 
 async fn label_rules(State(s): State<AppState>) -> Response {

@@ -1987,6 +1987,24 @@ JSON
         let (status, body) = call(&app, Method::PUT, "/api/label-rules", Some(json!([{ "label": "x" }]))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
+
+    #[tokio::test]
+    async fn rotas_dos_niveis_de_modelo() {
+        let app = router(Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &Config::for_tests());
+        for method in [Method::GET, Method::PUT] {
+            assert!(crate::scopes::required(&method, "/api/model-levels").is_none(), "só o token mestre");
+        }
+        let (_, mut levels) = call(&app, Method::GET, "/api/model-levels", None).await;
+        assert_eq!(levels["light"]["model"], "haiku");
+        levels["light"] = json!({ "agent": "omp", "model": "barato/x" });
+        assert_eq!(call(&app, Method::PUT, "/api/model-levels", Some(levels.clone())).await.0, StatusCode::OK);
+        let saved = call(&app, Method::GET, "/api/model-levels", None).await.1;
+        assert_eq!((&saved["light"]["agent"], &saved["light"]["model"], &saved["strong"]["model"]), (&json!("omp"), &json!("barato/x"), &json!("opus")));
+        // Viraria uma opção no argv da CLI.
+        levels["light"]["model"] = json!("--x");
+        assert_eq!(call(&app, Method::PUT, "/api/model-levels", Some(levels)).await.0, StatusCode::BAD_REQUEST);
+    }
+
     #[cfg(unix)]
     async fn wait_service(app: &Router, id: &str, status: &str) -> serde_json::Value {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);

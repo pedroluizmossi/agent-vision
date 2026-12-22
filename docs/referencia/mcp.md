@@ -15,7 +15,7 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
-> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; sem preset para o papel, diga em `level` o menor nível de modelo que dá conta (texto e mudança já descrita são `light`); cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
 
 ## Ferramentas
 
@@ -41,7 +41,8 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `preset` | string | não | Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: ele já traz agent, modelo, autonomia e instruções. |
-| `agent` | string | não | claude, codex, omp ou agy. Obrigatório sem `preset`. |
+| `level` | string | não | Nível do modelo, no lugar de `preset` ou de `agent` e `model`: `light` (texto, resumo, mudança pequena já descrita), `standard` (implementar um plano, testes, revisão comum) ou `strong` (achar causa, planejar, decidir). Use o menor que dá conta: é assim que o usuário economiza. `list_agents` mostra quem atende cada um. |
+| `agent` | string | não | claude, codex, omp ou agy. Obrigatório sem `preset` nem `level`. |
 | `prompt` | string | sim | Instruções completas para a subtarefa. |
 | `role` | string | não | Função do agent, quando não há preset (revisor, implementador...). |
 | `model` | string | não | Modelo. Vazio usa o padrão da CLI. |

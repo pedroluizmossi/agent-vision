@@ -30,6 +30,11 @@ export function setupDaemon() {
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
+  vi.spyOn(api, "modelLevels").mockResolvedValue({
+    light: { agent: "claude_code", model: "haiku", effort: null },
+    standard: { agent: "claude_code", model: "sonnet", effort: null },
+    strong: { agent: "claude_code", model: "opus", effort: null },
+  });
   vi.spyOn(api, "blockedModels").mockResolvedValue({ models: {} });
   vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   vi.stubGlobal("WebSocket", class {

@@ -196,6 +196,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 | --- | --- | --- | --- |
 | **Agent padrão** | Claude Code, Codex, Oh My Pi | Claude Code | agent que o Delegar e o Delegar rápido usam |
 | **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
+| **Níveis de modelo** (daemon) | CLI, modelo e esforço do Leve, do Médio e do Forte | Claude Code com `haiku`, `sonnet` e `opus` | quem atende cada nível quando um agent delega ([Níveis de modelo](../guias/niveis-de-modelo.md)) |
 
 ### Autonomia e permissões
 

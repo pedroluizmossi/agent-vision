@@ -1905,6 +1905,55 @@ async fn delegar_preset_com_outro_agent_nao_herda_modelo_nem_esforco() {
     cleanup(dir);
 }
 
+/// `delegate` com `level`: a CLI, o modelo e o esforço saem da configuração do usuário, e o que o pedido escreve vale.
+#[tokio::test]
+async fn delegar_por_nivel_usa_quem_o_usuario_escolheu_para_ele() {
+    use av_core::orchestration::call;
+    use serde_json::{Value, json};
+
+    let dir = plain_dir();
+    let bin = fake_claude(ORCHESTRATED);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin.clone()), (AgentKind::Codex, bin)]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    let mut levels = mgr.model_levels().unwrap();
+    levels.light = av_core::levels::LevelTarget { agent: AgentKind::Codex, model: Some("barato".into()), effort: Some("low".into()) };
+    mgr.save_model_levels(levels).unwrap();
+    let preset = mgr.create_preset(preset_input("Poeta")).unwrap();
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
+        .unwrap();
+    running(&mgr, parent.id).await;
+
+    let listed: Value = serde_json::from_str(&call(&mgr, parent.id, "list_agents", &json!({})).await.unwrap()).unwrap();
+    assert_eq!((&listed["levels"][0]["level"], &listed["levels"][0]["model"]), (&json!("light"), &json!("barato")));
+    assert_eq!((&listed["levels"][2]["level"], &listed["levels"][2]["model"]), (&json!("strong"), &json!("opus")));
+
+    let ask = async |args: Value| {
+        let mut args = args;
+        args["prompt"] = json!("espera");
+        let created: Value = serde_json::from_str(&call(&mgr, parent.id, "delegate", &args).await?).unwrap();
+        let spec = mgr.get_task(created["id"].as_str().unwrap().parse().unwrap()).unwrap().spec;
+        Ok::<_, String>((spec.agent, spec.model, spec.effort))
+    };
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(ask(json!({ "level": "light" })).await.unwrap(), (AgentKind::Codex, some("barato"), some("low")));
+    // O modelo escrito vale, e o esforço do nível, escolhido para outro modelo, sai.
+    assert_eq!(ask(json!({ "level": "light", "model": "outro" })).await.unwrap(), (AgentKind::Codex, some("outro"), None));
+    assert_eq!(ask(json!({ "level": "strong" })).await.unwrap(), (AgentKind::ClaudeCode, some("opus"), None));
+    // O que não dá para atender é recusado, em vez de rodar noutro modelo.
+    for (args, why) in [
+        (json!({ "level": "leve" }), "nível inválido"),
+        (json!({ "level": "light", "agent": "claude" }), "tire a CLI ou o nível"),
+        (json!({ "level": "light", "preset": preset.name }), "não os dois"),
+    ] {
+        let error = ask(args).await.unwrap_err();
+        assert!(error.contains(why), "{error}");
+    }
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(dir);
+}
+
 #[tokio::test]
 async fn tarefa_copia_o_preset_e_so_delega_para_quem_ele_libera() {
     let dir = plain_dir();

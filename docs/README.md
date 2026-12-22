@@ -36,6 +36,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Conexões e skills](guias/conexoes.md): servidores MCP e skills cadastrados uma vez no agent-vision, para
   as tarefas e para as sessões do terminal (`av mcp`).
 - [Orquestração entre agents](guias/orquestracao.md): uma tarefa delegando subtarefas por MCP.
+- [Níveis de modelo](guias/niveis-de-modelo.md): quem faz o trabalho leve, o médio e o difícil, para gastar menos.
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
 - [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
 - [Statusline do Claude Code](guias/statusline.md)

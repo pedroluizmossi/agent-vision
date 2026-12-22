@@ -1203,6 +1203,15 @@ export type LabelCount = { label: string, count: number, };
 export type LabelRule = { label: string, prompt_contains?: string | null, project?: string | null, agent?: AgentKind | null, };
 
 /**
+ * Quem atende um nível.
+ */
+export type LevelTarget = { agent: AgentKind, 
+/**
+ * `None`: o modelo padrão da CLI.
+ */
+model: string | null, effort: string | null, };
+
+/**
  * Situação de uma janela de limite de uso.
  */
 export type LimitStatus = "allowed" | "warning" | "rejected";
@@ -1379,6 +1388,10 @@ price?: ModelPrice | null,
  * para o custo e o histórico.
  */
 blocked?: boolean, };
+
+export type ModelLevel = "light" | "standard" | "strong";
+
+export type ModelLevels = { light: LevelTarget, standard: LevelTarget, strong: LevelTarget, };
 
 /**
  * Preço de um modelo em dólares por milhão de tokens.

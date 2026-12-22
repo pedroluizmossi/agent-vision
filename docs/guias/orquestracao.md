@@ -44,8 +44,8 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 
 | Ferramenta    | O que faz                                                                  |
 | ------------- | -------------------------------------------------------------------------- |
-| `list_agents` | lista os presets liberados para a tarefa e os agents instalados             |
-| `delegate`    | cria uma subtarefa e devolve o id na hora; com `review`, ela roda na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
+| `list_agents` | lista os presets liberados para a tarefa, os [níveis de modelo](niveis-de-modelo.md) e os agents instalados |
+| `delegate`    | cria uma subtarefa, por preset, por nível de modelo ou por agent, e devolve o id na hora; com `review`, ela roda na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
 | `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, as pendentes e os avisos (`notes`) |
 | `result`      | devolve a resposta final da subtarefa e, se isolada, o diff da worktree     |
 | `send`        | manda uma nova instrução para uma subtarefa parada; é também como se responde a uma pergunta dela |

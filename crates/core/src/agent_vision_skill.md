@@ -19,7 +19,8 @@ as ferramentas que a tarefa recebeu, nunca a CLI `av` para criar outras.
 
 Servidor `agent-vision`. Os parâmetros estão na descrição de cada ferramenta.
 
-1. `list_agents`: os presets. Prefira um preset ao agent solto.
+1. `list_agents`: os presets e os níveis de modelo. Prefira um preset ao agent solto; sem preset para o papel, passe em
+   `level` o menor nível que dá conta (`light`, `standard` ou `strong`).
 2. `delegate`: guarda o id. O preset decide se roda numa worktree. Delegue tudo de uma vez: o que passar do limite
    espera na fila e abre sozinho.
 3. `wait`: volta na primeira que terminar, sem repetir as que já mostrou; repita até `done`. Cada chamada espera no
