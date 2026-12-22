@@ -1,13 +1,12 @@
-//! Hospedeiro dos plugins: abre o processo de cada plugin ligado e aprovado **sempre** pelo sandbox
-//! ([`crate::sandbox::command`]), conversa com ele por JSON-RPC ([`super::rpc`]) e cuida do ciclo de vida.
+//! Hospedeiro dos plugins: abre o processo de cada plugin ligado e aprovado pela política da plataforma
+//! ([`crate::sandbox::host_command`]), conversa com ele por JSON-RPC ([`super::rpc`]) e cuida do ciclo de vida.
 //!
 //! - **Quando sobe:** com o daemon ([`Hosts::start`]) o plugin com `contributes.events` (precisa seguir o
 //!   feed) e o que não oferece ferramentas nem fonte de work items (só age por conta própria); o que só tem
 //!   `contributes.tools` ou `contributes.work_items` sobe **sob demanda**, na primeira chamada de
 //!   ferramenta ou pedido `work_items/*` ([`super::work_items`]), e para depois de [`Timings::idle`] sem uso.
-//! - **Sem sandbox, nada roda:** o estado vira `blocked` com o motivo (sem a ferramenta, teste real
-//!   falhando, interpretador fora do sandbox, sistema que não é Linux); não há variável para rodar sem
-//!   sandbox.
+//! - **Windows:** só abre sem sandbox com consentimento específico para o conteúdo atual.
+//!   O Job Object encerra descendentes, mas não isola arquivos, rede ou credenciais.
 //! - **Subida:** processo no sandbox, depois o pedido `initialize`, com prazo [`Timings::init`]. Falhar ao
 //!   iniciar (o processo sai, responde erro, ou não responde no prazo) deixa o plugin `crashed` na hora:
 //!   reiniciar não conserta um plugin que não sobe.
@@ -46,7 +45,17 @@ use av_core::process::{CappedLines, Line};
 use axum::Router;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
+#[cfg(not(windows))]
 use tokio::process::Child;
+#[cfg(windows)]
+use av_core::process::Spawned as Child;
+
+async fn stop_plugin(child: &mut Child, grace: Duration) {
+    #[cfg(windows)]
+    child.terminate(grace).await;
+    #[cfg(not(windows))]
+    sandbox::stop(child, grace).await;
+}
 use tokio::sync::watch;
 
 use super::logs::PluginLog;
@@ -614,15 +623,17 @@ impl Hosts {
         host: &Arc<Host>,
         stop: &mut watch::Receiver<bool>,
     ) -> Result<(Child, Peer), LaunchError> {
+        let plugin = host.plugin.lock().unwrap().clone();
+        let trusted = cfg!(windows) && plugin.windows_trusted && plugin.digest.is_some();
         let check = self.options.availability;
         match tokio::task::spawn_blocking(check).await {
+            Ok(Availability::Unavailable { kind: sandbox::Unavailable::Unsupported, .. }) if trusted => {}
             Ok(Availability::Ready { .. }) => {}
             Ok(Availability::Unavailable { reason, .. }) => return Err(LaunchError::Blocked(format!("sandbox indisponível: {reason}"))),
             Err(e) => return Err(LaunchError::Failed(format!("não deu para conferir o sandbox: {e}"))),
         }
-        let plugin = host.plugin.lock().unwrap().clone();
         let spec = Self::spec(&plugin).map_err(LaunchError::Blocked)?;
-        let mut command = tokio::task::spawn_blocking(move || sandbox::command(&spec))
+        let mut command = tokio::task::spawn_blocking(move || sandbox::host_command(&spec, trusted))
             .await
             .map_err(|e| LaunchError::Failed(e.to_string()))?
             .map_err(|e| LaunchError::Blocked(format!("{e:#}")))?;
@@ -633,13 +644,17 @@ impl Hosts {
         let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), host.id.clone());
         let current = tokio::task::spawn_blocking(move || registry.approved_plugin(&manager, &id)).await
             .ok().and_then(Result::ok).flatten();
-        if !current.is_some_and(|p| p.manifest == plugin.manifest && p.extensions == plugin.extensions && p.digest == plugin.digest) {
+        if !current.is_some_and(|p| p.generation == plugin.generation && p.windows_trusted == plugin.windows_trusted && p.manifest == plugin.manifest && p.extensions == plugin.extensions && p.digest == plugin.digest) {
             return Err(LaunchError::Blocked("o código ou as permissões mudaram durante a inicialização".into()));
         }
         host.log.protect(secrets.values().cloned().collect());
-        let mut child = command.spawn().map_err(|e| LaunchError::Failed(format!("não deu para abrir o processo: {e}")))?;
+        #[cfg(windows)]
+        let spawned = av_core::process::spawn(&mut command);
+        #[cfg(not(windows))]
+        let spawned = command.spawn();
+        let mut child = spawned.map_err(|e| LaunchError::Failed(format!("não deu para abrir o processo: {e}")))?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-            sandbox::stop(&mut child, self.options.timings.stop_grace).await;
+            stop_plugin(&mut child, self.options.timings.stop_grace).await;
             return Err(LaunchError::Failed("o processo abriu sem os canais padrão".into()));
         };
         let log = host.log.clone();
@@ -663,7 +678,8 @@ impl Hosts {
         });
         let log = host.log.clone();
         let mut peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
-        host.log.host(&format!("processo aberto no sandbox (pid {})", child.id().unwrap_or_default()));
+        let mode = if trusted { "sem sandbox, por autorização no Windows" } else { "no sandbox" };
+        host.log.host(&format!("processo aberto {mode} (pid {})", child.id().unwrap_or_default()));
         peer.metrics = self.metrics.lock().unwrap().entry(host.id.clone()).or_default().clone();
         peer.pid = child.id();
         let mut init = json!({
@@ -687,12 +703,12 @@ impl Hosts {
             }
             None => {
                 peer.close("encerrado pelo hospedeiro durante o initialize");
-                sandbox::stop(&mut child, self.options.timings.stop_grace).await;
+                stop_plugin(&mut child, self.options.timings.stop_grace).await;
                 Err(LaunchError::Stopped)
             }
             Some(Err(reason)) => {
                 peer.close(reason.clone());
-                sandbox::stop(&mut child, self.options.timings.stop_grace).await;
+                stop_plugin(&mut child, self.options.timings.stop_grace).await;
                 Err(LaunchError::Failed(reason))
             }
         }
@@ -742,7 +758,7 @@ impl Hosts {
             let _ = peer.request("shutdown", Value::Null, t.shutdown).await;
         }
         peer.close("encerrado pelo hospedeiro");
-        sandbox::stop(&mut child, t.stop_grace).await;
+        stop_plugin(&mut child, t.stop_grace).await;
         end
     }
 
@@ -876,6 +892,7 @@ impl Hosts {
         };
         let with_source: Vec<_> = approved
             .into_iter()
+            .filter(|p| !cfg!(windows) || p.windows_trusted)
             .filter(|p| p.extensions.project(Some(project)).is_ok())
             .filter_map(|p| p.manifest.contributes.work_items.map(|w| (p.manifest.id, w.label)))
             .collect();
@@ -884,7 +901,7 @@ impl Hosts {
         }
         // O teste do sandbox fica guardado depois da primeira vez.
         let sandbox = tokio::task::spawn_blocking(self.options.availability).await;
-        if !matches!(sandbox, Ok(Availability::Ready { .. })) {
+        if !cfg!(windows) && !matches!(sandbox, Ok(Availability::Ready { .. })) {
             return Vec::new();
         }
         with_source

@@ -55,6 +55,9 @@ fn setting_key(id: &str) -> String {
 /// O que fica em `settings` (`plugin:<id>`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Stored {
+    /// Consentimento separado, nunca inferido de uma aprovação antiga ou feita no Linux.
+    #[serde(default)]
+    windows_trusted: bool,
     #[serde(default)]
     generation: uuid::Uuid,
     #[serde(default)]
@@ -102,6 +105,8 @@ fn contributions(m: &Manifest) -> Vec<String> {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnableRequest {
+    #[serde(default)]
+    pub windows_trusted: bool,
     #[serde(default)]
     pub digest: Option<String>,
     pub network: bool,
@@ -243,6 +248,7 @@ pub struct LogLine {
 /// Um plugin ligado e com a aprovação batendo com o manifesto atual: o que o hospedeiro pode subir.
 #[derive(Debug, Clone)]
 pub struct ApprovedPlugin {
+    pub windows_trusted: bool,
     pub generation: uuid::Uuid,
     pub extensions: super::extensions::Extensions,
     pub manifest: Manifest,
@@ -409,6 +415,9 @@ impl Registry {
         }
         .normalized();
         let digest = digest_of(&folder);
+        if request.windows_trusted && (!cfg!(windows) || request.digest.is_none() || digest != request.digest) {
+            return Err(PluginError::ApprovalMismatch);
+        }
         if seen != manifest.permissions || request.command != manifest.command || (request.digest.is_some() && request.digest != digest) {
             return Err(PluginError::ApprovalMismatch);
         }
@@ -432,6 +441,7 @@ impl Registry {
         stored.extensions = super::extensions::Extensions { actions, ..Default::default() };
         stored.generation = uuid::Uuid::new_v4();
         stored.enabled = true;
+        stored.windows_trusted = request.windows_trusted;
         stored.approved = Some(Approval { digest, ..approval_of(&manifest) });
         stored.approved_at = Some(Utc::now());
         manager.save_setting(&setting_key(id), &stored)?;
@@ -522,7 +532,7 @@ impl Registry {
             .unwrap_or_default();
         let digest = digest_of(folder);
         if requires_approval(id, &stored, digest.as_ref()) { return Ok(None); }
-        Ok(Some(ApprovedPlugin { generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
+        Ok(Some(ApprovedPlugin { windows_trusted: stored.windows_trusted, generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {
@@ -633,7 +643,7 @@ fn digest_of(folder: &Path) -> Option<String> {
 /// Uma troca de código não herda as permissões sensíveis.
 fn requires_approval(id: &str, stored: &Stored, digest: Option<&String>) -> bool {
     let Some(approved) = &stored.approved else { return true };
-    let privileged = matches!(id, "ai-memory" | "code-index") || approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
+    let privileged = stored.windows_trusted || matches!(id, "ai-memory" | "code-index") || approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
     privileged && (digest.is_none() || approved.digest.as_ref() != digest)
 }
 
@@ -751,6 +761,7 @@ max_autonomy = "edit"
 
     fn pedido(scopes: &[&str], autonomy: Option<Autonomy>) -> EnableRequest {
         EnableRequest {
+            windows_trusted: false,
             digest: None,
             network: false,
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
@@ -758,6 +769,28 @@ max_autonomy = "edit"
             command: vec!["bin/plugin".into()],
             actions: Vec::new(),
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn confianca_windows_exige_resumo_e_expira_quando_o_codigo_muda() {
+        let tmp = tempfile::tempdir().unwrap();
+        let registry = Registry::new(Some(tmp.path().to_owned()));
+        let manager = manager();
+        let manifest = MANIFESTO.replace("scopes = [\"tasks:read\", \"tasks:write\"]", "scopes = []")
+            .replace("max_autonomy = \"edit\"", "");
+        let dir = escrever(tmp.path(), "teste", &manifest);
+        let mut req = pedido(&[], None);
+        registry.enable(&manager, "teste", req.clone()).unwrap();
+        assert!(!registry.approved_plugin(&manager, "teste").unwrap().unwrap().windows_trusted);
+        req.windows_trusted = true;
+        assert!(registry.enable(&manager, "teste", req.clone()).is_err());
+        req.digest = digest_of(&dir);
+        registry.enable(&manager, "teste", req.clone()).unwrap();
+        assert!(registry.approved_plugin(&manager, "teste").unwrap().unwrap().windows_trusted);
+        std::fs::write(dir.join("bin/plugin"), "novo código").unwrap();
+        assert!(registry.approved_plugin(&manager, "teste").unwrap().is_none());
+        assert!(registry.enable(&manager, "teste", req).is_err());
     }
 
     #[test]

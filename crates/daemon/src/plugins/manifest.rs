@@ -287,6 +287,17 @@ fn check_command(root: &Path, command: &[String]) -> Result<PathBuf, String> {
     if program.trim().is_empty() {
         return Err("o programa de `command` está vazio".into());
     }
+    // Os pacotes oficiais usam estes nomes absolutos do Linux. Não passe por um shell
+    // nem aceite comandos arbitrários do PATH indicados pelo manifesto.
+    #[cfg(windows)]
+    if let Some(name) = match program.as_str() {
+        "/usr/bin/python3" => Some("python.exe"),
+        "/usr/bin/node" => Some("node.exe"),
+        _ => None,
+    } {
+        return which::which(name).ok().and_then(|p| p.canonicalize().ok())
+            .ok_or_else(|| format!("instale {name} no PATH do daemon"));
+    }
     let path = Path::new(program);
     if path.components().any(|c| c == Component::ParentDir) {
         return Err("o programa de `command` não pode ter `..`".into());

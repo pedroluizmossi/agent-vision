@@ -71,7 +71,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. Um plugin com o id `github` não pode ter esta contribuição (é o id da integração embutida). |
-| `permissions.network` | não | Rede ligada ou desligada (padrão desligada). Não existe lista de domínios: o sandbox não teria como aplicar. |
+| `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
 | `permissions.max_autonomy` | não | `read_only`, `edit` ou `full`: teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
 
@@ -122,7 +122,12 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 
 ## O processo
 
-O daemon abre o plugin **só** dentro do sandbox ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)):
+No Windows, `/usr/bin/python3` e `/usr/bin/node` dos pacotes oficiais são resolvidos como `python.exe`
+e `node.exe` no PATH do daemon. A execução exige [confiança explícita](../guias/plugins.md#aprovação).
+O AV define a pasta `data` como diretório de trabalho, mas o sistema permite acesso aos demais arquivos
+e à rede com os privilégios da conta do daemon.
+
+No Linux, o daemon abre o plugin dentro do sandbox ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)):
 
 - **Diretório de trabalho e `HOME`:** a pasta `data` do plugin, a única em que ele grava (além de um
   temporário privado em `TMPDIR`). A pasta do plugin fica só para leitura. Os argumentos do `command` vão

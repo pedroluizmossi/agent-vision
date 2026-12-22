@@ -260,16 +260,21 @@ configurou:
 
 ### Sandbox dos plugins
 
-Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md). Código em
-`crates/daemon/src/sandbox/`: bubblewrap (`bwrap`), só no Linux. No Windows e em outro sistema não há
-sandbox e os plugins ficam bloqueados
-([ADR 0027](../contribuir/decisoes/0027-linux-e-windows-nativos.md)). Todo processo de plugin abre por `sandbox::command`, que recusa quando o
-sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
-bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
-primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
-**Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. Não existe o caminho contrário, de rodar sem
-sandbox. O `av plugin check --run` também abre o plugin por `sandbox::command`, numa cópia temporária da
-pasta e sem daemon (a ponte `api` responde erro).
+**Windows.** O modo de confiança inicia o plugin com as permissões da conta que roda o daemon.
+O plugin pode ler credenciais, modificar arquivos, iniciar programas e acessar a rede, mesmo com
+`permissions.network = false`. Os escopos limitam a API do AV. Eles não limitam o sistema operacional.
+Use somente código que você aceitaria executar diretamente no computador.
+
+A autorização é individual e exige o resumo atual da pasta. Uma alteração detectada no código exige
+nova aprovação. O resumo não cobre `data/`, o interpretador instalado no sistema ou dependências externas.
+O daemon reduz as variáveis herdadas e usa um Job Object para encerrar os processos. Isso não isola os
+arquivos nem impede que um plugin mal-intencionado deixe alterações permanentes. Desligar o plugin
+interrompe a execução e impede novas partidas, sem desfazer o que ele já fez.
+
+**Linux.** O sandbox continua obrigatório, conforme a [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
+Se o bubblewrap faltar ou falhar no teste do daemon, os plugins ficam bloqueados.
+O [modo de confiança do Windows](../comecar/windows.md) não se aplica ao Linux.
+O comando `av plugin check --run` exige o sandbox em todos os sistemas.
 
 O que o sandbox garante:
 

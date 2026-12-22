@@ -610,6 +610,7 @@ export interface SystemInfo {
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
   plugins_dir?: string | null;
   /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
+  windows_plugin_trust?: boolean;
   plugin_sandbox?: PluginSandbox;
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
@@ -1534,7 +1535,7 @@ export const api = {
   installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
-  enablePlugin: (id: string, approval: PluginPermissions & { command: string[]; digest?: string; actions?: string[] }) =>
+  enablePlugin: (id: string, approval: PluginPermissions & { windows_trusted?: boolean; command: string[]; digest?: string; actions?: string[] }) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
   disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   restartPlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/restart`, { method: "POST" }),

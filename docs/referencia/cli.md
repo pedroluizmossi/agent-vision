@@ -1065,6 +1065,7 @@ av plugin enable [opções] <ID>
 |---|---|---|
 | `-y, --yes` | - | Não pergunta (as permissões continuam sendo mostradas antes). |
 | `--no-actions` | - | Liga sem liberar as ações de interface do manifesto (onde o plugin aparece no app); dá para liberar depois com `av plugin extensions`. |
+| `--trust-windows` | - | No Windows, aceita executar esta versão sem sandbox, com acesso aos arquivos e à rede do usuário. |
 
 ### `av plugin restart`
 

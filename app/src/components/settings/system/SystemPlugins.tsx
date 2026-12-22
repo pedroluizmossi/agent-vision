@@ -29,7 +29,7 @@ export function PluginRows({ info, plugins }: { info: SystemInfo; plugins?: read
               {sandbox.kind !== "unsupported" && <span>{t("settings.system.sandboxRestart")}</span>}
             </span>
           )}>
-          {t(`settings.system.sandbox.${sandbox.kind ?? "broken"}`)}
+          {info.windows_plugin_trust ? t("plugins.windows.notice") : t(`settings.system.sandbox.${sandbox.kind ?? "broken"}`)}
         </SystemRow>
       ))}
       {info.plugins_dir && <SystemRow id="pluginsDir" mono copy={info.plugins_dir}>{info.plugins_dir}</SystemRow>}

@@ -76,6 +76,25 @@ async function openPlugins() {
   return dialog;
 }
 
+test("Windows exige confiança explícita antes de executar a versão mostrada", async () => {
+  setupDaemon();
+  vi.spyOn(api, "system").mockResolvedValue({ windows_plugin_trust: true } as Awaited<ReturnType<typeof api.system>>);
+  vi.spyOn(api, "plugins").mockResolvedValue([disabled]);
+  const enable = vi.spyOn(api, "enablePlugin").mockResolvedValue(enabled);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  fireEvent.click(within(card).getByRole("button", { name: /Ligar/ }));
+  const view = within(await screen.findByRole("dialog", { name: "Ligar Gerenciador de workflow?" }));
+  const checkbox = await view.findByRole("checkbox", { name: /Confio em workflow/ });
+  expect(view.getByText("Sem restrição pelo AV")).toBeTruthy();
+  const button = view.getByRole("button", { name: "Aprovar e ligar" });
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(enable).not.toHaveBeenCalled();
+  fireEvent.click(checkbox);
+  fireEvent.click(button);
+  await waitFor(() => expect(enable).toHaveBeenCalledWith("workflow", expect.objectContaining({ digest, windows_trusted: true })));
+});
+
 test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", async () => {
   setupDaemon();
   const list = vi.spyOn(api, "plugins").mockResolvedValue([invalid, disabled]);

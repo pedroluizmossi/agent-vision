@@ -46,8 +46,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   Windows; o raro processo que não é da árvore, como o editor, leva `process::no_window`), **pasta do usuário
   e caminho só por `av_core::paths`** e
   **shell só por `av_core::shell`**. Código só de um sistema leva `#[cfg(unix)]`/`#[cfg(windows)]`, e o que
-  falta no Windows fica marcado `PENDENTE` no código e listado em `docs/comecar/windows.md`. Plugins ficam
-  bloqueados no Windows (o sandbox é o bubblewrap).
+  falta no Windows fica marcado `PENDENTE` no código e listado em `docs/comecar/windows.md`. No Windows, o plugin só roda
+  com aprovação explícita do conteúdo atual, sem sandbox. No Linux, mantenha o bubblewrap obrigatório.
 
 ### `crates/core`
 

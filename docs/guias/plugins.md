@@ -11,8 +11,9 @@ panels: ["plugins"]
 # Plugins
 
 Um plugin é um programa de terceiros que conversa com o daemon: recebe as mudanças das tarefas, oferece
-ferramentas aos agents e chama a API com as permissões que o usuário aprovou. O daemon o executa **sempre
-dentro de um sandbox** e só enquanto ele estiver ligado. A decisão de arquitetura está em
+ferramentas aos agents e chama a API com as permissões que o usuário aprovou. O daemon só executa plugins ligados.
+No Linux, o sandbox é obrigatório. No Windows, cada versão exige confirmação para rodar sem sandbox.
+A decisão de arquitetura está em
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md); o manifesto campo a campo e o
 protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
@@ -70,7 +71,10 @@ plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 
 Ligar abre um diálogo com o que o plugin pede: rede, cada escopo com a descrição, a autonomia máxima e, com
 `tasks:write`, o aviso de que ele **pode executar código** por meio de agents; e o comando que será
-executado. Plugins rodam em sandbox e não abrem sem ele ([Segurança](../conceitos/seguranca.md)).
+executado. No Windows, confirme o aviso de confiança apenas após verificar a procedência do código. O plugin
+terá acesso a arquivos, credenciais e rede com suas permissões e poderá iniciar junto com o daemon.
+Para revogar a permissão, clique em **Desligar**. Se um plugin antigo aparecer bloqueado, desligue e
+ligue novamente para revisar a autorização. Veja os [limites da proteção](../conceitos/seguranca.md#sandbox-dos-plugins).
 
 O diálogo também mostra o **conteúdo (SHA-256)**: um resumo dos arquivos da pasta do plugin, sem a `data/`,
 que fica gravado com a aprovação (o `av plugin ls` mostra o atual). Ele diz se o que está na pasta é o que
@@ -100,7 +104,7 @@ diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta
   **Caiu** na hora.
 - **Arquivos novos.** Com rede, escopos ou extensões, alterações no SHA-256 exigem nova aprovação, inclusive no `dev`. Sem esses privilégios, o daemon reinicia o plugin e avisa no log. A pasta `data/` fica fora do cálculo. A versão no manifesto faz parte do resumo.
 - **Desligar, manifesto alterado e daemon saindo** encerram o processo: o daemon pede `shutdown`, espera
-  2 s e encerra tudo o que estiver no sandbox. Nenhum processo de plugin fica rodando sem o daemon.
+  2 s e encerra a árvore de processos. Nenhum processo de plugin fica rodando sem o daemon.
 
 ### Estados de execução
 
@@ -116,8 +120,7 @@ A seção Plugins mostra, para cada plugin ligado:
 | Parado | Ficou ocioso (sob demanda) ou caiu sendo sob demanda; volta na próxima chamada. |
 
 A seção também mostra o estado do sandbox: a ferramenta e a versão (no Linux, o bubblewrap, que
-[`AV_BWRAP_BIN`](../referencia/ambiente.md) troca) ou por que ele está indisponível. No Windows não há sandbox, e os
-plugins ficam bloqueados ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)).
+[`AV_BWRAP_BIN`](../referencia/ambiente.md) troca) ou por que ele está indisponível. No Windows a seção mostra o aviso de execução sem isolamento.
 
 ## Eventos
 
@@ -187,7 +190,7 @@ Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referên
 | Comando | O quê |
 | ------- | ----- |
 | `av plugin ls` | Os plugins da pasta, com o estado, o estado de execução e o motivo (inválido, bloqueado, caiu). |
-| `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. Libera junto as ações de interface do manifesto; `--no-actions` liga sem elas. |
+| `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. No Windows é preciso também `--trust-windows` para aceitar a execução sem sandbox. Libera junto as ações de interface do manifesto; `--no-actions` liga sem elas. |
 | `av plugin disable <id>` | Desliga e encerra o processo. |
 | `av plugin restart <id>` | Reinicia o processo de um plugin ligado (como o botão **Reiniciar**); também o tira de **Caiu**. |
 | `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |

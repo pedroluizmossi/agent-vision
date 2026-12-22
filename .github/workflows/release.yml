@@ -104,6 +104,20 @@ jobs:
       - name: Gerar instaladores
         working-directory: app
         run: pnpm tauri build --target ${{ matrix.target }}
+      - name: Conferir instalação por usuário no Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem 'target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe')
+          if ($setup.Count -ne 1) { throw 'Esperado um instalador NSIS' }
+          $process = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Falha ao instalar ($($process.ExitCode))" }
+          if (!(Test-Path "$env:LOCALAPPDATA\agent-vision\agent-vision-app.exe" -PathType Leaf)) {
+            throw 'Executável ausente no perfil do usuário'
+          }
+          if (!(Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\agent-vision')) {
+            throw 'Desinstalação ausente no perfil do usuário'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}

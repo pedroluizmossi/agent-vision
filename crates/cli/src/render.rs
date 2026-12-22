@@ -2542,6 +2542,10 @@ pub fn plugins_text(list: &[crate::plugin::PluginEntry], color: bool) -> String 
 /// aviso de que pode executar código), o comando e o que oferece. `changes`: o que mudou desde a última
 /// aprovação.
 pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], scopes: &[(&str, &str)]) -> String {
+    plugin_permissions_for_host(m, changes, scopes, false)
+}
+
+pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[String], scopes: &[(&str, &str)], windows: bool) -> String {
     let mut out = format!("{} ({}) {}\n", m.name, m.id, m.version);
     if let Some(description) = &m.description {
         for line in description.lines() {
@@ -2552,7 +2556,11 @@ pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], s
         out.push_str(&format!("Mudou desde a última aprovação: {}\n", changes.join(", ")));
     }
     let p = &m.permissions;
-    out.push_str(&format!("Rede: {}\n", if p.network { "ligada (a internet, a rede local e os serviços desta máquina)" } else { "desligada" }));
+    if windows {
+        out.push_str("Rede: sem restrição pelo AV\n");
+    } else {
+        out.push_str(&format!("Rede: {}\n", if p.network { "ligada (a internet, a rede local e os serviços desta máquina)" } else { "desligada" }));
+    }
     if p.scopes.is_empty() {
         out.push_str("Escopos da API: nenhum\n");
     } else {
@@ -2583,7 +2591,8 @@ pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], s
         offers.push(format!("fonte de work items ({})", w.label));
     }
     out.push_str(&format!("Oferece: {}\n", if offers.is_empty() { "nada além de rodar".to_owned() } else { offers.join("; ") }));
-    out.push_str(&format!("Comando (no sandbox): {}\n", m.command.join(" ")));
+    let mode = if windows { "sem sandbox" } else { "no sandbox" };
+    out.push_str(&format!("Comando ({mode}): {}\n", m.command.join(" ")));
     out
 }
 

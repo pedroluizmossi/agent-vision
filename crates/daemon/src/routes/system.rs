@@ -236,6 +236,7 @@ struct SystemInfo {
     /// Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco).
     plugins_dir: Option<String>,
     /// Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados).
+    windows_plugin_trust: bool,
     plugin_sandbox: SandboxInfo,
     native_integrations: bool,
     /// A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; vazio: o `ai-memory` do PATH.
@@ -309,6 +310,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         skills_dir: s.manager.skills_dir().display().to_string(),
         jdk_dirs: av_core::service_profiles::jdk::configured_dirs().iter().map(|p| p.display().to_string()).collect(),
         plugins_dir: s.plugins.dir().map(|p| p.display().to_string()),
+        windows_plugin_trust: cfg!(windows),
         plugin_sandbox,
         native_integrations: cfg!(windows),
         ai_memory_bin: crate::ai_memory::configured_bin(),

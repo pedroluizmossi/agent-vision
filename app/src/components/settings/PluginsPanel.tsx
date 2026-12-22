@@ -38,7 +38,7 @@ import {
 } from "@/lib/plugins";
 
 /**
- * Plugins da pasta do daemon: estado, estado de execução (o daemon os roda no sandbox), aprovação das
+ * Plugins da pasta do daemon: estado, estado de execução, aprovação das
  * permissões, configuração e logs. O conteúdo vem de terceiros e o daemon já limita os textos.
  */
 export function PluginsPanel() {
@@ -84,10 +84,19 @@ export function PluginsPanel() {
   );
 }
 
-/** O sandbox dos plugins (`GET /api/system`): sem ele, todo plugin fica bloqueado. */
+/** O sandbox dos plugins (`GET /api/system`) e o aviso de confiança por plugin no Windows. */
 function SandboxStatus() {
   const { t } = useTranslation();
-  const sandbox = useSystem(true).data?.plugin_sandbox;
+  const system = useSystem(true).data;
+  const sandbox = system?.plugin_sandbox;
+  if (system?.windows_plugin_trust) {
+    return (
+      <p role="alert" className="text-failed flex items-start gap-2 text-sm">
+        <ShieldAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+        {t("plugins.windows.notice")}
+      </p>
+    );
+  }
   if (!sandbox) return null;
   if (sandbox.available) {
     return (
@@ -256,12 +265,15 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   // Descrição de reserva para um escopo que o app ainda não traduz.
   const knownScopes = useApiScopes().data;
   const enable = useEnablePlugin();
+  const windows = useSystem(!!plugin).data?.windows_plugin_trust === true;
+  const [trusted, setTrusted] = useState(false);
   // Fica com o último plugin enquanto o diálogo fecha, para o conteúdo não sumir na animação.
   const [shown, setShown] = useState<PluginInfo | null>(plugin);
   // As ações de interface do manifesto que já ficam liberadas ao ligar: todas marcadas de início.
   const [granted, setGranted] = useState<string[]>([]);
   useEffect(() => {
     if (plugin) {
+      setTrusted(false);
       setShown(plugin);
       setGranted(plugin.digest ? (plugin.manifest?.contributes.actions ?? []).map((a) => a.id) : []);
       enable.reset();
@@ -275,9 +287,9 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   const toggle = (id: string, on: boolean) =>
     setGranted((current) => (on ? [...current.filter((a) => a !== id), id] : current.filter((a) => a !== id)));
   const confirm = async () => {
-    if (!shown || !manifest) return;
+    if (!shown || !manifest || (windows && (!trusted || !shown.digest))) return;
     try {
-      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest, actions: granted });
+      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest, actions: granted, windowsTrusted: windows && trusted });
       onClose();
     } catch {
       // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
@@ -318,7 +330,7 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
 
             <dl className="border-line grid grid-cols-[fit-content(10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-lg border p-3 text-sm">
               <dt className="text-muted-fg">{t("plugins.approve.network")}</dt>
-              <dd>{t(permissions.network ? "plugins.approve.networkOn" : "plugins.approve.networkOff")}</dd>
+              <dd>{windows ? t("plugins.windows.network") : t(permissions.network ? "plugins.approve.networkOn" : "plugins.approve.networkOff")}</dd>
 
               <dt className="text-muted-fg">{t("plugins.approve.scopes")}</dt>
               <dd>
@@ -400,10 +412,29 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
               </fieldset>
             )}
 
-            <p className="text-muted-fg flex items-start gap-1.5 text-xs">
-              <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              <span>{t("plugins.approve.sandbox")}</span>
-            </p>
+            {windows ? (
+              <div className="border-failed flex flex-col gap-2 rounded-lg border p-3 text-sm">
+                <strong className="text-failed flex items-center gap-2">
+                  <ShieldAlertIcon aria-hidden className="size-4 shrink-0" />
+                  {t("plugins.windows.title")}
+                </strong>
+                <p>{t("plugins.windows.risk")}</p>
+                {shown.digest ? (
+                  <label className="flex items-start gap-2 font-medium">
+                    <Checkbox checked={trusted} disabled={enable.isPending}
+                      onCheckedChange={(on) => setTrusted(on === true)} className="mt-0.5">
+                      <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
+                    </Checkbox>
+                    {t("plugins.windows.consent", { id: shown.id })}
+                  </label>
+                ) : <p role="alert">{t("plugins.windows.noDigest")}</p>}
+              </div>
+            ) : (
+              <p className="text-muted-fg flex items-start gap-1.5 text-xs">
+                <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <span>{t("plugins.approve.sandbox")}</span>
+              </p>
+            )}
 
             {enable.isError && (
               <p role="alert" className="text-failed text-sm">
@@ -415,7 +446,7 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
               <DialogClose>{t("projects.cancel")}</DialogClose>
               <Button
                 onClick={() => void confirm()}
-                disabled={enable.isPending || enable.isError}
+                disabled={enable.isPending || enable.isError || (windows && (!trusted || !shown.digest))}
                 className="bg-primary text-primary-fg border-primary"
               >
                 {t("plugins.approve.confirm")}

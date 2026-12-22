@@ -89,6 +89,13 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node --test plugins/todo/tests/*.test.ts
+      - run: cargo build --locked -p av
+      - name: Testar Todo com daemon temporário no Windows
+        run: python scripts/windows-e2e.py
 
   frontend:
     name: Compilar frontend
