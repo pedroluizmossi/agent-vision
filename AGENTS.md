@@ -98,6 +98,10 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
   em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
+- `workflows/` + `manager/workflows.rs` + `store/workflows.rs`: o motor de workflows (YAML em `<dados>/workflows`; cada passo
+  `agent` é uma tarefa comum). **Nenhuma integração tem nome ali**: o que é de fora é a ferramenta de um plugin (passo
+  `tool`), pela porta `WorkflowSteps`, que o daemon atende em `workflow_steps.rs`. A execução guarda uma cópia do YAML, e só
+  a pessoa responde uma confirmação.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
   `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
   (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot

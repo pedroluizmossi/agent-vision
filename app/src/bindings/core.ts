@@ -3383,6 +3383,181 @@ changes: Array<WorkItemChange>,
 mentions: Array<WorkItemMention>, };
 
 /**
+ * O andamento dos passos de uma execução, para a lista: os itens de um laço (`passo[i]`) contam pelo passo.
+ */
+export type WorkflowProgress = { 
+/**
+ * Quantos passos a execução tem.
+ */
+total: number, 
+/**
+ * Os que terminaram bem ou foram pulados.
+ */
+done: number, 
+/**
+ * Os que falharam.
+ */
+failed: number, 
+/**
+ * Os passos rodando agora (também a confirmação que espera uma pessoa), na ordem do workflow.
+ */
+running: Array<string>, };
+
+/**
+ * Uma execução de workflow.
+ */
+export type WorkflowRun = { id: string, 
+/**
+ * O `name` do workflow.
+ */
+workflow: string, 
+/**
+ * SHA-256 do YAML que rodou.
+ */
+hash: string, 
+/**
+ * O YAML que rodou, copiado no começo (como a tarefa copia o preset, ADR 0006): editar o workflow nunca muda uma
+ * execução que já existe.
+ */
+source: string, 
+/**
+ * O projeto em cuja pasta a execução roda.
+ */
+project: string, 
+/**
+ * As entradas, já com os padrões.
+ */
+inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: string, finished_at: string | null, 
+/**
+ * Por que falhou, foi cancelada ou parou.
+ */
+error: string | null, 
+/**
+ * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+ */
+waited_secs: number, 
+/**
+ * Desde quando espera uma pessoa (`waiting_human`).
+ */
+waiting_since: string | null, 
+/**
+ * A execução que esta retoma.
+ */
+resumed_from: string | null, 
+/**
+ * Quem pediu a execução; `None` nas gravadas antes deste campo.
+ */
+origin?: WorkflowRunOrigin | null, };
+
+/**
+ * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
+ */
+export type WorkflowRunItem = { progress: WorkflowProgress, id: string, 
+/**
+ * O `name` do workflow.
+ */
+workflow: string, 
+/**
+ * SHA-256 do YAML que rodou.
+ */
+hash: string, 
+/**
+ * O YAML que rodou, copiado no começo (como a tarefa copia o preset, ADR 0006): editar o workflow nunca muda uma
+ * execução que já existe.
+ */
+source: string, 
+/**
+ * O projeto em cuja pasta a execução roda.
+ */
+project: string, 
+/**
+ * As entradas, já com os padrões.
+ */
+inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: string, finished_at: string | null, 
+/**
+ * Por que falhou, foi cancelada ou parou.
+ */
+error: string | null, 
+/**
+ * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+ */
+waited_secs: number, 
+/**
+ * Desde quando espera uma pessoa (`waiting_human`).
+ */
+waiting_since: string | null, 
+/**
+ * A execução que esta retoma.
+ */
+resumed_from: string | null, 
+/**
+ * Quem pediu a execução; `None` nas gravadas antes deste campo.
+ */
+origin?: WorkflowRunOrigin | null, };
+
+/**
+ * Quem pediu uma execução, para a lista e o histórico mostrarem.
+ */
+export type WorkflowRunOrigin = "user" | "task" | "terminal" | "plugin";
+
+export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human";
+
+/**
+ * Um passo dentro de uma execução. A chave é (`run`, `step`): gravar de novo o mesmo passo substitui.
+ */
+export type WorkflowStepRun = { run: string, 
+/**
+ * O `id` do passo no YAML.
+ */
+step: string, status: WorkflowStepStatus, 
+/**
+ * A tarefa que executa o passo (passo `agent`).
+ */
+task: string | null, 
+/**
+ * A saída em texto, com teto.
+ */
+output: string | null, 
+/**
+ * A saída lida como JSON (`output.format: json`), se coube no teto.
+ */
+output_json: unknown, 
+/**
+ * SHA-256 da saída guardada (texto e JSON).
+ */
+output_hash: string | null, 
+/**
+ * A saída passou do teto e foi cortada.
+ */
+truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, 
+/**
+ * Tentativas repetidas pelo `retry` até agora (0: a primeira).
+ */
+attempt: number, 
+/**
+ * As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
+ */
+outputs: unknown, 
+/**
+ * Quantas vezes uma confirmação mandou refazer o passo (ou um anterior a ele); entra no `client_ref`.
+ */
+round: number, 
+/**
+ * O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
+ */
+feedback: string | null, 
+/**
+ * No passo `confirm`: a pergunta aberta para a pessoa. Vazio quando não espera ninguém.
+ */
+ask: string | null, 
+/**
+ * A saída foi reaproveitada da execução retomada (o id dela).
+ */
+resumed_from: string | null, };
+
+export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+
+/**
  * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
  */
 export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, projects: Array<string>, shared_folders: boolean, primary_for: Array<string>, revision: number, };

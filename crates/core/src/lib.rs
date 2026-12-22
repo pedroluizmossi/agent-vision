@@ -56,6 +56,7 @@ pub mod store;
 pub mod template_vars;
 pub mod work;
 pub mod work_watch;
+pub mod workflows;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
 pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TaskServices, TerminalTurn};

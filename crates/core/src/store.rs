@@ -22,10 +22,12 @@ pub(crate) mod notes;
 pub(crate) mod schedules;
 mod usage;
 mod vault;
+mod workflows;
 mod workspaces;
 pub(crate) mod work;
 
 pub use vault::{MAX_VAULT_EVENTS, VaultAction, VaultEvent, VaultName};
+pub use workflows::{MAX_WORKFLOW_RUNS, WorkflowRunFilter};
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
@@ -844,6 +846,7 @@ impl Store {
         work::init(&conn)?;
         bots::init(&conn)?;
         schedules::init(&conn)?;
+        workflows::init(&conn)?;
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;

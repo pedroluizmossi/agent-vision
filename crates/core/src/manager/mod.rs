@@ -119,10 +119,15 @@ mod tasks;
 mod terminal;
 mod vault;
 mod work;
+mod workflows;
 
 pub use deliveries::Reader;
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
+pub use workflows::{
+    ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, WorkflowInfo, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail,
+    WorkflowSteps, WorkflowWait,
+};
 pub use services::TaskServices;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
@@ -271,6 +276,8 @@ struct Inner {
     /// Processo vivo do Claude Code de cada tarefa (ADR 0028), com ou sem turno: separado de `running`, que é o
     /// turno. Trava folha, como `running` ([`live`]).
     live: Mutex<live::LiveMap>,
+    /// Workflows: as definições em andamento, a pasta e a porta dos passos externos.
+    workflows: workflows::State,
     /// Tarefas com um turno aberto no terminal (ADR 0019); também estão em `running`.
     terminal_turns: Mutex<HashMap<Uuid, terminal::SharedMark>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
@@ -415,6 +422,8 @@ fn claude_labels(setting: &crate::model::ClaudeAccountsSetting) -> HashMap<Strin
         .collect()
 }
 
+/// O resumo da tarefa que o daemon caiu com ela aberta ([`Manager::build`]); o motor de workflows o reconhece.
+const INTERRUPTED_SUMMARY: &str = "interrompida: o daemon foi reiniciado";
 /// Mensagem enviada à CLI ao continuar sozinho uma tarefa interrompida (a mesma do app).
 pub const RESUME_MESSAGE: &str = "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.";
 
@@ -679,7 +688,7 @@ impl Manager {
             }
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
-            task.summary = Some("interrompida: o daemon foi reiniciado".into());
+            task.summary = Some(INTERRUPTED_SUMMARY.into());
             task.retry = None;            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
             task.interrupted = task.session_id.is_some() || (task.parent_id.is_some()
                 && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
@@ -708,6 +717,7 @@ impl Manager {
                 bus,
                 running: Mutex::new(HashMap::new()),
                 live: Mutex::default(),
+                workflows: Default::default(),
                 terminal_turns: Mutex::new(HashMap::new()),
                 forced: Mutex::new(Default::default()),
                 activity: Mutex::new(HashMap::new()),
@@ -783,6 +793,7 @@ impl Manager {
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         let data = db_path.parent().unwrap_or(Path::new("."));
         let projects = std::env::var("AV_PROJECTS").ok().filter(|d| !d.trim().is_empty());
+        manager.set_workflows_dir(data.join("workflows"));
         manager.set_clone_dirs(projects.map_or_else(|| data.join("projects"), |d| crate::paths::expand_home(d.trim())), data.join("git"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));

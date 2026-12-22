@@ -15,6 +15,7 @@ dunce = "1"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Hash do conteúdo das skills, para saber se a cópia da biblioteca é igual à da CLI (`skills.rs`).
 sha2 = { workspace = true }
