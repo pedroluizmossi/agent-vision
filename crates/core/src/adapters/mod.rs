@@ -461,7 +461,7 @@ pub(crate) fn tool_image(block: &Value) -> Option<ToolImage> {
         _ => return None,
     };
     let data = data.as_str().filter(|d| !d.is_empty())?;
-    Some(ToolImage { name: String::new(), mime: mime.as_str().unwrap_or_default().to_owned(), data: Some(data.to_owned()) })
+    Some(ToolImage { name: String::new(), mime: mime.as_str().unwrap_or_default().to_owned(), data: Some(data.to_owned()), source_path: None })
 }
 
 /// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.

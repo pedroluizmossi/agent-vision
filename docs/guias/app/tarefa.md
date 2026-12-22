@@ -54,7 +54,10 @@ Configurações → Conversa):
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
   outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
-  chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
+  chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP), no Oh My Pi e no Antigravity. O Antigravity só
+  informa o caminho do arquivo que leu: o daemon copia a imagem na hora, se ela estiver na pasta da tarefa ou na pasta
+  da conversa dele (`~/.gemini/antigravity-cli/brain/<conversa>`); de outro lugar, não aparece. Um GIF aparece animado.
+  A imagem que o Codex gera
   (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
   durante o turno e as mostra como uma ferramenta `image_gen`, depois da resposta. Uma imagem que o agent cita na
   resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
@@ -65,6 +68,8 @@ Configurações → Conversa):
   ser AVIF, nunca SVG (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)).
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
+  Um arquivo que o agent cita como link na resposta (`[mod.rs](file:///C:/projeto/src/mod.rs#L42)`, `src/mod.rs:42`) abre
+  no editor da tarefa, na linha citada, se estiver na pasta dela; de fora, fica só o nome, com o caminho na dica.
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
   O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, um único **Mudou N arquivos**
   com as linhas a mais e a menos, que abre a lista com os caminhos relativos à worktree ou à pasta da tarefa (ver

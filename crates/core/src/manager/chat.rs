@@ -319,7 +319,8 @@ impl Manager {
     /// disse; a que não é PNG, JPEG, GIF, WebP, AVIF ou SVG, passa de [`MAX_ATTACHMENT_BYTES`] ou não grava fica de fora.
     pub(crate) fn keep_tool_images(&self, task: Uuid, images: &mut Vec<crate::model::ToolImage>) {
         use base64::Engine;
-        if images.iter().all(|i| i.data.is_none()) {
+        // Já guardada (só o nome) não tem o que fazer; a que não foi lida (`source_path` fora das pastas) cai abaixo.
+        if images.iter().all(|i| i.data.is_none() && !i.name.is_empty()) {
             return;
         }
         let dir = self.attachments_dir(task);
@@ -830,7 +831,7 @@ mod tests {
         mgr.set_attachments_dir(dir.path().to_path_buf());
         let task = Uuid::new_v4();
         let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
-        let image = |data: &[u8]| crate::model::ToolImage { name: String::new(), mime: "image/png".into(), data: Some(encode(data)) };
+        let image = |data: &[u8]| crate::model::ToolImage { name: String::new(), mime: "image/png".into(), data: Some(encode(data)), source_path: None };
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
         let mut images = vec![image(svg), image(b"<html><svg xmlns=\"http://www.w3.org/2000/svg\"></svg></html>")];
         mgr.keep_tool_images(task, &mut images);

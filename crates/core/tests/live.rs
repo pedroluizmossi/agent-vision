@@ -1239,6 +1239,47 @@ done"#,
     mgr.shutdown().await;
 }
 
+/// O Antigravity só diz o caminho da imagem que leu: o daemon copia o arquivo na hora, e o de fora fica de fora.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn imagem_lida_pelo_agy_vira_anexo_da_tarefa() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().join("projeto");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::write(cwd.join("tela.gif"), b"GIF89a dentro").unwrap();
+    std::fs::write(root.path().join("fora.gif"), b"GIF89a fora").unwrap();
+    let step = |index: u32, path: std::path::PathBuf| serde_json::json!({ "event": "step_update", "step_update": {
+        "step_index": index, "step_type": "tool", "state": "DONE", "tool_name": "read_file",
+        "tool_info": { "name": "read_file", "parameters": { "Path": path.display().to_string().replace('\\', "/") }, "output": null },
+    } });
+    let cwd = av_core::paths::canonicalize(&cwd).unwrap();
+    let lines = root.path().join("linhas");
+    std::fs::write(&lines, format!(
+        "{}\n{}\n{}\n{}\n",
+        r#"{"event":"init","conversation_id":"agy-imagem"}"#,
+        step(1, cwd.join("tela.gif")),
+        step(2, cwd.parent().unwrap().join("fora.gif")),
+        r#"{"event":"result","result":{"status":"SUCCESS","response":"vi"}}"#,
+    )).unwrap();
+    let script = format!("[ \"$1\" = usage ] && exit 1\ncat > /dev/null\ncat \"{}\"", av_fake_cli::sh_path(&lines));
+    let bins = HashMap::from([(AgentKind::Agy, av_fake_cli::sh(&root.path().join("agy"), &script))]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    mgr.set_attachments_dir(root.path().join("anexos"));
+
+    let spec: TaskSpec = serde_json::from_value(serde_json::json!({ "agent": "agy", "prompt": "olhe", "cwd": cwd })).unwrap();
+    let id = mgr.submit(spec).unwrap().id;
+    until(&mgr, id, |t| t.status == TaskStatus::Completed).await;
+    let images: Vec<Vec<_>> = mgr.events(id, None).unwrap().into_iter().filter_map(|e| match e.kind {
+        EventKind::ToolResult { images, .. } => Some(images),
+        _ => None,
+    }).collect();
+    assert_eq!(images.iter().map(Vec::len).collect::<Vec<_>>(), [1, 0], "{images:?}");
+    assert_eq!(images[0][0].mime, "image/gif");
+    // A cópia não depende mais do arquivo do agent.
+    std::fs::remove_file(cwd.join("tela.gif")).unwrap();
+    let (copy, _) = mgr.attachment_file(id, &images[0][0].name).unwrap();
+    assert_eq!(std::fs::read(copy).unwrap(), b"GIF89a dentro");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn omp_reaproveita_processo_entre_turnos_no_modo_rpc() {
     let dir = tempfile::tempdir().unwrap();

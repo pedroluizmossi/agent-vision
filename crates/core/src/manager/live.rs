@@ -940,6 +940,11 @@ fn append_late(mgr: &Weak<Inner>, id: Uuid, events: Vec<EventKind>) {
                 let mut events = events;
                 for kind in &mut events {
                     if let EventKind::ToolResult { images, .. } = kind {
+                        if images.iter().any(|i| i.source_path.is_some())
+                            && let Ok(task) = mgr.get_task(id)
+                        {
+                            mgr.read_local_images(&task, images);
+                        }
                         mgr.keep_tool_images(id, images);
                     }
                 }

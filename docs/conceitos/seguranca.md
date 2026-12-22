@@ -138,6 +138,10 @@ continuam confiáveis dentro da autonomia escolhida.
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as
   mesmas regras.
+- A **imagem que o Antigravity leu** chega só como caminho, que é texto do agent: o daemon só a copia se ela estiver na
+  pasta da tarefa, na dos anexos dela ou na da conversa dela no Antigravity (`brain/<sessão>`), sem seguir links, fora de
+  `.git`, até 10 MB e conferida pelos bytes. Caminho de rede nem é tocado
+  (`crates/core/src/manager/local_images.rs`).
 - Um **serviço** só roda com a pasta e o `env_file` dentro do projeto.
 
 ### Conteúdo não confiável

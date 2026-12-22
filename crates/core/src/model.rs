@@ -1565,6 +1565,11 @@ pub struct ToolImage {
     #[serde(skip)]
     #[ts(skip)]
     pub data: Option<String>,
+    /// O arquivo que a ferramenta leu, quando a CLI só diz o caminho (Antigravity), também só até a gravação. É texto
+    /// do agent: quem lê confere a pasta (`Manager::read_local_images`).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub source_path: Option<String>,
 }
 
 /// Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).

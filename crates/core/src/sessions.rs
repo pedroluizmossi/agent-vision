@@ -1207,6 +1207,7 @@ pub fn codex_generated_images(
                     name: String::new(),
                     mime: mime.to_owned(),
                     data: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+                    source_path: None,
                 },
             })
         })

@@ -172,6 +172,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   fora, por `remote_image.rs` do daemon: **nunca afrouxe a checagem de endereço público**, a URL é de quem escreveu
   o item). O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
   `ExternalSources`, e o que devolvem passa por `untrusted`.
+- `manager/local_images.rs` (ADR 0029): a imagem que a CLI só cita pelo caminho (Antigravity), copiada na hora do
+  evento. **O caminho é texto do agent**: só as pastas da tarefa e da conversa dela, por `nofollow`.
 - `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
   nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
   avatar usam `Svg::Refuse`. O app mostra SVG só em `<img>` com URL `blob:` e nunca o abre numa aba
@@ -298,6 +300,8 @@ hooks das CLIs sem alterar o turno do agent e `docs.rs` gera a referência. IDs 
   poucos a partir dos eventos do cache (`createTranscript`), e só a última mensagem muda de identidade a
   cada evento: mantenha assim, ou o `memo` das mensagens deixa de valer. A resposta parcial (`task_partial`)
   vive no cache (`keys.partial`), nunca gravada; a fila da conversa é do daemon (`Task.queue`).
+- Links para arquivos na resposta (`lib/file-links.ts`, `components/FileLinks.tsx`): viram a tag `av-file` antes do filtro
+  de endereços do Streamdown, que barraria `file:`; só abrem o que está nas pastas da tarefa.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`); terminal com `xterm.js`.
 
 ### `app/src-tauri`

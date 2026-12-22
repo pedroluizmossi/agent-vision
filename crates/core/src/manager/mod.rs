@@ -96,6 +96,7 @@ pub mod hub;
 mod jobs;
 mod limits;
 mod live;
+mod local_images;
 mod login;
 mod orchestration_profiles;
 mod presets;

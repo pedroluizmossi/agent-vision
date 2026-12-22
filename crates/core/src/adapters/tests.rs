@@ -702,7 +702,7 @@ mod login_tests {
 
     #[test]
     fn imagem_de_ferramenta_sai_do_texto_e_vem_a_parte_nas_tres_clis() {
-        let png = |data: &str| ToolImage { name: String::new(), mime: "image/png".into(), data: Some(data.into()) };
+        let png = |data: &str| ToolImage { name: String::new(), mime: "image/png".into(), data: Some(data.into()), source_path: None };
         // Claude Code: o Read de um PNG e um screenshot de MCP chegam como bloco `source` em base64.
         let claude = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"tela"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]}}"#;
         assert_eq!(images_of(AgentKind::ClaudeCode, claude), ("tela".into(), vec![png("iVBORw0KGgo=")]));
@@ -732,7 +732,7 @@ mod login_tests {
     fn referencia_da_imagem_vai_ao_banco_sem_os_bytes() {
         let event = EventKind::ToolResult {
             id: None, output: String::new(), is_error: false, full_chars: None, parent: None,
-            images: vec![ToolImage { name: "a-ferramenta.png".into(), mime: "image/png".into(), data: Some("segredo".into()) }],
+            images: vec![ToolImage { name: "a-ferramenta.png".into(), mime: "image/png".into(), data: Some("segredo".into()), source_path: Some("/home/ana/segredo.png".into()) }],
         };
         let json = serde_json::to_string(&event).unwrap();
         assert!(json.contains("a-ferramenta.png") && !json.contains("segredo"), "{json}");
@@ -908,6 +908,25 @@ mod agy {
         assert_eq!(*tokens, Some(TokenUsage { input: 16_727 + 24_076, output: 344, cached: 24_076, cache_write: 0 }));
         assert_eq!(*cumulative, Cumulative { cost: false, tokens: true });
         assert!(matches!(results[1], EventKind::Result { tokens: Some(t), .. } if t.output == 952));
+    }
+
+    #[test]
+    fn imagem_lida_vai_pelo_caminho() {
+        // Montadas (não capturadas) a partir da conversa de um usuário na 1.6.1: a leitura de um PNG volta sem saída.
+        let line = |tool: &str, path: &str, state: &str, output: Value| json!({ "event": "step_update", "step_update": {
+            "step_index": 3, "state": state, "step_type": "tool", "tool_name": tool,
+            "tool_info": { "name": tool, "parameters": { "ImageOptions": { "MediaResolution": "high" }, "Path": path }, "output": output },
+        } }).to_string();
+        let images = |line: String| events(&line).0.into_iter().find_map(|e| match e {
+            EventKind::ToolResult { images, .. } => Some(images.into_iter().map(|i| (i.data, i.source_path)).collect::<Vec<_>>()),
+            _ => None,
+        }).unwrap();
+        let path = "C:/Users/ana/.gemini/antigravity-cli/brain/c90/scratch/debug_f3.png";
+        assert_eq!(images(line("read_file", path, "DONE", Value::Null)), [(None, Some(path.to_owned()))]);
+        assert_eq!(images(line("read_file", "/p/a.GIF", "DONE", json!(""))), [(None, Some("/p/a.GIF".to_owned()))]);
+        assert!(images(line("read_file", "/p/a.rs", "DONE", json!("1 lines"))).is_empty());
+        assert!(images(line("edit_file", "/p/a.png", "DONE", Value::Null)).is_empty(), "só a leitura");
+        assert!(images(line("read_file", path, "ERROR", Value::Null)).is_empty(), "a leitura falhou");
     }
 
     #[test]

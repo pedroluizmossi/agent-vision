@@ -48,6 +48,11 @@ transcript da CLI.
   de megabytes). O adapter lê, no `after_turn`, as imagens de `generated_images/<sessão>/` gravadas desde o começo
   do turno (`sessions::codex_generated_images`, sem seguir link), e o `Runner` as emite como a ferramenta
   `image_gen`, pelo mesmo caminho das outras. Elas entram depois da resposta do turno.
+- **Antigravity (2026-12-22):** o `read_file` dele não manda os bytes, só o caminho nos parâmetros. O adapter o põe em
+  `ToolImage.source_path` (também fora do banco e do app), e o `Manager` lê o arquivo na hora do evento
+  (`manager/local_images.rs`), só das pastas da tarefa e da conversa, sem seguir link. Copiar, em vez de servir o caminho
+  sob demanda, mantém a imagem depois que o rascunho some e não cria rota que lê um caminho dito pelo agent. A leitura do
+  Codex (`image_view`) pode usar o mesmo caminho. Vídeo e arquivos citados por comandos do shell ficam de fora.
 
 ## Alternativas consideradas
 
