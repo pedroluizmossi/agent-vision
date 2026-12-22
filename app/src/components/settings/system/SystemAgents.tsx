@@ -215,7 +215,7 @@ function AiMemoryItem({ binary }: { binary: ToolBinary }) {
             {t("settings.system.memoryCheck")}
           </Button>
           <span role="status" className={cx("break-all", state === "problem" && "text-failed")}>
-            {check.isPending ? t("settings.system.toolsChecking") : status && [
+            {check.isPending ? t("settings.system.memoryChecking") : status && [
               t(`settings.system.memory.${status}`), check.data?.server, check.data?.version && `v${check.data.version}`,
             ].filter(Boolean).join(" · ")}
           </span>
