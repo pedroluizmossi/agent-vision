@@ -17,12 +17,14 @@ export function ProjectTerminalDelegation({ project }: { project: Project }) {
       <p className="text-muted-fg text-xs">{t("terminalDelegation.hint")}</p>
       {/* Enquanto não carrega, nada: mostrar "desligada" enganaria. */}
       {query.data && (
-        <Field className="flex items-center gap-2">
-          <Switch checked={level !== null} disabled={set.isPending}
-            onCheckedChange={(on) => set.mutate({ project: project.id, autonomy: on ? "full" : null })}>
-            <SwitchThumb />
-          </Switch>
-          <FieldLabel>{t("terminalDelegation.allow")}</FieldLabel>
+        <Field>
+          <div className="flex items-center gap-2">
+            <Switch checked={level !== null} disabled={set.isPending}
+              onCheckedChange={(on) => set.mutate({ project: project.id, autonomy: on ? "full" : null })}>
+              <SwitchThumb />
+            </Switch>
+            <FieldLabel>{t("terminalDelegation.allow")}</FieldLabel>
+          </div>
         </Field>
       )}
       {level === "read_only" && <p className="text-muted-fg text-xs">{t("terminalDelegation.readOnly")}</p>}
