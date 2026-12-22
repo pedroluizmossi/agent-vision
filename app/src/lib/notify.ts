@@ -1,6 +1,6 @@
 import i18next from "i18next";
 import { costText, taskCost, taskParts } from "@/lib/cost";
-import { questionForUser } from "@/lib/asked-question";
+import { questionText } from "@/lib/asked-question";
 import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Job, type Task, type WorkItemChange } from "@/api";
@@ -160,8 +160,8 @@ export function notifyCostAlert(task: Task, before: Pick<Task, "cost_usd" | "api
 /** Avisa que a tarefa terminou, conforme as escolhas de Configurações → Notificações. */
 export function notifyTaskFinished(task: Task) {
   // Terminou o turno perguntando ao usuário: o aviso é o da pergunta, com o texto dela.
-  const asked = questionForUser(task);
-  if (asked) return notifyApproval(task, asked.question);
+  const asked = questionText(task);
+  if (asked) return notifyApproval(task, asked);
   if (dndUntil()) return;
   const delivery = planNotification(task, loadUserSettings(), {
     focused: document.hasFocus(),

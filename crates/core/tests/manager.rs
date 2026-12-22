@@ -1989,7 +1989,8 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","tot
     let args = wait_terminal(&mgr, solo.id).await.summary.unwrap();
     assert!(args.contains("Responda sempre em versos."), "{args}");
     assert!(!args.contains("--max-budget-usd"), "{args}");
-    assert!(!args.contains("mcp"), "preset sem ninguém para delegar não recebe as ferramentas: {args}");
+    // O MCP vem pelas perguntas ao usuário; delegar, não.
+    assert!(!mgr.can_delegate(&mgr.get_task(solo.id).unwrap()), "preset sem ninguém para delegar");
 
     // Editar o preset não muda a tarefa.
     mgr.update_preset(worker.id, av_core::PresetInput { instructions: "Outra coisa.".into(), ..preset_input("Poeta") }).unwrap();

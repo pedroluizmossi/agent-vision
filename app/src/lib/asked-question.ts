@@ -1,6 +1,7 @@
+import type { AgentQuestion } from "@/bindings/core";
 import type { Task } from "@/api";
 
-/** A pergunta com que o agent terminou o turno (`Task.asking`), separada para virar botões. */
+/** Uma pergunta do agent, separada para virar botões. */
 export interface AskedQuestion {
   question: string;
   options: { letter: string; label: string; recommended: boolean }[];
@@ -18,10 +19,22 @@ const sentence = (text: string) => text.charAt(0).toLocaleUpperCase() + text.sli
 
 /**
  * Lê o formato que o daemon ensina (`USER_GUIDE`, em `adapters/mod.rs`): `Pergunta: ...` e uma linha por opção (`- A) ...`).
- * Sem pelo menos duas opções em ordem, a pergunta fica só com a resposta escrita. `null` quando o texto não é uma pergunta.
+ * Sem pelo menos duas opções em ordem, a pergunta fica só com a resposta escrita. O modelo às vezes conta antes o que já
+ * fez: aí vale a linha da pergunta seguida das opções, como no daemon (`asks_question`). `null` quando não é uma pergunta.
  */
 export function askedQuestion(text: string | null | undefined): AskedQuestion | null {
-  if (!text || !HEAD.test(text)) return null;
+  if (!text) return null;
+  if (HEAD.test(text)) return parse(text);
+  const lines = text.split("\n");
+  for (let i = 1; i < lines.length; i++) {
+    if (!HEAD.test(lines[i]!)) continue;
+    const found = parse(lines.slice(i).join("\n"));
+    if (found.options.length) return found;
+  }
+  return null;
+}
+
+function parse(text: string): AskedQuestion {
   const lines = text.replace(HEAD, "").split("\n");
   const first = lines.findIndex((line) => OPTION.exec(line)?.[1] === "A");
   const options: AskedQuestion["options"] = [];
@@ -41,10 +54,42 @@ export function askedQuestion(text: string | null | undefined): AskedQuestion | 
   return { question: sentence(plain(lines.slice(0, first).join(" "))), options, details: lines.slice(end).join("\n").trim() };
 }
 
-/** A pergunta que o usuário pode responder daqui: a de subtarefa é de quem a delegou. */
-export function questionForUser(task: Pick<Task, "asking" | "parent_id" | "summary">): AskedQuestion | null {
-  return task.asking && !task.parent_id ? askedQuestion(task.summary) : null;
+/** Uma pergunta que o usuário pode responder. `number`: a que o agent registrou (`question_create`); `null`: o fim do turno. */
+export interface UserQuestion {
+  number: number | null;
+  asked: AskedQuestion;
+  /** Por que o agent recomenda a opção marcada. */
+  reason?: string;
 }
+
+type Asking = { asking?: boolean; parent_id?: string | null; summary?: string | null; questions?: AgentQuestion[]; status?: Task["status"] };
+
+/** As que o agent registrou e esperam resposta, também com ele trabalhando. As de uma tarefa cancelada não esperam mais. */
+export const openQuestions = (task: Asking): AgentQuestion[] =>
+  task.status === "cancelled" ? [] : (task.questions ?? []).filter((q) => q.state === "open");
+
+/** Terminou o turno perguntando, ou deixou alguma pergunta aberta. */
+export const asksUser = (task: Asking): boolean => !!task.asking || openQuestions(task).length > 0;
+
+const registered = (q: AgentQuestion): UserQuestion => ({
+  number: q.number,
+  asked: {
+    question: q.text,
+    options: q.options.map((label, i) => ({ letter: String.fromCharCode(65 + i), label, recommended: q.recommended === String.fromCharCode(65 + i) })),
+    details: q.context ?? "",
+  },
+  reason: q.recommended ? q.reason : undefined,
+});
+
+/** Tudo o que a tarefa pergunta ao usuário, da mais antiga para a mais nova. A pergunta de subtarefa é de quem a delegou. */
+export function questionsForUser(task: Asking): UserQuestion[] {
+  if (task.parent_id) return [];
+  const ending = task.asking ? askedQuestion(task.summary) : null;
+  return [...openQuestions(task).map(registered), ...(ending ? [{ number: null, asked: ending }] : [])];
+}
+
+/** O texto da primeira pergunta, para avisos e listas. */
+export const questionText = (task: Asking): string | undefined => questionsForUser(task)[0]?.asked.question;
 
 /** A opção como mensagem para o agent, que lê a letra e o texto dela. */
 export const optionAnswer = (option: AskedQuestion["options"][number]) => `${option.letter}) ${option.label}`;

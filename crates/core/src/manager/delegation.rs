@@ -366,6 +366,8 @@ impl Manager {
             // Só leitura não liga o MCP só pelo aviso: no Claude Code, o MCP tira a tarefa do modo `plan`
             // (`autonomia.md`), e a pergunta no fim do turno não precisa de ferramenta.
             && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)
+            // As perguntas ao usuário, pela mesma regra do aviso ao pai.
+            && !(Self::asks_user(task) && task.spec.autonomy != Autonomy::ReadOnly)
             && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)

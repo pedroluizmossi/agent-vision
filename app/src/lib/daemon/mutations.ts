@@ -130,6 +130,19 @@ export function useSendMessage() {
   });
 }
 
+/**
+ * Responde a uma pergunta do agent: a registrada, pelo número; a do fim do turno (`number` nulo), com uma mensagem comum.
+ * `option` é a letra; `text`, a resposta escrita ou o texto da opção.
+ */
+export function useAnswerQuestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, number, option, text }: { id: string; number: number | null; option?: string; text: string }) =>
+      number == null ? api.sendMessage(id, text, {}) : api.answerQuestion(id, number, option ? { option } : { text }),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
 export function useUnqueueMessage() {
   const qc = useQueryClient();
   return useMutation({

@@ -30,6 +30,7 @@ import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { asksUser as asks, questionText } from "@/lib/asked-question";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -167,7 +168,7 @@ export function Dashboard() {
                 </ActionButton>
               ) : (
                 <Button render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
-                  {t(waitsForYou(task) ? "home.permission" : task.asking ? "home.reply" : "home.inspect")}
+                  {t(waitsForYou(task) ? "home.permission" : asks(task) ? "home.reply" : "home.inspect")}
                   <ArrowRightIcon aria-hidden />
                 </Button>
               );
@@ -179,7 +180,7 @@ export function Dashboard() {
                   time={<Ago iso={task.finished_at ?? task.started_at ?? task.created_at} />}
                   reason={review ? <span className="text-primary">{t("home.attentionReason.review")}</span>
                     : failed ? <span className="text-failed">{t("home.attentionReason.failed")}</span>
-                    : waitsForYou(task) || task.asking ? false : undefined}
+                    : waitsForYou(task) || asks(task) ? false : undefined}
                   action={(
                     <>
                       {primaryAction}
@@ -786,6 +787,7 @@ function TaskRow({
   const price = costText(taskParts(task), useCostDisplay());
   const title = homeTitle(task);
   const summary = task.summary && plainText(task.summary);
+  const asked = questionText(task) ?? (task.asking ? summary : null);
   return (
     <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">
       <TaskByIdMenu id={task.id}><TaskMark task={task} metadata />
@@ -807,7 +809,7 @@ function TaskRow({
         ) : (
           <RowNow task={task} compact />
         )}
-        {task.asking && summary && <p className="text-muted-fg truncate text-xs">{summary}</p>}
+        {asked && <p className="text-muted-fg truncate text-xs">{asked}</p>}
         <p className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-xs">
           <StatusDot status={task.status} />
           <TaskCli task={task} />

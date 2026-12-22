@@ -1120,6 +1120,7 @@ mod tests {
             client_ref: None,
             title: None,
             queue: Vec::new(),
+            questions: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: None,

@@ -726,6 +726,7 @@ impl Manager {
             client_ref: options.client_ref,
             title: None,
             queue: Vec::new(),
+            questions: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: options.terminal,

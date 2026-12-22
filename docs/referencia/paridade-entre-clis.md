@@ -14,7 +14,8 @@ padrão). As versões conferidas foram Claude Code 2.1.353, Codex 0.179.0, Oh My
 | Contexto em porcentagem | Sim | Sim | Sim | Não: a CLI não informa o tamanho da janela |
 | Comando em segundo plano segura a tarefa | Sim | Sim | Sim ³ | Não levantado |
 | Pergunta com opções no fim do turno | Sim | Sim | Sim | Sim |
-| Pergunta com opções no meio do turno | Sim | Não | Não | Não |
+| Pergunta registrada, com o agent trabalhando (`question_*`) | Sim | Sim | Sim, por `av_call` | Sim |
+| Pergunta que para o turno até a resposta | Sim | Não | Não | Não |
 | Ferramentas do agent-vision em só leitura | Sim | Sim | Sim | Sim |
 | Conferir o login | Sim | Sim | Não | Sim |
 | Estado das sessões do terminal | Sim | Sim | Sim | Não |

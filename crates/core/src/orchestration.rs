@@ -9,8 +9,9 @@ use uuid::Uuid;
 
 use crate::levels::ModelLevel;
 use crate::manager::hub::TerminalCaller;
-use crate::manager::{Delegation, Manager, ManagerError, Reader};
+use crate::manager::{Delegation, Manager, ManagerError, QUESTION_WAIT_MAX as MAX_WAIT, Reader};
 use crate::model::{Task, WorktreeState};
+use crate::questions::{AgentQuestion, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
 /// Variável com o endpoint MCP da tarefa, lida pela extensão do Oh My Pi.
@@ -775,6 +776,60 @@ pub const NOTIFY_PARENT: Tool = Tool {
     ],
 };
 
+const QUESTION: Param = param("id", ParamKind::Number, true, "O número da pergunta.");
+
+/// As perguntas ao usuário sem parar o trabalho ([`crate::questions`]). Ficam fora de `TOOLS` porque valem também para quem
+/// não delega; o daemon as oferece à tarefa que fala com o usuário ([`Manager::asks_user`]). Nenhuma responde.
+pub const QUESTION_TOOLS: &[Tool] = &[
+    Tool {
+        name: "question_create",
+        doc: "Deixa uma pergunta para o usuário e devolve o número dela, sem parar o seu trabalho. Use para uma escolha \
+              que é dele, quando ainda há o que fazer sem a resposta. Ela aparece no app com um botão por opção, e a \
+              resposta chega a você como mensagem, num turno novo ou na fila. Pergunte uma vez, recomende quando tiver \
+              motivo e continue com o resto; sem mais nada a fazer, encerre o turno.",
+        params: &[
+            param("text", ParamKind::Text, true, "A pergunta, em uma frase."),
+            param("options", ParamKind::TextList, false, "De 2 a 6 opções curtas, na ordem (viram A, B, C...). Vazio: resposta escrita. O usuário sempre pode escrever outra."),
+            param("recommended", ParamKind::Text, false, "A letra da opção que você recomenda."),
+            param("reason", ParamKind::Text, false, "Por que a recomenda, em uma frase."),
+            param("context", ParamKind::Text, false, "O que ele precisa saber para decidir, em poucas linhas."),
+        ],
+    },
+    Tool {
+        name: "question_recommend",
+        doc: "Põe ou troca a recomendação de uma pergunta sua ainda aberta.",
+        params: &[
+            QUESTION,
+            param("option", ParamKind::Text, true, "A letra da opção."),
+            param("reason", ParamKind::Text, false, "Por que, em uma frase."),
+        ],
+    },
+    Tool {
+        name: "question_status",
+        doc: "Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não \
+              chega de novo como mensagem.",
+        params: &[param("id", ParamKind::Number, false, "O número da pergunta. Vazio: todas.")],
+    },
+    Tool {
+        name: "question_wait",
+        doc: "Espera até 50 s por uma resposta (`outcome`: `answered`, `cancelled`, `no_open` ou `still_open`). Não chame em \
+              laço: sem resposta, continue o trabalho ou encerre o turno, que ela chega como mensagem.",
+        params: &[
+            param("id", ParamKind::Number, false, "O número da pergunta. Vazio: qualquer aberta."),
+            param("timeout_secs", ParamKind::Number, false, "Quanto esperar, em segundos (padrão e máximo 50)."),
+        ],
+    },
+    Tool {
+        name: "question_cancel",
+        doc: "Cancela uma pergunta sua que não faz mais sentido, ou que o usuário já respondeu pela conversa.",
+        params: &[QUESTION, param("reason", ParamKind::Text, false, "Por que, em uma frase.")],
+    },
+];
+
+/// Orientação que o servidor MCP entrega junto com [`QUESTION_TOOLS`].
+pub const QUESTION_INSTRUCTIONS: &str = "Para uma escolha que é do usuário, use `question_create` e continue com o que não depende \
+dela: a resposta chega como mensagem. Só ele responde.";
+
 const SERVICE_NAME: Param = param("name", ParamKind::Text, true, "O nome do serviço, como `services` lista.");
 
 /// Ferramentas dos serviços do projeto (ADR 0032). Ficam fora de `TOOLS` porque o estado de execução é do daemon,
@@ -847,6 +902,79 @@ pub async fn notify_parent(mgr: &Manager, caller: Uuid, args: &Value) -> Result<
     let text = required(args, "text").map_err(|e| e.to_string())?.to_owned();
     off_runtime(|| mgr.notify_parent(caller, &text, urgent)).map_err(|e| e.to_string())?;
     Ok(if urgent { "aviso entregue; quem delegou vê na hora se estiver esperando" } else { "aviso entregue; quem delegou vê na próxima vez que olhar as subtarefas" }.into())
+}
+
+fn question_json(question: &AgentQuestion) -> Value {
+    let followed = question.recommended.as_ref().zip(question.answer.as_ref()).filter(|_| question.state == QuestionState::Answered);
+    json!({
+        "id": question.number,
+        "question": question.text,
+        "options": question.options,
+        "recommended": question.recommended,
+        "state": question.state,
+        "answer": question.answer,
+        "followed_recommendation": followed.map(|(letter, answer)| answer.starts_with(&format!("{letter}) "))),
+    })
+}
+
+/// O número que veio como número ou como texto (`2`, `"2"`, `"#2"`).
+fn question_number(args: &Value) -> Result<Option<u32>, ManagerError> {
+    let number = match &args["id"] {
+        Value::Null => return Ok(None),
+        Value::String(text) if text.trim().is_empty() => return Ok(None),
+        Value::String(text) => text.trim().trim_start_matches('#').parse().ok(),
+        value => value.as_f64().filter(|n| n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(n)).map(|n| n as u32),
+    };
+    number.map(Some).ok_or_else(|| ManagerError::Invalid("o argumento `id` é o número da pergunta".into()))
+}
+
+/// Executa uma de [`QUESTION_TOOLS`] em nome da tarefa `caller`.
+pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<String, String> {
+    let run = async {
+        let number = question_number(args)?;
+        let one = || number.ok_or_else(|| ManagerError::Invalid("o argumento `id` é obrigatório".into()));
+        let owned = |field: &str| text_arg(args, field).map(str::to_owned);
+        let out = match tool {
+            "question_create" => {
+                let options = match &args["options"] {
+                    Value::Null => Vec::new(),
+                    Value::Array(list) if list.iter().all(Value::is_string) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    _ => return Err(ManagerError::Invalid("o argumento `options` é uma lista de textos".into())),
+                };
+                let input = QuestionInput {
+                    text: required(args, "text")?.to_owned(),
+                    context: owned("context"),
+                    options,
+                    recommended: owned("recommended"),
+                    reason: owned("reason"),
+                };
+                let (question, new) = off_runtime(|| mgr.create_question(caller, input))?;
+                let mut out = question_json(&question);
+                out["note"] = if new {
+                    "pergunta registrada; continue com o que não depende dela, que a resposta chega como mensagem"
+                } else {
+                    "você já tinha esta pergunta aberta; nada foi criado"
+                }
+                .into();
+                out
+            }
+            "question_recommend" => {
+                question_json(&off_runtime(|| mgr.recommend_answer(caller, one()?, required(args, "option")?, owned("reason")))?)
+            }
+            "question_cancel" => question_json(&off_runtime(|| mgr.cancel_question(caller, one()?, owned("reason")))?),
+            "question_status" => {
+                json!({ "questions": off_runtime(|| mgr.read_questions(caller, number))?.iter().map(question_json).collect::<Vec<_>>() })
+            }
+            "question_wait" => {
+                let secs = args["timeout_secs"].as_f64().map_or(MAX_WAIT.as_secs_f64(), |s| s.clamp(0.0, MAX_WAIT.as_secs_f64()));
+                let (outcome, closed) = mgr.wait_question(caller, number, Duration::from_secs_f64(secs)).await?;
+                json!({ "outcome": outcome, "questions": closed.iter().map(question_json).collect::<Vec<_>>() })
+            }
+            other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
+        };
+        Ok(out.to_string())
+    };
+    run.await.map_err(|e: ManagerError| e.to_string())
 }
 
 /// Executa [`CHANGES`] em nome da tarefa `caller`.
@@ -1009,6 +1137,20 @@ mod tests {
         out.push_str(&format!("> {PARENT_INSTRUCTIONS}\n\n"));
         out.push_str(&tool_section(&NOTIFY_PARENT));
         out.push_str(
+            "## Perguntas ao usuário\n\n\
+             A tarefa que fala com o usuário (sem pai, que não é revisão) recebe estas ferramentas para deixar uma pergunta \
+             e continuar trabalhando, menos com `AV_AGENT_QUESTIONS=0`. No Oh My Pi elas saem por `av_call`. A só leitura \
+             as recebe quando já tem o MCP por outro motivo. A pergunta aparece no app em \
+             [Aguardando você](../guias/app/README.md#aguardando-você) e na conversa. **Nenhuma ferramenta responde**: só o \
+             usuário, pelo app ou por `POST /api/tasks/{id}/questions/{number}/answer` com o token mestre. Até 5 abertas por \
+             tarefa. Sem trabalho a continuar, o agent pode apenas terminar o turno com a pergunta \
+             ([Perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent)).\n\n",
+        );
+        out.push_str(&format!("> {QUESTION_INSTRUCTIONS}\n\n"));
+        for tool in QUESTION_TOOLS {
+            out.push_str(&tool_section(tool));
+        }
+        out.push_str(
             "## Serviços do projeto\n\n\
              Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent \
              só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o \
@@ -1107,7 +1249,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(QUESTION_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

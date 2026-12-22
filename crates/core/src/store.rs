@@ -361,6 +361,9 @@ struct UserFields {
     title: Option<String>,
     #[serde(default)]
     queue: Vec<crate::model::QueuedMessage>,
+    /// Do agent, e não do usuário, mas gravadas por fora do turno como a fila.
+    #[serde(default)]
+    questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
     source: Option<crate::model::WorkItemRef>,
     #[serde(default)]
@@ -434,6 +437,7 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.meta = user.meta;
         task.title = user.title;
         task.queue = user.queue;
+        task.questions = user.questions;
         task.spec.source = user.source;
         task.spec.related = user.related;
         task.commented_at = user.commented_at;

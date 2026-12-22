@@ -158,8 +158,8 @@ existe ou é negada na hora, e vale a pergunta no fim do turno.
 ### Pergunta no fim do turno
 
 Em qualquer CLI, o agent de uma tarefa sua ou de um chat também pode terminar o turno com uma pergunta. Ele faz antes o
-que não depende da resposta, e nada fica parado: você responde quando quiser. A resposta começa por "Pergunta:", com até
-quatro opções:
+que não depende da resposta, e nada fica parado: você responde quando quiser. O app reconhece uma resposta que começa por
+"Pergunta:", ou que traz essa linha seguida das opções, depois de contar o que já foi feito:
 
 ```
 Pergunta: Manter a coluna antiga?
@@ -173,7 +173,20 @@ Pergunta: Manter a coluna antiga?
 - O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#fim-de-tarefa).
 - A resposta é uma mensagem comum: abre outro turno na mesma sessão. Uma tarefa encadeada a esta espera por ele.
 
-A orientação vai no texto de sistema do agent, e `AV_AGENT_QUESTIONS=0` a desliga
+### Pergunta sem parar o trabalho
+
+Quando ainda há o que fazer sem a resposta, o agent pode registrar a pergunta e continuar (ferramenta
+[`question_create`](../../referencia/mcp.md#question_create)). Ela aparece no **Aguardando você** e num cartão acima do campo
+da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser até cinco abertas por tarefa.
+
+- **Você responde quando quiser.** Com o agent trabalhando, a resposta entra na [fila](#campo-da-conversa) e sai no fim do
+  turno. Se ele a ler antes pela ferramenta, ela não chega duas vezes.
+- **Se ele terminar com perguntas abertas**, a tarefa mostra que fez uma pergunta, e a sua resposta abre outro turno.
+- O agent pode mudar a recomendação ou desistir da pergunta, mas nunca responder por você.
+
+### Desligar
+
+A orientação vai no texto de sistema do agent, e `AV_AGENT_QUESTIONS=0` a desliga, com as ferramentas
 ([Variáveis de ambiente](../../referencia/ambiente.md)). O modelo decide quando perguntar. Uma subtarefa pergunta a quem a
 delegou ([Comunicação entre agents](comunicacao.md)).
 

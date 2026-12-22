@@ -1805,7 +1805,8 @@ JSON
             Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
         };
         let (_, body) = call_with(&app, Method::POST, &uri, rpc(1, "tools/list", json!({})), Some(&token)).await;
-        assert_eq!(body["result"]["tools"], json!([]));
+        // Só as perguntas ao usuário: nenhuma delas delega nem escreve.
+        assert!(body["result"]["tools"].as_array().unwrap().iter().all(|t| t["name"].as_str().unwrap().starts_with("question_")), "{body}");
         let delegate = rpc(2, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
         let (_, body) = call_with(&app, Method::POST, &uri, delegate, Some(&token)).await;
         assert_eq!(body["result"]["isError"], true);

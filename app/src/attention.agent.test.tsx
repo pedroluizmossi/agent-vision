@@ -125,3 +125,36 @@ test("na conversa, as opções ficam acima do campo", async () => {
   fireEvent.click(within(options).getByRole("button", { name: /Manter por uma versão/ }));
   await waitFor(() => expect(send.mock.calls[0]!.slice(0, 2)).toEqual([base.id, "A) Manter por uma versão"]));
 });
+
+const registered = {
+  number: 2, text: "Qual porta?", options: ["8080", "9090"], recommended: "B", reason: "está livre",
+  context: "A API antiga usa 8080.", state: "open" as const, created_at: ts,
+};
+const working: Task = { ...base, status: "running", asking: false, summary: null, finished_at: null, questions: [{ ...registered, number: 1, state: "answered", answer: "A) sim" }, registered] };
+
+test("a pergunta registrada com o agent trabalhando se responde pela rota dela", async () => {
+  tasks = [working];
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue({ ...working, questions: [{ ...registered, state: "answered", answer: "B) 9090" }] });
+  const send = vi.spyOn(api, "sendMessage");
+  renderAt();
+  await openInbox("1 aguardando você");
+  const item = await row("migrar o banco");
+  expect(item.getByText("Qual porta?")).toBeTruthy();
+  expect(item.getByText(/A API antiga usa 8080/)).toBeTruthy();
+  expect(item.getByText("Por que recomenda: está livre")).toBeTruthy();
+  fireEvent.click(item.getByRole("button", { name: /9090/ }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { option: "B" }));
+  expect(send).not.toHaveBeenCalled();
+  await screen.findByText("Nada aguardando sua ação agora.");
+});
+
+test("na conversa, a registrada tem o cartão dela acima do campo, também com o agent rodando", async () => {
+  tasks = [working];
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue(working);
+  renderAt(`/tasks/${base.id}`);
+  const card = within(await screen.findByRole("region", { name: "Pergunta #2 do agent" }));
+  fireEvent.input(card.getByRole("textbox", { name: "Outra resposta" }), { target: { value: "use a 7000" } });
+  fireEvent.click(card.getByRole("button", { name: "Enviar resposta" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "use a 7000" }));
+  expect(screen.queryByRole("region", { name: "Pergunta #1 do agent" })).toBeNull();
+});

@@ -4,15 +4,15 @@ import { SendHorizontalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import type { Task } from "@/api";
-import { optionAnswer, type AskedQuestion } from "@/lib/asked-question";
+import { optionAnswer, type AskedQuestion, type UserQuestion } from "@/lib/asked-question";
 import { cx } from "@/lib/cx";
-import { useSendMessage } from "@/lib/daemon";
+import { useAnswerQuestion } from "@/lib/daemon";
 
 /** As opções que o agent deu, uma por botão. A resposta é uma mensagem comum da conversa. */
 export function AnswerOptions({ asked, disabled, onAnswer }: {
   asked: AskedQuestion;
   disabled: boolean;
-  onAnswer: (text: string) => void;
+  onAnswer: (option: AskedQuestion["options"][number]) => void;
 }) {
   const { t } = useTranslation();
   if (!asked.options.length) return null;
@@ -22,7 +22,7 @@ export function AnswerOptions({ asked, disabled, onAnswer }: {
         <Button
           key={option.letter}
           disabled={disabled}
-          onClick={() => onAnswer(optionAnswer(option))}
+          onClick={() => onAnswer(option)}
           className={cx("h-auto w-full justify-start gap-2 px-2 py-1.5 text-start text-xs whitespace-normal", option.recommended && "border-primary")}
         >
           <span className="text-muted-fg shrink-0 font-semibold">{option.letter}</span>
@@ -34,18 +34,20 @@ export function AnswerOptions({ asked, disabled, onAnswer }: {
   );
 }
 
-/** Responder à pergunta de uma tarefa sem abrir a conversa: as opções e um campo para outra resposta. */
-export function AnswerQuestion({ task, asked }: { task: Task; asked: AskedQuestion }) {
+/** Responder a uma pergunta de uma tarefa: o texto, as opções e um campo para outra resposta. */
+export function AnswerQuestion({ task, question: { number, asked, reason } }: { task: Pick<Task, "id">; question: UserQuestion }) {
   const { t } = useTranslation();
-  const send = useSendMessage();
+  const send = useAnswerQuestion();
   const [text, setText] = useState("");
-  const answer = (value: string) => {
-    if (value.trim() && !send.isPending) send.mutate({ id: task.id, text: value.trim() });
+  const answer = (value: string, option?: string) => {
+    if (value.trim() && !send.isPending) send.mutate({ id: task.id, number, option, text: value.trim() });
   };
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-fg line-clamp-4 text-sm break-words">{asked.question}</p>
-      <AnswerOptions asked={asked} disabled={send.isPending} onAnswer={answer} />
+      {number != null && asked.details && <p className="text-muted-fg line-clamp-4 text-xs break-words whitespace-pre-line">{asked.details}</p>}
+      <AnswerOptions asked={asked} disabled={send.isPending} onAnswer={(option) => answer(optionAnswer(option), option.letter)} />
+      {reason && <p className="text-muted-fg text-xs break-words">{t("question.reason", { reason })}</p>}
       <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); answer(text); }}>
         <Input
           value={text}

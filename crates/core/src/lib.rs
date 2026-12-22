@@ -38,6 +38,7 @@ pub mod orchestration;
 pub mod orchestration_profiles;
 pub mod paths;
 pub mod process;
+pub mod questions;
 pub mod schedules;
 pub mod service_assist;
 pub mod service_profiles;

@@ -193,7 +193,8 @@ retidas, revisões de worktree e falhas. Dos chats entram só as perguntas. Com 
 projetos dele.
 
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
-  sem sair da tela. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
+  sem sair da tela. Uma tarefa pode ter
+  várias, também com o agent trabalhando. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
 - O nome abre a tarefa ou o chat, e o **X** dispensa o item, também de **Sua atenção** na
   [visão geral](visao-geral.md). Ele volta se a tarefa mudar. A pergunta com o agent parado no meio do turno não se
   dispensa: responda ou use **Pular**.

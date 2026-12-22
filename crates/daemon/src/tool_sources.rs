@@ -459,6 +459,49 @@ impl ToolSource for ParentSource {
     }
 }
 
+// ------------------------------------------------------------------ perguntas
+
+/// As ferramentas `question_*`, para a tarefa que fala com o usuário (`Manager::asks_user`).
+pub(crate) struct QuestionSource {
+    pub manager: Manager,
+    pub task: Uuid,
+}
+
+impl ToolSource for QuestionSource {
+    fn id(&self) -> String {
+        "questions".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let tool = |tool: &av_core::orchestration::Tool| {
+                json!({
+                    "name": tool.name,
+                    "description": tool.doc,
+                    "inputSchema": av_core::orchestration::input_schema(tool),
+                })
+            };
+            Ok(SourceCatalog {
+                tools: av_core::orchestration::QUESTION_TOOLS.iter().map(tool).collect(),
+                instructions: Some(av_core::orchestration::QUESTION_INSTRUCTIONS.to_owned()),
+                ..Default::default()
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            let outcome = av_core::orchestration::question(&self.manager, self.task, tool, arguments).await;
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // --------------------------------------------------------------- code-index
 
 /// As ferramentas do MCP do code-index, sem prefixo.

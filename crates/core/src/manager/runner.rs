@@ -1758,7 +1758,8 @@ impl Runner {
         self.flush_events();
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
-        self.task.asking = status.succeeded() && self.task.summary.as_deref().is_some_and(crate::model::asks_question);
+        self.task.asking = status.succeeded()
+            && (self.task.summary.as_deref().is_some_and(crate::model::asks_question) || off_runtime(|| self.mgr.has_open_question(self.task.id)));
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.

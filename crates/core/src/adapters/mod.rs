@@ -402,7 +402,9 @@ Pergunta: a pergunta em uma frase\n\n\
 - B) outra opção\n\n\
 Depois, em poucas linhas, diga o que muda em cada opção. Faça uma pergunta por vez, com 2 a 4 opções curtas, só quando a \
 resposta mudar o que você vai fazer. Ela chega como mensagem, e você continua esta mesma conversa. Sem nada a decidir, \
-responda normalmente, sem começar por \"Pergunta:\".";
+responda normalmente, sem começar por \"Pergunta:\".\n\n\
+Se tiver as ferramentas `question_*` do agent-vision e ainda houver trabalho que não depende da resposta, deixe a pergunta \
+com `question_create` e continue, em vez de encerrar o turno.";
 
 /// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
 pub(crate) fn limit_window(name: &str) -> String {

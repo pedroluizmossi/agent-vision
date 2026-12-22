@@ -8,7 +8,7 @@ import type { Task } from "@/api";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { PermissionCard } from "@/components/PermissionCard";
 import { TaskFace } from "@/components/TaskFace";
-import { questionForUser } from "@/lib/asked-question";
+import { asksUser, questionsForUser } from "@/lib/asked-question";
 import { cx } from "@/lib/cx";
 import { useChats, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
@@ -33,7 +33,7 @@ function classify(task: Task): AttentionItem | null {
   if (task.status === "blocked") {
     return { task, kind: "blocked", priority: 1 };
   }
-  if (task.asking) {
+  if (asksUser(task)) {
     return { task, kind: "question", priority: 2 };
   }
   if (task.status === "review") {
@@ -125,7 +125,7 @@ function AttentionRow({ item: { task, kind }, onOpen, onDismiss }: { item: Atten
   const { icon: Icon, tone } = KIND_STYLE[kind];
   const project = projectOf(task.origin_dir ?? task.cwd, projects);
   const title = taskName(task);
-  const asked = kind === "question" ? questionForUser(task) : null;
+  const questions = kind === "permission" || kind === "blocked" ? [] : questionsForUser(task);
   return (
     <li className="flex flex-col gap-1 py-1">
       <div className="flex items-start gap-1">
@@ -165,7 +165,9 @@ function AttentionRow({ item: { task, kind }, onOpen, onDismiss }: { item: Atten
           </Button>
         )}
       </div>
-      {asked && <div className="px-2 pb-1"><AnswerQuestion task={task} asked={asked} /></div>}
+      {questions.map((question) => (
+        <div key={question.number ?? "end"} className="px-2 pb-1"><AnswerQuestion task={task} question={question} /></div>
+      ))}
       {kind === "permission" && <div className="px-2 pb-1"><LiveQuestion task={task} /></div>}
     </li>
   );

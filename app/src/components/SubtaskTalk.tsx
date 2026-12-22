@@ -4,7 +4,7 @@ import { MessageCircleQuestionIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { Task } from "@/api";
 import { Markdown } from "@/components/Content";
-import { questionForUser } from "@/lib/asked-question";
+import { askedQuestion, questionsForUser } from "@/lib/asked-question";
 import { cx } from "@/lib/cx";
 
 /** Acima disto a pergunta abre recolhida: o agent às vezes emenda o relatório inteiro nela. */
@@ -20,8 +20,8 @@ const LONG_LINES = 5;
 export function SubtaskTalk({ task }: { task: Task }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  // Com opções, a pergunta do usuário já está nos botões acima do campo.
-  if (!task.asking || !task.summary || questionForUser(task)?.options.length) return null;
+  // Com opções, a pergunta do usuário já está nos botões acima do campo; a registrada tem o cartão dela.
+  if (!task.asking || !task.summary || !askedQuestion(task.summary) || questionsForUser(task).some((q) => q.asked.options.length)) return null;
   const long = task.summary.length > LONG_CHARS || task.summary.split("\n").length > LONG_LINES;
   return (
     <section aria-label={t("question.title")} className="border-line bg-muted flex flex-col gap-1 rounded-md border p-2 text-sm">

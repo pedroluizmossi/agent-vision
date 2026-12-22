@@ -50,6 +50,7 @@ pub(crate) fn routes() -> Router<AppState> {
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
         .route("/api/tasks/{id}/background/{task_id}/stop", post(stop_background))
+        .route("/api/tasks/{id}/questions/{number}/answer", post(answer_question))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
         .route("/api/tasks/{id}/queue/{item}/send", post(send_queued_now))
         .route("/api/tasks/{id}/queue/{item}/move", post(move_queued))
@@ -783,6 +784,16 @@ async fn answer_permission(
     };
     s.manager.answer_permission(id, &request_id, answer).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Responde a uma pergunta que o agent deixou (`question_create`): `{option}` com a letra ou `{text}`. Devolve a tarefa. Só
+/// o token mestre: quem responde é o usuário, e não um plugin nem outro agent.
+async fn answer_question(
+    State(s): State<AppState>,
+    Path((id, number)): Path<(Uuid, u32)>,
+    Json(answer): Json<av_core::questions::QuestionAnswer>,
+) -> Response {
+    respond(blocking(&s.manager, move |m| m.answer_question(id, number, &answer)).await)
 }
 
 /// Encerra um comando que a CLI da tarefa deixou em segundo plano (ADR 0032). `204` quando a CLI recebeu o pedido;

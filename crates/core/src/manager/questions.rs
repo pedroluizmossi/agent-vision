@@ -1,0 +1,196 @@
+//! As perguntas que o agent deixa para o usuário e continua trabalhando ([`crate::questions`]).
+//!
+//! - **Só a tarefa que fala com o usuário pergunta** ([`Manager::asks_user`]), e só nas próprias perguntas: quem chama é
+//!   provado pelo token da tarefa no MCP. **Nenhuma ferramenta responde**: responder é a rota do token mestre.
+//! - **A resposta é uma mensagem comum**: abre um turno na tarefa parada ou entra na fila da que está rodando.
+//! - Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila, para não chegar duas vezes.
+//! - O turno que acaba com pergunta aberta deixa a tarefa em `asking`, como o que termina com "Pergunta:": o trabalho não
+//!   acabou.
+//! - Tudo sob `claims`, como a fila.
+
+use std::time::Duration;
+
+use uuid::Uuid;
+
+use super::{Manager, ManagerError, Result};
+use crate::model::{BusMessage, Task};
+use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
+use crate::store::off_runtime;
+
+/// Espera máxima de `question_wait`: algumas CLIs cortam uma chamada de ferramenta em 60 s.
+pub const MAX_WAIT: Duration = Duration::from_secs(50);
+
+/// Como terminou uma espera de `question_wait`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionWait {
+    Answered,
+    Cancelled,
+    NoOpen,
+    StillOpen,
+}
+
+fn conflict(message: String) -> ManagerError {
+    ManagerError::Conflict(message)
+}
+
+fn find(task: &Task, number: u32) -> Result<&AgentQuestion> {
+    task.questions.iter().find(|q| q.number == number).ok_or_else(|| ManagerError::Invalid(format!("esta tarefa não tem a pergunta #{number}")))
+}
+
+/// A resposta espera na fila: o agent ainda não a viu.
+fn unread(task: &Task, question: &AgentQuestion) -> bool {
+    question.message.is_some_and(|m| task.queue.iter().any(|q| q.id == m))
+}
+
+impl Manager {
+    fn change_questions(&self, id: Uuid, change: impl FnOnce(&mut Task)) -> Result<Task> {
+        let (task, _) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                change(task);
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
+    /// Uma pergunta aberta com o mesmo texto volta em vez de se repetir (`false`).
+    pub fn create_question(&self, id: Uuid, input: QuestionInput) -> Result<(AgentQuestion, bool)> {
+        let _claim = self.inner.claims.lock(id);
+        let task = self.get_task(id)?;
+        if !Self::asks_user(&task) {
+            return Err(ManagerError::Invalid("esta tarefa não fala com o usuário".into()));
+        }
+        let number = task.questions.iter().map(|q| q.number).max().unwrap_or(0) + 1;
+        let made = AgentQuestion::new(number, input).map_err(ManagerError::Invalid)?;
+        if let Some(same) = task.questions.iter().find(|q| q.is_open() && q.text.eq_ignore_ascii_case(&made.text)) {
+            return Ok((same.clone(), false));
+        }
+        let open: Vec<String> = task.questions.iter().filter(|q| q.is_open()).map(|q| format!("#{}", q.number)).collect();
+        if open.len() >= MAX_OPEN {
+            return Err(conflict(format!("já há {} perguntas abertas ({}): espere uma resposta ou cancele alguma", open.len(), open.join(", "))));
+        }
+        self.change_questions(id, |task| {
+            task.questions.push(made.clone());
+            while task.questions.len() > MAX_KEPT {
+                let Some(oldest) = task.questions.iter().position(|q| !q.is_open()) else { break };
+                task.questions.remove(oldest);
+            }
+        })?;
+        Ok((made, true))
+    }
+
+    fn change_open(&self, id: Uuid, number: u32, change: impl FnOnce(&mut AgentQuestion) -> std::result::Result<(), String>) -> Result<AgentQuestion> {
+        let _claim = self.inner.claims.lock(id);
+        let mut question = find(&self.get_task(id)?, number)?.clone();
+        if !question.is_open() {
+            return Err(conflict(format!("a pergunta #{number} não está mais aberta")));
+        }
+        change(&mut question).map_err(ManagerError::Invalid)?;
+        let saved = question.clone();
+        self.change_questions(id, |task| {
+            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number) {
+                *slot = saved;
+            }
+        })?;
+        Ok(question)
+    }
+
+    pub fn recommend_answer(&self, id: Uuid, number: u32, option: &str, reason: Option<String>) -> Result<AgentQuestion> {
+        self.change_open(id, number, |q| q.recommend(option, reason))
+    }
+
+    pub fn cancel_question(&self, id: Uuid, number: u32, reason: Option<String>) -> Result<AgentQuestion> {
+        self.change_open(id, number, |q| {
+            q.state = QuestionState::Cancelled;
+            q.answer = reason.map(|r| r.trim().chars().take(300).collect()).filter(|r: &String| !r.is_empty());
+            Ok(())
+        })
+    }
+
+    /// A resposta do usuário. A mensagem sai antes de a pergunta fechar: se ela não pode ser entregue (worktree
+    /// encerrada), a pergunta continua aberta e o erro volta.
+    pub fn answer_question(&self, id: Uuid, number: u32, answer: &QuestionAnswer) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let before = self.get_task(id)?;
+        let question = find(&before, number)?;
+        if !question.is_open() {
+            return Err(conflict(format!("a pergunta #{number} não está mais aberta")));
+        }
+        let text = question.answer_text(answer).map_err(ManagerError::Invalid)?;
+        let sent = self.queue_locked(id, format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text), Vec::new())?;
+        let message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item));
+        self.change_questions(id, |task| {
+            if let Some(question) = task.questions.iter_mut().find(|q| q.number == number) {
+                question.state = QuestionState::Answered;
+                question.answer = Some(text);
+                question.message = message;
+            }
+        })
+    }
+
+    /// As perguntas da tarefa para o agent (todas, ou só a `number`). As respostas que ainda esperavam na fila saem dela:
+    /// ele as lê agora.
+    pub fn read_questions(&self, id: Uuid, number: Option<u32>) -> Result<Vec<AgentQuestion>> {
+        let _claim = self.inner.claims.lock(id);
+        let mut task = self.get_task(id)?;
+        if let Some(number) = number {
+            find(&task, number)?;
+        }
+        let wanted = |q: &AgentQuestion| number.is_none_or(|n| n == q.number);
+        let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q)).filter_map(|q| q.message).collect();
+        if !read.is_empty() {
+            task = self.change_questions(id, |task| task.queue.retain(|q| !read.contains(&q.id)))?;
+        }
+        Ok(task.questions.into_iter().filter(wanted).collect())
+    }
+
+    /// Espera uma resposta (da `number`, ou de qualquer uma que o agent ainda não leu) até `wait`, no máximo [`MAX_WAIT`].
+    /// Devolve as que fecharam, já lidas.
+    pub async fn wait_question(&self, id: Uuid, number: Option<u32>, wait: Duration) -> Result<(QuestionWait, Vec<AgentQuestion>)> {
+        let mut bus = self.subscribe();
+        let deadline = tokio::time::Instant::now() + wait.min(MAX_WAIT);
+        let mut task = off_runtime(|| self.get_task(id))?;
+        let watched: Vec<u32> = match number {
+            Some(number) => vec![find(&task, number)?.number],
+            None => task.questions.iter().filter(|q| q.is_open() || unread(&task, q)).map(|q| q.number).collect(),
+        };
+        if watched.is_empty() {
+            return Ok((QuestionWait::NoOpen, Vec::new()));
+        }
+        let closed = |task: &Task| -> Vec<u32> {
+            task.questions.iter().filter(|q| watched.contains(&q.number) && !q.is_open()).map(|q| q.number).collect()
+        };
+        while closed(&task).is_empty() {
+            let changed = async {
+                loop {
+                    match bus.recv().await {
+                        Ok(BusMessage::TaskUpdated(t)) if t.id == id => return,
+                        Ok(_) => {}
+                        // Perdeu mensagens, ou o barramento fechou: relê, sem girar em falso.
+                        Err(_) => return tokio::time::sleep(Duration::from_millis(200)).await,
+                    }
+                }
+            };
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                return Ok((QuestionWait::StillOpen, Vec::new()));
+            }
+            task = off_runtime(|| self.get_task(id))?;
+        }
+        let mut read = Vec::new();
+        for number in closed(&task) {
+            read.extend(off_runtime(|| self.read_questions(id, Some(number)))?);
+        }
+        let answered = read.iter().any(|q| q.state == QuestionState::Answered);
+        Ok((if answered { QuestionWait::Answered } else { QuestionWait::Cancelled }, read))
+    }
+
+    /// Se a tarefa tem pergunta aberta: o fim do turno não é o fim do trabalho. Lida do banco, porque quem grava o
+    /// andamento tem uma cópia antiga dela.
+    pub(super) fn has_open_question(&self, id: Uuid) -> bool {
+        self.get_task(id).is_ok_and(|task| task.questions.iter().any(AgentQuestion::is_open))
+    }
+}

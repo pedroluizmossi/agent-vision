@@ -4,6 +4,7 @@ import i18next from "i18next";
 import { QueryClient, notifyManager, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
+import { openQuestions } from "@/lib/asked-question";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
@@ -284,6 +285,12 @@ export function useDaemonSync(): Connection {
           if (before) notifyCostAlert(bus.data, before);
           // O pedido de permissão que este cliente viu abrir (ADR 0028): o agent está parado esperando o usuário.
           if (before && before.waiting !== "permission" && bus.data.waiting === "permission") notifyApproval(bus.data);
+          // Uma pergunta que o agent acabou de registrar, sem parar o trabalho.
+          if (before && !isIdle(bus.data.status) && !bus.data.parent_id) {
+            const known = new Set(openQuestions(before).map((q) => q.number));
+            const fresh = openQuestions(bus.data).find((q) => !known.has(q.number));
+            if (fresh) notifyApproval(bus.data, fresh.text);
+          }
         }
         else if (bus.kind === "task_event") appendEvent(qc, partials, bus.data, recover);
         else if (bus.kind === "task_partial") partials.push(bus.data);

@@ -788,6 +788,9 @@ pub struct TaskSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub retry: Option<ProviderRetry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::questions::AgentQuestion>>")]
+    pub questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub meta: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -876,7 +879,8 @@ pub struct Task {
     /// Causa provável da falha, lida nas mensagens de erro da CLI (para sugerir o que fazer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<FailureKind>,
-    /// O turno terminou bem com uma pergunta ([`asks_question`]), que é o `summary`: o trabalho não acabou.
+    /// O turno terminou bem com uma pergunta ([`asks_question`]), que é o `summary`, ou com alguma de `questions` aberta: o
+    /// trabalho não acabou. O texto sai de [`Task::asked`].
     /// Gravada no fim do turno que rodou a CLI e limpa no começo do próximo (ADR 0026).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asking: bool,
@@ -911,6 +915,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<QueuedMessage>>")]
     pub queue: Vec<QueuedMessage>,
+    /// As perguntas que o agent deixou para o usuário (`question_create`), da mais antiga para a mais nova. Gravadas só por
+    /// [`crate::Store::update_task`], como a fila.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::questions::AgentQuestion>>")]
+    pub questions: Vec<crate::questions::AgentQuestion>,
     /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
     /// Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
     /// o limpa ([`Task::keeps_closed`]).
@@ -942,15 +951,40 @@ pub struct TerminalOrigin {
 }
 
 /// O agent encerrou o turno com uma pergunta: a resposta começa por "Pergunta:" (ou "Question:"), mesmo em
-/// negrito ou como título. É a convenção que o prompt de sistema ensina (`adapters::SUBTASK_GUIDE` e
-/// `adapters::USER_GUIDE`).
+/// negrito ou como título, ou traz uma linha dessas seguida das opções `A)` e `B)` (o modelo às vezes conta antes o que
+/// já fez). É a convenção que o prompt de sistema ensina (`adapters::SUBTASK_GUIDE` e `adapters::USER_GUIDE`), e o app a
+/// repete em `lib/asked-question.ts`.
 pub fn asks_question(text: &str) -> bool {
-    let start = text.trim_start().trim_start_matches(['#', '>', '*', '_', ' ']);
+    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
+    if lines.next().is_some_and(asks_line) {
+        return true;
+    }
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    lines.iter().enumerate().any(|(at, line)| {
+        // A pergunta pode ocupar mais de uma linha antes das opções.
+        asks_line(line) && lines[at + 1..].iter().take(4).zip(lines[at + 1..].iter().skip(1)).any(|(a, b)| is_option(a, 'A') && is_option(b, 'B'))
+    })
+}
+
+fn asks_line(line: &str) -> bool {
+    let start = line.trim_start().trim_start_matches(['#', '>', '*', '_', ' ']);
     let head: String = start.chars().take(9).collect::<String>().to_lowercase();
     head.starts_with("pergunta:") || head.starts_with("question:")
 }
 
+/// `A) texto`, também como item de lista ou em negrito.
+fn is_option(line: &str, letter: char) -> bool {
+    let start = line.trim_start_matches([' ', '\t', '-', '*', '•', '_']);
+    start.strip_prefix(letter).is_some_and(|rest| rest.starts_with([')', '.', ':']))
+}
+
 impl Task {
+    /// O que o agent espera saber do usuário, com o turno acabado: a pergunta aberta mais antiga ou o fim que é a pergunta.
+    pub fn asked(&self) -> Option<&str> {
+        let summary = self.summary.as_deref().filter(|s| asks_question(s));
+        self.asking.then(|| summary.or_else(|| self.questions.iter().find(|q| q.is_open()).map(|q| q.text.as_str()))).flatten()
+    }
+
     pub fn origin(&self) -> &str {
         self.origin_dir.as_deref().unwrap_or(&self.spec.cwd)
     }
@@ -2682,6 +2716,16 @@ mod tests {
     fn pergunta_no_comeco_da_resposta_mesmo_com_marcas() {
         for text in ["Pergunta: qual porta?", "**Pergunta:** qual porta?", "## pergunta: qual porta?", "\n> Question: which port?"] {
             assert!(asks_question(text), "{text}");
+        }
+        // O modelo contou antes o que já fez: vale a linha da pergunta seguida das opções.
+        for text in [
+            "Criei a lista.\n\nPergunta: qual cor?\n\n- A) Azul (recomendada)\n- B) Verde\n\nDepois eu crio o arquivo.",
+            "Pronto.\n**Pergunta:** qual cor\nda marca?\n**A)** Azul\n**B)** Verde",
+        ] {
+            assert!(asks_question(text), "{text}");
+        }
+        for text in ["Criei a lista.\n\nPergunta: qual cor?", "Texto\nPergunta: x?\nB) um\nC) dois", "A) um\nB) dois"] {
+            assert!(!asks_question(text), "{text}");
         }
         for text in ["Feito. Pergunta: vale?", "Perguntas frequentes", "", "Pergunta"] {
             assert!(!asks_question(text), "{text}");

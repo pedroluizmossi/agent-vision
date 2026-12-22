@@ -101,7 +101,7 @@ impl Manager {
             "cost":(t.cost_usd.is_some()||t.api_equivalent_usd.is_some()).then(||t.consumed_usd()),"previous":t.retry_of,
             "asking":t.asking || t.waiting == Some(crate::model::WaitReason::Permission),
             // O começo da pergunta com que o turno acabou, para a tela não mandar "responder" sem dizer o quê.
-            "question":t.asking.then(|| t.summary.as_deref().map(question_excerpt)).flatten(),"worktree":t.worktree.as_ref().map(|w|w.state),
+            "question":t.asked().map(question_excerpt),"worktree":t.worktree.as_ref().map(|w|w.state),
             "branch":t.worktree.as_ref().map(|w|&w.branch),"commit":t.worktree.as_ref().and_then(|w|w.commit.as_ref())})
             })
             .collect();

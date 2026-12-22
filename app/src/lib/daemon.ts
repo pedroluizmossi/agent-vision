@@ -109,7 +109,7 @@ export {
   usePromoteChat,
   useRetryTask,
   useTaskTree,
-  useSendMessage,
+  useAnswerQuestion, useSendMessage,
   useUnqueueMessage,
   useQueueAction,
   useAnswerPermission,

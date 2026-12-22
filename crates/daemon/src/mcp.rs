@@ -6,6 +6,7 @@
 //! - as de orquestração, com as dos bots (`BOT_TOOLS`), se pode delegar (`Manager::can_delegate`);
 //! - a `changes`, se a tarefa revisa a worktree de outra (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
+//! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
 //! - ai-memory e code-index pelos plugins oficiais. No Windows, sem sandbox, continuam
 //!   as fontes nativas. Presets antigos no Linux exigem o pacote aprovado, como os novos;
 //! - as dos servidores MCP HTTP do preset (`TaskSpec::mcp_servers`, `Manager::uses_mcp_servers`), com
@@ -18,7 +19,7 @@
 //!
 //! - as dos serviços do projeto da pasta da tarefa (`service_tools.rs`, ADR 0032), também nas sessões do terminal.
 //!
-//! O Oh My Pi não recebe as quatro antes dos serviços: a extensão dele só conhece a tabela `TOOLS` (o resto do
+//! O Oh My Pi só recebe direto as de orquestração: a extensão dele só conhece a tabela `TOOLS` (o resto do
 //! catálogo ele alcança por `av_call`).
 //!
 //! A checagem vale também na chamada: `tools/call` só atende nome que está no catálogo da tarefa, então
@@ -41,7 +42,7 @@ use crate::ai_memory::AiMemorySource;
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PluginTools, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -184,6 +185,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::uses_parent_tools(&task) {
         out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id }));
+    }
+    if Manager::asks_user(&task) {
+        out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
     }
     match code_index {
         Some(Some(target)) => out.sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target })),
@@ -597,6 +601,44 @@ mod tests {
         assert!(tools(send("POST", format!("{hub}&session=sessao-um"), master, list).await.1).is_empty());
     }
 
+    /// A tarefa que fala com o usuário recebe as `question_*`, nenhuma delas responde, e a rota da resposta é só do token
+    /// mestre.
+    #[tokio::test]
+    async fn pergunta_pelo_mcp_e_resposta_so_com_o_token_mestre() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "avulsa", "cwd": dir.path(), "autonomy": "full",
+            "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap();
+        let run = manager.submit(spec).unwrap();
+        let (uri, token) = (format!("/mcp/{}", run.id), manager.issue_task_token_for_tests(run.id));
+        let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
+        let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).filter(|n| n.starts_with("question_")).collect();
+        assert_eq!(names, ["question_create", "question_recommend", "question_status", "question_wait", "question_cancel"]);
+        let asked = rpc(&app, &uri, &token, "tools/call", json!({ "name": "question_create", "arguments": { "text": "Qual porta?", "options": ["8080", "9090"] } })).await;
+        assert_eq!(asked["result"]["isError"], false, "{asked}");
+        assert!(crate::scopes::required(&axum::http::Method::POST, "/api/tasks/{id}/questions/{number}/answer").is_none());
+
+        let answer = |token: String, body: Value| {
+            let app = app.clone();
+            let uri = format!("/api/tasks/{}/questions/1/answer", run.id);
+            async move {
+                let req = axum::http::Request::post(uri).header("host", "127.0.0.1:7317").header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {token}")).body(axum::body::Body::from(body.to_string())).unwrap();
+                tower::ServiceExt::oneshot(app, req).await.unwrap().status()
+            }
+        };
+        assert_eq!(answer(token, json!({ "option": "A" })).await, StatusCode::UNAUTHORIZED);
+        let master = crate::TEST_TOKEN.to_owned();
+        assert_eq!(answer(master.clone(), json!({ "option": "C" })).await, StatusCode::BAD_REQUEST);
+        assert!(answer(master.clone(), json!({ "option": "B" })).await.is_success());
+        assert_eq!(answer(master, json!({ "option": "A" })).await, StatusCode::CONFLICT);
+        assert_eq!(manager.get_task(run.id).unwrap().questions[0].answer.as_deref(), Some("B) 9090"));
+    }
+
     #[tokio::test]
     async fn planejado_mcp_le_backlog_do_projeto_sem_autorizar_escrita_avulsa() {
         use av_core::work::{WorkFields, WorkKind};
@@ -678,7 +720,7 @@ mod tests {
         let init = rpc(&app, &uri, &token, "initialize", json!({})).await;
         assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas docs__*"));
         let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_")).collect();
         // O servidor fora do ar não derruba os outros; nome inválido fica de fora; com prefixo, `delegate`
         // não colide com a orquestração (que esta tarefa nem recebe).
         assert_eq!(names, ["docs__buscar", "docs__delegate"]);
@@ -755,7 +797,7 @@ mod tests {
         let mut names: Vec<String> = Vec::new();
         for _ in 0..50 {
             let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_")).collect();
             if names.iter().any(|n| n.starts_with("fake__")) {
                 break;
             }

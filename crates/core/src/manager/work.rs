@@ -898,7 +898,7 @@ impl Manager {
             }
             // Terminou perguntando: o item espera a resposta, como num `update_work_item` com `waiting`, e a
             // declaração fica para o turno que responder.
-            if let Some(question) = task.summary.as_deref().filter(|_| task.asking)
+            if let Some(question) = task.asked()
                 && item.execution_id == Some(task.id)
                 && matches!(item.status, WorkStatus::Open | WorkStatus::InProgress | WorkStatus::Waiting)
             {

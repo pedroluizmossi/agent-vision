@@ -1,0 +1,198 @@
+//! As perguntas que o agent de uma tarefa do usuário deixa sem parar o trabalho (ferramentas `question_*`). Aqui ficam os
+//! tipos e a conferência do pedido; quem grava e entrega a resposta é `manager/questions.rs`.
+//!
+//! - Moram na tarefa ([`crate::Task::questions`]), como a fila de mensagens: somem com ela e chegam ao app pelo mesmo aviso.
+//! - O `number` é por tarefa, começa em 1 e não se repete.
+//! - Texto longo é cortado, e não recusado: o agent está no meio do trabalho. Só o que não dá para entender é erro.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Perguntas abertas por tarefa ao mesmo tempo.
+pub const MAX_OPEN: usize = 5;
+/// Perguntas que a tarefa guarda, com as fechadas; as fechadas mais antigas saem primeiro.
+pub const MAX_KEPT: usize = 30;
+pub const MAX_OPTIONS: usize = 6;
+const MAX_TEXT: usize = 300;
+const MAX_CONTEXT: usize = 2_000;
+const MAX_LABEL: usize = 200;
+/// Tamanho da resposta escrita, como o da resposta ao `AskUserQuestion`.
+pub const MAX_ANSWER: usize = 2_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionState {
+    Open,
+    Answered,
+    /// O agent desistiu de perguntar.
+    Cancelled,
+}
+
+/// Uma pergunta do agent ao usuário. As opções são as letras A, B, C..., na ordem.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct AgentQuestion {
+    pub number: u32,
+    pub text: String,
+    /// O que o usuário precisa saber para decidir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context: Option<String>,
+    /// Vazia: só resposta escrita.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// A letra que o agent recomenda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recommended: Option<String>,
+    /// Por que ele recomenda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
+    pub state: QuestionState,
+    /// A resposta do usuário, ou o motivo de o agent ter desistido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub answer: Option<String>,
+    /// A mensagem da fila que leva a resposta, se ela não saiu na hora.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// O que o agent manda para criar uma pergunta.
+#[derive(Debug, Clone, Default)]
+pub struct QuestionInput {
+    pub text: String,
+    pub context: Option<String>,
+    pub options: Vec<String>,
+    pub recommended: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// A resposta do usuário: a letra de uma opção ou um texto.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct QuestionAnswer {
+    #[serde(default)]
+    pub option: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+fn cut(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max { text.to_owned() } else { text.chars().take(max - 1).chain(['…']).collect() }
+}
+
+fn some(text: Option<String>, max: usize) -> Option<String> {
+    text.map(|t| cut(&t, max)).filter(|t| !t.is_empty())
+}
+
+/// `a`, `A)` e `"A"` são a mesma letra.
+fn letter(text: &str) -> Option<char> {
+    let mut chars = text.trim().chars();
+    let first = chars.next()?.to_ascii_uppercase();
+    (first.is_ascii_uppercase() && chars.all(|c| !c.is_alphanumeric())).then_some(first)
+}
+
+/// O modelo às vezes repete a letra no texto da opção ("A) Manter").
+fn label(text: &str, at: usize) -> String {
+    let text = text.trim();
+    let rest = text.strip_prefix((b'A' + at as u8) as char).and_then(|t| t.strip_prefix([')', '.', ':'])).unwrap_or(text);
+    cut(rest, MAX_LABEL)
+}
+
+impl AgentQuestion {
+    pub fn new(number: u32, input: QuestionInput) -> Result<Self, String> {
+        let text = cut(&input.text, MAX_TEXT);
+        if text.is_empty() {
+            return Err("a pergunta está vazia".into());
+        }
+        let options: Vec<String> = input.options.iter().filter(|o| !o.trim().is_empty()).enumerate().map(|(i, o)| label(o, i)).collect();
+        if options.len() == 1 || options.len() > MAX_OPTIONS {
+            return Err(format!("mande de 2 a {MAX_OPTIONS} opções, ou nenhuma para uma resposta escrita"));
+        }
+        let mut question = Self {
+            number,
+            text,
+            context: some(input.context, MAX_CONTEXT),
+            options,
+            recommended: None,
+            reason: None,
+            state: QuestionState::Open,
+            answer: None,
+            message: None,
+            created_at: Utc::now(),
+        };
+        if let Some(option) = input.recommended.filter(|o| !o.trim().is_empty()) {
+            question.recommend(&option, input.reason)?;
+        }
+        Ok(question)
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.state == QuestionState::Open
+    }
+
+    fn option(&self, wanted: &str) -> Result<(String, &str), String> {
+        letter(wanted)
+            .and_then(|l| Some((l.to_string(), self.options.get((l as usize).checked_sub('A' as usize)?)?.as_str())))
+            .ok_or_else(|| format!("a pergunta #{} não tem a opção `{}`", self.number, wanted.trim()))
+    }
+
+    pub fn recommend(&mut self, option: &str, reason: Option<String>) -> Result<(), String> {
+        let (letter, _) = self.option(option)?;
+        self.recommended = Some(letter);
+        self.reason = some(reason, MAX_TEXT);
+        Ok(())
+    }
+
+    /// A resposta como o agent a lê: `A) Manter` ou o texto do usuário.
+    pub fn answer_text(&self, answer: &QuestionAnswer) -> Result<String, String> {
+        if let Some(option) = answer.option.as_deref() {
+            return self.option(option).map(|(letter, label)| format!("{letter}) {label}"));
+        }
+        match answer.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            Some(text) if text.chars().count() > MAX_ANSWER => Err(format!("a resposta passa de {MAX_ANSWER} caracteres")),
+            Some(text) => Ok(text.to_owned()),
+            None => Err("escolha uma opção ou escreva a resposta".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(options: &[&str]) -> QuestionInput {
+        QuestionInput { text: " Manter a coluna? ".into(), options: options.iter().map(|o| (*o).to_owned()).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn opcoes_viram_letras_e_a_recomendada_precisa_existir() {
+        let made = AgentQuestion::new(1, QuestionInput { recommended: Some("b)".into()), reason: Some("mais simples".into()), ..input(&["A) Manter", "Remover"]) }).unwrap();
+        assert_eq!((made.text.as_str(), made.options.as_slice()), ("Manter a coluna?", &["Manter".to_owned(), "Remover".to_owned()][..]));
+        assert_eq!((made.recommended.as_deref(), made.reason.as_deref()), (Some("B"), Some("mais simples")));
+        assert!(AgentQuestion::new(1, QuestionInput { recommended: Some("C".into()), ..input(&["x", "y"]) }).is_err());
+        assert!(AgentQuestion::new(1, input(&["só uma"])).is_err());
+        assert!(AgentQuestion::new(1, input(&["o"; MAX_OPTIONS + 1])).is_err());
+        assert!(AgentQuestion::new(1, QuestionInput::default()).is_err());
+        assert!(AgentQuestion::new(1, input(&[])).unwrap().options.is_empty());
+        // Texto longo é cortado, não recusado.
+        assert_eq!(AgentQuestion::new(1, QuestionInput { text: "x".repeat(900), ..Default::default() }).unwrap().text.chars().count(), MAX_TEXT);
+    }
+
+    #[test]
+    fn resposta_por_letra_ou_por_texto() {
+        let made = AgentQuestion::new(1, input(&["Manter", "Remover"])).unwrap();
+        let by = |option: Option<&str>, text: Option<&str>| made.answer_text(&QuestionAnswer { option: option.map(Into::into), text: text.map(Into::into) });
+        assert_eq!(by(Some("a"), None).unwrap(), "A) Manter");
+        assert_eq!(by(None, Some(" depende ")).unwrap(), "depende");
+        for bad in [by(Some("C"), None), by(Some("1"), None), by(Some("AB"), None), by(None, Some(" ")), by(None, None), by(None, Some(&"x".repeat(MAX_ANSWER + 1)))] {
+            assert!(bad.is_err());
+        }
+    }
+}

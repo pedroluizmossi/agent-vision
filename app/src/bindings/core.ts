@@ -181,6 +181,35 @@ handback: boolean,
 tag?: MessageTag, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
+ * Uma pergunta do agent ao usuário. As opções são as letras A, B, C..., na ordem.
+ */
+export type AgentQuestion = { number: number, text: string, 
+/**
+ * O que o usuário precisa saber para decidir.
+ */
+context?: string, 
+/**
+ * Vazia: só resposta escrita.
+ */
+options: Array<string>, 
+/**
+ * A letra que o agent recomenda.
+ */
+recommended?: string, 
+/**
+ * Por que ele recomenda.
+ */
+reason?: string, state: QuestionState, 
+/**
+ * A resposta do usuário, ou o motivo de o agent ter desistido.
+ */
+answer?: string, 
+/**
+ * A mensagem da fila que leva a resposta, se ela não saiu na hora.
+ */
+message?: string, created_at: string, };
+
+/**
  * Uma mudança que o assistente pediu: o registro do que ele fez, ou quis fazer, na conversa.
  */
 export type AssistantAction = { id: string, 
@@ -1842,6 +1871,8 @@ kept: PullKept | null,
  */
 ahead: number, behind: number, };
 
+export type QuestionState = "open" | "answered" | "cancelled";
+
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
@@ -2372,7 +2403,8 @@ interrupted?: boolean,
  */
 failure?: FailureKind | null, 
 /**
- * O turno terminou bem com uma pergunta ([`asks_question`]), que é o `summary`: o trabalho não acabou.
+ * O turno terminou bem com uma pergunta ([`asks_question`]), que é o `summary`, ou com alguma de `questions` aberta: o
+ * trabalho não acabou. O texto sai de [`Task::asked`].
  * Gravada no fim do turno que rodou a CLI e limpa no começo do próximo (ADR 0026).
  */
 asking?: boolean, 
@@ -2413,6 +2445,11 @@ title?: string,
  * usuário: só [`crate::Store::update_task`] grava.
  */
 queue?: Array<QueuedMessage>, 
+/**
+ * As perguntas que o agent deixou para o usuário (`question_create`), da mais antiga para a mais nova. Gravadas só por
+ * [`crate::Store::update_task`], como a fila.
+ */
+questions?: Array<AgentQuestion>, 
 /**
  * Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
  * Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
@@ -2881,7 +2918,7 @@ export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review"
  * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
  * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
  */
-export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, questions?: Array<AgentQuestion>, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
 
 /**
  * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo

@@ -1,4 +1,5 @@
 import { isSettled, type PlannedWorkItem, type TaskSummary } from "@/api";
+import { asksUser, openQuestions } from "./asked-question";
 import { itemTitle, taskName } from "./task-name";
 import { plainText } from "./work-item-list";
 
@@ -9,7 +10,8 @@ export const attentionWorkKey = (id: string) => `work:${id}`;
 
 /** Carimbo do motivo de atenção: se o estado mudar (novo turno, nova pergunta, erro), o item volta a aparecer. */
 export const attentionTaskStamp = (task: TaskSummary) =>
-  `${task.status}|${task.waiting ?? ""}|${task.asking ? 1 : 0}|${task.started_at ?? ""}|${task.finished_at ?? ""}`;
+  `${task.status}|${task.waiting ?? ""}|${task.asking ? 1 : 0}|${task.started_at ?? ""}|${task.finished_at ?? ""}`
+  + openQuestions(task).map((q) => `|#${q.number}`).join("");
 
 export const attentionWorkStamp = (item: PlannedWorkItem) =>
   `${item.status}|${item.revision}|${item.note ?? ""}`;
@@ -38,12 +40,12 @@ export function homeTasks(tasks: TaskSummary[]) {
   for (const task of tasks) {
     if (task.status === "failed" && retried.has(task.id)) continue;
     if (task.status === "failed" || task.status === "review" || task.status === "blocked"
-      || task.asking || (task.status === "running" && task.waiting === "permission")) {
+      || asksUser(task) || (task.status === "running" && task.waiting === "permission")) {
       attention.push(task);
     } else if (!isSettled(task.status)) active.push(task);
     else if (task.status === "completed") recent.push(task);
   }
-  const priority = (task: TaskSummary) => task.waiting === "permission" ? 0 : task.status === "failed" ? 1 : task.asking || task.status === "blocked" ? 2 : 3;
+  const priority = (task: TaskSummary) => task.waiting === "permission" ? 0 : task.status === "failed" ? 1 : asksUser(task) || task.status === "blocked" ? 2 : 3;
   attention.sort((a, b) => priority(a) - priority(b) || newest(a, b));
   active.sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
   return { attention, active, recent: recent.sort(newest) };

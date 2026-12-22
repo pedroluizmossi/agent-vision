@@ -117,6 +117,60 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 | `text` | string | sim | O aviso, curto (até 2.000 caracteres). |
 | `urgent` | boolean | não | Faz quem delegou ver o aviso na hora, se estiver esperando. Só para o que muda o trabalho dela agora; um a cada 5 minutos. |
 
+## Perguntas ao usuário
+
+A tarefa que fala com o usuário (sem pai, que não é revisão) recebe estas ferramentas para deixar uma pergunta e continuar trabalhando, menos com `AV_AGENT_QUESTIONS=0`. No Oh My Pi elas saem por `av_call`. A só leitura as recebe quando já tem o MCP por outro motivo. A pergunta aparece no app em [Aguardando você](../guias/app/README.md#aguardando-você) e na conversa. **Nenhuma ferramenta responde**: só o usuário, pelo app ou por `POST /api/tasks/{id}/questions/{number}/answer` com o token mestre. Até 5 abertas por tarefa. Sem trabalho a continuar, o agent pode apenas terminar o turno com a pergunta ([Perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent)).
+
+> Para uma escolha que é do usuário, use `question_create` e continue com o que não depende dela: a resposta chega como mensagem. Só ele responde.
+
+### `question_create`
+
+Deixa uma pergunta para o usuário e devolve o número dela, sem parar o seu trabalho. Use para uma escolha que é dele, quando ainda há o que fazer sem a resposta. Ela aparece no app com um botão por opção, e a resposta chega a você como mensagem, num turno novo ou na fila. Pergunte uma vez, recomende quando tiver motivo e continue com o resto; sem mais nada a fazer, encerre o turno.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `text` | string | sim | A pergunta, em uma frase. |
+| `options` | array de string | não | De 2 a 6 opções curtas, na ordem (viram A, B, C...). Vazio: resposta escrita. O usuário sempre pode escrever outra. |
+| `recommended` | string | não | A letra da opção que você recomenda. |
+| `reason` | string | não | Por que a recomenda, em uma frase. |
+| `context` | string | não | O que ele precisa saber para decidir, em poucas linhas. |
+
+### `question_recommend`
+
+Põe ou troca a recomendação de uma pergunta sua ainda aberta.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | number | sim | O número da pergunta. |
+| `option` | string | sim | A letra da opção. |
+| `reason` | string | não | Por que, em uma frase. |
+
+### `question_status`
+
+Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não chega de novo como mensagem.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | number | não | O número da pergunta. Vazio: todas. |
+
+### `question_wait`
+
+Espera até 50 s por uma resposta (`outcome`: `answered`, `cancelled`, `no_open` ou `still_open`). Não chame em laço: sem resposta, continue o trabalho ou encerre o turno, que ela chega como mensagem.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | number | não | O número da pergunta. Vazio: qualquer aberta. |
+| `timeout_secs` | number | não | Quanto esperar, em segundos (padrão e máximo 50). |
+
+### `question_cancel`
+
+Cancela uma pergunta sua que não faz mais sentido, ou que o usuário já respondeu pela conversa.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | number | sim | O número da pergunta. |
+| `reason` | string | não | Por que, em uma frase. |
+
 ## Serviços do projeto
 
 Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o usuário revisa e salva na conversa. Claude Code e Codex recebem as seis ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.
