@@ -8,7 +8,7 @@ import { invalidateActions, runAction, useActionHandler } from "@/lib/actions";
 import { plannedOf, type PlannedTarget } from "@/lib/actions/planned";
 import { usePresets } from "@/lib/daemon";
 import { coordinatorPreset } from "@/lib/delegate-form";
-import { delegateRequest, saveWork } from "@/lib/planned-work";
+import { awaitsIntegration, delegateRequest, saveWork } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
 import { MarkDone } from "./board/plan/MarkDone";
 import { ReplyDialog } from "./board/plan/WorkReply";
@@ -58,7 +58,7 @@ export function PlannedWorkActionHost() {
   }));
   handle("planned.copyId", ({ item }) => copyText(item.id));
   handle("planned.accept", ({ item, integrated }) =>
-    transition(item, { action: "accept", ...(item.integration_required && { integrated: !!integrated }) }), true);
+    transition(item, { action: "accept", ...(awaitsIntegration(item) && { integrated: !!integrated }) }), true);
   handle("planned.requestChanges", (target) => setModal({ kind: "reply", target }));
   handle("planned.reply", (target) => setModal({ kind: "reply", target }));
   handle("planned.execute", ({ item }) =>

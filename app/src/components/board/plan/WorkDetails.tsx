@@ -20,7 +20,7 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { cx } from "@/lib/cx";
 import { useTask } from "@/lib/daemon";
 import { count, dateTime } from "@/lib/format";
-import { descendantTasks, pendingDependencies, saveWork, type WorkIndex } from "@/lib/planned-work";
+import { awaitsIntegration, descendantTasks, pendingDependencies, saveWork, type WorkIndex } from "@/lib/planned-work";
 import { ActionButton } from "@/components/ActionButton";
 
 export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: WorkIndex }) {
@@ -111,7 +111,7 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
           <ul className="text-muted-fg list-inside list-disc text-sm">
             {item.diagnose_first && <li>{t(item.diagnosis ? "plannedWork.diagnosisDone" : "plannedWork.diagnosisPending")}</li>}
             {item.review_required && <li>{t("plannedWork.requireReview")}</li>}
-            {item.integration_required && <li>{t("plannedWork.requireIntegration")}</li>}
+            {item.integration_required && <li>{t(item.integrated ? "plannedWork.integrationDone" : "plannedWork.requireIntegration")}</li>}
           </ul>
         )}
         {item.check && (
@@ -127,7 +127,7 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
         )}
         {item.blocked === "pending_merge" && <p className="text-cancelled text-sm">{t("plannedWork.blockedBy.pending_merge")}</p>}
         {canReview && acceptedChildren < children.length && <p className="text-muted-fg text-sm">{t("plannedWork.childrenBlock")}</p>}
-        {canReview && item.integration_required && (
+        {canReview && awaitsIntegration(item) && (
           <Field className="flex-row items-center gap-2">
             <Checkbox checked={integrated} onCheckedChange={(value) => setIntegrated(value === true)}><CheckboxIndicator /></Checkbox>
             <FieldLabel>{t("plannedWork.confirmIntegration")}</FieldLabel>

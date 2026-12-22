@@ -3,7 +3,7 @@ import { succeeded, type IntegrationProvider, type PlannedWorkItem, type Planned
 import { projectOf } from "@/lib/projects";
 import type { SourceTasksSummary } from "@/lib/work-items";
 import { itemNumber } from "@/lib/work-item-sources";
-import { canExecute, linkKey, type WorkIndex } from "@/lib/planned-work";
+import { awaitsIntegration, canExecute, linkKey, type WorkIndex } from "@/lib/planned-work";
 
 export const WORK_VIEW_COLUMNS = ["open", "in_progress", "attention", "accepted"] as const;
 export type WorkColumn = (typeof WORK_VIEW_COLUMNS)[number];
@@ -255,6 +255,6 @@ export function dropAction(
   if (item.kind === "task" && item.status === "open" && target.column === "in_progress") {
     return canExecute(item) ? "delegate" : null;
   }
-  if (item.status === "in_review" && target.column === "accepted") return item.integration_required ? "detail" : "accept";
+  if (item.status === "in_review" && target.column === "accepted") return awaitsIntegration(item) ? "detail" : "accept";
   return null;
 }

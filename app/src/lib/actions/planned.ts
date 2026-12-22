@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import type { PlannedWorkItem } from "@/api";
 import type { ActionContext, ActionDef } from "@/lib/actions";
-import { canExecute, childrenAccepted, pendingDependencies, type WorkIndex } from "@/lib/planned-work";
+import { awaitsIntegration, canExecute, childrenAccepted, pendingDependencies, type WorkIndex } from "@/lib/planned-work";
 
 /**
  * As operações de um item planejado (o Plano e o Trabalho do quadro, a lateral, o detalhe), declaradas uma
@@ -34,11 +34,11 @@ export function canMarkDone(item: PlannedWorkItem, children: number) {
 
 /**
  * Aceitar agora: em revisão, com os filhos aceitos, sem dependência pendente e, se a integração é exigida,
- * confirmada (`integrated`, do detalhe). Sem isso, quem chama abre o detalhe, que diz o que falta.
+ * feita pelo daemon ou confirmada (`integrated`, do detalhe). Sem isso, quem chama abre o detalhe, que diz o que falta.
  */
 export function acceptable({ item, index, integrated }: PlannedTarget) {
   return item.status === "in_review" && item.blocked !== "pending_merge" && childrenAccepted(item, index.items)
-    && pendingDependencies(item, index.byId).length === 0 && (!item.integration_required || !!integrated);
+    && pendingDependencies(item, index.byId).length === 0 && (!awaitsIntegration(item) || !!integrated);
 }
 
 type Def = Omit<ActionDef, "category" | "contextual" | "menu" | "visible"> & {

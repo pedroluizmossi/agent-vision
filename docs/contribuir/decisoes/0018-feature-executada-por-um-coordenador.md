@@ -52,8 +52,12 @@ numa subtarefa que responde por uma tarefa da feature **devolve** a tarefa:
 | Estado da tarefa | Efeito |
 | --- | --- |
 | Em revisão | Volta para em andamento. |
-| Aceita, sem revisão nem integração exigidas (aceite automático) | Reabre: sai das entregas aceitas e volta para em andamento. |
-| Aceita com revisão ou integração exigidas | Recusado: o aceite foi do usuário, e só ele o desfaz. |
+| Aceita sozinha (`accepted_by: auto`) | Reabre: sai das entregas aceitas e volta para em andamento. |
+| Aceita pelo usuário (`accepted_by: user`) | Recusado: só ele desfaz o próprio aceite. |
+
+O aceite é automático quando a tarefa não exige revisão humana. Se ela exige integração, ele espera o merge da
+coordenadora, que cumpre essa exigência. O item aceito antes de existir `accepted_by` segue a regra antiga: com
+revisão ou integração exigidas, o aceite conta como do usuário.
 
 A nota do item guarda o motivo ("Devolvido pela coordenadora: ..."), e a feature volta a andar. Com a worktree da
 subtarefa ainda ativa, a mesma conversa continua. Com a worktree já mesclada, o daemon abre uma **nova tentativa

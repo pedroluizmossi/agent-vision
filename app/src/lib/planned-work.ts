@@ -242,6 +242,9 @@ export function childrenAccepted(item: PlannedWorkItem, items: PlannedWorkItem[]
   return accepted === total;
 }
 
+/** Falta confirmar a integração exigida. O merge feito pelo daemon já a cumpre (`integrated`). */
+export const awaitsIntegration = (item: PlannedWorkItem): boolean => item.integration_required && !item.integrated;
+
 /** O item aceita uma execução agora? Quem decide é o daemon (`blocked`). */
 export const canExecute = (item: PlannedWorkItem): boolean => !item.blocked;
 

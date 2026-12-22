@@ -1476,6 +1476,11 @@ export type PlanStageStatus = "pending" | "waiting_approval" | "running" | "done
 
 export type PlanStatus = "pending" | "in_progress" | "completed";
 
+/**
+ * Quem deu o aceite de um item. A coordenadora só desfaz o automático (ADR 0018).
+ */
+export type PlannedWorkAcceptor = "user" | "auto";
+
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
@@ -1525,7 +1530,11 @@ diagnosis?: string | null,
  * O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
  * declarada e a coordenadora não responde por ele.
  */
-diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, revision: number, 
+diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, 
+/**
+ * Quem deu o aceite. Ausente sem aceite e nos aceites de antes deste campo.
+ */
+accepted_by?: PlannedWorkAcceptor, revision: number, 
 /**
  * A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
  * leitura; nunca é gravado no item.
@@ -1535,7 +1544,12 @@ check?: PlannedWorkCheck,
  * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
  * (`manager/work.rs`); nunca é gravado.
  */
-blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
+blocked?: PlannedWorkBlock, 
+/**
+ * O daemon já mesclou a worktree da execução responsável: `integration_required` está cumprido e
+ * ninguém precisa confirmar. Calculado na leitura; nunca é gravado.
+ */
+integrated?: boolean, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
 /**
  * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
  * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.

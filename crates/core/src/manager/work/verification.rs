@@ -113,6 +113,21 @@ fn inspection(t: &Task, item: &WorkItem) -> bool {
         && t.spec.review_with.is_none()
 }
 
+/// A tarefa exige integração, e o daemon já mesclou a worktree da execução responsável por ela.
+pub(super) fn integrated(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
+    let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task && item.fields.integration_required) else {
+        return Ok(false);
+    };
+    Ok(find(conn, id)?.and_then(|t| t.worktree).is_some_and(|wt| wt.state == WorktreeState::Merged))
+}
+
+/// A execução `child` declarou a entrega do item para `parent`, que coordena o plano. O plano isolado guarda a prova
+/// do conteúdo declarado; nos outros, sobram as evidências que o fim do turno gravou.
+pub(super) fn declared(conn: &Connection, parent: Uuid, child: Uuid, item: &WorkItem) -> anyhow::Result<bool> {
+    let Some(lead) = super::coordinated(conn, parent)? else { return Ok(false) };
+    Ok(if isolated(conn, &lead)? { proof(conn, child, "delivery")?.is_some() } else { !item.evidence.is_empty() })
+}
+
 pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task) else {
         return Ok(false);

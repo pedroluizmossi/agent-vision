@@ -77,6 +77,10 @@ pub struct WorkItem {
     pub diagnosis_held: bool,
     pub evidence: Vec<String>,
     pub accepted_at: Option<DateTime<Utc>>,
+    /// Quem deu o aceite. Ausente sem aceite e nos aceites de antes deste campo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub accepted_by: Option<WorkAcceptor>,
     pub revision: i64,
     /// A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
     /// leitura; nunca é gravado no item.
@@ -88,6 +92,21 @@ pub struct WorkItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub blocked: Option<WorkBlock>,
+    /// O daemon já mesclou a worktree da execução responsável: `integration_required` está cumprido e
+    /// ninguém precisa confirmar. Calculado na leitura; nunca é gravado.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub integrated: bool,
+}
+
+/// Quem deu o aceite de um item. A coordenadora só desfaz o automático (ADR 0018).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "PlannedWorkAcceptor")]
+#[serde(rename_all = "snake_case")]
+pub enum WorkAcceptor {
+    /// O usuário, no app, na API ou pela fonte externa que ele sincroniza.
+    User,
+    /// O daemon: a entrega cumpriu a política do item sem precisar do usuário.
+    Auto,
 }
 
 /// O resultado da suíte do projeto sobre a entrega de uma execução. Quem roda é o daemon, não o agent.

@@ -322,6 +322,41 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     cleanup(dir);
 }
 
+/// Coordenação sem worktree própria: o merge leva a entrega à pasta do projeto e cumpre a integração exigida.
+#[tokio::test]
+async fn integracao_exigida_se_cumpre_no_merge_e_libera_a_dependente() {
+    use av_core::work::{WorkAcceptor, WorkFields, WorkStatus};
+    let dir = git_project();
+    let (mgr, project, _, tasks, lead) = coordinating(&dir, false, &["Base", "Seguinte"]).await;
+    let edit = |id, change: &dyn Fn(&mut WorkFields)| {
+        let mut fields = mgr.work_item(project, id).unwrap().fields;
+        change(&mut fields);
+        mgr.update_work_item(project, id, fields).unwrap();
+    };
+    edit(tasks[0], &|f| f.integration_required = true);
+    edit(tasks[1], &|f| f.dependencies = vec![tasks[0]]);
+    let next = || mgr.delegate(lead.id, av_core::Delegation { work_item: Some(tasks[1]), isolated: Some(true), ..delegation("siga") });
+
+    let child = deliver(&mgr, lead.id, tasks[0]).await;
+    let delivered = mgr.work_item(project, tasks[0]).unwrap();
+    assert_eq!((delivered.status, delivered.integrated), (WorkStatus::InReview, false), "falta integrar");
+    assert!(next().is_err());
+    // O sinal da primeira não pode soltar a coordenadora nem a próxima.
+    let dir_filha = PathBuf::from(&child.worktree.as_ref().unwrap().dir);
+    std::fs::rename(dir_filha.join("liberar"), dir_filha.join("entrega")).unwrap();
+    mgr.merge_worktree(child.id).await.unwrap();
+    let accepted = mgr.work_item(project, tasks[0]).unwrap();
+    assert_eq!((accepted.status, accepted.accepted_by), (WorkStatus::Accepted, Some(WorkAcceptor::Auto)));
+    let next = next().unwrap();
+    running(&mgr, next.id).await;
+    let next = mgr.get_task(next.id).unwrap();
+    std::fs::write(PathBuf::from(&next.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, next.id).await;
+    wait_terminal(&mgr, lead.id).await;
+    cleanup(dir);
+}
+
 #[tokio::test]
 async fn coordenadora_devolve_tarefa_em_revisao_mas_nao_desfaz_aceite_do_usuario() {
     use av_core::work::{WorkAction, WorkStatus};

@@ -469,6 +469,19 @@ test("a entrega isolada espera o merge antes de liberar o aceite", async () => {
   expect(opened.getByRole("button", { name: "Aceitar item de trabalho" })).toHaveProperty("disabled", true);
 });
 
+test("a integração que o daemon já fez não pede confirmação", async () => {
+  const delivery = item({ id: "delivery", title: "Entrega mesclada", status: "in_review", review_required: true,
+    integration_required: true, integrated: true, execution_id: technicalExecution.id });
+  vi.spyOn(api, "plannedWork").mockResolvedValue([delivery]);
+  const transition = vi.spyOn(api, "transitionPlannedWork").mockResolvedValue({ ...delivery, status: "accepted" });
+  renderApp(`${PLAN}&item=${delivery.id}`);
+  const opened = await details(delivery.title);
+  expect(opened.getByText("Integração antes do aceite: mesclada pelo agent-vision")).toBeTruthy();
+  expect(opened.queryByRole("checkbox", { name: "O trabalho foi integrado" })).toBeNull();
+  fireEvent.click(opened.getByRole("button", { name: "Aceitar item de trabalho" }));
+  await waitFor(() => expect(transition).toHaveBeenCalledWith(project.id, delivery.id, { action: "accept" }));
+});
+
 test("separa fim da execução, revisão, integração e aceite que desbloqueia dependência", async () => {
   const delivery = item({ id: "delivery", title: "Entrega da busca", status: "in_review", review_required: true,
     integration_required: true, execution_id: technicalExecution.id, evidence: ["PR 42"] });

@@ -295,6 +295,8 @@ test("só os arrastos que o daemon atende são aceitos", () => {
   expect(dropAction(byId("t3"), listId("", "attention"), listId("", "accepted"))).toBeNull();
   expect(dropAction(byId("t6"), listId("", "attention"), listId("", "accepted"))).toBe("accept");
   expect(dropAction({ item: { ...items[7]!, integration_required: true } }, listId("", "attention"), listId("", "accepted"))).toBe("detail");
+  expect(dropAction({ item: { ...items[7]!, integration_required: true, integrated: true } }, listId("", "attention"), listId("", "accepted")))
+    .toBe("accept");
   expect(dropAction(byId("t4"), listId("", "accepted"), listId("", "open"))).toBeNull();
 
   const [entry] = inboxEntries([{ projectIds: ["p2"], provider: "azure_devops", items: [work("346", "Pix", "Novo")] }], index);

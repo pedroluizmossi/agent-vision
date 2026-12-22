@@ -22,7 +22,7 @@ use uuid::Uuid;
 use super::{Manager, ManagerError, Result};
 use crate::{Task, TaskStatus};
 use crate::store::{UNSETTLED, off_runtime, work as db};
-use crate::work::{ExternalWork, PromptLang, WorkAction, WorkBlock, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
+use crate::work::{ExternalWork, PromptLang, WorkAcceptor, WorkAction, WorkBlock, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
 
 const MAX_WORK_DESCENDANTS: usize = 100;
 /// A pergunta vira a nota do item, cortada para caber nos 4096 bytes de uma nota.
@@ -112,8 +112,8 @@ fn is_defect(kind: &str) -> bool {
 
 fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
     WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, diagnosis_held: false, evidence: vec![], accepted_at: None, revision: 1,
-        check: None, blocked: None }
+        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, diagnosis_held: false, evidence: vec![], accepted_at: None, accepted_by: None, revision: 1,
+        check: None, blocked: None, integrated: false }
 }
 
 /// O item planejado e o vínculo de um item da fonte, ainda não gravados.
@@ -213,6 +213,7 @@ fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> 
     for (item, blocked) in items.iter_mut().zip(blocks) {
         item.blocked = blocked;
         item.check = verification::last_check(conn, item)?;
+        item.integrated = verification::integrated(conn, item)?;
     }
     Ok(())
 }
@@ -221,6 +222,7 @@ fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> 
 fn shown(conn: &Connection, mut item: WorkItem) -> anyhow::Result<WorkItem> {
     item.blocked = block(conn, &db::list(conn, item.project_id)?, &item)?;
     item.check = verification::last_check(conn, &item)?;
+    item.integrated = verification::integrated(conn, &item)?;
     Ok(item)
 }
 
@@ -281,6 +283,7 @@ fn reopen_ancestors(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
         }
         parent.status = WorkStatus::InProgress;
         parent.accepted_at = None;
+        parent.accepted_by = None;
         parent.evidence.clear();
         parent.revision += 1;
         db::save(conn, &parent)?;
@@ -288,16 +291,26 @@ fn reopen_ancestors(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn accept(conn: &Connection, item: &mut WorkItem) -> Result<()> {
+fn accept(conn: &Connection, item: &mut WorkItem, by: WorkAcceptor) -> Result<()> {
     if verification::pending_merge(conn, item)? {
         return Err(conflict("aguarde a revisão e a integração na worktree da coordenação antes de aceitar"));
     }
     item.status = WorkStatus::Accepted;
     item.accepted_at = Some(Utc::now());
+    item.accepted_by = Some(by);
     item.revision += 1;
     db::record_acceptance(conn, item)?;
     outcomes::record_item(conn, item, outcomes::Event::Accepted);
     Ok(settle_parent(conn, item)?)
+}
+
+/// O aceite foi do usuário, e só ele o desfaz. O item aceito antes de existir `accepted_by` não diz quem
+/// foi: vale o que o item exigia.
+fn accepted_by_user(item: &WorkItem, execution: &Task) -> bool {
+    match item.accepted_by {
+        Some(by) => by == WorkAcceptor::User,
+        None => item.fields.review_required || item.fields.integration_required || execution.spec.review_with.is_some(),
+    }
 }
 
 /// Todos os filhos aceitos põem o pai em revisão, a não ser que uma execução coordenadora ainda
@@ -467,7 +480,7 @@ impl Manager {
             match action {
                 WorkAction::Accept if item.status == WorkStatus::Accepted => return Ok((shown(conn, item)?, Vec::new(), Vec::new())),
                 WorkAction::Accept => {
-                    if item.fields.integration_required && !integrated { return Err(conflict("confirme a integração da entrega")); }
+                    if item.fields.integration_required && !integrated && !verification::integrated(conn, &item)? { return Err(conflict("confirme a integração da entrega")); }
                     if item.kind == WorkKind::Task && item.execution_id.is_some() && item.status != WorkStatus::InReview {
                         return Err(conflict("a execução ainda não declarou a entrega pronta"));
                     }
@@ -481,11 +494,12 @@ impl Manager {
                         if item.status != WorkStatus::InReview { return Err(conflict("falta verificar a integração do plano")); }
                         verification::valid(conn, &item)?;
                     }
-                    accept(conn, &mut item)?;
+                    accept(conn, &mut item, WorkAcceptor::User)?;
                 }
                 WorkAction::Reopen if item.status == WorkStatus::Accepted => {
                     item.status = WorkStatus::Open;
                     item.accepted_at = None;
+                    item.accepted_by = None;
                     // Reaberto é outro problema: o diagnóstico anterior não vale para ele.
                     item.diagnosis = None;
                     item.diagnosis_held = false;
@@ -574,8 +588,8 @@ impl Manager {
     }
 
     /// `send` de quem delegou. Se `child` responde por uma tarefa de uma feature que `caller` coordena,
-    /// a tarefa é devolvida antes: em revisão volta a andar; aceita sozinha (sem revisão nem integração
-    /// exigidas) é reaberta; aceita pelo usuário é recusada. A conversa continua na mesma sessão ou, com
+    /// a tarefa é devolvida antes: em revisão volta a andar; aceita sozinha ([`WorkAcceptor::Auto`]) é
+    /// reaberta; aceita pelo usuário é recusada. A conversa continua na mesma sessão ou, com
     /// a worktree já mesclada, numa nova tentativa do mesmo item, a partir do código atual.
     pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
         let item = self.work_for_execution(child.id)?;
@@ -613,7 +627,7 @@ impl Manager {
                 }
                 match work.status {
                     WorkStatus::InReview => {}
-                    WorkStatus::Accepted if work.fields.review_required || work.fields.integration_required || child.spec.review_with.is_some() => {
+                    WorkStatus::Accepted if accepted_by_user(&work, &child) => {
                         return Err(conflict("o usuário aceitou este item; peça a ele para reabrir antes de devolver"));
                     }
                     WorkStatus::Accepted => db::clear_acceptance(conn, &work)?,
@@ -621,6 +635,7 @@ impl Manager {
                 }
                 work.status = WorkStatus::InProgress;
                 work.accepted_at = None;
+                work.accepted_by = None;
                 work.evidence.clear();
                 work.note = Some(note.clone());
                 work.revision += 1;
@@ -818,7 +833,8 @@ impl Manager {
         })
     }
 
-    /// Sem aceite humano obrigatório, a integração conclui a entrega.
+    /// Sem aceite humano obrigatório, a integração conclui a entrega. O merge é a própria integração que
+    /// `integration_required` pede: só `review_required` (ou a revisão automática) deixa o item para o usuário.
     pub(super) fn accept_merged(&self, task: &Task) -> Result<()> {
         if task.spec.review_with.is_some() { return Ok(()); }
         let Some(parent) = task.parent_id else { return Ok(()) };
@@ -827,11 +843,10 @@ impl Manager {
             let Some(mut item) = db::get(conn, id)? else { return Ok(false) };
             if item.kind != WorkKind::Task || item.execution_id != Some(task.id)
                 || item.status != WorkStatus::InReview || item.fields.review_required
-                || item.fields.integration_required || !ready(conn, &item)?
-                || verification::proof(conn, task.id, "delivery")?.is_none() {
+                || !ready(conn, &item)? || !verification::declared(conn, parent, task.id, &item)? {
                 return Ok(false);
             }
-            accept(conn, &mut item)?;
+            accept(conn, &mut item, WorkAcceptor::Auto)?;
             db::save(conn, &item)?;
             coordination::update_targets(conn, &item, WorkAction::Accept)?;
             Ok(true)
@@ -945,7 +960,7 @@ impl Manager {
                 || verification::pending_merge(conn, &item)? {
                 item.status = WorkStatus::InReview;
             } else {
-                accept(conn, &mut item)?;
+                accept(conn, &mut item, WorkAcceptor::Auto)?;
             }
             db::save(conn, &item)?;
             Ok(true)
@@ -1051,11 +1066,12 @@ impl Manager {
                     || db::list(conn, project)?.iter().any(|child| child.fields.parent_id == Some(id) && child.status != WorkStatus::Accepted) {
                     return Err(conflict("o aceite externo não satisfaz a política local"));
                 }
-                accept(conn, &mut item)?;
+                accept(conn, &mut item, WorkAcceptor::User)?;
             } else {
                 if item.status == WorkStatus::Accepted { db::clear_acceptance(conn, &item)?; }
                 item.status = status;
                 item.accepted_at = None;
+                item.accepted_by = None;
                 item.revision += 1;
                 reopen_ancestors(conn, &item)?;
             }

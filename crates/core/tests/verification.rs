@@ -2,7 +2,7 @@
 mod scene;
 use av_core::{
     AgentKind, Delegation, Limits, Manager, Store, SubmitOptions, TaskSpec, TaskStatus,
-    work::{WorkAction, WorkFields, WorkKind, WorkStatus},
+    work::{WorkAcceptor, WorkAction, WorkFields, WorkKind, WorkStatus},
 };
 use scene::{Scene, delegation};
 use serde_json::json;
@@ -60,6 +60,8 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
                 criteria: vec!["conteúdo esperado".into()],
                 parent_id,
                 review_required,
+                // Exigir integração não é exigir aceite humano: o merge da coordenadora cumpre.
+                integration_required: title == "Primeira" || (title == "Segunda" && !late),
                 ..Default::default()
             },
         )
@@ -184,12 +186,19 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
     if late {
         assert_eq!(m.plan_state(lead).unwrap()["decisions"], json!(["decision"]));
     }
-    m.transition_work_item(project, first, WorkAction::Accept, false).unwrap();
+    // A tarefa pede a sua revisão: o merge não a aceita sozinho, mas já conta como a integração exigida.
+    let waiting = m.work_item(project, first).unwrap();
+    assert_eq!((waiting.status, waiting.integrated), (WorkStatus::InReview, true));
+    let accepted = m.transition_work_item(project, first, WorkAction::Accept, false).unwrap();
+    assert_eq!(accepted.accepted_by, Some(WorkAcceptor::User));
+    let refused = m.send_to_child(lead, &m.get_task(a).unwrap(), "refaça".into()).unwrap_err().to_string();
+    assert!(refused.contains("o usuário aceitou este item"), "{refused}");
     let b = assign(second, "two");
     submit(b, "two", "B").await;
     assert_eq!(m.work_item(project, second).unwrap().status, WorkStatus::InReview);
     m.merge_worktree(b).await.unwrap();
-    assert_eq!(m.work_item(project, second).unwrap().status, WorkStatus::Accepted);
+    let accepted = m.work_item(project, second).unwrap();
+    assert_eq!((accepted.status, accepted.accepted_by), (WorkStatus::Accepted, Some(WorkAcceptor::Auto)));
     if late {
         s.go("pai");
         let idle = s.until(lead, |t| t.status.is_settled()).await;
