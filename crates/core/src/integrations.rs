@@ -2254,7 +2254,7 @@ impl AzureDevOps {
         let top = format!("$top={COMMENT_LIMIT}");
         let args = [
             "devops", "invoke", "--area", "wit", "--resource", "comments", "--route-parameters", &route_project,
-            &route_item, "--query-parameters", &top, "order=desc", "--api-version", "7.1-preview", "--org",
+            &route_item, "--query-parameters", &top, "order=desc", "$expand=renderedText", "--api-version", "7.1-preview", "--org",
             &self.scope.organization, "-o", "json",
         ];
         Ok(parse_ado_comments(&json(&run(&self.program, &args).await?)?))
@@ -2809,9 +2809,14 @@ fn parse_ado_comments(value: &Value) -> Vec<WorkItemComment> {
             comment_of(
                 c["createdBy"]["displayName"].as_str().map(str::to_owned),
                 c["createdDate"].as_str().map(str::to_owned),
-                &match (c["text"].as_str()?, c["format"].as_str()) {
-                    (text, Some(format)) if format.eq_ignore_ascii_case("markdown") => clip_markdown(text),
-                    (text, _) => html_to_markdown_within(text, COMMENT_CHARS),
+                &match (c["text"].as_str()?, c["format"].as_str(), c["renderedText"].as_str()) {
+                    // O Markdown guarda a menção como `@<id da pessoa>`; o `renderedText` (pedido com
+                    // `$expand=renderedText`) já traz o nome, e passa pelo mesmo conversor do HTML.
+                    (_, Some(format), Some(html)) if format.eq_ignore_ascii_case("markdown") && !html.trim().is_empty() => {
+                        html_to_markdown_within(html, COMMENT_CHARS)
+                    }
+                    (text, Some(format), _) if format.eq_ignore_ascii_case("markdown") => clip_markdown(text),
+                    (text, _, _) => html_to_markdown_within(text, COMMENT_CHARS),
                 },
             )
         })
@@ -3763,6 +3768,13 @@ exit 1
         );
         let comments = parse_ado_comments(&json!({"comments": [{"text": "**ok** <b>", "format": "markdown"}, {"text": "<b>ok</b>", "format": "html"}]}));
         assert_eq!(comments.iter().map(|c| c.body.as_str()).collect::<Vec<_>>(), ["**ok**", "**ok** <b>"]);
+        // Comentário em Markdown com menção: o texto guarda o id da pessoa, o `renderedText` traz o nome.
+        let comments = parse_ado_comments(&json!({"comments": [{
+            "text": "@<5748BE7C-E868-66CA-A4C9-4995C33CB53D>, favor seguir.",
+            "format": "markdown",
+            "renderedText": "<p><a href=\"\" data-vss-mention=\"version:2.0,5748BE7C\" class=\"mention-link \">@Maria Souza</a>, favor seguir.</p>\n",
+        }]}));
+        assert_eq!(comments[0].body, "@Maria Souza, favor seguir.");
     }
 
     const GUID: &str = "1ab2c3d4-0000-4000-8000-00000000000f";
