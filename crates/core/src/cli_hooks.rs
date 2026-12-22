@@ -1,7 +1,7 @@
 //! Instala os hooks opcionais de sessão nas CLIs do usuário. Preserva os hooks de terceiros.
 //!
-//! No Windows o Oh My Pi (extensão que abre o `av` sem shell) e o Claude Code (forma `args`, também sem shell);
-//! o comando dos hooks do Codex usa aspas POSIX, e [`set`] recusa instalar com a explicação (PENDENTE).
+//! No Windows o Codex chama o av pelo PowerShell com argumentos codificados. Claude Code e Oh My Pi
+//! usam argumentos separados, sem shell.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -59,6 +59,10 @@ fn path(places: &Places, agent: AgentKind) -> Option<PathBuf> {
 /// Hook nosso: o comando com o carimbo no fim ou, na forma `args` (Claude Code no Windows), o `session-hook`
 /// entre os argumentos.
 fn owned(hook: &Value) -> bool {
+    #[cfg(windows)]
+    if hook["command"].as_str().is_some_and(|cmd| crate::shell::is_windows_hook(cmd, "session-hook")) {
+        return true;
+    }
     hook["command"].as_str().is_some_and(|command| command.ends_with(STAMP))
         || hook["args"].as_array().is_some_and(|args| args.iter().any(|arg| arg == "session-hook"))
 }
@@ -82,21 +86,12 @@ pub fn installed(places: &Places, agent: AgentKind) -> bool {
 }
 
 /// Serializa um argumento para o shell da CLI, inclusive quando contém aspas ou espaços.
+#[cfg(not(windows))]
 fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> anyhow::Result<()> {
-    // PENDENTE (Windows): o comando dos hooks do Codex usa aspas POSIX, e o Codex do Windows não tem o shell
-    // documentado. O Claude Code vai na forma `args` ([`CLAUDE_ARGS`]) e o Oh My Pi abre o `av` direto pela
-    // extensão. Remover continua valendo.
-    if cfg!(windows) && target.is_some() && agent == AgentKind::Codex {
-        bail!(
-            "os hooks de sessão de {} ainda não funcionam no Windows (o comando do hook depende do shell que a CLI \
-             usa ali); no Oh My Pi eles funcionam",
-            agent.label()
-        );
-    }
     let Some(path) = path(places, agent) else {
         if target.is_none() {
             return Ok(());
@@ -156,6 +151,13 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
                 let args = ["--addr", addr, "session-hook", agent.as_str(), kind, db];
                 json!({ "type": "command", "command": av, "args": args, "timeout": 1 })
             } else {
+                #[cfg(windows)]
+                let command = {
+                    use crate::shell::{ps_data, windows_hook};
+                    windows_hook("session-hook", &format!("& {} --addr {} session-hook {} {kind} {}",
+                        ps_data(av), ps_data(addr), agent.as_str(), ps_data(db)))
+                };
+                #[cfg(not(windows))]
                 let command = format!("{} --addr {} session-hook {} {kind} {}{STAMP}", quote(av), quote(addr), agent.as_str(), quote(db));
                 json!({ "type": "command", "command": command, "timeout": 1 })
             };
@@ -199,6 +201,31 @@ fn write_atomic(path: &Path, contents: &[u8]) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn codex_repassa_stdin_e_caminhos_sem_interpretar_metacaracteres() {
+        use std::process::{Command, Stdio};
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::new(dir.path(), None, &dir.path().join("codex"), &dir.path().join("omp"));
+        let av = av_fake_cli::sh(&dir.path().join("av com espaço"), r#"
+printf '%s\n' "$@"
+cat
+"#);
+        let db = dir.path().join("d'água & $env.json");
+        set(&places, AgentKind::Codex, Some((&av, "127.0.0.1:7317", &db))).unwrap();
+        let file = path(&places, AgentKind::Codex).unwrap();
+        let doc: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let command = doc["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
+        let mut child = Command::new("powershell.exe").args(command.split_whitespace().skip(1))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(br#"{"session_id":"ok"}"#).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let output = String::from_utf8_lossy(&out.stdout);
+        assert!(output.contains("session-hook") && output.contains(r#"{"session_id":"ok"}"#), "{output}");
+        assert!(output.contains("& $env.json"), "{output}");
+    }
+
     #[test]
     fn hooks_de_sessao_instalam_e_removem_nas_tres_clis() {
         let dir = tempfile::tempdir().unwrap();
@@ -219,12 +246,6 @@ mod tests {
                 write_atomic(&path, &serde_json::to_vec(&foreign).unwrap()).unwrap();
             }
             assert!(!installed(&places, agent));
-            // No Windows o Codex recusa sem mexer no arquivo (ver o topo do módulo).
-            if cfg!(windows) && agent == AgentKind::Codex {
-                assert!(set(&places, agent, target).is_err());
-                assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap(), foreign);
-                continue;
-            }
             set(&places, agent, target).unwrap();
             assert!(installed(&places, agent));
             let first = std::fs::read(&path).unwrap();

@@ -1332,6 +1332,9 @@ pub(crate) fn chunk_events(agent: Agent, id: &str, text: &str) -> Vec<Conversati
     events
 }
 
+#[cfg(windows)]
+pub(crate) mod windows;
+
 /// Sessão que o processo `pid` da CLI usa agora (o `/clear` troca). Claude Code: `sessions/<pid>.json` da
 /// conta; Codex e Oh My Pi: o arquivo de sessão que o processo, ou um filho dele, mantém aberto. Nunca
 /// deduz pelo arquivo mais novo da pasta, que pode ser de outra sessão do usuário.
@@ -1341,10 +1344,6 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
         let row: Value = serde_json::from_slice(&fs::read(home.join("sessions").join(format!("{pid}.json"))).ok()?).ok()?;
         return (row["pid"] == pid).then(|| row["sessionId"].as_str().map(str::to_owned)).flatten();
     }
-    // PENDENTE (Windows nativo): sem `/proc`, não há como listar os arquivos abertos de um processo sem
-    // varrer os handles do sistema (`NtQuerySystemInformation`). O caminho viável é o inverso: perguntar ao
-    // Restart Manager (`RmGetList`) quem mantém abertos os arquivos de sessão mais novos e conferir se é o
-    // processo ou um filho dele (Toolhelp32). Até lá, no Windows só o Claude Code acha a sessão do processo.
     // PENDENTE (Antigravity): o `agy` não mantém o transcript aberto; a sessão do processo não sai do `/proc`.
     if cfg!(windows) || agent == Agent::Agy {
         return None;

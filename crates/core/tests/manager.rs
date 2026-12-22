@@ -4189,17 +4189,11 @@ async fn botao_do_statusline_so_mexe_em_conta_conhecida() {
     mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     mgr.set_limits_dir(root.join("limits"));
     assert!(mgr.set_claude_statusline("outra", true).is_err());
-    // No Windows o statusline não é instalado (`av_core::statusline`): recusa sem gravar nada.
-    if cfg!(windows) {
-        assert!(mgr.set_claude_statusline("claude-work", true).is_err());
-        assert!(!work.join("settings.json").exists());
-        return;
-    }
-
     let accounts = mgr.set_claude_statusline("claude-work", true).unwrap();
     let state = |list: &av_core::model::ClaudeAccounts, name: &str| list.accounts.iter().find(|a| a.name == name).unwrap().statusline;
     assert_eq!((state(&accounts, "claude"), state(&accounts, "claude-work")), (StatuslineState::None, StatuslineState::Installed));
-    assert!(std::fs::read_to_string(work.join("settings.json")).unwrap().contains("statusline.sh"));
+    let launcher = if cfg!(windows) { "powershell.exe" } else { "statusline.sh" };
+    assert!(std::fs::read_to_string(work.join("settings.json")).unwrap().contains(launcher));
     let accounts = mgr.set_claude_statusline("claude-work", false).unwrap();
     assert_eq!(state(&accounts, "claude-work"), StatuslineState::None);
 }

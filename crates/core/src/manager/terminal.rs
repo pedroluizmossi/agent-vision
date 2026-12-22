@@ -43,6 +43,8 @@ pub(super) struct TerminalMark {
     closed: bool,
     pid: Option<u32>,
     opened_at: DateTime<Utc>,
+    #[cfg(windows)]
+    last_probe: Option<std::time::Instant>,
     session: String,
     file: Option<PathBuf>,
     offset: u64,
@@ -137,6 +139,8 @@ impl Manager {
             return Ok(None);
         }
         let mut mark = TerminalMark {
+            #[cfg(windows)]
+            last_probe: None,
             token: None, closed: false, pid: None, opened_at: Utc::now(), session, file: None, offset: 0,
             state: ParseState::default(), parts: 0, models: HashSet::new(), seq: self.inner.store.last_seq(id)?,
             pending: Vec::new(), last_text: None,
@@ -218,8 +222,18 @@ impl Manager {
         let Ok(task) = self.get_task(id) else { return };
         self.read_terminal(&task, mark).await;
         let account = task.spec.account.as_deref().and_then(|a| self.claude_home_for(a));
-        let current = mark.pid.zip(self.homes())
-            .and_then(|(pid, homes)| crate::sessions::process_session(&homes, task.spec.agent, pid, account.as_deref()));
+        let current = mark.pid.zip(self.homes()).and_then(|(pid, homes)| {
+            #[cfg(windows)]
+            if matches!(task.spec.agent, crate::AgentKind::Codex | crate::AgentKind::Omp) {
+                if mark.last_probe.is_some_and(|last| last.elapsed().as_secs() < 2) { return None }
+                mark.last_probe = Some(std::time::Instant::now());
+                let file = mark.file.as_deref()?;
+                return off_runtime(|| crate::sessions::windows::changed_session(
+                    &homes, task.spec.agent, pid, file, mark.opened_at.timestamp_millis(),
+                ));
+            }
+            crate::sessions::process_session(&homes, task.spec.agent, pid, account.as_deref())
+        });
         if let Some(session) = current.filter(|s| *s != mark.session)
             && let Some(file) = self.terminal_file(&task, &session).filter(|f| born_after(f, mark.opened_at))
             && let Ok(mut task) = self.get_task(id)

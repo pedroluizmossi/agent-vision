@@ -37,8 +37,8 @@ mantém enquanto chegam mensagens. O alfinete fixa a tarefa ou sessão enquanto 
 
 Em **Configurações → Conexões → Ligar as CLIs**, ative **Eventos de sessão** por CLI para o Claude Code,
 Codex ou Oh My Pi (também disponível em Sistema). Abra uma nova sessão no terminal depois da instalação.
-Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`. No Windows, por enquanto só o do Oh My
-Pi é instalado ([Windows](../../comecar/windows.md#pendentes-conhecidos)).
+Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`. No Windows, o hook do Codex
+usa o Windows PowerShell. Os hooks do Claude Code e do Oh My Pi abrem o AV diretamente.
 
 Com eventos, uma sessão de projeto cadastrado aparece na abertura e passa por **Em execução**,
 **Aguardando prompt** e **Encerrada** de acordo com o ciclo da CLI. Se um evento se perder ou a CLI fechar

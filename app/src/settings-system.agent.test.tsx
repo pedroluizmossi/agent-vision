@@ -21,6 +21,7 @@ const systemTools = {
 
 const systemAgents = [
   { kind: "claude_code" as const, label: "Claude Code", binary: "claude", requested: "claude", source: "path" as const, env_var: "AV_CLAUDE_BIN", path: "/bin/claude", available: true },
+  { kind: "omp" as const, label: "Oh My Pi", binary: "omp", requested: "omp", source: "user_install" as const, env_var: "AV_OMP_BIN", path: "C:/Users/ana/AppData/Roaming/npm/omp.cmd", available: true },
   { kind: "codex" as const, label: "Codex", binary: "codex", requested: "/opt/sem-codex/codex", source: "env" as const, env_var: "AV_CODEX_BIN", path: null, available: false },
 ];
 
@@ -113,6 +114,8 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   expect(clis.textContent).toContain("/opt/sem-codex/codex não existe; corrija AV_CODEX_BIN e reinicie o daemon");
   expect(clis.textContent).toContain("Nome padrão, procurado no PATH:claude");
   expect(clis.textContent).toContain("Encontrado:/bin/claude");
+  expect(clis.textContent).toContain("Instalação do usuário fora do PATH");
+  expect(clis.textContent).toContain("Encontrado:C:/Users/ana/AppData/Roaming/npm/omp.cmd");
   await waitFor(() => expect(clis.textContent).toContain("versão 2.1.0 (Claude Code)"));
   expect(version).toHaveBeenCalledWith("claude_code");
   fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Claude Code novamente" }));

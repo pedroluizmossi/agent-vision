@@ -407,6 +407,47 @@ fn apply_restored<'a>(cmd: &'a mut Command, vars: &[(OsString, Option<OsString>)
     cmd
 }
 
+/// Depois do PATH e só sem configuração explícita, procura instalações por usuário.
+/// Nunca procura dentro do projeto nem escolhe uma versão arbitrária em WindowsApps.
+#[cfg(windows)]
+pub(crate) fn installed_agent(name: &str) -> Option<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = crate::paths::home() {
+        dirs.push(home.join(".local/bin"));
+        dirs.push(home.join(".codex/packages/standalone/current/bin"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let local = std::path::PathBuf::from(local);
+        dirs.push(local.join("Programs/OpenAI/Codex/bin"));
+        dirs.push(local.join("Microsoft/WinGet/Links"));
+    }
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        dirs.push(std::path::PathBuf::from(roaming).join("npm"));
+    }
+    find_installed(name, &dirs)
+}
+
+#[cfg(windows)]
+fn find_installed(name: &str, dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    dirs.iter().filter(|d| d.is_absolute()).find_map(|dir| {
+        ["exe", "cmd"].into_iter().map(|ext| dir.join(name).with_extension(ext)).find(|path| path.is_file())
+    })
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn busca_local_prefere_exe_e_ignora_pastas_relativas() {
+    let temp = tempfile::tempdir().unwrap();
+    let dirs = [temp.path().to_owned()];
+    let cmd = temp.path().join("codex.cmd");
+    let exe = temp.path().join("codex.exe");
+    std::fs::write(&cmd, "").unwrap();
+    assert_eq!(find_installed("codex", &dirs), Some(cmd));
+    std::fs::write(&exe, "").unwrap();
+    assert_eq!(find_installed("codex", &dirs), Some(exe));
+    assert_eq!(find_installed("codex", &[".".into()]), None);
+}
+
 /// Monta a chamada de uma CLI de agent. Compartilhada com o PTY, que precisa do mesmo
 /// executável e do mesmo prefixo de argumentos antes de acrescentar o JSON do MCP.
 pub fn agent_command(program: &std::path::Path) -> std::process::Command {
@@ -481,6 +522,9 @@ pub fn inside_agents_job() -> std::io::Result<bool> {
 pub fn parent_process() -> Option<(u32, u64)> {
     win::parent_process()
 }
+
+#[cfg(windows)]
+pub use win::{process_family, process_usage};
 
 #[cfg(windows)]
 mod win {
@@ -678,6 +722,60 @@ mod win {
         // SAFETY: o pseudo-handle do próprio processo e o do job valem durante a chamada.
         check(unsafe { IsProcessInJob(GetCurrentProcess(), job.0, &mut inside) })?;
         Ok(inside != 0)
+    }
+
+    /// PIDs de cada árvore, inclusive a raiz. A foto é única para todos os serviços.
+    /// Um PID de pai reutilizado não faz um filho mais antigo entrar na árvore nova.
+    pub fn process_family(roots: &[u32]) -> Vec<(u32, u32)> {
+        let mut family: std::collections::HashMap<_, _> = roots.iter().map(|&pid| (pid, pid)).collect();
+        if roots.is_empty() { return Vec::new() }
+        let mut children = std::collections::HashMap::<u32, Vec<u32>>::new();
+        // SAFETY: o handle fica vivo durante a enumeração e a estrutura tem o tamanho exigido.
+        unsafe {
+            if let Ok(snapshot) = owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)) {
+                let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+                entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+                let mut more = Process32FirstW(snapshot.0, &mut entry);
+                while more != 0 {
+                    children.entry(entry.th32ParentProcessID).or_default().push(entry.th32ProcessID);
+                    more = Process32NextW(snapshot.0, &mut entry);
+                }
+            }
+        }
+        let born = |pid| {
+            // SAFETY: acesso limitado a consulta, fechado por Handle.
+            let process = owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) }).ok()?;
+            start_time(process.0)
+        };
+        let mut pending = roots.to_vec();
+        while let Some(parent) = pending.pop() {
+            let Some(list) = children.get(&parent) else { continue };
+            let Some(at) = born(parent) else { continue };
+            for &pid in list {
+                if !family.contains_key(&pid) && born(pid).is_some_and(|t| t >= at) {
+                    family.insert(pid, family[&parent]);
+                    pending.push(pid);
+                }
+            }
+        }
+        family.into_iter().collect()
+    }
+
+    /// Memória residente em bytes e CPU acumulada (usuário + kernel) em microssegundos.
+    pub fn process_usage(pid: u32) -> Option<(u64, u64)> {
+        use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        // SAFETY: o handle é nosso e os buffers têm o tamanho das estruturas do SDK.
+        unsafe {
+            let process = owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)).ok()?;
+            let mut mem: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+            mem.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            let size = mem.cb;
+            check(K32GetProcessMemoryInfo(process.0, &mut mem, size)).ok()?;
+            let [mut created, mut exited, mut kernel, mut user]: [FILETIME; 4] = std::mem::zeroed();
+            check(GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user)).ok()?;
+            let ticks = |v: FILETIME| (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime);
+            Some((mem.WorkingSetSize as u64, (ticks(kernel) + ticks(user)) / 10))
+        }
     }
 
     fn start_time(process: HANDLE) -> Option<u64> {

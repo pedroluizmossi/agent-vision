@@ -11,16 +11,18 @@ o limite quando bloqueia: a porcentagem das janelas de 5 horas e semanal (`rate_
 statusline. Sem o repasse, os **Limites do plano** de uma conta usada só no terminal ficam
 desatualizados (ver [Visão geral](app/visao-geral.md#limites-do-plano)).
 
-No Windows o av ainda não instala o statusline: o botão recusa com a explicação (ver
-[Windows](../comecar/windows.md#pendentes-conhecidos)).
+No Windows, o AV instala um comando do Windows PowerShell que grava somente `rate_limits`. Se já
+houver uma linha de status, a entrada original é repassada ao comando anterior usando o Git Bash
+configurado em `CLAUDE_CODE_GIT_BASH_PATH` ou encontrado pela instalação do Git. Sem ele, o AV usa
+o Windows PowerShell.
 
 ## Pelo app
 
 Em **Configurações → Contas** (ver [Contas do Claude Code](app/contas.md)), cada conta mostra se o uso
 do plano chega ao app.
 
-- **Mostrar o uso desta conta** põe no `settings.json` da conta um script do av
-  (`<AV_LIMITS_DIR>/statusline.sh`) que grava os limites para o daemon e repassa a entrada ao statusline
+- **Mostrar o uso desta conta** põe no `settings.json` da conta um comando do av
+  (no Linux, `<AV_LIMITS_DIR>/statusline.sh`) que grava os limites para o daemon e repassa a entrada ao statusline
   que já existia, que continua aparecendo. Tipo e opções do statusline anterior ficam como estavam; sem
   intervalo definido, o av põe `refreshInterval: 60`.
 - O `statusLine` anterior é guardado numa cópia em `<AV_LIMITS_DIR>/statusline-backup/`.

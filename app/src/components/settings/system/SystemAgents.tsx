@@ -96,7 +96,9 @@ function BinaryLines({ binary, requested, source, env, path, optional }: {
     <>
       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs">
         <span className="text-muted-fg">
-          {source === "env" ? t("settings.system.requestedEnv", { env }) : t("settings.system.requestedPath")}
+          {source === "env" ? t("settings.system.requestedEnv", { env }) : source === "user_install"
+            ? t("settings.system.requestedUserInstall")
+            : t("settings.system.requestedPath")}
         </span>
         <code className="min-w-0 font-mono break-all">{asked}</code>
         <CopyButton text={asked} label={t("settings.system.copyValue", { label: asked })} className="-my-0.5" />

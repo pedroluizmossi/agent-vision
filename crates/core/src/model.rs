@@ -2473,6 +2473,8 @@ pub enum BinarySource {
     /// O nome padrão, procurado no PATH do daemon.
     #[default]
     Path,
+    /// Instalação do usuário detectada fora do PATH no Windows.
+    UserInstall,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]

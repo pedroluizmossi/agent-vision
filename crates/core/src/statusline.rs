@@ -7,8 +7,8 @@
 //! em [`crate::sessions::claude_account`]), e o daemon lê aqui. Assim a conta usada só no terminal
 //! também tem os limites, sem rede e sem token. O horário da leitura é o do arquivo.
 //!
-//! No Windows o script não é instalado ([`install`] recusa com a explicação): o Claude Code dali roda o
-//! comando pelo Git Bash ou pelo PowerShell, e o script é de shell POSIX (PENDENTE).
+//! No Windows o comando codificado do PowerShell recebe o JSON pelo stdin, grava só os limites
+//! e repassa a entrada ao comando anterior no Git Bash ou no PowerShell.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -67,6 +67,7 @@ fn parse(text: &str) -> Option<Vec<UsageLimit>> {
 
 /// Script que o app instala como statusline de uma conta: grava a entrada do Claude Code (com
 /// `rate_limits`) para o daemon ler e passa a mesma entrada para o statusline que já existia.
+#[cfg(not(windows))]
 const SCRIPT: &str = r#"#!/bin/sh
 # agent-vision: repassa os limites do plano do Claude Code para o av e mostra o statusline de antes.
 # Instalado pelo app (Configurações → Contas); tire por lá para voltar ao que era.
@@ -102,10 +103,12 @@ pub enum StatuslineState {
 }
 
 /// Aspas de shell: `'…'`, com as aspas simples de dentro escapadas.
+#[cfg(not(windows))]
 fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+#[cfg(not(windows))]
 fn script_path(dir: &Path) -> std::path::PathBuf {
     dir.join("statusline.sh")
 }
@@ -160,8 +163,45 @@ fn legacy_backup_path(dir: &Path, settings: &Path) -> std::path::PathBuf {
 }
 
 /// O comando aponta para o script do av?
+#[cfg(not(windows))]
 fn is_ours(command: &str, dir: &Path) -> bool {
     command.starts_with(&sh_quote(&script_path(dir).display().to_string()))
+}
+
+#[cfg(windows)]
+fn is_ours(command: &str, dir: &Path) -> bool {
+    crate::shell::is_windows_hook(command, &format!("statusline:{}:av", dir.display()))
+}
+
+#[cfg(windows)]
+fn windows_command(dir: &Path, original: Option<&str>) -> String {
+    use crate::shell::{encode_powershell, ps_data, quote_windows_arg, windows_hook};
+    let folder = ps_data(&dir.join(AgentKind::ClaudeCode.as_str()).display().to_string());
+    let mut body = format!("$folder={folder}\n");
+    body.push_str(include_str!("statusline.ps1"));
+    if let Some(original) = original {
+        // Mesmo shell do Claude Code. Não passe o comando por outra rodada de aspas do PowerShell.
+        let bash = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH").map(std::path::PathBuf::from)
+            .or_else(|| which::which("git.exe").ok()?.parent()?.parent().map(|dir| dir.join("bin/bash.exe")))
+            .filter(|path| path.is_file());
+        let (program, args) = match bash {
+            Some(bash) => (bash.display().to_string(), format!("-c {}", quote_windows_arg(original))),
+            None => ("powershell.exe".into(), format!("-NoProfile -EncodedCommand {}", encode_powershell(original))),
+        };
+        body.push_str(&format!(r#"
+$info = [Diagnostics.ProcessStartInfo]::new({}, {})
+$info.UseShellExecute = $false
+$info.RedirectStandardInput = $true
+$info.CreateNoWindow = $true
+$child = [Diagnostics.Process]::Start($info)
+$bytes = $utf8.GetBytes($raw)
+$child.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+$child.StandardInput.Close()
+$child.WaitForExit()
+exit $child.ExitCode
+"#, ps_data(&program), ps_data(&args)));
+    }
+    windows_hook(&format!("statusline:{}:av", dir.display()), &body)
 }
 
 /// Situação do statusline da conta em `home`.
@@ -185,22 +225,13 @@ pub fn last_reading(dir: &Path, account: &str) -> Option<DateTime<Utc>> {
 /// aparecendo (o script repassa a entrada para ele) e volta como era em [`remove`]; o resto do
 /// `settings.json` fica igual. Instalar de novo só atualiza o script.
 pub fn install(home: &Path, dir: &Path) -> anyhow::Result<()> {
-    // PENDENTE (Windows): o Claude Code do Windows roda o `statusLine.command` pelo Git Bash ou, sem ele, pelo
-    // PowerShell (docs do statusline, "Windows configuration"). O script daqui é `sh` e o comando usa aspas
-    // POSIX, que o PowerShell não roda; e o statusline antigo, repassado como argumento, foi escrito para um
-    // shell que o av não sabe qual é. Até haver uma forma conferida nos dois shells, não instala.
-    if cfg!(windows) {
-        anyhow::bail!(
-            "o statusline do agent-vision ainda não funciona no Claude Code do Windows (ele roda o comando pelo Git Bash \
-             ou pelo PowerShell, e o script do av é de shell POSIX); os limites do plano continuam vindo das tarefas"
-        );
-    }
     std::fs::create_dir_all(dir)?;
-    let script = script_path(dir);
-    std::fs::write(&script, SCRIPT.replace("__DIR__", &sh_quote(&dir.join(AgentKind::ClaudeCode.as_str()).display().to_string())))?;
-    // No Windows não há bit de execução; o script roda pelo shell que o Claude Code usa (fase do shell).
     #[cfg(unix)]
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    {
+        let script = script_path(dir);
+        std::fs::write(&script, SCRIPT.replace("__DIR__", &sh_quote(&dir.join(AgentKind::ClaudeCode.as_str()).display().to_string())))?;
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    }
 
     let path = settings_path(home);
     let mut settings = read_settings(&path)?;
@@ -213,11 +244,17 @@ pub fn install(home: &Path, dir: &Path) -> anyhow::Result<()> {
     std::fs::write(&backup, serde_json::to_string_pretty(&serde_json::json!({ "settings": path, "statusLine": previous }))?)?;
     // O que já existia vai como argumento; tipo e opções (intervalo, margem) ficam como estavam.
     let original = previous.as_ref().and_then(|s| s["command"].as_str()).filter(|c| !c.trim().is_empty());
-    let mut command = sh_quote(&script.display().to_string());
-    if let Some(original) = original {
-        command.push(' ');
-        command.push_str(&sh_quote(original));
-    }
+    #[cfg(windows)]
+    let command = windows_command(dir, original);
+    #[cfg(not(windows))]
+    let command = {
+        let mut command = sh_quote(&script_path(dir).display().to_string());
+        if let Some(original) = original {
+            command.push(' ');
+            command.push_str(&sh_quote(original));
+        }
+        command
+    };
     let mut line = match previous {
         Some(Value::Object(map)) => map,
         _ => serde_json::Map::new(),
@@ -402,12 +439,31 @@ mod instalacao_windows {
     use super::*;
 
     #[test]
-    fn no_windows_recusa_instalar_e_nao_grava_nada() {
+    fn instala_repassa_limites_e_restaura_no_windows() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
         let dir = tempfile::tempdir().unwrap();
-        let (home, limits) = (dir.path().join(".claude"), dir.path().join("limits"));
-        let error = install(&home, &limits).unwrap_err().to_string();
-        assert!(error.contains("Windows"), "{error}");
-        assert!(!home.exists() && !limits.exists());
-        assert_eq!(state(&home, &limits), StatuslineState::None);
+        let (home, limits) = (dir.path().join(".claude"), dir.path().join("limites d'ação"));
+        std::fs::create_dir(&home).unwrap();
+        let path = settings_path(&home);
+        let before = serde_json::json!({"unrelated":42,"statusLine":{"command":"echo original","padding":2}});
+        std::fs::write(&path, before.to_string()).unwrap();
+        install(&home, &limits).unwrap();
+        install(&home, &limits).unwrap();
+        assert_eq!(state(&home, &limits), StatuslineState::Installed);
+        let settings = read_settings(&path).unwrap();
+        let command = settings["statusLine"]["command"].as_str().unwrap();
+        std::fs::create_dir_all(limits.join("claude_code")).unwrap();
+        std::fs::write(limits.join("claude_code/claude.json"), "{}").unwrap();
+        let mut child = Command::new("powershell.exe").args(command.split_whitespace().skip(1))
+            .env("CLAUDE_CONFIG_DIR", &home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(br#"{"other":"secret","rate_limits":{"five_hour":{"used_percentage":12}}}"#).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("original"));
+        assert_eq!(read(&limits).len(), 1);
+        assert!(!std::fs::read_to_string(limits.join("claude_code/claude.json")).unwrap().contains("secret"));
+        remove(&home, &limits).unwrap();
+        assert_eq!(Value::Object(read_settings(&path).unwrap()), before);
     }
 }

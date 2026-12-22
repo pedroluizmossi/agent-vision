@@ -24,7 +24,8 @@
 //!   novo. Somar o tempo do grupo inteiro e subtrair daria negativo quando um filho sai.
 //! - **Plataformas.** Linux: `/proc/<pid>/stat` de cada processo (só o arquivo `stat`, lido com limite de
 //!   tamanho; processo que some no meio é pulado); RSS em páginas × `_SC_PAGESIZE`, tempos em ticks de
-//!   `_SC_CLK_TCK`. Sem serviço com processo, só `/proc/<pid do daemon>/stat` é lido. Outras plataformas:
+//!   `_SC_CLK_TCK`. Sem serviço com processo, só `/proc/<pid do daemon>/stat` é lido. Windows: working set e CPU por PID
+//!   com as APIs de processo, agrupando os descendentes vivos de cada serviço. Demais plataformas:
 //!   campos `null`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -104,6 +105,17 @@ impl Usage {
             return report.clone();
         }
         let daemon_pid = std::process::id();
+        #[cfg(windows)]
+        let procs = {
+            use av_core::process::{process_family, process_usage};
+            let roots: Vec<_> = services.iter().map(|&(_, pid)| pid).collect();
+            let members = process_family(&roots).into_iter().chain([(daemon_pid, daemon_pid)]);
+            Some(members.filter_map(|(pid, pgid)| {
+                let (rss_bytes, cpu_micros) = process_usage(pid)?;
+                Some(Proc { pid, pgid, rss_bytes, cpu_micros })
+            }).collect::<Vec<_>>())
+        };
+        #[cfg(not(windows))]
         let procs = platform::snapshot(daemon_pid, !services.is_empty());
         let now = Instant::now();
         let (daemon, groups) = state.sampler.sample(now, procs.as_deref(), daemon_pid, &services);
@@ -268,7 +280,7 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use super::Proc;
 
@@ -341,9 +353,32 @@ mod tests {
         assert_eq!(groups[&svc], GroupUsage { rss_bytes: None, cpu_percent: None, processes: None });
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(windows)]
     #[test]
-    fn mede_o_proprio_processo_no_linux() {
+    fn mede_a_arvore_de_um_servico_no_windows() {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+        let temp = tempfile::tempdir().unwrap();
+        let cli = av_fake_cli::sh(&temp.path().join("servico"), "echo pronto; read -r linha");
+        let mut child = Command::new(cli).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let id = Uuid::new_v4();
+        let usage = Usage::default();
+        let first = usage.report(vec![(id, child.id())]);
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        assert!(first.services[&id].rss_bytes.is_some_and(|n| n > 0));
+        assert!(first.services[&id].processes.is_some_and(|n| n >= 2), "{first:?}");
+        assert_eq!(first.services[&id].cpu_percent, None);
+        std::thread::sleep(MIN_INTERVAL + Duration::from_millis(25));
+        // A mudança nos grupos invalida o cache, mas preserva a amostra do daemon.
+        assert!(usage.report(vec![]).daemon.cpu_percent.is_some());
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn mede_o_proprio_processo() {
         let usage = Usage::default();
         let report = usage.report(Vec::new());
         assert!(report.daemon.rss_bytes.is_some_and(|b| b > 0), "{report:?}");

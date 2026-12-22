@@ -35,8 +35,9 @@ essa medição. A implementação fica em `crates/daemon/src/usage.rs`.
   2 s para os pedidos seguintes (refeito antes disso se um serviço subiu ou parou). Ninguém pedindo,
   nada é gasto.
 - A amostra anterior fica guardada por PID, para a conta da CPU.
-- Lê `/proc/<pid>/stat` (Linux). No Windows (ainda pendente; ver [Windows](../comecar/windows.md#pendentes-conhecidos))
-  e em outro sistema, os campos vêm `null`.
+- No Linux, lê `/proc/<pid>/stat`. No Windows, mede a memória residente e os tempos de CPU do usuário
+  e do sistema pelas APIs nativas. Para cada serviço, soma o processo principal e os descendentes vivos
+  cuja relação de parentesco pôde confirmar. Um processo inacessível fica fora da amostra.
 - O consumo fica fora de `/api/services` e do aviso `services_changed`: o estado de um serviço muda
   pouco e o consumo, o tempo todo.
 

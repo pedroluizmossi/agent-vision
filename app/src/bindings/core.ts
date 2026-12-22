@@ -317,7 +317,7 @@ export type BenchmarkTier = "free" | "pro";
  * De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
  * nome padrão no PATH. A aba Sistema mostra junto com o que foi pedido e o que foi achado.
  */
-export type BinarySource = "env" | "path";
+export type BinarySource = "env" | "path" | "user_install";
 
 /**
  * Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na

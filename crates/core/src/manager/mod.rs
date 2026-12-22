@@ -850,8 +850,8 @@ impl Manager {
         AgentKind::ALL
             .iter()
             .map(|&kind| {
-                let path = self.resolve_binary(kind);
-                let (requested, source) = self.requested_binary(kind);
+                let (path, source) = self.locate_binary(kind);
+                let (requested, _) = self.requested_binary(kind);
                 AgentInfo {
                     kind,
                     label: kind.label().into(),
@@ -943,8 +943,8 @@ impl Manager {
                     "`{requested}`, pedido em {}, não foi encontrado (confira o caminho)",
                     binary_env_var(kind)
                 ),
-                (_, crate::model::BinarySource::Path) => format!(
-                    "`{}` não foi encontrado no PATH do daemon (ou defina {})",
+                (_, crate::model::BinarySource::Path | crate::model::BinarySource::UserInstall) => format!(
+                    "`{}` não foi encontrado pelo daemon (reinicie o AV após mudar o PATH ou defina {})",
                     kind.binary(),
                     binary_env_var(kind)
                 ),
@@ -964,10 +964,20 @@ impl Manager {
 
     /// O binário da CLI do agent que o daemon usaria (`AV_<NOME>_BIN` ou o PATH).
     pub fn resolve_binary(&self, kind: AgentKind) -> Option<PathBuf> {
-        match self.inner.binaries.get(&kind) {
-            Some(p) => which::which(p).ok(),
-            None => which::which(kind.binary()).ok(),
+        self.locate_binary(kind).0
+    }
+
+    fn locate_binary(&self, kind: AgentKind) -> (Option<PathBuf>, crate::model::BinarySource) {
+        use crate::model::BinarySource;
+        if let Some(path) = self.inner.binaries.get(&kind) {
+            return (which::which(path).ok(), BinarySource::Env);
         }
+        let found = which::which(kind.binary()).ok();
+        #[cfg(windows)]
+        if found.is_none() && let Some(path) = crate::process::installed_agent(kind.binary()) {
+            return (Some(path), BinarySource::UserInstall);
+        }
+        (found, BinarySource::Path)
     }
 
     /// Desligamento do daemon: encerra as CLIs das tarefas pela árvore de processos (no Unix, `SIGTERM`

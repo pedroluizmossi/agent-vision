@@ -119,7 +119,10 @@ pub fn av_binary() -> Option<PathBuf> {
     if exe.file_stem().is_some_and(|n| n == "av") {
         return Some(exe);
     }
-    which::which("av").ok()
+    let binary = which::which("av").ok();
+    #[cfg(windows)]
+    let binary = binary.or_else(|| crate::process::installed_agent("av").filter(|p| p.extension().is_some_and(|e| e == "exe")));
+    binary
 }
 
 /// O programa existe: pelo caminho, ou no PATH.
@@ -239,6 +242,11 @@ fn output_when_not_busy(command: &mut std::process::Command) -> std::io::Result<
 /// Roda a CLI. No Claude Code, com a pasta da conta de `places`.
 fn run(agent: AgentKind, places: &Places, program: &Path, args: &[&str]) -> anyhow::Result<()> {
     let mut command = crate::process::agent_command(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
     if agent == AgentKind::ClaudeCode {
         match &places.claude_config_dir {
             Some(dir) => command.env("CLAUDE_CONFIG_DIR", dir),

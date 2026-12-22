@@ -55,22 +55,23 @@ projeto no disco do Windows (`C:\...`).
 Ao ler o histórico das CLIs, o AV também reconhece pastas do Git Bash (`/c/Meu projeto`) e URIs
 locais (`file:///C:/Meu%20projeto`).
 
+Se uma CLI não aparecer, reinicie o AV para que ele receba o PATH atualizado. Sem uma localização
+explícita em `AV_*_BIN`, o AV procura primeiro no PATH e depois em pastas do usuário, incluindo
+`.local/bin`, instalações do Codex, links do WinGet e `%APPDATA%\npm`. Confira o caminho com `av agents`.
+
+- Os [eventos de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) do Codex e a
+  [linha de status do Claude Code](../guias/statusline.md) usam o Windows PowerShell.
+- [Memória e CPU](../referencia/consumo-de-recursos.md) incluem os descendentes ativos dos serviços.
+- No terminal de uma tarefa, o AV procura a nova sessão de Codex e Oh My Pi entre os arquivos recentes
+  e consulta o Restart Manager do Windows. A troca só acontece se a CLI ou um descendente mantiver o
+  arquivo aberto e a conversa tiver começado depois da abertura do terminal. Se não puder confirmar,
+  o AV mantém a sessão atual. O Claude Code informa a sessão pelo PID.
+
 ## Pendentes conhecidos
 
-- O **statusline** do Claude Code ([Statusline](../guias/statusline.md)) e os **hooks de sessão** do Codex
-  ([Estado das sessões do terminal](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal)) não são
-  instalados: o comando deles é de shell POSIX. Os hooks do Oh My Pi e do Claude Code funcionam (o do Claude
-  Code abre o `av.exe` direto, pela forma `args`, sem shell; precisa de uma versão do Claude Code que a
-  conheça). Os limites do plano continuam vindo das tarefas.
-- **Memória e CPU** dos serviços e do daemon ([Consumo de memória e CPU](../referencia/consumo-de-recursos.md))
-  saem vazios.
-- No **terminal de uma tarefa** do Codex ou do Oh My Pi, uma sessão nova aberta dentro da CLI não é seguida:
-  a tarefa fica na sessão com que o terminal abriu. O Claude Code segue.
 - O **Antigravity** (`agy`) não foi conferido no Windows: invocação, ponte do MCP (`av mcp task`), sessões
   locais e login seguem o que vale no Linux, sem teste ali. O terminal de uma tarefa dele também não segue uma
   conversa nova aberta dentro da CLI.
-- **Ligar as CLIs** e as integrações com o GitHub e o Azure DevOps podem abrir uma janela de console por um
-  instante.
 
 ## Quem usava o modo WSL
 

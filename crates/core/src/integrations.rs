@@ -1585,6 +1585,7 @@ async fn run_stdout(program: &Path, command: Command) -> Result<Vec<u8>> {
 
 fn integration_command(program: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(program);
+    crate::process::no_window(&mut command);
     command
         .args(args)
         .stdin(Stdio::null())

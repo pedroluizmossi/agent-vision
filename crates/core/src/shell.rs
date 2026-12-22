@@ -135,6 +135,31 @@ impl Shell {
     }
 }
 
+/// Comando transportável entre o Git Bash, cmd e PowerShell. O identificador fica
+/// dentro do script, sem depender da sintaxe de comentário do shell que o abre.
+#[cfg(windows)]
+pub(crate) fn windows_hook(tag: &str, body: &str) -> String {
+    let source = format!("# agent-vision {tag}\n{body}");
+    format!("powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {}", encode_powershell(&source))
+}
+
+#[cfg(windows)]
+pub(crate) fn is_windows_hook(command: &str, tag: &str) -> bool {
+    use base64::Engine;
+    let prefix = "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ";
+    let Some(encoded) = command.strip_prefix(prefix) else { return false };
+    let marker: Vec<_> = format!("# agent-vision {tag}\n").encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64::engine::general_purpose::STANDARD.decode(encoded).is_ok_and(|bytes| bytes.starts_with(&marker))
+}
+
+/// Dados do usuário não entram como sintaxe do PowerShell (inclusive aspas tipográficas).
+#[cfg(windows)]
+pub(crate) fn ps_data(value: &str) -> String {
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(value.as_bytes());
+    format!("([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')))")
+}
+
 /// O texto para o `-EncodedCommand` do PowerShell: base64 do UTF-16LE.
 pub fn encode_powershell(text: &str) -> String {
     let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
