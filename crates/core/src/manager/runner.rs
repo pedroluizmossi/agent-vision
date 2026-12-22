@@ -809,6 +809,11 @@ impl Runner {
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
         self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
+        // O `shutdown` liga `stopping` antes de ler `children`: ou ele viu esta árvore, ou aqui se vê o desligamento.
+        // Sem isso, a CLI aberta no meio do desligamento ficava viva depois dele (e o banco, com dono).
+        if self.mgr.stopping() {
+            crate::process::stop_trees(std::slice::from_ref(child.tree()), Duration::from_millis(500)).await;
+        }
         self.task.started_at = Some(Utc::now());
         self.task.waiting = None;
         self.set_status(TaskStatus::Running);
