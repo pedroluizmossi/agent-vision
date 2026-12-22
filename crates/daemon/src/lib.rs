@@ -292,6 +292,9 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
+    if let Err(e) = manager.resume_cleanups() {
+        tracing::warn!("não deu para retomar a limpeza das worktrees encerradas: {e:#}");
+    }
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),

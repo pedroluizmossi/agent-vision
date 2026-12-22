@@ -139,7 +139,8 @@ sequenceDiagram
   a pasta do pai tiver mudanças locais nos arquivos que a subtarefa alterou. Ver
   [Worktrees](../conceitos/worktrees.md#subtarefas).
 - **Mesclar ou descartar espera o revisor:** enquanto uma revisão da subtarefa (a automática ou a pedida com
-  `review`) está na fila ou rodando na worktree dela, `merge` e `discard` são recusados.
+  `review`) está na fila ou rodando na worktree dela, `merge` e `discard` são recusados. Com a revisão terminada,
+  os dois fecham a sessão do revisor.
 - **Um agent só enxerga e controla as subtarefas que ele mesmo delegou.**
 - **Presets:** uma tarefa com **Pode delegar para** só delega para esses presets; sem preset, ela delega a
   qualquer preset ou agent. Com `preset` e um `agent` diferente do dele, o modelo e o esforço do preset ficam de

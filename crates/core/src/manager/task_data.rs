@@ -186,7 +186,8 @@ impl Manager {
             self.check_no_reviewer(&task)?;
             self.close_live(task.id, super::live::Close::Deleted);
             // O que não foi mesclado vai embora junto com a tarefa.
-            if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
+            if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active || w.cleanup_pending) {
+                self.close_live_within(&wt.path);
                 git::remove_worktree(wt)?;
             }
             if !self.inner.store.delete_task(task.id)? && task.id == id {

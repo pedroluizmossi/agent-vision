@@ -1682,6 +1682,15 @@ impl Store {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
     }
 
+    /// Tarefas com a worktree encerrada cuja pasta ou branch ainda não saiu.
+    pub fn tasks_with_pending_cleanup(&self) -> anyhow::Result<Vec<Task>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.cleanup_pending') = 1 ORDER BY created_at",
+            [],
+        )
+    }
+
     /// Tarefas cuja worktree ainda existe, das mais antigas às mais novas.
     pub fn tasks_with_open_worktree(&self) -> anyhow::Result<Vec<Task>> {
         json_rows(

@@ -557,6 +557,36 @@ async fn fecha_por_ociosidade_e_reabre_com_resume() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mesclar_fecha_tambem_a_sessao_de_quem_revisou() {
+    let s = Live::new(limits(4));
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    let repo = git2::Repository::init(s.dir.path().join("cwd")).unwrap();
+    let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+    let input = serde_json::from_value(serde_json::json!({
+        "name": "Revisor da sessão viva", "agent": "claude_code", "autonomy": "full",
+    }))
+    .unwrap();
+    let reviewer = s.mgr.create_preset(input).unwrap().id;
+    let outside = s.submit("oi");
+    s.settled(outside).await;
+    let id = s.mgr.submit(TaskSpec { isolated: true, review_with: Some(reviewer), ..s.spec("espera") }).unwrap().id;
+    wait(|| s.lines("messages").len() == 2).await;
+    let worktree = s.mgr.get_task(id).unwrap().worktree.unwrap();
+    std::fs::write(std::path::Path::new(&worktree.path).join("novo.txt"), "x").unwrap();
+    s.mark("go");
+    s.settled(id).await;
+    wait(|| s.mgr.children(id).unwrap().first().is_some_and(|t| t.status.is_settled())).await;
+    assert_eq!(s.mgr.live_sessions(), 3, "a de fora, a da tarefa e a do revisor");
+
+    let merged = s.mgr.merge_worktree(id).await.unwrap().worktree.unwrap();
+    assert!(!merged.cleanup_pending && !std::path::Path::new(&worktree.path).exists());
+    let left: Vec<Uuid> = s.mgr.list_live_sessions().iter().map(|l| l.task_id).collect();
+    assert_eq!(left, [outside], "só sobra quem não roda na worktree");
+    assert_eq!(s.lines("exits").len(), 2, "o merge esperou os processos saírem");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn teto_fecha_o_ocioso_mais_antigo_e_com_todos_ocupados_roda_por_turno() {
     let s = Live::new(limits(1));
     let a = s.submit("oi");

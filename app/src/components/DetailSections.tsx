@@ -34,7 +34,12 @@ export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; g
   const branch = worktree?.branch ?? git?.branch;
   if (!branch) return null;
   const value = worktree ? t(`task.worktree.${worktree.state}`, { branch }) : branch;
-  return <Meta label={t(worktree ? "task.worktree" : "chat.branch")} value={value} mono wide copy={{ text: branch, label: t("chat.copyBranch") }} />;
+  return (
+    <>
+      <Meta label={t(worktree ? "task.worktree" : "chat.branch")} value={value} mono wide copy={{ text: branch, label: t("chat.copyBranch") }} />
+      {worktree?.cleanup_pending && <Meta label={t("task.worktree.cleanup")} value={t("task.worktree.cleanupPending")} wide wrap />}
+    </>
+  );
 }
 
 export function ContextMeter({ context }: { context: Task["context"] }) {

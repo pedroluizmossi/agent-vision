@@ -87,6 +87,11 @@ junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que es
 publicada. Depois de mesclar ou descartar, a
 worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
 
+Antes de remover a pasta, o daemon fecha as sessões paradas que ainda estão nela, a da tarefa e as de quem a
+revisou. Se mesmo assim a pasta não sair (no Windows, basta um programa ou terminal aberto nela), o merge ou o
+descarte vale do mesmo jeito: a tarefa mostra que a pasta ainda está em uso, e o daemon tenta de novo em intervalos
+de 2 segundos a 10 minutos, também depois de reiniciar.
+
 Enquanto a worktree está aberta, dá para continuar a conversa nela, inclusive mandando comentários
 feitos nas linhas do diff (**Enviar N comentários ao agent**), abrir um terminal ou o editor nela.
 A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma worktree.
@@ -138,8 +143,8 @@ Worktrees ocupam disco, então o daemon oferece três caminhos:
   junto a worktree dela, se ainda estiver aberta. As que aguardam revisão só entram se você marcar, e a
   limpeza automática nunca as apaga.
 
-Remover uma worktree apaga a pasta só se ela for mesmo uma worktree ligada (com `.git` como arquivo), e
-remove também a branch `av/<id>`.
+Remover uma worktree apaga a pasta só se ela for mesmo uma worktree ligada (com `.git` como arquivo ou ainda
+registrada no repositório naquele caminho), e remove também a branch `av/<id>`.
 
 ## Por que libgit2
 

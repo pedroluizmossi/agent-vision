@@ -349,6 +349,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         commit: None,
         turn_base_tree: None,
         state: WorktreeState::Active,
+        cleanup_pending: false,
     })
 }
 
@@ -787,9 +788,21 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
 }
 
 /// Apaga a worktree e a branch da tarefa. O que não foi mesclado se perde.
+///
+/// A pasta sai antes do registro dela no repositório (o `prune` da libgit2 faz o contrário): se ela estiver presa (no
+/// Windows, basta um processo com ela como pasta atual), o registro fica e a chamada pode ser repetida.
 pub fn remove_worktree(wt: &TaskWorktree) -> Result<(), GitError> {
-    if let Ok(repo) = Repository::open(&wt.repo) {
-        if let Ok(tree) = repo.find_worktree(&wt.name) {
+    let repo = Repository::open(&wt.repo).ok();
+    let tree = repo.as_ref().and_then(|repo| repo.find_worktree(&wt.name).ok());
+    let dir = Path::new(&wt.path);
+    // Só apaga a pasta se ela for mesmo uma worktree ligada: o `.git` é um arquivo ou, se uma tentativa anterior já o
+    // levou, o repositório ainda a registra neste caminho.
+    let registered = tree.as_ref().is_some_and(|tree| crate::paths::same(&tree.path().display().to_string(), &wt.path));
+    if dir.is_dir() && (dir.join(".git").is_file() || registered) {
+        std::fs::remove_dir_all(dir)?;
+    }
+    if let Some(repo) = &repo {
+        if let Some(tree) = tree {
             let mut options = WorktreePruneOptions::new();
             options.valid(true).locked(true).working_tree(true);
             tree.prune(Some(&mut options))?;
@@ -797,11 +810,6 @@ pub fn remove_worktree(wt: &TaskWorktree) -> Result<(), GitError> {
         if let Ok(mut branch) = repo.find_branch(&wt.branch, BranchType::Local) {
             branch.delete()?;
         }
-    }
-    // Só apaga a pasta se ela for mesmo uma worktree ligada (`.git` é um arquivo).
-    let dir = Path::new(&wt.path);
-    if dir.join(".git").is_file() {
-        std::fs::remove_dir_all(dir)?;
     }
     Ok(())
 }
@@ -1337,6 +1345,24 @@ mod tests {
         wt.commit = Some(commit_id.to_string());
         let after = review(&wt).unwrap();
         assert_eq!(after.files.len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn remover_a_worktree_de_novo_leva_o_que_a_falha_deixou() {
+        let (dir, repo) = repo_with_commit("wt-limpeza");
+        let wt = worktree(&dir, "ab12cd34");
+        // A falha no meio leva o conteúdo, com o `.git`, e deixa a pasta presa.
+        fs::remove_dir_all(&wt.path).unwrap();
+        fs::create_dir_all(Path::new(&wt.path).join("sobra")).unwrap();
+        remove_worktree(&wt).unwrap();
+        assert!(!Path::new(&wt.path).exists());
+        assert!(repo.find_worktree(&wt.name).is_err() && repo.find_branch(&wt.branch, BranchType::Local).is_err());
+        // Sem registro no repositório, uma pasta qualquer naquele caminho não é nossa.
+        fs::create_dir_all(&wt.path).unwrap();
+        remove_worktree(&wt).unwrap();
+        assert!(Path::new(&wt.path).exists());
+        fs::remove_dir_all(&wt.path).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 

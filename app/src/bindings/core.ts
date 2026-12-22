@@ -2885,7 +2885,12 @@ commit: string | null,
 /**
  * Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
  */
-turn_base_tree?: string | null, state: WorktreeState, };
+turn_base_tree?: string | null, state: WorktreeState, 
+/**
+ * A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
+ * está na pasta). O daemon tenta de novo até conseguir.
+ */
+cleanup_pending?: boolean, };
 
 /**
  * O que o usuário edita num modelo de tarefa.

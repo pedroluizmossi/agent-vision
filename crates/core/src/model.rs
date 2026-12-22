@@ -637,6 +637,10 @@ pub struct TaskWorktree {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_base_tree: Option<String>,
     pub state: WorktreeState,
+    /// A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
+    /// está na pasta). O daemon tenta de novo até conseguir.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleanup_pending: bool,
 }
 
 /// O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).

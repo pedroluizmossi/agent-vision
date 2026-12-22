@@ -595,7 +595,8 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
             av_core::WorktreeState::Merged => "mesclada",
             av_core::WorktreeState::Discarded => "descartada",
         };
-        row("worktree", format!("{} ({state}) em {}", w.branch, w.path));
+        let pending = if w.cleanup_pending { ", falta remover a pasta" } else { "" };
+        row("worktree", format!("{} ({state}{pending}) em {}", w.branch, w.path));
     }
     row("autonomia", format!("{:?}", t.spec.autonomy).to_lowercase());
     if let Some(m) = &t.spec.model {
@@ -1257,6 +1258,7 @@ mod tests {
             commit: Some("0123456789abcdef".into()),
             turn_base_tree: None,
             state: WorktreeState::Merged,
+            cleanup_pending: false,
         });
         let m = strip(&merged(&t));
         assert!(m.contains("(commit 01234567)") && m.contains("branch av/00000000 removidas"), "{m}");
@@ -1316,6 +1318,7 @@ mod tests {
             commit: None,
             turn_base_tree: None,
             state: WorktreeState::Active,
+            cleanup_pending: false,
         });
         assert!(default_comment(&t).ends_with("(o agent não deixou mensagem final)\n\nBranch: av/00000005"));
     }

@@ -46,7 +46,8 @@
 //! - **Abertura conferida:** o `initialize` responde em [`INIT_TIMEOUT`], ou o processo fecha e o turno roda no modo
 //!   por turno, com o motivo no log da tarefa (`EventKind::Notice`).
 //! - **Fecha** por ociosidade (`Limits.live_idle_secs`) e por excesso (`Limits.live_sessions`, sai o ocioso mais
-//!   antigo), só sem turno; ao abrir o terminal da tarefa, mesclar ou descartar a worktree, apagar a tarefa,
+//!   antigo), só sem turno; ao abrir o terminal da tarefa, mesclar ou descartar a worktree
+//!   (também os de quem roda nela sem ser o dono, como o revisor: `close_live_within`), apagar a tarefa,
 //!   reabrir (`session::reconcile`) e no desligamento. O fechamento é `end_session`, o stdin fechado e a árvore de
 //!   processos se ele não sair em `TERMINATE_GRACE`. Fechar com comando em segundo plano vivo grava no log da
 //!   tarefa que ele foi encerrado.
@@ -649,6 +650,42 @@ impl Manager {
         }
         // Também o que já estava fechando (por ociosidade, por exemplo).
         let trees = self.closing_trees(id);
+        off_runtime(|| wait_trees_blocking(&trees));
+    }
+
+    /// Fecha os processos vivos de qualquer tarefa que rode dentro de `dir` e espera eles saírem: a revisão roda na
+    /// worktree da tarefa revisada, e o Windows não apaga a pasta atual de um processo. Para quem vai apagar a pasta,
+    /// depois de conferir que nenhuma revisão está aberta nela. Fica de pé só o processo ocupado de quem não é revisor.
+    pub(super) fn close_live_within(&self, dir: &str) {
+        let known: Vec<Uuid> = {
+            let map = self.live_map();
+            map.entries.keys().copied().chain(map.closing.values().map(|(id, _)| *id)).collect()
+        };
+        // O revisor que já assentou pode aparecer ocupado por um instante, até o turno dele soltar o processo.
+        let inside: Vec<(Uuid, bool)> = known
+            .into_iter()
+            .filter_map(|id| self.get_task(id).ok())
+            .filter(|t| crate::paths::is_within(t.run_dir(), dir))
+            .map(|t| (t.id, t.spec.review_of.is_some() && t.status.is_settled()))
+            .collect();
+        let handles: Vec<(Uuid, LiveHandle)> = {
+            let mut map = self.live_map();
+            inside
+                .iter()
+                .filter_map(|(id, reviewed)| {
+                    let free = map.entries.get(id).is_some_and(|e| *reviewed || !e.busy);
+                    free.then(|| map.take(*id)).flatten().map(|handle| (*id, handle))
+                })
+                .collect()
+        };
+        for (id, handle) in handles {
+            tracing::info!(task = %id, "fechando a sessão viva: {}", Close::Worktree.text());
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(Close::Worktree);
+        }
+        let trees: Vec<Tree> = inside.iter().flat_map(|(id, _)| self.closing_trees(*id)).collect();
         off_runtime(|| wait_trees_blocking(&trees));
     }
 

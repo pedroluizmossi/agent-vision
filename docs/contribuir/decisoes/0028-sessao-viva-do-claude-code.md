@@ -164,7 +164,7 @@ Como no Claude Desktop, o começo e o fim de um turno saem do que o CLI escreve,
 - por excesso: no máximo `AV_LIVE_SESSIONS` processos vivos (padrão 4), e sai primeiro o mais antigo ocioso;
 - ao abrir o terminal da tarefa (o [0019](0019-terminal-da-tarefa-abre-um-turno.md) continua valendo: duas CLIs
   na mesma sessão, nunca);
-- ao mesclar ou descartar a worktree;
+- ao mesclar ou descartar a worktree, inclusive o processo de outra tarefa que rode nela, como o do revisor;
 - no desligamento do daemon.
 
 Só o processo de uma tarefa ociosa fecha por ociosidade ou por excesso. A tarefa com comando em segundo plano

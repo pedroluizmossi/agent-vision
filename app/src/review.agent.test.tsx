@@ -106,7 +106,7 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   const merge = vi
     .spyOn(api, "mergeWorktree")
-    .mockResolvedValue({ ...task, status: "completed", worktree: { ...worktree, state: "merged", commit: "def" } });
+    .mockResolvedValue({ ...task, status: "completed", worktree: { ...worktree, state: "merged", commit: "def", cleanup_pending: true } });
   renderApp();
   await screen.findByRole("heading", { name: "troque o título" });
   expect(screen.getByText("av/av-11111111")).toBeTruthy();
@@ -134,6 +134,7 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
 
   // Mesclada: a worktree sumiu, então não dá para continuar a conversa nem abrir o terminal.
   await screen.findByText("av/av-11111111 (mesclada)");
+  expect(screen.getByText(/A pasta ainda está em uso/)).toBeTruthy();
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" }).disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Abrir no terminal" })).toBeNull();
 });

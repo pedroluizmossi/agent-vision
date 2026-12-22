@@ -1039,6 +1039,77 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
     cleanup(project);
 }
 
+/// A limpeza que falha depois do merge não desfaz o registro dele, e o daemon a repete. A branch em uso por outra
+/// worktree faz a remoção falhar em qualquer sistema.
+#[tokio::test]
+async fn limpeza_que_falha_nao_perde_o_merge_e_e_repetida() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let wt = mgr.get_task(task.id).unwrap().worktree.unwrap();
+    let holder = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::open(&project).unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("outra", &head, false).unwrap();
+    let outra = repo.find_reference("refs/heads/outra").unwrap();
+    let mut options = git2::WorktreeAddOptions::new();
+    options.reference(Some(&outra));
+    let other = repo.worktree("outra", &holder.path().join("wt"), Some(&options)).unwrap();
+    std::fs::write(repo.path().join("worktrees/outra/HEAD"), format!("ref: refs/heads/{}\n", wt.branch)).unwrap();
+
+    let merged = mgr.merge_worktree(task.id).await.unwrap();
+    let pending = merged.worktree.unwrap();
+    assert_eq!((merged.status, pending.state), (TaskStatus::Completed, av_core::WorktreeState::Merged));
+    assert!(pending.cleanup_pending && pending.commit.is_some());
+    assert!(project.join("feito.txt").exists());
+
+    other.prune(Some(git2::WorktreePruneOptions::new().valid(true))).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while mgr.get_task(task.id).unwrap().worktree.unwrap().cleanup_pending {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a limpeza é repetida");
+    assert!(repo.find_branch(&wt.branch, git2::BranchType::Local).is_err());
+    cleanup(project);
+}
+
+/// O Windows não apaga a pasta atual de um processo: o merge vale mesmo assim, e a pasta sai quando ele fecha.
+#[cfg(windows)]
+#[tokio::test]
+async fn pasta_presa_por_um_processo_nao_perde_o_merge() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let path = mgr.get_task(task.id).unwrap().worktree.unwrap().path;
+    let mut holder = std::process::Command::new("cmd")
+        .args(["/c", "pause"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .current_dir(&path)
+        .spawn()
+        .unwrap();
+
+    let merged = mgr.merge_worktree(task.id).await.unwrap().worktree.unwrap();
+    assert!(merged.state == av_core::WorktreeState::Merged && merged.cleanup_pending);
+    assert!(project.join("feito.txt").exists());
+
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while mgr.get_task(task.id).unwrap().worktree.unwrap().cleanup_pending {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a pasta sai depois que o processo fecha");
+    assert!(!std::path::Path::new(&path).exists());
+    cleanup(project);
+}
+
 #[tokio::test]
 async fn descartar_ou_apagar_a_tarefa_remove_a_worktree() {
     let project = git_project();
