@@ -110,10 +110,11 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
   expect(screen.getByRole("button", { name: "Novo trabalho" })).toHaveProperty("disabled", false);
 });
 
-test("o seletor de pasta nativo adiciona o projeto direto", async () => {
+test("o seletor nativo cadastra a pasta quando a busca não encontra subprojetos", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   const add = vi.spyOn(api, "addProject").mockResolvedValue(project);
+  const discover = vi.spyOn(api, "discoverProjects").mockResolvedValue({ path: project.path, projects: [], truncated: false });
   const invoke = vi.fn(async (command: string) =>
     command === "plugin:dialog|open" ? project.path : { sessions: [], unreadable: 0 },
   );
@@ -123,6 +124,7 @@ test("o seletor de pasta nativo adiciona o projeto direto", async () => {
   const dialog = within(await screen.findByRole("dialog", { name: "Adicionar projeto" }));
   fireEvent.click(dialog.getByRole("button", { name: /Escolher pasta/ }));
   await waitFor(() => expect(add).toHaveBeenCalledWith(project.path));
+  expect(discover).toHaveBeenCalledWith(project.path);
   expect(invoke).toHaveBeenCalledWith("plugin:dialog|open", {
     options: { directory: true, multiple: false, title: "Escolher pasta do projeto" },
   });
