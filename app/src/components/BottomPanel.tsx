@@ -116,7 +116,7 @@ export function BottomPanel() {
           {state.tabs.length > 0 ? (
             <TabsList
               aria-label={t("panel.tabs")}
-              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto border-0"
+              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-0"
               onDoubleClick={(e) => { if (e.target === e.currentTarget) quickOpenTerminal(); }}
             >
               {state.tabs.map((tab) => {
