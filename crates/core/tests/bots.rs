@@ -824,3 +824,50 @@ fn link_input_of(link: &av_core::bots::BotLink) -> BotLinkInput {
         instructions: link.instructions.clone(),
     }
 }
+
+/// Uma demanda externa, um caminho (ADR 0045): o item que o gatilho `work_item_added` atendeu não
+/// abre execução pelo trabalho contínuo, e o que o trabalho contínuo iniciou não dispara o gatilho.
+#[tokio::test(flavor = "multi_thread")]
+async fn item_novo_e_trabalho_continuo_nao_atendem_a_mesma_demanda_duas_vezes() {
+    use av_core::continuous::{ContinuousMode, ContinuousPolicy, ContinuousReason};
+    use av_core::work::WorkKind;
+    let Setup { mgr, docs, bot, .. } = setup();
+    let input = BotInput {
+        instructions: "Faça a triagem.".into(),
+        link_ids: bot.link_ids.clone(),
+        triggers: vec![event_trigger(TriggerEvent::WorkItemAdded, "Triagem de {{item.id}}")],
+        ..BotInput { name: "Triagem".into(), ..BotInput::default() }
+    };
+    mgr.save_bot(Some(bot.id), input).unwrap();
+    let board = "github:acme/api";
+    let projects = [docs.id];
+    let monday = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap().and_hms_opt(10, 0, 0).unwrap();
+    let policy = ContinuousPolicy { mode: ContinuousMode::Active, quiet_secs: 0, per_hour: 5, sources: vec!["github".into()], ..Default::default() };
+    mgr.set_continuous_policy(docs.id, policy, monday).unwrap();
+    assert!(mgr.bot_work_board(board, &projects, &[]).unwrap().is_empty(), "a primeira leitura só registra");
+
+    // O bot atende o item 3; trazido para o plano depois, o trabalho contínuo não o inicia de novo.
+    let fires = mgr.bot_work_board(board, &projects, &[board_item("3", at(5))]).unwrap();
+    assert!(fires[0].outcome.is_ok(), "{:?}", fires[0].outcome);
+    let by_bot = mgr.import_work_item(docs.id, WorkKind::Task, None, &board_item("3", None), None).unwrap();
+    // O id com caractere fora do `client_ref` também é reconhecido, pela forma com hash.
+    let odd = board_item("acme/api#12", at(5));
+    let fires = mgr.bot_work_board(board, &projects, &[board_item("3", at(5)), odd.clone()]).unwrap();
+    assert!(fires[0].outcome.is_ok(), "{:?}", fires[0].outcome);
+    let odd = mgr.import_work_item(docs.id, WorkKind::Task, None, &odd, None).unwrap();
+    // Um item sem bot nenhum segue o caminho normal.
+    let free = mgr.import_work_item(docs.id, WorkKind::Task, None, &board_item("20", None), None).unwrap();
+    let state = mgr.continuous_state(docs.id, monday).unwrap();
+    let reason = |item: Uuid| state.decisions.iter().find(|d| d.item == item).unwrap().reason;
+    assert_eq!((reason(by_bot.id), reason(odd.id), reason(free.id)), (ContinuousReason::Automation, ContinuousReason::Automation, ContinuousReason::Ready));
+    let opened = mgr.continuous_run(docs.id, monday).unwrap();
+    assert_eq!(opened.len(), 1, "só o item livre abre");
+    assert!(opened[0].client_ref.as_deref().unwrap().starts_with(&format!("continuous:{}:", free.id)));
+
+    // O trabalho contínuo iniciou o 20: quando ele aparece no board, o gatilho não abre outra execução.
+    let fires = mgr.bot_work_board(board, &projects, &[board_item("3", at(5)), board_item("20", at(5))]).unwrap();
+    assert!(fires.is_empty(), "{fires:?}");
+    let events = mgr.bot_events(bot.id, 50).unwrap();
+    assert!(events.iter().any(|e| e.text.contains("o trabalho contínuo já iniciou")), "{events:?}");
+    wait_settled(&mgr, opened[0].id).await;
+}

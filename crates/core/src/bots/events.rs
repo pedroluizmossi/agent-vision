@@ -245,13 +245,21 @@ pub fn item_ref(bot: Uuid, trigger: Uuid, change: &WorkItemChange) -> String {
     let plain = plain_item_id(&change.id).map(|id| format!("bot:{bot}:{trigger}:item:{provider}:{id}"));
     match plain {
         Some(plain) if crate::model::valid_client_ref(&plain).is_ok() => plain,
-        _ => {
-            use sha2::{Digest, Sha256};
-            let digest = Sha256::digest(format!("{provider}\n{}", change.id).as_bytes());
-            let hash: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
-            format!("bot:{bot}:{trigger}:item:{hash}")
-        }
+        _ => format!("bot:{bot}:{trigger}:item:{}", item_hash(provider, &change.id)),
     }
+}
+
+/// O hash que o [`item_ref`] usa quando o id não cabe no `client_ref`.
+fn item_hash(provider: &str, id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{provider}\n{id}").as_bytes());
+    digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// As duas formas com que o item `{provedor}:{id}` aparece depois do `:item:` de um [`item_ref`]: a legível e a do
+/// hash. O trabalho contínuo procura qualquer uma das duas para saber se um gatilho já atendeu o item.
+pub fn item_keys(provider: &str, id: &str) -> [String; 2] {
+    [format!("{provider}:{id}"), item_hash(provider, id)]
 }
 
 /// `github #12`: o item no título da execução e no histórico do bot, sem o texto de terceiros.

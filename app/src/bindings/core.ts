@@ -815,7 +815,7 @@ quiet_secs: number,
  */
 since?: string, };
 
-export type ContinuousReason = "ready" | "baseline" | "done" | "failed" | "kind" | "source" | "blocked" | "overlap" | "coordinated" | "paused" | "window" | "settling" | "cap";
+export type ContinuousReason = "ready" | "baseline" | "done" | "failed" | "kind" | "source" | "blocked" | "overlap" | "coordinated" | "automation" | "paused" | "window" | "settling" | "cap";
 
 export type ContinuousRun = { origin: string, version: string, title: string, at: string, outcome: ContinuousOutcome, task?: string, detail?: string, };
 

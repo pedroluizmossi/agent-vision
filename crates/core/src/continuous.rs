@@ -8,6 +8,9 @@
 //! - **Uma demanda, um objetivo.** A chave é projeto + origem + versão ([`version`]: o conteúdo do pedido, não o
 //!   estado do item). Uma versão que já abriu execução não abre outra, nem depois de falhar.
 //! - **Simulação.** Em `simulate` as mesmas decisões são calculadas e mostradas, e nada inicia.
+//! - **Um caminho por demanda externa.** Um item trazido de fora que um bot já atendeu (o gatilho
+//!   `work_item_added`, pelo `client_ref` `bot:…:item:{provedor}:{id}`) não abre outra execução por aqui
+//!   ([`Responsible::Automation`]); o gatilho, do lado dele, pula o item que o trabalho contínuo já iniciou.
 //! - **Assentar antes de iniciar.** A versão só dispara depois de `quiet_secs` sem mudar: quem ainda está
 //!   escrevendo o item não tem a execução aberta no meio.
 
@@ -150,6 +153,8 @@ pub enum Responsible {
     Active,
     /// A feature ou o épico acima tem uma coordenadora: delegar é com ela.
     Coordinated,
+    /// Um bot já atendeu o item externo (gatilho `work_item_added`).
+    Automation,
 }
 
 /// Uma tarefa em aberto, com o que a decisão precisa.
@@ -189,6 +194,8 @@ pub enum ContinuousReason {
     Overlap,
     /// A feature acima tem coordenadora.
     Coordinated,
+    /// Um bot já atendeu a demanda externa.
+    Automation,
     Paused,
     /// Fora dos dias ou do horário.
     Window,
@@ -251,6 +258,7 @@ pub fn plan(
             (Some((ContinuousOutcome::Failed, _)), _) => ContinuousReason::Failed,
             (_, Responsible::Active) => ContinuousReason::Overlap,
             (_, Responsible::Coordinated) => ContinuousReason::Coordinated,
+            (_, Responsible::Automation) => ContinuousReason::Automation,
             _ if c.kind != WorkKind::Task => ContinuousReason::Kind,
             _ if !policy.sources.contains(&c.source) => ContinuousReason::Source,
             _ if c.blocked => ContinuousReason::Blocked,

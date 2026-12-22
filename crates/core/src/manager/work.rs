@@ -12,7 +12,7 @@ mod proposal;
 mod supervision;
 mod verification;
 mod control;
-mod continuous;
+pub(super) mod continuous;
 pub(crate) mod outcomes;
 
 use chrono::Utc;

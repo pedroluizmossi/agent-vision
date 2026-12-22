@@ -58,12 +58,39 @@ fn origin(conn: &Connection, item: &WorkItem) -> anyhow::Result<(String, String)
     })
 }
 
+/// Os itens externos que um bot já atendeu pelo gatilho `work_item_added`: o `client_ref` da tarefa segue
+/// `bot:{bot}:{gatilho}:item:{chave}` (`bots::events::item_ref`), e a chave é `{provedor}:{id}` ou o hash dos dois
+/// (`bots::events::item_keys` dá as duas). O filtro por `bot.id` usa o índice `tasks_bot`: isto roda a cada volta do
+/// relógio, e a maioria das tarefas não é de bot.
+fn automation_origins(conn: &Connection) -> anyhow::Result<std::collections::HashSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT json_extract(data, '$.client_ref') FROM tasks
+         WHERE json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL AND json_extract(data, '$.client_ref') LIKE 'bot:%:item:%'",
+    )?;
+    let mut out = std::collections::HashSet::new();
+    for reference in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        if let Some((_, origin)) = reference?.split_once(":item:") {
+            out.insert(origin.to_owned());
+        }
+    }
+    Ok(out)
+}
+
+/// O trabalho contínuo de algum projeto já iniciou a demanda externa `{provedor}:{id}`.
+pub(in crate::manager) fn continuous_started(conn: &Connection, origin: &str) -> anyhow::Result<bool> {
+    Ok(conn
+        .query_row("SELECT 1 FROM work_continuous_seen WHERE origin=?1 AND outcome=?2 LIMIT 1", params![origin, ContinuousOutcome::Started.as_str()], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
 /// Os itens em aberto do projeto com o que a decisão precisa. Item em andamento só entra quando a demanda mudou
 /// com alguém trabalhando nela, para a sobreposição aparecer.
 fn candidates(conn: &Connection, project: Uuid) -> anyhow::Result<Vec<Candidate>> {
     let mut items = db::list(conn, project)?;
     fill_blocks(conn, &mut items)?;
     let seen = seen(conn, project)?;
+    let automated = automation_origins(conn)?;
     let mut out = Vec::new();
     for item in &items {
         if !matches!(item.status, WorkStatus::Open | WorkStatus::InProgress | WorkStatus::Waiting) { continue; }
@@ -75,7 +102,15 @@ fn candidates(conn: &Connection, project: Uuid) -> anyhow::Result<Vec<Candidate>
             let changed = known.is_none() && seen.keys().any(|(o, _)| *o == origin);
             if !(busy && changed) { continue; }
         }
-        let mut responsible = if busy { Responsible::Active } else { Responsible::None };
+        let mut responsible = if busy {
+            Responsible::Active
+        } else if let Some(link) = db::external(conn, item.id)?
+            && crate::bots::events::item_keys(link.provider.as_str(), &link.item).iter().any(|key| automated.contains(key))
+        {
+            Responsible::Automation
+        } else {
+            Responsible::None
+        };
         let mut parent = item.fields.parent_id;
         while let (Responsible::None, Some(id)) = (responsible, parent) {
             let Some(above) = items.iter().find(|i| i.id == id) else { break };
@@ -120,7 +155,7 @@ fn started_last_hour(conn: &Connection, project: Uuid, now: DateTime<Utc>) -> an
 fn rank(reason: ContinuousReason) -> u8 {
     use ContinuousReason::*;
     match reason {
-        Ready => 0, Settling => 1, Cap => 2, Window => 3, Paused => 4, Overlap => 5, Blocked => 6, Coordinated => 7,
+        Ready => 0, Settling => 1, Cap => 2, Window => 3, Paused => 4, Overlap => 5, Blocked => 6, Coordinated => 7, Automation => 7,
         Source => 8, Kind => 9, Failed => 10, Done => 11, Baseline => 12,
     }
 }

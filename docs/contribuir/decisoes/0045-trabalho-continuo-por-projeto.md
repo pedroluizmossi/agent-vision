@@ -32,6 +32,13 @@ gravação que autoriza, e o envio leva o `client_ref` `continuous:{item}:{vers�
 **Nada retroativo.** Sair de `off`, ou autorizar uma fonte, grava `baseline` para todo item daquelas fontes que
 já existe. Como a tabela está no banco, reiniciar o daemon não dispara o backlog.
 
+**Um caminho por demanda externa.** Um item de fora pode chegar também a um bot pelo gatilho `work_item_added`
+([0034](0034-bots-genericos-vinculos-e-agendamentos.md)), que abre uma tarefa com o `client_ref`
+`bot:{bot}:{gatilho}:item:{chave}`, sendo a chave `{provedor}:{id}` ou o hash dos dois. O trabalho contínuo não inicia
+o item cujo vínculo já tem uma execução assim (motivo `automation`), e o gatilho pula o item que o trabalho contínuo
+já iniciou (`started`), deixando a linha no histórico do bot. Os dois usam o mesmo teto por hora; sem essa regra,
+a mesma demanda gastaria duas vezes.
+
 **Assentar antes de iniciar.** Uma versão só inicia depois de `quiet_secs` (padrão 120) sem mudar.
 
 **A execução é a tarefa comum do item** (`submit_with` com `work_id`), com `meta` `continuous.*`, que só o
