@@ -999,7 +999,7 @@ mod tests {
              tem tarefa mãe e alcança qualquer projeto; a chamada por `@assistente` de dentro de outra conversa é \
              subtarefa dela e só muda sem clique o projeto daquela conversa. Nenhuma outra tarefa, subtarefa ou sessão \
              do terminal vê estas ferramentas.\n\n\
-             - As que só leem (`projects`, `workspaces`, `presets`, `tasks`, `task`, `task_wait`) executam sempre.\n\
+             - As que só leem (`projects`, `workspaces`, `presets`, `conversations`, `conversation`, `task_wait`) executam sempre.\n\
              - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create` e `preset_create` \
              seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
              numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \

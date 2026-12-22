@@ -1817,6 +1817,17 @@ impl Store {
         )
     }
 
+    /// Filtra antes do limite para que ferramentas longas não escondam as mensagens da conversa.
+    pub(crate) fn tail_messages(&self, task_id: Uuid, n: usize) -> anyhow::Result<Vec<TaskEvent>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM (SELECT seq, data FROM events WHERE task_id = ?1
+             AND json_extract(data, '$.type') IN ('user_message', 'message') ORDER BY seq DESC LIMIT ?2)
+             ORDER BY seq",
+            params![task_id.to_string(), n as i64],
+        )
+    }
+
     /// Eventos com `seq > after`, em ordem.
     pub fn events(&self, task_id: Uuid, after: Option<u64>) -> anyhow::Result<Vec<TaskEvent>> {
         let after = after.map(|a| a as i64).unwrap_or(-1);

@@ -236,6 +236,11 @@ mod tests {
         })).await;
         assert_eq!(chat["status"], 201, "{chat}");
         let chat_id = chat["body"]["id"].as_str().unwrap().to_owned();
+        let catalog = api(&app, Caller::Master, "GET", &format!("/api/tasks/{chat_id}/tools"), json!(null)).await;
+        let names: Vec<_> = catalog["body"]["tools"].as_array().unwrap().iter()
+            .filter(|tool| tool["source"] == "assistant").filter_map(|tool| tool["name"].as_str()).collect();
+        assert!(names.contains(&"conversations") && names.contains(&"conversation"), "{catalog}");
+        assert!(!names.contains(&"tasks") && !names.contains(&"task"));
         let r = api(&app, Caller::Master, "PUT", &format!("/api/tasks/{chat_id}/assistant/level"), json!({ "level": "full" })).await;
         assert_eq!(r["body"]["meta"]["assistant.level"], "full", "{r}");
         let r = api(&app, Caller::Master, "PUT", &format!("/api/tasks/{chat_id}/assistant/level"), json!({ "level": null })).await;

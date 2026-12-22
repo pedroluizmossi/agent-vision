@@ -51,9 +51,9 @@ pub struct Session {
     id: String,
     agent: Agent,
     title: Option<String>,
-    cwd: Option<String>,
-    updated_at_ms: u64,
-    archived: bool,
+    pub(crate) cwd: Option<String>,
+    pub(crate) updated_at_ms: u64,
+    pub(crate) archived: bool,
     /// Tarefa do av dona da sessão (ela ou uma ancestral é a sessão da tarefa); `null` nas demais.
     task_id: Option<String>,
     /// Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
@@ -85,7 +85,7 @@ impl Session {
 #[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SessionList {
-    sessions: Vec<Session>,
+    pub(crate) sessions: Vec<Session>,
     unreadable: usize,
     /// Subagentes do Codex (rollouts soltos): fora da lista, só para o indexador.
     #[serde(skip)]
@@ -140,7 +140,7 @@ pub enum ConversationKind {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "SessionSearchHit")]
 pub struct SessionHit {
-    session: Session,
+    pub(crate) session: Session,
     snippets: Vec<String>,
 }
 
@@ -1521,6 +1521,11 @@ impl SessionReader {
 
     /// Restringe as sessões antes do limite de leitura e do limite de resultados.
     pub fn search_in(&self, projects: Vec<String>, query: &str, limit: usize, includes: impl Fn(&str) -> bool) -> Vec<SessionHit> {
+        self.search_matching(projects, query, limit, |s| s.cwd.as_deref().is_some_and(&includes))
+    }
+
+    /// Aplica o recorte antes de ler os históricos e de contar o limite de sessões examinadas.
+    pub(crate) fn search_matching(&self, projects: Vec<String>, query: &str, limit: usize, includes: impl Fn(&Session) -> bool) -> Vec<SessionHit> {
         let terms = search_terms(query);
         let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
@@ -1530,7 +1535,7 @@ impl SessionReader {
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
-        for session in list.sessions.into_iter().filter(|s| s.cwd.as_deref().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
+        for session in list.sessions.into_iter().filter(includes).take(SEARCH_MAX_SESSIONS) {
             if hits.len() >= limit || Instant::now() > deadline {
                 break;
             }

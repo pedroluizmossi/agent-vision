@@ -159,7 +159,7 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     assert!(delivered.is_ok(), "a entrega da tarefa delegada não chegou à conversa: {}", log());
     settled(&mgr, chat.id).await;
     // E a lista de tarefas do assistente mostra a que ele delegou, com quem a criou.
-    let listed = parsed(&mgr.assistant_call(chat.id, "tasks", &json!({})).await.unwrap());
+    let listed = parsed(&mgr.assistant_call(chat.id, "conversations", &json!({"type":"task"})).await.unwrap());
     let row = listed.as_array().unwrap().iter().find(|t| t["id"] == json!(created)).expect("a tarefa delegada fora da lista");
     assert_eq!(row["parent"], json!(chat.id));
 
@@ -189,9 +189,9 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     assert_eq!(mgr.projects().unwrap().len(), 2);
 
     // As leituras mostram o que existe, sem o próprio assistente entre os agents.
-    let tasks = parsed(&mgr.assistant_call(chat.id, "tasks", &json!({ "project": "App" })).await.unwrap());
+    let tasks = parsed(&mgr.assistant_call(chat.id, "conversations", &json!({ "type":"task", "project": "App" })).await.unwrap());
     assert_eq!(tasks.as_array().unwrap().len(), 2, "{tasks}");
-    let one = parsed(&mgr.assistant_call(chat.id, "task", &json!({ "id": &created.to_string()[..8] })).await.unwrap());
+    let one = parsed(&mgr.assistant_call(chat.id, "conversation", &json!({ "id": &created.to_string()[..8] })).await.unwrap());
     assert_eq!((one["id"].as_str(), one["project"].as_str()), (Some(created.to_string().as_str()), Some("App")));
     let waited = parsed(&mgr.assistant_call(chat.id, "task_wait", &json!({ "ids": [created], "timeout_secs": 5 })).await.unwrap());
     assert_eq!(waited[0]["result"], "Certo.");
@@ -904,4 +904,101 @@ async fn o_assistente_revisa_so_o_que_o_usuario_nao_aceitou() {
     let lead = mgr.get_task(items.iter().find(|i| i.id == id(0)).unwrap().execution_id.unwrap()).unwrap();
     assert!(lead.spec.prompt.contains("Itens alterados ou novos: Integrar; Captcha. Itens retirados: Tela."), "{}", lead.spec.prompt);
     assert!(revise(json!({ "remove": ["Captcha"] })).await.is_err(), "respondida, a proposta não muda");
+}
+
+#[tokio::test]
+async fn conversas_unificam_chats_e_sessoes_sem_vazar_outro_projeto() {
+    use av_core::assistant::{META_SCOPE, ROLE_SCOPED};
+    let store = Store::in_memory().unwrap();
+    let app = folder();
+    let nested = app.join("site");
+    std::fs::create_dir(&nested).unwrap();
+    let project = Uuid::new_v4();
+    let task = |cwd: &PathBuf, prompt: &str| -> Task {
+        serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": prompt, "cwd": cwd,
+            "chat": true, "status": "completed", "created_at": "2026-12-14T10:00:00Z"
+        })).unwrap()
+    };
+    let mut caller = task(&app, "assistente");
+    caller.meta.insert(META_ROLE.into(), ROLE_CONVERSATION.into());
+    let mut chat = task(&app, "abacaxi chat");
+    chat.session_id = Some("sessao".into());
+    let other = task(&nested, "privado");
+    let mut scoped = task(&app, "listar");
+    scoped.parent_id = Some(chat.id);
+    scoped.meta.insert(META_ROLE.into(), ROLE_SCOPED.into());
+    scoped.meta.insert(META_SCOPE.into(), project.to_string());
+    for t in [&caller, &chat, &other, &scoped] {
+        store.save_task(t).unwrap();
+    }
+    store.append_event(&serde_json::from_value(json!({
+        "task_id":chat.id, "seq":1, "ts":chat.created_at, "type":"user_message", "text":chat.spec.prompt
+    })).unwrap()).unwrap();
+    store.insert_project(&serde_json::from_value(json!({
+        "id":project, "name":"App", "path":app, "created_at":chat.created_at
+    })).unwrap()).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    let home = folder();
+    mgr.set_session_homes(av_core::sessions::Homes {
+        claude: vec![home.join("claude")], codex: home.join("codex"), omp: home.join("omp"), agy: home.join("agy"),
+    });
+    mgr.add_project(nested.to_str().unwrap(), Some("Site".into())).unwrap();
+    for (cwd, sid) in [(&app, "local"), (&app, "sessao"), (&nested, "secreta")] {
+        let encoded: String = cwd.to_str().unwrap().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let dir = home.join("claude").join("projects").join(encoded);
+        std::fs::create_dir_all(&dir).unwrap();
+        let user = json!({"type":"user","sessionId":sid,"cwd":cwd,"message":{"role":"user","content":"abacaxi local"}});
+        let answer = json!({"type":"assistant","sessionId":sid,"cwd":cwd,"message":{"role":"assistant","content":[
+            {"type":"tool_use","name":"Read","id":"t","input":{}},{"type":"text","text":"resposta final"}
+        ]}});
+        std::fs::write(dir.join(format!("{sid}.jsonl")), format!("{user}\n{answer}\n")).unwrap();
+    }
+    let list = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({
+        "project":"App","search":"abacaxi","agent":"claude"
+    })).await.unwrap());
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    assert!(rows.iter().any(|r| r["id"] == json!(chat.id) && r["type"] == "chat"));
+    let only_history = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({
+        "project":"App", "search":"resposta final"
+    })).await.unwrap());
+    assert_eq!(only_history.as_array().unwrap().len(), 2, "{only_history}");
+    let single = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({
+        "type":"chat", "project":"App", "status":"completed", "agent":"claude", "search":"abacaxi", "limit":1
+    })).await.unwrap());
+    assert_eq!(single[0]["id"], json!(chat.id));
+    for filter in [json!({"active":true}), json!({"agent":"codex"}), json!({"type":"task"})] {
+        let none = parsed(&mgr.assistant_call(caller.id, "conversations", &filter).await.unwrap());
+        assert_eq!(none, json!([]), "{filter}");
+    }
+    let sid = "session:claude_code:local";
+    let summary = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":sid})).await.unwrap());
+    assert_eq!(summary["project"], "App");
+    assert!(summary.get("events").is_none());
+    assert!(rows.iter().any(|r| r["id"] == sid && r["type"] == "session"));
+    let all = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({"type":"session","project":"App"})).await.unwrap());
+    assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+    for (mode, count) in [("messages",2),("full",3)] {
+        let result = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":sid,"mode":mode})).await.unwrap());
+        assert_eq!(result["events"].as_array().unwrap().len(), count, "{result}");
+        assert_eq!(result["events"][count-1]["text"], "resposta final");
+    }
+    let detail = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":chat.id,"mode":"messages"})).await.unwrap());
+    assert_eq!(detail["events"][0]["text"], "abacaxi chat", "{detail}");
+    let tail = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":sid,"mode":"messages","limit":1})).await.unwrap());
+    assert_eq!(tail["events"][0]["text"], "resposta final");
+    assert_eq!(tail["has_more"], true);
+    let visible = parsed(&mgr.assistant_call(scoped.id,"conversations",&json!({})).await.unwrap());
+    assert!(visible.as_array().unwrap().iter().all(|r| r["project"] == "App"), "{visible}");
+    for id in [other.id.to_string(), "session:claude_code:secreta".into()] {
+        assert!(mgr.assistant_call(scoped.id,"conversation",&json!({"id":id,"mode":"full"})).await.is_err());
+    }
+    for (tool, args) in [
+        ("tasks", json!({})), ("task", json!({"id":chat.id})),
+        ("conversations", json!({"project":"Site"})), ("conversations", json!({"type":"outro"})),
+        ("conversation", json!({"id":sid,"mode":"inválido"})), ("conversation", json!({"id":sid,"limit":0})),
+    ] {
+        assert!(mgr.assistant_call(scoped.id,tool,&args).await.is_err(), "{tool} {args}");
+    }
 }

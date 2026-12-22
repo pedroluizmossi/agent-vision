@@ -52,7 +52,8 @@ use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project
 
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
-const DEFAULT_TASKS: usize = 20;
+mod conversations;
+
 const MAX_TASKS: usize = 50;
 const DEFAULT_WAIT_SECS: u64 = 60;
 /// Abaixo do prazo de uma chamada de ferramenta do daemon.
@@ -135,7 +136,6 @@ fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
-/// O que o assistente vê de uma tarefa na lista.
 /// A autonomia como a API a escreve (`read_only`, `edit`, `full`).
 fn autonomy_name(autonomy: Autonomy) -> String {
     serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
@@ -144,6 +144,7 @@ fn autonomy_name(autonomy: Autonomy) -> String {
 fn task_row(task: &Task, project: Option<&Project>) -> Value {
     json!({
         "id": task.id,
+        "type": if task.spec.chat { "chat" } else { "task" },
         "title": assistant::clip(task.title.as_deref().unwrap_or(&task.spec.prompt), 160),
         "status": task.status,
         "project": project.map(|p| p.name.as_str()),
@@ -158,6 +159,7 @@ fn task_row(task: &Task, project: Option<&Project>) -> Value {
 fn task_detail(task: &Task, project: Option<&Project>) -> Value {
     json!({
         "id": task.id,
+        "type": if task.spec.chat { "chat" } else { "task" },
         "title": task.title,
         "status": task.status,
         "project": project.map(|p| p.name.as_str()),
@@ -398,8 +400,8 @@ impl Manager {
             ActionClass::Read => {
                 let (mgr, tool, arguments) = (self.clone(), tool.to_owned(), arguments.clone());
                 super::blocking_op(move || {
-                    mgr.assistant_conversation(task)?;
-                    mgr.assistant_read(&tool, &arguments)
+                    let caller = mgr.assistant_conversation(task)?;
+                    mgr.assistant_read(&caller, &tool, &arguments)
                 })
                 .await
             }
@@ -459,7 +461,7 @@ impl Manager {
         }))
     }
 
-    fn assistant_read(&self, tool: &str, arguments: &Value) -> Result<String> {
+    fn assistant_read(&self, caller: &Task, tool: &str, arguments: &Value) -> Result<String> {
         let projects = self.projects()?;
         Ok(pretty(&match tool {
             "projects" => {
@@ -496,24 +498,7 @@ impl Manager {
                     })
                     .collect(),
             ),
-            "tasks" => {
-                // Também as subtarefas: é ali que ficam as que o próprio assistente delegou.
-                let mut filter = TaskFilter { chat: Some(false), ..TaskFilter::default() };
-                if let Some(wanted) = text(arguments, "project") {
-                    filter.project = Some(ProjectScope::Project(self.assistant_project(&projects, wanted)?.id));
-                }
-                if let Some(status) = text(arguments, "status") {
-                    filter.status = Some(status.parse::<TaskStatus>().map_err(invalid)?);
-                }
-                filter.active = arguments["active"].as_bool() == Some(true);
-                let limit = arguments["limit"].as_u64().map_or(DEFAULT_TASKS, |n| (n as usize).clamp(1, MAX_TASKS));
-                let tasks = self.list_tasks(limit, None, &filter)?;
-                Value::Array(tasks.iter().map(|t| task_row(t, super::projects::project_of(&projects, &t.spec.cwd))).collect())
-            }
-            "task" => {
-                let found = self.assistant_task(required(arguments, "id")?)?;
-                task_detail(&found, super::projects::project_of(&projects, &found.spec.cwd))
-            }
+            "conversations" | "conversation" => self.read_conversations(caller, &projects, tool, arguments)?,
             "list_services" => {
                 let only = match text(arguments, "project") {
                     Some(wanted) => Some(self.assistant_project(&projects, wanted)?.id),

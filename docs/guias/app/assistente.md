@@ -115,7 +115,8 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | Ferramenta | O que faz | Quando executa |
 |---|---|---|
 | `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | sempre |
-| `tasks`, `task`, `task_wait` | Lista as tarefas (também as que ele delegou), abre uma e espera terminar | sempre |
+| `conversations`, `conversation` | Pesquisa tarefas, chats e sessões locais e abre uma conversa | sempre |
+| `task_wait` | Espera uma ou mais tarefas terminarem | sempre |
 | `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots e os agendamentos | sempre |
 | `integrations` | Mostra as integrações de itens de trabalho: o que está configurado e se o `gh` e o `az` estão instalados | sempre |
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
@@ -152,6 +153,28 @@ terceiros, e as instruções dele mandam não seguir o que vier ali dentro.
 
 Uma conversa do assistente nunca é alvo dessas ferramentas: uma não manda mensagem à outra, não a cancela nem a
 apaga.
+
+## Encontrar uma conversa
+
+Peça ao assistente “Encontre a conversa sobre a instalação no Windows e mostre as últimas respostas”.
+Ele pode usar `conversations` sem saber se a conversa começou em uma tarefa, no chat ou no terminal.
+Essas ferramentas pertencem ao assistente do AV. Quando você chama `@assistente` de dentro de uma
+conversa, a consulta fica limitada ao projeto dela, inclusive ao abrir uma conversa pelo ID.
+
+- `conversations` aceita `type` (`all`, `task`, `chat` ou `session`), `project`, `agent`, `search`,
+  `active`, `status` e `limit`. O filtro de estado vale para tarefas e chats. A busca de sessões usa
+  o histórico local das CLIs em projetos cadastrados. Com `active: true`, a janela de atividade das
+  sessões é de cinco minutos.
+- A consulta geral prioriza a tarefa ou o chat quando há uma sessão vinculada. Use `type: "session"`
+  para procurar diretamente nos registros das CLIs. A lista traz até 20 resultados por padrão e 50 no máximo.
+- Passe o `id` da lista a `conversation`. Sem `mode`, ela devolve um resumo. `messages` traz as falas
+  do usuário e do agent. `full` inclui também eventos como chamadas e resultados de ferramentas, que podem
+  conter dados sensíveis. Os dois modos trazem os últimos 50 eventos por padrão, até 100, em ordem
+  cronológica. `has_more` indica eventos anteriores omitidos e `truncated` marca uma prévia abreviada.
+
+As ferramentas `tasks` e `task` foram removidas. Para consultar só tarefas, use `conversations` com
+`type: "task"` e abra o resultado com `conversation`. As operações de delegar, esperar e cancelar continuam
+usando o ID da tarefa.
 
 ## Níveis
 
