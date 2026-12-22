@@ -144,6 +144,14 @@ pub(crate) fn text_busy(_: &std::io::Error) -> bool {
 
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.
 pub(crate) async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+    let (status, out, err) = output(bin, cwd, args, limit).await?;
+    if status.success() {
+        return Ok(out);
+    }
+    Err(error_message(&err).unwrap_or_else(|| format!("o ai-memory saiu com {status}")))
+}
+
+async fn output(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<(std::process::ExitStatus, String, String), String> {
     // No Windows, procurado com o `PATHEXT` (a CLI pode ser um `.cmd` do `npm`).
     let program = av_core::process::resolve_program(bin, cwd);
     let mut command = tokio::process::Command::new(&program);
@@ -178,10 +186,40 @@ pub(crate) async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) 
     if out.len() > MAX_RESULT_BYTES {
         return Err(format!("o resultado do ai-memory passou do limite de {MAX_RESULT_BYTES} bytes"));
     }
-    if status.success() {
-        return Ok(String::from_utf8_lossy(&out).into_owned());
+    Ok((status, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
+}
+
+/// Só a pedido do token mestre. A CLI resolve endereço e autenticação, como nas tarefas.
+/// O relatório completo inclui dados pessoais e de projetos. Só devolvemos a origem HTTP e estados fechados.
+impl AiMemory {
+    pub(crate) async fn diagnostic(&self) -> Value {
+        let cwd = std::env::temp_dir();
+        let version = run(&self.bin, &cwd, &["--version"], Duration::from_secs(3)).await.ok()
+            .and_then(|s| s.trim().strip_prefix("ai-memory ").map(str::to_owned))
+            .filter(|s| !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+        let mut result = match output(&self.bin, &cwd, &["doctor", "--json"], Duration::from_secs(6)).await {
+            Ok((status, _, err)) if !status.success() => diagnostic_report(None, &err),
+            Ok((_, out, _)) => diagnostic_report(serde_json::from_str(&out).ok(), ""),
+            Err(_) => diagnostic_report(None, ""),
+        };
+        result["version"] = serde_json::json!(version);
+        result
     }
-    Err(error_message(&String::from_utf8_lossy(&err)).unwrap_or_else(|| format!("o ai-memory saiu com {status}")))
+}
+
+fn diagnostic_report(report: Option<Value>, err: &str) -> Value {
+    let report = report.unwrap_or_default();
+    let server = report["server"].as_str()
+        .and_then(|s| reqwest::Url::parse(s).ok())
+        .filter(|url| matches!(url.scheme(), "https" | "http") && url.host().is_some())
+        .map(|url| url.origin().ascii_serialization());
+    let state = match report["server_unreachable"].as_bool() {
+        Some(true) => "offline",
+        Some(false) if server.is_some() => "ready",
+        _ if err.contains("401 Unauthorized") || err.contains("403 Forbidden") => "access_denied",
+        _ => "unknown",
+    };
+    serde_json::json!({ "state": state, "server": server })
 }
 
 /// A linha `Error: ...` da CLI, sem o log que vem antes dela.
@@ -276,6 +314,19 @@ impl ToolSource for AiMemorySource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn diagnostico_expoe_so_origem_e_estado() {
+        for (down, state) in [(true, "offline"), (false, "ready")] {
+            let report = json!({"server": "http://user:senha@127.0.0.1:49374/privado?token=segredo",
+                "server_unreachable": down, "workspace": "interno"});
+            assert_eq!(diagnostic_report(Some(report), ""), json!({"state":state,"server":"http://127.0.0.1:49374"}));
+        }
+        for error in ["server returned 401 Unauthorized", "403 Forbidden"] {
+            assert_eq!(diagnostic_report(None, error), json!({"state":"access_denied","server":null}));
+        }
+        assert_eq!(diagnostic_report(Some(json!({})), "segredo")["state"], "unknown");
+    }
 
     /// Uma CLI falsa: lista as ferramentas, e cada chamada ecoa a pasta, a ferramenta e os argumentos.
     fn fake_cli(dir: &Path) -> PathBuf {

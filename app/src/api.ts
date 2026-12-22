@@ -1436,6 +1436,11 @@ export const api = {
   taskPatch,
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
+  aiMemoryDiagnostic: () => request<{
+    state: "ready" | "offline" | "access_denied" | "unknown";
+    version: string | null;
+    server: string | null;
+  }>("/system/ai-memory"),
   systemTools: () => request<SystemTools>("/system/tools"),
   system: () => request<SystemInfo>("/system"),
   liveSessions: () => request<LiveSessionsResponse>("/system/live-sessions"),

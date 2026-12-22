@@ -1,9 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import type { AgentInfo, BinarySource, ToolBinary, ToolCheck } from "@/api";
+import { api, type AgentInfo, type BinarySource, type ToolBinary, type ToolCheck } from "@/api";
 import { CopyButton } from "@/components/CopyButton";
 import { AgentChip } from "@/components/StatusBadge";
 import { FieldMeta, HelpLink } from "@/components/settings/system/SystemRow";
@@ -155,7 +155,7 @@ export function ToolsSection({ active, editor = true, title }: { active: boolean
                 env="AV_EDITOR" path={tools.data.editor.path} />
             </ToolItem>
           )}
-          {editor && tools.data.ai_memory && <AiMemoryItem binary={tools.data.ai_memory} />}
+          {editor && tools.data.ai_memory && <AiMemoryItem key={tools.data.ai_memory.path} binary={tools.data.ai_memory} />}
         </ul>
       )}
     </section>
@@ -199,12 +199,28 @@ function IntegrationItem({ tool }: { tool: ToolCheck }) {
 
 function AiMemoryItem({ binary }: { binary: ToolBinary }) {
   const { t } = useTranslation();
-  const state: State = binary.path ? "ok" : binary.source === "env" ? "problem" : "optional";
+  const check = useMutation({ mutationFn: api.aiMemoryDiagnostic });
+  const status = check.isError ? "unknown" : check.data?.state;
+  const state: State = !binary.path ? (binary.source === "env" ? "problem" : "optional")
+    : status && status !== "ready" ? "problem" : "ok";
   return (
     <ToolItem field="tool.ai_memory" state={state}
       title={<>ai-memory <span className="text-muted-fg text-xs">{t("settings.system.optional")}</span></>}>
       <BinaryLines binary="ai-memory" requested={binary.requested} source={binary.source} env={binary.env_var} path={binary.path}
         optional={binary.source !== "env"} />
+      {binary.path && (
+        <span className="flex flex-wrap items-center gap-2 text-xs">
+          <Button onClick={() => check.mutate()} disabled={check.isPending} className="h-auto gap-1 px-2 py-1 text-xs">
+            <RefreshCwIcon aria-hidden className={cx("size-3", check.isPending && "animate-spin")} />
+            {t("settings.system.memoryCheck")}
+          </Button>
+          <span role="status" className={cx("break-all", state === "problem" && "text-failed")}>
+            {check.isPending ? t("settings.system.toolsChecking") : status && [
+              t(`settings.system.memory.${status}`), check.data?.server, check.data?.version && `v${check.data.version}`,
+            ].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+      )}
     </ToolItem>
   );
 }

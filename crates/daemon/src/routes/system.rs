@@ -27,6 +27,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/system/ai-memory", get(ai_memory_diagnostic))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
         .route("/api/system/live-sessions", get(live_sessions))
         .route("/api/system/live-sessions/close-idle", post(close_idle_live_sessions))
@@ -149,6 +150,11 @@ async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
         },
         "ai_memory": ai_memory,
     }))
+}
+
+/// Sem entrada em scopes.rs. Executar a CLI de diagnóstico é exclusivo do token mestre.
+async fn ai_memory_diagnostic(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(s.ai_memory.diagnostic().await)
 }
 
 /// O editor veio de `AV_EDITOR` ou é o padrão (`code`).

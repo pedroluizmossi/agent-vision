@@ -4,6 +4,13 @@ Integração com o [ai-memory](https://github.com/akitaonrails/ai-memory), a mem
 projetos: o que foi feito e decidido em sessões anteriores, de qualquer CLI. Com ela ligada num preset, as
 tarefas do preset consultam a memória do próprio projeto pelas ferramentas `memory_*`.
 
+## Verificar a conexão
+
+Em **Configurações → Sistema → CLIs e ferramentas**, procure **ai-memory** e clique em **Verificar conexão**.
+O daemon usa a CLI instalada para consultar o servidor configurado. A linha mostra a versão da CLI e o endereço
+do servidor quando disponíveis. Se o acesso for recusado, confira a autenticação na CLI. Se o diagnóstico
+for inconclusivo, rode `ai-memory doctor --json` no terminal para ver os detalhes. O app não recebe o relatório completo.
+
 ## O que já acontece sem a integração
 
 Se o ai-memory está instalado com os hooks do Claude Code e do Codex, as tarefas do agent-vision **já são

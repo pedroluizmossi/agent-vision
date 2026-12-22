@@ -344,3 +344,27 @@ test("sem systemd, o limite de CPU e memória não pode ser ligado", async () =>
   expect(await screen.findByText("Só no Linux com systemd.")).toBeTruthy();
   expect(screen.getByRole("switch").hasAttribute("disabled") || screen.getByRole("switch").getAttribute("aria-disabled") === "true").toBe(true);
 });
+
+test("o ai-memory só consulta a conexão a pedido e substitui o diagnóstico ao verificar de novo", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "agents").mockResolvedValue(systemAgents);
+  vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
+  vi.spyOn(api, "systemTools").mockResolvedValue({
+    ...systemTools, ai_memory: { ...systemTools.ai_memory, path: "/bin/ai-memory" },
+  });
+  const check = vi.spyOn(api, "aiMemoryDiagnostic")
+    .mockResolvedValueOnce({ state: "ready", version: "3.7.7", server: "http://127.0.0.1:49374" })
+    .mockResolvedValueOnce({ state: "access_denied", version: null, server: null });
+  const { dialog, group } = await openSystem();
+  await within(dialog).findByRole("button", { name: /^CLIs e ferramentas/ });
+  const section = group("CLIs e ferramentas");
+  if (section.getAttribute("aria-expanded") === "false") fireEvent.click(section);
+  const button = await within(dialog).findByRole("button", { name: "Verificar conexão" });
+  expect(check).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await within(dialog).findByText("Conectado · http://127.0.0.1:49374 · v3.7.7");
+  fireEvent.click(button);
+  await within(dialog).findByText(/Acesso recusado. Confira a autenticação/);
+  expect(within(dialog).queryByText(/127.0.0.1:49374/)).toBeNull();
+});

@@ -384,8 +384,9 @@ deles leva a **Configurar**.
   - **CLIs e ferramentas**: cada CLI de agent (`GET /api/agents`) com o estado, a origem (`AV_*_BIN` ou o
     nome padrão no PATH), o caminho pedido, o caminho encontrado e a versão, com **Verificar ... novamente**
     também quando a CLI não foi encontrada e o link **Como instalar**; `gh`, `az`, o editor e o ai-memory
-    (opcional) pelo `GET /api/system/tools`, com a mesma origem e os caminhos, a versão e o login; e o MCP e
-    a skill do agent-vision em cada CLI.
+    (opcional) pelo `GET /api/system/tools`, com origem e caminhos. Para o ai-memory, **Verificar conexão**
+    consulta [versão e servidor](../guias/integracoes/ai-memory.md#verificar-a-conexão) a pedido.
+    O grupo também mostra o MCP e a skill do agent-vision em cada CLI.
   - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco e
     tamanho, worktrees, skills, clientes conectados e atualizações perdidas.
   - **Orquestração e fila**: servidor MCP, níveis, subtarefas simultâneas, a supervisão do plano
