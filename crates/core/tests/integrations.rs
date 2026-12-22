@@ -96,6 +96,30 @@ async fn lista_e_busca_issues_pelo_gh_do_remote_do_projeto() {
 }
 
 #[tokio::test]
+async fn github_com_issues_desligadas_deixa_de_ser_fonte_e_sobra_o_azure() {
+    let project = repo_with_origin("git@github.com:dono/app.git");
+    let gh = av_fake_cli::sh(
+        &temp_dir("av-gh").join("gh"),
+        r#"echo "the 'dono/app' repository has disabled issues" >&2; exit 1"#,
+    );
+    let integrations = Integrations::with_binaries(HashMap::from([(Provider::Github, gh)]));
+    let mut settings = IntegrationSettings::default();
+    settings.azure_devops.organization = "https://dev.azure.com/acme".into();
+    settings.azure_devops.project = "Proj".into();
+    let ids = |sources: Vec<av_core::integrations::IntegrationInfo>| -> Vec<String> {
+        sources.into_iter().map(|s| s.provider.to_string()).collect()
+    };
+    assert_eq!(ids(integrations.sources(project.clone(), &settings).await.unwrap()), ["github", "azure_devops"]);
+    let off = integrations.list(project.clone(), Provider::Github, &settings, None, false).await;
+    assert!(matches!(off, Err(IntegrationError::IssuesDisabled(_))), "{off:?}");
+    assert_eq!(ids(integrations.sources(project.clone(), &settings).await.unwrap()), ["azure_devops"]);
+    // Salvar a configuração pergunta de novo.
+    integrations.forget_issues_off();
+    assert_eq!(ids(integrations.sources(project.clone(), &settings).await.unwrap()).len(), 2);
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[tokio::test]
 async fn sem_remote_reconhecido_ou_sem_cli() {
     let integrations = Integrations::default();
     let settings = IntegrationSettings::default();

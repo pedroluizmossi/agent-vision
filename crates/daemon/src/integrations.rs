@@ -56,6 +56,11 @@ fn project_for_dir(s: &AppState, dir: &str) -> ApiResult<ProjectRef> {
 
 pub(crate) fn integration_error(e: IntegrationError) -> Response {
     let status = match &e {
+        // O app relê as fontes do projeto ao ver este código: o GitHub já não está entre elas.
+        IntegrationError::IssuesDisabled(_) => {
+            let body = json!({ "error": e.to_string(), "code": "issues_disabled" });
+            return (StatusCode::CONFLICT, Json(body)).into_response();
+        }
         IntegrationError::NotConfigured(_) | IntegrationError::Missing(..) | IntegrationError::Invalid(_) => {
             StatusCode::BAD_REQUEST
         }
@@ -77,6 +82,7 @@ pub(crate) async fn get_settings(State(s): State<AppState>) -> ApiResult {
 }
 
 pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Json<IntegrationSettings>) -> Response {
+    s.integrations.forget_issues_off();
     respond(s.manager.save_integration_settings(settings))
 }
 

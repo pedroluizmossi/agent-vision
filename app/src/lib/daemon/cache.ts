@@ -1,5 +1,5 @@
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
-import { type IntegrationProvider, type Task, type UsageSource } from "@/api";
+import { QueryCache, QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { ApiError, type IntegrationProvider, type Task, type UsageSource } from "@/api";
 import { BOTS_KEY } from "@/lib/bot-links";
 import { type BoardFilter, type Column } from "@/lib/board";
 import type { Recurrence } from "@/api";
@@ -7,7 +7,17 @@ import { LINKS_KEY } from "@/lib/bots";
 import { SCHEDULES_KEY } from "@/lib/schedules";
 import { type WorkItemFilters } from "./projects";
 
-export const queryClient = new QueryClient({
+/** O repositório tem as issues desligadas: o daemon já tirou o GitHub das fontes do projeto, e a lista é relida. */
+export function followDisabledIssues(client: () => QueryClient) {
+  return new QueryCache({
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "issues_disabled") void client().invalidateQueries({ queryKey: ["integrations"] });
+    },
+  });
+}
+
+export const queryClient: QueryClient = new QueryClient({
+  queryCache: followDisabledIssues(() => queryClient),
   defaultOptions: {
     // O WebSocket mantém o cache em dia; refetch só ao reconectar.
     queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 },

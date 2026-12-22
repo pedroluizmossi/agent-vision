@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type IntegrationInfo, type PlannedWorkItem, type PlannedWorkKind, type Project, type ListedWorkItem } from "@/api";
+import { ApiError, api, type IntegrationInfo, type PlannedWorkItem, type PlannedWorkKind, type Project, type ListedWorkItem } from "@/api";
 import { keys, sourceTasksQuery, useRefreshWorkItems, type WorkItemFilters } from "@/lib/daemon";
 import { invalidatePlannedWork, type WorkIndex } from "@/lib/planned-work";
 import { isBuiltinProvider } from "@/lib/work-item-sources";
@@ -102,6 +102,8 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
     const base = { key: `${info.provider}:${projectIds[0]}`, info };
     if (!info.available) return [{ ...base, type: "missing" }];
     const list = (term ? found : lists)[available.indexOf(source)];
+    // As fontes já estão sendo relidas sem o GitHub (`lib/daemon/cache.ts`).
+    if (list?.error instanceof ApiError && list.error.code === "issues_disabled") return [];
     if (list?.isError) return [{ ...base, type: "error", message: list.error.message }];
     return (list?.data?.length ?? 0) >= LIST_LIMIT ? [{ ...base, type: "limit" }] : [];
   });

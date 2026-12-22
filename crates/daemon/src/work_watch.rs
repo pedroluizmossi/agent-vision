@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use av_core::integrations::{LIST_LIMIT, ProjectRef, ProviderId, WorkItem};
+use av_core::integrations::{IntegrationError, LIST_LIMIT, ProjectRef, ProviderId, WorkItem};
 use av_core::work_watch::{self, WorkItemChange, WorkItemMention, WorkWatchBoard, WorkWatchStatus};
 use axum::Json;
 use axum::extract::State;
@@ -257,6 +257,11 @@ async fn run_once(s: &AppState) {
                     }
                 };
                 Ok((items, mentions))
+            }
+            // Esperado: o board sai das fontes na próxima passada.
+            Err(e @ IntegrationError::IssuesDisabled(_)) => {
+                tracing::info!(%provider, "vigia dos work items: {e}");
+                continue;
             }
             Err(e) => {
                 tracing::warn!(%provider, "vigia dos work items: {e}");
